@@ -457,10 +457,14 @@ extension WorldEventsTests {
         try run.start()
         run.catalog.stories.removeAll { $0.kind != .strike || $0.impacts.first?.station != mars }
         let offer = try #require(run.state.liveEvents.first?.orders.first)
+        let strike = try run.next(.strike)
+        // Dispatch just ahead of the walkout so the ship is still flying
+        // when the port closes, even on the faster timetable.
+        let lastCall = strike.startsAt.addingDays(-10)
+        if lastCall > run.now { try run.apply(.advanceTime(to: lastCall)) }
         let before = try #require(run.desk.jobs.first { $0.offer == offer }?.best)
         #expect(before.waitSeconds == 0)
         try run.launch(before)
-        let strike = try run.next(.strike)
         #expect(strike.affects(mars, machinery))
         let arrival = try #require(run.state.activeJourney?.arrivesAt)
         #expect(run.now < strike.startsAt)

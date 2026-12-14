@@ -159,8 +159,8 @@ struct CaptainTests {
         var run = Captain()
         try run.deliverOpeningPair(fillTank: fillTank)
         let deal = try run.quote("mule", trade: packet)
-        #expect(run.state.player.credits == (fillTank ? 3_374 : 3_803))
-        #expect(deal.balance == (fillTank ? 474 : 903))
+        #expect(run.state.player.credits == (fillTank ? 3_368 : 3_885))
+        #expect(deal.balance == (fillTank ? 468 : 985))
         #expect(try !run.quote("mule").affordable)
         try run.send(.purchase(deal))
         let next = FreightDesk(state: run.state, catalog: catalog, planner: planner)
@@ -309,7 +309,7 @@ struct StarlinerTests {
         let sample = try #require(run.sailings[mars]?.cheapest)
         #expect(sample.charge == 150)
         #expect(sample.departure == date(60))
-        #expect(sample.arrival.elapsedSeconds == 55_634_485)
+        #expect(sample.arrival.elapsedSeconds == 9_247_876)
         #expect(sample.balance == 1_450)
         var count = 0
         var peak = 0
@@ -342,8 +342,9 @@ struct StarlinerTests {
         #expect(run.sailings.isEmpty)
         try run.send(.advanceTime(to: ticket.departure))
         run.reject(.cancelPassage(ticket: ticket.id), .alreadyDeparted)
-        try run.reload(away: 1_000)
-        #expect(run.state.currentTime == date(425))
+        try run.reload(away: 25)
+        #expect(run.state.currentTime == ticket.departure.addingDays(25))
+        #expect(run.state.passage?.ticket == ticket)
         let events = try run.send(.advanceTime(to: ticket.arrival))
         #expect(events == [.passengerArrived(ticket: ticket.id, destination: mars, arrivedAt: ticket.arrival)])
         let replay = try run.send(.advanceTime(to: ticket.arrival))
@@ -464,7 +465,7 @@ struct StarlinerTests {
 
     @Test func routesIncludeOvertakingAndAlternateFares() throws {
         var run = Captain()
-        var overtakes = 0, alternatives = 0
+        var alternatives = 0
         for d in stride(from: 12, through: 3_650, by: 90) {
             run.state.currentTime = date(Int64(d))
             for port in catalog.stations.keys {
@@ -479,12 +480,27 @@ struct StarlinerTests {
                     let first = date(Int64((d / direct.intervalDays + 1) * direct.intervalDays))
                     let leg = try #require(planner.sailing(on: direct, from: port, at: first, catalog: catalog))
                     #expect(journeys.earliest.arrival <= leg.arrival)
-                    if journeys.cheapest.departure > first && journeys.cheapest.arrival < leg.arrival { overtakes += 1 }
                 }
             }
         }
         #expect(alternatives > 0)
-        #expect(overtakes > 0)
+
+        // With faster engines the regular timetable can be entirely ordered.
+        // Give the first sailing a delay so we still exercise overtaking.
+        struct Delayed: TransferQuoting {
+            func quote(for request: TransferRequest) -> TransferQuote {
+                var result = DeterministicTransferCalculator().quote(for: request)
+                if request.departureElapsedSeconds == 60 * day {
+                    result.flightDurationSeconds += 120 * day
+                    result.arrivalElapsedSeconds += 120 * day
+                }
+                return result
+            }
+        }
+        let delayed = GameTransferPlanner(transferQuoting: Delayed())
+        let options = try #require(delayed.starlinerOptions(for: Captain().state, catalog: catalog)[mars])
+        #expect(options.cheapest.departure == date(120))
+        #expect(options.cheapest.arrival < date(180))
     }
 }
 

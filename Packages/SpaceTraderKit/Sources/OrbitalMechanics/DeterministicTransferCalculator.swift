@@ -7,6 +7,7 @@ public struct DeterministicTransferCalculator: TransferQuoting, Sendable {
     public static let solarGravitationalParameter = 1.327_124_400_18e20
     public static let fuelUnitsPerKilometrePerSecond = 7.0
     public static let efficientWindowSearchDays = 2_000
+    public static let ionLongHaulDays = 180
 
     public init() {}
 
@@ -46,7 +47,8 @@ public struct DeterministicTransferCalculator: TransferQuoting, Sendable {
             warnings.append(.lowArrivalFuel)
         }
         if alignment == .poor { warnings.append(.poorAlignment) }
-        if flight.duration > 63_115_200 { warnings.append(.longFlight) }
+        let longHaul: Int64 = request.propulsion == .ion ? Int64(Self.ionLongHaulDays) * 86_400 : 63_115_200
+        if flight.duration > longHaul { warnings.append(.longFlight) }
 
         return TransferQuote(
             origin: request.origin.id, destination: request.destination.id,
@@ -80,6 +82,7 @@ public struct DeterministicTransferCalculator: TransferQuoting, Sendable {
         let profile: BurnProfile
         let fuelScale: Double
         let coastBias: Double
+        let propulsion: Propulsion
         let hohmannTime: Double
         let hohmannDeltaV: Double
 
@@ -93,6 +96,7 @@ public struct DeterministicTransferCalculator: TransferQuoting, Sendable {
             profile = request.burnProfile
             fuelScale = request.fuelScale
             coastBias = request.coastBias
+            propulsion = request.propulsion
             let r1 = origin.ellipse.axis
             let r2 = destination.ellipse.axis
             let axis = (r1 + r2) / 2
@@ -117,8 +121,9 @@ public struct DeterministicTransferCalculator: TransferQuoting, Sendable {
                 from: start.position.longitude, at: destinationTime, mismatch: mismatch
             ).rounded()
             guard seconds.isFinite, seconds > 0, seconds < Double(Int64.max) else { return nil }
-            let duration = Int64(seconds)
-            let (arrival, overflow) = departure.addingReportingOverflow(duration)
+            // Keep the unassisted transfer as the fuel and window benchmark.
+            // A better drive shortens the trip without making the tank larger.
+            let (arrival, overflow) = departure.addingReportingOverflow(Int64(seconds))
             guard !overflow, let trajectory = TransferTrajectory(
                 start: start, end: destination.state(at: arrival), duration: seconds
             ) else { return nil }
@@ -136,7 +141,31 @@ public struct DeterministicTransferCalculator: TransferQuoting, Sendable {
             let fuel = hohmannDeltaV * fuelUnitsPerKilometrePerSecond * engine
                 * (1 + 0.75 * mismatch + 0.15 * effort * effort) * fuelScale
             guard fuel.isFinite, fuel > 0, ceil(fuel) < Double(Int.max) else { return nil }
+            var duration = Int64(seconds)
+            if propulsion == .ion {
+                let target = destination.state(at: departure).position
+                let span = hypot(start.position.xAstronomicalUnits - target.xAstronomicalUnits,
+                                 start.position.yAstronomicalUnits - target.yAstronomicalUnits)
+                let boosted = ionDays(spanAU: span) * 86_400
+                guard boosted.isFinite, boosted < Double(Int64.max) else { return nil }
+                duration = Int64(boosted.rounded())
+                guard duration <= Int64.max - departure else { return nil }
+            }
             return Flight(departure: departure, duration: duration, error: error, unroundedFuel: fuel)
+        }
+
+        /// Fictional sustained thrust. Two days for terminal operations, then
+        /// time scales with the square root of separation. The existing hull
+        /// bias already accounts for load and fitted drive systems. Across
+        /// eight AU a packet takes ~6 weeks and a full bulk carrier ~1 year.
+        private func ionDays(spanAU: Double) -> Double {
+            let daysPerRootAU = coastBias < 0 ? max(12.7, 50 / (1 - 3.8 * coastBias)) : 50 + 58 * coastBias
+            let throttle: Double = switch profile {
+            case .economy: 1.15
+            case .standard: 1
+            case .express: 0.78
+            }
+            return 2 + daysPerRootAU * sqrt(spanAU) * throttle
         }
 
         /// Choose a family of three prograde coasts on the same pass. A fixed

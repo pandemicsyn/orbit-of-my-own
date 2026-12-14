@@ -3,7 +3,7 @@ import GameCore
 import OrbitalMechanics
 import SpriteKit
 
-/// The chart only reads the clock. All positions and the rendezvous coast
+/// The chart only reads the clock. All positions and the rendezvous arc
 /// come from OrbitalMechanics, including when replaying a saved journey.
 @MainActor
 final class SystemMapScene: SKScene {

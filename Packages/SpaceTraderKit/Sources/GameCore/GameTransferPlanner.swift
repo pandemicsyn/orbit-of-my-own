@@ -17,7 +17,7 @@ public enum TransferPlanningError: Error, Equatable, Sendable {
 }
 
 public extension GameCatalog {
-    /// Rebuild the accepted coast from its endpoints and times. No new quote
+    /// Rebuild the accepted transfer from its endpoints and times. No new quote
     /// is requested here, so an accepted voyage keeps its promised schedule.
     func trajectory(
         from origin: StationID, to destination: StationID, departure: Int64, arrival: Int64
@@ -26,7 +26,7 @@ public extension GameCatalog {
               let start = bodies[from.body], let end = bodies[to.body] else { return nil }
         return TransferTrajectory(
             from: start.orbit, to: end.orbit,
-            departureElapsedSeconds: departure, arrivalElapsedSeconds: arrival
+            departureElapsedSeconds: departure, arrivalElapsedSeconds: arrival, propulsion: .ion
         )
     }
 }
@@ -118,7 +118,7 @@ public struct GameTransferPlanner: Sendable {
             fuelCapacity: ship.fuelCapacity,
             burnProfile: burnProfile,
             fuelScale: performance.fuelScale,
-            coastBias: performance.coastBias
+            coastBias: performance.coastBias, propulsion: .ion
         )
     }
 

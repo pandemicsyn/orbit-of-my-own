@@ -96,9 +96,9 @@ struct CoreLoopIntegrationTests {
         )
         let fuelCost = quote.fuelRequired * ceresFuelPrice
         #expect(purchaseCost == 162)
-        #expect(saleRevenue == 759)
-        #expect(saleRevenue - purchaseCost - fuelCost == 93)
-        #expect(waterSale.state.ledger.latest?.realizedNet == 93)
+        #expect(saleRevenue == 815)
+        #expect(saleRevenue - purchaseCost - fuelCost == 149)
+        #expect(waterSale.state.ledger.latest?.realizedNet == 149)
         #expect(waterSale.state.player.credits > scenario.initialState.player.credits)
     }
 

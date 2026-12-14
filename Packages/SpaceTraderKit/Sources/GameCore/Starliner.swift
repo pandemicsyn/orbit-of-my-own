@@ -168,7 +168,7 @@ public extension GameTransferPlanner {
             origin: .init(id: .init(rawValue: origin.rawValue), orbit: a.orbit),
             destination: .init(id: .init(rawValue: destination.rawValue), orbit: b.orbit),
             departureElapsedSeconds: departure.elapsedSeconds, currentFuel: 250, fuelCapacity: 250,
-            burnProfile: .standard, searchForWindow: false
+            burnProfile: .standard, coastBias: -0.25, propulsion: .ion, searchForWindow: false
         )
         let flight = transferQuoting.quote(for: request)
         guard flight.feasibility == .feasible, (1...250).contains(flight.fuelRequired),

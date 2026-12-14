@@ -97,6 +97,12 @@ public enum BurnProfile: String, Codable, CaseIterable, Hashable, Sendable {
     case express
 }
 
+/// Ballistic is the unassisted reference. Career ships use boosted ion drives.
+public enum Propulsion: String, Codable, Sendable {
+    case ballistic
+    case ion
+}
+
 /// All inputs needed by a pure transfer query. Times use simulation seconds at
 /// this boundary so the orbital package remains independent from GameCore.
 public struct TransferRequest: Codable, Equatable, Sendable {
@@ -108,6 +114,7 @@ public struct TransferRequest: Codable, Equatable, Sendable {
     public var burnProfile: BurnProfile
     public var fuelScale: Double
     public var coastBias: Double
+    public var propulsion: Propulsion
     public var searchForWindow: Bool
 
     public init(
@@ -119,6 +126,7 @@ public struct TransferRequest: Codable, Equatable, Sendable {
         burnProfile: BurnProfile,
         fuelScale: Double = 1,
         coastBias: Double = 0,
+        propulsion: Propulsion = .ballistic,
         searchForWindow: Bool = true
     ) {
         self.origin = origin
@@ -128,6 +136,7 @@ public struct TransferRequest: Codable, Equatable, Sendable {
         self.fuelCapacity = fuelCapacity
         self.fuelScale = fuelScale
         self.coastBias = coastBias
+        self.propulsion = propulsion
         self.searchForWindow = searchForWindow
         self.burnProfile = burnProfile
     }

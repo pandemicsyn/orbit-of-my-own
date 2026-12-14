@@ -740,7 +740,7 @@ private extension TransferWarning {
         switch self {
         case .lowArrivalFuel: "Arrival reserve is below 20% of tank capacity."
         case .poorAlignment: "Poor alignment increases fuel use."
-        case .longFlight: "This flight takes over two game years."
+        case .longFlight: "Over \(ShipWear.longHaulDays) days in flight. Allow for extra hull wear."
         }
     }
 }

@@ -231,7 +231,7 @@ struct FlightProgress: View {
                             .accessibilityValue(String(format: "%.2f astronomical units", sample.radiusAU))
                         Spacer()
                         Label(String(format: "%.1f km/s", sample.speedKMPerSecond), systemImage: "gauge.with.dots.needle.67percent")
-                            .accessibilityLabel("Coasting speed")
+                            .accessibilityLabel("Flight speed")
                             .accessibilityValue(String(format: "%.1f kilometres per second", sample.speedKMPerSecond))
                     }
                     .font(.system(.caption, design: .monospaced, weight: .medium))
@@ -246,7 +246,7 @@ struct FlightProgress: View {
     private func phase(at fraction: Double) -> String {
         switch fraction {
         case ..<0.05: "Departure"
-        case ..<0.93: "Coasting"
+        case ..<0.93: "Ion cruise"
         case ..<1: "Approach"
         default: "Rendezvous"
         }

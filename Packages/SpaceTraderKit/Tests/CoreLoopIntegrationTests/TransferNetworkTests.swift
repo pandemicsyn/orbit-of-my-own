@@ -42,7 +42,7 @@ struct TransferNetworkTests {
                     let coast = try #require(TransferTrajectory(
                         from: request.origin.orbit, to: request.destination.orbit,
                         departureElapsedSeconds: quote.departureElapsedSeconds,
-                        arrivalElapsedSeconds: quote.arrivalElapsedSeconds
+                        arrivalElapsedSeconds: quote.arrivalElapsedSeconds, propulsion: request.propulsion
                     ))
                     #expect(coast.minimumRadiusAU > 0.1)
                     #expect(coast.start == OrbitalPositionCalculator.position(
@@ -62,8 +62,12 @@ struct TransferNetworkTests {
                     for fraction in [0.1, 0.5, 0.9] {
                         let a = coast.position(atProgress: fraction)
                         let b = coast.position(atProgress: fraction + 1e-6)
-                        #expect(a.xAstronomicalUnits * b.yAstronomicalUnits >
-                                a.yAstronomicalUnits * b.xAstronomicalUnits)
+                        let km = hypot(a.xAstronomicalUnits - b.xAstronomicalUnits,
+                                       a.yAstronomicalUnits - b.yAstronomicalUnits)
+                            * DeterministicTransferCalculator.astronomicalUnitMetres / 1_000
+                        let measured = km / (Double(quote.flightDurationSeconds) * 1e-6)
+                        let speed = coast.telemetry(atProgress: fraction).speedKMPerSecond
+                        #expect(speed > 0 && abs(measured - speed) < speed * 1e-4)
                         #expect(a.radiusAU >= coast.minimumRadiusAU - 1e-9)
                         #expect(a.radiusAU <= coast.maximumRadiusAU + 1e-9)
                     }
