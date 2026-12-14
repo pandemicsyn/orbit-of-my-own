@@ -55,23 +55,29 @@ public struct OfflineReconciliationSummary: Equatable, Sendable {
 /// is never edited directly. A rejected transition throws while leaving the
 /// caller's original envelope available as the recovery point.
 public struct OfflineReconciler: Sendable {
-    public static let prototypeGameSecondsPerRealSecond: Int64 = 86_400
+    /// A captain reading the board gets an hour and a half per posting.
+    /// Only an approved itinerary or flight authorizes the faster clock.
+    public static let dockSecondsPerDay: Int64 = 60
+    public static func rate(for state: GameState) -> Int64 {
+        let day = CoreLoopCommandHandler.gameDaySeconds
+        return state.isTravelling || state.orders.active != nil ? day : day / dockSecondsPerDay
+    }
     public static let defaultMaxOfflineGameSeconds: Int64 = 365 * 86_400
     // More than a complete itinerary through the current network. Bound the
     // number of simulated midnights even if a checkpoint has a corrupt ETA.
     private static let travelSafetyLimit: Int64 = 50 * 365 * 86_400
 
     public let clock: any UnixWallClock
-    public let gameSecondsPerRealSecond: Int64
+    private let rateOverride: Int64?
     public let maxOfflineGameSeconds: Int64?
 
     public init(
         clock: any UnixWallClock,
-        gameSecondsPerRealSecond: Int64 = OfflineReconciler.prototypeGameSecondsPerRealSecond,
+        gameSecondsPerRealSecond: Int64? = nil,
         maxOfflineGameSeconds: Int64? = nil
     ) {
         self.clock = clock
-        self.gameSecondsPerRealSecond = gameSecondsPerRealSecond
+        self.rateOverride = gameSecondsPerRealSecond
         self.maxOfflineGameSeconds = maxOfflineGameSeconds
     }
 
@@ -80,7 +86,7 @@ public struct OfflineReconciler: Sendable {
         catalog: GameCatalog,
         commandHandler: any GameCommandHandling
     ) throws -> OfflineReconciliationSummary {
-        guard gameSecondsPerRealSecond >= 0, (maxOfflineGameSeconds ?? 0) >= 0 else {
+        guard (rateOverride ?? 0) >= 0, (maxOfflineGameSeconds ?? 0) >= 0 else {
             throw OfflineReconciliationError.invalidConfiguration
         }
 
@@ -95,6 +101,7 @@ public struct OfflineReconciler: Sendable {
         }
 
         let wallNow = clock.nowUnixSeconds()
+        let gameSecondsPerRealSecond = rateOverride ?? Self.rate(for: saved)
         let elapsedRealSeconds = Self.saturatingPositiveDifference(
             later: wallNow,
             earlier: loadedEnvelope.savedAtUnixSeconds

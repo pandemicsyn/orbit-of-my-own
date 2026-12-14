@@ -547,7 +547,7 @@ struct SpaceTraderTests {
         let ship = try #require(restored.state.player.ownedShips[shipID])
         let basis = try ship.basis(of: water, quantity: 2)
         #expect(basis.openingCost == 34)
-        #expect(restored.state.currentTime.elapsedSeconds == store.state.currentTime.elapsedSeconds + 86_400)
+        #expect(restored.state.currentTime.elapsedSeconds == store.state.currentTime.elapsedSeconds + 1_440)
         #expect(repository.savedEnvelope?.schemaVersion == SaveEnvelope.currentSchemaVersion)
         #expect(GameStore.defaultSaveURL().lastPathComponent == "captain-v5.json")
     }
@@ -726,11 +726,34 @@ struct SpaceTraderTests {
     }
 
     @Test @MainActor
+    func readingTheBoardUsesDockPaceAcrossWindowsAndReloads() throws {
+        let clock = FixedClock(now: 1_000)
+        let repo = MemoryRepository(loadResult: .missing)
+        let game = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: clock, uptime: { 50 })
+        let original = game.state
+        game.startClock()
+        #expect(game.mapClock.rate == 1_440)
+        _ = game.tick(realSeconds: 30)
+        #expect(game.state.currentTime.elapsedSeconds == original.currentTime.elapsedSeconds + 43_200)
+        #expect(game.state.board == original.board)
+        game.enterBackground()
+        let checkpoint = try #require(repo.savedEnvelope)
+        clock.now += 30
+        let reopened = GameStore(scenario: GameContent.coreLoop,
+                                 repository: MemoryRepository(loadResult: .loaded(checkpoint)), clock: clock)
+        #expect(reopened.state.currentTime == original.currentTime.addingDays(1))
+        #expect(reopened.state.board == original.board)
+        game.startClock()
+        #expect(game.state == reopened.state)
+        game.stopClock()
+    }
+
+    @Test @MainActor
     func dockedOfflineNoticeDescribesMarketChangesOnce() throws {
         let clock = FixedClock(now: 1_000)
         let game = GameStore(scenario: GameContent.coreLoop, repository: nil, clock: clock, uptime: { 50 })
         game.enterBackground()
-        clock.now += 600
+        clock.now += 86_400
         game.startClock()
         game.stopClock()
         let recap = try #require(game.persistenceNotice?.message)
@@ -1218,7 +1241,7 @@ extension SpaceTraderTests {
         uptime += 0.25
         #expect(store.send(.setPaused(true)).wasAccepted)
         #expect(!store.isClockRunning)
-        #expect(store.state.currentTime.elapsedSeconds == start.elapsedSeconds + 21_600)
+        #expect(store.state.currentTime.elapsedSeconds == start.elapsedSeconds + 360)
         let frozen = store.state
         uptime += 500
         #expect(store.mapClock.value(at: uptime) == Double(frozen.currentTime.elapsedSeconds))
@@ -1235,7 +1258,7 @@ extension SpaceTraderTests {
         #expect(reopened.persistenceNotice == nil)
         #expect(reopened.send(.setPaused(false)).wasAccepted)
         #expect(reopened.isClockRunning)
-        uptime += 1
+        uptime += 60
         reopened.stopClock()
         #expect(reopened.state.currentTime == frozen.currentTime.addingDays(1))
         #expect(repo.savedEnvelope?.state == reopened.state)
@@ -1250,14 +1273,14 @@ extension SpaceTraderTests {
         let a = UUID(), b = UUID()
         store.showWindow(a)
         store.showWindow(b)
-        uptime += 2
+        uptime += 120
         store.beginOrderReview(a)
         uptime += 300
         store.hideWindow(a)
         #expect(!store.isReviewingOrders)
         #expect(store.isClockRunning)
         #expect(store.state.currentTime == start.addingDays(2))
-        uptime += 3
+        uptime += 180
         store.hideWindow(b)
         #expect(!store.isClockRunning)
         #expect(store.state.currentTime == start.addingDays(5))

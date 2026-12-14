@@ -47,6 +47,7 @@ struct OrderControls: View {
                 .keyboardShortcut("p", modifiers: .command)
                 .accessibilityLabel(state.isPaused ? "Resume simulation" : "Pause simulation")
                 .accessibilityIdentifier("clock.toggle")
+                .accessibilityValue(store.paceLabel)
                 .help(state.isPaused ? "Resume time, including offline progress" : "Freeze time, including offline progress")
                 TimelineView(.animation(minimumInterval: 1.0 / 15,
                                         paused: !store.isClockRunning || !store.canCompress)) { _ in
@@ -180,7 +181,7 @@ struct OrderControls: View {
         if compact { return GameTimeText.stamp(date) }
         let watches = orders.watches.count
         if watches > 0 { return "\(watches) price \(watches == 1 ? "alert" : "alerts") armed" }
-        if state.isTravelling { return state.passage != nil ? "Starliner service" : "In transit" }
-        return "Live · 1 day per second"
+        if state.isTravelling { return (state.passage != nil ? "Starliner" : "In transit") + " · " + store.paceLabel }
+        return "Docked · " + store.paceLabel
     }
 }

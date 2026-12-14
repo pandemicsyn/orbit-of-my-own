@@ -77,8 +77,6 @@ enum StorePersistenceNotice: Equatable, Sendable {
 @MainActor
 @Observable
 final class GameStore {
-    static let prototypeGameSecondsPerRealSecond = OfflineReconciler.prototypeGameSecondsPerRealSecond
-
     private(set) var state: GameState
     let catalog: GameCatalog
     let transferPlanner: GameTransferPlanner
@@ -108,7 +106,13 @@ final class GameStore {
     private var needsRecoveryCopy = false
     private let clock: any UnixWallClock
     private let uptime: () -> TimeInterval
-    private let gameSecondsPerRealSecond: Int64
+    private let rateOverride: Int64?
+    private var gameSecondsPerRealSecond: Int64 { rateOverride ?? OfflineReconciler.rate(for: state) }
+    var paceLabel: String {
+        if state.isPaused { return "Paused" }
+        if canCompress { return clockSpeed == .x1 ? "1 day/sec" : "\(clockSpeed.rawValue) days/sec" }
+        return "1 day/min"
+    }
     @ObservationIgnored weak var sound: GameSound?
     @ObservationIgnored var pendingSoundSummary = false
     @ObservationIgnored private var clockTask: Task<Void, Never>?
@@ -128,7 +132,7 @@ final class GameStore {
         scenario: GameScenario,
         repository: (any GameSaveRepository)?,
         clock: any UnixWallClock,
-        gameSecondsPerRealSecond: Int64 = GameStore.prototypeGameSecondsPerRealSecond,
+        gameSecondsPerRealSecond: Int64? = nil,
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
         let calculator = DeterministicTransferCalculator()
@@ -149,7 +153,7 @@ final class GameStore {
         transferPlanner: GameTransferPlanner,
         repository: (any GameSaveRepository)?,
         clock: any UnixWallClock,
-        gameSecondsPerRealSecond: Int64 = GameStore.prototypeGameSecondsPerRealSecond,
+        gameSecondsPerRealSecond: Int64? = nil,
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
         state = scenario.initialState
@@ -159,7 +163,7 @@ final class GameStore {
         self.repository = repository
         self.clock = clock
         self.uptime = uptime
-        self.gameSecondsPerRealSecond = max(0, gameSecondsPerRealSecond)
+        self.rateOverride = gameSecondsPerRealSecond.map { max(0, $0) }
         restoreIfAvailable()
         resetClock(at: uptime())
     }
@@ -406,7 +410,7 @@ final class GameStore {
     private func reconcile(_ envelope: SaveEnvelope) throws {
         let reconciler = OfflineReconciler(
             clock: clock,
-            gameSecondsPerRealSecond: gameSecondsPerRealSecond
+            gameSecondsPerRealSecond: rateOverride
         )
         let summary = try reconciler.reconcile(
             envelope,

@@ -429,7 +429,7 @@ extension ScheduledTradingTests {
         try game.send(.watch(watch))
         #expect(game.state.orders.watches == [watch])
         let wait = (flare.endsAt.elapsedSeconds - game.now.elapsedSeconds) / day
-        let overnight = try game.sleep(wait, cap: wait * day)
+        let overnight = try game.sleep(wait * OfflineReconciler.dockSecondsPerDay, cap: wait * day)
         #expect(overnight.state.orders.unread == 1)
         #expect(overnight.state.orders.latest?.signal == watch)
         #expect(overnight.state.orders.watches.isEmpty)

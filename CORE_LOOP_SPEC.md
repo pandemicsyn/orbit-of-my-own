@@ -190,7 +190,7 @@ Advancing time updates every market. If the interval crosses `arrivesAt`, the ac
 
 Core simulation time is elapsed game seconds from the existing documented epoch. No package target reads `Date.now` directly.
 
-For the prototype, game pacing is authored and replaceable. The initial presentation target is one game day per real second while the app is active, making realistic interplanetary journeys observable in minutes. This is explicitly a playtest value, not a permanent economy promise.
+While docked with no approved orders, one real minute advances one game day. A board lasts 90 minutes. Travel, Starliners and approved orders run at one game day per second at ×1. The same pace applies while away. At the next decision the clock returns to dock pace or honors an order stop.
 
 The player can wait at port until a more efficient departure. The comparison includes waiting time, required top-up, reserve, expected net and any lost bonus or expired order. A flight preview moves only the display clock and leaves the ship docked.
 

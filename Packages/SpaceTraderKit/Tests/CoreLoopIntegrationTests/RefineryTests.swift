@@ -312,7 +312,7 @@ extension RefineryTests {
         try game.send(.watch(watch))
         #expect(try game.sleep().state == game.state)
         try game.resume()
-        let offline = try game.sleep(365)
+        let offline = try game.sleep(365 * OfflineReconciler.dockSecondsPerDay)
         let crossing = try #require(offline.state.orders.latest?.date)
         #expect(offline.state.orders.latest?.signal == watch)
         #expect(crossing.elapsedSeconds.isMultiple(of: day))
