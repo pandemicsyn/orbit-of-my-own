@@ -11,6 +11,9 @@ private enum GameSurface {
 struct ContentView: View {
     let store: GameStore
     var startInDock = false
+    #if os(macOS)
+    var companion: GameCompanion?
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     @Environment(\.appearsActive) private var appearsActive
@@ -42,9 +45,7 @@ struct ContentView: View {
         }
         .environment(\.openOrders, OrdersOpener { request in
             console(STOpen)
-            store.beginOrderReview(windowID)
-            // A shortcut can reopen the desk before the old tab finishes dismissing.
-            orders = (UUID(), request)
+            presentOrders(request)
         })
         .disabled(orders != nil)
         .accessibilityHidden(orders != nil)
@@ -67,6 +68,17 @@ struct ContentView: View {
         }
         .environment(\.consoleSound, console)
         .preferredColorScheme(.dark)
+        #if os(macOS)
+        .background {
+            if let companion {
+                CompanionWindow(companion: companion, reviewing: orders != nil) {
+                    showingSound = false
+                    guard orders == nil, !store.needsLicense else { return }
+                    presentOrders(.desk)
+                }
+            }
+        }
+        #endif
         .onChange(of: phase == .active && appearsActive, initial: true) { _, active in
             if active { GameSound.shared.focus(store, window: windowID) }
             else { GameSound.shared.release(window: windowID) }
@@ -74,8 +86,17 @@ struct ContentView: View {
         .onDisappear {
             GameSound.shared.release(window: windowID)
             orders = nil
+            #if os(macOS)
+            if companion != nil { store.endOrderReview(windowID); return }
+            #endif
             store.hideWindow(windowID)
         }
+    }
+
+    private func presentOrders(_ request: OrdersRequest) {
+        store.beginOrderReview(windowID)
+        // A shortcut can reopen the desk before the old tab finishes dismissing.
+        orders = (UUID(), request)
     }
 
     private func closeOrders() {
@@ -140,7 +161,11 @@ struct ContentView: View {
         .environment(\.openWire, WireOpener { console(STOpen); wire = $0 })
         .preferredColorScheme(.dark)
         .onAppear {
+            #if os(macOS)
+            if companion == nil { store.showWindow(windowID) }
+            #else
             store.showWindow(windowID)
+            #endif
             if store.arrivalSummary != nil { tab = .ledger }
         }
         .onChange(of: store.state.orders.active != nil) { _, active in

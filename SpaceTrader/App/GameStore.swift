@@ -418,7 +418,10 @@ final class GameStore {
         lastEvents = summary.events
         captureArrival(from: summary.events)
         if summary.advancedGameSeconds > 0 {
-            pendingSoundSummary = SoundScene.needsSummary(from: envelope.state, to: state, events: summary.events)
+            // Silent dashboard visits can reconcile more than once before
+            // a game window gets audio focus and consumes the summary.
+            pendingSoundSummary = pendingSoundSummary ||
+                SoundScene.needsSummary(from: envelope.state, to: state, events: summary.events)
             persistenceNotice = .offlineProgress(
                 gameSeconds: summary.advancedGameSeconds,
                 wasCapped: summary.wasCapped,
