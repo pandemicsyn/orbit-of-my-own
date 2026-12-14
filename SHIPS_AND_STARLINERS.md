@@ -16,7 +16,9 @@ Open **Jobs** for the buyer’s terms. You can keep the spare machine or sell it
 
 The Pipit and Petrel have a berth for **one paying passenger**. A charter combines the named passenger with their consignment. Their seat stays available with a full hold. The quoted payment includes the fare. Speed and reputation bonuses apply to the freight portion. The flight manifest and arrival ledger show the split.
 
-The eight charters cover all six ports. Each depends on local stock, demand and a flight that can meet the deadline. **Orders** can fly a charter while you’re away. If the passenger or terms change before departure, the order stops for review. To travel without taking your own ship, [buy a Starliner ticket](#ride-a-starliner).
+Fourteen passengers have charters across the six ports. On Mars, you can take Jules and his tug cells to Earth-Luna or bring Kofi and his signal relays back to Ceres. On Venus, Mira needs to deliver cloud records to Earth-Luna and Rafi needs a ride to the bakery on Mercury.
+
+Jobs appear when the source has stock, the buyer needs the goods and a flight can meet the deadline. **Orders** can fly a charter while you’re away. If the passenger or terms change before departure, the order stops for review. To travel without taking your own ship, [buy a Starliner ticket](#ride-a-starliner).
 
 Open **Hangar** from the station, select the **Docked** badge or press **⌘6** to manage your ships.
 

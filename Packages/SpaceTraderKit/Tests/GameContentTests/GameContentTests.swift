@@ -4,6 +4,38 @@ import GameCore
 import Testing
 
 struct GameContentTests {
+    @Test func eachPassengerHasAnIndependentPortraitAndAPlayableBooking() throws {
+        let profiles = PassengerProfile.all
+        let passengers = GameContent.newCareer.catalog.freightLanes.compactMap(\.passenger)
+        let ids = Set(profiles.map(\.id))
+        let art = Set(profiles.map(\.art))
+        #expect(ids.count == profiles.count)
+        #expect(art.count == profiles.count)
+        #expect(art.isDisjoint(with: AssetManifest.captainPortraits))
+        #expect(art.isSubset(of: AssetManifest.all))
+        #expect(Set(passengers.compactMap(\.portrait)) == ids)
+        for guest in passengers {
+            let profile = try #require(guest.profile)
+            #expect(guest.name == profile.name && guest.role == profile.role)
+            #expect(!profile.bio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    @Test func savedBookingNumbersStayWithTheSamePeople() {
+        // Published numbers live in signed manifests and old receipts.
+        let names = ["Jo Ibarra", "Lale Okafor", "Tess Lin", "Jules Ortiz", "Sora Nadir", "Mira Sen", "Dev Park",
+                     "Ari Bell", "Inés Batra", "Rafi Haddad", "Kofi Mensah", "Nell Ward", "Ivo Novak", "Emil Voss"]
+        func booking(_ number: Int?) -> CabinBooking {
+            CabinBooking("Guest", role: "Visitor", fare: 50, portrait: number, request: "Boarding", arrival: "Arrived")
+        }
+        for (id, name) in names.enumerated() {
+            #expect(booking(id).profile?.name == name)
+        }
+        #expect(booking(nil).profile == nil)
+        #expect(booking(-1).profile == nil)
+        #expect(booking(Int.max).profile == nil)
+    }
+
     @Test
     func ceresTradingRoomIsCompleteAndDeterministic() {
         let first = GameContent.coreLoop

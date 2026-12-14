@@ -1171,6 +1171,22 @@ extension SpaceTraderTests {
     }
 
     @Test @MainActor
+    func passengerPortraitsLoadAtBothCabinSizes() throws {
+        let guests = GameContent.newCareer.catalog.freightLanes.compactMap(\.passenger)
+        for guest in guests {
+            let profile = try #require(guest.profile)
+            let texture = SKTexture(imageNamed: profile.art.rawValue)
+            #expect(texture.size() == CGSize(width: 256, height: 256), "\(profile.name)")
+            for side: CGFloat in [40, 62] {
+                let renderer = ImageRenderer(content: CabinPortrait(guest: guest, side: side))
+                renderer.scale = 2
+                let rendered = try #require(renderer.cgImage)
+                #expect(rendered.width == Int(side * 2) && rendered.height == Int(side * 2))
+            }
+        }
+    }
+
+    @Test @MainActor
     func portraitRosterIsCompleteAndAvailableInTheApp() throws {
         let all = CaptainPortrait.allCases
         #expect(all.count == 10)

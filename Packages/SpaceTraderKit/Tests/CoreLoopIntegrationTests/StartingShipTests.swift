@@ -149,6 +149,7 @@ struct StartingShipTests {
         let charters = scenario.catalog.freightLanes.filter { $0.passenger != nil }
         #expect(Set(charters.map(\.origin)) == Set(scenario.catalog.stations.keys))
         for lane in charters {
+            let passenger = try #require(lane.passenger?.profile)
             var game = try OrderTestRun()
             game.catalog = scenario.catalog
             game.state = scenario.initialState
@@ -169,7 +170,9 @@ struct StartingShipTests {
             }
             #expect(plan.forecast.net > 0 && plan.affordable, "\(hull.displayName) · \(lane.name)")
             try game.send(.schedule(.route([ScheduledLeg(plan: plan)]), ship: game.ship))
+            #expect(game.state.activeJourney?.manifest.passenger?.profile?.id == passenger.id)
             let settled = try #require(try game.sleep().state.ledger.latest)
+            #expect(settled.manifest.passenger?.profile?.art == passenger.art)
             #expect(settled.realizedNet == plan.forecast.net)
             #expect(settled.passengerFare == lane.passenger?.fare)
             let offer = try #require(plan.offer)

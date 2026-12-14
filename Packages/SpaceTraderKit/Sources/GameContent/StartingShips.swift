@@ -32,58 +32,100 @@ extension ShippingNetwork {
             FreightLane("Relief engineer", id: .reliefEngineer, from: ceres, to: mars, cargo: water,
                         quantity: 6, reserve: 138, payment: 1_040, days: 1_600, earlyDays: 640, earlyBonus: 125,
                         priorityDays: 535, priorityBonus: 270, passenger: .init(
-                            "Jo Ibarra", role: "Pump engineer", fare: 360, portrait: 0,
+                            .joIbarra, fare: 360,
                             request: "The liner gets in a shift too late. Can you take me and six drums of coolant to Arcadia?",
                             arrival: "They saved me a locker by the pump room. Thanks for getting me here."
                         )),
             FreightLane("Garden passage", id: .gardenPassage, from: ceres, to: venus, cargo: water,
                         quantity: 8, reserve: 176, payment: 1_660, days: 2_240, earlyDays: 1_325, earlyBonus: 240,
                         priorityDays: 920, priorityBonus: 390, passenger: .init(
-                            "Lale Okafor", role: "Orchard keeper", fare: 610, portrait: 1,
+                            .laleOkafor, fare: 610,
                             request: "I owe the aerostat eight drums for the new trees. There’s a terrace above the orchard I think you’d like.",
                             arrival: "Take the green lift to the top. You can see the whole orchard from there."
                         )),
             FreightLane("Lunar watch", id: .lunarWatch, from: ceres, to: earth, cargo: water,
                         quantity: 6, reserve: 156, payment: 1_330, days: 1_940, earlyDays: 1_040, earlyBonus: 190,
                         priorityDays: 750, priorityBonus: 345, passenger: .init(
-                            "Tess Lin", role: "Relief captain", fare: 475, portrait: 2,
+                            .tessLin, fare: 475,
                             request: "My packet’s still at Gateway. Take me back with six drums for the dock and I’ll cover a private berth.",
                             arrival: "That green light on the far pier is my old girl. I can take it from here."
                         )),
             FreightLane("Tug handover", id: .tugHandover, from: mars, to: earth, cargo: cells,
                         quantity: 12, reserve: 137, payment: 1_190, days: 990, earlyDays: 545, earlyBonus: 125,
                         priorityDays: 378, priorityBonus: 235, passenger: .init(
-                            "Jules Ortiz", role: "Tug pilot", fare: 290, portrait: 3,
+                            .julesOrtiz, fare: 290,
                             request: "The tug needs fresh cells and a new pilot. I can do the second part.",
                             arrival: "See the little red boat under the gantry? That’s my next command."
                         )),
             FreightLane("First rehearsal", id: "cabin.rehearsal", from: earth, to: mars, cargo: food,
                         quantity: 4, reserve: 130, payment: 950, days: 980, earlyDays: 510, earlyBonus: 155,
                         priorityDays: 350, priorityBonus: 315, passenger: .init(
-                            "Sora Nadir", role: "Cellist", fare: 380, portrait: 4,
+                            .soraNadir, fare: 380,
                             request: "My quartet is waiting on Mars. We promised to bring supper for the stage crew.",
                             arrival: "Two tickets at the door under your ship’s name. Bring a friend."
                         )),
             FreightLane("Cloud survey", id: "cabin.cloud-survey", from: venus, to: earth, cargo: mail,
                         quantity: 5, reserve: 102, payment: 990, days: 790, earlyDays: 382, earlyBonus: 120,
                         priorityDays: 255, priorityBonus: 235, passenger: .init(
-                            "Mira Sen", role: "Atmospheric scientist", fare: 320, portrait: 5,
+                            .miraSen, fare: 320,
                             request: "Five pods of cloud records. The panel wants me in the room when they open them.",
                             arrival: "The first image came through. You can see our wake above the clouds."
                         )),
             FreightLane("Mirror crew", id: "cabin.mirror-crew", from: mercury, to: venus, cargo: machinery,
                         quantity: 2, reserve: 129, payment: 1_490, days: 585, earlyDays: 271, earlyBonus: 150,
                         priorityDays: 165, priorityBonus: 290, passenger: .init(
-                            "Dev Park", role: "Optics fitter", fare: 655, portrait: 6,
+                            .devPark, fare: 655,
                             request: "The mirror motors have to go up together. I’m the one who knows which way round.",
                             arrival: "Give me a day and you’ll see both mirrors tracking from orbit."
                         )),
             FreightLane("Night shift home", id: "cabin.night-shift", from: callisto, to: ceres, cargo: cells,
                         quantity: 8, reserve: 155, payment: 1_890, days: 4_650, earlyDays: 2_700, earlyBonus: 310,
                         priorityDays: 1_680, priorityBonus: 610, passenger: .init(
-                            "Ari Bell", role: "Ice cutter", fare: 790, portrait: 7,
+                            .ariBell, fare: 790,
                             request: "My tour is up. I promised the rail crew a bank of fresh cells when I got home.",
                             arrival: "I’d forgotten how the floor shakes when the ore train comes through."
+                        )),
+            FreightLane("Lift inspection", id: "cabin.lift-inspection", from: earth, to: venus, cargo: machinery,
+                        quantity: 2, reserve: 105, payment: 1_010, days: 790, earlyDays: 324, earlyBonus: 115,
+                        priorityDays: 192, priorityBonus: 195, passenger: .init(
+                            .inesBatra, fare: 340,
+                            request: "The orchard lift stops a handspan below the floor. Two crates of shims and I can put that right.",
+                            arrival: "My sister’s on the platform with a spirit level. She’s been waiting all week to prove me wrong."
+                        )),
+            FreightLane("First bake", id: "cabin.first-bake", from: venus, to: mercury, cargo: food,
+                        quantity: 4, reserve: 120, payment: 1_270, days: 560, earlyDays: 260, earlyBonus: 140,
+                        priorityDays: 160, priorityBonus: 240, passenger: .init(
+                            .rafiHaddad, fare: 475,
+                            request: "Helios finally has a bread oven. Give me a bunk and room for four sacks of flour. I’ll mind the starter.",
+                            arrival: "If you’re awake when the foundry changes shifts, follow your nose. I owe you a loaf."
+                        )),
+            FreightLane("Signal lamps", id: "cabin.signal-lamps", from: mars, to: ceres, cargo: machinery,
+                        quantity: 2, reserve: 98, payment: 1_575, days: 1_950, earlyDays: 1_040, earlyBonus: 175,
+                        priorityDays: 780, priorityBonus: 320, passenger: .init(
+                            .kofiMensah, fare: 510,
+                            request: "A whole bend of the ore line’s gone dark. I’ve got the relays in two crates. Can we go together?",
+                            arrival: "See those three lights in a row? There should be four. Hand me my chalk."
+                        )),
+            FreightLane("Last collection", id: "cabin.last-collection", from: mercury, to: venus, cargo: mail,
+                        quantity: 3, reserve: 86, payment: 1_410, days: 650, earlyDays: 280, earlyBonus: 130,
+                        priorityDays: 172, priorityBonus: 205, passenger: .init(
+                            .nellWard, fare: 720,
+                            request: "Three sacks for the families who moved up to the clouds. The little blue bag stays with me.",
+                            arrival: "That woman by the lift used to live above the post office. I’ve got a letter for her."
+                        )),
+            FreightLane("Assay samples", id: "cabin.assay-samples", from: callisto, to: mars, cargo: ore,
+                        quantity: 6, reserve: 380, payment: 1_850, days: 5_100, earlyDays: 2_650, earlyBonus: 225,
+                        priorityDays: 1_750, priorityBonus: 360, passenger: .init(
+                            .ivoNovak, fare: 865,
+                            request: "Six ore samples for the Arcadia lab. Please keep the seals on. I have to open them in front of the buyers.",
+                            arrival: "See the green seam? Dad used to bring home stones just like these."
+                        )),
+            FreightLane("Pier recordings", id: "cabin.pier-recordings", from: earth, to: ceres, cargo: mail,
+                        quantity: 4, reserve: 78, payment: 1_790, days: 2_260, earlyDays: 1_135, earlyBonus: 175,
+                        priorityDays: 820, priorityBonus: 285, passenger: .init(
+                            .emilVoss, fare: 895,
+                            request: "Four mail pods of dock recordings for the Ceres archive. Any chance of a berth near the engines?",
+                            arrival: "I caught the exact moment your drive cut out and the station took over. Want a copy?"
                         )),
             FreightLane("Arcadia pump skids", id: "lift.pump-skids", from: mars, to: ceres, cargo: machinery,
                         quantity: 16, reserve: 97, payment: 5_950, days: 2_180, earlyDays: 1_380, earlyBonus: 590,

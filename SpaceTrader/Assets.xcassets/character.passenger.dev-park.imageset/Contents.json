@@ -1,0 +1,6 @@
+{
+  "images" : [
+    { "filename" : "character.passenger.dev-park.png", "idiom" : "universal", "scale" : "1x" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}

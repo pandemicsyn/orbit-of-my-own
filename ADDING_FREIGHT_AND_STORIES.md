@@ -21,9 +21,11 @@ FreightLane(
 
 ### Give a passenger a consignment
 
-Add `passenger: CabinBooking(...)` to the lane, as in [Relief engineer](Packages/SpaceTraderKit/Sources/GameContent/StartingShips.swift). This adds the passenger berth requirement. The posted payment includes the fixed fare. Set the fare above zero and below the base payment. Prices, cargo and deadlines stay on the lane. The fare takes no hold space, and bonuses apply to the freight portion. A charter counts as one delivery.
+Add `passenger: .init(.joIbarra, fare: 360, request: …, arrival: …)` to a lane, as in [Relief engineer](Packages/SpaceTraderKit/Sources/GameContent/StartingShips.swift). This adds the passenger berth requirement. The posted payment includes the fixed fare. Set the fare above zero and below the base payment. Prices, cargo and deadlines stay on the lane. The fare takes no hold space, and bonuses apply to the freight portion. A charter counts as one delivery.
 
-Write a name, role, request and arrival line. The optional [portrait](ArtSource/SHIPS.md#cabin-passengers) is a zero-based index into the two rows of four. Leave it empty for a generic profile. A change to dialogue or portrait preserves a waiting order. A changed passenger or fare requires a fresh approval. Once the ship leaves, its signed manifest fixes the terms.
+Give each person a permanent numeric ID, a portrait key, a name, a trade and a short bio in [PassengerProfile.swift](Packages/SpaceTraderKit/Sources/GameContent/PassengerProfile.swift). Add the profile to `all` and package its [portrait](ArtSource/Passengers/PROMPTS.md). Keep published numbers assigned to the same people. A saved booking uses the number regardless of how you arrange the portraits or sort the cast.
+
+Keep the request and arrival lines on the charter. The bio helps writers and artists and stays out of saves and the game UI. Unrecognized or missing IDs show a generic silhouette. A change to dialogue or portrait preserves a waiting order. A changed passenger or fare requires a fresh approval. Once the ship leaves, its signed manifest fixes the terms.
 
 ## 2. Write an introduction and a follow-up
 

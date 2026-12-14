@@ -157,7 +157,7 @@ For the [visit tests](SpaceTraderTests/PortTests.swift), add the same `SWIFT_ACT
 8. Inspect a worn ship under **Shipyard → Used**. Compare the asking price plus service and a full tank against a new ship. Trade it, buy it back at the same station and recover the original equipment from local storage. Check **Log** after a reload.
 
 9. Select **Shipyard → All models**. Compare the four builder groups with **By price**. Confirm all eleven hulls appear, including the Meridian Cicada. The Pipit’s Ceres trial should quote the Mars charter. In the dock tour load machinery into a Yoke, then unload it in stages. Only machinery fills the visible frame.
-10. Fly **Under My Own Name** to Mars and **Off Watch** to Venus. Match the passenger portrait at booking and arrival. Compare the freight and fare lines with the combined payout. Repeat under **Orders** and check that the guest disembarks once.
+10. Fly **Under My Own Name** to Mars and **Off Watch** to Venus. Match the passenger portrait at booking, in flight and on arrival. From Mars, try **Signal lamps** back to Ceres with Kofi Mensah. Check for the yellow chalk behind his ear. Compare the freight and fare lines with the combined payout. Repeat under **Orders** and check that the guest disembarks once.
 
 The [ownership tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipOwnershipTests.swift) cover an additional model, restricted mounts, local and remote berths, appraisals, stale offers, locker inventory, capacity conflicts, fuel, profit, wear and save round trips.
 

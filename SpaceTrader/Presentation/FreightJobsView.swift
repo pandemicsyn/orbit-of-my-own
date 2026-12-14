@@ -538,13 +538,9 @@ struct CabinPortrait: View {
 
     var body: some View {
         Group {
-            if let index = guest.portrait, (0..<8).contains(index) {
-                Image(AssetManifest.cabinPortraits.rawValue)
-                    .resizable().interpolation(.high)
-                    .frame(width: side * 4, height: side * 2)
-                    .offset(x: -CGFloat(index % 4) * side, y: -CGFloat(index / 4) * side)
-                    .frame(width: side, height: side, alignment: .topLeading)
-                    .clipped()
+            if let profile = guest.profile {
+                Image(profile.art.rawValue)
+                    .resizable().interpolation(.high).frame(width: side, height: side)
             } else {
                 Image(systemName: "person.crop.square")
                     .resizable().scaledToFit().frame(width: side, height: side)

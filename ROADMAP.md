@@ -2,7 +2,7 @@
 
 **December 2026.** Captain registration, regular customers, scheduled solo trading, a persistent pause, the [first sound pass](#sound-and-arrival-calls) and [ship ownership and customization](#3-ships-with-a-history) are playable on iPad and Mac. The first map experiments are a short shift out of Ceres, a second independent Belt port at Vesta and a first expedition beyond Jupiter to Titan.
 
-**Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [six working ports](ArtSource/PORTS.md), [six commodities, 43 standing contracts and a project export](ECONOMY_PLAN.md), [eleven hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
+**Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [six working ports](ArtSource/PORTS.md), [six commodities, 49 standing contracts and a project export](ECONOMY_PLAN.md), [eleven hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
 
 The first five passes are playable. The [Ceres refinery](#4-permanent-projects) gives the new ships a nearby reason to trade. Two directions remain open for the next pass. Try a [short shift in the Belt](#start-at-ceres) for the solo captain, or put a second ship to work with [one hired captain](#6-first-hired-captain).
 
@@ -77,9 +77,9 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **Playable.** The two Independent Traders now take different ships out of Ceres. The young captain buys a two-seat Kite Pipit and starts with a working passenger bound for Mars. The ex-Navy captain takes a Pelagic Petrel to Venus with an orchard keeper. The original Cicada is a Meridian light freighter with room for twelve water. [All six backgrounds](SHIPS_AND_STARLINERS.md#first-ships) have a funded first dispatch.
 
-**Shipyard.** Browse **All models** by builder or price. All eight original ships remain available. The three additions have distinct shapes and cabin sounds. Eight named charters use a passenger berth and a small consignment. The Caldera Yoke carries up to eighteen machinery crates, with two jobs that require its external lift frame. The crew loads its visible sling at the dock.
+**Shipyard.** Browse **All models** by builder or price. All eight original ships remain available. The three additions have distinct shapes and cabin sounds. Fourteen travelers have [individual portraits](ArtSource/Passengers/PROMPTS.md) and a charter for one berth and a small consignment. The Caldera Yoke carries up to eighteen machinery crates, with two jobs that require its external lift frame. The crew loads its visible sling at the dock.
 
-**Verified.** The [first ship tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) fly every charter on both passenger ships, check fare settlement through an offline arrival and exercise both kinds of cargo space on the Yoke. The [balance survey](ECONOMY_PLAN.md#verification-and-balance) checks all 43 standing contracts. Add a survey tender or a deep-range carrier once a route supports it.
+**Verified.** The [first ship tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) fly every charter on both passenger ships, check fare settlement through an offline arrival and exercise both kinds of cargo space on the Yoke. The [balance survey](ECONOMY_PLAN.md#verification-and-balance) checks all 49 standing contracts. Add a survey tender or a deep-range carrier once a route supports it.
 
 ## 6. First hired captain
 

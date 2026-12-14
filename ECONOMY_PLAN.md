@@ -1,6 +1,6 @@
 # Making a living with freight
 
-Six working ports trade six commodities. The 43 standing contracts include eight passenger charters and two external lift jobs. [North Cut](#north-cut-refinery) adds an export after construction. [System Wire](WORLD_EVENTS.md) adds temporary orders when stock and transfer windows permit. One captain can own and park [eleven types of ship](SHIPS_AND_STARLINERS.md) and travel between them by Starliner.
+Six working ports trade six commodities. The 49 standing contracts include fourteen passenger charters and two external lift jobs. [North Cut](#north-cut-refinery) adds an export after construction. [System Wire](WORLD_EVENTS.md) adds temporary orders when stock and transfer windows permit. One captain can own and park [eleven types of ship](SHIPS_AND_STARLINERS.md) and travel between them by Starliner.
 
 ## Starting wallets
 
@@ -78,7 +78,7 @@ stockMilli = clamp(stockMilli + producedMilli − consumedMilli + freight,
 
 A port’s pressure label describes the local rate before freight. [Event flows](Packages/SpaceTraderKit/Sources/GameCore/EventMarkets.swift) change production and consumption before the stock update. A local dock strike also sets outside freight to zero for Iron Ore and Machinery during the walkout. A delivery changes the immediate bid, then its effect decays. In the idle fixture all 36 listings still have whole stock and room after 5,000 days.
 
-The tuned base prices are 60 for Mars water, 328 for Venus machinery and 123 for Mercury food. Mercury charges 20 cr per tank unit. This keeps a full Cicada of machinery viable on the cheaper Venus window after a signed job has closed. The [scenario](Packages/SpaceTraderKit/Sources/GameContent/CeresTradingRoom.swift) defines the six goods and fourteen general requests. The [shipping network](Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) adds nineteen requests, eleven ship models and six scheduled passenger services. [StartingShips.swift](Packages/SpaceTraderKit/Sources/GameContent/StartingShips.swift) adds the eight charters and two lift orders.
+The tuned base prices are 60 for Mars water, 328 for Venus machinery and 123 for Mercury food. Mercury charges 20 cr per tank unit. This keeps a full Cicada of machinery viable on the cheaper Venus window after a signed job has closed. The [scenario](Packages/SpaceTraderKit/Sources/GameContent/CeresTradingRoom.swift) defines the six goods and fourteen general requests. The [shipping network](Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) adds nineteen requests, eleven ship models and six scheduled passenger services. [StartingShips.swift](Packages/SpaceTraderKit/Sources/GameContent/StartingShips.swift) adds fourteen charters and two lift orders.
 
 Iron Ore and Mail Pods each occupy one unit. Ore production at Ceres and Callisto supports refinery and drydock orders of up to 240 units. The Swift, Skiff and Sounding have designated mail, cold-chain and tanker work. Ordinary spot markets stay open to any ship with suitable space. The ship’s loaded mass affects the actual fuel bill. A loaded freighter can also need a longer coast, so check the arrival bonus after choosing the load.
 
@@ -155,7 +155,7 @@ A separate twelve-leg run carries the actual wallet, inventories and fuel forwar
 
 ### Buying and returning to ships
 
-The dealer survey uses a full tank and 10,000 cr of operating cash after purchase at 41 dates per model and yard. Each of the 779 visits found a profitable load. A separate check posted, flew and settled each of the 43 contracts profitably at least once.
+The dealer survey uses a full tank and 10,000 cr of operating cash after purchase at 41 dates per model and yard. Each of the 779 visits found a profitable load. A separate check posted, flew and settled each of the 49 contracts profitably at least once. A [charter test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) also flies every passenger on both the Pipit and the Petrel.
 
 The career run starts with the opening wallet and inventory. After the first two Economy deliveries it trades the empty Cicada at Earth-Luna. It then picks single loads by net per elapsed day and pays ordinary Starliner fares to reach dealers and parked ships. It keeps each later purchase and lets the ships wear without paying for an overhaul. The table records the balance immediately after each action.
 
