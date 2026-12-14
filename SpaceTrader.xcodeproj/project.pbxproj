@@ -15,9 +15,11 @@
 		A00000000000000000000204 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000104 /* Assets.xcassets */; };
 		A00000000000000000000290 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000190 /* AppIcon.icon */; };
 		A00000000000000000000205 /* SpaceTraderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000105 /* SpaceTraderTests.swift */; };
+		E00000000000000000000209 /* MenuBarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000109 /* MenuBarTests.swift */; };
 		A00000000000000000000265 /* CeresTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000165 /* CeresTests.swift */; };
 		A00000000000000000000266 /* PortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000166 /* PortTests.swift */; };
 		A00000000000000000000206 /* GameStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000108 /* GameStore.swift */; };
+		E00000000000000000000207 /* GameCompanion.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000107 /* GameCompanion.swift */; };
 		A00000000000000000000207 /* StationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000109 /* StationView.swift */; };
 		673ED1C47C712E340A2D84E6 /* BeltFlightView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 541730559111653B9EEF0851 /* BeltFlightView.swift */; };
 		CB624DF3C4C124D140F0EA9B /* BeltVisuals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A44717C5D63C8C6EF2E13A2 /* BeltVisuals.swift */; };
@@ -47,6 +49,7 @@
 		B00000000000000000000281 /* CaptainRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000181 /* CaptainRegistry.swift */; };
 		B00000000000000000000282 /* CaptainLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000182 /* CaptainLog.swift */; };
 		C00000000000000000000283 /* OrderControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000183 /* OrderControls.swift */; };
+		E00000000000000000000208 /* MenuBarDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000108 /* MenuBarDashboard.swift */; };
 		C00000000000000000000284 /* OrderDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000184 /* OrderDesk.swift */; };
 		C00000000000000000000285 /* RouteDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000185 /* RouteDraft.swift */; };
 		C00000000000000000000286 /* FlightOrderDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000186 /* FlightOrderDesk.swift */; };
@@ -99,11 +102,13 @@
 		A00000000000000000000104 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A00000000000000000000190 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		A00000000000000000000105 /* SpaceTraderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceTraderTests.swift; sourceTree = "<group>"; };
+		E00000000000000000000109 /* MenuBarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000165 /* CeresTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CeresTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000166 /* PortTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000106 /* An Orbit of My Own.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "An Orbit of My Own.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000107 /* SpaceTraderTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpaceTraderTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000108 /* GameStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStore.swift; sourceTree = "<group>"; };
+		E00000000000000000000107 /* GameCompanion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCompanion.swift; sourceTree = "<group>"; };
 		A00000000000000000000109 /* StationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StationView.swift; sourceTree = "<group>"; };
 		541730559111653B9EEF0851 /* BeltFlightView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeltFlightView.swift; sourceTree = "<group>"; };
 		7A44717C5D63C8C6EF2E13A2 /* BeltVisuals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeltVisuals.swift; sourceTree = "<group>"; };
@@ -128,6 +133,7 @@
 		B00000000000000000000181 /* CaptainRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptainRegistry.swift; sourceTree = "<group>"; };
 		B00000000000000000000182 /* CaptainLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptainLog.swift; sourceTree = "<group>"; };
 		C00000000000000000000183 /* OrderControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderControls.swift; sourceTree = "<group>"; };
+		E00000000000000000000108 /* MenuBarDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarDashboard.swift; sourceTree = "<group>"; };
 		C00000000000000000000184 /* OrderDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderDesk.swift; sourceTree = "<group>"; };
 		C00000000000000000000185 /* RouteDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteDraft.swift; sourceTree = "<group>"; };
 		C00000000000000000000186 /* FlightOrderDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightOrderDesk.swift; sourceTree = "<group>"; };
@@ -221,6 +227,7 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000105 /* SpaceTraderTests.swift */,
+				E00000000000000000000109 /* MenuBarTests.swift */,
 				A00000000000000000000165 /* CeresTests.swift */,
 				D00000000000000000000105 /* SoundTests.swift */,
 				A00000000000000000000166 /* PortTests.swift */,
@@ -232,6 +239,7 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000108 /* GameStore.swift */,
+				E00000000000000000000107 /* GameCompanion.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -263,6 +271,7 @@
 				B00000000000000000000181 /* CaptainRegistry.swift */,
 				B00000000000000000000182 /* CaptainLog.swift */,
 				C00000000000000000000183 /* OrderControls.swift */,
+				E00000000000000000000108 /* MenuBarDashboard.swift */,
 				C00000000000000000000184 /* OrderDesk.swift */,
 				C00000000000000000000185 /* RouteDraft.swift */,
 				C00000000000000000000186 /* FlightOrderDesk.swift */,
@@ -435,6 +444,7 @@
 				D00000000000000000000203 /* SoundPanel.swift in Sources */,
 				D00000000000000000000204 /* DockSound.swift in Sources */,
 				A00000000000000000000206 /* GameStore.swift in Sources */,
+				E00000000000000000000207 /* GameCompanion.swift in Sources */,
 				A00000000000000000000207 /* StationView.swift in Sources */,
 				673ED1C47C712E340A2D84E6 /* BeltFlightView.swift in Sources */,
 				CB624DF3C4C124D140F0EA9B /* BeltVisuals.swift in Sources */,
@@ -459,6 +469,7 @@
 				B00000000000000000000281 /* CaptainRegistry.swift in Sources */,
 				B00000000000000000000282 /* CaptainLog.swift in Sources */,
 				C00000000000000000000283 /* OrderControls.swift in Sources */,
+				E00000000000000000000208 /* MenuBarDashboard.swift in Sources */,
 				C00000000000000000000284 /* OrderDesk.swift in Sources */,
 				C00000000000000000000285 /* RouteDraft.swift in Sources */,
 				C00000000000000000000286 /* FlightOrderDesk.swift in Sources */,
@@ -492,6 +503,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A00000000000000000000205 /* SpaceTraderTests.swift in Sources */,
+				E00000000000000000000209 /* MenuBarTests.swift in Sources */,
 				A00000000000000000000265 /* CeresTests.swift in Sources */,
 				D00000000000000000000205 /* SoundTests.swift in Sources */,
 				A00000000000000000000266 /* PortTests.swift in Sources */,

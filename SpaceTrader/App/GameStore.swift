@@ -430,7 +430,9 @@ final class GameStore {
            important || envelope.state.isTravelling || envelope.state.orders.active != nil ||
             envelope.state.board.postedAt != state.board.postedAt ||
             summary.advancedGameSeconds >= CoreLoopCommandHandler.gameDaySeconds {
-            pendingSoundSummary = important
+            // Opening the silent menu can reconcile multiple times before
+            // a game window gets audio focus and consumes this summary.
+            pendingSoundSummary = pendingSoundSummary || important
             persistenceNotice = .offlineProgress(
                 gameSeconds: summary.advancedGameSeconds,
                 wasCapped: summary.wasCapped,
