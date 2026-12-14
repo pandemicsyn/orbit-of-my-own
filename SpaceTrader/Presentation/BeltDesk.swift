@@ -178,7 +178,6 @@ struct BeltDesk: View {
         if claim.isSlow { return "One head’s idle. Bring the spare drive and a crate of food. Give us eight days to get back up to speed." }
         return claim.site.description
     }
-}
 
     @ViewBuilder
     private func terms(_ region: BeltRegion, _ claim: BeltClaim, _ forecast: BeltForecast) -> some View {
