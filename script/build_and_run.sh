@@ -2,7 +2,8 @@
 set -euo pipefail
 
 MODE="${1:-run}"
-APP_NAME="SpaceTrader"
+SCHEME="SpaceTrader"
+APP_NAME="An Orbit of My Own"
 BUNDLE_ID="com.pandemicsyn.SpaceTrader"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,7 +17,7 @@ pkill -x "$APP_NAME" >/dev/null 2>&1 || true
 
 xcodebuild \
   -project "$PROJECT" \
-  -scheme "$APP_NAME" \
+  -scheme "$SCHEME" \
   -configuration Debug \
   -destination "platform=macOS,arch=arm64" \
   -derivedDataPath "$DERIVED_DATA" \
@@ -29,7 +30,7 @@ open_app() {
 build_ios_simulator() {
   xcodebuild \
     -project "$PROJECT" \
-    -scheme "$APP_NAME" \
+    -scheme "$SCHEME" \
     -configuration Debug \
     -destination "generic/platform=iOS Simulator" \
     -derivedDataPath "$IOS_DERIVED_DATA" \

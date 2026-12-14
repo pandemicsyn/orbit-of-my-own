@@ -12,6 +12,7 @@
 		A00000000000000000000203 /* SystemMapScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000103 /* SystemMapScene.swift */; };
 		A00000000000000000000214 /* OrbitMapGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000112 /* OrbitMapGeometry.swift */; };
 		A00000000000000000000204 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000104 /* Assets.xcassets */; };
+		A00000000000000000000290 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000190 /* AppIcon.icon */; };
 		A00000000000000000000205 /* SpaceTraderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000105 /* SpaceTraderTests.swift */; };
 		A00000000000000000000265 /* CeresTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000165 /* CeresTests.swift */; };
 		A00000000000000000000266 /* PortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000166 /* PortTests.swift */; };
@@ -91,10 +92,11 @@
 		A00000000000000000000103 /* SystemMapScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemMapScene.swift; sourceTree = "<group>"; };
 		A00000000000000000000112 /* OrbitMapGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMapGeometry.swift; sourceTree = "<group>"; };
 		A00000000000000000000104 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A00000000000000000000190 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		A00000000000000000000105 /* SpaceTraderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceTraderTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000165 /* CeresTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CeresTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000166 /* PortTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortTests.swift; sourceTree = "<group>"; };
-		A00000000000000000000106 /* SpaceTrader.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SpaceTrader.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00000000000000000000106 /* An Orbit of My Own.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "An Orbit of My Own.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000107 /* SpaceTraderTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpaceTraderTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000108 /* GameStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStore.swift; sourceTree = "<group>"; };
 		A00000000000000000000109 /* StationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StationView.swift; sourceTree = "<group>"; };
@@ -186,7 +188,7 @@
 		A00000000000000000000003 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				A00000000000000000000106 /* SpaceTrader.app */,
+				A00000000000000000000106 /* An Orbit of My Own.app */,
 				A00000000000000000000107 /* SpaceTraderTests.xctest */,
 			);
 			name = Products;
@@ -201,6 +203,7 @@
 				A00000000000000000000008 /* Scenes */,
 				A00000000000000000000101 /* SpaceTraderApp.swift */,
 				A00000000000000000000102 /* ContentView.swift */,
+				A00000000000000000000190 /* AppIcon.icon */,
 				A00000000000000000000104 /* Assets.xcassets */,
 			);
 			path = SpaceTrader;
@@ -322,8 +325,8 @@
 				A00000000000000000000904 /* GamePersistence */,
 				D00000000000000000000905 /* SpaceAudio */,
 			);
-			productName = SpaceTrader;
-			productReference = A00000000000000000000106 /* SpaceTrader.app */;
+			productName = "An Orbit of My Own";
+			productReference = A00000000000000000000106 /* An Orbit of My Own.app */;
 			productType = "com.apple.product-type.application";
 		};
 		A00000000000000000000402 /* SpaceTraderTests */ = {
@@ -391,6 +394,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A00000000000000000000204 /* Assets.xcassets in Resources */,
+				A00000000000000000000290 /* AppIcon.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -493,6 +497,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				GAME_TITLE = "An Orbit of My Own";
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
@@ -546,6 +551,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				GAME_TITLE = "An Orbit of My Own";
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
@@ -590,6 +596,7 @@
 		A00000000000000000000603 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -599,7 +606,7 @@
 				ENABLE_PREVIEWS = YES;
 				"ENABLE_USER_SELECTED_FILES[sdk=macosx*]" = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = SpaceTrader;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(PRODUCT_NAME)";
 				"INFOPLIST_KEY_LSApplicationCategoryType[sdk=macosx*]" = "public.app-category.games";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -611,7 +618,8 @@
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pandemicsyn.SpaceTrader;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = "$(GAME_TITLE)";
 				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
@@ -626,6 +634,7 @@
 		A00000000000000000000604 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -635,7 +644,7 @@
 				ENABLE_PREVIEWS = YES;
 				"ENABLE_USER_SELECTED_FILES[sdk=macosx*]" = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = SpaceTrader;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(PRODUCT_NAME)";
 				"INFOPLIST_KEY_LSApplicationCategoryType[sdk=macosx*]" = "public.app-category.games";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -647,7 +656,8 @@
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pandemicsyn.SpaceTrader;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = "$(GAME_TITLE)";
 				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
@@ -675,7 +685,7 @@
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SpaceTrader.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SpaceTrader";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/$(GAME_TITLE).app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/$(GAME_TITLE)";
 			};
 			name = Debug;
 		};
@@ -695,7 +705,7 @@
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SpaceTrader.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SpaceTrader";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/$(GAME_TITLE).app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/$(GAME_TITLE)";
 			};
 			name = Release;
 		};

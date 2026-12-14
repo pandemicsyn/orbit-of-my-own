@@ -1,0 +1,20 @@
+{
+  "fill" : {
+    "solid" : "srgb:0.01176,0.07451,0.12549,1.00000"
+  },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name" : "Independent-Wings.png",
+          "name" : "Independent Wings"
+        }
+      ],
+      "specular" : false
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : "shared"
+  }
+}

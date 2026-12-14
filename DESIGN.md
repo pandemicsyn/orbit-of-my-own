@@ -1,9 +1,9 @@
 ---
-name: Idle Space Trading Game
+name: An Orbit of My Own
 description: A grounded, tactile interface for orbital trade, ship management, and distinct solar-system ports.
 ---
 
-# Design System: Idle Space Trading Game
+# An Orbit of My Own — Design System
 
 ## Overview
 

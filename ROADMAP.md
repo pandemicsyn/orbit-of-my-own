@@ -1,4 +1,4 @@
-# Space Trader roadmap
+# An Orbit of My Own roadmap
 
 **December 2026.** Captain registration, regular customers, scheduled solo trading, a persistent pause, the [first sound pass](#sound-and-arrival-calls) and [ship ownership and customization](#3-ships-with-a-history) are playable on iPad and Mac. The first map experiments are a short shift out of Ceres, a second independent Belt port at Vesta and a first expedition beyond Jupiter to Titan.
 

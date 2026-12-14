@@ -1,4 +1,4 @@
-# Product
+# An Orbit of My Own
 
 ## Register
 
@@ -17,6 +17,8 @@ Create a menu-driven space trading game in which orbital timing, regional econom
 ## Brand Personality
 
 Grounded, tactile, atmospheric.
+
+The [Independent Wings pin](ArtSource/APP_ICON.md) is the app icon and the seal on the merchant license and captain’s log. The Swift leaves a brass orbit with two small stars behind it, one for each of the family’s freighters.
 
 The world should feel inhabited and materially believable. The Expanse is a reference for industrial space culture and grounded technology. Starfield is a reference for distinctive locations, physical controls, and layered science-fiction materials.
 

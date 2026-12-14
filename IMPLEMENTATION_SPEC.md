@@ -1,4 +1,4 @@
-# Space Trader — Implementation Spec
+# An Orbit of My Own — Implementation Spec
 
 Status: integrated core-loop milestone approved on 2026-07-22
 

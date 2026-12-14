@@ -1,4 +1,4 @@
-# Space Trader sound
+# Sound for An Orbit of My Own
 
 The Cicada’s drive has a low 55 Hz hum. Its upper harmonics carry the same motion on smaller speakers. Filtered brown noise supplies the rumble through the hull, with a separate fan and soft circulation from the left and right vents. The cabin drifts in real time even at ×100. Each ship has its own drive speed, pressure and airflow.
 

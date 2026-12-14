@@ -1109,6 +1109,18 @@
       "generationDate": "2026-12-14",
       "promptNotes": "ArtSource/SHIP_SYSTEMS.md",
       "review": "Transparent edges and corner pixels checked at source resolution"
+    },
+    {
+      "id": "registry.independent-wings",
+      "category": "registry",
+      "canvas": "192x192",
+      "region": "shared",
+      "file": "SpaceTrader/Assets.xcassets/registry.independent-wings.imageset/independent_wings.png",
+      "source": "SpaceTrader/AppIcon.icon/Assets/Independent-Wings.png",
+      "alphaUsage": "opaque",
+      "status": "in-game",
+      "generationDate": "2026-12-14",
+      "promptNotes": "ArtSource/APP_ICON.md"
     }
   ],
   "updated": "2026-12-14"

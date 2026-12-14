@@ -87,10 +87,12 @@ struct CaptainRegistry: View {
     }
 
     private func header(narrow: Bool) -> some View {
-        HStack(spacing: narrow ? 10 : 16) {
+        let title = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+            ?? ProcessInfo.processInfo.processName
+        return HStack(spacing: narrow ? 10 : 16) {
             RegistrySeal().frame(width: narrow ? 39 : 56, height: narrow ? 39 : 56)
             VStack(alignment: .leading, spacing: 3) {
-                InstrumentLabel(narrow ? "Ceres registry" : "Ceres Mining Station One   /   Registry", tone: PortPalette.keyLight)
+                InstrumentLabel(narrow ? title : "\(title)   /   Ceres Registry", tone: PortPalette.keyLight)
                     .lineLimit(1).minimumScaleFactor(0.80)
                 Text(narrow ? "Merchant License" : "Interplanetary Merchant License")
                     .font(.system(size: narrow ? 23 : 31, weight: .heavy).width(.condensed))
@@ -408,25 +410,13 @@ private struct Viewfinder: Shape {
     }
 }
 
-/// The orbit and the two meridians form the small registry embossing on
-/// draft papers and the final signed license.
+/// The same Independent Wings pin marks the draft and the captain’s log.
 struct RegistrySeal: View {
     var body: some View {
-        Canvas { context, size in
-            let diameter = min(size.width, size.height)
-            let ink = GraphicsContext.Shading.color(PortPalette.keyLight)
-            context.translateBy(x: size.width / 2, y: size.height / 2)
-            context.scaleBy(x: diameter / 60, y: diameter / 60)
-            let globe = CGRect(x: -19, y: -19, width: 38, height: 38)
-            context.stroke(Path(ellipseIn: globe), with: ink, lineWidth: 2.2)
-            context.stroke(Path(ellipseIn: globe.insetBy(dx: 11, dy: 0)), with: ink, lineWidth: 1.6)
-            context.stroke(Path(ellipseIn: globe.insetBy(dx: 0, dy: 10)), with: ink, lineWidth: 1.5)
-            context.rotate(by: .degrees(-32))
-            let orbit = Path(ellipseIn: CGRect(x: -30, y: -7, width: 60, height: 14))
-            context.stroke(orbit, with: .color(PortPalette.instrument), lineWidth: 5)
-            context.stroke(orbit, with: ink, lineWidth: 2)
-            context.fill(Path(ellipseIn: CGRect(x: 21, y: -7, width: 6, height: 6)), with: ink)
-        }.accessibilityHidden(true)
+        Image(AssetManifest.independentWings.rawValue)
+            .resizable().interpolation(.high).scaledToFit()
+            .blendMode(.lighten)
+            .accessibilityHidden(true)
     }
 }
 

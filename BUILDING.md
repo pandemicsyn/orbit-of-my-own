@@ -1,8 +1,12 @@
-# Building and verification
+# Building and verifying An Orbit of My Own
 
 The app is an Xcode multiplatform project with a local Swift package. Keep Xcode
 Derived Data in a temporary local directory because the workspace is backed by
 a File Provider.
+
+The Xcode project, scheme, app module and save directory keep the internal name
+`SpaceTrader`. The product is `An Orbit of My Own.app`. Xcode 26 or newer compiles
+the [Independent Wings icon](ArtSource/APP_ICON.md) for iPhone, iPad and Mac.
 
 ## Package tests
 
@@ -136,7 +140,7 @@ xcodebuild -project SpaceTrader.xcodeproj -scheme SpaceTrader \
   'ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=NO \
   PRODUCT_BUNDLE_IDENTIFIER=com.pandemicsyn.SpaceTrader.ShipyardPreview \
   CODE_SIGN_IDENTITY=- build
-open "${TMPDIR%/}/SpaceTraderShipworks/Build/Products/Release/SpaceTrader.app"
+open "${TMPDIR%/}/SpaceTraderShipworks/Build/Products/Release/An Orbit of My Own.app"
 ```
 
 For the [visit tests](SpaceTraderTests/PortTests.swift), add the same `SWIFT_ACTIVE_COMPILATION_CONDITIONS` argument to the isolated Mac test command. Standard Mac and iOS builds omit both preview windows.

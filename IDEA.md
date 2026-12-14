@@ -1,4 +1,4 @@
-# Idle Space Trading Game
+# An Orbit of My Own
 
 ## Project documents
 

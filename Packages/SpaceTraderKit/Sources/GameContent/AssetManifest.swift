@@ -83,6 +83,7 @@ public enum AssetManifest {
     ]
 
     public static let callistoHome = AssetID(rawValue: "body.callisto.home")
+    public static let independentWings = AssetID(rawValue: "registry.independent-wings")
     public static let keepsakes = CaptainOrigin.allCases.map { $0.keepsake }
     public static let captainPortraits = CaptainPortrait.allCases.map { $0.art }
 
@@ -115,6 +116,7 @@ public enum AssetManifest {
         venusSurface,
         jupiterSurface,
         callistoHome,
+        independentWings,
     ] + shipArt(in: GameContent.coreLoop.catalog) + shipSystems + captainPortraits + keepsakes
         + dockEquipment + interiors + bulletins + commodityIcons.values.sorted { $0.rawValue < $1.rawValue }
 }
