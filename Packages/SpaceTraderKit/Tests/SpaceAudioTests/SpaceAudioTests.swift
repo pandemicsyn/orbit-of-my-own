@@ -1,0 +1,266 @@
+import Foundation
+import SpaceAudio
+import Testing
+
+private let rate = Int(STSampleRate)
+
+private final class Synth {
+    let handle = STCreate()!
+    var mix = STMix(space: STPacket, master: 1, ambience: 0.6, effects: 0.52, signals: 0.64,
+                    music: 0, airflow: 0.56, machinery: true, cabinTones: true)
+    deinit { STDestroy(handle) }
+
+    func render(_ count: Int, block: Int = 480) -> Stereo {
+        STSetMix(handle, mix)
+        var samples = Stereo(count)
+        samples.left.withUnsafeMutableBufferPointer { l in
+            samples.right.withUnsafeMutableBufferPointer { r in
+                for offset in stride(from: 0, to: count, by: block) {
+                    STRender(handle, l.baseAddress! + offset, r.baseAddress! + offset,
+                             UInt32(min(block, count - offset)))
+                }
+            }
+        }
+        return samples
+    }
+}
+
+private struct Stereo: Equatable {
+    var left, right: [Float]
+    init(_ count: Int) {
+        left = .init(repeating: 0, count: count)
+        right = left
+    }
+    var peak: Float { max(left.lazy.map(abs).max() ?? 0, right.lazy.map(abs).max() ?? 0) }
+    var rms: Double { sqrt(left.reduce(0.0) { $0 + Double($1 * $1) } / Double(left.count)) }
+}
+
+struct SpaceAudioTests {
+    @Test func hardwareBufferLengthDoesNotChangeTheSound() {
+        let a = Synth(), b = Synth()
+        a.mix.music = 0.5
+        b.mix = a.mix
+        for space in [STCeres, STPacket, STHeavy, STArcadia] {
+            a.mix.space = space
+            b.mix.space = space
+            #expect(STPlay(a.handle, STKey, 1, 0))
+            #expect(STPlay(b.handle, STKey, 1, 0))
+            let same = a.render(rate / 2, block: 127) == b.render(rate / 2, block: 1024)
+            #expect(same)
+        }
+    }
+
+    @Test func everySpaceHasItsOwnSoundWithoutMusic() {
+        let all = [STCeres, STArcadia, STGateway, STAerostat, STHelios, STFreeport,
+                   STPacket, STFreight, STHeavy, STTanker, STLiner, STCourier, STColdChain, STMedium, STCarrier]
+        #expect(all.count == Int(STSpaceCount.rawValue) - 1)
+        var signatures = Set<[Float]>()
+        for space in all {
+            let s = Synth()
+            s.mix.space = space
+            let audio = s.render(rate * 2)
+            #expect(audio.rms > 0.01)
+            #expect(audio.peak < 0.48)
+            #expect(audio.left != audio.right)
+            signatures.insert(Array(audio.left.suffix(24)))
+        }
+        #expect(signatures.count == all.count)
+    }
+
+    @Test func mutePauseAndPreviewCancellationSilenceTheRender() {
+        let s = Synth()
+        s.mix.music = 0.7
+        _ = s.render(rate)
+        #expect(STPlay(s.handle, STDeparture, 1, 0))
+        s.mix.space = STSilence
+        s.mix.machinery = false
+        _ = s.render(rate)
+        #expect(s.render(rate / 2).peak == 0)
+        #expect(STPlay(s.handle, STCeresCall, 1, 0))
+        STClearCues(s.handle)
+        #expect(s.render(rate).peak == 0)
+        #expect(STPlay(s.handle, STStopped, 1, 0))
+        #expect(s.render(rate / 8).peak > 0.03)
+        s.mix.master = 0
+        _ = s.render(rate / 3)
+        #expect(s.render(rate).peak == 0)
+        s.mix.master = 1
+        #expect(s.render(rate).peak == 0)
+    }
+
+    @Test func allOneShotsAreDistinctAndUseTheRightChannel() {
+        var signatures = Set<[Float]>()
+        for raw in 0..<STCueCount.rawValue {
+            let cue = STCue(rawValue: raw)
+            let s = Synth()
+            s.mix.space = STSilence
+            // An engine launch is deliberately retired outside a cabin.
+            if cue == STDeparture { s.mix.space = STPacket; s.mix.ambience = 0 }
+            #expect(STPlay(s.handle, cue, 1, 0))
+            let data = s.render(rate)
+            #expect(data.peak > 0.003 && data.peak < 0.85)
+            signatures.insert(stride(from: 0, to: rate, by: 97).map { data.left[$0] })
+
+            if raw >= STHoist.rawValue { s.mix.ambience = 0 }
+            else if raw >= STPrice.rawValue { s.mix.signals = 0 }
+            else { s.mix.effects = 0 }
+            STClearCues(s.handle)
+            _ = s.render(rate / 3)
+            #expect(STPlay(s.handle, cue, 1, 0))
+            #expect(s.render(rate).peak == 0)
+        }
+        #expect(signatures.count == Int(STCueCount.rawValue))
+    }
+
+    @Test func cabinHasLowDriveAndNoBroadbandHissEvenAtFullAirflow() {
+        for raw in STPacket.rawValue..<STSpaceCount.rawValue {
+            for balance: Float in [0, 0.56, 1] {
+                let s = Synth()
+                s.mix.space = STSpace(rawValue: raw)
+                s.mix.airflow = balance
+                let samples = s.render(rate * 2).left.suffix(rate / 2)
+                // First differences strongly weight hiss and are independent
+                // of the volume. Also check that the low end is still there.
+                var power = 0.0, differences = 0.0
+                var previous = Double(samples.first!)
+                for sample in samples {
+                    let x = Double(sample)
+                    power += x * x
+                    differences += (x - previous) * (x - previous)
+                    previous = x
+                }
+                #expect(power / Double(samples.count) > 0.0004)
+                #expect(differences < 0.004 * power)
+            }
+        }
+    }
+
+    @Test func consoleGesturesCutOffCleanlyWithoutRinging() {
+        let s = Synth()
+        s.mix.space = STSilence
+        for raw in STKey.rawValue..<STHoist.rawValue {
+            let cue = STCue(rawValue: raw)
+            if cue == STDeparture || cue == STDocking { continue }
+            let limit: Int
+            switch cue {
+            case STKey, STSelect: limit = 70
+            case STOpen, STClose, STTrade, STConfirm: limit = 160
+            case _ where raw >= STCeresCall.rawValue: limit = 1_100 // Includes 640 ms radio delay.
+            default: limit = 380
+            }
+            #expect(STPlay(s.handle, cue, 1, 0))
+            let gesture = s.render(limit * rate / 1_000)
+            #expect(gesture.peak > 0.04)
+            #expect(s.render(rate / 4).peak == 0)
+        }
+    }
+
+    @Test func idleBleepsAreSparseQuietAndIndependentOfBufferSize() {
+        let cabin = Synth(), other = Synth(), plain = Synth()
+        plain.mix.cabinTones = false
+        var first = [Int]()
+        var peak: Float = 0
+        var end = -rate
+        // Subtract the identical continuous room to isolate the instruments.
+        for second in 0..<65 {
+            let a = cabin.render(rate, block: 127)
+            let b = other.render(rate, block: 1024)
+            let same = a == b
+            #expect(same)
+            let base = plain.render(rate)
+            for i in a.left.indices where a.left[i] != base.left[i] {
+                let frame = second * rate + i
+                if frame - end > rate / 2 { first.append(frame) }
+                end = frame
+                peak = max(peak, abs(a.left[i] - base.left[i]), abs(a.right[i] - base.right[i]))
+            }
+        }
+        #expect((2...3).contains(first.count))
+        #expect((7 * rate...15 * rate).contains(first.first ?? 0))
+        for (a, b) in zip(first, first.dropFirst()) {
+            #expect((21 * rate...46 * rate).contains(b - a))
+        }
+        #expect(peak > 0.01 && peak < 0.05)
+    }
+
+    @Test func idleBleepsYieldToAlertsAndStopOutsideTheCabin() {
+        let cabin = Synth(), plain = Synth()
+        plain.mix.cabinTones = false
+        func identical(seconds: Int) -> Bool {
+            for _ in 0..<seconds {
+                if cabin.render(rate) != plain.render(rate) { return false }
+            }
+            return true
+        }
+        #expect(identical(seconds: 6))
+        // Cover the whole first 7–15 second window with price alerts.
+        for _ in 0..<5 {
+            #expect(STPlay(cabin.handle, STPrice, 1, 0))
+            #expect(STPlay(plain.handle, STPrice, 1, 0))
+            #expect(identical(seconds: 2))
+        }
+        for s in [cabin, plain] { s.mix.space = STCeres }
+        #expect(identical(seconds: 16))
+        for s in [cabin, plain] { s.mix.space = STLiner; s.mix.effects = 0 }
+        #expect(identical(seconds: 16))
+        for s in [cabin, plain] { s.mix.effects = 1; s.mix.ambience = 0 }
+        #expect(identical(seconds: 16))
+    }
+
+    @Test func busyConsoleAndChangingRoutesStayBounded() {
+        let s = Synth()
+        s.mix.effects = 1
+        s.mix.signals = 1
+        s.mix.ambience = 1
+        s.mix.music = 1
+        var dropped = false
+        for i in 0..<150 {
+            if !STPlay(s.handle, STDocking, 2, Float(i % 3) - 1) { dropped = true }
+        }
+        #expect(dropped)
+        #expect(!STPlay(s.handle, STCueCount, 1, 0))
+        #expect(!STPlay(s.handle, STTrade, 1, .nan))
+        #expect(!STPlay(s.handle, STTrade, .infinity, 0))
+        for i in 0..<8 {
+            s.mix.space = [STLiner, STCeres, STFreeport, STPacket][i % 4]
+            s.mix.airflow = i == 3 ? .nan : Float(i)
+            let audio = s.render(rate / 3)
+            #expect(audio.peak <= 0.881)
+            #expect(audio.rms.isFinite)
+        }
+    }
+    // Opt in to the long run in Release. Keep only one second of audio
+    // resident, the same memory bound for short or overnight listening.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SPACE_TRADER_SOUND_SWEEP"] == "1"))
+    func halfHourInEveryCabinAndAtEveryStation() {
+        for raw in STCeres.rawValue..<STSpaceCount.rawValue {
+            let s = Synth()
+            s.mix.space = STSpace(rawValue: raw)
+            var low = 1.0, high = 0.0, peak = 0.0, mono = 0.0, sum = 0.0, dc = 0.0
+            for second in 0..<1_800 {
+                let audio = s.render(rate)
+                var power = 0.0
+                for frame in audio.left.indices {
+                    let l = Double(audio.left[frame]), r = Double(audio.right[frame])
+                    power += (l * l + r * r) / 2
+                    mono += (l + r) * (l + r) / 4
+                    peak = max(peak, abs(l), abs(r))
+                    dc += l + r
+                }
+                sum += power
+                if second >= 2 {
+                    high = max(high, power / Double(rate))
+                    low = min(low, power / Double(rate))
+                }
+            }
+            let variation = 10 * log10(high / low)
+            let loss = 10 * log10(mono / sum)
+            print("Space \(raw) | peak \(20 * log10(peak)) dBFS | 1 s range \(variation) dB | mono \(loss) dB")
+            #expect(sum.isFinite && low > 0.0001)
+            #expect(peak < 0.5)
+            #expect(variation < 3.5)
+            #expect(loss > -1.1)
+            #expect(abs(dc) / Double(rate * 3_600) < 0.0001)
+        }
+    }
+}

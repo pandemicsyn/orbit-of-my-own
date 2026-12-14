@@ -1,0 +1,722 @@
+import GameCore
+import OrbitalMechanics
+import SwiftUI
+
+@MainActor
+struct TransferPlannerView: View {
+    let store: GameStore
+    let goBack: () -> Void
+
+    init(store: GameStore, intent: PlannerIntent = PlannerIntent(), goBack: @escaping () -> Void) {
+        self.store = store
+        self.goBack = goBack
+        _destination = State(initialValue: intent.destination)
+        _burnProfile = State(initialValue: intent.burn)
+        _offer = State(initialValue: intent.job)
+        _purchase = State(initialValue: intent.purchase)
+        _preferWindow = State(initialValue: intent.preferWindow)
+    }
+
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openOrders) private var openOrders
+    @Environment(\.consoleSound) private var console
+    @State private var destination: StationID?
+    @State private var offer: FreightOffer?
+    @State private var purchase: OrderQuote?
+    @State private var preferWindow: Bool
+    @State private var burnProfile: BurnProfile = .standard
+    @State private var preview: FlightPreview?
+    @State private var feedback: GameFeedback?
+
+    private var ship: ShipState? { store.state.player.boardedShip }
+    private var origin: StationDefinition? {
+        store.state.player.currentStation.flatMap { store.catalog.stations[$0] }
+    }
+    private var destinations: [StationDefinition] {
+        store.catalog.stations.values
+            .filter { $0.id != store.state.player.currentStation }
+            .sorted { (body($0)?.orbit.semiMajorAxisAU ?? 0) < (body($1)?.orbit.semiMajorAxisAU ?? 0) }
+    }
+
+    private func body(_ station: StationDefinition) -> CelestialBodyDefinition? {
+        store.catalog.bodies[station.body]
+    }
+
+    private func quote(_ id: StationID, _ profile: BurnProfile, at seconds: Int64? = nil) -> TransferQuote? {
+        guard let ship else { return nil }
+        return try? store.transferPlanner.quote(
+            destination: id, burnProfile: profile, ship: ship.id,
+            state: loaded ?? store.state, catalog: store.catalog,
+            departure: seconds.map { GameTime(elapsedSeconds: $0) }
+        )
+    }
+
+    private func select(_ station: StationID) {
+        guard station != destination else { return }
+        console()
+        destination = station
+        offer = nil
+        preferWindow = false
+        preview = nil
+        feedback = nil
+    }
+
+    /// Open on a route the active ship can fly. Keep the selection stable as
+    /// the live market and transfer windows change under the player's hands.
+    private func chooseFirstRoute() {
+        guard destination == nil else { return }
+        if case .window(let route, _) = store.transferPlanner.departureAssistance(for: store.state, catalog: store.catalog) {
+            destination = StationID(rawValue: route.destination.rawValue)
+            burnProfile = route.burnProfile
+            preferWindow = true
+            return
+        }
+        for profile in [BurnProfile.standard, .economy] {
+            let options = destinations.compactMap { station -> (StationID, Int64)? in
+                guard let plan = quote(station.id, profile), plan.feasibility == .feasible else { return nil }
+                return (station.id, plan.flightDurationSeconds)
+            }
+            if let first = options.min(by: { $0.1 < $1.1 }) {
+                burnProfile = profile
+                destination = first.0
+                return
+            }
+        }
+        burnProfile = .economy
+        destination = destinations.compactMap { station -> (StationID, Int)? in
+            guard let plan = quote(station.id, .economy), plan.feasibility != .invalidRequest else { return nil }
+            return (station.id, plan.fuelRequired)
+        }.min { $0.1 < $1.1 }?.0 ?? destinations.first?.id
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let wide = PortLayoutPolicy.layout(
+                horizontalSizeClass: horizontalSizeClass, containerWidth: proxy.size.width
+            ) == .wide || (proxy.size.height < 500 && proxy.size.width > 620)
+            let station = destination.flatMap { store.catalog.stations[$0] }
+            let quotes = preview?.comparison?.options ?? BurnProfile.allCases.compactMap { profile in
+                station.flatMap { quote($0.id, profile) }
+            }
+            let plan = preview?.quote ?? quotes.first { $0.burnProfile == burnProfile }
+            Group {
+                if wide {
+                    HStack(spacing: 0) {
+                        chart(plan, origin: origin, station: station)
+                        controls(station: station, plans: quotes, selected: plan, compact: proxy.size.height < 535)
+                            .frame(width: min(455, max(334, proxy.size.width * 0.40)))
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        chart(plan, origin: origin, station: station)
+                            .frame(height: min(proxy.size.height * 0.385, 365))
+                        controls(station: station, plans: quotes, selected: plan, compact: true)
+                    }
+                }
+            }
+        }
+        .onAppear(perform: chooseFirstRoute)
+        .selectionSound(burnProfile)
+        .background(Color(red: 0.008, green: 0.026, blue: 0.045))
+    }
+
+    private func chart(_ plan: TransferQuote?, origin: StationDefinition?, station: StationDefinition?) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button(action: goBack) {
+                    Label("Back to port", systemImage: "chevron.left")
+                        .frame(minHeight: 40)
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                CaptainKey(record: store.state.captain)
+                WireButton(state: store.state, small: true)
+                if preview != nil {
+                    Label("Flight preview", systemImage: "clock.arrow.circlepath")
+                        .font(.callout.weight(.semibold))
+                }
+            }
+            .padding(.horizontal, 16)
+            .foregroundStyle(PortPalette.brass)
+            .background(PortPalette.deepSteel)
+
+            OrbitalMapView(
+                catalog: store.catalog, origin: origin?.id, destination: station?.id,
+                clock: preview?.clock ?? store.mapClock,
+                quote: plan, preview: preview != nil, markerAsset: ship.flatMap { vessel in
+                    store.catalog.hulls[vessel.hull].map { ShipFinish($0, ship: vessel, map: true) }
+                },
+                selectStation: select, events: preview?.comparison?.events ?? store.state.liveEvents
+            )
+
+            if let plan, plan.feasibility != .invalidRequest {
+                FlightPreviewBar(quote: plan, preview: $preview, begin: rehearse)
+            }
+        }
+    }
+
+    private func controls(
+        station: StationDefinition?, plans: [TransferQuote], selected: TransferQuote?, compact: Bool
+    ) -> some View {
+        let padding: CGFloat = compact ? 14 : 20
+        return VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: compact ? 13 : 18) {
+                    if let station, let origin {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("TRANSFER FROM \(store.catalog.portName(origin.id).uppercased())")
+                                .font(.system(.caption, design: .monospaced, weight: .bold))
+                                .foregroundStyle(PortPalette.brass)
+                            Text(station.displayName)
+                                .font(.system(size: compact ? 22 : 28, weight: .bold, design: .rounded))
+                                .lineLimit(2).minimumScaleFactor(0.85)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if let notice = store.persistenceNotice {
+                        PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
+                    }
+                    destinationsStrip
+                    if !compact { Divider().overlay(PortPalette.seam) }
+                    profiles(plans)
+                    if let selected {
+                        if let preview, let origin, let station {
+                            FlightProgress(
+                                departure: selected.departureElapsedSeconds, arrival: selected.arrivalElapsedSeconds,
+                                clock: preview.clock, trajectory: store.catalog.trajectory(
+                                    from: origin.id, to: station.id, departure: selected.departureElapsedSeconds,
+                                    arrival: selected.arrivalElapsedSeconds
+                                ), contract: estimate(selected)?.manifest.contract, isPreview: true
+                            )
+                        }
+                        if preview == nil {
+                            if let station {
+                                let trip = preferWindow ? nextWindow(selected) ?? selected : selected
+                                WireAdvisory(state: store.state, destination: station.id,
+                                             arrival: GameTime(elapsedSeconds: trip.arrivalElapsedSeconds),
+                                             offer: offer, withinTank: trip.withinTank)
+                            }
+                            cargoChoices(selected)
+                            if preferWindow, let better = nextWindow(selected) { window(current: selected, better: better) }
+                        }
+                        readout(selected)
+                        if preview == nil, !preferWindow, let better = nextWindow(selected) {
+                            window(current: selected, better: better)
+                        }
+                    }
+                    if let feedback { FeedbackView(feedback: feedback) }
+                }
+                .padding(padding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Divider().overlay(PortPalette.seam)
+            VStack(spacing: 9) {
+                if preview != nil {
+                    if let offer, !store.state.board.offers.contains(offer) {
+                        caution("This job closed on the live board. Preview prices are frozen.")
+                    } else {
+                        Text(store.state.isPaused ? "Preview prices are fixed. The dock clock is paused." : "Preview prices are fixed. The dock clock keeps running.")
+                            .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    }
+                    Button("Return to live plan") { preview = nil }
+                        .buttonStyle(StationKeyStyle())
+                } else {
+                    action(selected)
+                }
+            }
+            .padding(.horizontal, padding)
+            .padding(.vertical, compact ? 10 : 14)
+            .background(PortPalette.deepSteel)
+        }
+        .foregroundStyle(PortPalette.ink)
+        .background(PortPalette.instrument)
+    }
+
+    private var destinationsStrip: some View {
+        HStack(spacing: 5) {
+            ForEach(destinations, id: \.id) { station in
+                let selected = station.id == destination
+                Button { select(station.id) } label: {
+                    VStack(spacing: 4) {
+                        if let icon = station.visualIdentity.mapIconAssetName {
+                            Image(icon).resizable().interpolation(.none).scaledToFit()
+                                .frame(width: 31, height: 31)
+                        }
+                        Text(store.catalog.portName(station.id))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(selected ? PortPalette.brass : PortPalette.ink)
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity)
+                    .background(selected ? PortPalette.selected : PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 7))
+                    .overlay { RoundedRectangle(cornerRadius: 7).stroke(selected ? PortPalette.brass : PortPalette.seam) }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(station.displayName)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .help(station.displayName)
+            }
+        }
+    }
+
+    private func profiles(_ plans: [TransferQuote]) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text(preferWindow && preview == nil ? "Burn if leaving now" : "Burn profile").font(.headline)
+                Spacer()
+                if let ship {
+                    Label("\(ship.fuel) / \(ship.fuelCapacity) fuel", systemImage: "fuelpump.fill")
+                        .font(.caption.weight(.semibold)).foregroundStyle(PortPalette.secondaryInk)
+                }
+            }
+            HStack(spacing: 6) {
+                ForEach(plans, id: \.burnProfile) { option in
+                    let selected = option.burnProfile == burnProfile
+                    Button {
+                        burnProfile = option.burnProfile
+                        preferWindow = false
+                        preview = preview?.changingBurn(to: option)
+                        feedback = nil
+                    } label: {
+                        VStack(spacing: 5) {
+                            Text(option.burnProfile.rawValue.capitalized)
+                                .font(.callout.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                                .foregroundStyle(selected ? PortPalette.brass : PortPalette.ink)
+                            Text("\(option.fuelRequired) fuel")
+                                .font(.system(.body, design: .monospaced, weight: .bold))
+                                .foregroundStyle(option.feasibility == .feasible ? PortPalette.ink : PortPalette.warning)
+                            Text("\(option.flightDurationSeconds / 86_400) days")
+                                .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                            if let result = estimate(option) {
+                                let missed = result.contractIssue != nil
+                                Text(missed ? "No job" : result.net.netText)
+                                    .font(.system(.caption, design: .monospaced, weight: .bold))
+                                    .foregroundStyle(missed ? PortPalette.warning : result.net.netColor)
+                                Text(missed ? "Try spot" : result.ratePerDay.rateText)
+                                    .font(.caption2).foregroundStyle(PortPalette.secondaryInk)
+                                    .lineLimit(1).minimumScaleFactor(0.75)
+                            } else {
+                                Text(option.withinTank ? "—" : "Out of range")
+                                    .font(.caption).foregroundStyle(PortPalette.warning)
+                            }
+                        }
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity)
+                        .background(selected ? PortPalette.selected : PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay { RoundedRectangle(cornerRadius: 7).stroke(selected ? PortPalette.brass : PortPalette.seam) }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("flight.\(option.burnProfile.rawValue)")
+                }
+            }
+        }
+    }
+
+    private func readout(_ plan: TransferQuote) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text(preview == nil ? "Depart now" : "Preview only").font(.headline)
+                Spacer()
+                Text("\(plan.alignment.rawValue.capitalized) alignment")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(plan.alignment == .poor ? PortPalette.warning : PortPalette.good)
+            }
+            detail("Departure", GameTimeText.stamp(GameTime(elapsedSeconds: plan.departureElapsedSeconds)))
+            detail("Arrival", GameTimeText.stamp(GameTime(elapsedSeconds: plan.arrivalElapsedSeconds)))
+            detail("Arrival reserve", plan.withinTank ? "\(plan.projectedArrivalFuel) units" : "—")
+            if let value = fuelValue(plan.fuelRequired) {
+                detail("Fuel at local price", "\(value.formatted()) cr")
+            }
+            if let ship, plan.withinTank {
+                let wear = ship.wear(for: plan.burnProfile, duration: plan.arrivalElapsedSeconds - plan.departureElapsedSeconds)
+                detail("Arrival condition", "\(ship.condition - wear)%  ·  \(wear) wear")
+                if let system = ship.system { detail(system.spec.name, system.spec.effects) }
+                if ship.fuelPenalty > 0 { caution(ship.efficiencyLabel + ". Service available in Hangar.") }
+            }
+            if let forecast = estimate(plan) {
+                cargoForecast(forecast)
+                onward(forecast)
+            }
+            ForEach(plan.warnings, id: \.self) { warning in
+                caution(warning.message)
+            }
+            if store.state.player.credits < 500 {
+                caution("Low cash. A sponsored route may be available if you can’t afford fuel after docking.")
+            }
+        }
+        .padding(13)
+        .background(PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 9))
+    }
+
+    private func window(current: TransferQuote, better: TransferQuote) -> some View {
+        let waitTime = better.departureElapsedSeconds - current.departureElapsedSeconds
+        let difference = better.arrivalElapsedSeconds - current.arrivalElapsedSeconds
+        let saved = current.fuelRequired - better.fuelRequired
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text("Next efficient window").font(.headline)
+                Spacer()
+                Button {
+                    rehearse(better)
+                } label: {
+                    Label("Preview", systemImage: "play.circle")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(PortPalette.brass)
+                .accessibilityLabel("Preview flight at the next window")
+            }
+            detail("Wait", GameTimeText.interval(waitTime))
+            detail("Departure", GameTimeText.stamp(GameTime(elapsedSeconds: better.departureElapsedSeconds)))
+            detail("Arrival", GameTimeText.stamp(GameTime(elapsedSeconds: better.arrivalElapsedSeconds)))
+            if difference != 0 {
+                detail("Compared with now", "\(GameTimeText.interval(abs(difference))) \(difference > 0 ? "later" : "earlier")")
+            }
+            detail("Burn", "\(better.fuelRequired) fuel")
+            if let value = fuelValue(saved) {
+                detail("Save at local price", "\(saved) fuel · \(value.formatted()) cr")
+            } else {
+                detail("Save", "\(saved) fuel")
+            }
+            if better.feasibility == .exceedsTankCapacity {
+                caution("Even this window exceeds the tank. Try a different burn or an intermediate port.")
+            } else {
+                if better.feasibility == .insufficientCurrentFuel, let ship {
+                    caution("You’ll still need \(better.fuelRequired - ship.fuel) more fuel at port to fly this window.")
+                }
+                detail("Arrival reserve", "\(better.projectedArrivalFuel) units")
+                if let forecast = estimate(better) {
+                    if let job = offer, forecast.manifest.contract != nil {
+                        let before = job.payout(at: GameTime(elapsedSeconds: current.arrivalElapsedSeconds))
+                        let after = job.payout(at: GameTime(elapsedSeconds: better.arrivalElapsedSeconds))
+                        if before > after { caution("Waiting costs you \((before - after).credits) in bonuses.") }
+                    }
+                    cargoForecast(forecast)
+                    onward(forecast)
+                }
+                Text("Markets and jobs advance while you wait. You’ll stay docked.")
+                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                if !preferWindow {
+                    scheduleButton(window: true)
+                    Button("Wait to this window") { wait(for: better) }
+                        .buttonStyle(StationKeyStyle())
+                        .disabled(purchase != nil || store.state.isPaused || store.state.orders.active != nil)
+                }
+            }
+        }
+        .padding(.horizontal, 2)
+    }
+
+    private var purchaseCommand: GameCommand? {
+        guard let purchase, let origin, let ship else { return nil }
+        return .buy(commodity: purchase.commodity, quantity: purchase.quantity, station: origin.id, ship: ship.id)
+    }
+
+    private var loading: CommandTransition? { purchaseCommand.map { store.preview($0) } }
+
+    private var loaded: GameState? {
+        guard let loading else { return store.state }
+        return loading.result.wasAccepted ? loading.state : nil
+    }
+
+    private func rehearse(_ plan: TransferQuote) {
+        guard let destination else { return }
+        let options = BurnProfile.allCases.compactMap { quote(destination, $0, at: plan.departureElapsedSeconds) }
+        let comparison = FlightComparison(options: options, loaded: loaded, offer: offer, catalog: store.catalog)
+        preview = FlightPreview(quote: plan, playing: !reduceMotion, comparison: comparison)
+    }
+
+    private func estimate(_ flight: TransferQuote) -> VoyageForecast? {
+        guard flight.withinTank else { return nil }
+        if let preview { return preview.comparison?.forecasts[flight.burnProfile] }
+        return try? loaded?.forecast(flight, catalog: store.catalog, offer: offer)
+    }
+
+    private func nextWindow(_ flight: TransferQuote) -> TransferQuote? {
+        guard let destination, let seconds = flight.nextEfficientDepartureElapsedSeconds else { return nil }
+        return quote(destination, flight.burnProfile, at: seconds)
+    }
+
+    @ViewBuilder private func cargoChoices(_ flight: TransferQuote) -> some View {
+        if let state = loaded, let ship = state.player.boardedShip {
+            let jobs = state.board.offers.filter {
+                $0.origin == state.player.currentStation && $0.destination == destination &&
+                ($0.lane.requiredHull == nil || $0.lane.requiredHull == ship.hull) &&
+                $0.isOpen(at: state.currentTime) && ship.cargo[$0.commodity, default: 0] >= $0.quantity
+            }
+            if !jobs.isEmpty || offer != nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    let layout = jobs.count > 1 ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 7))
+                    layout {
+                        saleChoice(nil, flight: flight, state: state)
+                        ForEach(jobs) { job in saleChoice(job, flight: flight, state: state) }
+                    }
+                    if let selected = jobs.first(where: { $0.id == offer?.id }) {
+                        let pay = selected.payout(at: GameTime(elapsedSeconds: flight.arrivalElapsedSeconds))
+                        AccountLine("Lock \(selected.quantity) × \(store.catalog.good(selected.commodity))", pay > 0 ? pay.credits : "Too late",
+                                    color: pay > 0 ? PortPalette.good : PortPalette.warning)
+                    }
+                    if let offer {
+                        if !jobs.contains(offer) {
+                            caution("The selected job is no longer open. Choose current terms before departure.")
+                        } else {
+                            FreightPostingLine(offer: offer)
+                            AccountLine("Deliver by", GameTimeText.deadline(offer.dueAt))
+                            Text("+\(offer.lane.earlyBonus.credits) by \(GameTimeText.deadline(offer.earlyBy)) or +\(offer.lane.priorityBonus.credits) by \(GameTimeText.deadline(offer.priorityBy)).")
+                                .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                        }
+                    }
+                }
+            }
+        }
+        if let purchase {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Text("Proposed load").font(.callout.bold())
+                    Spacer()
+                    Button("Remove") { self.purchase = nil; offer = nil }
+                        .buttonStyle(.plain).foregroundStyle(PortPalette.brass)
+                }
+                CargoName(item: purchase.commodity, catalog: store.catalog, quantity: purchase.quantity)
+                if let loading {
+                    switch loading.result {
+                    case .accepted(.bought(_, _, let total)):
+                        AccountLine("New order", total.credits)
+                        AccountLine("Cash after loading", loading.state.player.credits.credits)
+                    case .rejected(let error): caution(error.message)
+                    default: EmptyView()
+                    }
+                }
+            }.padding(12).background(PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private func saleChoice(_ job: FreightOffer?, flight: TransferQuote, state: GameState) -> some View {
+        let selected = job == offer
+        let forecast = try? state.forecast(flight, catalog: store.catalog, offer: job)
+        return Button {
+            offer = job
+            feedback = nil
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 5) {
+                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                        .foregroundStyle(selected ? PortPalette.brass : PortPalette.secondaryInk)
+                    Text(job?.lane.name ?? "Spot market")
+                        .font(.callout.bold()).lineLimit(2).minimumScaleFactor(0.82)
+                }
+                if let forecast, flight.withinTank, forecast.contractIssue == nil {
+                    Text("\(forecast.net.netText) est. net").font(.system(.caption, design: .monospaced, weight: .bold))
+                        .foregroundStyle(forecast.net.netColor)
+                } else {
+                    Text("Unavailable").font(.caption).foregroundStyle(PortPalette.warning)
+                }
+            }
+            .padding(9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? PortPalette.selected : PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).stroke(selected ? PortPalette.brass : PortPalette.seam) }
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private func cargoForecast(_ plan: VoyageForecast) -> some View {
+        let manifest = plan.manifest
+        if let error = plan.contractIssue {
+            if let offer, offer.isOpen(at: preview?.comparison?.pricedAt ?? store.state.currentTime),
+               plan.quote.departureElapsedSeconds > offer.acceptUntil.elapsedSeconds {
+                caution("The order closes during the wait. These estimates use spot prices.")
+            } else {
+                caution(error.message + " Showing spot terms.")
+            }
+        }
+        if let job = manifest.contract, let sale = manifest.forecastSales.first(where: { $0.kind == .contract }) {
+            LicenseLine(record: store.state.captain, role: "Signatory")
+            detail("Order · \(job.quantity) × \(store.catalog.good(job.commodity))", sale.proceeds.credits)
+        }
+        ForEach(manifest.forecastSales.filter { $0.kind == .spot }, id: \.basis.commodity) { sale in
+            detail("Spot · \(sale.basis.quantity) × \(store.catalog.good(sale.basis.commodity))", sale.proceeds.credits)
+        }
+        if manifest.cargo.isEmpty {
+            Text("Empty hold. This flight earns no cargo revenue.")
+                .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+        } else {
+            detail("Estimated sales", "\(manifest.forecastQuantity) / \(manifest.quantity) items")
+            detail("Cost of those lots", manifest.forecastSales.reduce(0) { $0 + $1.basis.cost }.credits)
+        }
+        if plan.unsold > 0 { caution("\(plan.unsold.itemCount) may remain aboard. Unsold costs carry forward.") }
+        detail("Elapsed incl. wait", GameTimeText.interval(plan.elapsedSeconds))
+        detail("Fuel to buy", "\(plan.fuelToBuy) units · \(plan.topUpCost.credits)")
+        if let budget = preview?.comparison?.availableCredits ?? loaded?.player.credits, plan.topUpCost > budget {
+            caution("Short \((plan.topUpCost - budget).credits) for tank fuel.")
+        }
+        HStack(alignment: .firstTextBaseline) {
+            Text("Est. net").font(.callout.bold())
+            Spacer()
+            Text(plan.net.netText).foregroundStyle(plan.net.netColor).font(.system(.headline, design: .monospaced, weight: .bold))
+            Text(plan.ratePerDay.rateText).font(.caption.weight(.semibold)).foregroundStyle(PortPalette.secondaryInk)
+        }
+    }
+
+    @ViewBuilder private func onward(_ forecast: VoyageForecast) -> some View {
+        let flight = forecast.quote
+        if flight.destination.rawValue == "station.mercury-helios-forge", flight.withinTank, let loaded {
+            let venus = StationID(rawValue: "station.venus-aerostat-exchange")
+            let mercury = StationID(rawValue: flight.destination.rawValue)
+            if let route = store.transferPlanner.onwardEconomy(
+                after: flight, to: venus, state: loaded, catalog: store.catalog, unloading: forecast.manifest.forecastSales
+            ) {
+                let wait = route.departureElapsedSeconds - flight.arrivalElapsedSeconds
+                let units = max(0, route.fuelRequired - flight.projectedArrivalFuel)
+                let rate = store.catalog.stations[mercury]?.services.propellantUnitPrice ?? 0
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Mercury → Venus", systemImage: "arrow.uturn.backward")
+                        .font(.callout.bold()).foregroundStyle(PortPalette.brass)
+                    Text(wait == 0 ? "Economy can leave as soon as you dock." : "Wait \(GameTimeText.interval(wait)) for Economy. Depart \(GameTimeText.stamp(GameTime(elapsedSeconds: route.departureElapsedSeconds))).")
+                    Text("After forecast sales · \(route.fuelRequired) fuel for the return. Buy \(units) at Mercury for \((units * rate).credits).")
+                }.font(.caption).foregroundStyle(PortPalette.secondaryInk)
+            } else {
+                caution("No Economy return to Venus fits this tank, even at the next window.")
+            }
+        }
+    }
+
+    @ViewBuilder private func action(_ candidate: TransferQuote?) -> some View {
+        if let candidate {
+            let atWindow = preferWindow ? nextWindow(candidate) : nil
+            let flight = atWindow ?? candidate
+            let projection = estimate(flight)
+            if store.state.orders.active != nil {
+                Button("Review active orders") { openOrders(.desk) }.buttonStyle(StationKeyStyle(primary: true))
+            } else if let issue = projection?.contractIssue {
+                caution(issue.message)
+                Button("Switch to spot") { offer = nil }.buttonStyle(StationKeyStyle())
+            } else if let purchaseCommand, let loading, case .accepted(.bought(_, let count, let total)) = loading.result {
+                let item = purchase.map { store.catalog.good($0.commodity).lowercased() } ?? "items"
+                Button("Buy \(count) \(item) · \(total.credits)") {
+                    let result = store.send(purchaseCommand)
+                    if result.wasAccepted { purchase = nil }
+                    feedback = GameFeedback(result: result, catalog: store.catalog)
+                }
+                .buttonStyle(StationKeyStyle(primary: true, height: 46))
+                Text("Buy cargo only. You’ll stay docked.").font(.caption).foregroundStyle(PortPalette.secondaryInk)
+            } else if purchase != nil {
+                Button("Remove proposed load") { purchase = nil; offer = nil }.buttonStyle(StationKeyStyle())
+            } else if let later = atWindow {
+                Button { wait(for: later) } label: {
+                    VStack(spacing: 3) {
+                        Text("Wait \(GameTimeText.interval(later.departureElapsedSeconds - candidate.departureElapsedSeconds)) at port")
+                        if let projection {
+                            Text("Window · \(later.fuelRequired) fuel · \(projection.net.netText) est.")
+                                .font(.caption.bold())
+                        }
+                    }
+                }.buttonStyle(StationKeyStyle(primary: true, height: 46))
+                    .disabled(store.state.isPaused)
+                Button("Compare departure now") { preferWindow = false }
+                    .buttonStyle(.plain).foregroundStyle(PortPalette.brass).font(.callout)
+            } else if let projection, projection.fuelToBuy > 0, let origin, let ship {
+                Button("Buy \(projection.fuelToBuy) fuel · \(projection.topUpCost.credits)") {
+                    let result = store.send(.refuel(units: projection.fuelToBuy, station: origin.id, ship: ship.id))
+                    feedback = GameFeedback(result: result, catalog: store.catalog)
+                }.buttonStyle(StationKeyStyle(primary: true, height: 46)).disabled(projection.topUpCost > store.state.player.credits)
+                Text("Cash \(store.state.player.credits.credits) · Top up to depart with zero reserve.")
+                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+            } else {
+                if let reason = unavailableReason(candidate) { caution(reason) }
+                Button(action: depart) {
+                    VStack(spacing: 3) {
+                        Text(offer == nil ? "Commit departure" : "Sign & depart")
+                        if let projection {
+                            Text("\(projection.net.netText) est. · \(candidate.projectedArrivalFuel) fuel left")
+                                .font(.caption.bold())
+                        }
+                    }
+                }.buttonStyle(StationKeyStyle(primary: true, height: 46))
+                    .disabled(candidate.feasibility != .feasible || projection == nil)
+                    .accessibilityIdentifier("flight.depart")
+            }
+            if flight.withinTank, store.state.orders.active == nil, projection?.contractIssue == nil {
+                scheduleButton(window: atWindow != nil)
+            }
+        } else {
+            caution("No transfer available for this route.")
+        }
+    }
+
+    private func scheduleButton(window: Bool) -> some View {
+        Button {
+            var intent = PlannerIntent(destination: destination, burn: burnProfile, job: offer, preferWindow: window)
+            intent.purchase = purchase
+            openOrders(.route(intent))
+        } label: {
+            Label(window ? "Schedule this window" : "Schedule route", systemImage: "calendar.badge.clock")
+                .frame(maxWidth: .infinity, minHeight: 39)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
+        .accessibilityIdentifier(window ? "flight.scheduleWindow" : "flight.schedule")
+    }
+
+    private func wait(for flight: TransferQuote) {
+        let result = store.send(.advanceTime(to: GameTime(elapsedSeconds: flight.departureElapsedSeconds)))
+        preferWindow = false
+        feedback = GameFeedback(result: result, catalog: store.catalog)
+    }
+
+    private func fuelValue(_ units: Int) -> Int? {
+        guard let price = origin?.services.propellantUnitPrice else { return nil }
+        let (credits, overflow) = units.multipliedReportingOverflow(by: price)
+        return overflow ? nil : credits
+    }
+
+    private func detail(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label).font(.caption).foregroundStyle(PortPalette.secondaryInk)
+            Spacer(minLength: 0)
+            Text(value)
+                .font(.system(.callout, design: .monospaced, weight: .semibold))
+                .multilineTextAlignment(.trailing)
+        }
+    }
+
+    private func caution(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.caption).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func unavailableReason(_ plan: TransferQuote?) -> String? {
+        guard let plan else { return "No transfer available for this route." }
+        switch plan.feasibility {
+        case .feasible: return nil
+        case .insufficientCurrentFuel: return "Load \(plan.fuelRequired - (ship?.fuel ?? 0)) more fuel units at port or choose a cheaper burn."
+        case .exceedsTankCapacity: return "This burn exceeds the tank. Check the next window or try a shorter leg."
+        case .invalidRequest: return "The route data is incomplete."
+        }
+    }
+
+    private func depart() {
+        guard preview == nil, let ship, let destination else { return }
+        let command: GameCommand = if let offer {
+            .signAndDepart(offer: offer.id, burnProfile: burnProfile, ship: ship.id)
+        } else {
+            .depart(destination: destination, burnProfile: burnProfile, ship: ship.id)
+        }
+        let result = store.send(command)
+        feedback = GameFeedback(result: result, catalog: store.catalog)
+    }
+}
+
+private extension TransferWarning {
+    var message: String {
+        switch self {
+        case .lowArrivalFuel: "Arrival reserve is below 20% of tank capacity."
+        case .poorAlignment: "Poor alignment increases fuel use."
+        case .longFlight: "This flight takes over two game years."
+        }
+    }
+}

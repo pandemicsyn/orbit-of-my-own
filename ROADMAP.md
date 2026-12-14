@@ -1,0 +1,111 @@
+# Space Trader roadmap
+
+**December 2026.** Captain registration, regular customers, scheduled solo trading, a persistent pause, the [first sound pass](#sound-and-arrival-calls) and [ship ownership and customization](#3-ships-with-a-history) are playable on iPad and Mac. The first map experiments are a short shift out of Ceres, a second independent Belt port at Vesta and a first expedition beyond Jupiter to Titan.
+
+**Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [six working ports](ArtSource/PORTS.md), [six commodities and 33 standing freight contracts](ECONOMY_PLAN.md), [eight hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
+
+The first three passes are playable. Permanent projects are next in the progression plan. The first [map experiment](#growing-the-map) also fits the solo-captain phase.
+
+## 1. Create a captain and earn regular customers
+
+**Playable.** Open at Ceres with an [Interplanetary Merchant License](CAPTAINS_AND_EVENTS.md#captain-registration). Pick a name, callsign, one of ten portraits, a homeworld and a background, or randomize a draft and sign. The license appears on contracts, passenger tickets and the captain’s log. Tap the portrait or press **⌘K** to check messages and standing.
+
+**Independent Trader** has [two origins](CAPTAINS_AND_EVENTS.md#two-ways-to-become-an-independent-trader). An Earther leaves the Terran Navy to cruise the system on their own timetable. A young captain turns down a berth in the family’s two-ship trading fleet to start a business of their own. Both get the same extra starting capital. Each brings a different voice on the radio and a personal reason to make a trip.
+
+### The first regular customers
+
+After **Arcadia coolant**, the captain at Mars can take [Belt Three spares](WORLD_EVENTS.md#fly-a-repair-run) back to Ceres or carry **Lunar tug reserve** to Earth-Luna. Both jobs lead to [private contracts](CAPTAINS_AND_EVENTS.md#regular-customers).
+
+> “Belt Three’s running again. First three loads are yours if you want them. How much room have you got these days?”
+>
+> — Controller Imani Vale, Ceres
+
+- **Help Vale.** Deliver the machinery in time to shorten the conveyor outage. Vale gives you first refusal on three water shipments as the line recovers. Take a small lot in the Cicada, save for a Mule to bid on the full load, or let another captain take it. Each posting shows the destination and a signing deadline.
+- **Help Finch.** Deliver the cells to Earth-Luna. Harbormaster Elara Finch calls you next time a rush mail run to Mars opens. Completing it puts you on Director Cassian Rook’s short list for priority machinery work back to Ceres.
+- **Keep the door open.** Ordinary deliveries earn another introduction if a captain misses the crisis or declines the job. The board checks stock, buyer capacity and deadlines before offering work. Signing still requires the captain, ship and cargo at the departure port.
+
+Two paid deliveries to the same port earn 5% more base pay on regular jobs bound there. The board and receipts list the premiums. The log keeps the introductions even after an individual offer expires. Manufacturer commissions and regional fitting privileges remain future work.
+
+**Verified in [career tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/MerchantCareerTests.swift).** Earn a Mule, leave the Cicada at Earth-Luna, take the Mule to Mars and pay for a Starliner back to the packet to work for Finch. The forecast accounts for fare and travel time. Other runs cover both Vale load sizes, missed introductions, repeat buyers and single settlement across reloads.
+
+## 2. Make a plan worth coming back to
+
+**Playable.** The [offline clock](Packages/SpaceTraderKit/Sources/GamePersistence/OfflineReconciler.swift) advances at one game day per real second. A signed captain can finish a flight or a booked Starliner itinerary while away. The simulation stops at the destination, including any prepaid connections along the way. The receipt shows payment, unsold cargo and the next loads. A docked absence still advances up to 365 game days.
+
+**Verified.** A simulated overnight absence on the opening Economy flight produces the same receipt, ledger, board, correspondence and market state as arriving in the foreground. A connecting ticket reaches Venus with the original ship parked and one fare charged. Reloading the new checkpoint leaves both results unchanged.
+
+**Scheduled trading is playable.** Open **Orders** (⌘O) or carry a proposed load from the flight planner into **Schedule route**. Review up to three legs on the ship you’re aboard. Choose **Now**, **Delay** or **Window** for the next efficient departure. For a posted job, **Latest** finds the last departure that can still make the delivery with this load, burn and reserve. Each leg shows the projected arrival, net and earnings per day including the wait. Set a cargo and fuel budget, a unit price ceiling and a minimum arrival reserve. You can also authorize a sale of all spare cargo for a minimum total. A job becomes binding at launch.
+
+- **Limit buy** checks an entire purchase at the local port through an expiry of up to 365 game days. The last unit must fit the unit ceiling and the total must fit the cash cap.
+- **Alerts** lets you watch up to twelve asks and bids across all ports. Each watch fires once. In-game reports keep the first crossing even if the price recovers while away.
+- **Pause** (⌘P) freezes simulation time through backgrounding and relaunch. Reviewing orders holds the foreground clock. A completed plan or a failed check pauses at the decision and explains the outcome in **Log**. Cancelling outstanding instructions leaves any signed flight intact. Parked ships stay put.
+- **Log** separates cash movement from net earnings. A stopped departure or expired buy can be edited while paused. Review the price and approve the revised terms before resuming. Further legs need fresh approval.
+
+[Try a round trip and a refused purchase](BUILDING.md#scheduled-trading-checks) or read about [budgets and risk](ECONOMY_PLAN.md#trading-while-away).
+
+The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ScheduledTradingTests.swift) compare a three-leg overnight run with foreground ticks, cross a solar flare while away and exercise missed windows, price changes, unaffordable fuel, failed arrival sales and cancellation after signing.
+
+### Sound and arrival calls
+
+**Playable.** Open [Sound mix](ArtSource/Audio/README.md) from the speaker on the license or clock strip, or press **⌘,**. Move the cabin balance toward Engine for more drive hum and low brown noise, or toward Airflow for more fan and ventilation. The eight ships and the Starliner each have their own cabin. The sound moves in real time, even at ×100.
+
+- The six stations have distinct ambience and short radio signatures. Crane pickups, ore pours, pumps, trains and workshop sounds follow the visible work. A passenger hears the terminal while waiting and the liner after boarding.
+- Keys give a short digital tick. Trades, refusals, departures, docking, price alerts, mail and stopped orders have distinct cues. Arrival text appears in the voyage statement or the Starliner concourse. An offline return plays at most one summary.
+- Adjust ambience, interface, alerts and music independently. Music starts off. **Idle bleeps** controls the occasional soft console sounds during cruise. **Quiet mode** leaves the continuous ambience. **Mute all** preserves the mix and silences every channel. Pause fades the room while leaving the controls available.
+
+**Next listening check.** Compare a long cruise on physical iPad speakers and headphones, with another music app playing and after a call. Check that the pressure sound survives at low volume and that repeated alerts stay comfortable. The current radio signatures use sound and text. A voiced arrival remains an optional later pass.
+
+## 3. Ships with a history
+
+**Playable.** Each hull has a permanent registration and a record of its owners, work, service and modifications. Use [Hangar](SHIPS_AND_STARLINERS.md#make-a-ship-your-own) to name a ship, paint it, inspect lifetime earnings or try a builder system alongside a utility fitting. Compare loaded flights and wear before spending. **Shipyard → Used** shows an inspected local hull beside the cost of a new one. A captain can buy back a recent trade-in with its identity intact.
+
+**Verified.** In the [ownership tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipOwnershipTests.swift), a Dart-equipped Cicada earns more per day than a Mule on an Economy machinery run from Mars to Ceres. The Mule wins on Standard. A trial ship added through [one catalog entry](ADDING_SHIPS.md) inherits the same equipment, ownership, pricing and flight rules. Foreground and scheduled arrivals update the same record.
+
+## 4–6. Make success visible
+
+| Order | What the player gains | Test before moving on |
+| --- | --- | --- |
+| 4. Permanent projects | Supply a Ceres refinery over several deliveries. Show construction in the berth. The finished plant consumes water to produce extra Propellant Cells. | The plant still competes with water exporters after the Wire story ends. Try a lunar yard, Venus farms, Mars fabrication or Callisto housing next. |
+| 5. Specialist ships | Add a survey tender or a deep-range carrier when a proven route gives it useful work. Keep regional dealerships and equipment identities. | The newcomer wins a particular job after fuel and wait time. A packet and a bulk hauler still have paying work. |
+| 6. First hired captain | Pay one person to reach a parked ship by Starliner, load once and fly one approved route. Expand to repeat assignments after [this trial](CAPTAINS_AND_EVENTS.md#5-delivery-sequence-and-tests). | Account for wages, fare, location and reserved cargo. A missed connection or unavailable load leaves a clear request for instructions. |
+
+**Throughout.** On iPad and Mac, compare time, cash at risk and net per day alongside the live berth. Let the authority deliver a short transmission at arrival. Put the history in the log. Give each port a recognizable sound and let the machinery reveal which industry is running. Keep essential choices readable on a phone and with audio off.
+
+## Growing the map
+
+### Start at Ceres
+
+[Ceres is already in the Main Belt](https://science.nasa.gov/dwarf-planets/ceres/facts/). Give the region two scales of work.
+
+**First experiment, after scheduled travel.** A crew working close to Ceres offers a paid supply run. Take them food and machinery in a Cicada, collect a share of the Iron Ore and make it back for the Mars departure. Ceres already has cheap ore. The real prize is carrying your share onward to the Arcadia foundries. Show the net and arrival time for both plans, including the option to skip the shift and leave now.
+
+Give the claim finite output, a supply requirement and a closing date. A missed resupply slows extraction. A rich seam attracts buyers. Reserve fuel for the trip home and honor signed jobs through closure. Keep storage, parking and passenger service at the hub.
+
+**Playtest.** Does a captain waiting for a cheap burn take the shift, then turn it down when a priority departure opens? If the answer is always the same, tune the shift before adding more claims.
+
+**Next independent Belt port.** Try **Vesta** as a machine shop that buys ore and water and ships replacement machinery back to the mines. Give it its own solar orbit, parts backlog, authority and dock. When a strike stalls the Mars workshops, do captains reroute to Vesta or wait for Mars to reopen? Consider Pallas once a different shortage justifies it.
+
+### Then go farther out
+
+| Candidate | Reason to make the trip | What has to work first |
+| --- | --- | --- |
+| **Jupiter · Ganymede** | Build a repair yard supplied with cells from Callisto. Bring machinery back to the ice works. Leave a freighter in the region and return by liner. | A local map, separate markets and passenger connections between ports around one planet. |
+| **Saturn · Titan** | Deliver pumps to a [hydrocarbon processing port](https://science.nasa.gov/saturn/moons/titan/facts/) under amber skies. Before leaving, line up a buyer at the Jovian yard for the return shipment of industrial polymers. | Test polymers as contract cargo first. Start the return loading window on arrival. Guarantee access to fuel and a passenger route home. |
+| **Uranus · Titania** and **Neptune · Triton** | Test one remote depot first. A construction campaign can open the next route. A missed convoy makes local reserves valuable. | Captains choose between staging supplies and committing to a direct haul. A depot must earn its place even when the next one opens. |
+| **Kuiper Belt · Pluto–Charon** | Fund a seasonal survey, keep an outpost supplied and carry its records home in a packet. | The [icy region beyond Neptune](https://science.nasa.gov/solar-system/kuiper-belt/facts/) needs an expedition economy and a way home before it needs more ports. |
+
+### Model the belts at three levels
+
+- **System view.** Draw the Main Belt as a sparse band between Mars and Jupiter. Generate varied orbits from a fixed seed and derive positions from game time. Keep labels and intercepts clear. Decorative rocks need no markets, collision rolls or individual save records. Show [Jupiter’s Trojans](https://science.nasa.gov/solar-system/asteroids/facts/) as two optional groups ahead of and behind Jupiter.
+- **Regional view.** Expand a hub into nearby services and active claims. Show supply, remaining output, expiry and the cost of getting back. Give local hops explicit time and fuel costs on the same clock as interplanetary travel.
+- **Flight planner.** Independent bodies need their own orbital positions, intercepts and departure windows. Sharing a belt tells you little about travel time. The [map](SpaceTrader/Scenes/SystemMapScene.swift) currently selects the first station on a body and the [solar transfer calculator](Packages/SpaceTraderKit/Sources/OrbitalMechanics/DeterministicTransferCalculator.swift) rejects orbits with equal semi-major axes. Add station selection and local quotes for cargo and passengers before opening a second Jovian port.
+
+### A check on distance
+
+In an Economy flight test, the opening Ceres → Mars run took **648 game days**. Ceres → a [Vesta-scale orbit](https://science.nasa.gov/asset/hubble/compass-and-scale-image-for-vesta/) took **880–1,608 days**. Callisto → a [Saturn-scale orbit](https://science.nasa.gov/saturn/facts/) took **4,442–9,794 days**. Every sampled leg fit the Cicada’s tank, including immediate returns after refueling. Even the shortest of those Saturn runs spans more than a decade of game time. Before opening Titan, test whether a player still cares about the customers and projects they left behind.
+
+The test used the current calculator, departure on day 12, Economy, 20 occupied hold units and a full tank per leg. The two hypothetical destinations used circular orbits of 2.36 and 9.5 AU, periods scaled from Earth by radius to the power 1.5, and 24 equally spaced starting phases each. These are sample ranges for design work. Actual stations still need authored orbits, prices, deadlines and balance tests.
+
+### Before opening a permanent port
+
+Give it a [reason to exist](DESTINATION_STORIES.md), a named contact, an original [working dock](ArtSource/PORTS.md), portrait and map art. Model every commodity, local services and regional reactions to strikes, flares and discoveries. Prove a profitable trade after costs, an affordable route home, recovery from zero credits and a useful reason to come back. Run the [economy and save checks](BUILDING.md) across dates and event phases. Check long absences, map readability and arrival scenes on iPad and Mac.

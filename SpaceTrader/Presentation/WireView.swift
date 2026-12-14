@@ -1,0 +1,405 @@
+import GameCore
+import SwiftUI
+
+/// The same receiver can be opened from a berth, a liner or a flight.
+struct WireRequest {
+    var id: String?
+    var dock: Dock?
+    var passage: (@MainActor (StationID) -> Void)?
+}
+
+struct WireOpener: Sendable {
+    let present: @MainActor @Sendable (WireRequest) -> Void
+
+    @MainActor func callAsFunction(
+        _ event: WorldEvent? = nil, dock: Dock? = nil, passage: (@MainActor (StationID) -> Void)? = nil
+    ) {
+        present(WireRequest(id: event?.id, dock: dock, passage: passage))
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var openWire = WireOpener { _ in }
+}
+
+private enum WireChannel: String, CaseIterable {
+    case live = "Live"
+    case log = "Archive"
+    case guide = "Guide"
+}
+
+private struct Edition: Identifiable {
+    let kind: WorldEventKind
+    let title, subtitle: String
+    var story: WorldStory?
+    var event: WorldEvent?
+    var id: String { event?.id ?? kind.rawValue }
+}
+
+struct WireView: View {
+    let store: GameStore
+    let request: WireRequest
+    let close: () -> Void
+    @State private var channel: WireChannel
+    @State private var selected: String?
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var state: GameState { store.state }
+
+    init(store: GameStore, request: WireRequest, close: @escaping () -> Void) {
+        self.store = store
+        self.request = request
+        self.close = close
+        let choice = store.state.world?.history.first(where: { $0.id == request.id })
+        let closed = choice.map { $0.endsAt <= store.state.currentTime } ?? false
+        _channel = State(initialValue: closed ? .log : store.state.world == nil ? .guide : .live)
+        _selected = State(initialValue: request.id)
+    }
+
+    private var editions: [Edition] {
+        if channel == .guide {
+            let kinds: [WorldEventKind] = [.storm, .strike, .printer, .dust, .conveyor, .lift, .relay, .foundry,
+                                           .festival, .ice, .orchard, .yard, .convoy, .migration, .scrap, .heat]
+            return kinds.compactMap { kind in
+                guard let story = store.catalog.stories.first(where: { $0.kind == kind }) else { return nil }
+                return Edition(kind: kind, title: kind.guideTitle,
+                               subtitle: kind.isBreakthrough ? "Breakthrough" : story.scope.rawValue, story: story)
+            }
+        }
+        let news = (state.world?.history ?? []).filter { (channel == .live) == ($0.endsAt > state.currentTime) }
+        return news.map { event in
+            let phase = event.phase(at: state.currentTime)
+            let summary = phase == .closed ? GameTimeText.day(event.announcedAt) : phase.rawValue
+            return Edition(kind: event.kind, title: event.title(at: state.currentTime),
+                           subtitle: "\(summary) · \(event.scope.rawValue)", event: event)
+        }
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let short = proxy.size.height < 500 && proxy.size.width >= 595
+            let wide = (proxy.size.width >= 730 || short) && !textSize.isAccessibilitySize
+            let rail = short ? max(190, min(235, proxy.size.width * 0.31)) : min(334, max(249, proxy.size.width * 0.29))
+            let rows = editions
+            let current = rows.first(where: { $0.id == selected }) ?? rows.first
+            VStack(spacing: 0) {
+                masthead(wide: wide, short: short)
+                if let current {
+                    if wide {
+                        HStack(spacing: 0) {
+                            index(rows, current: current, wide: true, tight: short).frame(width: rail)
+                            Rectangle().fill(PortPalette.seam).frame(width: 1)
+                            article(current, wide: proxy.size.width - rail >= 480, short: short)
+                        }
+                    } else {
+                        index(rows, current: current, wide: false)
+                        article(current, wide: false, short: short)
+                    }
+                } else {
+                    quiet
+                }
+            }
+            .frame(maxWidth: 1_280, maxHeight: .infinity, alignment: .top)
+            .background(PortPalette.deepSteel)
+            .frame(maxWidth: .infinity)
+            .onChange(of: current?.id, initial: true) {
+                if let current { selected = current.id }
+            }
+        }
+        .background(PortPalette.deepSteel.ignoresSafeArea())
+        .onChange(of: state.world != nil) { if state.world != nil { channel = .live; selected = nil } }
+        .foregroundStyle(PortPalette.ink)
+        .tint(PortPalette.brass)
+        .accessibilityAction(.escape, close)
+        .selectionSound(selected)
+        .sensoryFeedback(.selection, trigger: selected)
+    }
+
+    private func masthead(wide: Bool, short: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: short ? 6 : 12) {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .font(.system(size: wide && !short ? 25 : 20, weight: .bold))
+                    .foregroundStyle(PortPalette.brass)
+                Text("SYSTEM WIRE").tracking(1)
+                    .font(.system(size: wide && !short ? 23 : 19, weight: .heavy).width(.condensed))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if wide {
+                    channels.frame(maxWidth: short ? 285 : 355)
+                    Spacer(minLength: 0)
+                }
+                Text(GameTimeText.day(state.currentTime).uppercased())
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundStyle(PortPalette.secondaryInk)
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 15, weight: .bold))
+                        .frame(width: 36, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("Close System Wire")
+                .accessibilityIdentifier("wire.close")
+            }
+            .lineLimit(1).minimumScaleFactor(0.72)
+            .frame(minHeight: wide && !short ? 63 : 47)
+            .padding(.leading, wide ? 22 : 15).padding(.trailing, wide ? 16 : 7)
+            if !wide { channels.padding(.horizontal, 12) }
+            DockRule()
+        }
+        .background(LinearGradient(colors: [PortPalette.keyBase, PortPalette.instrument], startPoint: .top, endPoint: .bottom))
+    }
+
+    private var channels: some View {
+        HStack(spacing: 4) {
+            ForEach(WireChannel.allCases, id: \.self) { item in
+                let active = channel == item
+                Button {
+                    if !active { selected = nil; channel = item }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(item.rawValue)
+                        if item == .live {
+                            Text("\(state.liveEvents.count)")
+                                .foregroundStyle(active ? PortPalette.brass : PortPalette.secondaryInk)
+                                .monospacedDigit()
+                        }
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(active ? PortPalette.brass : PortPalette.secondaryInk)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(active ? PortPalette.selected.opacity(0.55) : .clear, in: ClippedPlate(cut: 4))
+                    .overlay(alignment: .bottom) {
+                        if active { Rectangle().fill(PortPalette.brass).frame(height: 2) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .accessibilityIdentifier("wire.\(item.rawValue.lowercased())")
+            }
+        }
+    }
+
+    private func index(_ rows: [Edition], current: Edition, wide: Bool, tight: Bool = false) -> some View {
+        ScrollViewReader { reader in
+            ScrollView(wide ? .vertical : .horizontal) {
+                if wide {
+                    LazyVStack(spacing: 0) {
+                        ForEach(rows) { row in
+                            indexEntry(row, active: row.id == current.id, wide: true, tight: tight)
+                        }
+                        if channel == .live { WireTicker(state: state, catalog: store.catalog) { selected = $0 } }
+                    }
+                } else {
+                    LazyHStack(spacing: 0) {
+                        ForEach(rows) { row in
+                            indexEntry(row, active: row.id == current.id, wide: false)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: wide ? .infinity : 74)
+            .background(PortPalette.instrument.opacity(0.65))
+            .overlay(alignment: .bottom) { DockRule() }
+            .onChange(of: current.id, initial: true) { reader.scrollTo(current.id, anchor: wide ? nil : .center) }
+        }
+    }
+
+    private func indexEntry(_ row: Edition, active: Bool, wide: Bool, tight: Bool = false) -> some View {
+        let roomy = wide && !tight
+        return Button {
+            selected = row.id
+        } label: {
+            HStack(spacing: roomy ? 12 : 8) {
+                Image(row.kind.art).resizable().interpolation(.none).scaledToFill()
+                    .frame(width: roomy ? 81 : 49, height: roomy ? 58 : 46)
+                    .clipShape(ClippedPlate(cut: 4))
+                    .overlay { ClippedPlate(cut: 4).stroke(active ? PortPalette.brass : PortPalette.seam) }
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(row.subtitle.uppercased())
+                        .font(.system(size: roomy ? 11 : 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(active ? PortPalette.brass : PortPalette.secondaryInk)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                    Text(row.title).font(.system(size: roomy ? 16 : 14, weight: .semibold))
+                        .lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, roomy ? 14 : 10)
+            .frame(maxWidth: .infinity, minHeight: roomy ? 91 : 74, alignment: .leading)
+            .frame(width: wide ? nil : 214)
+            .background(active ? PortPalette.selected : .clear)
+            .overlay(alignment: .leading) {
+                Rectangle().fill(active ? PortPalette.brass : PortPalette.seam).frame(width: active ? 3 : 1)
+            }
+            .overlay(alignment: .bottom) { if wide { DockRule() } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier("wire.story.\(row.kind.rawValue)")
+        .id(row.id)
+    }
+
+    private func article(_ row: Edition, wide: Bool, short: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if channel == .guide && state.world == nil {
+                    Text("Field guide  ·  Live reports begin after your first cargo delivery.")
+                        .font(.callout.weight(.medium)).foregroundStyle(PortPalette.keyLight)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(PortPalette.instrument)
+                }
+                WireCover(kind: row.kind, caption: coverCaption(row), title: row.title, wide: wide, short: short)
+                if let event = row.event {
+                    WireReport(store: store, event: event, request: request, wide: wide, close: close)
+                } else if let story = row.story {
+                    WireGuide(story: story, catalog: store.catalog, wide: wide)
+                }
+            }
+        }
+        .id(row.id)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func coverCaption(_ row: Edition) -> String {
+        if let event = row.event {
+            return [event.scope.rawValue, event.intensity, event.kind.isBreakthrough ? "Breakthrough" : nil,
+                    event.phase(at: state.currentTime).rawValue].compactMap { $0 }.joined(separator: "  /  ")
+        }
+        return "Field guide  /  " + row.subtitle
+    }
+
+    private var quiet: some View {
+        VStack(spacing: 15) {
+            Image(systemName: "waveform.path").font(.system(size: 38)).foregroundStyle(PortPalette.brass)
+            Text(channel == .log ? "No closed reports" : "Clear channels").font(.title2.bold())
+            Text(state.world == nil ? "Live reports begin after your first cargo delivery."
+                 : channel == .log ? "Resolved stories and your deliveries will appear here."
+                 : "No active alerts. Markets are trading on their usual schedules.")
+                .foregroundStyle(PortPalette.secondaryInk).multilineTextAlignment(.center)
+            Button("Explore the field guide") { selected = nil; channel = .guide }
+                .buttonStyle(StationKeyStyle()).frame(maxWidth: 240)
+        }
+        .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct WireCover: View {
+    let kind: WorldEventKind
+    let caption, title: String
+    let wide: Bool
+    let short: Bool
+
+    var body: some View {
+        Color.clear.aspectRatio(short ? 3.5 : wide ? 3.15 : 2.20, contentMode: .fit)
+            .frame(maxHeight: short ? 136 : wide ? 273 : 238)
+            .frame(maxWidth: .infinity)
+            .background {
+                GeometryReader { proxy in
+                    Image(kind.art).resizable().interpolation(.none).scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height).clipped()
+                }
+            }
+            .overlay {
+                LinearGradient(stops: [.init(color: .clear, location: 0.28), .init(color: .black.opacity(0.38), location: 0.64),
+                                       .init(color: .black.opacity(0.95), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 5) {
+                    InstrumentLabel(caption, tone: PortPalette.keyLight).lineLimit(1).minimumScaleFactor(0.76)
+                    Text(title).font(.system(size: wide ? 34 : 26, weight: .heavy).width(.condensed))
+                        .lineLimit(2).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
+                }
+                .shadow(color: .black, radius: 4)
+                .padding(.horizontal, wide ? 23 : 16).padding(.bottom, wide ? 17 : 13)
+            }
+    }
+}
+
+struct WireMove: Identifiable {
+    let event: WorldEvent
+    let impact: MarketImpact
+    let opening: Int
+    let current: Int
+
+    var id: String { impact.station.rawValue + "/" + impact.commodity.rawValue }
+    var size: Double { abs(Double(current - opening)) / Double(opening) }
+
+    static func percentage(from start: Int, to end: Int) -> String {
+        guard start > 0, end != start else { return "0%" }
+        let value = (Double(end) - Double(start)) * 100 / Double(start)
+        let digits = abs(value) < 1 ? 1 : 0
+        return (value > 0 ? "+" : "") + value.formatted(.number.precision(.fractionLength(digits))) + "%"
+    }
+
+    /// Use only observed transactions and inventory. A forecasted spike
+    /// should never rank as a move the captain has already seen.
+    static func leaders(state: GameState, catalog: GameCatalog) -> [WireMove] {
+        var moves: [WireMove] = []
+        for event in state.liveEvents {
+            for impact in event.impacts where state.currentTime >= event.begins(impact) {
+                guard let start = impact.openingBid, start > 0,
+                      let bid = try? state.pricing(at: impact.station, for: impact.commodity, catalog: catalog).bid,
+                      bid != start, !moves.contains(where: {
+                          $0.impact.station == impact.station && $0.impact.commodity == impact.commodity
+                      }) else { continue }
+                moves.append(WireMove(event: event, impact: impact, opening: start, current: bid))
+            }
+        }
+        return Array(moves.sorted { $0.size > $1.size }.prefix(4))
+    }
+}
+
+private struct WireTicker: View {
+    let state: GameState
+    let catalog: GameCatalog
+    let read: (String) -> Void
+
+    var body: some View {
+        let movers = WireMove.leaders(state: state, catalog: catalog)
+        let history = state.world?.history ?? []
+        let delivered = history.flatMap(\.deliveries)
+        VStack(alignment: .leading, spacing: 12) {
+            if !movers.isEmpty {
+                InstrumentLabel("Bids since filing", tone: PortPalette.brass)
+                ForEach(movers) { move in
+                    Button { read(move.event.id) } label: {
+                        HStack(spacing: 10) {
+                            CommodityIcon(id: move.impact.commodity, size: 32)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(catalog.portName(move.impact.station)).font(.callout.bold())
+                                Text(catalog.good(move.impact.commodity))
+                                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                            }
+                            Spacer(minLength: 1)
+                            VStack(alignment: .trailing, spacing: 3) {
+                                Text(WireMove.percentage(from: move.opening, to: move.current))
+                                    .font(.callout.bold()).foregroundStyle((move.current - move.opening).netColor)
+                                Text(move.current.credits)
+                                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                            }.monospacedDigit()
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Read dispatch")
+                    .accessibilityIdentifier("wire.move.\(move.id)")
+                }
+                DockRule()
+            }
+            if !delivered.isEmpty {
+                InstrumentLabel("Your deliveries", tone: PortPalette.brass)
+                AccountLine("Jobs paid", "\(delivered.count)")
+                AccountLine("Gross pay", delivered.reduce(0) { $0 + $1.amount }.credits, color: PortPalette.good)
+                AccountLine("Days saved", "\(delivered.reduce(0) { $0 + $1.daysSaved })")
+                Text("Across the latest \(history.count) reports.")
+                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 19)
+    }
+}

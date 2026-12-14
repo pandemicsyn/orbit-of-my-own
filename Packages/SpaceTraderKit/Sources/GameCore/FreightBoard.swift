@@ -1,0 +1,208 @@
+import Foundation
+
+/// A buyer's standing request. A posting is made only when the warehouse is
+/// short by at least a full shipment. A specific reserve can be higher than
+/// the market target, e.g. Arcadia's emergency cell stock.
+public struct FreightLane: Codable, Equatable, Sendable, Identifiable {
+    public let id: FreightLaneID
+    public var name: String
+    public let origin: StationID
+    public let destination: StationID
+    public let commodity: CommodityID
+    public let quantity: Int
+    public let reserve: Int?
+    public var payment: Int
+    public let days: Int
+    public let earlyDays: Int
+    public let earlyBonus: Int
+    public let priorityDays: Int
+    public let priorityBonus: Int
+    public let requiredHull: ShipHullID?
+
+    public init(
+        _ name: String, id: FreightLaneID, from origin: StationID, to destination: StationID,
+        cargo commodity: CommodityID, quantity: Int, reserve: Int? = nil,
+        payment: Int, days: Int, earlyDays: Int, earlyBonus: Int,
+        priorityDays: Int, priorityBonus: Int, requiredHull: ShipHullID? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.origin = origin
+        self.destination = destination
+        self.commodity = commodity
+        self.quantity = quantity
+        self.reserve = reserve
+        self.payment = payment
+        self.days = days
+        self.earlyDays = earlyDays
+        self.earlyBonus = earlyBonus
+        self.priorityDays = priorityDays
+        self.priorityBonus = priorityBonus
+        self.requiredHull = requiredHull
+    }
+}
+
+/// All deadlines and amounts are frozen when the board is posted. Once
+/// signed this entire value travels with the ship, independent of later boards.
+public struct FreightOffer: Codable, Equatable, Sendable, Identifiable {
+    public let lane: FreightLane
+    public let postedAt: GameTime
+    public let acceptUntil: GameTime
+    public let dueAt: GameTime
+    public let earlyBy: GameTime
+    public let priorityBy: GameTime
+    public let eventID: String?
+    public let commission: CaptainCommission?
+    public let premiums: [FreightPremium]
+    public let rateBonus: Int
+    let basePayment: Int
+    public var id: String {
+        let issuer = eventID.map { "event.\($0)" } ?? commission.map { "private.\($0.rawValue)" } ?? "board"
+        return "\(issuer):\(lane.id.rawValue):\(postedAt.elapsedSeconds)"
+    }
+    public var origin: StationID { lane.origin }
+    public var destination: StationID { lane.destination }
+    public var commodity: CommodityID { lane.commodity }
+    public var quantity: Int { lane.quantity }
+
+    init?(lane: FreightLane, time: GameTime, eventID: String? = nil,
+          commission: CaptainCommission? = nil, premiums: [FreightPremium] = []) {
+        let percent = premiums.reduce(0) { $0 + $1.percent }
+        guard let rateBonus = Int(exactly: Int128(lane.payment) * Int128(percent) / 100),
+              let amount = Int(exactly: Int128(lane.payment) + Int128(rateBonus)) else { return nil }
+        basePayment = lane.payment
+        var lane = lane
+        lane.payment = amount
+        self.commission = commission
+        self.premiums = premiums
+        self.rateBonus = rateBonus
+        self.eventID = eventID
+        func date(_ days: Int) -> GameTime? {
+            let seconds = Int128(time.elapsedSeconds) + Int128(days) * Int128(CoreLoopCommandHandler.gameDaySeconds)
+            return Int64(exactly: seconds).map(GameTime.init(elapsedSeconds:))
+        }
+        guard lane.quantity > 0, lane.payment > 0, lane.earlyBonus >= 0, lane.priorityBonus >= lane.earlyBonus,
+              lane.payment <= Int.max - lane.priorityBonus, lane.priorityDays > 0,
+              lane.priorityDays <= lane.earlyDays, lane.earlyDays <= lane.days,
+              let due = date(lane.days), let early = date(lane.earlyDays),
+              let priority = date(lane.priorityDays) else { return nil }
+        self.lane = lane
+        postedAt = time
+        // A funded call survives a normal board refresh. The planner still
+        // requires a loaded intercept on or before the delivery deadline.
+        acceptUntil = eventID == nil
+            ? GameTime(elapsedSeconds: min(due.elapsedSeconds, Int64(clamping: Int128(time.elapsedSeconds) + Int128(FreightBoard.interval) - 1)))
+            : due
+        dueAt = due
+        earlyBy = early
+        priorityBy = priority
+    }
+
+    /// A new title does not renegotiate a load, change a deadline or grant
+    /// permission to substitute a different posting on an approved route.
+    var originalLane: FreightLane {
+        var original = lane
+        original.payment = basePayment
+        return original
+    }
+
+    func matches(_ other: Self) -> Bool {
+        guard id == other.id else { return false }
+        var original = originalLane
+        original.name = other.lane.name
+        return Self(lane: original, time: postedAt, eventID: eventID,
+                    commission: commission, premiums: premiums) == other
+    }
+
+    public func isOpen(at time: GameTime) -> Bool { postedAt <= time && time <= acceptUntil }
+
+    /// The price and its inclusive cutoff always come from the same tier.
+    public func terms(at arrival: GameTime) -> (payout: Int, cutoff: GameTime)? {
+        if arrival <= priorityBy { return (lane.payment + lane.priorityBonus, priorityBy) }
+        if arrival <= earlyBy { return (lane.payment + lane.earlyBonus, earlyBy) }
+        if arrival <= dueAt { return (lane.payment, dueAt) }
+        return nil
+    }
+
+    public func payout(at arrival: GameTime) -> Int {
+        terms(at: arrival)?.payout ?? 0
+    }
+}
+
+public struct FreightBoard: Codable, Equatable, Sendable {
+    static let interval = 90 * CoreLoopCommandHandler.gameDaySeconds
+    public private(set) var postedAt: GameTime?
+    public internal(set) var offers: [FreightOffer] = []
+
+    public init() {}
+
+    public static func posted(for state: GameState, catalog: GameCatalog) -> Self {
+        var board = Self()
+        guard !state.isTravelling, let port = state.player.currentStation else { return board }
+        board.postedAt = state.currentTime
+        if let captain = state.captain, let registry = catalog.registry {
+            // Private buyers fund their own orders. Each quote expires on a
+            // normal board refresh. Taking either load uses one allocation.
+            for job in registry.commissions where job.available(to: captain) {
+                for lane in job.lanes where lane.origin == port {
+                    guard !state.liveEvents.contains(where: { $0.suspends(lane, at: state.currentTime) }),
+                          let source = try? state.pricing(at: port, for: lane.commodity, catalog: catalog),
+                          Int128(source.listing.stock) + Int128(state.player.boardedShip?.cargo[lane.commodity] ?? 0) >= Int128(lane.quantity),
+                          let buyer = try? state.pricing(at: lane.destination, for: lane.commodity, catalog: catalog),
+                          buyer.warehouseRoom >= lane.quantity,
+                          let offer = FreightOffer(lane: lane, time: state.currentTime, commission: job.id) else { continue }
+                    board.offers.append(offer)
+                }
+            }
+        }
+        for lane in catalog.freightLanes where lane.origin == port && lane.destination != port {
+            let premiums = catalog.registry.map { state.premiums(for: lane, registry: $0) } ?? []
+            guard !state.liveEvents.contains(where: { $0.suspends(lane, at: state.currentTime) }),
+                  let book = try? state.pricing(at: lane.destination, for: lane.commodity, catalog: catalog),
+                  let offer = FreightOffer(lane: lane, time: state.currentTime, premiums: premiums),
+                  book.warehouseRoom >= lane.quantity else { continue }
+            let reserve = min(book.rule.storageCapacity, lane.reserve ?? book.rule.targetStock)
+            guard Int128(reserve) * 1_000 - Int128(book.listing.stockMilli) >= Int128(lane.quantity) * 1_000 else { continue }
+            board.offers.append(offer)
+        }
+        board.refreshCalls(in: state)
+        return board
+    }
+
+    func uniqueOffer(_ id: String) -> FreightOffer? {
+        let matches = offers.filter { $0.id == id }
+        return matches.count == 1 ? matches[0] : nil
+    }
+
+    mutating func refreshCalls(in state: GameState) {
+        offers.removeAll { $0.eventID != nil }
+        guard !state.isTravelling, let port = state.player.currentStation else { return }
+        offers += state.liveEvents.flatMap(\.openOrders).filter { $0.origin == port && $0.isOpen(at: state.currentTime) }
+    }
+}
+
+extension GameState {
+    func checkReservation(_ offer: FreightOffer, at departure: GameTime, catalog: GameCatalog) throws {
+        guard offer.origin == player.currentStation, offer.isOpen(at: departure),
+              board.uniqueOffer(offer.id)?.matches(offer) == true, offer.hasCurrentTerms(in: catalog), offer.quantity > 0,
+              offer.eventID == nil || liveEvents.contains(where: { $0.openOrders.contains(offer) }) else {
+            throw CommandRejection(.offerUnavailable, "This offer has closed. Check the current freight board.")
+        }
+        if let job = offer.commission {
+            guard let registry = catalog.registry, captain?.available(job, in: registry) == true,
+                  !liveEvents.contains(where: { $0.suspends(offer.lane, at: departure) }) else {
+                throw CommandRejection(.offerUnavailable, "This private commission is no longer available.")
+            }
+        }
+        let book = try pricing(at: offer.destination, for: offer.commodity, catalog: catalog)
+        guard book.warehouseRoom >= offer.quantity else {
+            throw CommandRejection(.warehouseFull, "The destination can no longer reserve this much cargo.")
+        }
+        if let hull = offer.lane.requiredHull, hull != player.boardedShip?.hull {
+            throw CommandRejection(.incompatibleHull, "This order requires a \(catalog.hulls[hull]?.displayName ?? "specialist ship").")
+        }
+        guard let ship = player.boardedShip, ship.cargo[offer.commodity, default: 0] >= offer.quantity else {
+            throw CommandRejection(.insufficientCargo, "Load the required cargo before signing.")
+        }
+    }
+}

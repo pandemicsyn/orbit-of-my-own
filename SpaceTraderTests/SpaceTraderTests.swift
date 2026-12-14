@@ -1,0 +1,1392 @@
+import CoreGraphics
+import GameContent
+import GameCore
+import GamePersistence
+import OrbitalMechanics
+import SpriteKit
+import SwiftUI
+import Testing
+@testable import SpaceTrader
+
+struct SpaceTraderTests {
+    private let ceres = StationID(rawValue: "station.ceres-mining-one")
+    private let shipID = ShipID(rawValue: "ship.player.cicada")
+    private let water = CommodityID(rawValue: "commodity.water")
+    private let mars = StationID(rawValue: "station.mars-arcadia-exchange")
+
+    @Test @MainActor
+    func speedChangesAccountForPartialTicksAndClampTheLastFrame() throws {
+        var uptime = 12.0
+        let store = GameStore(
+            scenario: GameContent.coreLoop, repository: nil, clock: FixedClock(now: 500),
+            gameSecondsPerRealSecond: 86_400, uptime: { uptime }
+        )
+        store.send(.depart(destination: mars, burnProfile: .standard, ship: shipID))
+        let trip = try #require(store.state.activeJourney)
+        store.startClock()
+        let initial = trip.departedAt.elapsedSeconds
+        uptime += 0.25
+        store.setClockSpeed(.x100)
+        #expect(store.state.currentTime.elapsedSeconds == initial + 21_600)
+        uptime += 0.125
+        let beforeChange = store.mapClock.value(at: uptime)
+        store.setClockSpeed(.x4)
+        #expect(store.state.currentTime.elapsedSeconds == initial + 21_600 + 1_080_000)
+        #expect(store.mapClock.value(at: uptime) == beforeChange)
+        uptime += 0.5
+        store.setClockSpeed(.x10)
+        #expect(store.mapClock.value(at: uptime) == beforeChange + 172_800)
+        uptime += 70
+        #expect(store.mapClock.value(at: uptime) == Double(trip.arrivesAt.elapsedSeconds))
+        store.stopClock()
+        #expect(store.state.currentTime == trip.arrivesAt)
+        #expect(store.arrivalSummary?.station == mars)
+        #expect(store.clockSpeed == .x1)
+        #expect(store.lastEvents.count == 1)
+        #expect(store.mapClock.rate == 0)
+    }
+
+    @Test @MainActor
+    func suspendedFlightMatchesRelaunchAtBaseSpeedAndArrivesOnlyOnce() throws {
+        let clock = FixedClock(now: 10_000)
+        let repository = MemoryRepository(loadResult: .missing)
+        let store = GameStore(
+            scenario: GameContent.coreLoop, repository: repository, clock: clock, uptime: { 12 }
+        )
+        store.send(.depart(destination: mars, burnProfile: .standard, ship: shipID))
+        let journey = try #require(store.state.activeJourney)
+        store.startClock()
+        store.setClockSpeed(.x100)
+        store.enterBackground()
+        repository.loadResult = .loaded(try #require(repository.savedEnvelope))
+        clock.now += 300
+        store.enterBackground()
+        store.startClock()
+        let relaunched = GameStore(
+            scenario: GameContent.coreLoop, repository: repository, clock: clock
+        )
+        #expect(store.state == relaunched.state)
+        #expect(store.state.activeJourney == journey)
+        #expect(store.state.currentTime.elapsedSeconds == journey.departedAt.elapsedSeconds + 300 * 86_400)
+        #expect(store.clockSpeed == .x1)
+        #expect(store.mapClock.seconds == Double(store.state.currentTime.elapsedSeconds))
+
+        store.enterBackground()
+        clock.now += 500
+        store.startClock()
+        #expect(store.state.activeJourney == nil)
+        #expect(store.arrivalSummary?.arrivedAt == journey.arrivesAt)
+        #expect(store.lastEvents.count == 1)
+        #expect(store.state.currentTime.elapsedSeconds == journey.departedAt.elapsedSeconds + 665 * 86_400)
+        store.dismissArrivalSummary()
+        store.enterBackground()
+        clock.now += 1
+        store.startClock()
+        #expect(store.arrivalSummary == nil)
+        #expect(store.lastEvents.isEmpty)
+        store.stopClock()
+    }
+
+    @Test @MainActor
+    func previewScrubsInBothDirectionsWithoutTouchingTheVoyage() throws {
+        let store = makeStore()
+        let original = store.state
+        let plan = try store.transferPlanner.quote(
+            destination: mars, burnProfile: .standard, ship: shipID,
+            state: original, catalog: store.catalog
+        )
+        let playing = FlightPreview(quote: plan, playing: true, uptime: 0)
+        #expect(abs(playing.progress(at: 6) - 0.5) < 1e-9)
+        #expect(playing.progress(at: 100) == 1)
+
+        let scene = SystemMapScene(size: CGSize(width: 390, height: 290))
+        func seek(_ fraction: Double) {
+            let preview = FlightPreview(quote: plan, progress: fraction, playing: false)
+            scene.configure(
+                catalog: store.catalog, elapsedSeconds: plan.departureElapsedSeconds,
+                origin: ceres, destination: mars, quote: plan, clock: preview.clock, preview: true
+            )
+        }
+        seek(0)
+        let marker = try #require(scene.childNode(withName: SystemMapScene.shipNodeName))
+        let origin = try #require(store.catalog.stations[ceres]?.body)
+        let departure = try #require(scene.childNode(withName: SystemMapScene.bodyNodeName(origin)))
+        #expect(marker.position == departure.position)
+        let initialBearing = marker.zRotation
+        seek(0.35)
+        let midflight = marker.position
+        seek(0.85)
+        #expect(marker.position != midflight)
+        #expect(abs(marker.zRotation - initialBearing) > 0.2)
+        let line = try #require(scene.childNode(withName: SystemMapScene.flownNodeName) as? SKShapeNode)
+        let point = try #require(line.path?.currentPoint)
+        #expect(hypot(marker.position.x - point.x, marker.position.y - point.y) < 6)
+        seek(0.35)
+        #expect(marker.position == midflight)
+        #expect(scene.childNode(withName: SystemMapScene.shipNodeName) === marker)
+
+        scene.size = CGSize(width: 820, height: 720)
+        seek(1)
+        let arrivalShip = try #require(scene.childNode(withName: SystemMapScene.shipNodeName))
+        let intercept = try #require(scene.childNode(withName: SystemMapScene.arrivalInterceptNodeName))
+        let target = try #require(store.catalog.stations[mars]?.body)
+        let planet = try #require(scene.childNode(withName: SystemMapScene.bodyNodeName(target)))
+        #expect(arrivalShip.position == intercept.position)
+        #expect(hypot(planet.position.x - intercept.position.x, planet.position.y - intercept.position.y) < 0.001)
+        #expect(scene.station(at: planet.position) == mars)
+        #expect(store.state == original)
+    }
+
+    @Test @MainActor
+    func rehearsalKeepsTheLoadedCostsAndBonusTiersWhileLiveOffersExpire() throws {
+        let game = makeStore()
+        let offer = try #require(game.state.board.offers.first { $0.destination == mars })
+        let spare = CommodityID(rawValue: "commodity.machinery")
+        game.send(.sell(commodity: spare, quantity: 1, station: ceres, ship: shipID))
+        let loaded = game.preview(.buy(commodity: water, quantity: 8, station: ceres, ship: shipID)).state
+        let options = game.transferPlanner.routes(from: loaded, to: mars, catalog: game.catalog, windows: false)
+        let comparison = FlightComparison(options: options, loaded: loaded, offer: offer, catalog: game.catalog)
+        let economy = try #require(options.first { $0.burnProfile == .economy })
+        let express = try #require(options.first { $0.burnProfile == .express })
+        let preview = FlightPreview(quote: economy, playing: false, comparison: comparison)
+        let sampled = preview.seeking(0.6, playing: false)
+        let expiry = GameTime(elapsedSeconds: offer.acceptUntil.elapsedSeconds + 1)
+        #expect(game.send(.advanceTime(to: expiry)).wasAccepted)
+        #expect(!game.state.board.offers.contains(offer))
+        let now = game.state
+        let fast = try #require(sampled.changingBurn(to: express))
+        #expect(abs(fast.progress(at: 0) - 0.6) < 0.0001)
+        #expect(GameTimeText.percentComplete(fast.progress(at: 0)) == 60)
+        #expect(GameTimeText.percentComplete(0.999_999) == 99)
+        #expect(GameTimeText.percentComplete(1) == 100)
+        #expect(fast.comparison?.forecasts[.economy]?.net == 448)
+        #expect(fast.comparison?.forecasts[.standard]?.net == 438)
+        #expect(fast.comparison?.forecasts[.express]?.net == 408)
+        #expect(fast.comparison?.availableCredits == 1_861)
+        #expect(fast.comparison?.forecasts[.express]?.manifest.contract == offer)
+        #expect(offer.terms(at: GameTime(elapsedSeconds: economy.arrivalElapsedSeconds))?.cutoff == offer.dueAt)
+        #expect(offer.terms(at: GameTime(elapsedSeconds: express.arrivalElapsedSeconds))?.cutoff == offer.priorityBy)
+        #expect(game.state == now)
+        #expect(game.state.player.ownedShips[shipID]?.cargo[water] == 2)
+        #expect(!game.send(.signAndDepart(offer: offer.id, burnProfile: .express, ship: shipID)).wasAccepted)
+        #expect(game.state == now)
+    }
+
+    @Test @MainActor
+    func futureWindowForecastIsReadOnlyAndMatchesTheActualWait() throws {
+        let store = makeStore()
+        let state = store.state
+        let earth = StationID(rawValue: "station.earth-luna-gateway")
+        func current(_ departure: GameTime? = nil) throws -> TransferQuote {
+            try store.transferPlanner.quote(
+                destination: earth, burnProfile: .economy, ship: shipID,
+                state: store.state, catalog: store.catalog, departure: departure
+            )
+        }
+        let now = try current()
+        let date = GameTime(elapsedSeconds: try #require(now.nextEfficientDepartureElapsedSeconds))
+        let forecast = try current(date)
+        #expect(forecast.fuelRequired < now.fuelRequired)
+        #expect(date.elapsedSeconds.isMultiple(of: 3_600))
+        #expect(try current(GameTime(elapsedSeconds: state.currentTime.elapsedSeconds + 86_400))
+            .nextEfficientDepartureElapsedSeconds == date.elapsedSeconds)
+        let faster = try store.transferPlanner.quote(
+            destination: earth, burnProfile: .express, ship: shipID,
+            state: state, catalog: store.catalog, departure: date
+        )
+        let preview = FlightPreview(quote: forecast, playing: true, uptime: 4)
+        let changed = try #require(preview.changingBurn(to: faster, at: 7))
+        #expect(changed.quote.departureElapsedSeconds == date.elapsedSeconds)
+        #expect(changed.quote.arrivalElapsedSeconds < forecast.arrivalElapsedSeconds)
+        #expect(abs(changed.progress(at: 7) - preview.progress(at: 7)) < 1e-9)
+        #expect(changed.progress(at: 8) > changed.progress(at: 7))
+        let paused = FlightPreview(quote: faster, progress: 0.73, playing: false, uptime: 7)
+        let back = try #require(paused.changingBurn(to: forecast, at: 12))
+        #expect(abs(back.progress(at: 24) - 0.73) < 1e-9)
+        #expect(paused.changingBurn(to: now, at: 12) == nil)
+        #expect(store.state == state)
+        #expect(store.send(.advanceTime(to: date)).wasAccepted)
+        #expect(try current() == forecast)
+    }
+
+    @Test @MainActor
+    func systemMapContainsBodiesAndPlannedRoute() throws {
+        let store = makeStore()
+        let plan = try #require(feasiblePlan(in: store))
+        let quote = try store.transferPlanner.quote(
+            destination: plan.destination,
+            burnProfile: plan.profile,
+            ship: shipID,
+            state: store.state,
+            catalog: store.catalog
+        )
+        let scene = SystemMapScene(size: CGSize(width: 1_200, height: 800))
+        scene.configure(
+            catalog: store.catalog,
+            elapsedSeconds: store.state.currentTime.elapsedSeconds,
+            origin: ceres,
+            destination: plan.destination,
+            quote: quote
+        )
+
+        #expect(scene.childNode(withName: SystemMapScene.sunNodeName) != nil)
+        for body in store.catalog.bodies.keys {
+            #expect(scene.childNode(withName: SystemMapScene.bodyNodeName(body)) != nil)
+            #expect(scene.childNode(withName: SystemMapScene.orbitNodeName(body)) != nil)
+        }
+        #expect(scene.childNode(withName: SystemMapScene.routeNodeName) != nil)
+        let intercept = try #require(
+            scene.childNode(withName: SystemMapScene.arrivalInterceptNodeName)
+        )
+
+        scene.configure(
+            catalog: store.catalog,
+            elapsedSeconds: quote.arrivalElapsedSeconds,
+            origin: ceres,
+            destination: plan.destination,
+            quote: quote
+        )
+        let destinationBody = try #require(store.catalog.stations[plan.destination]?.body)
+        let bodyAtArrival = try #require(
+            scene.childNode(withName: SystemMapScene.bodyNodeName(destinationBody))
+        )
+        let interceptAtArrival = try #require(
+            scene.childNode(withName: SystemMapScene.arrivalInterceptNodeName)
+        )
+        #expect(hypot(
+            bodyAtArrival.position.x - interceptAtArrival.position.x,
+            bodyAtArrival.position.y - interceptAtArrival.position.y
+        ) < 0.001)
+        #expect(intercept.position != .zero)
+
+        _ = store.send(.depart(
+            destination: plan.destination,
+            burnProfile: plan.profile,
+            ship: shipID
+        ))
+        let journey = try #require(store.state.activeJourney)
+        scene.configure(
+            catalog: store.catalog,
+            elapsedSeconds: store.state.currentTime.elapsedSeconds,
+            origin: journey.origin,
+            destination: journey.destination,
+            journey: journey
+        )
+        #expect(scene.childNode(withName: SystemMapScene.shipNodeName) != nil)
+
+        scene.configure(
+            catalog: store.catalog,
+            elapsedSeconds: journey.arrivesAt.elapsedSeconds,
+            origin: journey.origin,
+            destination: journey.destination,
+            journey: journey
+        )
+        let shipAtArrival = try #require(
+            scene.childNode(withName: SystemMapScene.shipNodeName)
+        )
+        let finalIntercept = try #require(
+            scene.childNode(withName: SystemMapScene.arrivalInterceptNodeName)
+        )
+        #expect(hypot(
+            shipAtArrival.position.x - finalIntercept.position.x,
+            shipAtArrival.position.y - finalIntercept.position.y
+        ) < 0.001)
+    }
+
+    @Test @MainActor
+    func outerTransferRescalesInPlaceAndKeepsLabelsClearOnPhone() throws {
+        let store = makeStore()
+        let callisto = StationID(rawValue: "station.callisto-freeport")
+        let target = try #require(store.catalog.stations[callisto]?.body)
+        let scene = SystemMapScene(size: CGSize(width: 375, height: 256))
+        let bounds = CGRect(x: -187.5, y: -128, width: 375, height: 256)
+        var firstPlanet: SKNode?
+        var originalExtent: CGFloat?
+        for day: Int64 in [12, 4_942, 4_943] {
+            let time = GameTime(elapsedSeconds: day * 86_400)
+            let quote = try store.transferPlanner.quote(
+                destination: callisto, burnProfile: .economy, ship: shipID,
+                state: store.state, catalog: store.catalog, departure: time
+            )
+            scene.configure(
+                catalog: store.catalog, elapsedSeconds: time.elapsedSeconds, origin: ceres,
+                destination: callisto, quote: quote
+            )
+            let planet = try #require(scene.childNode(withName: SystemMapScene.bodyNodeName(target)))
+            let orbit = try #require(scene.childNode(withName: SystemMapScene.orbitNodeName(target)) as? SKShapeNode)
+            let width = try #require(orbit.path?.boundingBox.width)
+            if let firstPlanet, let originalExtent {
+                #expect(firstPlanet === planet)
+                #expect(width < originalExtent)
+            } else {
+                firstPlanet = planet
+                originalExtent = width
+            }
+            let track = try #require(scene.childNode(withName: SystemMapScene.routeNodeName) as? SKShapeNode)
+            #expect(bounds.contains(try #require(track.path?.boundingBox)))
+            var occupied: [CGRect] = []
+            for id in store.catalog.bodies.keys {
+                let label = try #require(scene.childNode(withName: SystemMapScene.bodyLabelNodeName(id)))
+                if id == target {
+                    #expect(!label.isHidden)
+                    #expect(scene.station(at: label.position) == callisto)
+                }
+                guard !label.isHidden else { continue }
+                let box = label.calculateAccumulatedFrame()
+                #expect(bounds.contains(box))
+                #expect(!occupied.contains(where: { $0.intersects(box) }))
+                occupied.append(box)
+            }
+        }
+    }
+
+    @Test @MainActor
+    func systemMapInterpolatesBetweenSimulationTicksWithoutRebuildingBodies() throws {
+        let store = makeStore()
+        let earth = CelestialBodyID(rawValue: "body.earth")
+        let scene = SystemMapScene(size: CGSize(width: 1_200, height: 800))
+        scene.configure(
+            catalog: store.catalog,
+            elapsedSeconds: store.state.currentTime.elapsedSeconds,
+            origin: ceres,
+            destination: nil,
+            simulationSecondsPerRealSecond: 86_400
+        )
+
+        scene.update(10)
+        let body = try #require(scene.childNode(withName: SystemMapScene.bodyNodeName(earth)))
+        let startingPosition = body.position
+        scene.update(10.5)
+
+        #expect(body.position != startingPosition)
+
+        scene.configure(
+            catalog: store.catalog,
+            elapsedSeconds: store.state.currentTime.elapsedSeconds + 86_400,
+            origin: ceres,
+            destination: nil,
+            simulationSecondsPerRealSecond: 86_400
+        )
+        let bodyAfterTick = try #require(
+            scene.childNode(withName: SystemMapScene.bodyNodeName(earth))
+        )
+        #expect(bodyAfterTick === body)
+    }
+
+    @Test @MainActor
+    func defaultStoreTradesRefuelsDepartsAndEmitsArrival() throws {
+        let store = makeStore()
+        let creditsBefore = store.state.player.credits
+        let cargoBefore = store.state.player.ownedShips[shipID]?.cargo[water] ?? 0
+
+        let trade = store.send(.buy(
+            commodity: water,
+            quantity: 1,
+            station: ceres,
+            ship: shipID
+        ))
+        #expect(trade == .accepted(.bought(commodity: water, quantity: 1, totalCredits: 15)))
+        #expect(store.state.player.credits == creditsBefore - 15)
+        #expect(store.state.player.ownedShips[shipID]?.cargo[water] == cargoBefore + 1)
+
+        let fuelBefore = try #require(store.state.player.ownedShips[shipID]?.fuel)
+        let refuel = store.send(.refuel(units: 1, station: ceres, ship: shipID))
+        #expect(refuel == .accepted(.refueled(ship: shipID, units: 1, totalCredits: 14)))
+        #expect(store.state.player.ownedShips[shipID]?.fuel == fuelBefore + 1)
+
+        let remaining = try #require(store.state.player.ownedShips[shipID]).fuelCapacity
+            - (store.state.player.ownedShips[shipID]?.fuel ?? 0)
+        if remaining > 0 {
+            _ = store.send(.refuel(units: remaining, station: ceres, ship: shipID))
+        }
+        let plan = try #require(feasiblePlan(in: store))
+        let departure = store.send(.depart(
+            destination: plan.destination,
+            burnProfile: plan.profile,
+            ship: shipID
+        ))
+        guard case .accepted(.departed) = departure else {
+            Issue.record("Expected an accepted departure, got \(departure)")
+            return
+        }
+        let journey = try #require(store.state.activeJourney)
+        #expect(store.state.player.currentStation == nil)
+
+        let arrival = store.send(.advanceTime(to: journey.arrivesAt))
+        #expect(arrival.wasAccepted)
+        #expect(store.state.activeJourney == nil)
+        #expect(store.state.player.currentStation == plan.destination)
+        #expect(store.lastEvents == [.arrived(
+            journey: journey.id,
+            ship: shipID,
+            origin: ceres,
+            destination: plan.destination,
+            arrivedAt: journey.arrivesAt
+        )])
+        #expect(store.arrivalSummary == StoreArrivalSummary(
+            station: plan.destination,
+            arrivedAt: journey.arrivesAt
+        ))
+    }
+
+    @Test @MainActor
+    func tickStopsExactlyAtArrivalAndClockDoesNotDuplicate() throws {
+        let store = makeStore(gameSecondsPerRealSecond: 86_400)
+        store.setClockSpeed(.x100)
+        #expect(store.clockSpeed == .x1)
+        let missingFuel = 80 - (store.state.player.ownedShips[shipID]?.fuel ?? 0)
+        _ = store.send(.refuel(units: missingFuel, station: ceres, ship: shipID))
+        let plan = try #require(feasiblePlan(in: store))
+        _ = store.send(.depart(destination: plan.destination, burnProfile: plan.profile, ship: shipID))
+        let arrival = try #require(store.state.activeJourney?.arrivesAt)
+        let departureTime = store.state.currentTime
+
+        store.setClockSpeed(.x4)
+        _ = store.tick(realSeconds: 1)
+        #expect(store.state.currentTime.elapsedSeconds == departureTime.elapsedSeconds + 4 * 86_400)
+
+        store.setClockSpeed(.x100)
+        _ = store.tick(realSeconds: 10_000)
+        #expect(store.state.currentTime == arrival)
+        #expect(store.state.activeJourney == nil)
+        #expect(store.clockSpeed == .x1)
+
+        store.startClock()
+        #expect(store.isClockRunning)
+        store.startClock()
+        #expect(store.isClockRunning)
+        store.stopClock()
+        #expect(!store.isClockRunning)
+    }
+
+    @Test @MainActor
+    func injectedSaveRoundTripsAndReconcilesOfflineProgress() throws {
+        let clock = FixedClock(now: 1_000)
+        let repository = MemoryRepository(loadResult: .missing)
+        let first = GameStore(
+            scenario: GameContent.coreLoop,
+            repository: repository,
+            clock: clock,
+            gameSecondsPerRealSecond: 86_400
+        )
+        _ = first.send(.buy(commodity: water, quantity: 1, station: ceres, ship: shipID))
+        let saved = try #require(repository.savedEnvelope)
+        repository.loadResult = .loaded(saved)
+        clock.now = 1_001
+
+        let restored = GameStore(
+            scenario: GameContent.coreLoop,
+            repository: repository,
+            clock: clock,
+            gameSecondsPerRealSecond: 86_400
+        )
+
+        #expect(restored.state.currentTime.elapsedSeconds == saved.state.currentTime.elapsedSeconds + 86_400)
+        #expect(restored.state.player.ownedShips[shipID]?.cargo[water] == saved.state.player.ownedShips[shipID]?.cargo[water])
+        guard case .offlineProgress(let seconds, let capped, _) = restored.persistenceNotice else {
+            Issue.record("Expected an offline-progress notice")
+            return
+        }
+        #expect(seconds == 86_400)
+        #expect(!capped)
+        #expect(repository.savedEnvelope?.state == restored.state)
+    }
+
+    @Test @MainActor
+    func restoredLongCoastKeepsItsScheduleAndAvoidsTheSun() throws {
+        // A real old Earth–Mars quote. The new ephemeris puts the intercept
+        // almost directly behind Earth, making a long-way coast unsafe.
+        let earth = StationID(rawValue: "station.earth-luna-gateway")
+        var state = GameContent.coreLoop.initialState
+        let ship = try #require(state.player.ownedShips[shipID])
+        let old = ActiveJourney(
+            ship: shipID, origin: earth, destination: mars,
+            departedAt: GameTime(elapsedSeconds: 262_483_200),
+            arrivesAt: GameTime(elapsedSeconds: 294_423_247),
+            id: JourneyID(rawValue: "journey.long-coast"), burnProfile: .economy,
+            fuelCommitted: 46, projectedArrivalFuel: 34,
+            phaseErrorRadians: 2.1349979057399286, alignment: .poor,
+            manifest: FlightManifest(cargo: try ship.manifest(), fuelValue: 46 * 18)
+        )
+        state.board = FreightBoard()
+        state.currentTime = old.departedAt
+        state.activeJourney = old
+        state.player.currentStation = nil
+        state.player.ownedShips[shipID]?.fuel = old.projectedArrivalFuel
+        let save = SaveEnvelope(savedAtUnixSeconds: 500, state: state)
+        let decoded = try JSONDecoder().decode(SaveEnvelope.self, from: JSONEncoder().encode(save))
+        let store = GameStore(
+            scenario: GameContent.coreLoop, repository: MemoryRepository(loadResult: .loaded(decoded)),
+            clock: FixedClock(now: 680)
+        )
+        #expect(store.state.activeJourney == old)
+        #expect(store.state.currentTime.elapsedSeconds == old.departedAt.elapsedSeconds + 180 * 86_400)
+        let coast = try #require(store.catalog.trajectory(
+            from: old.origin, to: old.destination,
+            departure: old.departedAt.elapsedSeconds, arrival: old.arrivesAt.elapsedSeconds
+        ))
+        #expect(coast.minimumRadiusAU > 0.1)
+        let approach = coast.position(atProgress: 1 - 1e-10)
+        #expect(hypot(
+            approach.xAstronomicalUnits - coast.end.xAstronomicalUnits,
+            approach.yAstronomicalUnits - coast.end.yAstronomicalUnits
+        ) < 1e-7)
+        #expect(store.send(.advanceTime(to: old.arrivesAt)).wasAccepted)
+        #expect(store.arrivalSummary == StoreArrivalSummary(station: mars, arrivedAt: old.arrivesAt))
+        #expect(store.state.player.ownedShips[shipID]?.fuel == 34)
+    }
+
+    @Test @MainActor
+    func freshEconomySaveKeepsDatedOrdersAndOpeningCosts() throws {
+        let scenario = GameContent.coreLoop
+        let store = makeStore()
+        let repository = MemoryRepository(loadResult: .loaded(SaveEnvelope(savedAtUnixSeconds: 1_000, state: store.state)))
+        let restored = GameStore(scenario: scenario, repository: repository, clock: FixedClock(now: 1_001))
+        #expect(restored.state.board == store.state.board)
+        #expect(restored.state.player.credits == 1_600)
+        let ship = try #require(restored.state.player.ownedShips[shipID])
+        let basis = try ship.basis(of: water, quantity: 2)
+        #expect(basis.openingCost == 34)
+        #expect(restored.state.currentTime.elapsedSeconds == store.state.currentTime.elapsedSeconds + 86_400)
+        #expect(repository.savedEnvelope?.schemaVersion == SaveEnvelope.currentSchemaVersion)
+        #expect(GameStore.defaultSaveURL().lastPathComponent == "captain-v5.json")
+    }
+
+    @Test @MainActor
+    func startingOverAfterARejectedRestoreKeepsTheOriginalFile() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("captain.json")
+        let repository = JSONSaveRepository(fileURL: url)
+        let scenario = GameContent.newCareer
+        let draft = try #require(scenario.catalog.registry?.draft())
+        let clock = FixedClock(now: 1_000)
+        let old = GameStore(scenario: scenario, repository: nil, clock: clock, uptime: { 0 })
+        #expect(old.send(.signLicense(draft)).wasAccepted)
+        var invalid = old.state
+        invalid.player.credits += 1
+        try repository.save(SaveEnvelope(savedAtUnixSeconds: 1_000, state: invalid))
+        let original = try Data(contentsOf: url)
+        let store = GameStore(scenario: scenario, repository: repository, clock: clock, uptime: { 0 })
+        #expect(store.needsLicense && store.persistenceNotice != nil)
+        store.dismissPersistenceNotice()
+        store.saveCurrentState()
+        #expect(try Data(contentsOf: url) == original)
+        var next = draft
+        next.name = "Betty"
+        #expect(store.send(.signLicense(next)).wasAccepted)
+        store.saveCurrentState()
+        store.enterBackground()
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        let archived = files.filter { $0.lastPathComponent.hasPrefix("captain.recovery-") }
+        #expect(archived.count == 1)
+        let copy = try #require(archived.first)
+        #expect(try Data(contentsOf: copy) == original)
+        #expect(try repository.load() == .loaded(SaveEnvelope(savedAtUnixSeconds: 1_000, state: store.state)))
+    }
+
+    @Test @MainActor
+    func failedRecoveryBlocksBothExplicitAndLifecycleWritesUntilACopySucceeds() throws {
+        let scenario = GameContent.newCareer
+        let bad = SaveEnvelope(savedAtUnixSeconds: 1_000, state: scenario.initialState)
+        let repository = MemoryRepository(loadResult: .loaded(bad))
+        repository.failRecovery = true
+        let store = GameStore(scenario: scenario, repository: repository, clock: FixedClock(now: 1_000), uptime: { 0 })
+        #expect(store.persistenceNotice != nil)
+        let draft = try #require(scenario.catalog.registry?.draft())
+        #expect(store.send(.signLicense(draft)).wasAccepted)
+        store.enterBackground()
+        store.startClock()
+        #expect(store.persistenceNotice?.message.contains("protected") == true)
+        #expect(repository.savedEnvelope == nil)
+        repository.failRecovery = false
+        store.saveCurrentState()
+        store.saveCurrentState()
+        #expect(repository.recoveryCopies == 1)
+        #expect(repository.savedEnvelope?.state == store.state)
+        store.stopClock()
+    }
+
+    @Test @MainActor
+    func checkpointSaveFailureKeepsLoadedStateAndUsesSaveNotice() {
+        var loadedState = GameContent.coreLoop.initialState
+        loadedState.player.credits = 4_321
+        let repository = MemoryRepository(loadResult: .loaded(SaveEnvelope(
+            savedAtUnixSeconds: 500,
+            state: loadedState
+        )))
+        repository.failSaves = true
+
+        let store = GameStore(
+            scenario: GameContent.coreLoop,
+            repository: repository,
+            clock: FixedClock(now: 500),
+            gameSecondsPerRealSecond: 86_400
+        )
+
+        #expect(store.state.player.credits == 4_321)
+        guard case .saveFailed(let detail) = store.persistenceNotice else {
+            Issue.record("A checkpoint write failure must not be reported as a fresh-scenario load failure")
+            return
+        }
+        #expect(!detail.isEmpty)
+    }
+
+    @Test
+    func persistenceNoticeMessagesInterpolateValues() {
+        #expect(StorePersistenceNotice.offlineProgress(gameSeconds: 2 * 86_400, wasCapped: false).message.contains("2 game days"))
+        #expect(StorePersistenceNotice.recoveredFromLoadFailure("damaged").message.contains("damaged"))
+        #expect(StorePersistenceNotice.saveFailed("disk full").message.contains("disk full"))
+    }
+
+    @Test
+    func layoutPolicyAdaptsStructurally() {
+        #expect(PortLayoutPolicy.layout(horizontalSizeClass: .compact, containerWidth: 1_206) == .compact)
+        #expect(PortLayoutPolicy.layout(horizontalSizeClass: nil, containerWidth: 390) == .compact)
+        #expect(PortLayoutPolicy.layout(horizontalSizeClass: .regular, containerWidth: 1_180) == .wide)
+    }
+
+    @Test
+    func stationKeepsControlsVisibleAcrossWindowSizes() {
+        let cases: [CGSize] = [
+            CGSize(width: 375, height: 647), CGSize(width: 402, height: 778),
+            CGSize(width: 740, height: 380), CGSize(width: 600, height: 540),
+            CGSize(width: 834, height: 1_160), CGSize(width: 1_140, height: 780),
+            CGSize(width: 1_680, height: 1_040)
+        ]
+        for size in cases {
+            let view = StationLayout(size: size, sizeClass: nil, folded: false, largeText: false)
+            let height = view.workHeight + view.instrumentHeight + view.keyHeight +
+                (view.sideBySide ? 0 : view.berthHeight)
+            #expect(abs(height - size.height) < 0.1)
+            #expect(view.instrumentHeight >= 44)
+            #expect(view.keyHeight >= 44)
+            #expect(view.workHeight >= 260)
+            if !view.compact {
+                #expect(view.marketRowHeight * 4 + 51 <= view.workHeight)
+            }
+            if size.height < 400 { #expect(view.sideBySide) }
+        }
+        let regular = StationLayout(size: cases[1], sizeClass: .compact, folded: false, largeText: false)
+        let folded = StationLayout(size: cases[1], sizeClass: .compact, folded: true, largeText: false)
+        #expect(folded.workHeight > regular.workHeight)
+        #expect(folded.keyHeight == regular.keyHeight)
+        #expect(StationLayout(size: cases[4], sizeClass: .regular, folded: false, largeText: false).extended)
+        #expect(StationLayout(size: cases[5], sizeClass: .regular, folded: false, largeText: true).compact)
+    }
+
+    @Test @MainActor
+    func onlyCompletedTradesSignalTheDockCrew() {
+        let store = makeStore()
+        let result = store.send(.buy(commodity: water, quantity: 1, station: ceres, ship: shipID))
+        #expect(GameFeedback(result: result, catalog: store.catalog).handling == .load(water))
+        let sale = store.send(.sell(commodity: water, quantity: 1, station: ceres, ship: shipID))
+        #expect(GameFeedback(result: sale, catalog: store.catalog).handling == .unload(water))
+        let fuel = store.send(.refuel(units: 1, station: ceres, ship: shipID))
+        #expect(GameFeedback(result: fuel, catalog: store.catalog).handling == .service)
+        let before = store.state
+        let rejected = store.send(.buy(commodity: water, quantity: 200, station: ceres, ship: shipID))
+        let feedback = GameFeedback(result: rejected, catalog: store.catalog)
+        #expect(!feedback.accepted)
+        #expect(feedback.handling == nil)
+        #expect(store.state == before)
+    }
+
+    @Test @MainActor
+    func allFreightArtworkLoadsFromTheAppBundle() {
+        for item in AssetManifest.all {
+            #if os(macOS)
+            #expect(NSImage(named: item.rawValue) != nil, "Missing \(item.rawValue)")
+            #elseif os(iOS)
+            #expect(UIImage(named: item.rawValue) != nil, "Missing \(item.rawValue)")
+            #endif
+        }
+    }
+
+    @Test @MainActor
+    func aMarketPreviewDoesNotCommitOrSaveAnOrder() throws {
+        let repository = MemoryRepository(loadResult: .missing)
+        let store = GameStore(scenario: GameContent.coreLoop, repository: repository, clock: FixedClock(now: 100))
+        let old = store.state
+        let proposed = store.preview(.buy(commodity: water, quantity: 8, station: ceres, ship: shipID))
+        #expect(proposed.state.player.credits == 1_472)
+        #expect(proposed.state.player.ownedShips[shipID]?.cargo[water] == 10)
+        #expect(store.state == old)
+        #expect(store.lastResult == nil)
+        #expect(repository.savedEnvelope == nil)
+        let offer = try #require(store.state.board.offers.first { $0.destination == mars })
+        let flight = try store.transferPlanner.quote(destination: mars, burnProfile: .express, ship: shipID,
+                                                     state: proposed.state, catalog: store.catalog)
+        let forecast = try proposed.state.forecast(flight, catalog: store.catalog, offer: offer)
+        #expect(forecast.manifest.quantity == 11)
+        #expect(forecast.manifest.contract == offer)
+        #expect(forecast.manifest.forecastSales.count == 2)
+        #expect(store.state == old)
+    }
+
+    @Test @MainActor
+    func dockedOfflineNoticeDescribesMarketChangesOnce() throws {
+        let clock = FixedClock(now: 1_000)
+        let game = GameStore(scenario: GameContent.coreLoop, repository: nil, clock: clock, uptime: { 50 })
+        game.enterBackground()
+        clock.now += 600
+        game.startClock()
+        game.stopClock()
+        let recap = try #require(game.persistenceNotice?.message)
+        #expect(recap.contains("365 game days"))
+        #expect(recap.contains("offline limit"))
+        #expect(recap.contains("board refreshed"))
+        #expect(recap.contains("bid moved"))
+        game.dismissPersistenceNotice()
+        game.startClock()
+        game.stopClock()
+        #expect(game.persistenceNotice == nil)
+    }
+
+    @Test @MainActor
+    func signedFreightMatchesAcrossSpeedChangesSuspensionAndRelaunch() throws {
+        let clock = FixedClock(now: 100)
+        let repo = MemoryRepository(loadResult: .missing)
+        let game = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: clock, uptime: { 50 })
+        let job = try #require(game.state.board.offers.first { $0.destination == mars })
+        #expect(game.send(.sell(commodity: CommodityID(rawValue: "commodity.machinery"), quantity: 1, station: ceres, ship: shipID)).wasAccepted)
+        #expect(game.send(.buy(commodity: water, quantity: 10, station: ceres, ship: shipID)).wasAccepted)
+        #expect(game.send(.signAndDepart(offer: job.id, burnProfile: .express, ship: shipID)).wasAccepted)
+        let flight = try #require(game.state.activeJourney)
+        let end = GameTime(elapsedSeconds: flight.departedAt.elapsedSeconds + 600 * 86_400)
+        let reference = game.preview(.advanceTime(to: end))
+        #expect(reference.result.wasAccepted)
+        game.setClockSpeed(.x4)
+        _ = game.tick(realSeconds: 10)
+        game.setClockSpeed(.x10)
+        _ = game.tick(realSeconds: 6)
+        game.setClockSpeed(.x100)
+        _ = game.tick(realSeconds: 2)
+        game.enterBackground()
+        let before = try #require(repo.savedEnvelope)
+        clock.now += 300
+        game.startClock()
+        game.stopClock()
+        let copy = GameStore(scenario: GameContent.coreLoop, repository: MemoryRepository(loadResult: .loaded(before)), clock: clock)
+        #expect(game.state == reference.state)
+        #expect(game.state == copy.state)
+        #expect(game.state.ledger.latest?.deliveryPayment == 1_410)
+        #expect(game.state.ledger.latest?.remaining[water] == 2)
+        #expect(game.arrivalSummary?.arrivedAt == flight.arrivesAt)
+        #expect(copy.arrivalSummary == game.arrivalSummary)
+        #expect(game.persistenceNotice == copy.persistenceNotice)
+        let notice = try #require(game.persistenceNotice?.message)
+        #expect(notice.contains("\(1_410.formatted()) cr"))
+        #expect(notice.contains("2 unsold items"))
+        #expect(game.clockSpeed == .x1)
+        #expect(game.lastEvents.count == 1)
+        #expect(game.send(.sellArrivalCargo(journey: flight.id)).wasAccepted)
+        let saved = try #require(repo.savedEnvelope)
+        let after = GameStore(scenario: GameContent.coreLoop, repository: MemoryRepository(loadResult: .loaded(saved)), clock: clock)
+        #expect(after.state == game.state)
+        #expect(after.arrivalSummary == nil)
+        #expect(after.state.ledger.voyages.count == 1)
+        #expect(after.state.ledger.latest?.remaining.isEmpty == true)
+        #expect(after.state.ledger.completedJobs == 1)
+    }
+
+
+    @Test @MainActor
+    func specialistShipyardAndStationFeatureMatchingFreight() throws {
+        let catalog = GameContent.coreLoop.catalog
+        let cases = [
+            ("swift", "earth-luna-gateway", "Arcadia dispatches"),
+            ("skiff", "venus-aerostat-exchange", "Fresh greens"),
+            ("sounding", "callisto-freeport", "Outer grid supply"),
+            ("massif", "ceres-mining-one", "Lunar drydocks")
+        ]
+        for (model, station, order) in cases {
+            let hull = try #require(catalog.hulls[ShipHullID(rawValue: "hull." + model)])
+            let port = StationID(rawValue: "station." + station)
+            let suggested = try #require(catalog.suggestedLane(for: hull, from: port, among: catalog.freightLanes))
+            #expect(suggested.name == order)
+            var state = GameContent.coreLoop.initialState
+            state.player.currentStation = port
+            let posted = FreightBoard.posted(for: state, catalog: catalog).offers.map(\.lane)
+            #expect(catalog.suggestedLane(for: hull, from: port, among: posted) == suggested)
+        }
+        let markers = Set(catalog.hulls.values.map(\.mapAsset))
+        #expect(markers.count == catalog.hulls.count)
+        #expect(!markers.contains(AssetManifest.starlinerDocked.rawValue))
+        #expect(markers.isSubset(of: Set(AssetManifest.all.map(\.rawValue))))
+    }
+
+    @Test @MainActor
+    func countingOperatingCashAtCheckoutNeverBuysTheShip() throws {
+        var scenario = GameContent.coreLoop
+        scenario.initialState.player.credits = 47_000
+        let repo = MemoryRepository(loadResult: .missing)
+        let game = GameStore(scenario: scenario, repository: repo, clock: FixedClock(now: 1_000))
+        let start = game.state
+        let offer = try start.purchaseQuote(for: ShipHullID(rawValue: "hull.massif"), catalog: game.catalog)
+        let checkout = game.preview(.purchase(offer))
+        #expect(checkout.result.wasAccepted)
+        #expect(checkout.state.player.credits == 5_000)
+        #expect(checkout.state.player.ownedShips[shipID]?.berth == ceres)
+        let desk = FreightDesk(state: checkout.state, catalog: game.catalog, planner: game.transferPlanner)
+        let plan = try #require(desk.recommendations.first)
+        #expect(plan.cost + plan.forecast.topUpCost <= offer.balance)
+        #expect(plan.forecast.quote.burnProfile == .economy)
+        #expect(plan.forecast.net > 0)
+        #expect(game.state == start && game.lastResult == nil)
+        #expect(repo.savedEnvelope == nil)
+        #expect(game.send(.purchase(offer)).wasAccepted)
+        #expect(repo.savedEnvelope?.state == checkout.state)
+    }
+
+    @Test @MainActor
+    func starlinerHonorsGateCutoffAndResetsAtFinalArrival() throws {
+        var now = 100.0
+        let store = GameStore(scenario: GameContent.coreLoop, repository: nil, clock: FixedClock(now: 10), uptime: { now })
+        store.startClock()
+        let ticket = try #require(store.transferPlanner.starlinerOptions(for: store.state, catalog: store.catalog)[mars]?.cheapest)
+        #expect(store.send(.book(ticket)).wasAccepted)
+        store.setClockSpeed(.x100)
+        #expect(store.clockSpeed == .x100)
+        #expect(store.mapClock.limit == Double(ticket.arrival.elapsedSeconds))
+        now += 0.5
+        #expect(!store.send(.cancelPassage(ticket: ticket.id)).wasAccepted)
+        #expect(store.state.currentTime >= ticket.departure)
+        #expect(store.state.player.credits == 1_450)
+        now += 10
+        store.stopClock()
+        #expect(store.state.currentTime == ticket.arrival)
+        #expect(store.state.player.currentStation == mars)
+        #expect(store.state.player.activeShip == nil)
+        #expect(store.state.player.ownedShips[shipID]?.berth == ceres)
+        #expect(store.arrivalSummary == nil)
+        #expect(store.clockSpeed == .x1)
+        #expect(store.lastEvents == [.passengerArrived(ticket: ticket.id, destination: mars, arrivedAt: ticket.arrival)])
+        #expect(store.state.ledger.voyages.isEmpty && store.state.ledger.tickets.count == 1)
+    }
+
+    @Test @MainActor
+    func starlinerSuspendAndRelaunchUseOnlyBaseSpeed() throws {
+        let clock = FixedClock(now: 200)
+        let repository = MemoryRepository(loadResult: .missing)
+        let game = GameStore(scenario: GameContent.coreLoop, repository: repository, clock: clock, uptime: { 10 })
+        let ticket = try #require(game.transferPlanner.starlinerOptions(for: game.state, catalog: game.catalog)[mars]?.cheapest)
+        #expect(game.send(.book(ticket)).wasAccepted)
+        game.startClock()
+        game.setClockSpeed(.x100)
+        game.enterBackground()
+        let parked = try #require(repository.savedEnvelope)
+        repository.loadResult = .loaded(parked)
+        clock.now += 1_000
+        game.startClock()
+        #expect(game.state.currentTime.elapsedSeconds == parked.state.currentTime.elapsedSeconds + 365 * 86_400)
+        #expect(game.clockSpeed == .x1)
+        let restored = GameStore(scenario: GameContent.coreLoop, repository: repository, clock: clock)
+        #expect(restored.state == game.state)
+        #expect(restored.state.passage?.leg == ticket.first)
+        game.enterBackground()
+        clock.now += 300
+        game.startClock()
+        #expect(game.state.player.currentStation == mars)
+        #expect(game.state.ledger.cash.fares == 150)
+        #expect(game.state.ledger.tickets.count == 1)
+        #expect(game.persistenceNotice?.message.contains("Starliner arrived") == true)
+        #expect(game.arrivalSummary == nil)
+        game.stopClock()
+    }
+
+    @Test @MainActor
+    func cancellingAtTheGatePutsCaptainBackUnderNormalTime() throws {
+        let store = makeStore(gameSecondsPerRealSecond: 86_400)
+        let ticket = try #require(store.transferPlanner.starlinerOptions(for: store.state, catalog: store.catalog)[mars]?.cheapest)
+        #expect(store.send(.book(ticket)).wasAccepted)
+        store.setClockSpeed(.x10)
+        #expect(store.send(.cancelPassage(ticket: ticket.id)).wasAccepted)
+        #expect(store.state.player.activeShip == shipID)
+        #expect(store.state.player.credits == 1_600)
+        #expect(store.clockSpeed == .x1)
+        #expect(store.mapClock.limit == nil)
+        #expect(store.state.ledger.cash.fares == 0)
+        #expect(store.state.ledger.tickets.first?.refunded == true)
+    }
+
+    @MainActor
+    private func makeStore(gameSecondsPerRealSecond: Int64 = 0) -> GameStore {
+        GameStore(
+            scenario: GameContent.coreLoop,
+            repository: nil,
+            clock: FixedClock(now: 1_000),
+            gameSecondsPerRealSecond: gameSecondsPerRealSecond
+        )
+    }
+
+    @MainActor
+    private func feasiblePlan(in store: GameStore) -> (destination: StationID, profile: BurnProfile)? {
+        for station in store.catalog.stations.keys.sorted(by: { $0.rawValue < $1.rawValue })
+        where station != store.state.player.currentStation {
+            for profile in BurnProfile.allCases {
+                guard let quote = try? store.transferPlanner.quote(
+                    destination: station,
+                    burnProfile: profile,
+                    ship: shipID,
+                    state: store.state,
+                    catalog: store.catalog
+                ) else { continue }
+                if quote.feasibility == .feasible { return (station, profile) }
+            }
+        }
+        return nil
+    }
+}
+
+private final class FixedClock: UnixWallClock, @unchecked Sendable {
+    var now: Int64
+    init(now: Int64) { self.now = now }
+    func nowUnixSeconds() -> Int64 { now }
+}
+
+private final class MemoryRepository: GameSaveRepository, @unchecked Sendable {
+    var loadResult: SaveLoadResult
+    var savedEnvelope: SaveEnvelope?
+    var failSaves = false
+
+    init(loadResult: SaveLoadResult) { self.loadResult = loadResult }
+    func load() throws -> SaveLoadResult { loadResult }
+    var failRecovery = false
+    var recoveryCopies = 0
+    func archiveRejectedSave() throws {
+        if failRecovery { throw SaveRepositoryError.recoveryFailed }
+        recoveryCopies += 1
+    }
+    func save(_ envelope: SaveEnvelope) throws {
+        if failSaves { throw TestPersistenceError.failed }
+        savedEnvelope = envelope
+    }
+}
+
+private enum TestPersistenceError: Error { case failed }
+
+extension SpaceTraderTests {
+    @MainActor
+    func firstWire() throws -> GameStore {
+        var scenario = GameContent.coreLoop
+        scenario.initialState.worldSeed = 31
+        let store = GameStore(scenario: scenario, repository: nil, clock: FixedClock(now: 200))
+        let job = try #require(store.state.board.offers.first { $0.destination == mars && $0.commodity == water })
+        let parts = CommodityID(rawValue: "commodity.machinery")
+        #expect(store.send(.sell(commodity: parts, quantity: 1, station: ceres, ship: shipID)).wasAccepted)
+        #expect(store.send(.buy(commodity: water, quantity: 8, station: ceres, ship: shipID)).wasAccepted)
+        #expect(store.send(.signAndDepart(offer: job.id, burnProfile: .economy, ship: shipID)).wasAccepted)
+        let arrival = try #require(store.state.activeJourney?.arrivesAt)
+        #expect(store.send(.advanceTime(to: arrival)).wasAccepted)
+        return store
+    }
+
+    @Test @MainActor
+    func staggeredFlareFollowsMapPreviewAndReduceMotion() throws {
+        let game = try firstWire()
+        let day = CoreLoopCommandHandler.gameDaySeconds
+        let time = GameTime(elapsedSeconds: game.state.currentTime.elapsedSeconds + 420 * day)
+        #expect(game.send(.advanceTime(to: time)).wasAccepted)
+        let event = try #require(game.state.liveEvents.first { $0.kind == .storm })
+        let close = try #require(event.impacts.first)
+        let far = try #require(event.impacts.last)
+        let nearOnset = event.begins(close)
+        #expect(event.phase(at: nearOnset, port: close.station) == .active)
+        #expect(event.phase(at: nearOnset, port: far.station) == .forecast)
+        let scene = SystemMapScene(size: CGSize(width: 880, height: 520))
+        let before = game.state
+        func show(_ time: GameTime, reduced: Bool) {
+            scene.configure(catalog: game.catalog, elapsedSeconds: time.elapsedSeconds, origin: mars, destination: ceres,
+                            preview: true, events: [event], reducedMotion: reduced)
+        }
+        show(event.announcedAt, reduced: false)
+        let sun = try #require(scene.childNode(withName: SystemMapScene.sunNodeName))
+        let nearBody = try #require(game.catalog.stations[close.station]?.body)
+        let farBody = try #require(game.catalog.stations[far.station]?.body)
+        let nearNode = try #require(scene.childNode(withName: SystemMapScene.bodyNodeName(nearBody)))
+        let farNode = try #require(scene.childNode(withName: SystemMapScene.bodyNodeName(farBody)))
+        #expect(sun.childNode(withName: "wire.signal") == nil)
+        show(nearOnset, reduced: false)
+        #expect(sun.childNode(withName: "wire.signal")?.hasActions() == true)
+        #expect(nearNode.childNode(withName: "wire.signal")?.hasActions() == true)
+        #expect(farNode.childNode(withName: "wire.signal")?.hasActions() == false)
+        show(event.begins(far), reduced: false)
+        #expect(farNode.childNode(withName: "wire.signal")?.hasActions() == true)
+        show(event.begins(far), reduced: true)
+        #expect(sun.childNode(withName: "wire.signal")?.hasActions() == false)
+        #expect(farNode.childNode(withName: "wire.signal")?.hasActions() == false)
+        show(event.endsAt, reduced: true)
+        #expect(sun.childNode(withName: "wire.signal") == nil)
+        #expect(farNode.childNode(withName: "wire.signal") == nil)
+        #expect(game.state == before)
+    }
+
+    @Test @MainActor
+    func wireTimingDistinguishesPassengerMissedCutoffAndOutOfRangeBurns() throws {
+        let game = try firstWire()
+        let story = try #require(game.state.liveEvents.first)
+        let job = try #require(story.orders.first)
+        let before = GameTime(elapsedSeconds: job.dueAt.elapsedSeconds - 2 * 86_400)
+        let after = GameTime(elapsedSeconds: job.dueAt.elapsedSeconds + 86_400)
+        #expect(WireAdvisory.comparison(story, port: mars, arrival: before, onFoot: true).contains("No ship"))
+        #expect(WireAdvisory.comparison(story, port: mars, arrival: after).contains("before arrival"))
+        #expect(WireAdvisory.comparison(story, port: ceres, arrival: before, offer: job, withinTank: false).contains("tank range"))
+        #expect(WireAdvisory.comparison(story, port: ceres, arrival: job.dueAt, offer: job).contains("exactly"))
+        #expect(WireMove.leaders(state: game.state, catalog: game.catalog).isEmpty)
+        #expect(game.send(.advanceTime(to: story.recoversAt)).wasAccepted)
+        #expect(!WireMove.leaders(state: game.state, catalog: game.catalog).isEmpty)
+    }
+
+    @Test @MainActor
+    func repairWhileAwayHasOneReceiptAndARevisedReopeningDate() throws {
+        let game = try firstWire()
+        let event = try #require(game.state.liveEvents.first)
+        let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: game.transferPlanner)
+        let load = try #require(desk.jobs.first { $0.offer.eventID == event.id }?.best)
+        let parts = try #require(load.purchases.first)
+        let offer = try #require(load.offer)
+        #expect(game.send(.buy(commodity: parts.commodity, quantity: parts.quantity, station: mars, ship: shipID)).wasAccepted)
+        #expect(game.send(.refuel(units: load.forecast.fuelToBuy, station: mars, ship: shipID)).wasAccepted)
+        #expect(game.send(.signAndDepart(offer: offer.id, burnProfile: load.forecast.quote.burnProfile, ship: shipID)).wasAccepted)
+        let arrival = try #require(game.state.activeJourney?.arrivesAt)
+        let before = GameTime(elapsedSeconds: arrival.elapsedSeconds - 100 * 86_400)
+        #expect(game.send(.advanceTime(to: before)).wasAccepted)
+        let repo = MemoryRepository(loadResult: .loaded(SaveEnvelope(savedAtUnixSeconds: 1_000, state: game.state)))
+        let restored = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: FixedClock(now: 1_100))
+        let message = try #require(restored.persistenceNotice?.message)
+        #expect(message.contains(event.headline))
+        #expect(message.contains("120 days"))
+        #expect(restored.state.ledger.latest?.deliveryPayment == offer.payout(at: arrival))
+        #expect(restored.state.ledger.latest?.response?.daysSaved == 120)
+        #expect(restored.state.world?.history.first { $0.id == event.id }?.recoversAt.elapsedSeconds ==
+                event.recoversAt.elapsedSeconds - 120 * 86_400)
+        repo.loadResult = .loaded(try #require(repo.savedEnvelope))
+        let again = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: FixedClock(now: 1_100))
+        #expect(again.state == restored.state)
+        #expect(again.persistenceNotice == nil)
+    }
+}
+
+extension SpaceTraderTests {
+    @Test @MainActor
+    func onlyTheSignedLicenseStartsTimeAndSavesOnce() throws {
+        let scenario = GameContent.newCareer
+        let registry = try #require(scenario.catalog.registry)
+        let repo = MemoryRepository(loadResult: .missing)
+        let clock = FixedClock(now: 100)
+        let store = GameStore(scenario: scenario, repository: repo, clock: clock, uptime: { 1 })
+        store.startClock()
+        store.enterBackground()
+        clock.now += 7200
+        store.startClock()
+        store.saveCurrentState()
+        #expect(store.needsLicense && !store.isClockRunning)
+        #expect(store.state == scenario.initialState)
+        #expect(store.tick() == nil)
+        #expect(repo.savedEnvelope == nil)
+
+        let sign = GameCommand.signLicense(registry.draft())
+        #expect(store.preview(sign).result.wasAccepted)
+        #expect(store.needsLicense)
+        #expect(store.send(sign).wasAccepted)
+        #expect(!store.needsLicense && store.isClockRunning)
+        let after = store.state
+        #expect(after.player.credits == 2_000)
+        #expect(after.currentTime == scenario.initialState.currentTime)
+        #expect(!store.send(sign).wasAccepted)
+        #expect(store.state == after)
+        #expect(repo.savedEnvelope?.savedAtUnixSeconds == clock.now)
+        repo.loadResult = .loaded(try #require(repo.savedEnvelope))
+        store.stopClock()
+        let resumed = GameStore(scenario: scenario, repository: repo, clock: clock)
+        #expect(!resumed.needsLicense)
+        #expect(resumed.state == after)
+        #expect(resumed.persistenceNotice == nil)
+    }
+
+    @Test @MainActor
+    func returningCaptainGetsOneReceiptWithTheNextOffersIntact() throws {
+        let clock = FixedClock(now: 100)
+        let repo = MemoryRepository(loadResult: .missing)
+        let scenario = GameContent.newCareer
+        let game = GameStore(scenario: scenario, repository: repo, clock: clock, uptime: { 50 })
+        let draft = try #require(scenario.catalog.registry?.draft())
+        #expect(game.send(.signLicense(draft)).wasAccepted)
+        #expect(game.send(.readCaptainLog).wasAccepted)
+        let job = try #require(game.state.board.offers.first { $0.lane.name == "Arcadia coolant" })
+        let spare = CommodityID(rawValue: "commodity.machinery")
+        #expect(game.send(.sell(commodity: spare, quantity: 1, station: ceres, ship: shipID)).wasAccepted)
+        #expect(game.send(.buy(commodity: water, quantity: 10, station: ceres, ship: shipID)).wasAccepted)
+        #expect(game.send(.signAndDepart(offer: job.id, burnProfile: .economy, ship: shipID)).wasAccepted)
+        let flight = try #require(game.state.activeJourney)
+        let expected = game.preview(.advanceTime(to: flight.arrivesAt))
+        #expect(expected.result.wasAccepted)
+        game.setClockSpeed(.x100)
+        game.enterBackground()
+        let before = try #require(repo.savedEnvelope)
+        clock.now += 8 * 60 * 60
+        game.startClock()
+        game.stopClock()
+        #expect(game.state == expected.state)
+        #expect(game.clockSpeed == .x1)
+        #expect(game.arrivalSummary?.arrivedAt == flight.arrivesAt)
+        let message = try #require(game.persistenceNotice?.message)
+        #expect(message.contains("Received"))
+        #expect(message.contains("2 unsold items"))
+        #expect(!message.contains("offline limit"))
+        #expect(game.state.captain?.hasMail == true)
+        #expect(game.state.captain?.received(.firstInvoice) == true)
+        #expect(game.state.board.postedAt == flight.arrivesAt)
+        #expect(game.state.board.offers.contains { $0.lane.name == "Lunar tug reserve" })
+        let cold = GameStore(scenario: scenario, repository: MemoryRepository(loadResult: .loaded(before)), clock: clock)
+        #expect(cold.state == expected.state)
+        #expect(cold.arrivalSummary == game.arrivalSummary)
+        repo.loadResult = .loaded(try #require(repo.savedEnvelope))
+        let again = GameStore(scenario: scenario, repository: repo, clock: clock)
+        #expect(again.state == expected.state)
+        #expect(again.state.ledger.completedJobs == 1)
+        #expect(again.persistenceNotice == nil)
+    }
+
+    @Test @MainActor
+    func portraitRosterIsCompleteAndAvailableInTheApp() throws {
+        let all = CaptainPortrait.allCases
+        #expect(all.count == 10)
+        #expect(all.filter { $0.rawValue.hasPrefix("m") }.count == 5)
+        #expect(all.filter { $0.rawValue.hasPrefix("f") }.count == 5)
+        #expect(Set(all.map(\.art)).count == 10)
+        #expect(Set(AssetManifest.keepsakes).count == CaptainOrigin.allCases.count)
+        for origin in CaptainOrigin.allCases {
+            #expect(AssetManifest.all.contains(origin.keepsake))
+            #expect(SKTexture(imageNamed: origin.keepsake.rawValue).size() == CGSize(width: 756, height: 330))
+        }
+        for portrait in all {
+            #expect(AssetManifest.all.contains(portrait.art))
+            let image = SKTexture(imageNamed: portrait.art.rawValue)
+            #expect(image.size() == CGSize(width: 256, height: 256))
+        }
+    }
+}
+
+extension SpaceTraderTests {
+    @Test @MainActor
+    func pauseFreezesTheInterpolatedClockAcrossBackgroundAndColdLaunch() throws {
+        let wall = FixedClock(now: 200)
+        let repo = MemoryRepository(loadResult: .missing)
+        var uptime = 60.0
+        let store = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: wall, uptime: { uptime })
+        store.startClock()
+        let start = store.state.currentTime
+        uptime += 0.25
+        #expect(store.send(.setPaused(true)).wasAccepted)
+        #expect(!store.isClockRunning)
+        #expect(store.state.currentTime.elapsedSeconds == start.elapsedSeconds + 21_600)
+        let frozen = store.state
+        uptime += 500
+        #expect(store.mapClock.value(at: uptime) == Double(frozen.currentTime.elapsedSeconds))
+        #expect(store.tick() == nil)
+        store.enterBackground()
+        let save = try #require(repo.savedEnvelope)
+        wall.now += 28_800
+        store.startClock()
+        #expect(store.state == frozen)
+        repo.loadResult = .loaded(save)
+        let reopened = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: wall, uptime: { uptime })
+        reopened.startClock()
+        #expect(reopened.state == frozen)
+        #expect(reopened.persistenceNotice == nil)
+        #expect(reopened.send(.setPaused(false)).wasAccepted)
+        #expect(reopened.isClockRunning)
+        uptime += 1
+        reopened.stopClock()
+        #expect(reopened.state.currentTime == frozen.currentTime.addingDays(1))
+        #expect(repo.savedEnvelope?.state == reopened.state)
+        store.stopClock()
+    }
+
+    @Test @MainActor
+    func closingAReviewWindowKeepsTheOtherGameWindowRunning() {
+        var uptime = 25.0
+        let store = GameStore(scenario: GameContent.coreLoop, repository: nil, clock: FixedClock(now: 0), uptime: { uptime })
+        let start = store.state.currentTime
+        let a = UUID(), b = UUID()
+        store.showWindow(a)
+        store.showWindow(b)
+        uptime += 2
+        store.beginOrderReview(a)
+        uptime += 300
+        store.hideWindow(a)
+        #expect(!store.isReviewingOrders)
+        #expect(store.isClockRunning)
+        #expect(store.state.currentTime == start.addingDays(2))
+        uptime += 3
+        store.hideWindow(b)
+        #expect(!store.isClockRunning)
+        #expect(store.state.currentTime == start.addingDays(5))
+    }
+
+    @Test @MainActor
+    func onlyTheLastOpenOrderEditorReleasesTheClockAndNeverClearsPause() throws {
+        var uptime = 50.0
+        let store = GameStore(scenario: GameContent.coreLoop, repository: nil, clock: FixedClock(now: 0), uptime: { uptime })
+        let a = UUID(), b = UUID()
+        store.startClock()
+        uptime += 1
+        store.beginOrderReview(a)
+        let held = store.state
+        store.beginOrderReview(b)
+        #expect(!store.isClockRunning)
+        #expect(store.tick() == nil)
+        uptime += 60
+        store.endOrderReview(a)
+        #expect(!store.isClockRunning)
+        #expect(store.state == held)
+        store.endOrderReview(b)
+        #expect(store.isClockRunning)
+        #expect(store.state == held)
+        store.send(.setPaused(true))
+        store.beginOrderReview(a)
+        store.endOrderReview(a)
+        #expect(store.state.isPaused)
+        #expect(!store.isClockRunning)
+        store.stopClock()
+    }
+
+    @Test @MainActor
+    func acceleratedDepartureAndOvernightRunStopAtTheSameSecondWithOneReceipt() throws {
+        var uptime = 5.0
+        let wall = FixedClock(now: 500)
+        let repo = MemoryRepository(loadResult: .missing)
+        let store = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: wall, uptime: { uptime })
+        store.startClock()
+        let date = store.state.currentTime.addingDays(6)
+        let leg = ScheduledLeg(origin: ceres, destination: mars, burn: .economy, departure: date,
+                               latestDeparture: date, purchases: [.init(item: water, quantity: 2, unitCeiling: 50)],
+                               maximumSpend: 1_200, minimumSpotProceeds: 1)
+        let preview = try store.transferPlanner.project(leg, from: store.state, catalog: store.catalog)
+        #expect(store.send(.schedule(.route([leg]), ship: shipID)).wasAccepted)
+        #expect(store.mapClock.limit == Double(date.elapsedSeconds))
+        let armed = try #require(repo.savedEnvelope)
+        store.setClockSpeed(.x100)
+        uptime += 0.25
+        store.setClockSpeed(.x10)
+        #expect(store.state.activeJourney?.departedAt == date)
+        #expect(store.state.currentTime == date.addingDays(19))
+        uptime += 2_000
+        store.stopClock()
+        #expect(store.state.isPaused)
+        #expect(store.mapClock.rate == 0)
+        #expect(store.clockSpeed == .x1)
+        #expect(store.arrivalSummary?.station == mars)
+        #expect(store.state.ledger.latest == preview.receipt)
+        #expect(store.state.currentTime == preview.flight.arrivesAt)
+        repo.loadResult = .loaded(armed)
+        wall.now += 28_800
+        let morning = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: wall)
+        #expect(morning.state == store.state)
+        #expect(morning.arrivalSummary == store.arrivalSummary)
+        #expect(morning.persistenceNotice?.message.contains("Route complete") == true)
+        #expect(morning.persistenceNotice?.message.contains("Cash") == true)
+        #expect(repo.savedEnvelope?.state == morning.state)
+    }
+}
+
+extension SpaceTraderTests {
+    @Test @MainActor
+    func plannerHandoffCarriesPurchaseWindowAndPinnedLimitsWithoutMutatingTheDock() throws {
+        let store = makeStore()
+        let start = store.state
+        let desk = FreightDesk(state: start, catalog: store.catalog, planner: store.transferPlanner,
+                               windows: false, profiles: [.economy])
+        let job = try #require(desk.jobs.first { $0.offer.lane.name == "Arcadia coolant" }?.best)
+        var intent = PlannerIntent(job)
+        intent.preferWindow = true
+        var draft = try #require(RouteDraft(state: start, catalog: store.catalog, planner: store.transferPlanner, intent: intent))
+        #expect(draft.leg.offer == job.offer)
+        #expect(draft.leg.purchases.first?.quantity == job.purchases.first?.quantity)
+        #expect(draft.timing == .window)
+        #expect(draft.leg.departure == draft.window)
+        #expect(draft.issue != nil && draft.projection == nil)
+        draft.chooseDestination(mars)
+        #expect(draft.leg.offer == nil)
+        #expect(draft.projection != nil)
+        #expect(draft.leg.purchases.first?.item == water)
+        draft.setTiming(.delay)
+        draft.setSpotSale(true)
+        draft.setCeiling(35)
+        draft.setSpend(740)
+        draft.setFloor(135)
+        draft.setDelay(4)
+        draft.setBurn(.standard)
+        draft.setQuantity(6)
+        draft.setReserve(9)
+        #expect(draft.leg.departure == start.currentTime.addingDays(4))
+        #expect(draft.leg.maximumSpend == 740)
+        #expect(draft.leg.purchases.first?.unitCeiling == 35)
+        #expect(draft.leg.minimumSpotProceeds == 135)
+        let forecast = try #require(draft.projection)
+        draft.matchQuote()
+        #expect(draft.leg.purchases.first?.unitCeiling == forecast.purchases.first?.lastUnitPrice)
+        #expect(draft.leg.maximumSpend == forecast.spend)
+        #expect(draft.leg.minimumSpotProceeds == forecast.spotProceeds)
+        #expect(forecast.flight.projectedArrivalFuel >= draft.leg.fuelReserve)
+        #expect(store.state == start && store.lastResult == nil)
+    }
+
+    @Test @MainActor
+    func threeLegDraftProposesContinuationsAndUndoRestoresExactTerms() throws {
+        let store = makeStore()
+        let initial = store.state
+        let one = try #require(RouteDraft(state: initial, catalog: store.catalog, planner: store.transferPlanner))
+        var route = OrderRoute(current: one)
+        let original = route.instruction
+        route.add()
+        #expect(route.current.start == one.projection?.arrival)
+        #expect(route.rows.count == 2)
+        #expect(route.current.leg.origin == one.leg.destination)
+        route.add()
+        #expect(route.rows.count == 3)
+        #expect(!route.canAdd)
+        #expect(route.duration == (route.current.projection?.flight.arrivesAt.elapsedSeconds ?? 0) - initial.currentTime.elapsedSeconds)
+        #expect(route.rate == Double(route.net) * 86_400 / Double(route.duration))
+        let proposed = store.preview(.schedule(route.instruction, ship: shipID))
+        #expect(proposed.result.wasAccepted)
+        #expect(store.state == initial)
+        route.remove()
+        route.remove()
+        #expect(route.instruction == original)
+        #expect(store.state == initial)
+    }
+
+    @Test @MainActor
+    func anApprovedWaitSurvivesAWarmBackgroundAndAShortLivedAlertAppearsInTheRecap() throws {
+        var game = GameContent.coreLoop
+        game.initialState.markets[ceres]?.listings[water] = MarketListing(stock: 50)
+        game.catalog.stations[ceres]?.marketRules[water]?.productionMilliPerDay = 2_000
+        let wall = FixedClock(now: 600)
+        let repo = MemoryRepository(loadResult: .missing)
+        let store = GameStore(scenario: game, repository: repo, clock: wall, uptime: { 100 })
+        store.startClock()
+        let through = store.state.currentTime.addingDays(75)
+        let limit = LimitOrder(station: ceres, buy: .init(item: water, quantity: 2, unitCeiling: 30),
+                               maximumSpend: 60, through: through)
+        let signal = PriceWatch(station: ceres, item: water, side: .buy, target: 32)
+        #expect(store.send(.watch(signal)).wasAccepted)
+        #expect(store.send(.schedule(.purchase(limit), ship: shipID)).wasAccepted)
+        #expect(store.state.orders.active != nil)
+        store.setClockSpeed(.x100)
+        store.enterBackground()
+        wall.now += 86_400
+        store.startClock()
+        #expect(store.clockSpeed == .x1)
+        #expect(store.state.isPaused && !store.isClockRunning)
+        #expect(store.state.currentTime < through)
+        #expect(store.state.orders.watches.isEmpty)
+        #expect(store.state.orders.latest?.kind == .filled)
+        #expect(store.persistenceNotice?.message.contains("ask reached") == true)
+        #expect(store.persistenceNotice?.message.contains("Order filled") == true)
+        #expect(repo.savedEnvelope?.state == store.state)
+        store.stopClock()
+    }
+}

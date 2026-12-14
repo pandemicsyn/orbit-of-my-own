@@ -1,0 +1,220 @@
+import Foundation
+import OrbitalMechanics
+
+public enum GameCommand: Equatable, Sendable {
+    case signLicense(CaptainLicense)
+    case readCaptainLog
+    case sendPostcard
+    case buy(
+        commodity: CommodityID,
+        quantity: Int,
+        station: StationID,
+        ship: ShipID
+    )
+    case sell(
+        commodity: CommodityID,
+        quantity: Int,
+        station: StationID,
+        ship: ShipID
+    )
+    case refuel(
+        units: Int,
+        station: StationID,
+        ship: ShipID
+    )
+    case depart(
+        destination: StationID,
+        burnProfile: BurnProfile,
+        ship: ShipID
+    )
+    case signAndDepart(offer: String, burnProfile: BurnProfile, ship: ShipID)
+    case sponsoredDeparture(destination: StationID, waitUntil: GameTime?, ship: ShipID)
+    case sellArrivalCargo(journey: JourneyID)
+    case surrender(commodity: CommodityID, quantity: Int, station: StationID, ship: ShipID)
+    case customize(ship: ShipID, name: String, livery: ShipLivery)
+    case service(ShipServiceQuote)
+    case install(ShipSystemQuote)
+    case refit(UtilityFitting?, ship: ShipID)
+    case park(ship: ShipID)
+    case board(ship: ShipID)
+    case purchase(ShipPurchase)
+    case book(TicketQuote)
+    case cancelPassage(ticket: Int)
+    case setPaused(Bool)
+    case schedule(TradeInstruction, ship: ShipID)
+    case cancelOrders
+    case watch(PriceWatch)
+    case removeWatch(PriceWatch)
+    case readOrders
+    case advanceTime(to: GameTime)
+}
+
+public enum CommandReceipt: Codable, Equatable, Sendable {
+    case licenseSigned
+    case logRead
+    case postcardSent
+    case bought(commodity: CommodityID, quantity: Int, totalCredits: Int)
+    case sold(commodity: CommodityID, quantity: Int, totalCredits: Int)
+    case refueled(ship: ShipID, units: Int, totalCredits: Int)
+    case departed(
+        journey: JourneyID,
+        ship: ShipID,
+        destination: StationID,
+        fuelCommitted: Int,
+        arrivesAt: GameTime
+    )
+    case soldManifest(journey: JourneyID, quantity: Int, totalCredits: Int)
+    case surrendered(commodity: CommodityID, quantity: Int)
+    case customized(ship: ShipID)
+    case serviced(ship: ShipID, totalCredits: Int)
+    case installed(ShipSystem?, ship: ShipID, totalCredits: Int)
+    case refitted(UtilityFitting?, totalCredits: Int)
+    case parked(ship: ShipID)
+    case boarded(ship: ShipID)
+    case purchased(ship: ShipID, totalCredits: Int)
+    case booked(ticket: Int, totalCredits: Int)
+    case refunded(ticket: Int, totalCredits: Int)
+    case clockPaused(Bool)
+    case scheduled
+    case ordersCancelled
+    case watchUpdated
+    case ordersRead
+    case timeAdvanced(from: GameTime, to: GameTime)
+}
+
+public enum GameEvent: Codable, Equatable, Sendable {
+    case passengerArrived(ticket: Int, destination: StationID, arrivedAt: GameTime)
+    case arrived(
+        journey: JourneyID,
+        ship: ShipID,
+        origin: StationID,
+        destination: StationID,
+        arrivedAt: GameTime
+    )
+}
+
+public enum CommandRejectionReason: String, Codable, Equatable, Sendable {
+    case invalidName
+    case serviceUnavailable
+    case invalidQuantity
+    case insufficientCredits
+    case cargoFull
+    case insufficientStock
+    case insufficientCargo
+    case wrongStation
+    case unknownShip
+    case unknownCommodity
+    case shipInTransit
+    case invalidState
+    case timeCannotMoveBackward
+    case unknownDestination
+    case sameDestination
+    case insufficientFuel
+    case tankFull
+    case unavailableRoute
+    case unsupportedCommand
+    case warehouseFull
+    case offerUnavailable
+    case deadlineMissed
+    case recoveryUnavailable
+    case fittingLocked
+    case capacityConflict
+    case dealerUnavailable
+    case tradeInUnavailable
+    case staleQuote
+    case ticketUnavailable
+    case alreadyDeparted
+    case incompatibleHull
+}
+
+public struct CommandRejection: Codable, Equatable, Sendable {
+    public var reason: CommandRejectionReason
+    public var message: String
+
+    public init(reason: CommandRejectionReason, message: String) {
+        self.reason = reason
+        self.message = message
+    }
+}
+
+public enum CommandResult: Codable, Equatable, Sendable {
+    case accepted(CommandReceipt)
+    case rejected(CommandRejection)
+
+    public var wasAccepted: Bool {
+        if case .accepted = self { return true }
+        return false
+    }
+}
+
+/// A proposed atomic transition. Stores commit `state` only for an accepted
+/// result, so a rejected command cannot partially mutate authoritative state.
+public struct CommandTransition: Equatable, Sendable {
+    public var state: GameState
+    public var result: CommandResult
+    public var events: [GameEvent]
+
+    public init(state: GameState, result: CommandResult, events: [GameEvent] = []) {
+        self.state = state
+        self.result = result
+        self.events = events
+    }
+}
+
+public protocol GameCommandHandling: Sendable {
+    func transition(
+        for command: GameCommand,
+        from state: GameState,
+        catalog: GameCatalog
+    ) -> CommandTransition
+}
+
+/// Minimal clock for foundation tests. The game runs all commands through
+/// CoreLoopCommandHandler so time, trading and arrivals stay in sync.
+public struct FoundationCommandHandler: GameCommandHandling {
+    public init() {}
+
+    public func transition(
+        for command: GameCommand,
+        from state: GameState,
+        catalog: GameCatalog
+    ) -> CommandTransition {
+        switch command {
+        case .advanceTime(let requestedTime):
+            guard requestedTime >= state.currentTime else {
+                return CommandTransition(
+                    state: state,
+                    result: .rejected(CommandRejection(
+                        reason: .timeCannotMoveBackward,
+                        message: "Simulation time cannot move backward."
+                    ))
+                )
+            }
+
+            var next = state
+            next.currentTime = requestedTime
+            return CommandTransition(
+                state: next,
+                result: .accepted(.timeAdvanced(from: state.currentTime, to: requestedTime))
+            )
+
+        case .buy, .sell:
+            return CommandTransition(
+                state: state,
+                result: .rejected(CommandRejection(
+                    reason: .unsupportedCommand,
+                    message: "Trading is introduced in Milestone 1."
+                ))
+            )
+
+        default:
+            return CommandTransition(
+                state: state,
+                result: .rejected(CommandRejection(
+                    reason: .unsupportedCommand,
+                    message: "Core-loop simulation is not implemented by the foundation handler."
+                ))
+            )
+        }
+    }
+}

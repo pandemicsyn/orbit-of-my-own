@@ -1,0 +1,89 @@
+import Foundation
+
+public struct CargoSale: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case contract, spot, surrender }
+    public let basis: CargoBasis
+    public let proceeds: Int
+    public let kind: Kind
+}
+
+/// A signed order reserves space in the destination warehouse. A sponsored
+/// crate occupies one unit in the hold separately from the player's lots.
+public struct FlightManifest: Codable, Equatable, Sendable {
+    public static let sponsorshipPay = 120
+    public let cargo: [CargoBasis]
+    public let contract: FreightOffer?
+    public let sponsoredFuel: Int?
+    public let fuelValue: Int
+    public let fuelPurchases: Int
+    public let fees: Int
+    public let forecastSales: [CargoSale]
+    /// Set for approved flights whose spare cargo is intentionally carried.
+    public let keepExtras: Bool?
+    public var sponsored: Bool { sponsoredFuel != nil }
+    public var sealedUnits: Int { sponsored ? 1 : 0 }
+
+    public init(
+        cargo: [CargoBasis] = [], contract: FreightOffer? = nil, sponsoredFuel: Int? = nil,
+        fuelValue: Int = 0, fuelPurchases: Int = 0, fees: Int = 0, forecastSales: [CargoSale] = [], keepExtras: Bool? = nil
+    ) {
+        self.cargo = cargo
+        self.contract = contract
+        self.sponsoredFuel = sponsoredFuel
+        self.fuelValue = fuelValue
+        self.fuelPurchases = fuelPurchases
+        self.fees = fees
+        self.forecastSales = keepExtras == true ? forecastSales.filter { $0.kind != .spot } : forecastSales
+        self.keepExtras = keepExtras
+    }
+
+    public var quantity: Int { cargo.reduce(0) { $0 + $1.quantity } }
+    public var basis: Int { cargo.reduce(0) { $0 + $1.cost } }
+    public var forecastProceeds: Int {
+        forecastSales.reduce(sponsored ? Self.sponsorshipPay : 0) { $0 + $1.proceeds }
+    }
+    public var forecastQuantity: Int { forecastSales.reduce(0) { $0 + $1.basis.quantity } }
+    public var forecastNet: Int {
+        Int(clamping: Int128(forecastProceeds) - Int128(fuelValue) - Int128(fees)
+            - forecastSales.reduce(Int128(0)) { $0 + Int128($1.basis.cost) })
+    }
+}
+
+public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
+    /// Capture what flew, even if the captain later renames or trades it.
+    public struct ArrivalInspection: Codable, Equatable, Sendable {
+        public let name: String
+        public let registration: String
+        public let condition: Int
+        public let wear: Int
+    }
+    public let journey: ActiveJourney
+    public internal(set) var inspection: ArrivalInspection?
+    public private(set) var sales: [CargoSale] = []
+    public internal(set) var response: EventDelivery?
+    public internal(set) var marketNews: [String]?
+    public var id: JourneyID { journey.id }
+    public var manifest: FlightManifest { journey.manifest }
+    public var late: Bool { manifest.contract.map { journey.arrivesAt > $0.dueAt } ?? false }
+    public var deliveryPayment: Int {
+        manifest.sponsored ? FlightManifest.sponsorshipPay : sales.first(where: { $0.kind == .contract })?.proceeds ?? 0
+    }
+    public var proceeds: Int { sales.reduce(manifest.sponsored ? FlightManifest.sponsorshipPay : 0) { $0 + $1.proceeds } }
+    public var realizedBasis: Int { sales.reduce(0) { $0 + $1.basis.cost } }
+    public var realizedNet: Int {
+        Int(clamping: Int128(proceeds) - Int128(realizedBasis) - Int128(manifest.fuelValue) - Int128(manifest.fees))
+    }
+    public var carriedBasis: Int { manifest.basis - realizedBasis }
+    public var remaining: [CommodityID: Int] {
+        var counts = manifest.cargo.reduce(into: [CommodityID: Int]()) { $0[$1.commodity] = $1.quantity }
+        for sale in sales { counts[sale.basis.commodity, default: 0] -= sale.basis.quantity }
+        return counts.filter { $0.value > 0 }
+    }
+
+    mutating func record(_ sale: CargoSale) throws {
+        guard sale.basis.quantity > 0, sale.basis.quantity <= remaining[sale.basis.commodity, default: 0],
+              sale.basis.cost <= carriedBasis, sale.proceeds >= 0 else { throw CommandRejection.arithmetic }
+        _ = try checkedCredits(Int128(proceeds) + Int128(sale.proceeds))
+        sales.append(sale)
+    }
+}

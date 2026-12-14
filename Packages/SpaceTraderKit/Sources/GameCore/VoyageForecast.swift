@@ -1,0 +1,118 @@
+import Foundation
+import OrbitalMechanics
+
+public struct VoyageForecast: Equatable, Sendable {
+    public let quote: TransferQuote
+    public let manifest: FlightManifest
+    public let fuelToBuy: Int
+    public let topUpCost: Int
+    public let elapsedSeconds: Int64
+    public let contractIssue: CommandRejection?
+    public var net: Int { manifest.forecastNet }
+    public var ratePerDay: Double { Double(net) * Double(CoreLoopCommandHandler.gameDaySeconds) / Double(elapsedSeconds) }
+    public var unsold: Int { manifest.quantity - manifest.forecastQuantity }
+}
+
+extension MarketState {
+    /// Both predicted and actual arrivals settle guaranteed freight before
+    /// any spot sales. Late arrivals release the space without moving goods.
+    mutating func deliver(
+        _ contract: FreightOffer?, from ship: inout ShipState, catalog: GameCatalog
+    ) throws -> CargoSale? {
+        guard let contract, lastUpdatedAt <= contract.dueAt else { return nil }
+        let id = contract.commodity
+        guard station == contract.destination, let rule = catalog.stations[station]?.marketRules[id],
+              let listing = listings[id], contract.quantity > 0,
+              try MarketPricing(rule: rule, listing: listing).warehouseRoom >= contract.quantity else {
+            throw CommandRejection(.warehouseFull, "The reserved warehouse space is missing.")
+        }
+        let basis = try ship.consume(id, quantity: contract.quantity)
+        listings[id]?.stockMilli += contract.quantity * 1_000
+        return CargoSale(basis: basis, proceeds: contract.payout(at: lastUpdatedAt), kind: .contract)
+    }
+
+    func spotSales(
+        from ship: ShipState, upTo cargo: [CommodityID: Int], catalog: GameCatalog
+    ) throws -> [CargoSale] {
+        var sales: [CargoSale] = []
+        for (id, units) in cargo.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+            guard let rule = catalog.stations[station]?.marketRules[id], let listing = listings[id] else {
+                throw CommandRejection(.unknownCommodity, "No local bid for this cargo.")
+            }
+            let book = try MarketPricing(rule: rule, listing: listing)
+            let quantity = min(units, book.warehouseRoom)
+            guard quantity > 0 else { continue }
+            let order = try book.order(.sell, commodity: id, quantity: quantity)
+            let basis = try ship.basis(of: id, quantity: quantity)
+            sales.append(CargoSale(basis: basis, proceeds: order.total, kind: .spot))
+        }
+        return sales
+    }
+}
+
+public extension GameState {
+    func arrivalBids(catalog: GameCatalog) throws -> [CargoSale] {
+        guard let last = dockedReceipt, last.journey.destination == player.currentStation,
+              let market = markets[last.journey.destination] else { return [] }
+        let ship = try dockedShip(last.journey.ship, at: last.journey.destination)
+        return try market.spotSales(from: ship, upTo: last.remaining, catalog: catalog)
+    }
+
+    /// The same loaded ship for "now" and "wait". A lapsed offer yields a
+    /// labelled spot projection. A signing command must reject that projection.
+    func forecast(
+        _ quote: TransferQuote, catalog: GameCatalog, offer: FreightOffer? = nil
+    ) throws -> VoyageForecast {
+        let departure = GameTime(elapsedSeconds: quote.departureElapsedSeconds)
+        let arrival = GameTime(elapsedSeconds: quote.arrivalElapsedSeconds)
+        let destination = StationID(rawValue: quote.destination.rawValue)
+        let origin = StationID(rawValue: quote.origin.rawValue)
+        guard let active = player.activeShip else { throw CommandRejection(.unknownShip, "Board a ship to plan a flight.") }
+        var ship = try dockedShip(active, at: origin)
+        guard departure >= currentTime, currentTime >= .zero, arrival > departure, origin != destination,
+              quote.withinTank, quote.fuelRequired > 0, quote.fuelRequired <= ship.fuelCapacity,
+              let price = catalog.stations[origin]?.services.propellantUnitPrice, price > 0,
+              let target = markets[destination], target.station == destination else {
+            throw CommandRejection(.unavailableRoute, "A reliable forecast is unavailable for this route.")
+        }
+        _ = try catalog.checkedVolume(of: ship)
+        let cargo = try ship.manifest()
+        var contract: FreightOffer?
+        var issue: CommandRejection?
+        var warehouse = try target.advanced(to: departure, catalog: catalog, events: liveEvents)
+        if let offer {
+            do {
+                var projected = self
+                projected.markets[destination] = warehouse
+                guard offer.destination == destination else {
+                    throw CommandRejection(.offerUnavailable, "This job is bound for another port.")
+                }
+                try projected.checkReservation(offer, at: departure, catalog: catalog)
+                guard arrival <= offer.dueAt else {
+                    throw CommandRejection(.deadlineMissed, "This flight would miss the delivery deadline.")
+                }
+                contract = offer
+            } catch let error as CommandRejection {
+                issue = error
+            }
+        }
+        warehouse = try warehouse.advanced(to: arrival, catalog: catalog, reservation: contract, events: liveEvents)
+        var sales: [CargoSale] = []
+        if let delivery = try warehouse.deliver(contract, from: &ship, catalog: catalog) { sales.append(delivery) }
+        sales += try warehouse.spotSales(from: ship, upTo: ship.cargo, catalog: catalog)
+        let total = sales.reduce(Int128(0)) { $0 + Int128($1.proceeds) }
+        _ = try checkedCredits(total)
+        let units = max(0, quote.fuelRequired - ship.fuel)
+        let topUp = try checkedCredits(Int128(units) * Int128(price))
+        let value = try checkedCredits(Int128(quote.fuelRequired) * Int128(price))
+        let manifest = FlightManifest(
+            cargo: cargo, contract: contract, fuelValue: value,
+            fuelPurchases: try checkedCredits(Int128(ship.fuelPurchasesAtPort) + Int128(topUp)),
+            forecastSales: sales
+        )
+        return VoyageForecast(
+            quote: quote, manifest: manifest, fuelToBuy: units, topUpCost: topUp,
+            elapsedSeconds: arrival.elapsedSeconds - currentTime.elapsedSeconds, contractIssue: issue
+        )
+    }
+}

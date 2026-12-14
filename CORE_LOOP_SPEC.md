@@ -1,0 +1,302 @@
+# Core Loop Implementation Spec
+
+The six-port trading game combines a [captain’s career](CAPTAINS_AND_EVENTS.md#captain-registration), orbital transfers, a [freight economy](ECONOMY_PLAN.md), [ship ownership and passenger travel](SHIPS_AND_STARLINERS.md).
+
+This milestone turns the Ceres trading-room prototype into a small, complete game loop:
+
+```text
+Sign a license at Ceres -> dock -> compare orders and spot buyers -> load cargo -> plan and refuel
+     -> wait or sign and depart -> travel -> settle -> sell or carry -> refit
+     -> buy, trade in or park -> take a Starliner -> board a local ship
+```
+
+The first playable network contains six authored ports with different economic roles:
+
+- Ceres Mining Station One: gritty belt logistics and water extraction.
+- Mars Arcadia Exchange: corporate industrial port with military undertones.
+- Earth-Luna Gateway: prosperous, retro-idyllic commercial gateway.
+- Mercury Helios Forge: a solar foundry with strict industrial protocols.
+- Venus Aerostat Exchange: a cloudborne mercantile habitat with civic gardens.
+- Callisto Freeport: a remote ice-port cooperative on the Jovian frontier.
+
+The milestone is complete only when the player can repeatedly trade among the network, orbital timing changes the quality of a route, the game survives a relaunch, and low fuel or low cash cannot permanently trap the save.
+
+## Player-facing rules
+
+### One authoritative state machine
+
+The captain has exactly one location.
+
+- **Docked aboard** a local ship, the captain can use all port services and plan a departure.
+- **On foot** at a station, the captain can inspect reports, board a local ship, visit the yard or book a ticket.
+- **Flying** a personal ship locks the cargo and fuel until arrival. The freight receipt opens at the destination.
+- **Checked in** for a Starliner locks an itinerary from the gate to the last stop. The captain arrives on foot.
+
+A boarded hull follows the captain and has no separate berth. Every other hull has one station ID. Parked ships retain their fuel, cargo lots, refits, unsold arrival rights and fuel purchases. They travel only under the captain’s command. A transition emits a single arrival event when the last intercept is reached.
+
+The UI reads this state and sends commands. SwiftUI and SpriteKit never mutate credits, cargo, fuel, time, journeys, or markets directly.
+
+### Core decisions
+
+At each port the player decides:
+
+1. Which goods are locally cheap or scarce elsewhere.
+2. How much cargo space to commit while preserving cash for propellant.
+3. Whether to depart now, wait for better alignment, or choose a more aggressive burn.
+4. Whether the expected sale margin justifies fuel cost and elapsed market time.
+
+The planner must show consequences in player language: departure, arrival, flight duration, tank fuel required, arrival reserve, alignment quality, and warnings. It may expose the simplified orbital values as optional detail, but must not require the player to calculate them.
+
+## Authored content for the first network
+
+The six goods are Water, Food, Machinery, Propellant Cells, Iron Ore and Mail Pods. **Propellant Cells** occupy cargo space. The separate tank service has its own price and supply.
+
+| Port | Exports / surplus | Imports / shortage | Service identity |
+| --- | --- | --- | --- |
+| Ceres Mining Station One | Water, Propellant Cells, Iron Ore | Food, Machinery, Mail Pods | Cheap water and practical belt logistics |
+| Mars Arcadia Exchange | Propellant Cells, Machinery, Mail Pods | Water, Food, Iron Ore | Competitive fuel and industrial supply |
+| Earth-Luna Gateway | Food, Machinery, Mail Pods | Water, Propellant Cells, Iron Ore | Stable manufactured goods and expensive services |
+| Mercury Helios Forge | Propellant Cells, Machinery | Water, Food, Iron Ore, Mail Pods | Foundry orders, costly tank propellant and solar industry |
+| Venus Aerostat Exchange | Water, Food, Mail Pods | Propellant Cells, Machinery, Iron Ore | Balanced inner-system services and agricultural supply |
+| Callisto Freeport | Water, Propellant Cells, Iron Ore | Food, Machinery, Mail Pods | Cheap frontier propellant and expensive imports |
+
+Each port defines:
+
+- A market rule for every listed commodity.
+- A tank-propellant price.
+- Freight requests linked to destination shortages.
+- A visual theme and semantic asset identifiers.
+
+Initial prices and orbital phases must be tuned so the starter Cicada can make at least one sensible trade from Ceres without prior waiting, while waiting or choosing a different burn can improve the result.
+
+## Economy mechanics
+
+### Market rules
+
+Every station and commodity has authored parameters:
+
+```text
+base price
+target stock
+storage capacity
+production per game day
+consumption per game day
+minimum and maximum price multipliers
+scarcity sensitivity
+```
+
+Apply one fixed-point update at every absolute game midnight. Add local production, subtract consumption and add outside freight equal to the target shortfall divided by 365, truncated toward zero. Work in thousandths. Clamp stock to the available warehouse, excluding signed reservations. The integer recurrence can stop once it reaches a fixed point.
+
+### Trading
+
+Price each consecutive unit on the scarcity curve at the midpoint of the stock change. Charge 103% rounded up on purchase and pay 97% rounded down on sale. A split order matches a batch order. Checks include location, ship identity, time, stock, warehouse room, hold volume, cash, cost lots and overflow. The command applies the complete transaction to a copy and commits only on success.
+
+Show the ask and bid, local stock, hold units, local pressure and available receiving space. Preview whole-order totals and effective prices. The market lists reachable buyers and estimates trip net with the proposed purchase.
+
+### Delivery orders and accounting
+
+The board posts on arrival and every 90 docked days. Signing and departure are atomic. An order needs an eligible hull, sufficient goods aboard, space in the receiving warehouse, an open offer and an achievable deadline. A dedicated bay accepts only its specified cargo. Excess can use general space. A wait advances the board before the player signs. The accepted manifest captures the full terms, cargo costs, expected proceeds, fuel and dates. One job and additional spot goods can share the hold.
+
+Settle at the exact intercept after production and before posting new demand. The best eligible bonus is inclusive. A missed deadline leaves the goods aboard for a spot sale. Sales use the oldest cost lots first. The receipt charges the fuel burned at origin replacement cost once and keeps unsold basis with the cargo. Actual fuel purchases appear in the cash ledger.
+
+### Ownership and outfitting
+
+The [regional catalog](Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) provides eight models from four builders. New hulls arrive empty with full tanks. A seeded [used exchange](Packages/SpaceTraderKit/Sources/GameCore/ShipExchange.swift) offers one surveyed hull per local model every 900 game days. Only an unsold serial can be purchased. The last three unclaimed trade-ins per station survive dealer rotations. The buyer sees the actual fuel, condition, history, offer and cost to restore and fill the tank.
+
+Buying outright parks the previous ship. Trading requires an empty hold. Revalidate the exact serial, listing, outgoing ship, equipment, station, allowance and wallet before committing. Strip both mounts into the local locker. The hull retains the fuel that fits its stock tank. Boarding is free.
+
+The [ship record](Packages/SpaceTraderKit/Sources/GameCore/ShipOwnership.swift) follows the serial through sale and repurchase. Count voyages, loaded volume and wear once at arrival, including scheduled flights. Later sales update that ship’s proceeds and realized net. Keep previous owners’ totals out of the player ledger. Record the latest twelve registry and service changes. Name and paint are free at a local berth.
+
+Wear costs 1, 2 or 3 points by burn plus one for flights over 1,800 days. Cooling can save a point, down to one per flight. Wear stops at 36%. The base trade allowance is 70% of catalog price, reduced by 0.4 percentage points per point below 90%. Fuel rate rises 1% for each started three points below 90%, up to 18%. Service costs 25 cr plus the catalog price times missing points divided by 200, rounded up. A full overhaul restores 100% condition. Service never generates a profitable trade-in loop.
+
+Each model inherits [builder systems](Packages/SpaceTraderKit/Sources/GameCore/ShipSystems.swift) from its maker. A supported part occupies one builder mount. Dealers sell the parts for their local models. Apply fuel and coast changes in the transfer request. An additional utility slot unlocks after two paid deliveries. A new utility fitting costs 2,400 cr, or 1,920 cr for a Dockworker. The freight rack adds 8 general hold units and removes 12 tank units. The auxiliary tank removes 4 general units and adds 18 tank units. The outfitter previews full-tank range and refuses a change that would discard cargo or fuel. A removed part can be reused once from that port’s locker.
+
+### Refueling
+
+`refuel` purchases integer tank units from the current station's service:
+
+- It cannot exceed tank capacity.
+- The player must be docked with the selected ship.
+- Total cost is validated before credits or fuel change.
+- The result reports units purchased and total cost.
+
+Tank fuel is committed and deducted when a journey departs. The ship therefore cannot unexpectedly run dry halfway through a correctly planned transfer. The strategic danger is committing too much fuel or cash, or arriving without enough reserve for the next leg.
+
+### Anti-soft-lock recovery
+
+The game warns, but does not forbid, a departure that leaves little cash or arrival reserve. It does forbid a departure whose quoted fuel exceeds the current tank.
+
+Check all immediate departures and suggested windows against cash, tank size and fuel aboard. If only a later flight is affordable, show its date, fuel budget and route at the dock. When none is affordable, or a player has no credits and no saleable goods, offer a sponsored Economy flight. The authority seals a one-unit package, supplies the fuel shortfall at launch and pays 120 cr on arrival. Any sponsored wait is explicit. The flight gives no fitting credit. Players can sell cargo or confirm a specified surrender to free room.
+
+### Starliners
+
+The [passenger planner](Packages/SpaceTraderKit/Sources/GameCore/Starliner.swift) searches six bidirectional services using Standard transfers and an independent 250-unit tank. Check-in closes at departure. A connection requires at least one day. On each path, consider later sailings that might overtake an earlier one. Choose earliest arrival with fare as the tie-breaker, and cheapest fare with arrival as the tie-breaker.
+
+Recompute at booking, reserve every leg, park the active hull and debit the whole fare once. A cancellation before the first departure restores the previous boarding state and the paid amount. Arrive on foot after the last leg. Receipts, cargo and equipment stay with their owners. If a captain has no local ship and cannot afford passage to any owned ship, offer the cheapest such ticket at the remaining wallet balance. The subsidy cannot be withdrawn.
+
+## Orbital and transfer mechanics
+
+### Position model
+
+Mercury, Venus, Earth, Mars, Ceres and Jupiter follow fixed coplanar ellipses with the Sun at one focus. Each body keeps its authored epoch direction, size and period. The approximate eccentricities and perihelion directions are rounded from [JPL's planetary elements, Table 1](https://ssd.jpl.nasa.gov/planets/approx_pos.html) and the [JPL example elements for Ceres](https://ssd.jpl.nasa.gov/sb/elem_tables.html). The game uses a fictional starting alignment. Callisto Freeport follows Jupiter around the Sun.
+
+Convert the initial true longitude to mean anomaly once per ephemeris. Advance the mean anomaly by elapsed time modulo the period. Solve Kepler's equation with bounded Newton steps and a bisection fallback, then rotate the position and velocity by the longitude of perihelion. The same calculation accepts integer game seconds and fractional display time. Legacy circular definitions decode with zero eccentricity.
+
+### Transfer quote
+
+A read-only transfer query accepts origin station, destination station, departure time, ship, and burn profile. It returns a complete quote containing:
+
+- Origin, destination, and departure time.
+- Arrival time and flight duration.
+- Fuel required and projected arrival reserve.
+- Current phase error and a readable alignment grade.
+- Burn profile.
+- Warnings and feasibility.
+- The next more-efficient departure time, when useful.
+
+Use a Hohmann transfer between the two semi-major axes as the timing and fuel benchmark. Measure alignment by how far the destination will be from the opposite longitude at that nominal arrival. Burn profiles aim at different times on the same pass. The reference family uses about 45–275 degrees of prograde arc. A faster packet can extend the leading edge to 30 degrees. A heavier freighter can push the trailing edge out to 288 degrees. Adjust timing before solving for the moving endpoint. Keep the minimum solar radius above 0.1 AU in the network sweep.
+
+For each candidate, solve the single-pass elliptic Lambert problem between the actual launch position and the destination at arrival. The solver uses [Izzo's formulation, equations 17–22 and Algorithm 1](https://arxiv.org/pdf/1403.2705) with a bracketed root search. Calculate departure and capture velocity changes and propagate the coast by elapsed time. The accepted journey's two stations and timestamps are enough to reconstruct its trajectory after a reload. When an older schedule would require a prograde sweep over 315 degrees, use the short arc in the opposite direction to avoid a solar crossing. Never reprice an accepted journey.
+
+### Flight display
+
+Use a common logarithmic radial scale for orbits, ship, departure point and intercept. Fit the view to the farthest planet or the highest point reached on the selected flight. Sample the path more densely where projection or velocity bends the line. Orient the current hull or Starliner along the projected tangent. The dashed plan becomes a solid track behind the ship. At rendezvous the ship, intercept and destination coincide. Display solar distance and coast speed in physical units independent of the map scale.
+
+Tap a planet, label or destination button to select a route. Preview the current quote or the suggested departure, then pause, scrub in either direction or replay. Switching burns in a preview preserves the launch date, relative progress and playback state. A preview holds a read-only quote. The dock clock continues unless the captain pauses it. Return to Live to wait or commit. Reduce Motion starts previews paused.
+
+SpriteKit and the countdown sample one monotonic clock. Only game commands advance simulation time, markets and saves. Commit whole seconds at each checkpoint, settle the previous rate when speed changes and shorten the final interval to meet the promised arrival. Backgrounding and relaunch both use base speed through approved waits and connections, stopping at the first unapproved decision. An explicit pause survives both.
+
+### Burn profiles
+
+| Profile | Fuel | Flight time | Purpose |
+| --- | ---: | ---: | --- |
+| Economy | lowest | longest | Preserve fuel and cash |
+| Standard | balanced | baseline | Default comparison |
+| Express | highest | shortest | Beat time pressure or a changing market |
+
+Fuel is calibrated for the Cicada's 80-unit tank. Start with seven units per km/s of benchmark velocity change. Apply a profile factor of 0.75, 1 or 1.35 and multiply by one plus two penalties. The squared phase error contributes up to 75% and excess departure and capture effort contributes up to 15%. Scale by the dry mass plus occupied hold volume divided by drive rating. Apply the model’s Express surcharge if relevant. Include the sealed crate when quoting sponsored service. Round up once at the end. The planner distinguishes topping up at port from exceeding tank capacity.
+
+Search up to 1.15 relative orbital periods, capped at 2,000 days. Sample on a fixed calendar grid and refine around the best candidate down to one game hour. Recommend waiting only for a better alignment and a strictly smaller whole-unit fuel charge. When the same price spans several dates, look for an earlier departure that also docks no later. The player can always depart off-window with enough fuel.
+
+### Departure and arrival
+
+`depart` contains a destination and burn profile, not a trusted UI quote. The command handler recomputes the quote from authoritative state and catalog data, validates it, deducts fuel, clears the current station, and creates an `ActiveJourney` snapshot with the promised timing and fuel values.
+
+Advancing time updates every market. If the interval crosses `arrivesAt`, the active journey completes exactly once, the player docks at the destination, and the command transition emits an arrival event for presentation and offline summaries.
+
+## Time, idle progress, and persistence
+
+Core simulation time is elapsed game seconds from the existing documented epoch. No package target reads `Date.now` directly.
+
+For the prototype, game pacing is authored and replaceable. The initial presentation target is one game day per real second while the app is active, making realistic interplanetary journeys observable in minutes. This is explicitly a playtest value, not a permanent economy promise.
+
+The player can wait at port until a more efficient departure. The comparison includes waiting time, required top-up, reserve, expected net and any lost bonus or expired order. A flight preview moves only the display clock and leaves the ship docked.
+
+During transit or an approved wait, the player can select ×1, ×4, ×10 or ×100 foreground time compression. The simulation crosses each approved departure and arrival in sequence. Compression resets to ×1 at the next decision. Offline reconciliation remains independent of the last foreground speed.
+
+**Captain’s orders.** One reserved ship can have a local limit buy or a finite itinerary of up to three legs. Each departure binds a port, loaded burn, timestamp, deadline, purchase quantities and ceilings, cargo plus fuel spending cap, reserve and any specific posting. Forecasts use published news only. Reprice a departure against a copy of the live state. Discard the entire attempt on any failed check. Deliver signed freight at the intercept before attempting a separate optional sale of all remaining goods at or above the authorized floor. Failure keeps the goods on board. Cancelling drops later actions and preserves the current flight.
+
+Evaluate limit buys on placement or resume, at each absolute midnight and at expiry. Offer a stopped launch or expired buy for editing only while paused at its port. Require fresh approval for any remaining legs. Watches use the same stock flow and check trades directly. Record the first matching price once. The last 48 reports, outstanding watches, route cursor and explicit pause survive checkpoints. Reaching the end or stopping on a failed condition pauses the clock at that exact instant. A paused captain can inspect, trade or plan. Time advances only after Resume.
+
+Persistence uses a versioned JSON save in Application Support:
+
+- Autosave after every accepted command and when the app backgrounds.
+- Store the game state and the wall-clock instant at which it was saved.
+- On load, the platform layer converts elapsed wall time into an explicit time-advance command.
+- Cap an idle docked absence at 365 game days. Honor scheduled departure waits, approved trades and intermediate landings. Advance a licensed captain’s approved voyage through any paid connections to the final arrival, or as far as elapsed time allows. Checkpoint the current wall time to prevent duplicate settlement.
+- Return an offline summary including elapsed time and any arrival. The destination receipt reflects the actual settlement and current bids.
+- Corrupt or unsupported saves produce a recoverable error and retain the option to begin a new game; they do not crash.
+
+Version 4 stores the license, standing, personal log, private work, ship register, lockers, active itinerary, current leg, pause state, market alerts, orders log and ledger in `SpaceTrader/captain-v4.json`. Older save files stay in place. Save coding and offline calculations can be exercised without waiting in real time.
+
+## Shared contract additions
+
+The contract task establishes these concepts before parallel mechanics work begins:
+
+- `JourneyID`
+- `BurnProfile`
+- `TransferRequest`, `TransferQuote`, `TransferFeasibility`, and warning/alignment values
+- `MarketRule` and `StationServiceDefinition`
+- Six complete station definitions and market states
+- An expanded `ActiveJourney` that records the accepted quote essentials
+- Fuel, departure, sign-and-depart, sponsored flight, sell-arrival, surrender, refit and time commands
+- Order quotes, dated terms, immutable flight manifests, voyage receipts and cumulative cash flow
+- Shipyard quotes, purchase, park, board, book and cancel commands
+- `GameEvent.arrived` and `GameEvent.passengerArrived`
+- `CommandTransition.events`, defaulting to an empty array
+- Rejection reasons for unknown destination, same destination, insufficient fuel, tank full, and unavailable route
+
+Contracts belong to the lowest package that can own them without a dependency cycle. Orbital inputs and pure quote values live in `OrbitalMechanics`; game identifiers, catalog content, commands, and state live in `GameCore`.
+
+## Presentation flow
+
+1. **Port** includes the working berth, authority contact, Market, Jobs, Ship, Ledger, Hangar and Plan flight.
+2. **Hangar** contains the ship register, Shipyard, Starliners and Reports. It is the station surface for a captain on foot.
+3. **Flight planner** displays moving bodies, transfer arcs, immediate and future departures and the ship’s available burns.
+4. **Freight transit** shows the manifest, deadlines, projected proceeds, arrival, fuel and time compression.
+5. **Passenger transit** shows the gate, next intercept, connections, paid fare and parked ship. Speed resets at the final stop.
+
+Freight arrival opens Ledger. Passenger arrival opens Hangar. The player can sell the remaining load, compare onward options or change equipment after boarding. The compact and wide layouts share one store and query service.
+
+Each station has a dedicated environment and authority portrait. Ceres retains its layered foreground. The workshop composites [builder systems](ArtSource/SHIP_SYSTEMS.md) and utility fittings onto the painted hull at [catalog-defined mounts](ADDING_SHIPS.md). The [station layout](DESIGN.md#docked-arrangement) keeps the gauges and flight key visible during trades. Accepted cargo receipts drive the [apron scene](ArtSource/BERTH.md) without changing simulation time.
+
+## Acceptance playthrough
+
+A reviewer must be able to complete this scenario from a fresh game without developer state editing:
+
+1. Start docked at Ceres with the Cicada, cargo, credits, and a partly filled tank.
+2. Inspect all six moving bodies and five outbound destinations, then see transfer results change after waiting.
+3. Trade and refuel at Ceres.
+4. Choose a burn profile, depart for Mars, observe transit at multiple clock speeds, and arrive exactly once.
+5. Sell at least one cargo for a useful margin in Mars's distinct market.
+6. Buy a different export, refuel, and travel to Earth-Luna or back to Ceres.
+7. See stocks and prices change after elapsed time and player transactions.
+8. Spend down to low cash and fuel, then complete a sponsored delivery.
+9. Close during transit, reopen, restore the journey, reconcile offline time, and either show progress or arrive once.
+10. Complete two signed jobs, compare the next route in the outfitter and install an affordable fitting.
+11. Trade in an empty hull and recover the fitting at its port. Buy another ship outright, park it and save.
+12. Book passage, cancel before departure and rebook. Return after a connection and see exactly one charge.
+13. Reboard the parked ship and verify the same inventory and local fuel purchases. Test standby while stranded on foot.
+
+The balance test records gross trade revenue, fuel cost, and net route result for the intended starter route. At least one initial route must be net-positive after fuel; no route is required to stay permanently profitable.
+
+## Original implementation sequence
+
+Work is contract-first and reviewed between waves.
+
+### Wave 1 — Core-loop contract and content foundation
+
+One task owns shared types and the deterministic three-port fixture. It adds no full orbital or economy algorithm. The Integrator reviews naming, dependency direction, Codable compatibility, and package tests before Wave 2 starts.
+
+### Wave 2 — Parallel mechanics
+
+After the contracts are frozen, three non-overlapping tasks may run:
+
+- **Orbital mechanics:** positions, transfer estimates, efficient-window search, and fixed-time tests.
+- **Simulation:** market advancement, refuel, sponsored flight, departure, arrival, atomic failure behavior and balance tests.
+- **Persistence:** versioned disk-save service, injected wall clock, offline reconciliation, and corrupt-save tests.
+
+Each task owns its package paths and must not change shared contracts without Integrator approval.
+
+### Wave 3 — App integration and presentation
+
+After mechanic review, one UI task integrates the store, live clock, autosave, system map, planner, transit, arrival, and three port presentations. The Integrator owns Xcode project changes and resolves contract/application seams.
+
+### Wave 4 — Lead review and completion
+
+The Integrator performs package tests, native tests, Mac and iPhone builds, a fresh-game playthrough, low-resource recovery, and save/relaunch verification. Problems go back to the task that owns the failing layer and are reviewed again before the milestone is called complete.
+
+## Explicitly deferred
+
+- Manual flight, encounters, breakdowns, rescue, and mid-course burns.
+- Independent lunar orbits, inclined or multi-revolution transfers and indefinitely repeating freight routes.
+- Taxes, hired captains, additional modules and repairs.
+- AI traders, production chains with multiple inputs, and mining depletion.
+
+These are valuable, but none is required to determine whether orbital timing plus regional trade is fun.
+
+## Implementation record
+
+The six ports support spot trading, posted deliveries, fractional stock flows, immediate and future transfer quotes, explicit refuelling, sponsored recovery and two stored utility fittings. [Scheduled solo trading](ECONOMY_PLAN.md#trading-while-away) and manual play share the market, event calendar and delivery ledger. A single active ship travels on a coplanar, single-pass elliptic coast. Transit offers ×1, ×4, ×10 and ×100. The current playtest rate is one game day per real second at base speed.
+
+The [captain and events plan](CAPTAINS_AND_EVENTS.md) records the ship and passenger designs and the next proposed simulation milestones. The [economy guide](ECONOMY_PLAN.md) records the first two trading decisions, assumptions and ten-year survey. The [build guide](BUILDING.md) covers isolated native tests and extended package checks. The [destination notes](DESTINATION_STORIES.md) describe Mercury, Venus and Callisto.

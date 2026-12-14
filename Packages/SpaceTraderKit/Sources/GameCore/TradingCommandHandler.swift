@@ -1,0 +1,170 @@
+import Foundation
+
+/// Execute against a value copy, including ledger updates. Even overflow after
+/// an earlier step of a compound operation rejects the whole command.
+func transaction(
+    from state: GameState, _ action: (inout GameState) throws -> CommandReceipt
+) -> CommandTransition {
+    var copy = state
+    do {
+        let receipt = try action(&copy)
+        return CommandTransition(state: copy, result: .accepted(receipt))
+    } catch {
+        return CommandTransition(state: state, result: .rejected((error as? CommandRejection) ?? .arithmetic))
+    }
+}
+
+extension OrderQuote {
+    var receipt: CommandReceipt {
+        switch side {
+        case .buy: .bought(commodity: commodity, quantity: quantity, totalCredits: total)
+        case .sell: .sold(commodity: commodity, quantity: quantity, totalCredits: total)
+        }
+    }
+}
+
+extension GameState {
+    /// Execute the entire order on a value copy. A preview also checks lot
+    /// costs, cumulative cash totals and any open arrival receipt.
+    public func orderQuote(
+        _ side: OrderSide, commodity: CommodityID, quantity: Int,
+        station: StationID, ship shipID: ShipID, catalog: GameCatalog
+    ) throws -> OrderQuote {
+        var copy = self
+        return try copy.clear(side, commodity, quantity, at: station, ship: shipID, catalog: catalog)
+    }
+
+    mutating func clear(
+        _ side: OrderSide, _ commodity: CommodityID, _ quantity: Int,
+        at station: StationID, ship shipID: ShipID, catalog: GameCatalog
+    ) throws -> OrderQuote {
+        guard quantity > 0 else { throw CommandRejection(.invalidQuantity, "Choose at least one item.") }
+        guard var ship = player.ownedShips[shipID], player.activeShip == shipID, ship.berth == nil else {
+            throw CommandRejection(.unknownShip, "This ship is unavailable.")
+        }
+        guard let item = catalog.commodities[commodity] else {
+            throw CommandRejection(.unknownCommodity, "Unknown cargo.")
+        }
+        guard ship.id == shipID, item.id == commodity, item.cargoUnitsPerItem > 0, player.credits >= 0 else {
+            throw CommandRejection(.invalidState, "Invalid cargo or account data.")
+        }
+        guard !isTravelling else { throw CommandRejection(.shipInTransit, "The hold is sealed in transit.") }
+        guard player.currentStation == station else {
+            throw CommandRejection(.wrongStation, "Dock at this port to trade.")
+        }
+        _ = try catalog.checkedVolume(of: ship)
+        guard let orderSize = Int(exactly: Int128(quantity) * Int128(item.cargoUnitsPerItem)) else {
+            throw CommandRejection(.invalidQuantity, "This load is too large.")
+        }
+        let book = try pricing(at: station, for: commodity, catalog: catalog)
+        if side == .buy {
+            guard quantity <= book.listing.stock else {
+                throw CommandRejection(.insufficientStock, "Only \(book.listing.stock) available at this port.")
+            }
+            let available = catalog.availableVolume(on: ship, for: commodity)
+            guard orderSize <= available else {
+                throw CommandRejection(.cargoFull, "Free \(orderSize - available) hold units to load this order.")
+            }
+        } else if ship.cargo[commodity, default: 0] < quantity {
+            throw CommandRejection(.insufficientCargo, "There are fewer items in the hold than this order needs.")
+        }
+        let order = try book.order(side, commodity: commodity, quantity: quantity)
+        switch side {
+        case .buy:
+            guard player.credits >= order.total else {
+                throw CommandRejection(.insufficientCredits, "Need \(order.total - player.credits) more credits for this load.")
+            }
+            try ship.load(order.lots)
+            _ = try catalog.checkedVolume(of: ship)
+            player.credits -= order.total
+            ledger.cash.stockBought = try checkedCredits(Int128(ledger.cash.stockBought) + Int128(order.total))
+            markets[station]?.listings[commodity]?.stockMilli -= quantity * 1_000
+        case .sell:
+            try attributeToArrival(commodity, quantity: quantity, ship: &ship, order: order)
+            _ = try ship.consume(commodity, quantity: quantity)
+            player.credits = try checkedCredits(Int128(player.credits) + Int128(order.total))
+            ledger.cash.spotSales = try checkedCredits(Int128(ledger.cash.spotSales) + Int128(order.total))
+            markets[station]?.listings[commodity]?.stockMilli += quantity * 1_000
+        }
+        player.ownedShips[shipID] = ship
+        return order
+    }
+
+    /// Returns the largest affordable, storable order. Each comparison uses
+    /// the same full marginal quote as the eventual buy or sell command.
+    public func maximumOrder(_ side: OrderSide, for commodity: CommodityID, catalog: GameCatalog) -> Int {
+        guard let station = player.currentStation, let ship = player.boardedShip,
+              let item = catalog.commodities[commodity], item.cargoUnitsPerItem > 0,
+              let book = try? pricing(at: station, for: commodity, catalog: catalog),
+              !isTravelling else { return 0 }
+        var lower = 0
+        var upper = side == .buy
+            ? min(book.listing.stock, catalog.availableVolume(on: ship, for: commodity) / item.cargoUnitsPerItem)
+            : min(book.warehouseRoom, ship.cargo[commodity, default: 0])
+        while lower < upper {
+            let count = lower + (upper - lower + 1) / 2
+            if (try? orderQuote(side, commodity: commodity, quantity: count, station: station, ship: ship.id, catalog: catalog)) != nil {
+                lower = count
+            } else {
+                upper = count - 1
+            }
+        }
+        return lower
+    }
+
+    /// Items bought at the new port never inflate the last trip's income,
+    /// even when one sale spans both the old and freshly purchased lots.
+    mutating func attributeToArrival(
+        _ id: CommodityID, quantity: Int, ship: inout ShipState, order: OrderQuote? = nil
+    ) throws {
+        guard let index = ledger.voyages.firstIndex(where: { $0.journey.ship == ship.id }),
+              ledger.voyages[index].journey.destination == player.currentStation else { return }
+        let arrival = ledger.voyages[index]
+        let count = min(quantity, arrival.remaining[id, default: 0])
+        guard count > 0 else { return }
+        let basis = try ship.basis(of: id, quantity: count)
+        var proceeds = 0, needed = count
+        for lot in order?.lots ?? [] where needed > 0 {
+            let units = min(needed, lot.quantity)
+            proceeds = try checkedCredits(Int128(proceeds) + Int128(units) * Int128(lot.unitCost))
+            needed -= units
+        }
+        try ledger.voyages[index].record(CargoSale(
+            basis: basis, proceeds: proceeds, kind: order == nil ? .surrender : .spot
+        ))
+        try ship.record.captain.add(proceeds: proceeds, profit: proceeds - basis.cost)
+    }
+
+    mutating func sellRemainder(of id: JourneyID, catalog: GameCatalog) throws -> CommandReceipt {
+        guard !isTravelling, let last = dockedReceipt, last.journey.id == id,
+              let station = player.currentStation, station == last.journey.destination else {
+            throw CommandRejection(.wrongStation, "This voyage is no longer at the dock.")
+        }
+        var sold = 0, amount = 0
+        for (item, remaining) in last.remaining.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+            let book = try pricing(at: station, for: item, catalog: catalog)
+            let count = min(remaining, book.warehouseRoom)
+            guard count > 0 else { continue }
+            let order = try clear(.sell, item, count, at: station, ship: last.journey.ship, catalog: catalog)
+            sold += count
+            amount = try checkedCredits(Int128(amount) + Int128(order.total))
+        }
+        guard sold > 0 else { throw CommandRejection(.warehouseFull, "No remaining cargo can clear at this dock.") }
+        return .soldManifest(journey: id, quantity: sold, totalCredits: amount)
+    }
+}
+
+public struct TradingCommandHandler: GameCommandHandling {
+    public init() {}
+
+    public func transition(for command: GameCommand, from state: GameState, catalog: GameCatalog) -> CommandTransition {
+        switch command {
+        case .buy(let commodity, let quantity, let station, let ship):
+            return transaction(from: state) { try $0.clear(.buy, commodity, quantity, at: station, ship: ship, catalog: catalog).receipt }
+        case .sell(let commodity, let quantity, let station, let ship):
+            return transaction(from: state) { try $0.clear(.sell, commodity, quantity, at: station, ship: ship, catalog: catalog).receipt }
+        default:
+            return FoundationCommandHandler().transition(for: command, from: state, catalog: catalog)
+        }
+    }
+}

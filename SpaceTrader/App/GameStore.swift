@@ -1,0 +1,520 @@
+import Foundation
+import GameCore
+import GamePersistence
+import Observation
+import OrbitalMechanics
+
+protocol GameSaveRepository: Sendable {
+    func load() throws -> SaveLoadResult
+    func archiveRejectedSave() throws
+    func save(_ envelope: SaveEnvelope) throws
+}
+
+extension JSONSaveRepository: GameSaveRepository {}
+
+struct SystemUnixWallClock: UnixWallClock {
+    func nowUnixSeconds() -> Int64 {
+        Int64(Date().timeIntervalSince1970.rounded(.down))
+    }
+}
+
+struct StoreArrivalSummary: Equatable, Sendable {
+    let station: StationID
+    let arrivedAt: GameTime
+}
+
+enum GameClockSpeed: Int64, CaseIterable, Sendable {
+    case x1 = 1
+    case x4 = 4
+    case x10 = 10
+    case x100 = 100
+
+    var label: String { "×\(rawValue)" }
+}
+
+/// An immutable mapping from monotonic uptime to game time. SpriteKit and
+/// SwiftUI can sample the same instant without advancing the simulation.
+struct OrbitalClock: Equatable, Sendable {
+    var seconds: Double
+    var rate: Double = 0
+    var limit: Double? = nil
+    var anchor: TimeInterval = ProcessInfo.processInfo.systemUptime
+
+    func value(at uptime: TimeInterval) -> Double {
+        let projected = seconds + max(0, uptime - anchor) * rate
+        return min(projected, limit ?? .infinity)
+    }
+
+    var current: Double { value(at: ProcessInfo.processInfo.systemUptime) }
+}
+
+enum StorePersistenceNotice: Equatable, Sendable {
+    case offlineProgress(gameSeconds: Int64, wasCapped: Bool, recap: String? = nil)
+    case resumeFailed(String)
+    case recoveredFromLoadFailure(String)
+    case saveFailed(String)
+
+    var message: String {
+        switch self {
+        case .offlineProgress(let seconds, let wasCapped, let recap):
+            let days = seconds / CoreLoopCommandHandler.gameDaySeconds
+            let elapsed = days > 0 ? "\(days) game day\(days == 1 ? "" : "s")" : "less than one game day"
+            let limit = wasCapped ? " (offline limit)" : ""
+            return "While away · \(elapsed)\(limit)." + (recap.map { " " + $0 } ?? "")
+        case .recoveredFromLoadFailure(let detail):
+            return "The saved voyage could not be loaded. Your original file will be backed up before a new career is saved. \(detail)"
+        case .resumeFailed(let detail):
+            return "Could not advance the voyage while away. Resuming from the last checkpoint. \(detail)"
+        case .saveFailed(let detail):
+            return "Progress is still live in memory, but the save file could not be updated. \(detail)"
+        }
+    }
+}
+
+/// Main-actor bridge between presentation and the authoritative simulation.
+/// Accepted commands are persisted, and all time advancement still travels
+/// through `CoreLoopCommandHandler` rather than mutating `GameState` in UI code.
+@MainActor
+@Observable
+final class GameStore {
+    static let prototypeGameSecondsPerRealSecond = OfflineReconciler.prototypeGameSecondsPerRealSecond
+
+    private(set) var state: GameState
+    let catalog: GameCatalog
+    let transferPlanner: GameTransferPlanner
+    private(set) var lastResult: CommandResult?
+    private(set) var lastEvents: [GameEvent] = []
+    private(set) var arrivalSummary: StoreArrivalSummary?
+    private(set) var persistenceNotice: StorePersistenceNotice?
+    var needsLicense: Bool { state.needsLicense(in: catalog) }
+    private var foreground = false
+    private var orderReviews: Set<UUID> = []
+    @ObservationIgnored private var gameWindows: Set<UUID> = []
+    var isReviewingOrders: Bool { !orderReviews.isEmpty }
+    var isClockRunning: Bool { foreground && !state.isPaused && !isReviewingOrders }
+    var canCompress: Bool { state.isTravelling || state.orders.active != nil }
+    private(set) var clockSpeed: GameClockSpeed = .x1
+    private(set) var mapClock = OrbitalClock(seconds: 0)
+
+    /// Presentation-only rate used to interpolate the orbital map between
+    /// deterministic integer simulation ticks.
+    var mapSimulationSecondsPerRealSecond: Double {
+        guard isClockRunning else { return 0 }
+        return Double(gameSecondsPerRealSecond) * Double(clockSpeed.rawValue)
+    }
+
+    private let commandHandler: any GameCommandHandling
+    private let repository: (any GameSaveRepository)?
+    private var needsRecoveryCopy = false
+    private let clock: any UnixWallClock
+    private let uptime: () -> TimeInterval
+    private let gameSecondsPerRealSecond: Int64
+    @ObservationIgnored weak var sound: GameSound?
+    @ObservationIgnored var pendingSoundSummary = false
+    @ObservationIgnored private var clockTask: Task<Void, Never>?
+    @ObservationIgnored private var backgroundedAt: Int64?
+
+    /// App default: production simulation and one Application Support save.
+    convenience init(scenario: GameScenario) {
+        self.init(
+            scenario: scenario,
+            repository: JSONSaveRepository(fileURL: Self.defaultSaveURL()),
+            clock: SystemUnixWallClock()
+        )
+    }
+
+    /// Production mechanics with injectable persistence and time seams.
+    convenience init(
+        scenario: GameScenario,
+        repository: (any GameSaveRepository)?,
+        clock: any UnixWallClock,
+        gameSecondsPerRealSecond: Int64 = GameStore.prototypeGameSecondsPerRealSecond,
+        uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) {
+        let calculator = DeterministicTransferCalculator()
+        self.init(
+            scenario: scenario,
+            commandHandler: CoreLoopCommandHandler(transferQuoting: calculator),
+            transferPlanner: GameTransferPlanner(transferQuoting: calculator),
+            repository: repository,
+            clock: clock,
+            gameSecondsPerRealSecond: gameSecondsPerRealSecond,
+            uptime: uptime
+        )
+    }
+
+    init(
+        scenario: GameScenario,
+        commandHandler: any GameCommandHandling,
+        transferPlanner: GameTransferPlanner,
+        repository: (any GameSaveRepository)?,
+        clock: any UnixWallClock,
+        gameSecondsPerRealSecond: Int64 = GameStore.prototypeGameSecondsPerRealSecond,
+        uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) {
+        state = scenario.initialState
+        catalog = scenario.catalog
+        self.commandHandler = commandHandler
+        self.transferPlanner = transferPlanner
+        self.repository = repository
+        self.clock = clock
+        self.uptime = uptime
+        self.gameSecondsPerRealSecond = max(0, gameSecondsPerRealSecond)
+        restoreIfAvailable()
+        resetClock(at: uptime())
+    }
+
+    deinit {
+        clockTask?.cancel()
+    }
+
+    @discardableResult
+    func send(_ command: GameCommand) -> CommandResult {
+        // Respect the actual gate cutoff even when a tap falls between ticks.
+        switch command {
+        case .book, .cancelPassage, .purchase, .setPaused, .cancelOrders:
+            let now = uptime()
+            let fraction = synchronize(at: now)
+            resetClock(at: now, fraction: fraction)
+        default: break
+        }
+        let atRegistry = needsLicense
+        let previousTime = state.currentTime
+        let paused = state.isPaused
+        let scheduled = state.orders.active
+        let previousPassage = state.passage?.ticket.id
+        let previousJourney = state.activeJourney?.id
+        let result = apply(command)
+        if atRegistry, !needsLicense { startClock() }
+        if state.currentTime != previousTime || state.activeJourney?.id != previousJourney ||
+            state.passage?.ticket.id != previousPassage || paused != state.isPaused || scheduled != state.orders.active {
+            resetClock(at: uptime())
+        }
+        return result
+    }
+
+    func preview(_ command: GameCommand) -> CommandTransition {
+        commandHandler.transition(for: command, from: state, catalog: catalog)
+    }
+
+    private func apply(_ command: GameCommand) -> CommandResult {
+        let transition = preview(command)
+        sound?.consume(from: state, to: transition, catalog: catalog)
+        lastResult = transition.result
+        lastEvents = transition.events
+
+        if transition.result.wasAccepted {
+            if case .offlineProgress = persistenceNotice, state.isTravelling != transition.state.isTravelling {
+                persistenceNotice = nil
+            }
+            if state.player.activeShip != transition.state.player.activeShip { arrivalSummary = nil }
+            if !transition.state.isTravelling && transition.state.orders.active == nil { clockSpeed = .x1 }
+            if transition.state.activeJourney != nil || transition.state.orders.active != nil { arrivalSummary = nil }
+            state = transition.state
+            captureArrival(from: transition.events)
+            saveCurrentState()
+        }
+
+        return transition.result
+    }
+
+    /// Explicit integer stepping for deterministic playthroughs.
+    @discardableResult
+    func tick(realSeconds: Int64 = 1) -> CommandResult? {
+        guard !needsLicense, !state.isPaused, orderReviews.isEmpty,
+              realSeconds > 0, gameSecondsPerRealSecond > 0 else { return nil }
+        let (baseScaled, baseOverflowed) = realSeconds.multipliedReportingOverflow(
+            by: gameSecondsPerRealSecond
+        )
+        let (speedScaled, speedOverflowed) = baseScaled.multipliedReportingOverflow(
+            by: clockSpeed.rawValue
+        )
+        let delta = baseOverflowed || speedOverflowed ? Int64.max : speedScaled
+        let (rawTarget, targetOverflowed) = state.currentTime.elapsedSeconds.addingReportingOverflow(delta)
+        var targetSeconds = targetOverflowed ? Int64.max : rawTarget
+
+        // Never present a time later than a just-completed arrival. The next
+        // clock tick resumes from the exact arrival instant while docked.
+        if state.orders.active == nil, let arrival = travelEnd {
+            targetSeconds = min(targetSeconds, arrival.elapsedSeconds)
+        }
+        guard targetSeconds > state.currentTime.elapsedSeconds else { return nil }
+        return send(.advanceTime(to: GameTime(elapsedSeconds: targetSeconds)))
+    }
+
+    /// Compression spans approved waits and connections, never idle dock time.
+    func setClockSpeed(_ speed: GameClockSpeed) {
+        guard canCompress, speed != clockSpeed else { return }
+        let now = uptime()
+        // Commit the old rate up to the tap before applying the new one.
+        let fraction = synchronize(at: now)
+        clockSpeed = canCompress ? speed : .x1
+        resetClock(at: now, fraction: fraction)
+    }
+
+    /// Freeze a quote while the orders desk is open. This is a temporary
+    /// foreground hold, independent of a captain's persistent pause.
+    func beginOrderReview(_ window: UUID) {
+        guard !orderReviews.contains(window) else { return }
+        let now = uptime()
+        let fraction = synchronize(at: now)
+        orderReviews.insert(window)
+        resetClock(at: now, fraction: fraction)
+    }
+
+    func endOrderReview(_ window: UUID) {
+        guard orderReviews.remove(window) != nil else { return }
+        resetClock(at: uptime())
+    }
+
+    // Main windows share a captain. Closing one must release its own
+    // review hold without stopping a flight still visible in another.
+    func showWindow(_ id: UUID) {
+        gameWindows.insert(id)
+        startClock()
+    }
+
+    func hideWindow(_ id: UUID) {
+        endOrderReview(id)
+        gameWindows.remove(id)
+        if gameWindows.isEmpty { stopClock() }
+    }
+
+    func startClock() {
+        guard !foreground, !needsLicense else { return }
+        if let saved = backgroundedAt {
+            backgroundedAt = nil
+            do {
+                try reconcile(SaveEnvelope(savedAtUnixSeconds: saved, state: state))
+            } catch {
+                persistenceNotice = .resumeFailed(error.localizedDescription)
+            }
+        }
+        foreground = true
+        resetClock(at: uptime())
+    }
+
+    /// iOS may suspend this process and later reuse it without loading a save.
+    /// Treat that interval like a relaunch, independent of foreground speed.
+    func enterBackground() {
+        stopClock()
+        guard !needsLicense, backgroundedAt == nil else { return }
+        backgroundedAt = clock.nowUnixSeconds()
+        clockSpeed = .x1
+        saveCurrentState()
+    }
+
+    func stopClock() {
+        guard foreground else { return }
+        let now = uptime()
+        _ = synchronize(at: now)
+        foreground = false
+        resetClock(at: now)
+    }
+
+    /// Commit whole seconds through the same authoritative command used by
+    /// waiting and offline reconciliation. Carry sub-second debt across ticks.
+    private func synchronize(at now: TimeInterval) -> Double {
+        guard isClockRunning else { return 0 }
+        // The chart stops drawing at the current intercept. A delayed
+        // callback may still owe time to later, already approved legs.
+        let sample = state.orders.active == nil ? mapClock.value(at: now)
+            : mapClock.seconds + max(0, now - mapClock.anchor) * mapClock.rate
+        let whole = sample >= Double(Int64.max) ? Int64.max : Int64(sample)
+        if whole > state.currentTime.elapsedSeconds {
+            guard apply(.advanceTime(to: GameTime(elapsedSeconds: whole))).wasAccepted else { return 0 }
+        }
+        return state.isPaused ? 0 : sample - Double(whole)
+    }
+
+    private var travelEnd: GameTime? { state.bookedArrival ?? state.orders.active?.nextCheck }
+
+    private func resetClock(at now: TimeInterval, fraction: Double = 0) {
+        clockTask?.cancel()
+        clockTask = nil
+        let rate = mapSimulationSecondsPerRealSecond
+        let seconds = Double(state.currentTime.elapsedSeconds) + fraction
+        let limit = travelEnd.map { Double($0.elapsedSeconds) }
+        mapClock = OrbitalClock(seconds: seconds, rate: rate, limit: limit, anchor: now)
+        guard rate > 0 else { return }
+        // Wake at the actual intercept even if less than one tick remains.
+        // Wake on gates and connections while keeping the same rate and
+        // allowing one delayed task to cross multiple reserved legs.
+        let next = state.passage.map {
+            Double((state.currentTime < $0.leg.departure ? $0.leg.departure : $0.leg.arrival).elapsedSeconds)
+        } ?? limit
+        let delay = min(1, next.map { max(0.001, ($0 - seconds) / rate) } ?? 1)
+        clockTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            let time = self.uptime()
+            let fraction = self.synchronize(at: time)
+            self.resetClock(at: time, fraction: fraction)
+        }
+    }
+
+    func saveCurrentState() {
+        guard !needsLicense else { return }
+        persist(SaveEnvelope(savedAtUnixSeconds: backgroundedAt ?? clock.nowUnixSeconds(), state: state))
+    }
+
+    private func persist(_ envelope: SaveEnvelope) {
+        guard let repository else { return }
+        do {
+            if needsRecoveryCopy {
+                try repository.archiveRejectedSave()
+                needsRecoveryCopy = false
+            }
+            try repository.save(envelope)
+            if case .recoveredFromLoadFailure = persistenceNotice { persistenceNotice = nil }
+        } catch {
+            persistenceNotice = .saveFailed(error.localizedDescription)
+        }
+    }
+
+    func dismissPersistenceNotice() {
+        persistenceNotice = nil
+    }
+
+    func dismissArrivalSummary() {
+        arrivalSummary = nil
+    }
+
+    static func defaultSaveURL(fileManager: FileManager = .default) -> URL {
+        let root = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fileManager.temporaryDirectory
+        return root
+            .appendingPathComponent("SpaceTrader", isDirectory: true)
+            .appendingPathComponent("captain-v\(SaveEnvelope.currentSchemaVersion).json", isDirectory: false)
+    }
+
+    private func restoreIfAvailable() {
+        guard let repository else { return }
+        do {
+            if case .loaded(let envelope) = try repository.load() {
+                try reconcile(envelope)
+            }
+        } catch {
+            needsRecoveryCopy = true
+            persistenceNotice = .recoveredFromLoadFailure(error.localizedDescription)
+        }
+    }
+
+    private func reconcile(_ envelope: SaveEnvelope) throws {
+        let reconciler = OfflineReconciler(
+            clock: clock,
+            gameSecondsPerRealSecond: gameSecondsPerRealSecond
+        )
+        let summary = try reconciler.reconcile(
+            envelope,
+            catalog: catalog,
+            commandHandler: commandHandler
+        )
+
+        state = summary.state
+        lastEvents = summary.events
+        captureArrival(from: summary.events)
+        if summary.advancedGameSeconds > 0 {
+            pendingSoundSummary = SoundScene.needsSummary(from: envelope.state, to: state, events: summary.events)
+            persistenceNotice = .offlineProgress(
+                gameSeconds: summary.advancedGameSeconds,
+                wasCapped: summary.wasCapped,
+                recap: offlineRecap(since: envelope.state)
+            )
+        }
+
+        sound?.restore(self)
+
+        persist(summary.envelope)
+    }
+
+    /// Describe changes at reconciliation, before the next dock tick or sale.
+    private func offlineRecap(since saved: GameState) -> String? {
+        let newItems = state.orders.entries.prefix { $0.id > (saved.orders.latest?.id ?? 0) }
+        let signals = newItems.filter { $0.kind == .price }
+        let notice = signals.count > 1 ? "\(signals.count) price alerts in Orders." : signals.first?.message
+        if saved.orders.active != nil {
+            let cash = state.player.credits - saved.player.credits
+            let change = cash == 0 ? nil : "Cash \(cash > 0 ? "+" : "")\(cash.formatted()) cr."
+            let action = newItems.first(where: { $0.kind != .price })?.message ?? "Orders still active."
+            return [action, change, notice].compactMap { $0 }.joined(separator: " ")
+        }
+        let parts = [tradeRecap(since: saved), notice].compactMap { $0 }
+        let base = parts.isEmpty ? nil : parts.joined(separator: " ")
+        let history = state.world?.history ?? []
+        let changed = history.filter { event in
+            event.announcedAt > saved.currentTime ||
+            event.phase(at: saved.currentTime) != event.phase(at: state.currentTime) ||
+            event.deliveries.contains { $0.deliveredAt > saved.currentTime }
+        }
+        let port = state.player.currentStation ?? state.activeJourney?.destination ?? state.passage?.ticket.destination
+        let local = changed.first { story in
+            guard let port else { return false }
+            return story.affects(port) || story.openOrders.contains { $0.origin == port }
+        }
+        let contribution = changed.first { $0.deliveries.contains { $0.deliveredAt > saved.currentTime } }
+        guard let event = contribution ?? local ?? changed.first else { return base }
+        let response = event.deliveries.first { $0.deliveredAt > saved.currentTime }
+        let status = response.map { $0.daysSaved > 0 ? "Recovery advanced by \($0.daysSaved) days" : "Order filled" }
+            ?? event.phase(at: state.currentTime).rawValue
+        let title = response == nil ? event.title(at: state.currentTime) : event.headline
+        return [base, "\(title) · \(status)."].compactMap { $0 }.joined(separator: " ")
+    }
+
+    private func tradeRecap(since saved: GameState) -> String? {
+        if let trip = saved.passage {
+            if state.passage == nil {
+                let name = catalog.stations[trip.ticket.destination]?.displayName ?? "the destination"
+                return "Starliner arrived at \(name). Your ships are in their original berths."
+            }
+            if let now = state.passage, now.legIndex > trip.legIndex {
+                return "Connection secured. Leg \(now.legIndex + 1) of \(now.ticket.legs.count)."
+            }
+        }
+        if let flight = saved.activeJourney, let receipt = state.ledger.latest, receipt.id == flight.id {
+            let port = catalog.stations[flight.destination]?.displayName ?? "the destination"
+            var recap = "Docked at \(port)."
+            if receipt.deliveryPayment > 0 {
+                recap += " Received \(receipt.deliveryPayment.formatted()) cr."
+            } else if receipt.late {
+                recap += " Delivery deadline missed."
+            }
+            let left = receipt.remaining.values.reduce(0, +)
+            if left > 0 { recap += " \(left) unsold item\(left == 1 ? "" : "s") aboard." }
+            return recap
+        }
+        guard let port = state.player.currentStation, saved.player.currentStation == port else { return nil }
+        var changes: [String] = []
+        if saved.board.postedAt != state.board.postedAt { changes.append("The freight board refreshed.") }
+        let bids = catalog.commodities.keys.sorted { $0.rawValue < $1.rawValue }.compactMap { item -> (String, Int)? in
+            guard let name = catalog.commodities[item]?.displayName,
+                  let old = try? saved.pricing(at: port, for: item, catalog: catalog).bid,
+                  let new = try? state.pricing(at: port, for: item, catalog: catalog).bid, old != new else { return nil }
+            let source = state.world?.history.first {
+                event in event.endsAt > saved.currentTime && event.impacts.contains {
+                    $0.station == port && $0.commodity == item && event.begins($0) < state.currentTime
+                }
+            }
+            let credit = source.map { " (\($0.kind.shortName))" } ?? ""
+            return ("The \(name.lowercased()) bid moved from \(old.formatted()) to \(new.formatted()) cr\(credit).", abs(new - old))
+        }
+        if let largest = bids.max(by: { $0.1 < $1.1 }) { changes.append(largest.0) }
+        return changes.isEmpty ? nil : changes.joined(separator: " ")
+    }
+
+    private func captureArrival(from events: [GameEvent]) {
+        guard state.orders.active == nil, state.activeJourney == nil else { return }
+        for event in events.reversed() {
+            if case .passengerArrived = event {
+                arrivalSummary = nil
+                clockSpeed = .x1
+                return
+            }
+            if case .arrived(_, _, _, let destination, let arrivedAt) = event {
+                arrivalSummary = StoreArrivalSummary(station: destination, arrivedAt: arrivedAt)
+                clockSpeed = .x1
+                return
+            }
+        }
+    }
+}

@@ -1,0 +1,648 @@
+import GameContent
+import GameCore
+import SwiftUI
+
+enum HarborDesk: String, CaseIterable {
+    case hangar = "Hangar"
+    case dealers = "Shipyard"
+    case liners = "Starliners"
+    case reports = "Reports"
+
+    var icon: String {
+        switch self {
+        case .hangar: "building.2.fill"
+        case .dealers: "tag.fill"
+        case .liners: "ticket.fill"
+        case .reports: "chart.bar.doc.horizontal"
+        }
+    }
+}
+
+/// The concourse is also the entire playable station when the captain is on
+/// foot. It has no fallback ship reference and no remote trading controls.
+@MainActor
+struct Harbor {
+    let store: GameStore
+    let station: StationDefinition
+    let narrow: Bool
+    let width: CGFloat
+    let height: CGFloat
+    let options: [StationID: PassengerOptions]
+    let show: (HarborDesk) -> Void
+    let passage: (StationID) -> Void
+    let leave: (DockTab) -> Void
+    let plan: (PlannerIntent) -> Void
+    let send: (GameCommand) -> Bool
+
+    var catalog: GameCatalog { store.catalog }
+    var state: GameState { store.state }
+    var player: PlayerState { state.player }
+    var port: StationID { station.id }
+    var location: String { catalog.portName(port) }
+    var inset: CGFloat { narrow ? 15 : 22 }
+    let landscape: Bool
+    var panelLayout: AnyLayout {
+        landscape ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+    }
+    var listWidth: CGFloat { min(490, max(318, width * 0.355)) }
+    var heroHeight: CGFloat {
+        let panel = narrow ? width - (landscape ? 260 : 0) : width - listWidth - 1
+        let limit = landscape ? 152 : max(197, height * 0.38)
+        return min(limit, max(146, panel / 2.55))
+    }
+    var models: [ShipHullDefinition] { catalog.hulls.values.sorted { $0.price < $1.price } }
+    var localStock: [ShipHullDefinition] { models.filter { $0.dealers.contains(port) } }
+    var ports: [StationID] {
+        catalog.stations.keys.sorted { a, b in
+            let l = catalog.stations[a].flatMap { catalog.bodies[$0.body] }?.orbit.semiMajorAxisAU ?? 0
+            let r = catalog.stations[b].flatMap { catalog.bodies[$0.body] }?.orbit.semiMajorAxisAU ?? 0
+            return l < r
+        }
+    }
+}
+
+struct HarborView: View {
+    let store: GameStore
+    let station: StationDefinition
+    let leave: (DockTab) -> Void
+    let plan: (PlannerIntent) -> Void
+    @State private var desk = HarborDesk.hangar
+    @State private var destination: StationID?
+    @State private var problem: String?
+    @Environment(\.dynamicTypeSize) private var textSize
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
+
+    var body: some View {
+        GeometryReader { proxy in
+            // The software keyboard changes available height. It must not
+            // replace the detail hierarchy and destroy a livery draft.
+            #if os(iOS)
+            let landscape = verticalSizeClass == .compact
+            #else
+            let landscape = proxy.size.height < 500
+            #endif
+            let narrow = proxy.size.width < 758 || landscape || textSize.isAccessibilitySize
+            let harbor = Harbor(
+                store: store, station: station, narrow: narrow,
+                width: min(1_460, proxy.size.width), height: proxy.size.height,
+                options: store.transferPlanner.starlinerOptions(for: store.state, catalog: store.catalog),
+                show: changeDesk, passage: { destination = $0; desk = .liners },
+                leave: leave, plan: plan, send: send, landscape: landscape
+            )
+            VStack(spacing: 0) {
+                if harbor.landscape {
+                    HStack(spacing: 0) {
+                        header(harbor).frame(width: min(275, proxy.size.width * 0.41))
+                        navigation(harbor)
+                    }
+                } else {
+                    header(harbor)
+                    navigation(harbor)
+                }
+                if let notice = store.persistenceNotice {
+                    PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
+                        .padding(.horizontal, 10)
+                }
+                switch desk {
+                case .hangar: HangarView(harbor: harbor)
+                case .dealers: ShipDealerView(harbor: harbor)
+                case .liners: StarlinerView(harbor: harbor, destination: $destination)
+                case .reports: HarborReports(harbor: harbor)
+                }
+            }
+            .frame(maxWidth: 1_460)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .foregroundStyle(PortPalette.ink)
+        .tint(PortPalette.brass)
+        .background(PortPalette.deepSteel.ignoresSafeArea())
+        .selectionSound(desk)
+        .selectionSound(destination)
+        .sensoryFeedback(.selection, trigger: desk)
+        .alert("Unable to confirm", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("Review", role: .cancel) {}
+        } message: { Text(problem ?? "") }
+    }
+
+    private func changeDesk(_ next: HarborDesk) {
+        if next == .liners { destination = nil }
+        desk = next
+    }
+
+    private func send(_ command: GameCommand) -> Bool {
+        let result = store.send(command)
+        if case .rejected(let reason) = result { problem = reason.message }
+        return result.wasAccepted
+    }
+
+    private func header(_ h: Harbor) -> some View {
+        HStack(spacing: h.narrow ? 8 : 18) {
+            if let ship = h.player.boardedShip {
+                Button { leave(.market) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left").foregroundStyle(PortPalette.brass)
+                        Text(h.narrow ? h.location : station.displayName).font(.headline)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).keyboardShortcut(.cancelAction)
+                .accessibilityLabel("Back to station")
+                .accessibilityIdentifier("harbor.back")
+                if !h.narrow {
+                    Label(ship.displayName, systemImage: "location.north.fill")
+                        .font(.callout.bold()).foregroundStyle(PortPalette.good)
+                }
+            } else {
+                Text(h.narrow ? h.location : station.displayName).font(.headline)
+                InstrumentLabel("On foot", tone: PortPalette.instrumentBlue)
+            }
+            Spacer(minLength: 0)
+            CaptainKey(record: h.state.captain)
+            WireButton(state: h.state, harbor: h, small: h.narrow)
+            Text(h.player.credits.credits)
+                .font(.system(size: h.narrow ? 15 : 20, weight: .bold, design: .monospaced))
+                .foregroundStyle(PortPalette.brass)
+        }
+        .lineLimit(1).minimumScaleFactor(0.67)
+        .padding(.horizontal, h.inset)
+        .frame(minHeight: h.landscape ? 59 : h.narrow ? 46 : 56)
+        .background(PortPalette.instrument)
+        .overlay(alignment: .bottom) { DockRule() }
+    }
+
+    private func navigation(_ h: Harbor) -> some View {
+        HStack(spacing: h.narrow ? 5 : 9) {
+            ForEach(HarborDesk.allCases, id: \.self) { item in
+                let axis = h.narrow ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 9))
+                Button { changeDesk(item) } label: {
+                    axis {
+                        Image(systemName: item.icon).font(.system(size: 16, weight: .medium))
+                        Text(item.rawValue).font(.system(size: h.narrow ? 12 : 16, weight: .semibold))
+                    }.lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .buttonStyle(StationKeyStyle(selected: desk == item, height: h.narrow ? 51 : 44))
+                .accessibilityAddTraits(desk == item ? .isSelected : [])
+                .accessibilityIdentifier("harbor.\(item.rawValue.lowercased())")
+            }
+        }
+        .padding(.horizontal, h.narrow ? 7 : 15).padding(.vertical, h.landscape ? 4 : 8)
+        .background(LinearGradient(colors: [PortPalette.keyBase, PortPalette.instrument], startPoint: .top, endPoint: .bottom))
+        .overlay(alignment: .bottom) { DockRule() }
+    }
+}
+
+struct HarborSplit<List: View, Detail: View>: View {
+    let harbor: Harbor
+    let detailOpen: Bool
+    let back: () -> Void
+    @ViewBuilder var list: () -> List
+    @ViewBuilder var detail: () -> Detail
+
+    var body: some View {
+        if harbor.narrow {
+            if detailOpen {
+                VStack(spacing: 0) {
+                    HStack {
+                        Button(action: back) {
+                            Label("Back to list", systemImage: "chevron.left")
+                                .font(.callout.bold()).frame(minHeight: 44)
+                        }
+                        .buttonStyle(.plain).foregroundStyle(PortPalette.brass)
+                        .accessibilityIdentifier("harbor.list")
+                        Spacer()
+                    }.padding(.horizontal, harbor.inset)
+                    DockRule()
+                    detail()
+                }.background(PortPalette.instrument)
+            } else {
+                WorkPane { list() }
+            }
+        } else {
+            HStack(spacing: 0) {
+                WorkPane { list() }.frame(width: harbor.listWidth)
+                Rectangle().fill(PortPalette.seam).frame(width: 1)
+                detail().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(PortPalette.instrument)
+            }
+        }
+    }
+}
+
+struct HarborLabel: View {
+    let title: String
+    var detail: String = ""
+    var body: some View {
+        HStack {
+            InstrumentLabel(title, tone: PortPalette.instrumentBlue)
+            Spacer(minLength: 4)
+            InstrumentLabel(detail)
+        }
+        .padding(.horizontal, 16).frame(minHeight: 36)
+        .background(PortPalette.instrument)
+        .overlay(alignment: .bottom) { DockRule() }
+    }
+}
+
+struct HarborArt: View {
+    let station: StationDefinition
+    let asset: String
+    let state: GameState
+    var ship: ShipState?
+    var design: ShipDesign?
+    let caption: String
+    let height: CGFloat
+    var body: some View {
+        BerthPanorama(station: station, asset: asset, state: state, ship: ship, design: design)
+            .frame(height: height)
+            .overlay(alignment: .topLeading) {
+                InstrumentLabel(caption, tone: PortPalette.ink)
+                    .padding(.horizontal, 9).padding(.vertical, 6)
+                    .background(PortPalette.deepSteel.opacity(0.90), in: ClippedPlate(cut: 4))
+                    .padding(12)
+            }
+            .clipped()
+            .overlay(alignment: .bottom) { DockRule() }
+    }
+}
+
+struct HarborAction<Content: View>: View {
+    let harbor: Harbor
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if harbor.landscape {
+            ViewThatFits(in: .vertical) {
+                controls.fixedSize(horizontal: false, vertical: true)
+                WorkPane { controls }
+            }
+            .frame(width: 260)
+            .frame(maxHeight: .infinity)
+            .background(PortPalette.deepSteel)
+            .overlay(alignment: .leading) { Rectangle().fill(PortPalette.seam).frame(width: 1) }
+        } else {
+            controls.overlay(alignment: .top) { DockRule() }
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 8) { content() }
+            .padding(.horizontal, 15).padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .background(PortPalette.deepSteel)
+    }
+}
+
+extension Shipbuilder {
+    var livery: Color {
+        switch self {
+        case .kite: PortPalette.brass
+        case .meridian: PortPalette.instrumentBlue
+        case .caldera: PortPalette.warning
+        case .pelagic: PortPalette.good
+        }
+    }
+}
+
+/// The same small builder insignia appears on the sales list and the ship's nameplate.
+struct BuilderMark: View {
+    let builder: Shipbuilder
+    var body: some View {
+        Canvas { context, size in
+            context.scaleBy(x: size.width / 24, y: size.height / 16)
+            var mark = Path()
+            func band(_ points: [(CGFloat, CGFloat)]) {
+                mark.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })
+                mark.closeSubpath()
+            }
+            switch builder {
+            case .kite:
+                band([(0, 2), (24, 0), (9, 15), (10, 8), (18, 3), (8, 6)])
+                band([(1, 9), (8, 8), (6, 13)])
+            case .meridian:
+                band([(0, 2), (10, 2), (8, 7), (0, 7)])
+                band([(12, 2), (24, 2), (24, 7), (10, 7)])
+                band([(0, 9), (14, 9), (12, 14), (0, 14)])
+                band([(16, 9), (24, 9), (24, 14), (14, 14)])
+            case .caldera:
+                band([(0, 15), (9, 0), (12, 5), (6, 15)])
+                band([(9, 15), (16, 3), (24, 15), (18, 15), (16, 11), (14, 15)])
+            case .pelagic:
+                for y: CGFloat in [0, 7] {
+                    mark.move(to: CGPoint(x: 0, y: y + 3))
+                    mark.addCurve(to: CGPoint(x: 24, y: y + 2),
+                                  control1: CGPoint(x: 10, y: y - 5), control2: CGPoint(x: 14, y: y + 10))
+                    mark.addLine(to: CGPoint(x: 24, y: y + 6))
+                    mark.addCurve(to: CGPoint(x: 0, y: y + 7),
+                                  control1: CGPoint(x: 14, y: y + 14), control2: CGPoint(x: 10, y: y - 1))
+                    mark.closeSubpath()
+                }
+            }
+            context.fill(mark, with: .color(builder.livery))
+        }.accessibilityHidden(true)
+    }
+}
+
+struct ShipPlate: View {
+    let hull: ShipHullDefinition
+    let name: String
+    private var model: String { name == hull.displayName ? hull.role : "\(hull.displayName) · \(hull.role)" }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 7) {
+                BuilderMark(builder: hull.builder).frame(width: 23, height: 16)
+                InstrumentLabel(hull.builder.rawValue, tone: hull.builder.livery)
+                    .lineLimit(1).minimumScaleFactor(0.77)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(name).font(.system(size: 29, weight: .black, design: .rounded))
+                    Text(model).font(.headline).foregroundStyle(PortPalette.secondaryInk)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(name).font(.system(size: 25, weight: .black, design: .rounded))
+                    Text(model).font(.subheadline.bold()).foregroundStyle(PortPalette.secondaryInk)
+                }
+            }
+        }
+    }
+}
+
+struct ShipGauges: View {
+    let ship: ShipState
+    let catalog: GameCatalog
+    var body: some View {
+        let volume = catalog.cargoUnitsUsed(by: ship)
+        HStack(spacing: 22) {
+            gauge("Hold", volume, ship.cargoCapacity, PortPalette.good)
+            gauge("Fuel", ship.fuel, ship.fuelCapacity, PortPalette.instrumentBlue)
+        }
+    }
+
+    private func gauge(_ title: String, _ amount: Int, _ max: Int, _ color: Color) -> some View {
+        VStack(spacing: 6) {
+            HStack {
+                InstrumentLabel(title)
+                Spacer()
+                Text("\(amount)/\(max)").font(.system(.callout, design: .monospaced, weight: .bold))
+            }
+            ResourceGauge(value: amount, capacity: max, color: color)
+        }
+    }
+}
+
+private struct HangarView: View {
+    let harbor: Harbor
+    @State private var selected: ShipID?
+    private var player: PlayerState { harbor.player }
+    private var catalog: GameCatalog { harbor.catalog }
+    private var selection: ShipState? { selected.flatMap { player.ownedShips[$0] } ?? player.hangar.first }
+
+    var body: some View {
+        HarborSplit(harbor: harbor, detailOpen: selected != nil, back: { selected = nil }) {
+            VStack(spacing: 0) {
+                if harbor.narrow, harbor.height >= 500 {
+                    let local = player.hangar.first { player.location(of: $0.id) == harbor.port }
+                    let art = local.flatMap { catalog.hulls[$0.hull]?.asset } ?? AssetManifest.starlinerDocked.rawValue
+                    HarborArt(station: harbor.station, asset: art, state: harbor.state, ship: local,
+                              design: local.flatMap { catalog.hulls[$0.hull]?.design },
+                              caption: "\(harbor.location)  /  \(local?.displayName ?? "Arrivals")",
+                              height: min(182, harbor.height * 0.22))
+                }
+                if player.boardedShip == nil { onFoot }
+                let local = player.hangar.filter { player.location(of: $0.id) == harbor.port }
+                let remote = player.hangar.filter { player.location(of: $0.id) != harbor.port }
+                if !local.isEmpty { group("At \(harbor.location)", ships: local) }
+                if !remote.isEmpty { group("Other ports", ships: remote) }
+                facilities
+            }
+        } detail: {
+            if let ship = selection, let model = catalog.hulls[ship.hull],
+               let port = player.location(of: ship.id), let station = catalog.stations[port] {
+                ShipWorkshop(harbor: harbor, ship: ship, hull: model, station: station).id(ship.id)
+            }
+        }
+        .selectionSound(selected)
+    }
+
+    private var onFoot: some View {
+        let local = player.hangar.filter { $0.berth == harbor.port }
+        let arrived = harbor.state.ledger.tickets.first
+        return VStack(alignment: .leading, spacing: 8) {
+            if let arrived, !arrived.refunded, arrived.ticket.destination == harbor.port,
+               arrived.closedAt >= (harbor.state.ledger.latest?.journey.arrivesAt ?? .zero),
+               harbor.state.currentTime.elapsedSeconds - arrived.closedAt.elapsedSeconds < 90 * CoreLoopCommandHandler.gameDaySeconds {
+                Label("Arrived from \(catalog.portName(arrived.ticket.origin))", systemImage: "ticket.fill")
+                    .font(.headline).foregroundStyle(PortPalette.good)
+                if let port = catalog.stations[harbor.port]?.interior {
+                    Label(port.arrivalCall, systemImage: "waveform")
+                        .font(.callout).foregroundStyle(PortPalette.instrumentBlue)
+                }
+            } else {
+                Text("Station concourse").font(.headline)
+            }
+            Text(local.isEmpty ? "No ship here. Visit the yard or take a Starliner to one of your ships."
+                 : "Board a local ship for free to trade or fly.")
+                .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            if let ship = local.first {
+                Button("Board \(ship.displayName) · Free") {
+                    if harbor.send(.board(ship: ship.id)) {
+                        harbor.leave(harbor.state.dockedReceipt?.remaining.isEmpty == false ? .ledger : .market)
+                    }
+                }.buttonStyle(StationKeyStyle(primary: true))
+                    .accessibilityIdentifier("hangar.boardLocal")
+            }
+            if let rescue = harbor.options.values.first(where: { $0.cheapest.standby })?.cheapest {
+                Button("Standby to \(catalog.portName(rescue.destination)) · \(rescue.charge.credits)") {
+                    harbor.passage(rescue.destination)
+                }.buttonStyle(StationKeyStyle(primary: true))
+                    .accessibilityIdentifier("hangar.standby")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16).background(PortPalette.selected)
+    }
+
+    private func group(_ title: String, ships: [ShipState]) -> some View {
+        VStack(spacing: 0) {
+            HarborLabel(title: title, detail: "\(ships.count)")
+            ForEach(ships, id: \.id) { ship in
+                if let model = catalog.hulls[ship.hull], let port = player.location(of: ship.id) {
+                    let active = player.activeShip == ship.id
+                    let local = port == harbor.port
+                    Button { selected = ship.id } label: {
+                        HStack(spacing: 10) {
+                            ShipPortrait(finish: ShipFinish(model, ship: ship))
+                                .frame(width: 88, height: 64).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(ship.displayName).font(.system(size: 17, weight: .bold)).lineLimit(2).minimumScaleFactor(0.82)
+                                InstrumentLabel(active ? "In command" : local ? "Parked" : catalog.portName(port),
+                                                tone: active ? PortPalette.good : local ? PortPalette.secondaryInk : PortPalette.brass)
+                                Text("\(model.displayName)  ·  \(ship.condition)%  ·  \(ship.system?.spec.name ?? ship.livery.title)")
+                                    .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
+                                    .lineLimit(1).minimumScaleFactor(0.78)
+                                Text(ship.registration).font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(PortPalette.secondaryInk)
+                            }
+                            Spacer(minLength: 1)
+                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .modifier(SelectionRow(selected: !harbor.narrow && ship.id == selection?.id))
+                    .accessibilityIdentifier("hangar.\(ship.id.rawValue)")
+                    DockRule()
+                }
+            }
+        }
+    }
+
+    private var facilities: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HarborLabel(title: "Station services")
+            VStack(alignment: .leading, spacing: 14) {
+                Button { harbor.show(.dealers) } label: {
+                    HStack {
+                        Label("Local dealers", systemImage: "tag.fill")
+                        Spacer()
+                        Text("\(harbor.localStock.count) \(harbor.localStock.count == 1 ? "model" : "models")")
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }.padding(.horizontal, 6)
+                }.buttonStyle(StationKeyStyle())
+                Button { harbor.show(.liners) } label: {
+                    HStack {
+                        Label("Starliners", systemImage: "ticket.fill")
+                        Spacer()
+                        if let price = harbor.options.values.map(\.cheapest.charge).min() {
+                            Text("From \(price.credits)")
+                        }
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }.padding(.horizontal, 6)
+                }.buttonStyle(StationKeyStyle())
+                let locker = player.lockers[harbor.port] ?? [:]
+                let systems = player.systemLockers[harbor.port] ?? [:]
+                if !locker.isEmpty || !systems.isEmpty {
+                    InstrumentLabel("Stored at \(harbor.location)")
+                    ForEach(ShipSystem.allCases, id: \.self) { item in
+                        if let count = systems[item] {
+                            HStack(spacing: 9) {
+                                Image(item.asset).resizable().scaledToFit().frame(width: 47, height: 30)
+                                AccountLine(item.spec.name, "× \(count)")
+                            }
+                        }
+                    }
+                    ForEach(UtilityFitting.allCases, id: \.self) { item in
+                        if let count = locker[item] { AccountLine(item.title, "× \(count)") }
+                    }
+                }
+                Text("One captain, one ship under command. Parked ships keep their cargo and fuel. Berths are free.")
+                    .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            }.padding(16)
+        }
+    }
+
+
+}
+
+private struct HarborReports: View {
+    let harbor: Harbor
+    private var catalog: GameCatalog { harbor.catalog }
+    private var ledger: VoyageLedger { harbor.state.ledger }
+
+    var body: some View {
+        if harbor.narrow {
+            WorkPane { VStack(spacing: 0) { exchange; accounts } }
+        } else {
+            HarborSplit(harbor: harbor, detailOpen: false, back: {}) {
+                exchange
+            } detail: {
+                WorkPane { accounts }
+            }
+        }
+    }
+
+    private var exchange: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HarborLabel(title: "\(harbor.location) exchange", detail: "Ask  /  Bid")
+            ForEach(catalog.commodities.values.sorted { $0.displayName < $1.displayName }, id: \.id) { item in
+                if let book = try? harbor.state.pricing(at: harbor.port, for: item.id, catalog: catalog) {
+                    HStack(spacing: 9) {
+                        CommodityIcon(id: item.id, size: 32)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.displayName).font(.callout.bold())
+                            Text("\(book.listing.stock) units available").font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                        }
+                        Spacer(minLength: 0)
+                        Text("\(book.ask.map(String.init) ?? "—") / \(book.bid.map(String.init) ?? "—") cr")
+                            .font(.system(.callout, design: .monospaced, weight: .medium))
+                    }.padding(.horizontal, 15).padding(.vertical, 9)
+                    DockRule()
+                }
+            }
+            HarborLabel(title: "Open orders", detail: "Base pay")
+            ForEach(harbor.state.board.offers) { job in
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(job.lane.name).font(.callout.bold())
+                        Spacer(minLength: 4)
+                        Text(job.lane.payment.credits).font(.callout.monospacedDigit().bold()).foregroundStyle(PortPalette.good)
+                    }
+                    Text("\(job.quantity) × \(catalog.good(job.commodity))  →  \(catalog.portName(job.destination))")
+                        .font(.caption)
+                    let model = job.lane.requiredHull.flatMap { catalog.hulls[$0] }
+                    Text((model.map { $0.displayName + " only  ·  " } ?? "") + (job.eventID == nil ? "Sign by " : "Wire · Deliver by ") + GameTimeText.stamp(job.acceptUntil))
+                        .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                }.padding(.horizontal, 15).padding(.vertical, 10)
+                DockRule()
+            }
+            Text("Board a ship to trade and see which orders fit its hold, range and arrival time.")
+                .font(.callout).foregroundStyle(PortPalette.secondaryInk).padding(16)
+        }
+    }
+
+    private var accounts: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CaptainCashFlow(ledger: ledger, balance: harbor.player.credits)
+            HarborLabel(title: "Starliner tickets", detail: "Last 12")
+            if ledger.tickets.isEmpty {
+                Text("No passenger trips yet.").font(.callout).foregroundStyle(PortPalette.secondaryInk).padding(16)
+            }
+            ForEach(ledger.tickets) { entry in
+                let ticket = entry.ticket
+                VStack(alignment: .leading, spacing: 6) {
+                    AccountLine("\(catalog.portName(ticket.origin)) → \(catalog.portName(ticket.destination))",
+                                entry.refunded ? "Refunded" : ticket.charge.credits)
+                    let status = entry.refunded ? "Cancelled" : "Arrived"
+                    InstrumentLabel("\(status)  ·  \(GameTimeText.stamp(entry.closedAt))\(ticket.standby ? "  ·  Standby" : "")")
+                }.padding(16)
+                DockRule()
+            }
+            HarborLabel(title: "Freight voyages", detail: "\(ledger.completedJobs) jobs done")
+            if ledger.voyages.isEmpty {
+                Text("No completed voyages yet.").font(.callout).foregroundStyle(PortPalette.secondaryInk).padding(16)
+            }
+            ForEach(ledger.voyages) { receipt in
+                let flight = receipt.journey
+                VStack(alignment: .leading, spacing: 6) {
+                    AccountLine("\(catalog.portName(flight.origin)) → \(catalog.portName(flight.destination))",
+                                receipt.realizedNet.netText, color: receipt.realizedNet.netColor)
+                    InstrumentLabel("\(harbor.player.ownedShips[flight.ship]?.displayName ?? "Traded ship")  ·  \(GameTimeText.stamp(flight.arrivesAt))")
+                }.padding(16)
+                DockRule()
+            }
+            if !harbor.player.lockers.isEmpty {
+                HarborLabel(title: "Equipment storage")
+                ForEach(harbor.ports, id: \.self) { port in
+                    ForEach(UtilityFitting.allCases, id: \.self) { item in
+                        let count = harbor.player.stored(item, at: port)
+                        if count > 0 {
+                            AccountLine(catalog.portName(port), "\(count) × \(item.title)").padding(16)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

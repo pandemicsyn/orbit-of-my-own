@@ -1,0 +1,289 @@
+import Foundation
+import GameContent
+import GameCore
+import SpriteKit
+import SwiftUI
+
+extension GameState {
+    func weather(at port: StationID) -> [WorldEvent] {
+        liveEvents.filter { event in
+            event.phase(at: currentTime) == .active && event.impacts.contains { impact in
+                impact.station == port && event.begins(impact) <= currentTime
+            }
+        }
+    }
+}
+
+extension ShipHullDefinition {
+    /// The catalog illustration of the Massif is full. Use its empty hull
+    /// in the dealer and hangar lists, even at thumbnail size.
+    func thumbnail(ship: ShipState? = nil) -> String {
+        if design.rig == .oreBins, (ship?.cargo[BerthState.ore] ?? 0) > 0 { return asset }
+        return design.landed ?? asset
+    }
+}
+
+extension Dock {
+    /// The upper gallery shares the passenger desk's timetable and flight
+    /// feasibility. Several simultaneous departures share one distant flyby.
+    var linerDeparture: GameTime? {
+        let seconds = CoreLoopCommandHandler.gameDaySeconds
+        let day = state.currentTime.elapsedSeconds / seconds
+        guard day > 0 else { return nil }
+        let departure = GameTime(elapsedSeconds: day * seconds)
+        for line in catalog.starliners where line.otherEnd(from: port) != nil && line.intervalDays > 0 {
+            if day.isMultiple(of: Int64(line.intervalDays)),
+               store.transferPlanner.sailing(on: line, from: port, at: departure, catalog: catalog) != nil {
+                return departure
+            }
+        }
+        return nil
+    }
+}
+
+/// Each warehouse bank represents six equal slices of a local market's
+/// physical storage. A single crate is still visible for a partial slice.
+struct DockStock: Equatable {
+    let commodity: CommodityID
+    let count: Int
+}
+
+extension PortInterior {
+    var stores: (left: CommodityID, right: CommodityID) {
+        let ids: (String, String) = switch self {
+        case .ceres: ("ore", "water")
+        case .arcadia: ("fuel", "machinery")
+        case .gateway: ("food", "mail")
+        case .aerostat: ("food", "water")
+        case .helios: ("ore", "machinery")
+        case .freeport: ("water", "fuel")
+        }
+        return (.init(rawValue: "commodity." + ids.0), .init(rawValue: "commodity." + ids.1))
+    }
+
+    /// The first row of pallet skids sits on the painted floor.
+    var storeFloor: CGFloat {
+        switch self {
+        case .ceres: 561
+        case .arcadia: 583
+        case .gateway: 548
+        case .aerostat: 550
+        case .helios: 558
+        case .freeport: 576
+        }
+    }
+}
+
+/// Only data that can change a drawing crosses into the renderer. In particular
+/// a forecast, inspecting a trade and opening a ticket are not animation cues.
+struct BerthState: Equatable {
+    static let ore = CommodityID(rawValue: "commodity.ore")
+    let interior: PortInterior
+    let asset: String
+    let finish: ShipFinish
+    let ship: ShipID?
+    let fill: CGFloat
+    let leftStock, rightStock: DockStock
+    let events: Set<WorldEventKind>
+    let flare: CGFloat
+    let yardProgress: CGFloat
+    var departure: GameTime?
+
+    var isMassif: Bool { finish.design.rig == .oreBins }
+    var isPacket: Bool { finish.design.rig == .packetHatch }
+    var strike: Bool { events.contains(.strike) }
+    var lineStopped: Bool {
+        strike || (interior == .ceres && events.contains(.conveyor)) ||
+            (interior == .aerostat && events.contains(.lift))
+    }
+
+    init?(station: StationDefinition, asset: String, ship: ShipState?, state: GameState, departure: GameTime? = nil,
+          design: ShipDesign? = nil) {
+        guard let interior = station.interior else { return nil }
+        self.interior = interior
+        self.departure = departure
+        self.asset = asset
+        self.ship = ship?.id
+        let design = design ?? GameContent.coreLoop.catalog.hulls.values.first { $0.asset == asset }?.design ?? ShipDesign()
+        finish = ShipFinish(asset: design.landed ?? asset, design: design, ship: ship)
+        if let ship, design.rig == .oreBins {
+            fill = min(1, CGFloat(ship.cargo[Self.ore, default: 0]) / CGFloat(max(1, ship.cargoCapacity)))
+        } else {
+            fill = 0
+        }
+        func stock(_ id: CommodityID) -> DockStock {
+            let available = state.markets[station.id]?.listings[id]?.stock ?? 0
+            let limit = station.marketRules[id]?.storageCapacity ?? 1
+            let fraction = (CGFloat(available) / CGFloat(max(limit, 1))).unit
+            return DockStock(commodity: id, count: Int(ceil(6 * fraction)))
+        }
+        let stores = interior.stores
+        leftStock = stock(stores.left)
+        rightStock = stock(stores.right)
+        let reports = state.weather(at: station.id)
+        events = Set(reports.map(\.kind))
+        let draw = reports.first { $0.kind == .storm }?.impacts.first { $0.station == station.id }?.demand ?? 0
+        // A single scale across the system. An extreme flare calls for
+        // about 700 milliunits/day at Mercury, 174 at Ceres and 99 at Callisto.
+        flare = sqrt((CGFloat(draw) / 700).unit)
+        if let yard = reports.first(where: { $0.kind == .yard }) {
+            let start = yard.startsAt.elapsedSeconds
+            let span = max(1, yard.recoversAt.elapsedSeconds - start)
+            yardProgress = (CGFloat(state.currentTime.elapsedSeconds - start) / CGFloat(span)).unit
+        } else {
+            yardProgress = 0
+        }
+    }
+}
+
+/// Distances in the common 1,942 × 809 coordinate system.
+/// The centre of the hatch, feet, lamps and fuel socket belong to the hull.
+/// A reframe moves all of them together, even partway through a lift.
+struct BerthFraming: Equatable {
+    static let width: CGFloat = 1_942
+    static let height: CGFloat = 809
+    static let center = width / 2
+
+    let span: CGFloat
+    let shipWidth: CGFloat
+    let shipHeight: CGFloat
+    let origin: CGPoint
+    let hatch: CGPoint
+    let socket: CGPoint
+    let pier: CGPoint
+    let pump: CGPoint
+    let module: CGFloat
+    var extraWall: CGFloat { max(0, (span - Self.width) / 2) }
+
+    init(size: CGSize, berth: BerthState, aspect: CGFloat) {
+        let width = max(1, size.width) / max(1, size.height) * Self.height
+        span = width
+        let mid = Self.center
+        let profile = berth.finish.design.berth
+        let w = min(profile.width, width * 0.69)
+        let h = min(w / max(1, aspect), 550)
+        shipWidth = w
+        shipHeight = h
+        let left = mid - w / 2
+        let top = profile.bottom - h
+        origin = CGPoint(x: left, y: top)
+        hatch = CGPoint(x: left + w * profile.hatchX, y: top + h * profile.hatchY)
+        socket = CGPoint(x: left + w * profile.socketX, y: top + h * profile.socketY)
+        module = min(1, width / 1_580)
+        // A low receiving table sits in front of the first warehouse
+        // column. Keep both the table and the carriage inside the view.
+        let storeFront = min(822, 706 * max(0.88, width / Self.width))
+        pier = CGPoint(x: mid + min(storeFront, width * 0.403), y: berth.interior.storeFloor + module * 41)
+        pump = CGPoint(x: mid + min(514, width * 0.362), y: 685)
+    }
+
+    func bin(_ number: Int) -> CGPoint {
+        let pos = [(571.0, 216.0), (965.0, 262.0), (1360.0, 312.0)][number]
+        return CGPoint(x: origin.x + shipWidth * pos.0 / 1962, y: origin.y + shipHeight * pos.1 / 801)
+    }
+}
+
+struct LiveBerth: View {
+    let berth: BerthState
+    let signal: GameFeedback?
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dockSound) private var dockSound
+    @Environment(\.berthObscured) private var obscured
+
+    var body: some View {
+        GeometryReader { proxy in
+            if proxy.size.width > 0, proxy.size.height > 0 {
+                BerthSurface(berth: berth, size: proxy.size, signal: signal, reduced: reduced,
+                            paused: phase != .active || obscured, sound: dockSound)
+            }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var berthObscured = false
+}
+
+/// On a Mac an active app can have several open windows. A covered or
+/// minimized dock need not render another frame until it is visible again.
+@MainActor
+final class BerthDisplay: SKView {
+    var suspended = false {
+        didSet { if oldValue != suspended { updatePlayback() } }
+    }
+
+    #if os(macOS)
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        let notice = NSWindow.didChangeOcclusionStateNotification
+        center.removeObserver(self, name: notice, object: nil)
+        if let window {
+            center.addObserver(self, selector: #selector(visibilityChanged(_:)), name: notice, object: window)
+        }
+        updatePlayback()
+    }
+
+    @objc private func visibilityChanged(_ notice: Notification) {
+        updatePlayback()
+    }
+    #endif
+
+    private func updatePlayback() {
+        #if os(macOS)
+        let hidden = window?.occlusionState.contains(.visible) != true
+        #else
+        let hidden = false
+        #endif
+        let pause = suspended || hidden
+        if isPaused != pause { isPaused = pause }
+    }
+}
+
+/// The SKView owns its scene. Modifying a price or resizing the window must
+/// not re-create the physical set or restart the local animation clock.
+@MainActor
+private struct BerthSurface {
+    let berth: BerthState
+    let size: CGSize
+    let signal: GameFeedback?
+    let reduced: Bool
+    let paused: Bool
+    let sound: DockSound?
+
+    func make() -> BerthDisplay {
+        let view = BerthDisplay(frame: CGRect(origin: .zero, size: size))
+        let scene = BerthScene(size: size, berth: berth)
+        view.presentScene(scene)
+        refresh(view, initial: true)
+        return view
+    }
+
+    func refresh(_ view: BerthDisplay, initial: Bool = false) {
+        guard let scene = view.scene as? BerthScene else { return }
+        // SKScene.resizeFill owns the drawable size, including live resize.
+        scene.sound = paused || reduced ? nil : sound
+        scene.configure(berth, signal: signal, reduced: reduced, initial: initial)
+        // A static reduced-motion view still needs to present new stock and
+        // lighting when a transaction settles or the port changes shift.
+        let rate = reduced ? 1 : 24
+        if view.preferredFramesPerSecond != rate { view.preferredFramesPerSecond = rate }
+        view.suspended = paused
+    }
+}
+
+#if os(iOS)
+extension BerthSurface: UIViewRepresentable {
+    func makeUIView(context: Context) -> BerthDisplay { make() }
+    func updateUIView(_ view: BerthDisplay, context: Context) { refresh(view) }
+}
+#else
+extension BerthSurface: NSViewRepresentable {
+    func makeNSView(context: Context) -> BerthDisplay { make() }
+    func updateNSView(_ view: BerthDisplay, context: Context) { refresh(view) }
+}
+#endif

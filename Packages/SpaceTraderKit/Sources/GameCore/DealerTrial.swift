@@ -1,0 +1,80 @@
+import Foundation
+import OrbitalMechanics
+
+/// A dry run at one dealer. Its full tank, inventory, wallet and freight
+/// board are isolated from the captain. The quoted rates use real local bids.
+public struct DealerTrial: Equatable, Sendable {
+    public let empty: TransferQuote
+    public let full: TransferQuote
+    public let quantity: Int
+    public let cost: Int?
+    public let forecast: VoyageForecast?
+}
+
+public extension GameState {
+    func dealerTrial(
+        _ model: ShipHullDefinition, at dealer: StationID, to destination: StationID,
+        loading commodity: CommodityID, burn: BurnProfile, catalog: GameCatalog, planner: GameTransferPlanner
+    ) -> DealerTrial? {
+        guard model.dealers.contains(dealer) else { return nil }
+        return loadTrial(
+            model.stockShip(id: ShipID(rawValue: "yard.demonstrator"), serial: 0), at: dealer, to: destination,
+            loading: commodity, burn: burn, catalog: catalog, planner: planner
+        )
+    }
+
+    /// Compare configurations at the same port and time with the same
+    /// commodity. Use each hold's actual limit, even with a reserved bay.
+    /// A workshop can test its local hull far from a factory dealer.
+    func loadTrial(
+        _ configuration: ShipState, at dealer: StationID, to destination: StationID,
+        loading commodity: CommodityID, burn: BurnProfile, catalog: GameCatalog, planner: GameTransferPlanner,
+        searchForWindow: Bool = true
+    ) -> DealerTrial? {
+        guard configuration.validEquipment(in: catalog), let item = catalog.commodities[commodity],
+              item.cargoUnitsPerItem > 0, let book = try? pricing(at: dealer, for: commodity, catalog: catalog) else { return nil }
+        var ship = configuration
+        let id = ship.id
+        ship.berth = nil
+        ship.lots = []
+        ship.fuel = ship.fuelCapacity
+        ship.fuelPurchasesAtPort = 0
+        var demo = GameState(
+            currentTime: currentTime,
+            player: PlayerState(credits: 0, ownedShips: [id: ship], activeShip: id, currentStation: dealer),
+            markets: markets, activeJourney: nil
+        )
+        demo.world = world
+        demo.board = dealer == player.currentStation ? board : .posted(for: demo, catalog: catalog)
+        func route(_ source: GameState) -> TransferQuote? {
+            guard let now = try? planner.quote(
+                destination: destination, burnProfile: burn, ship: id, state: source, catalog: catalog,
+                searchForWindow: searchForWindow
+            ), now.feasibility != .invalidRequest else { return nil }
+            if searchForWindow, !now.withinTank, let next = now.nextEfficientDepartureElapsedSeconds,
+               let later = try? planner.quote(
+                   destination: destination, burnProfile: burn, ship: id, state: source, catalog: catalog,
+                   departure: GameTime(elapsedSeconds: next), searchForWindow: false
+               ), later.withinTank { return later }
+            return now
+        }
+        guard let empty = route(demo) else { return nil }
+        let count = catalog.availableVolume(on: ship, for: commodity) / item.cargoUnitsPerItem
+        guard count > 0 else { return nil }
+        let purchase = try? book.order(.buy, commodity: commodity, quantity: count)
+        // Even when stock is too thin to quote a sale, show full-load range.
+        ship.lots = purchase?.lots ?? [CargoLot(commodity: commodity, quantity: count, unitCost: 0)]
+        demo.player.ownedShips[id] = ship
+        guard let full = route(demo) else { return nil }
+        var estimate: VoyageForecast?
+        if purchase != nil, full.withinTank {
+            estimate = try? demo.forecast(full, catalog: catalog)
+            for offer in demo.board.offers where offer.destination == destination && offer.commodity == commodity &&
+                offer.quantity <= count {
+                if let job = try? demo.forecast(full, catalog: catalog, offer: offer), job.contractIssue == nil,
+                   job.net > (estimate?.net ?? Int.min) { estimate = job }
+            }
+        }
+        return DealerTrial(empty: empty, full: full, quantity: count, cost: purchase?.total, forecast: estimate)
+    }
+}

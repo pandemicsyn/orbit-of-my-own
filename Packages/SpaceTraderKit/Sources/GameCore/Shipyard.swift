@@ -1,0 +1,279 @@
+import Foundation
+import OrbitalMechanics
+
+public enum Shipbuilder: String, Codable, Sendable, CaseIterable {
+    case kite = "Kite Packet Works"
+    case meridian = "Meridian Freight"
+    case caldera = "Caldera Heavy Industries"
+    case pelagic = "Pelagic Orbital"
+}
+
+/// A reserved bay accepts one kind of cargo. That commodity can also spill
+/// into the general hold. Utility fittings change only the general space.
+public struct CargoBay: Codable, Equatable, Sendable {
+    public let commodity: CommodityID
+    public let capacity: Int
+
+    public init(_ commodity: CommodityID, capacity: Int) {
+        self.commodity = commodity
+        self.capacity = capacity
+    }
+}
+
+public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
+    public let id: ShipHullID
+    public let displayName: String
+    public let builder: Shipbuilder
+    public let role: String
+    public let description: String
+    public let hold: Int
+    public let tank: Int
+    public let price: Int
+    public let dealers: [StationID]
+    public let bay: CargoBay?
+    public let burns: [BurnProfile]
+    public let dryMass: Int
+    public let driveRating: Int
+    public let coastBias: Double
+    public let expressCost: Double
+    public let asset: String
+    public let design: ShipDesign
+    private let allowedSystems: [ShipSystem]?
+    public var systems: [ShipSystem] {
+        builder.systems.filter { allowedSystems?.contains($0) ?? true }
+    }
+    public var tradeValue: Int { tradeValue(at: 100) }
+
+    public init(
+        id: ShipHullID, displayName: String, builder: Shipbuilder = .kite,
+        role: String = "Packet", description: String = "",
+        hold: Int = 24, tank: Int = 80, price: Int = 0, dealers: [StationID] = [],
+        bay: CargoBay? = nil, burns: [BurnProfile] = BurnProfile.allCases,
+        dryMass: Int = 0, driveRating: Int = 0, coastBias: Double = 0, expressCost: Double = 1,
+        asset: String? = nil, design: ShipDesign = .init(), systems: [ShipSystem]? = nil
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.builder = builder
+        self.role = role
+        self.description = description
+        self.hold = hold
+        self.tank = tank
+        self.price = price
+        self.dealers = dealers
+        self.bay = bay
+        self.burns = burns
+        self.dryMass = dryMass
+        self.driveRating = driveRating
+        self.coastBias = coastBias
+        self.expressCost = expressCost
+        // Match the asset convention without requiring a second per-hull ID.
+        let slug = id.rawValue.hasPrefix("hull.") ? String(id.rawValue.dropFirst("hull.".count)) : id.rawValue
+        self.asset = asset ?? "ship.\(slug).docked"
+        self.design = design
+        self.allowedSystems = systems
+    }
+
+    public func stockShip(id: ShipID, serial: Int, livery: ShipLivery = .factory) -> ShipState {
+        var ship = ShipState(
+            id: id, hull: self.id, displayName: "\(displayName) \(serial)",
+            cargo: [:], cargoCapacity: hold, fuel: tank, fuelCapacity: tank,
+            condition: 100, installedModules: []
+        )
+        if livery != .factory { ship.record.livery = livery }
+        return ship
+    }
+}
+
+/// The serial, location, exchange hull, fitting and balance bind a confirmation
+/// to one transaction. The same quote cannot purchase two identical ships.
+public struct ShipPurchase: Equatable, Sendable {
+    public let station: StationID
+    public let ship: ShipState
+    public let previousShip: ShipID?
+    public let tradeIn: ShipID?
+    public let stored: UtilityFitting?
+    public let storedSystem: ShipSystem?
+    public let listing: UsedShip?
+    let tradeShip: ShipState?
+    let serial: Int
+    public let price: Int
+    public let allowance: Int
+    public let balance: Int
+    public var payment: Int { price - allowance }
+    public var affordable: Bool { balance >= 0 }
+}
+
+public extension GameState {
+    var dockedReceipt: VoyageReceipt? {
+        guard let ship = player.boardedShip, let station = player.currentStation,
+              let latest = ledger.lastVoyage(of: ship.id), latest.journey.destination == station else { return nil }
+        return latest
+    }
+
+    func purchaseQuote(
+        for hull: ShipHullID, trading ship: ShipID? = nil, catalog: GameCatalog
+    ) throws -> ShipPurchase {
+        guard !isTravelling, let port = player.currentStation, catalog.stations[port] != nil,
+              let model = catalog.hulls[hull], model.id == hull, model.dealers.contains(port),
+              model.price > 0, model.tank > 0, model.hold > 0 else {
+            throw CommandRejection(.dealerUnavailable, "Visit a dealer that stocks this model.")
+        }
+        let id = ShipID(rawValue: "ship.player.\(player.nextSerial)")
+        return try exchangeTerms(
+            for: model.stockShip(id: id, serial: player.nextSerial), at: port, listing: nil,
+            price: purchasePrice(for: model), trading: ship, catalog: catalog
+        )
+    }
+
+    func purchaseQuote(
+        listing id: ShipID, trading ship: ShipID? = nil, catalog: GameCatalog
+    ) throws -> ShipPurchase {
+        guard !isTravelling, let port = player.currentStation,
+              let listing = usedShips(at: port, catalog: catalog).first(where: { $0.id == id }) else {
+            throw CommandRejection(.staleQuote, "This hull is no longer listed at your station.")
+        }
+        return try exchangeTerms(
+            for: listing.ship, at: port, listing: listing, price: listing.price, trading: ship, catalog: catalog
+        )
+    }
+
+    private func exchangeTerms(
+        for purchase: ShipState, at port: StationID, listing: UsedShip?, price: Int,
+        trading ship: ShipID?, catalog: GameCatalog
+    ) throws -> ShipPurchase {
+        guard player.credits >= 0, player.nextSerial > 0, player.nextSerial < Int.max,
+              price > 0, player.ownedShips[purchase.id] == nil else { throw CommandRejection.arithmetic }
+        var credit = 0
+        var outgoing: ShipState?
+        if let ship {
+            let old = try dockedShip(ship, at: port)
+            guard old.lots.isEmpty else {
+                throw CommandRejection(.tradeInUnavailable, "Empty the \(old.displayName) hold before trading in.")
+            }
+            guard let oldHull = catalog.hulls[old.hull], oldHull.price > 0 else {
+                throw CommandRejection(.tradeInUnavailable, "The dealer cannot value this ship.")
+            }
+            credit = oldHull.tradeValue(at: old.condition)
+            outgoing = old
+        }
+        guard let balance = Int(exactly: Int128(player.credits) - Int128(price) + Int128(credit)) else {
+            throw CommandRejection.arithmetic
+        }
+        return ShipPurchase(
+            station: port, ship: purchase, previousShip: player.activeShip, tradeIn: ship,
+            stored: outgoing?.fitting, storedSystem: outgoing?.system, listing: listing,
+            tradeShip: outgoing, serial: player.nextSerial,
+            price: price, allowance: credit, balance: balance
+        )
+    }
+}
+
+extension GameState {
+    /// Every hull is either under command or in exactly one known berth.
+    /// A reserved passenger itinerary owns the captain's location until arrival.
+    package func checkLocations(catalog: GameCatalog) throws {
+        guard !player.ownedShips.isEmpty, player.ownedShips.allSatisfy({ id, ship in
+            guard id == ship.id, ship.validEquipment(in: catalog),
+                  ship.record.valid(at: currentTime, catalog: catalog) else { return false }
+            if id == player.activeShip { return ship.berth == nil }
+            guard let berth = ship.berth else { return false }
+            return catalog.stations[berth]?.id == berth
+        }), player.activeShip == nil || player.boardedShip != nil else {
+            throw CommandRejection(.invalidState, "Check the ship register and occupied berths.")
+        }
+        guard shipExchange?.valid(in: self, catalog: catalog) != false,
+              ledger.cash.service >= 0, player.systemLockers.allSatisfy({ port, systems in
+            catalog.stations[port] != nil && systems.values.allSatisfy { $0 > 0 }
+        }) else { throw CommandRejection(.invalidState, "Check the workshop register.") }
+        if let flight = activeJourney {
+            guard flight.ship == player.activeShip, player.currentStation == nil, passage == nil else {
+                throw CommandRejection(.invalidState, "This ship already has a voyage in progress.")
+            }
+        } else if let passage {
+            try checkPassage(passage, catalog: catalog)
+            guard player.activeShip == nil, player.currentStation == nil else {
+                throw CommandRejection(.invalidState, "The captain has already checked in for passage.")
+            }
+        } else if let port = player.currentStation {
+            guard catalog.stations[port]?.id == port else { throw CommandRejection(.wrongStation, "Unknown station.") }
+        } else {
+            throw CommandRejection(.wrongStation, "The captain needs to be at a station.")
+        }
+    }
+
+    @discardableResult
+    mutating func park(_ id: ShipID) throws -> CommandReceipt {
+        let ship = try dockedShip(id, at: player.currentStation)
+        player.ownedShips[ship.id]?.berth = player.currentStation
+        player.activeShip = nil
+        return .parked(ship: id)
+    }
+
+    @discardableResult
+    mutating func board(_ id: ShipID) throws -> CommandReceipt {
+        guard !isTravelling, let port = player.currentStation else {
+            throw CommandRejection(.shipInTransit, "Wait until you arrive at the station.")
+        }
+        guard let ship = player.ownedShips[id], ship.id == id, id != player.activeShip else {
+            throw CommandRejection(.unknownShip, "Choose a parked ship.")
+        }
+        guard ship.berth == port else { throw CommandRejection(.wrongStation, "Travel to this ship’s berth first.") }
+        if let previous = player.activeShip { try park(previous) }
+        player.ownedShips[id]?.berth = nil
+        player.activeShip = id
+        return .boarded(ship: id)
+    }
+
+    mutating func purchase(_ quote: ShipPurchase, catalog: GameCatalog) throws -> CommandReceipt {
+        let current: ShipPurchase
+        if let listing = quote.listing {
+            current = try purchaseQuote(listing: listing.id, trading: quote.tradeIn, catalog: catalog)
+        } else {
+            current = try purchaseQuote(for: quote.ship.hull, trading: quote.tradeIn, catalog: catalog)
+        }
+        guard current == quote else {
+            throw CommandRejection(.staleQuote, "The exchange terms have changed. Review this purchase again.")
+        }
+        guard current.affordable else {
+            throw CommandRejection(.insufficientCredits, "Earn \(-current.balance) more credits for this purchase.")
+        }
+        if current.listing != nil || current.tradeShip != nil {
+            if shipExchange == nil { shipExchange = ShipExchange() }
+            if let listing = current.listing { shipExchange?.claim(listing, at: currentTime) }
+        }
+        if let old = current.tradeShip {
+            if let fitting = current.stored { try player.store(fitting, at: current.station) }
+            if let part = current.storedSystem { try player.storeSystem(part, at: current.station) }
+            shipExchange?.accept(old, at: current.station, time: currentTime, owner: captain?.license.name ?? "Independent captain")
+            player.ownedShips[old.id] = nil
+            player.activeShip = nil
+        } else if let active = player.activeShip {
+            try park(active)
+        }
+        player.credits = current.balance
+        ledger.cash.shipsBought = try checkedCredits(Int128(ledger.cash.shipsBought) + Int128(current.price))
+        ledger.cash.tradeIns = try checkedCredits(Int128(ledger.cash.tradeIns) + Int128(current.allowance))
+        var acquired = current.ship
+        let action = current.listing?.isTradeIn == true ? "Bought back" : (current.listing == nil ? "Commissioned" : "Bought used")
+        acquired.record.log("\(action) · \(current.price) cr", at: currentTime, station: current.station)
+        player.ownedShips[acquired.id] = acquired
+        player.activeShip = current.ship.id
+        player.nextSerial += 1
+        return .purchased(ship: current.ship.id, totalCredits: current.payment)
+    }
+}
+
+extension ShipHullDefinition {
+    /// One unit of occupied volume is one payload unit. The drive rating
+    /// is the loaded mass at which this engine pays the reference burn.
+    func performance(payload: Int, burn: BurnProfile) -> (fuelScale: Double, coastBias: Double) {
+        guard driveRating > 0, dryMass > 0 else { return (1, 0) }
+        let factor = (Double(dryMass) + Double(payload)) / Double(driveRating)
+        let fill = min(1, Double(payload) / Double(max(hold, 1)))
+        // Heavy ships slow down as they load. The packet drive holds its
+        // timetable under load by using more propellant instead.
+        let bias = coastBias > 0 ? coastBias * (0.65 + 0.35 * fill) : coastBias
+        return (factor * (burn == .express ? expressCost : 1), bias)
+    }
+}

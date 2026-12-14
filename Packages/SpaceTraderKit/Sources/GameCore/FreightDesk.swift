@@ -1,0 +1,201 @@
+import Foundation
+import OrbitalMechanics
+
+/// A purchase at the current dock followed by a specific flight. The net is
+/// for the whole hold, including the FIFO basis of goods already on board.
+public struct LoadPlan: Equatable, Sendable {
+    public let purchases: [OrderQuote]
+    public let forecast: VoyageForecast
+    public let affordable: Bool
+    public var destination: StationID { StationID(rawValue: forecast.quote.destination.rawValue) }
+    public var offer: FreightOffer? { forecast.manifest.contract }
+    public var cost: Int { purchases.reduce(0) { $0 + $1.total } }
+    public var waitSeconds: Int64 { forecast.elapsedSeconds - forecast.quote.flightDurationSeconds }
+}
+
+public struct JobPreview: Equatable, Sendable, Identifiable {
+    public let offer: FreightOffer
+    public let missing: Int
+    public let purchase: OrderQuote?
+    public let loadingIssue: CommandRejection?
+    public let options: [TransferQuote]
+    public let best: LoadPlan?
+    public var id: String { offer.id }
+}
+
+public extension GameState {
+    /// Preview purchases without committing them. A route which the player
+    /// cannot yet fuel is visible but cannot become a recommended load.
+    func loadPlan(
+        for flight: TransferQuote, buying: [CommodityID: Int], offer: FreightOffer? = nil, catalog: GameCatalog,
+        planner: GameTransferPlanner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
+    ) throws -> LoadPlan {
+        guard let port = player.currentStation, let active = player.activeShip else { throw CommandRejection(.wrongStation, "Dock before loading.") }
+        var loaded = self
+        var purchases: [OrderQuote] = []
+        for (id, count) in buying.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+            let order = try loaded.clear(.buy, id, count, at: port, ship: active, catalog: catalog)
+            purchases.append(order)
+        }
+        // The selected departure stays fixed. The loaded drive, intercept,
+        // tank range and any on-time bonus must be priced together.
+        let actual = try planner.quote(
+            destination: StationID(rawValue: flight.destination.rawValue), burnProfile: flight.burnProfile,
+            ship: active, state: loaded, catalog: catalog,
+            departure: GameTime(elapsedSeconds: flight.departureElapsedSeconds), searchForWindow: false
+        )
+        let projection = try loaded.forecast(actual, catalog: catalog, offer: offer)
+        if let issue = projection.contractIssue { throw issue }
+        return LoadPlan(purchases: purchases, forecast: projection, affordable: actual.withinTank && projection.topUpCost <= loaded.player.credits)
+    }
+}
+
+/// A snapshot shared by the board, market, arrival recommendations and balance
+/// probes. All load previews use the normal trading and forecast paths.
+public struct FreightDesk: Sendable {
+    public let state: GameState
+    public let catalog: GameCatalog
+    public let flights: [TransferQuote]
+    private let planner: GameTransferPlanner
+
+    public init(
+        state: GameState, catalog: GameCatalog, planner: GameTransferPlanner, windows: Bool = true,
+        profiles: [BurnProfile] = BurnProfile.allCases, destinations: [StationID]? = nil
+    ) {
+        self.state = state
+        self.catalog = catalog
+        self.planner = planner
+        let ports = destinations ?? catalog.stations.keys.sorted { $0.rawValue < $1.rawValue }
+        flights = ports.filter { $0 != state.player.currentStation }.flatMap {
+            planner.routes(from: state, to: $0, catalog: catalog, profiles: profiles, windows: windows)
+        }
+    }
+
+    private func emptied(_ ship: ShipState) -> ShipState {
+        var empty = ship
+        empty.lots = []
+        return empty
+    }
+
+    public var jobs: [JobPreview] {
+        guard let port = state.player.currentStation, let ship = state.player.boardedShip else { return [] }
+        return state.board.offers.compactMap { offer in
+            let missing = max(0, offer.quantity - ship.cargo[offer.commodity, default: 0])
+            guard offer.origin == port, offer.isOpen(at: state.currentTime),
+                  offer.lane.requiredHull == nil || offer.lane.requiredHull == ship.hull,
+                  let size = catalog.commodities[offer.commodity]?.cargoUnitsPerItem, size > 0,
+                  offer.quantity <= catalog.availableVolume(on: emptied(ship), for: offer.commodity) / size,
+                  let market = try? state.pricing(at: port, for: offer.commodity, catalog: catalog),
+                  market.listing.stock >= missing,
+                  let buyer = try? state.pricing(at: offer.destination, for: offer.commodity, catalog: catalog),
+                  buyer.warehouseRoom >= offer.quantity else { return nil }
+            let flights = flights.filter {
+                $0.destination.rawValue == offer.destination.rawValue &&
+                $0.departureElapsedSeconds <= offer.acceptUntil.elapsedSeconds &&
+                $0.arrivalElapsedSeconds <= offer.dueAt.elapsedSeconds
+            }
+            guard !flights.isEmpty else { return nil }
+            let order = missing > 0 ? try? market.order(.buy, commodity: offer.commodity, quantity: missing) : nil
+            var issue: CommandRejection?
+            if missing > 0 {
+                do {
+                    _ = try state.orderQuote(.buy, commodity: offer.commodity, quantity: missing, station: port, ship: ship.id, catalog: catalog)
+                } catch {
+                    issue = (error as? CommandRejection) ?? .arithmetic
+                }
+            }
+            let purchases = missing == 0 ? [:] : [offer.commodity: missing]
+            let plans = flights.compactMap { try? state.loadPlan(for: $0, buying: purchases, offer: offer, catalog: catalog, planner: planner) }
+            let best = plans.sorted(by: Self.preferred).first
+            guard issue != nil || best != nil else { return nil }
+            return JobPreview(offer: offer, missing: missing, purchase: order, loadingIssue: issue, options: issue == nil ? plans.map { $0.forecast.quote } : flights, best: best)
+        }
+    }
+
+    /// At most one route per buyer, preferring funded, immediate departures.
+    public func buyers(for item: CommodityID, buying quantity: Int) -> [LoadPlan] {
+        let additions = quantity > 0 ? [item: quantity] : [:]
+        let plans = flights.compactMap { flight -> LoadPlan? in
+            guard let plan = try? state.loadPlan(for: flight, buying: additions, catalog: catalog, planner: planner),
+                  plan.forecast.manifest.forecastSales.contains(where: { $0.basis.commodity == item }) else { return nil }
+            return plan
+        }
+        return Self.distinctBuyers(plans)
+    }
+
+    /// Leave room in the wallet for the pump first. Smaller holds, more
+    /// expensive fuel, and newly acquired lots change the recommendation.
+    public func singleLoads() -> [LoadPlan] {
+        guard let origin = state.player.currentStation, let ship = state.player.boardedShip else { return [] }
+        let goods = catalog.commodities.keys.sorted { $0.rawValue < $1.rawValue }
+        var plans: [LoadPlan] = []
+        for flight in flights {
+            var budget = state
+            let units = max(0, flight.fuelRequired - ship.fuel)
+            if units > 0, (try? budget.refuel(units, at: origin, ship: ship.id, catalog: catalog)) == nil { continue }
+            for good in goods {
+                var count = budget.maximumOrder(.buy, for: good, catalog: catalog)
+                guard count > 0 else { continue }
+                func priced(_ quantity: Int) -> LoadPlan? {
+                    try? state.loadPlan(for: flight, buying: [good: quantity], catalog: catalog, planner: planner)
+                }
+                var plan = priced(count)
+                // A full load can need more fuel than the empty quote. Search
+                // back to the largest order which leaves enough for the pump.
+                if plan?.affordable != true {
+                    var lower = 0, upper = count - 1
+                    plan = nil
+                    while lower < upper {
+                        let mid = lower + (upper - lower + 1) / 2
+                        if let option = priced(mid), option.affordable {
+                            lower = mid
+                            plan = option
+                        } else { upper = mid - 1 }
+                    }
+                }
+                if let forecast = plan?.forecast, forecast.unsold > 0 {
+                    let accepted = forecast.manifest.forecastSales.first { $0.basis.commodity == good }?.basis.quantity ?? 0
+                    count = accepted - ship.cargo[good, default: 0]
+                    guard count > 0 else { continue }
+                    plan = priced(count)
+                }
+                if let plan, plan.affordable { plans.append(plan) }
+            }
+        }
+        for job in jobs where job.loadingIssue == nil {
+            for flight in job.options {
+                let order = job.missing > 0 ? [job.offer.commodity: job.missing] : [:]
+                if let plan = try? state.loadPlan(for: flight, buying: order, offer: job.offer, catalog: catalog, planner: planner),
+                   plan.affordable { plans.append(plan) }
+            }
+        }
+        return plans
+    }
+
+    public var recommendations: [LoadPlan] {
+        // Feature the viable signed work first so the short and long jobs
+        // at Mars remain visible as live spot estimates change underfoot.
+        let options = singleLoads().sorted(by: Self.preferred)
+        let signed = options.filter { $0.offer != nil && $0.waitSeconds == 0 && $0.forecast.net > 0 }
+        var seen: Set<StationID> = []
+        let buyers = (signed + options).filter { seen.insert($0.destination).inserted }
+        if buyers.count >= 2 || options.count < 2 { return Array(buyers.prefix(2)) }
+        guard let first = buyers.first else { return [] }
+        let alternate = options.first {
+            $0.purchases != first.purchases || $0.offer != first.offer || $0.forecast.quote.burnProfile != first.forecast.quote.burnProfile
+        }
+        return [first] + [alternate].compactMap { $0 }
+    }
+
+    private static func distinctBuyers(_ plans: [LoadPlan]) -> [LoadPlan] {
+        var seen: Set<StationID> = []
+        return plans.sorted(by: preferred).filter { seen.insert($0.destination).inserted }
+    }
+
+    private static func preferred(_ a: LoadPlan, _ b: LoadPlan) -> Bool {
+        if a.affordable != b.affordable { return a.affordable }
+        if (a.forecast.net > 0) != (b.forecast.net > 0) { return a.forecast.net > 0 }
+        if (a.waitSeconds == 0) != (b.waitSeconds == 0) { return a.waitSeconds == 0 }
+        return a.forecast.ratePerDay > b.forecast.ratePerDay
+    }
+}

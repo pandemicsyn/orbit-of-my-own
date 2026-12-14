@@ -1,0 +1,13 @@
+{
+  "images": [
+    {
+      "filename": "ship_cicada_landed.png",
+      "idiom": "universal",
+      "scale": "1x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

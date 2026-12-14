@@ -1,0 +1,159 @@
+import Foundation
+import GameContent
+import GameCore
+import Testing
+
+struct GameContentTests {
+    @Test
+    func ceresTradingRoomIsCompleteAndDeterministic() {
+        let first = GameContent.coreLoop
+        let second = GameContent.coreLoop
+
+        #expect(first == second)
+        #expect(first.catalog.commodities.count == 6)
+        #expect(first.catalog.bodies.count == 6)
+        #expect(first.catalog.stations.count == 6)
+        #expect(first.catalog.characters.count == 6)
+        #expect(first.initialState.markets.count == 6)
+        #expect(first.initialState.player.credits == 1_600)
+        #expect(first.initialState.player.ownedShips.count == 1)
+    }
+
+    @Test
+    func coreLoopHasSixCompleteAndDistinctPorts() throws {
+        let scenario = GameContent.coreLoop
+        let commodityIDs = Set(scenario.catalog.commodities.keys)
+        let ceres = StationID(rawValue: "station.ceres-mining-one")
+        let mars = StationID(rawValue: "station.mars-arcadia-exchange")
+        let earth = StationID(rawValue: "station.earth-luna-gateway")
+        let mercury = StationID(rawValue: "station.mercury-helios-forge")
+        let venus = StationID(rawValue: "station.venus-aerostat-exchange")
+        let callisto = StationID(rawValue: "station.callisto-freeport")
+        let expected = [ceres, mars, earth, mercury, venus, callisto]
+
+        #expect(Set(scenario.catalog.stations.keys) == Set(expected))
+
+        for stationID in expected {
+            let station = try #require(scenario.catalog.stations[stationID])
+            let market = try #require(scenario.initialState.markets[stationID])
+
+            #expect(Set(station.marketRules.keys) == commodityIDs)
+            #expect(Set(market.listings.keys) == commodityIDs)
+            #expect(station.services.propellantUnitPrice > 0)
+            #expect(scenario.catalog.freightLanes.contains(where: { $0.origin == station.id }))
+            #expect(!station.visualIdentity.theme.isEmpty)
+            #expect(station.visualIdentity.backgroundAssetName != nil)
+            #expect(station.visualIdentity.authorityPortraitAssetName != nil)
+        }
+
+        let themes = Set(scenario.catalog.stations.values.map(\.visualIdentity.theme))
+        let servicePrices = Set(scenario.catalog.stations.values.map(\.services.propellantUnitPrice))
+        #expect(themes.count == 6)
+        #expect(servicePrices.count == 6)
+    }
+
+    @Test
+    func authoredEconomiesExposeDifferentTradeRoles() throws {
+        let scenario = GameContent.coreLoop
+        let water = CommodityID(rawValue: "commodity.water")
+        let cells = CommodityID(rawValue: "commodity.fuel")
+        let food = CommodityID(rawValue: "commodity.food")
+        let machinery = CommodityID(rawValue: "commodity.machinery")
+        let ceres = StationID(rawValue: "station.ceres-mining-one")
+        let mars = StationID(rawValue: "station.mars-arcadia-exchange")
+        let earth = StationID(rawValue: "station.earth-luna-gateway")
+        let state = scenario.initialState
+        func ask(_ port: StationID, _ good: CommodityID) throws -> Int {
+            let price = try state.pricing(at: port, for: good, catalog: scenario.catalog)
+            return try #require(price.ask)
+        }
+        func bid(_ port: StationID, _ good: CommodityID) throws -> Int {
+            let price = try state.pricing(at: port, for: good, catalog: scenario.catalog)
+            return try #require(price.bid)
+        }
+        let ceresWater = try ask(ceres, water)
+        let marsWater = try bid(mars, water)
+        let marsCells = try ask(mars, cells)
+        let earthCells = try bid(earth, cells)
+        let earthFood = try ask(earth, food)
+        let ceresFood = try bid(ceres, food)
+        let earthMachinery = try ask(earth, machinery)
+        let ceresMachinery = try bid(ceres, machinery)
+
+        #expect(scenario.catalog.commodities[cells]?.displayName == "Propellant Cells")
+        #expect(ceresWater < marsWater)
+        #expect(marsCells < earthCells)
+        #expect(earthFood < ceresFood)
+        #expect(earthMachinery < ceresMachinery)
+    }
+
+    @Test
+    func coreLoopCatalogAndStateRoundTripTogether() throws {
+        let scenario = GameContent.coreLoop
+        let data = try JSONEncoder().encode(scenario)
+        let decoded = try JSONDecoder().decode(GameScenario.self, from: data)
+
+        #expect(decoded == scenario)
+    }
+
+    @Test
+    func assetManifestCoversFixtureCommodities() {
+        let scenario = GameContent.coreLoop
+        let manifestNames = Set(AssetManifest.all.map(\.rawValue))
+        let stationAssetNames = scenario.catalog.stations.values.flatMap { station in
+            [
+                station.visualIdentity.backgroundAssetName,
+                station.visualIdentity.foregroundAssetName,
+                station.visualIdentity.authorityPortraitAssetName,
+                station.visualIdentity.mapIconAssetName,
+            ].compactMap { $0 }
+        }
+
+        #expect(Set(AssetManifest.commodityIcons.keys) == Set(scenario.catalog.commodities.keys))
+        let stations = scenario.catalog.stations.values
+        #expect(stations.allSatisfy { $0.interior != nil })
+        #expect(Set(stations.compactMap(\.interior)) == Set(PortInterior.allCases))
+        #expect(AssetManifest.interiors.count == stations.count * 4)
+        #expect(Set(AssetManifest.interiors).isSubset(of: AssetManifest.all))
+        #expect(Set(AssetManifest.dockEquipment).isSubset(of: AssetManifest.all))
+        #expect(Set(AssetManifest.bulletins).isSubset(of: AssetManifest.all))
+        #expect(Set(AssetManifest.all).count == AssetManifest.all.count)
+        #expect(Set(scenario.catalog.stories.map(\.kind)) == Set(WorldEventKind.allCases))
+        #expect(Set(scenario.catalog.stories.map { $0.kind.art }).isSubset(of: manifestNames))
+        #expect(Set(stationAssetNames).isSubset(of: manifestNames))
+    }
+
+    @Test func eachShipDeclaresAUsableWorkshopAndBerth() throws {
+        let catalog = GameContent.coreLoop.catalog
+        let assets = Set(AssetManifest.all)
+        #expect(Set(AssetManifest.shipSystems).isSubset(of: assets))
+        #expect(Set(AssetManifest.shipArt(in: catalog)).isSubset(of: assets))
+        for model in catalog.hulls.values {
+            let design = model.design
+            let berth = design.berth
+            #expect(model.hold > 0 && model.tank > 0 && model.price > 0)
+            #expect(model.dryMass > 0 && model.driveRating > 0 && model.burns.contains(.economy))
+            #expect(Set(model.burns).count == model.burns.count)
+            #expect(!model.dealers.isEmpty && Set(model.dealers).count == model.dealers.count)
+            #expect(model.dealers.allSatisfy { catalog.stations[$0] != nil })
+            #expect(!model.asset.isEmpty)
+            if let bay = model.bay {
+                #expect(catalog.commodities[bay.commodity] != nil)
+                #expect(bay.capacity > 0 && bay.capacity < model.hold)
+            }
+            #expect(berth.width > 0 && (1...809).contains(berth.bottom))
+            #expect([berth.hatchX, berth.hatchY, berth.socketX, berth.socketY].allSatisfy { (0...1).contains($0) })
+            #expect(design.pads.count == 4 && design.pads.allSatisfy { (0...1).contains($0) })
+            let mounts = [design.utilityMount] + model.systems.map { design.placement(for: $0) }
+            for mount in mounts {
+                #expect((0...1).contains(mount.y) && mount.width > 0)
+                #expect(mount.x >= mount.width / 2 && mount.x + mount.width / 2 <= 1)
+            }
+            for part in model.systems {
+                #expect(part.spec.price > 0 && part.spec.builder == model.builder)
+                #expect(assets.contains(AssetID(rawValue: part.asset)))
+                #expect(Set(model.dealers).isSubset(of: catalog.suppliers(of: part)))
+            }
+        }
+    }
+}

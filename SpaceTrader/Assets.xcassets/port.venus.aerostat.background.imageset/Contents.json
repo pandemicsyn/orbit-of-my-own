@@ -1,0 +1,13 @@
+{
+  "images" : [
+    {
+      "filename" : "port_venus_aerostat_background.png",
+      "idiom" : "universal",
+      "scale" : "1x"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

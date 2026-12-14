@@ -1,0 +1,13 @@
+{
+  "images": [
+    {
+      "filename": "port_dock_shields.png",
+      "idiom": "universal",
+      "scale": "1x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

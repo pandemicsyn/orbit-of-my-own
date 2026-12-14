@@ -1,0 +1,186 @@
+import GameCore
+import SwiftUI
+
+enum OrdersRequest: Sendable {
+    case desk
+    case route(PlannerIntent)
+    case alert(MarketTicket)
+    case purchase(MarketTicket)
+}
+
+struct OrdersOpener: Sendable {
+    var show: @MainActor @Sendable (OrdersRequest) -> Void
+    @MainActor func callAsFunction(_ request: OrdersRequest) { show(request) }
+}
+
+extension EnvironmentValues {
+    @Entry var openOrders = OrdersOpener { _ in }
+}
+
+/// Kept above the station, chart and both kinds of transit. Status is also a
+/// key, so a report never covers the captain's active trading controls.
+struct OrderControls: View {
+    let store: GameStore
+    @Environment(\.openOrders) private var open
+    @Environment(\.consoleSound) private var console
+    private var state: GameState { store.state }
+    private var orders: CaptainOrders { state.orders }
+    private var stopped: Bool { orders.latest?.kind == .stopped && orders.unread > 0 }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let compact = proxy.size.width < 700
+            HStack(spacing: compact ? 5 : 13) {
+                Button { store.send(.setPaused(!state.isPaused)) } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: state.isPaused ? "play.fill" : "pause.fill")
+                        if !compact || state.isPaused { Text(state.isPaused ? "Resume" : "Pause") }
+                    }
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(state.isPaused ? PortPalette.actionInk : PortPalette.ink)
+                    .padding(.horizontal, 10)
+                    .frame(minWidth: 40, minHeight: 32)
+                    .background(state.isPaused ? PortPalette.keyLight : PortPalette.keyTop, in: ClippedPlate(cut: 4))
+                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut("p", modifiers: .command)
+                .accessibilityLabel(state.isPaused ? "Resume simulation" : "Pause simulation")
+                .accessibilityIdentifier("clock.toggle")
+                .help(state.isPaused ? "Resume time, including offline progress" : "Freeze time, including offline progress")
+                TimelineView(.animation(minimumInterval: 1.0 / 15,
+                                        paused: !store.isClockRunning || !store.canCompress)) { _ in
+                    let date = store.canCompress
+                        ? GameTime(elapsedSeconds: Int64(exactly: store.mapClock.current.rounded(.down)) ?? Int64.max)
+                        : state.currentTime
+                    HStack(spacing: 13) {
+                        if !compact {
+                            Text(store.clockSpeed == .x100 ? GameTimeText.day(date) : GameTimeText.stamp(date))
+                                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(state.isPaused ? PortPalette.keyLight : PortPalette.ink)
+                            Rectangle().fill(PortPalette.seam).frame(width: 1, height: 20)
+                        }
+                        Button { open(.desk) } label: {
+                            HStack(spacing: 8) {
+                                if !compact {
+                                    Image(systemName: statusIcon).font(.system(size: 14, weight: .medium))
+                                }
+                                Text(status(compact: compact, at: date))
+                                    .font(.system(size: compact ? 12 : 14, weight: .medium))
+                                    .lineLimit(1).truncationMode(.tail)
+                            }
+                            .foregroundStyle(stopped ? PortPalette.warning :
+                                                orders.unread > 0 ? PortPalette.keyLight : PortPalette.secondaryInk)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("orders.status")
+                    }
+                }
+                SoundKey()
+                if store.canCompress {
+                    Menu {
+                        ForEach(GameClockSpeed.allCases, id: \.self) { speed in
+                            Button {
+                                if speed != store.clockSpeed { console() }
+                                store.setClockSpeed(speed)
+                            } label: {
+                                if speed == store.clockSpeed { Label(speed.label, systemImage: "checkmark") }
+                                else { Text(speed.label) }
+                            }
+                            .accessibilityIdentifier("clock.speed.\(speed.rawValue)")
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "forward.fill").font(.caption)
+                            Text(store.clockSpeed.label).font(.system(size: 14, weight: .bold, design: .monospaced))
+                        }.foregroundStyle(PortPalette.instrumentBlue).frame(minWidth: 52, minHeight: 40)
+                    }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .accessibilityLabel("Travel speed \(store.clockSpeed.label)")
+                    .accessibilityIdentifier("clock.speed")
+                }
+                Button { open(.desk) } label: {
+                    HStack(spacing: 7) {
+                        if !compact { Image(systemName: "list.bullet.clipboard.fill") }
+                        Text("Orders")
+                        if orders.unread > 0 {
+                            Text("\(orders.unread)").font(.system(size: 12, weight: .bold, design: .monospaced))
+                                .padding(.horizontal, 5).frame(minWidth: 19, minHeight: 19)
+                                .foregroundStyle(PortPalette.actionInk)
+                                .background(stopped ? PortPalette.warning : PortPalette.keyLight, in: ClippedPlate(cut: 3))
+                        }
+                        if !compact { Image(systemName: "chevron.right").font(.caption) }
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(PortPalette.keyLight).frame(minHeight: 44)
+                    .padding(.horizontal, 5).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
+                .keyboardShortcut("o", modifiers: .command)
+                .accessibilityIdentifier("orders.open")
+            }
+            .lineLimit(1)
+            .padding(.horizontal, compact ? 7 : 15)
+            .background(LinearGradient(colors: [PortPalette.instrument, PortPalette.deepSteel],
+                                       startPoint: .top, endPoint: .bottom))
+            .overlay(alignment: .bottom) { DockRule() }
+        }
+        .frame(height: 44)
+        .sensoryFeedback(trigger: orders.latest?.id) { _, _ in
+            switch orders.latest?.kind {
+            case .stopped: .warning
+            case .price, .filled, .arrived: .success
+            default: nil
+            }
+        }
+    }
+
+    private var statusIcon: String {
+        if stopped { return "exclamationmark.triangle.fill" }
+        if orders.latest?.kind == .price && orders.unread > 0 { return "bell.fill" }
+        if state.isPaused { return "pause.circle" }
+        if orders.active != nil { return "point.topleft.down.to.point.bottomright.curvepath" }
+        return "waveform.path"
+    }
+
+    private func status(compact: Bool, at date: GameTime) -> String {
+        if store.isReviewingOrders && !state.isPaused { return compact ? "Clock held" : "Clock held · Reviewing orders" }
+        if let latest = orders.latest, orders.unread > 0,
+           (latest.kind == .price || (orders.active == nil && [.stopped, .filled, .arrived].contains(latest.kind))) {
+            if compact && stopped { return "Orders stopped" }
+            if compact && latest.kind == .price { return "Price alert" }
+            return latest.message
+        }
+        if let run = orders.active {
+            let prefix = state.isPaused && !compact ? "Paused · " : ""
+            switch run.instruction {
+            case .purchase(let order):
+                let left = GameTimeText.interval(order.through.elapsedSeconds - date.elapsedSeconds)
+                if compact { return "Buy \(store.catalog.good(order.buy.item)) · \(left)" }
+                return "\(prefix)Buy \(order.buy.quantity) × \(store.catalog.good(order.buy.item)) · \(left) left"
+            case .route(let legs):
+                guard let leg = run.leg else { return "Check orders" }
+                let port = store.catalog.portName(leg.destination)
+                // FlightProgress owns the live countdown. A second timer
+                // could refresh a frame later, several game days at ×100.
+                let label = "\(prefix)Leg \(run.index + 1)/\(legs.count) · \(port)"
+                if let arrival = state.activeJourney?.arrivesAt {
+                    if compact { return "\(port) · \(GameTimeText.day(arrival))" }
+                    return "\(label) · ETA \(GameTimeText.stamp(arrival))"
+                }
+                let left = GameTimeText.interval(leg.departure.elapsedSeconds - date.elapsedSeconds)
+                if compact { return "\(port) · \(left)" }
+                return "\(label) · Depart in \(left)"
+            }
+        }
+        if state.isPaused { return compact ? "Paused" : "Paused · Time stays frozen while away" }
+        if compact { return GameTimeText.stamp(date) }
+        let watches = orders.watches.count
+        if watches > 0 { return "\(watches) price \(watches == 1 ? "alert" : "alerts") armed" }
+        if state.isTravelling { return state.passage != nil ? "Starliner service" : "In transit" }
+        return "Live · 1 day per second"
+    }
+}
