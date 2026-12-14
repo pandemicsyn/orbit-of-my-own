@@ -7,15 +7,19 @@ import UniformTypeIdentifiers
 
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 let catalog = root.appendingPathComponent("SpaceTrader/Assets.xcassets")
-let sheets = [
+// A nil cell is a retired study. The replacement has its own square source.
+let sheets: [(String, Int, [String?])] = [
     ("charters", 4, [
-        "jo-ibarra", "lale-okafor", "tess-lin", "jules-ortiz",
+        "jo-ibarra", nil, "tess-lin", "jules-ortiz",
         "sora-nadir", "mira-sen", "dev-park", "ari-bell"
     ]),
     ("departures", 3, [
-        "ines-batra", "rafi-haddad", "kofi-mensah",
-        "nell-ward", "ivo-novak", "emil-voss"
-    ])
+        "ines-batra", nil, "kofi-mensah",
+        nil, "ivo-novak", "emil-voss"
+    ]),
+    ("lale-okafor", 1, ["lale-okafor"]),
+    ("rafi-haddad", 1, ["rafi-haddad"]),
+    ("nell-ward", 1, ["nell-ward"])
 ]
 
 for (sheet, columns, names) in sheets {
@@ -29,13 +33,15 @@ for (sheet, columns, names) in sheets {
     // The first sheet has half-pixel boundaries. Inset before resampling
     // so a face never picks up the color of its neighbor.
     let cell = CGFloat(image.width) / CGFloat(columns)
+    let inset: CGFloat = names.count == 1 ? 0 : 3
     for (index, name) in names.enumerated() {
+        guard let name else { continue }
         let key = "character.passenger." + name
         let folder = catalog.appendingPathComponent(key + ".imageset")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent(key + ".png")
         let bounds = CGRect(x: CGFloat(index % columns) * cell, y: CGFloat(index / columns) * cell,
-                            width: cell, height: cell).insetBy(dx: 3, dy: 3)
+                            width: cell, height: cell).insetBy(dx: inset, dy: inset)
         guard let tile = image.cropping(to: bounds.integral),
               let context = CGContext(data: nil, width: 256, height: 256, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,

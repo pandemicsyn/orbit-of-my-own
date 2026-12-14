@@ -182,12 +182,12 @@
       "canvas": "256x256",
       "region": "shared",
       "file": "SpaceTrader/Assets.xcassets/character.passenger.lale-okafor.imageset/character.passenger.lale-okafor.png",
-      "source": "ArtSource/Passengers/charters.png",
+      "source": "ArtSource/Passengers/lale-okafor.png",
       "alphaUsage": "opaque",
       "status": "in-game",
       "generationDate": "2026-12-14",
       "promptNotes": "ArtSource/Passengers/PROMPTS.md",
-      "review": "Checked at 40 and 62 points alongside the captain roster."
+      "review": "Aerostat nursery and pressure collar at the cloud line. Checked at 40 and 62 points."
     },
     {
       "id": "character.passenger.tess-lin",
@@ -286,12 +286,12 @@
       "canvas": "256x256",
       "region": "shared",
       "file": "SpaceTrader/Assets.xcassets/character.passenger.rafi-haddad.imageset/character.passenger.rafi-haddad.png",
-      "source": "ArtSource/Passengers/departures.png",
+      "source": "ArtSource/Passengers/rafi-haddad.png",
       "alphaUsage": "opaque",
       "status": "in-game",
       "generationDate": "2026-12-14",
       "promptNotes": "ArtSource/Passengers/PROMPTS.md",
-      "review": "Checked at 40 and 62 points alongside the captain roster."
+      "review": "Heated culture cartridge in the Helios galley. Checked at 40 and 62 points."
     },
     {
       "id": "character.passenger.kofi-mensah",
@@ -312,12 +312,12 @@
       "canvas": "256x256",
       "region": "shared",
       "file": "SpaceTrader/Assets.xcassets/character.passenger.nell-ward.imageset/character.passenger.nell-ward.png",
-      "source": "ArtSource/Passengers/departures.png",
+      "source": "ArtSource/Passengers/nell-ward.png",
       "alphaUsage": "opaque",
       "status": "in-game",
       "generationDate": "2026-12-14",
       "promptNotes": "ArtSource/Passengers/PROMPTS.md",
-      "review": "Checked at 40 and 62 points alongside the captain roster."
+      "review": "Helios mail lock, scanning lens and packet in transit. Checked at 40 and 62 points."
     },
     {
       "id": "character.passenger.ivo-novak",

@@ -2,11 +2,11 @@
 
 The [passenger profiles](../../Packages/SpaceTraderKit/Sources/GameContent/PassengerProfile.swift) give each traveler a name, trade, short biography and permanent booking number. The [charters](../../Packages/SpaceTraderKit/Sources/GameContent/StartingShips.swift) supply the request and arrival lines. The biography is available for writing and art direction. Only the trip dialogue appears in the game.
 
-Both sheets were generated with built-in OpenAI ImageGen on 2026-12-14, from text alone. Each depicts a moment in a passenger’s day. Change where the camera is, the shape of the light and what the person is paying attention to. Compare new work with the [separate captain roster](../Captains/PROMPTS.md) at thumbnail size. Keep the originals and their prompts together.
+The two initial sheets were generated with built-in OpenAI ImageGen on 2026-12-14, from text alone. Each depicts a moment in a passenger’s day. Change where the camera is, the shape of the light and what the person is paying attention to. Compare new work with the [separate captain roster](../Captains/PROMPTS.md) at thumbnail size. Keep the originals and their prompts together.
 
 ## Catalog export
 
-Run `swift ArtSource/Passengers/export.swift` from the repository root on macOS. The [exporter](export.swift) reads the two original sheets in row order, trims the cell edges and packages 256 × 256 sRGB portraits. The app looks up one named asset per booking. Check its silhouette, expression and gaze at 62 points in Jobs and the receipt, and at 40 points in flight.
+Run `swift ArtSource/Passengers/export.swift` from the repository root on macOS. The [exporter](export.swift) trims eleven cells from the two sheets and uses three individual paintings to export fourteen 256 × 256 sRGB portraits. The app looks up one named asset per booking. Check its silhouette, expression and gaze at 62 points in Jobs and the receipt, and at 40 points in flight.
 
 | Booking ID | Passenger | Trade | Portrait |
 | ---: | --- | --- | --- |
@@ -24,6 +24,44 @@ Run `swift ArtSource/Passengers/export.swift` from the repository root on macOS.
 | 11 | Nell Ward | Postmistress | [nell-ward](../../SpaceTrader/Assets.xcassets/character.passenger.nell-ward.imageset/character.passenger.nell-ward.png) |
 | 12 | Ivo Novak | Ore assayer | [ivo-novak](../../SpaceTrader/Assets.xcassets/character.passenger.ivo-novak.imageset/character.passenger.ivo-novak.png) |
 | 13 | Emil Voss | Field recordist | [emil-voss](../../SpaceTrader/Assets.xcassets/character.passenger.emil-voss.imageset/character.passenger.emil-voss.png) |
+
+## Station portraits
+
+On 2026-12-14 we generated three paintings with built-in OpenAI ImageGen. The first reference for each was the original 256 × 256 portrait from [the initial roster](https://github.com/pandemicsyn/orbit-of-my-own/tree/1d64d69473c5d3363030773b040ddf07f1fc7bb8/SpaceTrader/Assets.xcassets). The second was the background for the passenger’s workplace. The studies remain on the sheets, where the exporter skips their cells.
+
+Each prompt begins with the following direction.
+
+```text
+Use case: stylized-concept. Produce ONE finished replacement passenger portrait for the indie interplanetary merchant game An Orbit of My Own. Exactly square, full bleed, no rounded corners, no frame, no text, no lettering or numbers, no logos, no watermark. A candid moment in a working science fiction civilization. This is a new painting of ONE adult from image 1. Image 1 is the old portrait, a reference for identity and pixel technique only. Preserve age, heritage, individual facial structure and personality. Completely redesign hairstyle, wardrobe, composition and setting as directed below. Image 2 is the actual game station, a reference for architecture and palette, not a literal backdrop to paste in.
+Style must be detailed hand-pixelled 1990s adventure game dialogue art. Paint as if on a fine 160 × 160 pixel grid enlarged with nearest neighbor. Clearly visible square pixels, crisp stair steps, economical hard-edged color clusters modeling the facial planes, rich painterly shadow shapes, graphic highlights, selective pixel dithering. Realistic human anatomy, tactile workwear, a bit of wear and grime. No vector art, no gradients or airbrush, no smooth photorealism, no soft focus, no 3D, no anime, no cartoon caricature. The face is always the star. Head and just the tops of shoulders, face fills about two thirds of the square’s height, legible eyes, nose and mouth at 40 pixels. Strong big light and dark shapes. Make the science-fiction setting obvious even at thumbnail size. No decorative HUD or UI, no extra people.
+```
+
+### [Nell Ward](nell-ward.png)
+
+The station reference is [Mercury Helios Forge](../../SpaceTrader/Assets.xcassets/port.mercury.helios.background.imageset/port_mercury_helios_background.png).
+
+```text
+NELL WARD, civilian postmaster, 67, at the Mercury Helios Forge interplanetary mail transfer lock. A spare, weathered woman with pale skin and a fine strong nose. Replace the librarian look entirely. Short, sharply swept white hair with clipped graphite sides and a hint of lilac rim light. Slightly bowed head, angular three-quarter view turned toward the LEFT, one eyebrow arched, lips pressed, giving a shrewd sideways evaluating look as she inspects a difficult delivery. A single thin, rectangular transparent CYAN scanning lens floats just in front of ONE eye, mounted on a tiny red and brushed-steel rail at her right temple. Both eyes distinct and visible. A few cyan light pips along the top rim, no text. No glasses or sunglasses. Cold reflected light across her cheekbones. Functional civilian cobalt courier jacket, high ribbed charcoal fabric collar, thick reinforced postal satchel strap and a conspicuous scuffed red magnetic clasp. No neck scarf or jewelry.
+Compose her face just right of center. At the left, through a hexagonal industrial dock window, unmistakable SILHOUETTE OF A SMALL MAIL SPACECRAFT with two bright cyan ion thrusters coming in above the curved sunlit cratered limb of Mercury against black starfield. A warm rim of sunlight on her white hair. Dark angular steel window braces and copper service pipes from image 2, a handful of orange berth lights. Avoid clutter. No paper, letters, wood, shelves, antique mail slots or old fashioned clothes. A tough professional at work.
+```
+
+### [Rafi Haddad](rafi-haddad.png)
+
+The station reference is [Mercury Helios Forge](../../SpaceTrader/Assets.xcassets/port.mercury.helios.background.imageset/port_mercury_helios_background.png).
+
+```text
+RAFI HADDAD, a burly Lebanese night baker in his fifties on Mercury’s Helios Forge, seen checking a sealed culture canister in the mess galley on the foundry night shift. His broad, kind face, deep-set brown eyes and large nose preserve his identity. His crown is bald, just a little salt-and-pepper hair on the sides. REMOVE the huge curled moustache entirely. Give him a very short, even black and silver cropped beard following the jaw and upper lip, and an old notch in his thick dark eyebrow. Calm, quiet satisfaction, eyes OPEN looking down and right in concentration at the glow. His head bent forward in near profile facing RIGHT, framed on the left side. No grin. An intimate shoulder-height view, not a heroic pose.
+A worn carbon-black thermal work smock with an orange insulated yoke and matte cream quilted heatproof bib fastened by two gunmetal clips. In the lower RIGHT corner his gloved hand cradles a palm-sized, chunky sci-fi bioreactor cartridge: transparent cylinder of bubbling GOLD sourdough culture between metal end caps with a short bright green gauge bar. A warm light from the culture illuminates his brow and cheeks from below. Keep the canister clear of his face. In the upper right, heavy angular alloy window ribs frame the station's huge vertical furnace beam striking a crucible, dark machinery and illuminated molten metal below. A bank of recessed galley heating cells and isolated turquoise controls, brilliant cyan rim light from overhead strip lighting. Big deliberate shapes like image 2. A working cook in a planetary foundry. NO ordinary bakery, brick or tile, bread, loaf, chef hat, white chef shirt, neckerchief, scarf, checks, twirled mustache, monocle, glasses, hats, helmets, spacesuit or armor.
+```
+
+### [Lale Okafor](lale-okafor.png)
+
+The station reference is [Venus Aerostat](../../SpaceTrader/Assets.xcassets/port.venus.aerostat.background.imageset/port_venus_aerostat_background.png).
+
+```text
+LALE OKAFOR, a Black Nigerian woman of 54, keeper of the pear nursery in a high-altitude floating habitat on Venus. Her face is round with full cheeks, lovely crow's feet, deep brown skin, a little gap between her front teeth. A spontaneous, warm open smile of delight, laugh lines and sparkling OPEN eyes. She is busy adjusting the hydroponics and turns back over her right shoulder toward us and LEFT to share a moment with someone just out of shot. Three quarter glance, NOT head tilted back. Framed right of center. Short silver microtwists gathered into three compact sculptural coiled knots running back along the crown, held with slim copper bands. No headscarf. One small bright magenta communications stud. Distinctive professional botanical engineer in a teal pressure-rated work overall; bold ivory ceramic pressure ring with a dark rubber gasket and a brass latch around her neck, and a small air hose coupled to the shoulder. She is indoors, no helmet. One tiny white five-petal pear blossom tucked into the strap. Keep her face very clear and dominant.
+In the open space on the LEFT show an unmistakable distant retrofuturistic Venus aerostat city: a massive streamlined teal-and-copper gas envelope with tiny lit windows and an industrial village suspended beneath it, floating above a sweeping gold sea of sunset clouds through a curved ribbed porthole. Use image 2’s teal, brass and cream. Bottom left: a little row of pear seedlings in enclosed hydroponic pods lit with a vivid violet grow strip. Rose-gold sunlight grazes her curls from the window; reflected purple light from grow lamps on the underside of her face. Rich petrol shadows. Keep the skycraft and cloud horizon bold enough to read small. NO garden backdrop or fruit still life, no dirt, no traditional apron, no rustic clothing, no hat, no visor, no glasses, no all-green background.
+```
 
 ## [First eight travelers](charters.png)
 
