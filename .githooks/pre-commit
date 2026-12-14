@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+# GUI clients on macOS may start Git without Homebrew on PATH.
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo 'Commit blocked. Install Gitleaks (brew install gitleaks) and try again.' >&2
+    exit 1
+fi
+
+exec gitleaks git --pre-commit --staged --redact --verbose --no-banner

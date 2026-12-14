@@ -1,0 +1,40 @@
+# An Orbit of My Own
+
+Trade cargo between ports, outfit your ship and time your departures as the
+planets move. The game runs on Mac, iPhone and iPad.
+
+## Play from source
+
+You can build and play for free. Open `SpaceTrader.xcodeproj` in Xcode,
+choose the `SpaceTrader` scheme, select **My Mac** or an iOS simulator, and
+press **⌘R**. See [Building and verification](BUILDING.md) for more options.
+
+## License
+
+The [software and documentation](LICENSE.md) use the **Functional Source
+License 1.1 (FSL-1.1-ALv2)**. You can use, modify and share the code under
+its terms, which restrict competing commercial uses. Each version becomes
+available under [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+on the second anniversary of its publication. The
+[initial import](https://github.com/pandemicsyn/orbit-of-my-own/commit/136b2a821dd937d0c5311aa991ac62de0ecf3e62)
+qualifies on December 14, 2028. Later versions have their own dates.
+
+The [artwork](ARTWORK-LICENSE.md) stays under a separate license. You can
+share the original artwork with free, noncommercial copies of the game,
+including builds with modified code. Selling a build that includes the
+artwork requires separate permission, even after its code qualifies for
+Apache 2.0.
+
+## Before your first commit
+
+Run these commands from the repository root in each new clone on macOS.
+
+```sh
+brew install gitleaks
+git config --local core.hooksPath .githooks
+```
+
+The [pre-commit hook](.githooks/pre-commit) runs Gitleaks on staged changes
+and redacts detected secrets in its output. It blocks the commit if it finds
+a potential secret or cannot run the scan. Remove any secret from the staged
+changes and stage the corrected files before retrying.
