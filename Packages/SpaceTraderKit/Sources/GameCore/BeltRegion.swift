@@ -112,9 +112,11 @@ public extension GameState {
         excavate(until: currentTime)
         let rush = region.assay(cycle, seed: worldSeed ?? 0)
             && currentTime >= start.addingDays(24) && currentTime < start.addingDays(84)
+        let remaining = max(0, site.ore - extracted / 12 - reserved)
+        let share = min(site.share + (rush ? 2 : 0), max(site.share, remaining))
         return BeltClaim(cycle: cycle, site: site, nextSite: next, opened: start, closes: closes,
-                         storesThrough: min(stores, closes), remaining: max(0, site.ore - extracted / 12 - reserved),
+                         storesThrough: min(stores, closes), remaining: remaining,
                          nextRequest: max(currentTime, request), isSlow: currentTime >= stores,
-                         rushEnds: rush ? start.addingDays(84) : nil, share: site.share + (rush ? 2 : 0))
+                         rushEnds: rush ? start.addingDays(84) : nil, share: share)
     }
 }

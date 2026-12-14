@@ -26,7 +26,19 @@ struct MenuBarReadout {
     let countdown: Countdown?
 
     init(state: GameState, catalog: GameCatalog) {
-        if state.isTravelling, let arrival = state.bookedArrival {
+        if let run = state.beltFlight {
+            inSpace = true
+            port = catalog.stations[run.hub]
+            let phase = run.phase(at: state.currentTime)
+            heading = "Belt · \(phase.rawValue)"
+            let home = catalog.portName(run.hub)
+            location = switch phase {
+            case .outbound: "\(home) → \(run.name)"
+            case .loading: run.name
+            case .returning: "\(run.name) → \(home)"
+            }
+            countdown = Countdown(label: "Back", start: run.departure, end: run.arrival)
+        } else if state.isTravelling, let arrival = state.bookedArrival {
             let passage = state.passage
             let trip = state.activeJourney
             let destination = trip?.destination ?? passage?.ticket.destination
@@ -127,7 +139,10 @@ struct MenuBarDashboard: View {
 
     private func panorama(_ reading: MenuBarReadout) -> some View {
         ZStack(alignment: .topLeading) {
-            if reading.inSpace {
+            if state.beltFlight != nil, let region = store.catalog.belt {
+                Image(region.background).resizable().interpolation(.none)
+                    .scaledToFill().accessibilityHidden(true)
+            } else if reading.inSpace {
                 space(reading.port)
             } else if let apron = reading.port?.interior?.apron {
                 Image(apron.rawValue).resizable().scaledToFill().accessibilityHidden(true)

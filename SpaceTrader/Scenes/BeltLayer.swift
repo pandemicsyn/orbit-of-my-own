@@ -13,6 +13,7 @@ final class BeltLayer: SKNode {
     private var lastProjection: OrbitMapProjection?
     private var lastTime: Double?
     private var drewTrojans = false
+    private var lastMasks = [CGRect]()
 
     init?(catalog: GameCatalog) {
         guard let belt = catalog.belt, let body = catalog.stations[belt.hub]?.body,
@@ -44,23 +45,30 @@ final class BeltLayer: SKNode {
         // Skip sub-pixel motion while a dock clock is at reading speed.
         // Use absolute display time on every seek, in either direction.
         let resize = lastProjection != projection
-        if let lastTime, !resize, drewTrojans == trojans,
-           abs(seconds - lastTime) < (reducedMotion ? 86_400 : 8_640) { return }
+        let step = reducedMotion ? 86_400.0 : 8_640.0
+        let sample = floor(seconds / step) * step
+        let masks = regions.map { $0.insetBy(dx: -3, dy: -3).integral }
+        let moved = lastTime != sample || resize || drewTrojans != trojans
+        guard moved || masks != lastMasks else { return }
         lastProjection = projection
-        lastTime = seconds
+        lastTime = sample
+        lastMasks = masks
         drewTrojans = trojans
-        let masks = regions.map { $0.insetBy(dx: -3, dy: -3) }
         for (index, rock) in field.rocks.enumerated() {
             let node = sprites[index]
             if resize {
                 let width = (1.7 + 2.7 * rock.magnitude) * projection.scale
                 node.size = CGSize(width: width, height: width * 0.86)
             }
-            guard (trojans || rock.group == .main), let location = rock.position(at: seconds) else {
-                node.isHidden = true
+            if moved {
+                guard (trojans || rock.group == .main), let location = rock.position(at: sample) else {
+                    node.isHidden = true
+                    continue
+                }
+                node.position = projection.project(location)
+            } else if !trojans && rock.group != .main {
                 continue
             }
-            node.position = projection.project(location)
             node.isHidden = masks.contains { $0.contains(node.position) }
         }
     }

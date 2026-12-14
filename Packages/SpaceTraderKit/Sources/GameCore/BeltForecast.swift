@@ -56,7 +56,8 @@ public extension GameTransferPlanner {
                 if missing > 0 { buying[offer.commodity] = missing }
             }
             guard let plan = try? state.loadPlan(for: route, buying: buying, offer: offer, catalog: catalog, planner: self),
-                  plan.affordable, best == nil || plan.forecast.net > best!.forecast.net else { continue }
+                  plan.affordable else { continue }
+            if let best, best.forecast.net >= plan.forecast.net { continue }
             best = plan
         }
         return best.map { .init(plan: $0, shiftNet: shiftNet) }
