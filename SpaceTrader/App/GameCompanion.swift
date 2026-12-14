@@ -1,0 +1,208 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+
+/// A native status item keeps its transient panel separate from SwiftUI's
+/// game windows. Only these windows belong to the saved captain. Dock Tour
+/// and the license preview have their own clocks.
+@MainActor
+final class GameCompanion: NSObject, NSPopoverDelegate {
+    static let gameID = "game"
+    let store: GameStore
+    private let links = NSHashTable<CompanionWindow.Link>.weakObjects()
+    private var item: NSStatusItem?
+    private let panel = NSPopover()
+    private var openWindow: OpenWindowAction?
+    private var active = false
+    private var pendingOrders = false
+    private var sleeping = false
+
+    init(store: GameStore) {
+        self.store = store
+        super.init()
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(refresh), name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        center.addObserver(self, selector: #selector(closing), name: NSWindow.willCloseNotification, object: nil)
+        center.addObserver(self, selector: #selector(suspend), name: NSApplication.willTerminateNotification, object: nil)
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(self, selector: #selector(suspend), name: NSWorkspace.willSleepNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
+    }
+
+    func update(phase: ScenePhase, openWindow: OpenWindowAction) {
+        self.openWindow = openWindow
+        active = phase == .active
+        if item == nil {
+            let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            status.button?.image = Self.insignia
+            status.button?.toolTip = "An Orbit of My Own"
+            status.button?.setAccessibilityLabel("An Orbit of My Own")
+            status.button?.target = self
+            status.button?.action = #selector(toggleDashboard)
+            item = status
+            panel.behavior = .transient
+            panel.animates = false
+            panel.delegate = self
+            panel.appearance = NSAppearance(named: .darkAqua)
+        }
+        refresh()
+    }
+
+    @objc private func toggleDashboard(_ button: NSStatusBarButton) {
+        guard !sleeping else { return }
+        guard !panel.isShown else { panel.close(); return }
+        store.startClock()
+        let dashboard = MenuBarDashboard(store: store) { [weak self] orders in
+            self?.showGame(orders: orders)
+        }
+        let host = NSHostingController(rootView: dashboard)
+        host.sizingOptions = [.preferredContentSize]
+        panel.contentViewController = host
+        panel.contentSize = host.view.fittingSize
+        button.state = .on
+        panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        panel.contentViewController?.view.window?.makeKey()
+        refresh()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        item?.button?.state = .off
+        panel.contentViewController = nil
+        refresh()
+    }
+
+    fileprivate func attach(_ link: CompanionWindow.Link) {
+        if link.window != nil { links.add(link) }
+        else { links.remove(link) }
+        // No observable changes during SwiftUI's view installation.
+        Task { @MainActor [weak self, weak link] in
+            guard let self else { return }
+            refresh()
+            if pendingOrders, let link, link.window != nil {
+                pendingOrders = false
+                link.orders()
+            }
+        }
+    }
+
+    @objc private func closing(_ notice: Notification) {
+        guard let window = notice.object as? NSWindow,
+              let link = links.allObjects.first(where: { $0.window === window }) else { return }
+        links.remove(link)
+        refresh()
+    }
+
+    @objc private func refresh() {
+        let gameVisible = links.allObjects.contains { link in
+            guard let window = link.window else { return false }
+            return active && window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+        }
+        updateClock(gameVisible: gameVisible, dashboardVisible: panel.isShown)
+    }
+
+    func updateClock(gameVisible: Bool, dashboardVisible: Bool) {
+        if sleeping || (!dashboardVisible && !gameVisible) {
+            // Leave a single wall-clock checkpoint. No background polling,
+            // accelerated time or second simulation to merge on wake.
+            store.enterBackground()
+        } else {
+            store.startClock()
+        }
+    }
+
+    @objc func suspend() {
+        sleeping = true
+        store.enterBackground()
+        panel.close()
+    }
+
+    @objc func wake() {
+        sleeping = false
+        refresh()
+    }
+
+    private func showGame(orders: Bool) {
+        panel.close()
+        // A transient status popover restores the previous app when it
+        // closes. Request activation after AppKit has completed that handoff.
+        DispatchQueue.main.async { [weak self] in self?.focusGame(orders: orders) }
+    }
+
+    private func focusGame(orders: Bool) {
+        let all = links.allObjects
+        let desks = all.filter(\.reviewing)
+        let games = orders && !desks.isEmpty ? desks : all
+        let front = NSApp.orderedWindows.lazy.compactMap { window in
+            games.first { $0.window === window }
+        }.first ?? games.first
+        if NSApp.isHidden { NSApp.unhide(nil) }
+        NSApp.activate(ignoringOtherApps: true)
+        let review = orders && !store.needsLicense
+        if let front, let window = front.window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+            refresh()
+            if review { front.orders() }
+        } else {
+            pendingOrders = review
+            openWindow?(id: Self.gameID)
+        }
+    }
+
+    /// The orbit and outbound Swift from the Independent Wings pin, reduced
+    /// to a single ink for both light and dark menu bars.
+    static let insignia: NSImage = {
+        let image = NSImage(size: NSSize(width: 19, height: 18), flipped: false) { _ in
+            NSColor.black.set()
+            let orbit = NSBezierPath()
+            orbit.appendArc(withCenter: NSPoint(x: 8, y: 8), radius: 6.5, startAngle: 77, endAngle: 372)
+            orbit.lineWidth = 1.8
+            orbit.lineCapStyle = .round
+            orbit.stroke()
+            NSBezierPath(ovalIn: NSRect(x: 4.7, y: 4.5, width: 5.6, height: 5.6)).fill()
+            let ship = NSBezierPath()
+            ship.move(to: NSPoint(x: 18.2, y: 17.5))
+            ship.line(to: NSPoint(x: 9, y: 13))
+            ship.line(to: NSPoint(x: 13, y: 12))
+            ship.line(to: NSPoint(x: 14, y: 8.5))
+            ship.close()
+            ship.fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
+}
+
+/// Observe only the windows we install this view in. Never infer identity
+/// from a title, a SwiftUI implementation class or the app's key window.
+struct CompanionWindow: NSViewRepresentable {
+    let companion: GameCompanion
+    let reviewing: Bool
+    let orders: () -> Void
+
+    final class Link: NSView {
+        weak var companion: GameCompanion?
+        var reviewing = false
+        var orders: () -> Void = {}
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            companion?.attach(self)
+        }
+    }
+
+    func makeNSView(context: Context) -> Link {
+        let link = Link()
+        link.companion = companion
+        link.reviewing = reviewing
+        link.orders = orders
+        return link
+    }
+
+    func updateNSView(_ view: Link, context: Context) {
+        view.reviewing = reviewing
+        view.orders = orders
+    }
+}
+#endif
