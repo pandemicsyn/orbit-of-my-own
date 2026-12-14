@@ -32,7 +32,7 @@ Two paid deliveries to the same port earn 5% more base pay on regular jobs bound
 
 ## 2. Make a plan worth coming back to
 
-**Playable.** The [offline clock](Packages/SpaceTraderKit/Sources/GamePersistence/OfflineReconciler.swift) runs at one game day per real minute while docked. Flights and approved orders run at one game day per real second. A signed captain can finish a flight or a booked Starliner itinerary while away. The simulation stops at the destination, including any prepaid connections along the way. The receipt shows payment, unsold cargo and the next loads. A docked absence still advances up to 365 game days.
+**Playable.** The [offline clock](Packages/SpaceTraderKit/Sources/GamePersistence/OfflineReconciler.swift) follows real time while docked. Flights and approved orders run at one game day per real second. A signed captain can finish a flight or a booked Starliner itinerary while away. The simulation stops at the destination, including any prepaid connections along the way. The receipt shows payment, unsold cargo and the next loads. A docked absence still advances up to 365 game days.
 
 **Verified.** A simulated overnight absence on the opening Economy flight produces the same receipt, ledger, board, correspondence and market state as arriving in the foreground. A connecting ticket reaches Venus with the original ship parked and one fare charged. Reloading the new checkpoint leaves both results unchanged.
 

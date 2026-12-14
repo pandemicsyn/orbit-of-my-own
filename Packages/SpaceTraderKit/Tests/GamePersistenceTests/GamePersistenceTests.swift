@@ -192,7 +192,7 @@ struct GamePersistenceTests {
     @Test
     func offlineProgressCapsAt365GameDays() throws {
         let envelope = SaveEnvelope(savedAtUnixSeconds: 0, state: scenario.initialState)
-        let reconciler = OfflineReconciler(clock: FixedClock(now: 86_400))
+        let reconciler = OfflineReconciler(clock: FixedClock(now: 366 * 86_400))
 
         let summary = try reconciler.reconcile(
             envelope,
@@ -202,7 +202,7 @@ struct GamePersistenceTests {
 
         #expect(summary.advancedGameSeconds == 365 * 86_400)
         #expect(summary.wasCapped)
-        #expect(summary.envelope.savedAtUnixSeconds == 86_400)
+        #expect(summary.envelope.savedAtUnixSeconds == 366 * 86_400)
     }
 
     @Test

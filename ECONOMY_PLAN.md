@@ -27,7 +27,7 @@ Choose **Dockworker** for this Cicada example. The same two deliveries work with
 4. Set a travel speed. On docking, **Ledger** opens with the payment and any unsold cargo. Selling the remaining items uses current bids and stops at each warehouse’s limit.
 5. Compare the next two loads on the receipt. Previewing a load costs nothing. Buy cargo and top up the tank separately, then confirm departure. After two fulfilled orders, **Ship** offers the utility slot.
 
-The dock runs at one game day per real minute. A 90-day board stays up for 90 minutes. Flights and approved orders run at one game day per second at ×1. The figures below use the exact opening timestamp, 1,600 cr and standard rates. [Backgrounds and standing](CAPTAINS_AND_EVENTS.md#regular-customers) can improve base pay, ship prices or fitting costs. Taking time to decide can change a bid, a bonus or a burn.
+Time at the dock passes one second per real second until you choose to wait, approve an order or leave. Flights and approved orders run at one game day per second at ×1. The figures below use the exact opening timestamp, 1,600 cr and standard rates. [Backgrounds and standing](CAPTAINS_AND_EVENTS.md#regular-customers) can improve base pay, ship prices or fitting costs. Taking time to decide can change a bid, a bonus or a burn.
 
 ### The opening decision
 

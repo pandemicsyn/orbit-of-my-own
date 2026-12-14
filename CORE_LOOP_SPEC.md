@@ -190,7 +190,7 @@ Advancing time updates every market. If the interval crosses `arrivesAt`, the ac
 
 Core simulation time is elapsed game seconds from the existing documented epoch. No package target reads `Date.now` directly.
 
-While docked with no approved orders, one real minute advances one game day. A board lasts 90 minutes. Travel, Starliners and approved orders run at one game day per second at ×1. The same pace applies while away. At the next decision the clock returns to dock pace or honors an order stop.
+While docked with no approved orders, one real day advances one game day. A 30-second look at Jobs costs 30 seconds. Travel, Starliners and approved orders run at one game day per second at ×1. The same pace applies while away. At the next decision the clock returns to dock pace or honors an order stop.
 
 The player can wait at port until a more efficient departure. The comparison includes waiting time, required top-up, reserve, expected net and any lost bonus or expired order. A flight preview moves only the display clock and leaves the ship docked.
 
@@ -299,6 +299,6 @@ These are valuable, but none is required to determine whether orbital timing plu
 
 ## Implementation record
 
-The six ports support spot trading, posted deliveries, fractional stock flows, immediate and future transfer quotes, explicit refuelling, sponsored recovery and two stored utility fittings. [Scheduled solo trading](ECONOMY_PLAN.md#trading-while-away) and manual play share the market, event calendar and delivery ledger. A single active ship travels on a coplanar, single-pass elliptic coast. Transit offers ×1, ×4, ×10 and ×100. The current playtest rate is one game day per real second at base speed.
+The six ports support spot trading, posted deliveries, fractional stock flows, immediate and future transfer quotes, explicit refuelling, sponsored recovery and two stored utility fittings. [Scheduled solo trading](ECONOMY_PLAN.md#trading-while-away) and manual play share the market, event calendar and delivery ledger. A single active ship travels on a coplanar, single-pass elliptic coast. Transit offers ×1, ×4, ×10 and ×100. Uncommitted dock time runs at real time. At ×1, one real second advances one game day of travel.
 
 The [captain and events plan](CAPTAINS_AND_EVENTS.md) records the ship and passenger designs and the next proposed simulation milestones. The [economy guide](ECONOMY_PLAN.md) records the first two trading decisions, assumptions and ten-year survey. The [build guide](BUILDING.md) covers isolated native tests and extended package checks. The [destination notes](DESTINATION_STORIES.md) describe Mercury, Venus and Callisto.
