@@ -33,7 +33,7 @@ Here’s one way to trade up from the Cicada. The [opening deliveries](ECONOMY_P
 
 The example uses standard rates and a 1,600 cr starting balance. Corporate Expats pay 4,750 cr for a Mule, or 2,650 cr after the Cicada trade-in.
 
-In the opening simulation, buying only the fuel needed leaves 3,803 cr at Earth-Luna and **903 cr after the exchange**. Filling the tank on Mars leaves 474 cr after the exchange. Both get the same full tank on the Mule. Prices and transfer windows move while you’re docked.
+In the opening simulation, buying only the fuel needed leaves 3,885 cr at Earth-Luna and **985 cr after the exchange**. Filling the tank on Mars leaves 468 cr after the exchange. Both get the same full tank on the Mule. Prices and transfer windows move while you’re docked.
 
 A third option is to keep the Cicada and fit a freight rack after two completed contracts. A rack adds 8 general hold units and costs 12 tank units. An auxiliary tank adds 18 tank units and costs 4 general hold units. Each ship has one utility slot and a separate builder mount. A new utility fitting costs 2,400 cr, or 1,920 cr for a Dockworker. Removing a part or trading in its ship puts the part in **local storage**. Reuse it at the same station for free.
 
@@ -77,7 +77,7 @@ Each ship can carry one builder system from its maker. A port sells the systems 
 
 | Maker | System | Price | Effect |
 | --- | --- | ---: | --- |
-| Kite | Dart | 1,850 cr | Shorter coast and 10% lower fuel rate |
+| Kite | Dart | 1,850 cr | Shorter flight and 10% lower fuel rate |
 | Kite | Longwing | 1,250 cr | 16 more tank units |
 | Meridian | Stacker | 2,750 cr | 12 more general hold units |
 | Meridian | Relay | 2,450 cr | 18% lower fuel rate |
@@ -88,7 +88,7 @@ Each ship can carry one builder system from its maker. A port sells the systems 
 
 ### Wear and service
 
-Economy, Standard and Express flights cost 1, 2 and 3 condition points on arrival. Flying longer than 1,800 game days costs one extra point. Protection reduces wear to a minimum of one point per flight until the hull reaches its floor of 36%. Waiting, parking and riding a Starliner cause no wear.
+Economy, Standard and Express flights cost 1, 2 and 3 condition points on arrival. Flying longer than 180 game days costs one extra point. Protection reduces wear to a minimum of one point per flight until the hull reaches its floor of 36%. Waiting, parking and riding a Starliner cause no wear.
 
 At 90% and above, the ship runs at its normal rate. Below 90%, each started group of three lost points adds 1% to the fuel rate, up to 18%. **Refit → Service** shows the fee, fuel savings and restored trade allowance before you pay. An overhaul restores 100% condition and leaves the loadout intact. At high condition you can safely wait.
 
@@ -119,7 +119,7 @@ Open **Starliners** and select the final destination. Compare **Lowest** and **E
 
 A single payment reserves the whole trip with at least a day between legs. Your ship parks at check-in. **Cancel** before the first departure for a full refund of what you paid and a return to your previous boarding state. Once underway, connections are automatic. You arrive on foot. Board a local ship, buy one, or take another liner. **Reports** stays available on foot for market prices, jobs, accounts and ticket history.
 
-From Ceres on day 12, a 150 cr ticket to Mars leaves on day 60 and arrives late on day 643. The trip takes about 6.3 real seconds at ×100, including the initial wait. Time returns to ×1 at the final stop. Markets continue through waits and flights. Offline progress uses ×1 through booked connections and stops at your destination. While docked, the limit is 365 game days per absence.
+From Ceres on day 12, a 150 cr ticket to Mars leaves on day 60 and arrives early on day 107. The trip takes about 95 real seconds at ×1 or just under a second at ×100, including the initial wait. Time returns to ×1 at the final stop. Markets continue through waits and flights. Offline progress uses ×1 through booked connections and stops at your destination. While docked, the limit is 365 game days per absence.
 
 **Stranded with no local ship?** If you cannot afford the cheapest ride to any of your ships, the hangar offers standby to that berth. You pay what’s left in your wallet, even zero. The port covers the rest. Once aboard, look for a sponsored delivery if you need help with fuel.
 

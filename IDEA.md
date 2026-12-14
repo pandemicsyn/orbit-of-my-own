@@ -109,7 +109,7 @@ The player should normally be allowed to depart outside the ideal window if the 
 
 ### Orbital-mechanics model
 
-The [current planner](CORE_LOOP_SPEC.md#orbital-and-transfer-mechanics) benchmarks each pair of orbits against a Hohmann transfer and solves a timed Lambert intercept for each burn. The player can preview the actual flight, compare its price with the next efficient departure, and see the tank reserve at arrival. An efficient window saves fuel. Waiting for it can delay a sale or cost a delivery bonus.
+The [current planner](CORE_LOOP_SPEC.md#orbital-and-transfer-mechanics) uses a Hohmann benchmark and a Lambert transfer to price each burn. A fictional ion drive shortens the trip based on distance and the ship’s performance. The player can preview the actual flight, compare its price with the next efficient departure, and see the tank reserve at arrival. An efficient window saves fuel. Waiting for it can delay a sale or cost a delivery bonus.
 
 ## Planetary economies
 

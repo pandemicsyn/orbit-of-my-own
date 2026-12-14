@@ -17,7 +17,7 @@ ShipHullDefinition(
 
 - Pick a stable, unique `hull.*` ID. Keep it when changing the display name. Use the existing station and commodity IDs in this file.
 - The hold includes the reserved bay. For a 60-unit tanker with 36 dedicated units, use `hold: 60` and `bay: .init(cells, capacity: 36)`. Other freight can fill 24 units. A frame or rack adds general space.
-- Set `burns` if the ship cannot fly all three profiles. Keep Economy available for recovery work. Tune `dryMass`, `driveRating`, `coastBias` and `expressCost` against the [network tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/HullNetworkTests.swift). Let the orbital solver calculate the intercept.
+- Set `burns` if the ship cannot fly all three profiles. Keep Economy available for recovery work. Tune `dryMass`, `driveRating`, `coastBias` and `expressCost` against the [network tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/HullNetworkTests.swift). A negative `coastBias` gives a packet a shorter flight, zero sets the Cicada baseline and positive values slow a freighter as it fills. The mass and rating set fuel use. Test full holds across several departure dates, including the Ceres–Callisto crossing, and check a drive refit still improves the stock hull. Let the orbital solver calculate the intercept.
 - The default builder mount accepts all systems for this manufacturer. Meridian ships inherit Stacker and Relay. Set `systems: [.relay]` to restrict the mount, or `systems: []` to omit it. Utility fittings are independent. Dealers sell parts that fit at least one model they stock.
 - Use [stockShip(id:serial:livery:)](Packages/SpaceTraderKit/Sources/GameCore/Shipyard.swift) for a demonstrator or a fresh hull. A purchase generates its own ID. Preview changes on a copy. Confirm through the normal game commands so the wallet, lockers, orders and save agree.
 
@@ -91,6 +91,6 @@ The [ownership suite](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/Shi
 
 ## Adding equipment
 
-An additional part for an existing builder needs a stable case and one specification in [ShipSystems.swift](Packages/SpaceTraderKit/Sources/GameCore/ShipSystems.swift), plus its `system.<case>` asset and [art record](ArtSource/SHIP_SYSTEMS.md). The specification supplies price, general hold or tank changes, percentage fuel saving, coast bias, wear protection and optional drive placement. The same definition supplies both the workshop and the planner. Explicitly restricted hulls opt in separately.
+An additional part for an existing builder needs a stable case and one specification in [ShipSystems.swift](Packages/SpaceTraderKit/Sources/GameCore/ShipSystems.swift), plus its `system.<case>` asset and [art record](ArtSource/SHIP_SYSTEMS.md). The specification supplies price, general hold or tank changes, percentage fuel saving, flight time adjustment, wear protection and optional drive placement. The same definition supplies both the workshop and the planner. Explicitly restricted hulls opt in separately.
 
 A new manufacturer also needs a `Shipbuilder` case, its mark and colors, and a default cabin sound. The compiler locates the exhaustive switches. Existing models from an existing builder require none of these changes.

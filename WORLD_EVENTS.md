@@ -9,7 +9,7 @@ Open **Wire** at the berth, in the hangar, on a flight or on a Starliner. On Mac
 3. **Review job** opens the freight board. Check the net for the whole hold. Load the missing parts, choose **Plan delivery**, buy the required tank fuel and sign at departure. You can also preview the loaded trip before buying.
 4. In flight, the radio picks up other reports. You can read them at any speed. At Ceres the receipt shows the payout and the days your shipment saved. Open the linked report to check the revised dates. An early delivery shortens this shutdown from 180 days to 60.
 
-The reference trip sells the spare machine at the opening price, carries exactly ten Water, and leaves Mars with four Machinery. The return costs 672 cr for the cargo and burns fuel worth 649 cr. The buyer pays 2,150 cr plus a 420 cr priority bonus for **1,249 cr net**. Prices, orbital geometry and deadlines continue to change while you decide. A late start can put this job out of reach.
+The reference trip sells the spare machine at the opening price, carries exactly ten Water, and leaves Mars with four Machinery. An Express return earns **1,234 cr net** after buying the four machines and accounting for fuel. The forecast includes the priority bonus. Prices, orbital geometry and deadlines continue to change while you decide. A late start can put this job out of reach.
 
 ## Project dispatches
 

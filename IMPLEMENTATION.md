@@ -72,8 +72,8 @@ Owns:
 
 - Keplerian positions and velocities at integer or fractional game time
 - Relative phase and bounded departure-window searches
-- Hohmann benchmarks and timed Lambert intercepts
-- Coast propagation, departure and capture effort, speed and fuel requirements
+- Hohmann and Lambert benchmarks for alignment and propellant cost
+- Ion drive timing by hull, load and burn, with a shared intercept, trajectory and speed for the map and instruments
 
 The module takes explicit game times. SpriteKit owns the radial display scale, projected heading, labels and route rendering. The map and SwiftUI flight instruments sample the same clock. See the [flight display](CORE_LOOP_SPEC.md#flight-display).
 

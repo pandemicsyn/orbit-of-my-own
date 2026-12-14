@@ -74,6 +74,13 @@ swift test --package-path Packages/SpaceTraderKit --filter MerchantCareerTests
 
 For silent native checks, append `SILENT_PREVIEW` to `SWIFT_ACTIVE_COMPILATION_CONDITIONS` alongside `$(inherited)` and any preview flags. This build skips the hardware output. Normal game preferences remain untouched. The sound tests still exercise their injected outputs.
 
+## Ceres and flight timing
+
+1. Start **Dockworker** or **Under My Own Name**. Browse the market for a minute. The clock should advance one minute at the dock. Pause, close and reopen to check that the same time holds.
+2. At Ceres, open **Belt** (⌘B) or use the Jobs posting. In the [opening comparison](MAIN_BELT.md#should-i-take-the-shift), try switching between Economy and Express after selling the Dockworker’s spare machine. Check the bonus and arrival date in both columns.
+3. Sign the supply run. The hold should lose one Food and one Machinery at handoff. Close the window en route and check the countdown in the [Mac dashboard](MENU_BAR.md). Reopen after the return. Inspect the single payment, ore share, fuel and next call. On iPad repeat across a background transition.
+4. In the live planner toggle **Belt → Jupiter Trojans**. Change burn, scrub forward and back and check that the chart, heading and arrival follow the selected trip. The [loaded hull tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/HullNetworkTests.swift) check the stock Swift, Pipit and Massif against their respective targets.
+
 ## Scheduled trading checks
 
 Use a separate save. **Pause** (⌘P) persists through a quit. Opening **Orders** (⌘O) holds a live quote only while the app is in the foreground. Close the desk and resume before testing an overnight run.

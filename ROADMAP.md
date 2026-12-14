@@ -1,10 +1,10 @@
 # An Orbit of My Own roadmap
 
-**December 2026.** Captain registration, regular customers, scheduled solo trading, a persistent pause, the [first sound pass](#sound-and-arrival-calls) and [ship ownership and customization](#3-ships-with-a-history) are playable on iPad and Mac. The first map experiments are a short shift out of Ceres, a second independent Belt port at Vesta and a first expedition beyond Jupiter to Titan.
+**December 2026.** The [Main Belt](MAIN_BELT.md) is open. A captain can fit a paid supply run between interplanetary departures, follow an ore seam through its lease and compare arrival bonuses before leaving Ceres. The [Mac menu bar](MENU_BAR.md) follows the same captain when the window is closed. An idle day in port lasts one real day.
 
 **Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [six working ports](ArtSource/PORTS.md), [six commodities, 49 standing contracts and a project export](ECONOMY_PLAN.md), [eleven hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
 
-The first five passes are playable. The [Ceres refinery](#4-permanent-projects) gives the new ships a nearby reason to trade. Two directions remain open for the next pass. Try a [short shift in the Belt](#start-at-ceres) for the solo captain, or put a second ship to work with [one hired captain](#6-first-hired-captain).
+The first five passes are playable, including [ship ownership and customization](#3-ships-with-a-history) and [sound](#sound-and-arrival-calls). The [Ceres refinery](#4-permanent-projects) gives the new ships a nearby reason to trade. The next expansion could add a [permanent port at Vesta](#start-at-ceres) or put a second ship to work with [one hired captain](#6-first-hired-captain).
 
 **Finishing a milestone.** After each major roadmap item passes the [relevant checks](BUILDING.md), merge the work into `main` and push to `origin`.
 
@@ -63,7 +63,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **Playable.** Each hull has a permanent registration and a record of its owners, work, service and modifications. Use [Hangar](SHIPS_AND_STARLINERS.md#make-a-ship-your-own) to name a ship, paint it, inspect lifetime earnings or try a builder system alongside a utility fitting. Compare loaded flights and wear before spending. **Shipyard → Used** shows an inspected local hull beside the cost of a new one. A captain can buy back a recent trade-in with its identity intact.
 
-**Verified.** In the [ownership tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipOwnershipTests.swift), a Relay-equipped Cicada earns more per day than a Mule on an Economy machinery run from Mars to Ceres. The Mule wins on Standard. A trial ship added through [one catalog entry](ADDING_SHIPS.md) inherits the same equipment, ownership, pricing and flight rules. Foreground and scheduled arrivals update the same record.
+**Verified.** In the [ownership tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipOwnershipTests.swift), a Mule earns more per day on an Economy machinery run from Mars to Ceres. A Relay-equipped Cicada wins on Standard. A trial ship added through [one catalog entry](ADDING_SHIPS.md) inherits the same equipment, ownership, pricing and flight rules. Foreground and scheduled arrivals update the same record.
 
 **Architecture pass complete.** [Freight and customer stories](ADDING_FREIGHT_AND_STORIES.md) use permanent IDs. A signed job keeps its price and deadlines through a balance change. A planned job stops for review if its terms change. [New specialists](ADDING_SHIPS.md#qualify-a-new-specialist) qualify by equipment. On load, the game recalculates each ship’s capacity and [protects a rejected save](BUILDING.md#save-recovery) before writing a new career.
 
@@ -93,13 +93,9 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 ### Start at Ceres
 
-[Ceres is already in the Main Belt](https://science.nasa.gov/dwarf-planets/ceres/facts/). Give the region two scales of work.
+**Playable.** [Ceres is in the Main Belt](https://science.nasa.gov/dwarf-planets/ceres/facts/). The [Lantern Cooperative](MAIN_BELT.md) moves between three short leases. Run food and machinery from the station, reserve fuel to get back and bring an ore share to the Arcadia foundries. A rich seam attracts a buyer. A missed supply slows extraction. Signed terms survive a lease change. Storage, parking and passenger service stay at Ceres.
 
-**First experiment, after scheduled travel.** A crew working close to Ceres offers a paid supply run. Take them food and machinery in a Cicada, collect a share of the Iron Ore and make it back for the Mars departure. Ceres already has cheap ore. The real prize is carrying your share onward to the Arcadia foundries. Show the net and arrival time for both plans, including the option to skip the shift and leave now.
-
-Give the claim finite output, a supply requirement and a closing date. A missed resupply slows extraction. A rich seam attracts buyers. Reserve fuel for the trip home and honor signed jobs through closure. Keep storage, parking and passenger service at the hub.
-
-**Playtest.** Does a captain waiting for a cheap burn take the shift, then turn it down when a priority departure opens? If the answer is always the same, tune the shift before adding more claims.
+**Playtest.** On day 12, sell the Dockworker’s spare machine and compare departures to Mars. Serving the crew first raises Economy net by 196 cr. With Express, leaving now protects a priority bonus and pays 12 cr more. The [regression test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/BeltTests.swift) checks both choices on the same posting.
 
 **Next independent Belt port.** Try **Vesta** as a machine shop that buys ore and water and ships replacement machinery back to the mines. Give it its own solar orbit, parts backlog, authority and dock. When a strike stalls the Mars workshops, do captains reroute to Vesta or wait for Mars to reopen? Consider Pallas once a different shortage justifies it.
 
@@ -114,15 +110,24 @@ Give the claim finite output, a supply requirement and a closing date. A missed 
 
 ### Model the belts at three levels
 
-- **System view.** Draw the Main Belt as a sparse band between Mars and Jupiter. Generate varied orbits from a fixed seed and derive positions from game time. Keep labels and intercepts clear. Decorative rocks need no markets, collision rolls or individual save records. Show [Jupiter’s Trojans](https://science.nasa.gov/solar-system/asteroids/facts/) as two optional groups ahead of and behind Jupiter.
-- **Regional view.** Expand a hub into nearby services and active claims. Show supply, remaining output, expiry and the cost of getting back. Give local hops explicit time and fuel costs on the same clock as interplanetary travel.
+- **System view, playable.** A sparse band of 420 rocks moves between Mars and Jupiter. The [chart](SpaceTrader/Scenes/BeltLayer.swift) derives positions from the seed and game time. Switch [Jupiter’s Trojans](https://science.nasa.gov/solar-system/asteroids/facts/) on or off. Two groups of 42 lead and trail Jupiter. Decorative rocks need no save records.
+- **Regional view, playable.** Ceres shows the working site, remaining ore, resupply date, buyer and both legs of a local flight. The [claim](Packages/SpaceTraderKit/Sources/GameCore/BeltRegion.swift) follows the same clock as the market.
+
 - **Flight planner.** Independent bodies need their own orbital positions, intercepts and departure windows. Sharing a belt tells you little about travel time. The [map](SpaceTrader/Scenes/SystemMapScene.swift) currently selects the first station on a body and the [solar transfer calculator](Packages/SpaceTraderKit/Sources/OrbitalMechanics/DeterministicTransferCalculator.swift) rejects orbits with equal semi-major axes. Add station selection and local quotes for cargo and passengers before opening a second Jovian port.
 
 ### A check on distance
 
-In an Economy flight test, the opening Ceres → Mars run took **648 game days**. Ceres → a [Vesta-scale orbit](https://science.nasa.gov/asset/hubble/compass-and-scale-image-for-vesta/) took **880–1,608 days**. Callisto → a [Saturn-scale orbit](https://science.nasa.gov/saturn/facts/) took **4,442–9,794 days**. Every sampled leg fit the Cicada’s tank, including immediate returns after refueling. Even the shortest of those Saturn runs spans more than a decade of game time. Before opening Titan, test whether a player still cares about the customers and projects they left behind.
+The [ion drives](CORE_LOOP_SPEC.md#transfer-quote) shorten flights while preserving the existing planets, fuel costs and efficient departure windows. On day 12 the Cicada reaches Mars from Ceres in 107 days on Economy or 73 on Express.
 
-The test used the current calculator, departure on day 12, Economy, 20 occupied hold units and a full tank per leg. The two hypothetical destinations used circular orbits of 2.36 and 9.5 AU, periods scaled from Earth by radius to the power 1.5, and 24 equally spaced starting phases each. These are sample ranges for design work. Actual stations still need authored orbits, prices, deadlines and balance tests.
+| Stock hull | Longest sampled flight with a full load | Time at ×1 |
+| --- | ---: | ---: |
+| Swift | 43.3 days | 43 s |
+| Pipit | 59.8 days | 60 s |
+| Cicada | 165.3 days | 2 min 45 s |
+| Mule | 210.7 days | 3 min 31 s |
+| Massif | 354.7 days | 5 min 55 s |
+
+The sample checked all eleven stock hulls on all 30 directed routes and supported burns every 37 days from day 12 through day 5,250. It excludes quotes beyond tank capacity and time spent waiting for a window. All five maxima came on the Ceres–Callisto route with Economy. Repeat this check before opening a new port. A run to Titan still needs a reason to stay away, a buyer at the far end and a way home.
 
 ### Before opening a permanent port
 

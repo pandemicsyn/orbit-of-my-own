@@ -5,6 +5,14 @@ as the planets move. Your captain’s background determines your [first ship
 and opening job](SHIPS_AND_STARLINERS.md#first-ships). The game runs on Mac,
 iPhone and iPad.
 
+## First run
+
+[Download a Mac prerelease](https://github.com/pandemicsyn/orbit-of-my-own/releases).
+Choose **Under My Own Name** to pilot a Pipit or **Dockworker** for a Cicada.
+At Ceres, open [Belt](MAIN_BELT.md) for a local supply run or take a
+[delivery to Mars](ECONOMY_PLAN.md#play-the-first-two-deliveries).
+On Mac, close the game window and follow the flight from the [menu bar](MENU_BAR.md).
+
 ## Play from source
 
 You can build and play for free. Open `SpaceTrader.xcodeproj` in Xcode,
