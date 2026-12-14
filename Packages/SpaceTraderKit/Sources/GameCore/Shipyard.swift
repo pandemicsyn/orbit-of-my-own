@@ -11,13 +11,15 @@ public enum Shipbuilder: String, Codable, Sendable, CaseIterable {
 /// Certifications are independent of model, manufacturer, and free space.
 /// The bay and volume checks still apply to each load.
 public enum ShipCapability: String, CaseIterable, Codable, Sendable {
-    case secureMail, refrigeration, bulkCells
+    case secureMail, refrigeration, bulkCells, passengerBerth, externalLift
 
     public var title: String {
         switch self {
         case .secureMail: "Sealed mail vault"
         case .refrigeration: "Refrigerated hold"
         case .bulkCells: "Bulk cell handling"
+        case .passengerBerth: "1 passenger berth"
+        case .externalLift: "External lift frame"
         }
     }
 }
@@ -59,6 +61,9 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
     public let expressCost: Double
     public let asset: String
     public let design: ShipDesign
+    /// A refit can keep hardware from a previous builder until it is removed.
+    /// New installations, dealer stock and locker refits use `systems` only.
+    let retainedSystems: Set<ShipSystem>
     private let allowedSystems: [ShipSystem]?
     public var systems: [ShipSystem] {
         builder.systems.filter { allowedSystems?.contains($0) ?? true }
@@ -71,7 +76,8 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
         hold: Int = 24, tank: Int = 80, price: Int = 0, dealers: [StationID] = [],
         bay: CargoBay? = nil, capabilities: Set<ShipCapability> = [], burns: [BurnProfile] = BurnProfile.allCases,
         dryMass: Int = 0, driveRating: Int = 0, coastBias: Double = 0, expressCost: Double = 1,
-        asset: String? = nil, design: ShipDesign = .init(), systems: [ShipSystem]? = nil
+        asset: String? = nil, design: ShipDesign = .init(), systems: [ShipSystem]? = nil,
+        retainedSystems: Set<ShipSystem> = []
     ) {
         self.id = id
         self.displayName = displayName
@@ -94,6 +100,7 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
         self.asset = asset ?? "ship.\(slug).docked"
         self.design = design
         self.allowedSystems = systems
+        self.retainedSystems = retainedSystems
     }
 
     public func stockShip(id: ShipID, serial: Int, livery: ShipLivery = .factory) -> ShipState {
@@ -103,6 +110,13 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
         )
         if livery != .factory { ship.record.livery = livery }
         return ship
+    }
+}
+
+public extension GameCatalog {
+    /// The dealer, tour and surveys share a stable order for equal-priced ships.
+    var hullsByPrice: [ShipHullDefinition] {
+        hulls.values.sorted { ($0.price, $0.id.rawValue) < ($1.price, $1.id.rawValue) }
     }
 }
 

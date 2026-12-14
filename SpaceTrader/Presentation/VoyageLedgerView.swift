@@ -134,6 +134,9 @@ struct VoyageLedgerView: View {
                     Text("Deadline missed. Reserved space released. Cargo remains available for spot sale.")
                         .font(.callout).foregroundStyle(PortPalette.warning)
                 } else {
+                    if let guest = receipt.manifest.passenger {
+                        CabinNote(guest: guest, arrived: true)
+                    }
                     let bonus = receipt.deliveryPayment - job.lane.payment
                     Text("\(job.lane.name) paid \(receipt.deliveryPayment.credits)\(bonus > 0 ? " including \(bonus.credits) bonus" : "").")
                         .font(.callout.bold()).foregroundStyle(PortPalette.good)
@@ -242,15 +245,18 @@ struct VoyageLedgerView: View {
             if manifest.sponsored {
                 AccountLine("Sealed delivery", receipt.deliveryPayment.credits)
             }
-            if receipt.sales.count > 1 || manifest.sponsored || receipt.sales.first?.kind == .surrender {
-                ForEach(Array(receipt.sales.enumerated()), id: \.offset) { _, sale in
-                    let kind = sale.kind == .contract ? "Job" : sale.kind == .spot ? "Spot" : "Surrender"
-                    AccountLine("\(kind) · \(sale.basis.quantity) × \(dock.catalog.good(sale.basis.commodity))", sale.proceeds.credits)
-                }
+            if let passenger = manifest.passenger, receipt.passengerFare > 0 {
+                AccountLine("Passenger · \(passenger.name)", receipt.passengerFare.credits)
             }
-            if let sale = receipt.sales.first, receipt.sales.count == 1, !manifest.sponsored, sale.kind != .surrender {
+            if let sale = receipt.sales.first, receipt.sales.count == 1, !manifest.sponsored,
+               receipt.passengerFare == 0, sale.kind != .surrender {
                 AccountLine("\(sale.basis.quantity) × \(dock.catalog.good(sale.basis.commodity)) proceeds", receipt.proceeds.credits)
             } else {
+                ForEach(Array(receipt.sales.enumerated()), id: \.offset) { _, sale in
+                    let kind = sale.kind == .contract ? "Job" : sale.kind == .spot ? "Spot" : "Surrender"
+                    let amount = sale.kind == .contract ? receipt.freightPayment : sale.proceeds
+                    AccountLine("\(kind) · \(sale.basis.quantity) × \(dock.catalog.good(sale.basis.commodity))", amount.credits)
+                }
                 AccountLine("Proceeds", receipt.proceeds.credits)
             }
             AccountLine("Cost of cleared goods", (-receipt.realizedBasis).credits)
@@ -312,7 +318,7 @@ struct CaptainCashFlow: View {
         return VStack(alignment: .leading, spacing: 9) {
             SectionLabel("Cash flow", detail: "All ports")
             AccountLine("Spot proceeds", cash.spotSales.credits)
-            AccountLine("Delivery pay", cash.deliveries.credits)
+            AccountLine("Delivery pay & cabin fares", cash.deliveries.credits)
             AccountLine("Stock purchases", (-cash.stockBought).credits)
             AccountLine("Pump purchases", (-cash.propellant).credits)
             AccountLine("Equipment", (-cash.fittings).credits)

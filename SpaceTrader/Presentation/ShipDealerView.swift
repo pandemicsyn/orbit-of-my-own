@@ -5,12 +5,18 @@ import SwiftUI
 struct ShipDealerView: View {
     let harbor: Harbor
     private enum Inventory: String, CaseIterable { case local = "New", used = "Used", all = "All models" }
+    private enum CatalogOrder: String, CaseIterable { case builder = "By builder", price = "By price" }
     @State private var inventory = Inventory.local
+    @State private var order = CatalogOrder.builder
     @State private var selection: ShipHullID?
     @State private var usedSelection: ShipID?
     private var catalog: GameCatalog { harbor.catalog }
-    private var models: [ShipHullDefinition] { inventory == .all ? harbor.models : harbor.localStock }
-    private var current: ShipHullDefinition? { selection.flatMap { catalog.hulls[$0] } ?? models.first }
+    private var grouped: Bool { inventory == .all && order == .builder }
+    private var current: ShipHullDefinition? {
+        if let selection { return catalog.hulls[selection] }
+        if inventory == .local { return harbor.localStock.first }
+        return grouped ? harbor.builders.first?.models.first : harbor.models.first
+    }
     private var used: [UsedShip] { harbor.state.usedShips(at: harbor.port, catalog: catalog) }
 
     private func reset() {
@@ -36,9 +42,11 @@ struct ShipDealerView: View {
                     Text("Dealer stock changes on \(GameTimeText.day(harbor.state.nextUsedRotation)). Your last three trade-ins at this port stay until bought back or replaced.")
                         .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                         .padding(.horizontal, 16).padding(.top, 12)
+                } else if inventory == .all {
+                    systemCatalog
                 } else {
-                    HarborLabel(title: inventory == .all ? "System catalog" : "In stock at \(harbor.location)", detail: "Full tank")
-                    ForEach(models) { hull in row(hull) }
+                    HarborLabel(title: "In stock at \(harbor.location)", detail: "Full tank")
+                    ForEach(harbor.localStock) { hull in row(hull) }
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     if let ship = harbor.player.boardedShip, let model = catalog.hulls[ship.hull] {
@@ -79,6 +87,46 @@ struct ShipDealerView: View {
         }
         .selectionSound(selection)
         .selectionSound(usedSelection)
+        .selectionSound(order)
+    }
+
+    @ViewBuilder private var systemCatalog: some View {
+        HStack(spacing: 6) {
+            InstrumentLabel("\(harbor.models.count) models", tone: PortPalette.secondaryInk)
+            Spacer(minLength: 0)
+            Menu {
+                Picker("Catalog order", selection: $order) {
+                    ForEach(CatalogOrder.allCases, id: \.self) { Text($0.rawValue) }
+                }
+            } label: {
+                Label(order.rawValue, systemImage: "arrow.up.arrow.down")
+                    .font(.callout.weight(.semibold))
+                    .frame(minHeight: 43)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .tint(PortPalette.brass)
+            .accessibilityIdentifier("dealer.sort")
+        }
+        .padding(.horizontal, 15).frame(minHeight: 44)
+        .overlay(alignment: .bottom) { DockRule() }
+
+        if grouped {
+            ForEach(harbor.builders, id: \.builder) { group in
+                HStack(spacing: 9) {
+                    BuilderMark(builder: group.builder).frame(width: 22, height: 15)
+                    InstrumentLabel(group.builder.rawValue, tone: group.builder.livery)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                }
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 37, alignment: .leading)
+                .background(PortPalette.instrument)
+                .overlay(alignment: .bottom) { DockRule() }
+                .accessibilityAddTraits(.isHeader)
+                ForEach(group.models) { hull in row(hull) }
+            }
+        } else {
+            ForEach(harbor.models) { hull in row(hull) }
+        }
     }
 
     private func usedRow(_ sale: UsedShip, model: ShipHullDefinition, selected: Bool) -> some View {
@@ -119,15 +167,19 @@ struct ShipDealerView: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            BuilderMark(builder: hull.builder)
-                                .frame(width: 16, height: 11)
-                                .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+                            if !grouped {
+                                BuilderMark(builder: hull.builder)
+                                    .frame(width: 16, height: 11)
+                                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+                            }
                             Text(hull.displayName).font(.system(size: 17, weight: .bold))
                             Spacer(minLength: 0)
                             Text(harbor.state.purchasePrice(for: hull).credits).font(.system(size: 14, weight: .bold, design: .monospaced))
                                 .foregroundStyle(local ? PortPalette.brass : PortPalette.secondaryInk)
                         }.lineLimit(1).minimumScaleFactor(0.77)
-                        Text(hull.role).font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
+                        Text(hull.role + (hull.capabilities.contains(.passengerBerth) ? "  ·  1 passenger" : ""))
+                            .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
+                            .lineLimit(1).minimumScaleFactor(0.78)
                         Text(local ? "\(hull.hold) hold  ·  \(hull.tank) tank" :
                              hull.dealers.map(catalog.portName).joined(separator: "  /  "))
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
@@ -439,6 +491,10 @@ private struct FlightTrialView: View {
                         DockRule()
                         AccountLine(forecast.manifest.contract?.lane.name ?? "Spot estimate",
                                     forecast.net.netText + " • " + forecast.ratePerDay.rateText, color: forecast.net.netColor)
+                        if let guest = forecast.manifest.passenger {
+                            Label("\(guest.name) · \(guest.fare.credits) fare included", systemImage: "person.fill")
+                                .font(.caption.weight(.medium)).foregroundStyle(PortPalette.keyLight)
+                        }
                         if forecast.unsold > 0 {
                             Text("\(forecast.unsold) items remain aboard after arrival sales.")
                                 .font(.caption).foregroundStyle(PortPalette.warning)

@@ -91,7 +91,7 @@ extension FreightOffer {
     func hasCurrentTerms(in catalog: GameCatalog) -> Bool {
         if eventID != nil { return true }
         guard var current = definition(in: catalog) else { return false }
-        current.name = lane.name
+        current.adoptCopy(from: lane)
         return current == originalLane
     }
 }
@@ -141,7 +141,8 @@ extension GameState {
             return
         }
         try checkSnapshot(signed, catalog: catalog)
-        guard signed.isOpen(at: flight.departedAt), flight.arrivesAt <= signed.dueAt,
+        guard let ship = player.boardedShip, signed.lane.accepts(catalog.hulls[ship.hull]),
+              signed.isOpen(at: flight.departedAt), flight.arrivesAt <= signed.dueAt,
               let basis = try player.boardedShip?.basis(of: signed.commodity, quantity: signed.quantity),
               sales == [CargoSale(basis: basis, proceeds: signed.payout(at: flight.arrivesAt), kind: .contract)]
         else { throw invalid }

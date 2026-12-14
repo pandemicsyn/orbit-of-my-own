@@ -72,10 +72,11 @@ struct Dock {
     var port: StationID { station.id }
     var desk: FreightDesk { FreightDesk(state: state, catalog: catalog, planner: store.transferPlanner) }
 
-    /// Match the job board and initial market selection to this ship. Keep
-    /// the small starting deliveries in the order posted by port control.
+    /// The first lead comes from the signed captain's equipment. After
+    /// that, offer suitable work for the ship actually at this counter.
     var featuredOrder: FreightOffer? {
-        guard let hull = catalog.hulls[ship.hull], hull.id.rawValue != "hull.cicada",
+        if let dispatch = state.firstDispatch(in: catalog) { return dispatch }
+        guard let hull = catalog.hulls[ship.hull],
               let lane = catalog.suggestedLane(for: hull, from: port, among: state.board.offers.map(\.lane)) else { return nil }
         return state.board.offers.first { $0.lane.id == lane.id }
     }
@@ -94,8 +95,8 @@ struct Dock {
 }
 
 extension GameCatalog {
-    /// Give a specialist its own work first, otherwise demonstrate the
-    /// largest matching shipment. Flights and prices are checked separately.
+    /// Demonstrate the ship's opening job at its home port. Then prefer
+    /// specialist work and larger loads. Flights and prices are checked separately.
     func suggestedLane(for hull: ShipHullDefinition, from port: StationID, among lanes: [FreightLane]) -> FreightLane? {
         func volume(_ lane: FreightLane) -> Int {
             lane.quantity * (commodities[lane.commodity]?.cargoUnitsPerItem ?? 0)
@@ -104,6 +105,8 @@ extension GameCatalog {
             $0.origin == port && $0.accepts(hull) &&
             (hull.bay == nil || hull.bay?.commodity == $0.commodity) && (1...hull.hold).contains(volume($0))
         }
+        let opening = Set(starts.values.filter { $0.hull == hull.id }.map(\.dispatch))
+        if let lead = suitable.first(where: { opening.contains($0.id) }) { return lead }
         return suitable.max { a, b in
             if a.isSpecialist != b.isSpecialist { return !a.isSpecialist }
             return volume(a) < volume(b)

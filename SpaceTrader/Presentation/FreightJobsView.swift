@@ -12,10 +12,7 @@ struct OpeningDispatch: View {
     private var short: Bool { condensed || dock.compact }
 
     var body: some View {
-        if dock.state.ledger.voyages.isEmpty, dock.ship.id.rawValue == "ship.player.cicada",
-           let first = dock.state.board.offers.first(where: {
-               $0.lane.id == .arcadiaCoolant
-           }),
+        if let first = dock.state.firstDispatch(in: dock.catalog),
            let job = FreightDesk(
                state: dock.state, catalog: dock.catalog, planner: dock.store.transferPlanner,
                destinations: [first.destination]
@@ -67,6 +64,8 @@ struct OpeningDispatch: View {
 
     private func dispatch(_ job: JobPreview) -> some View {
         let first = job.offer
+        let destination = dock.catalog.portName(first.destination)
+        let cargo = dock.catalog.good(first.commodity).lowercased()
         let machinery = CommodityID(rawValue: "commodity.machinery")
         let spare = dock.ship.lots.contains { $0.commodity == machinery && $0.opening }
         let sale = try? dock.state.orderQuote(.sell, commodity: machinery, quantity: 1,
@@ -74,7 +73,7 @@ struct OpeningDispatch: View {
         let bestPayout = job.options.map { first.payout(at: GameTime(elapsedSeconds: $0.arrivalElapsedSeconds)) }.max()
         let bonus = (bestPayout ?? first.lane.payment) - first.lane.payment
         return VStack(alignment: .leading, spacing: short ? 6 : 12) {
-            Button { dock.show(.jobs) } label: {
+            Button { dock.reviewJob(first) } label: {
                 HStack(spacing: 7) {
                     Text(first.lane.name).font(.system(size: short ? 16 : 19, weight: .bold))
                     Spacer(minLength: 0)
@@ -86,8 +85,14 @@ struct OpeningDispatch: View {
                 .contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityHint("View freight jobs")
             VStack(alignment: .leading, spacing: 3) {
-                Text("Mars needs \(first.quantity) water by \(GameTimeText.day(first.dueAt)).")
-                if bonus > 0 {
+                if let guest = first.lane.passenger {
+                    Label("\(guest.name)  ·  \(destination)", systemImage: "person.fill")
+                        .foregroundStyle(PortPalette.keyLight)
+                    Text("\(first.quantity) \(cargo) by \(GameTimeText.day(first.dueAt)) · \(guest.fare.credits) fare included")
+                } else {
+                    Text("\(destination) needs \(first.quantity) \(cargo) by \(GameTimeText.day(first.dueAt)).")
+                }
+                if bonus > 0 && first.lane.passenger == nil {
                     Text("Up to \(bonus.credits) extra for speed.").foregroundStyle(PortPalette.secondaryInk)
                 }
             }
@@ -131,7 +136,7 @@ struct OpeningDispatch: View {
                     }
                 }
             } else {
-                Button("Compare burns to Mars") {
+                Button("Compare burns to \(destination)") {
                     let direct = job.options.first { $0.departureElapsedSeconds == dock.state.currentTime.elapsedSeconds }
                     let burn = direct?.burnProfile ?? job.best?.forecast.quote.burnProfile ?? .economy
                     dock.plan(PlannerIntent(destination: first.destination, burn: burn, job: first, preferWindow: direct == nil))
@@ -154,7 +159,7 @@ struct OpeningDispatch: View {
             .lineLimit(1).minimumScaleFactor(0.72)
         }
         .buttonStyle(StationKeyStyle())
-        .accessibilityLabel("Load \(order.quantity) water \(spot ? "including spot cargo" : "for job") for \(order.total.credits)")
+        .accessibilityLabel("Load \(order.quantity) \(dock.catalog.good(order.commodity)) \(spot ? "including spot cargo" : "for job") for \(order.total.credits)")
         .accessibilityIdentifier(spot ? "dispatch.spot" : "dispatch.job")
     }
 
@@ -303,13 +308,12 @@ struct FreightJobsView: View {
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    if let id = offer.commission, let commission = dock.catalog.registry?.commission(id) {
+                    if let guest = offer.lane.passenger {
+                        Label(guest.name, systemImage: "person.fill")
+                            .font(.caption.bold()).foregroundStyle(PortPalette.keyLight)
+                    } else if let id = offer.commission, let commission = dock.catalog.registry?.commission(id) {
                         InstrumentLabel(commission.sender, tone: PortPalette.keyLight)
-                        if dock.catalog.project(for: offer) != nil {
-                    Text("The site takes the entire contract load. Only extra cargo goes to the exchange.")
-                        .font(.callout).foregroundStyle(PortPalette.secondaryInk)
-                }
-            } else if offer.rateBonus > 0 {
+                    } else if offer.rateBonus > 0 {
                         InstrumentLabel("Preferred rate", tone: PortPalette.good)
                     }
                     if offer.eventID != nil { InstrumentLabel("Wire job", tone: PortPalette.keyLight) }
@@ -376,7 +380,9 @@ struct FreightJobsView: View {
                         .font(.callout.bold()).foregroundStyle(PortPalette.keyLight).frame(minHeight: 34)
                 }.buttonStyle(.plain)
             }
-            if lane.isSpecialist {
+            if let guest = lane.passenger {
+                CabinNote(guest: guest)
+            } else if lane.isSpecialist {
                 InstrumentLabel(lane.requirements(in: dock.catalog), tone: PortPalette.instrumentBlue)
             }
             if let plan = job.best {
@@ -501,5 +507,51 @@ struct SponsoredDispatch: View {
         } message: {
             Text("We’ll use your tank fuel first. The sealed crate leaves the hold at \(port) on \(GameTimeText.stamp(route.arrival)).")
         }
+    }
+}
+
+/// A booking is signed with the accompanying freight. The preview and
+/// receipt both show the same person and the fare included in that price.
+struct CabinNote: View {
+    let guest: CabinBooking
+    var arrived = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            CabinPortrait(guest: guest, side: 62)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(guest.name).font(.headline).foregroundStyle(PortPalette.keyLight)
+                Text(guest.role + "  ·  " + guest.fare.credits + " fare included")
+                    .font(.caption.weight(.semibold)).foregroundStyle(PortPalette.secondaryInk)
+                Text(arrived ? guest.arrival : guest.request)
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct CabinPortrait: View {
+    let guest: CabinBooking
+    let side: CGFloat
+
+    var body: some View {
+        Group {
+            if let index = guest.portrait, (0..<8).contains(index) {
+                Image(AssetManifest.cabinPortraits.rawValue)
+                    .resizable().interpolation(.high)
+                    .frame(width: side * 4, height: side * 2)
+                    .offset(x: -CGFloat(index % 4) * side, y: -CGFloat(index / 4) * side)
+                    .frame(width: side, height: side, alignment: .topLeading)
+                    .clipped()
+            } else {
+                Image(systemName: "person.crop.square")
+                    .resizable().scaledToFit().frame(width: side, height: side)
+            }
+        }
+        .clipShape(ClippedPlate(cut: 5))
+        .overlay(ClippedPlate(cut: 5).stroke(PortPalette.seam))
+        .accessibilityHidden(true)
     }
 }

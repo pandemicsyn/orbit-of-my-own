@@ -482,6 +482,9 @@ final class GameStore {
             var recap = "Docked at \(port)."
             if receipt.deliveryPayment > 0 {
                 recap += " Received \(receipt.deliveryPayment.formatted()) cr."
+                if let guest = receipt.manifest.passenger {
+                    recap += " \(guest.name) disembarked. Fare included."
+                }
             } else if receipt.late {
                 recap += " Delivery deadline missed."
             }

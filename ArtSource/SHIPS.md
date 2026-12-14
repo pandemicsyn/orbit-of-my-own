@@ -4,6 +4,19 @@ Use [Adding a ship](../ADDING_SHIPS.md) to register a new sprite, place the [bui
 
 Created with OpenAI’s built-in ImageGen on 2026-12-13. The game uses the original transparent PNGs. Each prompt combines the corresponding shared direction with the subject directly below the linked file.
 
+## Recognizing a builder
+
+Keep the hull readable at the size of a dealer thumbnail. Check the outline in factory paint and the same custom color across all makers. Match the new silhouette to a family using structure and negative space.
+
+| Builder | Common details | Working examples |
+| --- | --- | --- |
+| Kite Packet Works | Swept fins, warm canopies, separated drives and a light spine | Pipit, Swift |
+| Meridian Freight | A solid deck, bolted rectangular cargo modules and an enclosed bridge | Cicada, Mule, Caravel |
+| Caldera Heavy Industries | Oversized structural trusses, heavy clamps and exposed freight | Yoke, Gantry, Massif |
+| Pelagic Orbital | Insulated curves, teal pressure collars and white tanks with visible plumbing | Petrel, Skiff, Sounding |
+
+The eight original player sprites are intact. The Cicada moved to Meridian with its original hatch and landing art. The Pipit, Petrel and Yoke use their own landing points. The Yoke sprite has a clear center so the dock can draw the actual machinery load behind the clamps.
+
 ## Ships
 
 Reference sprite [Cicada](../SpaceTrader/Assets.xcassets/ship.cicada.docked.imageset/ship_cicada_docked.png)
@@ -41,6 +54,34 @@ Reference sprite [Cicada](../SpaceTrader/Assets.xcassets/ship.cicada.docked.imag
 ### [Starliner](../SpaceTrader/Assets.xcassets/ship.starliner.docked.imageset/ship_starliner_docked.png)
 
 > Interplanetary STARLINER, an elegant space-age CIVILIAN PASSENGER LINER, instantly recognizable as an express train in space. Long pearl ivory streamlined hull with a dark plum keel, one vivid coral-red sweeping stripe and TWO horizontal rows of small evenly spaced warm lit passenger windows down the length of the hull. Long dark glass observation deck on top. Rounded aero nose with midnight blue panoramic glass to right. Twin fluted white engine pods with red bands low along stern to left and a single swept-back coral vertical stabilizer with a white chevron. Luxurious, friendly, graceful vintage spaceliner.
+
+## Additional silhouettes
+
+Generated with built-in OpenAI ImageGen on 2026-12-14. Each transparent PNG below is the unchanged output. Each prompt combines the shared camera direction with its hull description, separated by a blank line. The reference is the original [Cicada catalog sprite](../SpaceTrader/Assets.xcassets/ship.cicada.docked.imageset/ship_cicada_docked.png). The Cicada keeps its original berth artwork and working hatch as a Meridian light freighter.
+
+> Use case: stylized-concept. Asset: one transparent original civilian spacecraft sprite for the game An Orbit of My Own. Use the supplied reference ONLY for camera and pixel technique. Redesign the silhouette completely. Exact station camera: horizontal body in three-quarter SIDE view, rear LEFT, bow pointing RIGHT and slightly toward the viewer, seen from about 15 degrees above, roof visible, nearly orthographic. Full craft, centered, floating with modest clear margins on all edges, on a transparent wide 1.8:1 landscape canvas. Hand-placed, visibly chunky 16-bit pixel clusters as if painted at 225 pixels wide and nearest-neighbor enlarged. Strong stepped dark navy outline, ivory top-left light, broken edge wear, crisp occlusion, selective tiny service lights. High-contrast pixel art with clear readable masses at thumbnail size. No continuous gradients, blur or glossy 3D rendering. No ground or shadow, no landing gear, no scene, no starfield, no thruster flame, no text or insignia, no people, no weapons, no loose objects. True transparent background including the spaces between structures. Avoid anything resembling a car, airliner, school bus or truck. One ship only.
+
+### [Pipit](../SpaceTrader/Assets.xcassets/ship.pipit.docked.imageset/ship_pipit_docked.png)
+
+> Kite Packet Works, PIPIT. A tiny, nimble, privately owned civilian packet for one pilot and one paying passenger. Give it a striking split swallowtail silhouette. A very short sculpted ivory teardrop cockpit pod with a single oversized smoked amber bubble canopy forward, pinched wasp waist, a dark graphite pair of sharply upswept split V radiator fins with slatted inner faces raked back to the LEFT and two exposed slim cylindrical drive pods on offset swept spars. Distinct negative space through the fork at the aft end, tiny orange couplings, a single bold vermilion stripe stepping down the wing and around the cheek, one flush cargo hatch below the root. A friendly stubby, agile skiff with visible scale from a single little service step. Small and beautiful, a civilian sporting craft with no military details, no cargo blocks or wheels. Make the profile almost triangular with a bold high point aft, a low rounded nose on the right, wing and engine pods framing the glass cabin.
+
+### [Petrel](../SpaceTrader/Assets.xcassets/ship.petrel.docked.imageset/ship_petrel_docked.png)
+
+> Pelagic Orbital, PETREL. An elegant, cosy, compact personal deep-space cruiser. A radically distinctive VERTICAL TORUS SILHOUETTE. One thick circular white segmented rotating habitat hoop raised around a thin aquamarine keel with an unmistakable LARGE ROUND SEE-THROUGH GAP, clearly visible in a near-side view. Big hoop facing the viewer, seen as a slightly foreshortened upright oval. Far forward to the right on a slim short projecting neck is a little droplet-shaped two-person porcelain observation gondola with wraparound midnight teal glass. Compact cluster of two rounded engines on the left. Shell of bone white and sea green ceramic sections, a few brass valves, turquoise exposed coolant pipes, tiny warm cabin portholes catching the light around the ring, midnight navy understructure. A seaworthy private yacht for slow voyages, human, a little worn. The ring dominates, leave generous transparent open voids through the hoop above and below the thin central connecting spine. No boxy body, no rows of windows, no swept fins.
+
+### [Yoke](../SpaceTrader/Assets.xcassets/ship.yoke.docked.imageset/ship_yoke_docked.png)
+
+> Caldera Heavy Industries, YOKE. A dramatic ASYMMETRIC INVERTED U heavy-lift SPACE CRANE with a great high angular industrial arch like a dockside derrick. The defining mark of this civilian working ship is a HUGE OPEN SPACE of transparent air in the lower center between its two dangling clamp arms. Rust orange open triangular lattice overhead beam, a small high offset operator pod in construction yellow with blue glass on the high prow at right, a vertical cluster of big heavy charcoal cylindrical thrusters at left, short hanging mechanical grabs folded back at each end, exposed chunky cable reels. Tall peak on the right. Weathered graphite plates and yellow warning stripes on the reinforced lift points. The very recognizable open space under the crane must be empty, wide enough for a cargo module to hang there. No cargo, no containers, no crane hook on string, no wheels, no floor. An open industrial horseshoe ship, broad asymmetric silhouette. ONE continuous connected piece.
+
+## [Cabin passengers](../SpaceTrader/Assets.xcassets/character.cabin.guests.imageset/character_cabin_guests.png)
+
+Built-in OpenAI ImageGen on 2026-12-14. Use the original 4 × 2 sheet in row order. [Reference](../SpaceTrader/Assets.xcassets/character.captain.f1.imageset/character.captain.f1.png).
+
+```text
+Use case: stylized-concept. Production game sprite sheet. An EXACT grid of EIGHT different adult travelers in EIGHT EQUAL square portraits. Landscape aspect ratio 2:1. Exactly FOUR columns and TWO rows of square cells, split precisely at 25%, 50%, 75% horizontally and 50% vertically. NO gutters, NO grid lines, NO borders, NO captions or writing anywhere. Full bleed. Each tile is an independent head and shoulders bust portrait, face centered in the middle of its square, room above hair, a different industrial orbital port background in every square. Use the example ONLY for its painted pixel art style, rich warm gold practical lights and cool blue shadows, tight pixel clusters, expressive eyes, natural features, sharp stepped edges and beautifully worn clothing. NO repetition of the subject from the reference. Human civilians with honest working faces, a range of ages and expressions. No full bodies or panels within cells.
+Top row from left to right: (1) Jo Ibarra, a 28 year old Latina pump engineer, dark braid, large orange safety goggles pushed up onto her forehead and scuffed yellow coveralls, wry smile. (2) Lale Okafor, a sunny Black woman in her early fifties, short silver natural curls, green botanical smock, yellow scarf, greenhouse leaves behind her. (3) Tess Lin, middle aged Chinese woman, salt and pepper sidecut, navy merchant captain jacket, steady gaze, teal pier. (4) Jules Ortiz, young Puerto Rican male tug pilot with curly black hair, teal headset, denim blue suit, warm grin.
+Bottom row from left to right: (5) Sora Nadir, young woman musician with long auburn curls, dark plum high collar formal jacket, gold earring and amber concert hall behind. (6) Mira Sen, Indian female scientist in her early forties, glasses, silver-streaked black hair swept into a bun, white and turquoise lab coat. (7) Dev Park, late twenties Korean man with short messy hair and a round headlamp on a band above his brow, rusty red utility jacket, friendly and tired. (8) Ari Bell, sturdy older man with deep brown skin, grey beard and a blue knit hat, heavy cream thermal collar, icy blue docks behind him. One unified professional character sheet for a pixel art space trading game. No text, no numbers, no logos.
+```
 
 ## Trade goods
 

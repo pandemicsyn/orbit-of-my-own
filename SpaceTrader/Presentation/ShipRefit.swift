@@ -163,6 +163,10 @@ struct ShipRefit: View {
             }
         }
         if let old = ship.system {
+            if !hull.systems.contains(old) {
+                Text("This \(old.spec.name) can stay fitted. Once stored it will only fit a compatible \(old.spec.builder.rawValue) ship.")
+                    .font(.callout).foregroundStyle(PortPalette.brass).fixedSize(horizontal: false, vertical: true)
+            }
             clearButton("Store \(old.spec.name) at \(harbor.location)", selected: part == nil) { part = nil }
         }
         capacityLine

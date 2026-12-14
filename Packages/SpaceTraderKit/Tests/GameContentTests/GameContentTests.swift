@@ -123,6 +123,21 @@ struct GameContentTests {
         #expect(Set(stationAssetNames).isSubset(of: manifestNames))
     }
 
+    @Test func publishedHullsKeepTheirRegistrationArtAndADealer() throws {
+        let catalog = GameContent.newCareer.catalog
+        // Published IDs survive changes of role or builder. New models need
+        // no fixed total, equal-size families or matching array positions.
+        for name in ["cicada", "swift", "mule", "caravel", "skiff", "sounding", "gantry", "massif"] {
+            let hull = try #require(catalog.hulls[ShipHullID(rawValue: "hull." + name)])
+            #expect(hull.asset == "ship.\(name).docked")
+            #expect(!hull.dealers.isEmpty)
+        }
+        let cicada = try #require(catalog.hulls[.cicada])
+        #expect(cicada.builder == .meridian && cicada.design.rig == .packetHatch)
+        #expect(cicada.design.landed == AssetManifest.cicadaLanded.rawValue)
+        #expect(cicada.design.mapIcon == AssetManifest.cicadaMapIcon.rawValue)
+    }
+
     @Test func eachShipDeclaresAUsableWorkshopAndBerth() throws {
         let catalog = GameContent.coreLoop.catalog
         let assets = Set(AssetManifest.all)
@@ -143,8 +158,8 @@ struct GameContentTests {
             }
             #expect(berth.width > 0 && (1...809).contains(berth.bottom))
             #expect([berth.hatchX, berth.hatchY, berth.socketX, berth.socketY].allSatisfy { (0...1).contains($0) })
-            #expect(design.pads.count == 4 && design.pads.allSatisfy { (0...1).contains($0) })
-            let mounts = [design.utilityMount] + model.systems.map { design.placement(for: $0) }
+            #expect(design.pads.count >= 2 && Set(design.pads.map(\.x)).count == design.pads.count)
+            let mounts = design.pads + [design.utilityMount] + model.systems.map { design.placement(for: $0) }
             for mount in mounts {
                 #expect((0...1).contains(mount.y) && mount.width > 0)
                 #expect(mount.x >= mount.width / 2 && mount.x + mount.width / 2 <= 1)

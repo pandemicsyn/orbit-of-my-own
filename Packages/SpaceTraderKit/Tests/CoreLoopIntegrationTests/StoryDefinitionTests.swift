@@ -33,7 +33,7 @@ struct StoryDefinitionTests {
         var game = try OrderTestRun()
         let original = try #require(game.catalog.registry)
         let registry = withCustomer(original, after: .all([
-            .origin(.ownName), .delivered(.arcadiaCoolant), .visited(mars)
+            .origin(.dockworker), .delivered(.arcadiaCoolant), .visited(mars)
         ]))
         game.catalog.registry = registry
         try game.catalog.validateFreight()

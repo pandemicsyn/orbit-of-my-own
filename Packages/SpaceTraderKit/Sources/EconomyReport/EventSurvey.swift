@@ -76,7 +76,7 @@ private struct HullSurvey {
 }
 
 func surveyEvents() throws {
-    let models = Playthrough().catalog.hulls.values.sorted { $0.price < $1.price }
+    let models = Playthrough().catalog.hullsByPrice
     var visits: [ShipHullID: HullSurvey] = [:]
     var counts: [WorldEventKind: Int] = [:]
     var grades: [String: Int] = [:]

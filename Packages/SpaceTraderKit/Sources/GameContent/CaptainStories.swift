@@ -57,9 +57,9 @@ public extension CaptainOrigin {
         case .corporate:
             "You spent a decade selling freighters for Meridian. You handed back the office keys, but your old dealer number still works."
         case .offWatch:
-            "As a kid on Earth you dreamed of cruising the system. Six passes over the gardens of Venus with the Terran Navy, and never a day ashore. You left, bought a Cicada and pinned that garden postcard above the throttle."
+            "As a kid on Earth you dreamed of cruising the system. Six passes over the gardens of Venus with the Terran Navy, and never a day ashore. You left, bought a Petrel and pinned that garden postcard above the throttle."
         case .ownName:
-            "Your family runs two little freighters. The day you qualified, they offered you a berth. You turned it down, bought a Cicada with your dock wages and applied for a license of your own."
+            "Your family runs two little freighters. The day you qualified, they offered you a berth. You turned it down, bought a two-seat Pipit with your dock wages and applied for a license of your own."
         }
     }
 }
@@ -115,10 +115,10 @@ extension ShippingNetwork {
             .init(.repaired, when: .repaired(.beltThreeSpares), authorityAt: ceres,
                   message: .init("Imani Vale", "Belt Three", "Those parts put us ahead of the shutdown schedule, {callsign}. The night shift wants you to know.")),
             .init(.vale, when: .any([.received(.repaired), .deliveries(2, at: ceres)]), authorityAt: ceres,
-                  message: .init("Imani Vale", "First refusal", "The next three water loads out of Ceres are yours if you want them. Ten units fit your packet. Bring a freighter and I can release twenty at a time.")),
+                  message: .init("Imani Vale", "First refusal", "The next three water loads out of Ceres are yours if you want them. I can split off six for a packet. The bigger lots are ten or twenty.")),
             .init(.lastAllotment, when: .completed(.vale), authorityAt: ceres,
                   message: .init("Imani Vale", "Three loads clear", "That’s the last of our reserved water, {callsign}. Arcadia has you down as a regular now.")),
-            .init(.finch, when: .any([.delivered(.lunarTugReserve), .deliveries(2, at: earth)]), authorityAt: earth,
+            .init(.finch, when: .any([.delivered(.lunarTugReserve), .delivered(.tugHandover), .deliveries(2, at: earth)]), authorityAt: earth,
                   message: .init("Elara Finch", "A sealed bag for Mars", "{callsign}, I can use a fast ship at Earth-Luna. I’ve set aside six Mail Pods for Director Rook at Arcadia. Look for my express run in Jobs.")),
             .init(.rook, when: .completed(.finch), authorityAt: mars,
                   message: .init("Cassian Rook", "A name I can use", "Finch’s manifests arrived intact. Four machinery crates need a reliable hand from Mars to Ceres. I’ve listed you for priority work.")),

@@ -83,6 +83,7 @@ struct BerthState: Equatable {
     let finish: ShipFinish
     let ship: ShipID?
     let fill: CGFloat
+    let slingCargo: CommodityID?
     let leftStock, rightStock: DockStock
     let events: Set<WorldEventKind>
     let flare: CGFloat
@@ -95,7 +96,7 @@ struct BerthState: Equatable {
     var departure: GameTime?
 
     var isMassif: Bool { finish.design.rig == .oreBins }
-    var isPacket: Bool { finish.design.rig == .packetHatch }
+    var hasRoofHatch: Bool { finish.design.rig == .packetHatch }
     var strike: Bool { events.contains(.strike) }
     var lineStopped: Bool {
         strike || (interior == .ceres && events.contains(.conveyor)) ||
@@ -119,8 +120,13 @@ struct BerthState: Equatable {
         self.ship = ship?.id
         let design = design ?? GameContent.coreLoop.catalog.hulls.values.first { $0.asset == asset }?.design ?? ShipDesign()
         finish = ShipFinish(asset: design.landed ?? asset, design: design, ship: ship)
+        slingCargo = design.rig == .liftFrame ? ship?.configuration.bay?.commodity : nil
         if let ship, design.rig == .oreBins {
             fill = min(1, CGFloat(ship.cargo[Self.ore, default: 0]) / CGFloat(max(1, ship.cargoCapacity)))
+        } else if let ship, design.rig == .liftFrame, let bay = ship.configuration.bay,
+                  let units = catalog.commodities[bay.commodity]?.cargoUnitsPerItem {
+            let occupied = CGFloat(ship.cargo[bay.commodity, default: 0]) * CGFloat(units)
+            fill = min(1, occupied / CGFloat(max(1, bay.capacity)))
         } else {
             fill = 0
         }

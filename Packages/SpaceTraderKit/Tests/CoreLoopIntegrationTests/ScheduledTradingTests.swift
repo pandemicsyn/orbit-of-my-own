@@ -27,7 +27,7 @@ struct OrderTestRun {
     var ship: ShipID { state.player.activeShip! }
     var now: GameTime { state.currentTime }
 
-    init(sellSpare: Bool = true, origin: CaptainOrigin = .ownName, seed: UInt64 = 31) throws {
+    init(sellSpare: Bool = true, origin: CaptainOrigin = .dockworker, seed: UInt64 = 31) throws {
         state.worldSeed = seed
         var license = catalog.registry!.draft()
         license.origin = origin
@@ -62,7 +62,8 @@ struct OrderTestRun {
 
     func first(wait: Int = 0) throws -> ScheduledLeg {
         let desk = FreightDesk(state: state, catalog: catalog, planner: planner, windows: false, profiles: [.economy])
-        let load = try #require(desk.jobs.first { $0.offer.lane.id == .arcadiaCoolant }?.best)
+        let opening = try #require(state.firstDispatch(in: catalog))
+        let load = try #require(desk.jobs.first { $0.offer.id == opening.id }?.best)
         var leg = ScheduledLeg(plan: load)
         leg.departure = now.addingDays(wait)
         return leg
@@ -80,7 +81,7 @@ struct OrderTestRun {
 
 struct ScheduledTradingTests {
     @Test func aFittedShipKeepsItsCrewRecordAndWearOfflineExactlyOnce() throws {
-        var game = try OrderTestRun()
+        var game = try OrderTestRun(origin: .ownName)
         try game.send(.customize(ship: game.ship, name: "Firefly", livery: .solar))
         let service = try game.state.serviceQuote(for: game.ship, catalog: game.catalog)
         try game.send(.service(service))
@@ -97,7 +98,7 @@ struct ScheduledTradingTests {
         #expect(ship.displayName == "Firefly" && ship.livery == .solar && ship.system == .longwing)
         #expect(ship.condition == 99)
         #expect(ship.record.captain.voyages == 1)
-        #expect(ship.record.captain.hauled == 20)
+        #expect(ship.record.captain.hauled == 12)
         #expect(ship.record.captain.net == expected.receipt.realizedNet)
         #expect(ship.record.serviceSpend == service.cost)
         game.state = result.state

@@ -67,12 +67,13 @@ extension CoreLoopCommandHandler {
                     }
                     guard state.currentTime == flight.arrivesAt else { return events }
                     let paid = state.ledger.latest?.deliveryPayment ?? 0
+                    let guest = flight.manifest.passenger.map { " \($0.name) disembarked." } ?? ""
                     var arrival = state
                     do {
                         try sellExtras(leg, ship: run.ship, in: &arrival, catalog: catalog, enforceLimits: true)
                     } catch {
                         let issue = (error as? CommandRejection) ?? .arithmetic
-                        state.orders.stop(at: state.currentTime, "\(label) · \(port). \(issue.message) Spot cargo kept aboard.",
+                        state.orders.stop(at: state.currentTime, "\(label) · \(port).\(guest) \(issue.message) Spot cargo kept aboard.",
                                           credits: paid, realizedNet: state.ledger.latest?.realizedNet)
                         return events
                     }
@@ -81,7 +82,7 @@ extension CoreLoopCommandHandler {
                     state.checkWatches(catalog: catalog)
                     let finished = run.index + 1 == legs.count
                     let summary = finished ? "Route complete." : "Docked."
-                    state.orders.record(.arrived, at: state.currentTime, "\(label) · \(port). \(summary)",
+                    state.orders.record(.arrived, at: state.currentTime, "\(label) · \(port).\(guest) \(summary)",
                                         credits: revenue, realizedNet: state.ledger.latest?.realizedNet)
                     if finished {
                         state.orders.active = nil

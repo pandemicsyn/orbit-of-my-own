@@ -22,10 +22,15 @@ enum ProbeError: Error {
 }
 
 struct Playthrough {
-    let catalog = GameContent.coreLoop.catalog
+    let catalog: GameCatalog
     let handler = CoreLoopCommandHandler(transferQuoting: DeterministicTransferCalculator())
-    var state = GameContent.coreLoop.initialState
+    var state: GameState
     var ship: ShipID { state.player.activeShip! }
+
+    init(_ scenario: GameScenario = GameContent.coreLoop) {
+        catalog = scenario.catalog
+        state = scenario.initialState
+    }
 
     @discardableResult
     mutating func send(_ command: GameCommand) throws -> Int {
@@ -140,6 +145,7 @@ do {
     if CommandLine.arguments.contains("--events") { try surveyEvents() }
     if CommandLine.arguments.contains("--network") { try surveyNetwork() }
     if CommandLine.arguments.contains("--ships") {
+        try surveyStartingShips()
         try surveyShips()
         try surveyProgression()
     }

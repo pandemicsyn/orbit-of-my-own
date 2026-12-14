@@ -61,7 +61,7 @@ public extension ShipState {
     internal func validEquipment(in catalog: GameCatalog) -> Bool {
         guard let model = catalog.hulls[hull], model.id == hull, (0...100).contains(condition),
               configuration == ShipConfiguration(model, system: system, fitting: fitting),
-              system.map({ model.systems.contains($0) }) ?? true,
+              system.map({ model.systems.contains($0) || model.retainedSystems.contains($0) }) ?? true,
               cargoCapacity > 0, fuelCapacity > 0 else { return false }
         if let bay = configuration.bay {
             guard catalog.commodities[bay.commodity] != nil, (1...cargoCapacity).contains(bay.capacity) else { return false }

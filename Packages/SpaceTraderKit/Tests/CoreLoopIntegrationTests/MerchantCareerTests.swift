@@ -51,7 +51,7 @@ private struct LicensedRun {
 
     mutating func open() throws {
         try send(.sell(commodity: machine, quantity: 1, station: rules.ceres, ship: ship))
-        try deliver(name: "Arcadia coolant")
+        try deliver(name: state.player.boardedShip?.hull == .pipit ? "Relief engineer" : "Arcadia coolant")
     }
 
     mutating func waitForJob(_ name: String, refreshes: Int = 25) throws {
@@ -150,7 +150,7 @@ struct MerchantCareerTests {
         #expect(!handler.transition(for: .sendPostcard, from: run.state, catalog: book).result.wasAccepted)
     }
 
-    @Test func repairOpensTwoMutuallyExclusiveSharesWithOneCreditPerArrival() throws {
+    @Test func repairOpensThreeMutuallyExclusiveSharesWithOneCreditPerArrival() throws {
         var run = try LicensedRun()
         try run.open()
         #expect(run.state.captain?.received(.firstInvoice) == true)
@@ -163,10 +163,10 @@ struct MerchantCareerTests {
         #expect(run.state.captain?.received(.repaired) == true)
         #expect(run.state.captain?.available(.vale, in: rules) == true)
         let shares = run.state.board.offers.filter { $0.commission == .vale }
-        #expect(shares.map(\.quantity) == [10, 20])
+        #expect(shares.map(\.quantity) == [6, 10, 20])
         let jobs = FreightDesk(state: run.state, catalog: book, planner: planner).jobs
-        #expect(jobs.filter { $0.offer.commission == .vale }.map(\.offer.quantity) == [10])
-        try run.deliver(name: "Vale’s water share", burns: BurnProfile.allCases)
+        #expect(jobs.filter { $0.offer.commission == .vale }.map(\.offer.quantity) == [6])
+        try run.deliver(name: "Vale’s packet run", burns: BurnProfile.allCases)
         #expect(run.state.captain?.completed(.vale) == 1)
         #expect(run.state.captain?.jobs(at: marsPort) == 2)
         #expect(run.state.captain?.available(.family, in: rules) == true)
@@ -229,7 +229,7 @@ extension MerchantCareerTests {
 
         var courier = try LicensedRun(.courier)
         try courier.open()
-        try courier.deliver(name: "Lunar tug reserve")
+        try courier.deliver(name: "Tug handover")
         let mail = try #require(courier.state.board.offers.first { $0.lane.name == "Arcadia dispatches" })
         #expect(mail.rateBonus == 390)
         #expect(mail.lane.payment == 2_990)
@@ -238,7 +238,7 @@ extension MerchantCareerTests {
     @Test func privatePostingExpiresButTheIntroductionSurvives() throws {
         var run = try LicensedRun()
         try run.open()
-        try run.deliver(name: "Lunar tug reserve")
+        try run.deliver(name: "Tug handover")
         let old = try #require(run.state.board.offers.first { $0.commission == .finch })
         try run.send(.advanceTime(to: GameTime(elapsedSeconds: old.acceptUntil.elapsedSeconds + 1)))
         let declined = handler.transition(for: .signAndDepart(offer: old.id, burnProfile: .standard, ship: run.ship),
@@ -297,7 +297,7 @@ extension MerchantCareerTests {
     }
 
     @Test func earthLunaCanIntroduceFinchWithoutTheTugContract() throws {
-        var run = try LicensedRun(.courier)
+        var run = try LicensedRun(.dockworker)
         try run.send(.sell(commodity: machine, quantity: 1, station: rules.ceres, ship: run.ship))
         try run.waitForJob("Gateway cisterns")
         try run.deliver(name: "Gateway cisterns", burns: BurnProfile.allCases)
@@ -318,7 +318,7 @@ extension MerchantCareerTests {
 
 extension MerchantCareerTests {
     @Test func overnightFreightStopsAtTheSameArrivalAndPaysOnce() throws {
-        var run = try LicensedRun()
+        var run = try LicensedRun(.dockworker)
         try run.send(.sell(commodity: machine, quantity: 1, station: rules.ceres, ship: run.ship))
         let flight = try run.depart(name: "Arcadia coolant")
         let day = CoreLoopCommandHandler.gameDaySeconds
@@ -386,14 +386,14 @@ extension MerchantCareerTests {
         var run = try LicensedRun()
         try run.open()
         try run.deliver(name: "Belt Three spares", burns: BurnProfile.allCases)
-        try run.deliver(name: "Vale’s water share", burns: BurnProfile.allCases)
+        try run.deliver(name: "Vale’s packet run", burns: BurnProfile.allCases)
         let exchange = try run.state.purchaseQuote(for: .init(rawValue: "hull.mule"), trading: run.ship, catalog: book)
         try run.send(.purchase(exchange))
         try run.waitForJob("Mine overhaul")
         try run.deliver(name: "Mine overhaul", burns: BurnProfile.allCases)
         try run.waitForJob("Vale’s full allocation")
         let offered = FreightDesk(state: run.state, catalog: book, planner: planner).jobs
-        #expect(offered.filter { $0.offer.commission == .vale }.map(\.offer.quantity).sorted() == [10, 20])
+        #expect(offered.filter { $0.offer.commission == .vale }.map(\.offer.quantity).sorted() == [6, 10, 20])
         try run.deliver(name: "Vale’s full allocation", burns: BurnProfile.allCases)
         try run.reload()
         #expect(run.state.captain?.completed(.vale) == 2)
@@ -405,9 +405,9 @@ extension MerchantCareerTests {
         let packet = run.ship
         try run.open()
         try run.deliver(name: "Belt Three spares", burns: BurnProfile.allCases)
-        try run.deliver(name: "Vale’s water share", burns: BurnProfile.allCases)
-        try run.waitForJob("Lunar tug reserve")
-        try run.deliver(name: "Lunar tug reserve", burns: BurnProfile.allCases)
+        try run.deliver(name: "Vale’s packet run", burns: BurnProfile.allCases)
+        try run.waitForJob("Tug handover")
+        try run.deliver(name: "Tug handover", burns: BurnProfile.allCases)
         let terms = try run.state.purchaseQuote(for: .init(rawValue: "hull.mule"), catalog: book)
         #expect(terms.balance >= 0)
         try run.send(.purchase(terms))

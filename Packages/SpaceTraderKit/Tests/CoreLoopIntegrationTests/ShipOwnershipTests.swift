@@ -27,7 +27,15 @@ private struct Yard {
     var ship: ShipState { state.player.boardedShip! }
     var port: StationID { state.player.currentStation! }
 
-    init(at port: StationID = ceres, credits: Int = 100_000) {
+    init(at port: StationID = ceres, credits: Int = 100_000, hull: ShipHullID = .cicada) {
+        if hull != .cicada {
+            let model = catalog.hulls[hull]!
+            var boat = model.stockShip(id: packet, serial: 1)
+            boat.fuel = model.tank - 12
+            boat.condition = 94
+            boat.lots = ship.lots
+            state.player.ownedShips[packet] = boat
+        }
         state.player.currentStation = port
         state.player.credits = credits
         state.worldSeed = 21
@@ -159,7 +167,7 @@ struct ShipOwnershipTests {
         try game.send(.service(parked))
         game.reject(.service(parked))
         #expect(game.state.player.activeShip == nil)
-        try game.send(.install(try game.part(.dart, ship: packet)))
+        try game.send(.install(try game.part(.relay, ship: packet)))
         try game.reload()
         try game.send(.board(ship: packet))
         #expect(game.ship.registration == original.registration)
@@ -173,7 +181,7 @@ struct ShipOwnershipTests {
         game.reject(.customize(ship: packet, name: "Stolen", livery: .glacier), .shipInTransit)
         try game.send(.advanceTime(to: ticket.arrival))
         game.reject(.customize(ship: packet, name: "Stolen", livery: .glacier), .wrongStation)
-        #expect(throws: CommandRejection.self) { try game.part(.longwing, ship: packet) }
+        #expect(throws: CommandRejection.self) { try game.part(.stacker, ship: packet) }
         #expect(game.state.player.ownedShips[packet] == before)
     }
     @Test func usedStockIsRegionalStableAndTurnsOverWithoutDuplicates() throws {
@@ -205,7 +213,7 @@ struct ShipOwnershipTests {
     }
 
     @Test func buybackRetainsSerialHistoryAndStoresTheSystemOnce() throws {
-        var game = Yard()
+        var game = Yard(hull: .pipit)
         game.state.player.ownedShips[packet]?.lots = []
         try game.send(.customize(ship: packet, name: "My Kite", livery: .orchid))
         try game.send(.install(try game.part(.longwing)))
@@ -220,8 +228,8 @@ struct ShipOwnershipTests {
         let returned = try #require(game.state.usedShips(at: mars, catalog: game.catalog).first { $0.id == packet })
         #expect(returned.isTradeIn && returned.price > trade.allowance)
         #expect(returned.ship.installedModules.isEmpty)
-        #expect(returned.ship.fuelCapacity == 80)
-        #expect(returned.ship.fuel == min(80, before.fuel))
+        #expect(returned.ship.fuelCapacity == 82)
+        #expect(returned.ship.fuel == min(82, before.fuel))
         #expect(returned.ship.record.captain == before.record.captain)
         #expect(returned.ship.displayName == "Finch" && returned.ship.livery == .orchid)
         #expect(game.state.player.storedSystem(.longwing, at: mars) == 1)
@@ -234,14 +242,14 @@ struct ShipOwnershipTests {
         #expect(install.cost == 0)
         try game.send(.install(install))
         #expect(game.state.player.storedSystem(.longwing, at: mars) == 0)
-        #expect(game.ship.fuelCapacity == 96)
+        #expect(game.ship.fuelCapacity == 98)
         #expect(game.ship.record.captain == before.record.captain)
         #expect(game.state.player.credits == 100_000 + game.state.ledger.cash.change)
         try game.reload()
     }
 
     @Test func componentOwnershipAndSwapsRespectLocationCargoAndFuel() throws {
-        var game = Yard()
+        var game = Yard(hull: .pipit)
         #expect(throws: CommandRejection.self) { try game.part(.rime) }
         let first = try game.part(.longwing)
         try game.send(.install(first))
@@ -260,7 +268,7 @@ struct ShipOwnershipTests {
         #expect(throws: CommandRejection.self) { try game.part(.dart) }
         try game.send(.install(try game.part(nil)))
         #expect(try game.part(.longwing).cost == 0)
-        var poor = Yard(credits: 0)
+        var poor = Yard(credits: 0, hull: .pipit)
         poor.reject(.install(try poor.part(.longwing)), .insufficientCredits)
         poor.reject(.service(try poor.state.serviceQuote(for: packet, catalog: poor.catalog)), .insufficientCredits)
         poor.state.player.ownedShips[packet]?.condition = -1
@@ -384,7 +392,7 @@ struct ShipOwnershipTests {
     }
 
     @Test func aRefitAndTradeUpEachWinDifferentWork() throws {
-        let game = Yard(at: mars)
+        let game = Yard(at: mars, hull: .pipit)
         let dart = game.ship.configured(system: .dart)
         let mule = try game.offer("mule").ship
         func run(_ ship: ShipState, _ load: CommodityID) throws -> DealerTrial {
@@ -398,25 +406,25 @@ struct ShipOwnershipTests {
         #expect(priority.full.fuelRequired < regular.full.fuelRequired)
         let small = try run(dart, machinery)
         let heavy = try run(mule, machinery)
-        #expect(small.quantity == 6 && heavy.quantity == 10)
+        #expect(small.quantity == 4 && heavy.quantity == 10)
         #expect(heavy.full.withinTank)
     }
 
     @Test func marsMachineryRewardsDifferentHullsOnDifferentSchedules() throws {
         var game = Yard(at: mars)
         game.state.board = .posted(for: game.state, catalog: game.catalog)
-        let dart = game.ship.configured(system: .dart)
+        let relay = game.ship.configured(system: .relay)
         let mule = try game.offer("mule").ship
         func forecast(_ ship: ShipState, _ burn: BurnProfile) throws -> VoyageForecast {
             let trial = game.state.loadTrial(ship, at: mars, to: ceres, loading: machinery, burn: burn,
                                              catalog: game.catalog, planner: planner, searchForWindow: false)
             return try #require(trial?.forecast)
         }
-        let economyPacket = try forecast(dart, .economy)
+        let economyPacket = try forecast(relay, .economy)
         let economyFreighter = try forecast(mule, .economy)
         #expect(economyFreighter.net > economyPacket.net && economyPacket.net > 0)
         #expect(economyPacket.ratePerDay > economyFreighter.ratePerDay)
-        let standardPacket = try forecast(dart, .standard)
+        let standardPacket = try forecast(relay, .standard)
         let standardFreighter = try forecast(mule, .standard)
         #expect(standardFreighter.net > standardPacket.net && standardPacket.net > 0)
         #expect(standardFreighter.ratePerDay > standardPacket.ratePerDay)
@@ -424,12 +432,12 @@ struct ShipOwnershipTests {
 
     @Test func bindingsPreventMovingOrDuplicatingUpgradesAndExpiredListings() throws {
         var game = Yard(at: mars)
-        let a = try game.part(.dart)
+        let a = try game.part(.relay)
         try game.send(.customize(ship: packet, name: "North Light", livery: .indigo))
         game.reject(.install(a), .staleQuote)
         game.state.player.ownedShips[packet]?.lots = []
         let stale = try game.offer("mule", trading: packet)
-        try game.send(.install(try game.part(.dart)))
+        try game.send(.install(try game.part(.relay)))
         game.reject(.purchase(stale), .staleQuote)
         let ids = try (0..<5).map { _ -> ShipID in
             let old = game.ship.id
@@ -439,7 +447,7 @@ struct ShipOwnershipTests {
         try game.reload()
         let buybacks = game.state.usedShips(at: mars, catalog: game.catalog).filter(\.isTradeIn)
         #expect(buybacks.map(\.id) == Array(ids.suffix(3).reversed()))
-        #expect(game.state.player.storedSystem(.dart, at: mars) == 1)
+        #expect(game.state.player.storedSystem(.relay, at: mars) == 1)
         #expect(game.state.player.credits == 100_000 + game.state.ledger.cash.change)
     }
 }
@@ -488,19 +496,19 @@ extension ShipOwnershipTests {
     @Test func hullEditsRebindStockFittedParkedAndTradedShips() throws {
         var game = Yard()
         let cicada = game.ship.hull
-        try game.send(.install(try game.part(.longwing)))
+        try game.send(.install(try game.part(.relay)))
         try game.send(.purchase(try game.offer("cicada")))
         let forTrade = game.ship.id
         try game.send(.purchase(try game.offer("cicada", trading: forTrade)))
         let stock = game.ship.id
         let original = game.state
-        game.catalog.hulls[cicada] = ShipHullDefinition(id: cicada, displayName: "Cicada",
+        game.catalog.hulls[cicada] = ShipHullDefinition(id: cicada, displayName: "Cicada", builder: .meridian,
                                                        hold: 25, tank: 81, price: 3_000, dealers: [ceres])
         try game.reload()
         let parked = try #require(game.state.player.ownedShips[packet])
         let traded = try #require(game.state.usedShips(at: ceres, catalog: game.catalog).first { $0.id == forTrade })
         #expect(game.ship.id == stock && game.ship.cargoCapacity == 25 && game.ship.fuelCapacity == 81)
-        #expect(parked.cargoCapacity == 25 && parked.fuelCapacity == 97 && parked.system == .longwing)
+        #expect(parked.cargoCapacity == 25 && parked.fuelCapacity == 81 && parked.system == .relay)
         #expect(parked.lots == original.player.ownedShips[packet]?.lots && parked.fuel == 68)
         #expect(traded.ship.cargoCapacity == 25 && traded.ship.fuelCapacity == 81)
         #expect(game.ship.fuel == 80 && traded.ship.fuel == 80)
@@ -509,14 +517,39 @@ extension ShipOwnershipTests {
         #expect(game.state == refreshed)
 
         for (hold, tank) in [(7, 81), (25, 79)] {
-            game.catalog.hulls[cicada] = ShipHullDefinition(id: cicada, displayName: "Cicada", hold: hold, tank: tank)
+            game.catalog.hulls[cicada] = ShipHullDefinition(id: cicada, displayName: "Cicada", builder: .meridian, hold: hold, tank: tank)
             #expect(throws: OfflineReconciliationError.self) { try game.reload() }
             #expect(game.state == refreshed)
         }
     }
 
+    @Test(arguments: [ShipSystem.dart, .longwing])
+    func fittedKiteEquipmentSurvivesTheCicadaTransferUntilRemoved(_ part: ShipSystem) throws {
+        var game = Yard()
+        let hull = try #require(game.catalog.hulls[.cicada])
+        #expect(hull.builder == .meridian && hull.systems == [.stacker, .relay])
+        #expect(throws: CommandRejection.self) { try game.part(part) }
+        var previous = game.ship.configured(system: part)
+        previous.fuel = previous.fuelCapacity
+        game.state.player.ownedShips[packet] = previous
+        try game.reload()
+        #expect(game.ship == previous)
+        if part == .longwing {
+            #expect(game.ship.fuel == 96)
+            #expect(throws: CommandRejection.self) { try game.part(nil) }
+        }
+        try game.fly(to: mars)
+        try game.reload()
+        #expect(game.ship.system == part)
+        try game.send(.install(try game.part(.relay)))
+        #expect(game.state.player.storedSystem(part, at: mars) == 1)
+        #expect(throws: CommandRejection.self) { try game.part(part) }
+        try game.reload()
+        #expect(game.ship.system == .relay)
+    }
+
     @Test func savedDimensionsCannotGrantHoldOrTankAndIncompatibleSystemsFailClosed() throws {
-        for system: ShipSystem? in [nil, .dart] {
+        for system: ShipSystem? in [nil, .relay] {
             var game = Yard()
             if let system { try game.send(.install(try game.part(system))) }
             let bytes = try JSONEncoder().encode(SaveEnvelope(savedAtUnixSeconds: 0, state: game.state))
@@ -531,7 +564,7 @@ extension ShipOwnershipTests {
             #expect(edited != source)
             #expect(try restore(edited) == game.state)
             if system != nil {
-                let invalid = source.replacingOccurrences(of: #""system":"dart""#, with: #""system":"stacker""#)
+                let invalid = source.replacingOccurrences(of: #""system":"relay""#, with: #""system":"rime""#)
                 #expect(invalid != source)
                 #expect(throws: OfflineReconciliationError.self) { try restore(invalid) }
             }

@@ -73,8 +73,7 @@ public extension GameState {
             guard let model = catalog.hulls[ship.hull], player.ownedShips[ship.id] == nil else { return nil }
             return UsedShip(station: port, ship: ship, price: model.askingPrice(for: ship), expires: nil)
         }
-        let models = catalog.hulls.values.filter { $0.dealers.contains(port) && $0.price > 0 && $0.hold > 0 && $0.tank > 0 }
-            .sorted { ($0.price, $0.id.rawValue) < ($1.price, $1.id.rawValue) }
+        let models = catalog.hullsByPrice.filter { $0.dealers.contains(port) && $0.price > 0 && $0.hold > 0 && $0.tank > 0 }
         for model in models {
             let ship = model.preowned(at: port, seed: worldSeed ?? 0, edition: edition)
             guard player.ownedShips[ship.id] == nil, !local.contains(where: { $0.id == ship.id }),

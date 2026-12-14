@@ -324,11 +324,11 @@ extension CeresTests {
         #expect(painted.finish.paint == .solar)
         #expect(scene.childNode(withName: "//hull") !== original)
         #expect(scene.framing == geometry)
-        let offer = try game.state.systemQuote(.dart, for: id, catalog: game.catalog)
+        let offer = try game.state.systemQuote(.relay, for: id, catalog: game.catalog)
         try #require(game.send(.install(offer)).wasAccepted)
         let modified = try view(game)
         scene.configure(modified, signal: nil, reduced: false)
-        #expect(modified.finish.system == .dart)
+        #expect(modified.finish.system == .relay)
         #expect(scene.framing == geometry && modified.fill == before.fill)
         #expect(scene.lift == nil)
         try #require(game.send(.customize(ship: id, name: "Firefly", livery: .solar)).wasAccepted)
@@ -401,3 +401,52 @@ extension CeresTests {
     }
 }
 #endif
+
+extension CeresTests {
+    @Test func yokeOnlyShowsTheMachineryUnderItsClamps() throws {
+        let fittings = CommodityID(rawValue: "commodity.machinery")
+        var scenario = GameContent.coreLoop
+        let model = try #require(scenario.catalog.hulls[.yoke])
+        let id = try #require(scenario.initialState.player.activeShip)
+        scenario.initialState.player.ownedShips[id] = model.stockShip(id: id, serial: 1)
+        scenario.initialState.player.credits = 20_000
+        let game = GameStore(scenario: scenario, repository: nil, clock: SystemUnixWallClock(), gameSecondsPerRealSecond: 0)
+        let empty = try view(game)
+        #expect(empty.slingCargo == fittings && empty.fill == 0)
+        let scene = BerthScene(size: size, berth: empty)
+        let upper = try #require(scene.childNode(withName: "//sling.0"))
+        let lower = try #require(scene.childNode(withName: "//sling.1"))
+        #expect(upper.isHidden && lower.isHidden)
+        try #require(game.send(.buy(commodity: water, quantity: 4, station: port, ship: id)).wasAccepted)
+        #expect(try view(game).fill == 0)
+        let buy = settle(.buy(commodity: fittings, quantity: 2, station: port, ship: id), in: game)
+        scene.configure(try view(game), signal: buy, reduced: false)
+        play(scene, frames: 155)
+        #expect(!upper.isHidden && lower.isHidden)
+        let more = settle(.buy(commodity: fittings, quantity: 6, station: port, ship: id), in: game)
+        scene.configure(try view(game), signal: more, reduced: true)
+        #expect(!upper.isHidden && !lower.isHidden)
+        let sell = settle(.sell(commodity: fittings, quantity: 8, station: port, ship: id), in: game)
+        scene.configure(try view(game), signal: sell, reduced: true)
+        #expect(upper.isHidden && lower.isHidden)
+    }
+
+    @Test func eachStarterUsesItsOwnBerthAndEquipment() throws {
+        let scenario = GameContent.newCareer
+        let catalog = scenario.catalog
+        let station = try #require(catalog.stations[port])
+        let origins: [CaptainOrigin] = [.ownName, .offWatch, .dockworker]
+        for origin in origins {
+            let ship = try #require(scenario.initialState.startingShip(for: origin, in: catalog))
+            let hull = try #require(catalog.hulls[ship.hull])
+            let berth = try #require(BerthState(station: station, asset: hull.asset, ship: ship,
+                                                state: scenario.initialState, catalog: catalog))
+            let scene = BerthScene(size: size, berth: berth)
+            let sprite = try #require(scene.childNode(withName: "//hull") as? SKSpriteNode)
+            #expect(sprite.size.width > 500 && sprite.size.height > 255)
+            #expect(berth.finish.design == hull.design)
+            #expect(berth.hasRoofHatch == (hull.id == .cicada))
+            #expect(scene.framing.shipWidth == CGFloat(hull.design.berth.width))
+        }
+    }
+}

@@ -67,7 +67,7 @@ Each port defines:
 - Freight requests linked to destination shortages.
 - A visual theme and semantic asset identifiers.
 
-Initial prices and orbital phases must be tuned so the starter Cicada can make at least one sensible trade from Ceres without prior waiting, while waiting or choosing a different burn can improve the result.
+Initial prices and orbital phases must be tuned so each starter can make at least one sensible trade from Ceres without prior waiting, while waiting or choosing a different burn can improve the result.
 
 ## Economy mechanics
 
@@ -246,7 +246,7 @@ Each station has a dedicated environment and authority portrait. Ceres retains i
 
 A reviewer must be able to complete this scenario from a fresh game without developer state editing:
 
-1. Start docked at Ceres with the Cicada, cargo, credits, and a partly filled tank.
+1. Sign a license and start docked at Ceres with the [ship for that background](SHIPS_AND_STARLINERS.md#first-ships), cargo, credits and a partly filled tank.
 2. Inspect all six moving bodies and five outbound destinations, then see transfer results change after waiting.
 3. Trade and refuel at Ceres.
 4. Choose a burn profile, depart for Mars, observe transit at multiple clock speeds, and arrive exactly once.

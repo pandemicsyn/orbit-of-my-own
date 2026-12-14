@@ -20,7 +20,7 @@ enum NorthCutVisit: String, CaseIterable {
         state.worldSeed = 31
         guard var draft = catalog.registry?.draft(), let port = state.player.currentStation,
               let ship = state.player.activeShip else { return nil }
-        draft.origin = .ownName
+        draft.origin = .dockworker
         let calculator = DeterministicTransferCalculator()
         let handler = CoreLoopCommandHandler(transferQuoting: calculator)
         let planner = GameTransferPlanner(transferQuoting: calculator)
@@ -132,7 +132,7 @@ struct DockTour: View {
                     }
                 }
                 Picker("Ship", selection: $visit.hull) {
-                    ForEach(catalog.hulls.values.sorted { $0.price < $1.price }) { hull in
+                    ForEach(catalog.hullsByPrice) { hull in
                         Text(hull.displayName).tag(hull.id)
                     }
                 }

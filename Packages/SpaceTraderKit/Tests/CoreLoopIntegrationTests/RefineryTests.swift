@@ -51,12 +51,13 @@ private extension OrderTestRun {
 
     mutating func positionShip(at port: StationID) throws {
         try resume()
-        try fly(port == mars ? .arcadiaCoolant : "gateway-cisterns")
+        let packet = state.player.boardedShip?.hull == .pipit
+        try fly(port == mars ? (packet ? .reliefEngineer : .arcadiaCoolant) : (packet ? .lunarWatch : "gateway-cisterns"))
     }
 
     mutating func earnInvitation() throws {
         #expect(!state.board.offers.contains { $0.lane.id == .lunarCellShuttle })
-        try fly(.arcadiaCoolant)
+        try fly(state.player.boardedShip?.hull == .pipit ? .reliefEngineer : .arcadiaCoolant)
         #expect(!state.board.offers.contains { $0.lane.id == .northCutFrame })
         try fly(.beltThreeSpares)
         #expect(state.captain?.received(site.invitation.id) == true)
@@ -115,7 +116,8 @@ extension RefineryTests {
         let index = try #require(CaptainOrigin.allCases.firstIndex(of: origin))
         var game = try OrderTestRun(origin: origin, seed: seeds[index])
         let startingBalance = game.state.player.credits
-        try game.commissionRefinery(via: index.isMultiple(of: 2) ? mars : earth)
+        let hasHeavyHold = (game.state.player.boardedShip?.cargoCapacity ?? 0) >= 24
+        try game.commissionRefinery(via: hasHeavyHold && index.isMultiple(of: 2) ? mars : earth)
         #expect(game.state.player.credits > startingBalance)
         #expect(game.state.player.boardedShip?.condition ?? 0 > 0)
     }

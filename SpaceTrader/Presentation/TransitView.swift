@@ -124,7 +124,19 @@ struct TransitView: View {
             if let job = load.contract {
                 Label(job.lane.name, systemImage: "lock.fill")
                     .font(.callout.bold()).foregroundStyle(PortPalette.brass)
-                row("Locked · \(job.quantity) × \(store.catalog.good(job.commodity))", job.payout(at: journey.arrivesAt).credits)
+                if let guest = load.passenger {
+                    HStack(spacing: 10) {
+                        CabinPortrait(guest: guest, side: 40)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(guest.name).font(.callout.bold())
+                            Text(guest.role + "  ·  Passenger aboard")
+                                .font(.caption).foregroundStyle(PortPalette.keyLight)
+                        }
+                    }
+                    row("Cabin fare", guest.fare.credits)
+                }
+                let freight = job.freightPayout(at: journey.arrivesAt)
+                row("Locked · \(job.quantity) × \(store.catalog.good(job.commodity))", freight.credits)
                 row("Deliver by", GameTimeText.deadline(job.dueAt))
             } else if let units = load.sponsoredFuel {
                 row("Sealed crate · 1 hold", FlightManifest.sponsorshipPay.credits)

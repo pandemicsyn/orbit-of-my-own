@@ -21,8 +21,8 @@ public enum GameContent {
         let venusStation = StationID(rawValue: "station.venus-aerostat-exchange")
         let callistoStation = StationID(rawValue: "station.callisto-freeport")
 
-        let ship = ShipID(rawValue: "ship.player.cicada")
-        let hull = ShipHullID(rawValue: "hull.cicada")
+        let ship = ShipID(rawValue: registration ? "ship.player.1" : "ship.player.cicada")
+        let hull = ShipHullID.cicada
 
         let water = CommodityID(rawValue: "commodity.water")
         let propellantCells = CommodityID(rawValue: "commodity.fuel")
@@ -457,11 +457,13 @@ public enum GameContent {
                 FreightLane("Arcadia grid reserve", id: "arcadia-grid-reserve", from: callistoStation, to: marsStation, cargo: propellantCells,
                             quantity: 20, reserve: 195, payment: 1_730, days: 2_100, earlyDays: 1_310, earlyBonus: 145,
                             priorityDays: 1_080, priorityBonus: 355),
-            ] + network.orders,
+            ] + network.orders + network.cabinAndLiftJobs,
             starliners: network.services, stories: network.stories
         )
 
         if registration {
+            catalog.firstRegistration = ship
+            catalog.starts = network.starts
             let projects = [network.refinery]
             for site in projects {
                 precondition(catalog.projects[site.station] == nil, "Duplicate construction site")
@@ -470,8 +472,10 @@ public enum GameContent {
             catalog.registry = network.registry(projects: projects)
         }
         // These definitions ship together. Catch conflicting content at assembly.
-        do { try catalog.validateFreight() }
-        catch { preconditionFailure("Invalid shipping network: \(error)") }
+        do {
+            try catalog.validateFreight()
+            try catalog.validateStarts()
+        } catch { preconditionFailure("Invalid shipping network: \(error)") }
 
         let markets = [
             MarketState(

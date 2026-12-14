@@ -26,6 +26,7 @@ struct CaptainRegistry: View {
         if earthOnly { copy.home = registry.earth }
         return copy
     }
+    private var starter: ShipState? { store.state.startingShip(for: draft.origin, in: store.catalog) }
     private var wallet: Int { store.state.player.credits + draft.origin.workingCapital }
 
     var body: some View {
@@ -38,9 +39,10 @@ struct CaptainRegistry: View {
                 VStack(spacing: 0) {
                     header(narrow: narrow)
                     if !narrow, proxy.size.height >= 910,
-                       let station = store.catalog.stations[registry.ceres] {
-                        BerthPanorama(station: station, asset: AssetManifest.cicadaDocked.rawValue,
-                                      state: store.state, ship: store.state.player.boardedShip)
+                       let station = store.catalog.stations[registry.ceres],
+                       let starter, let hull = store.catalog.hulls[starter.hull] {
+                        BerthPanorama(station: station, asset: hull.asset,
+                                      state: store.state, ship: starter)
                             .frame(width: width, height: min(width * 0.405, proxy.size.height - 740))
                             .clipped()
                             .allowsHitTesting(false)
@@ -301,12 +303,32 @@ struct CaptainRegistry: View {
         let layout = narrow ? AnyLayout(VStackLayout(spacing: 15)) : AnyLayout(HStackLayout(spacing: 24))
         return layout {
             HStack(spacing: 11) {
-                Image(AssetManifest.cicadaDocked.rawValue).resizable().interpolation(.high)
-                    .scaledToFit().frame(width: narrow ? 76 : 100, height: 52)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    InstrumentLabel("Starter ship")
-                    Text("Cicada").font(.system(size: 18, weight: .bold))
+                if let starter, let hull = store.catalog.hulls[starter.hull] {
+                    ShipPortrait(finish: ShipFinish(hull, ship: starter))
+                        .frame(width: narrow ? 80 : 131, height: narrow ? 54 : 72)
+                        .id(hull.id)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            BuilderMark(builder: hull.builder).frame(width: 18, height: 12)
+                            InstrumentLabel(hull.builder.rawValue, tone: hull.builder.livery)
+                        }
+                        HStack(alignment: .firstTextBaseline, spacing: 9) {
+                            Text(hull.displayName).font(.system(size: 19, weight: .bold))
+                            if !narrow {
+                                Text(hull.role).font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(PortPalette.secondaryInk)
+                            }
+                        }
+                        let cabin = hull.capabilities.contains(.passengerBerth)
+                        let tank = narrow ? "" : "\(hull.tank) tank  ·  "
+                        Text("\(hull.hold) hold  ·  " + tank + (cabin ? "1 passenger" : "Freight only"))
+                            .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Starter ship, \(hull.builder.rawValue) \(hull.displayName), \(hull.role), \(hull.hold) hold, \(hull.tank) tank, \(hull.capabilities.equipmentList.isEmpty ? "Freight only" : hull.capabilities.equipmentList)")
+                    .accessibilityIdentifier("license.ship")
+                    .lineLimit(1).minimumScaleFactor(0.74)
+                    .layoutPriority(1)
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 4) {

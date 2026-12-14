@@ -50,7 +50,13 @@ struct Harbor {
         let limit = landscape ? 152 : max(197, height * 0.38)
         return min(limit, max(146, panel / 2.55))
     }
-    var models: [ShipHullDefinition] { catalog.hulls.values.sorted { $0.price < $1.price } }
+    var models: [ShipHullDefinition] { catalog.hullsByPrice }
+    var builders: [(builder: Shipbuilder, models: [ShipHullDefinition])] {
+        let families = Dictionary(grouping: models, by: \.builder)
+        return Shipbuilder.allCases.compactMap { builder in
+            families[builder].map { (builder, $0) }
+        }
+    }
     var localStock: [ShipHullDefinition] { models.filter { $0.dealers.contains(port) } }
     var ports: [StationID] {
         catalog.stations.keys.sorted { a, b in

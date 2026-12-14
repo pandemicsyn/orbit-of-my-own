@@ -10,6 +10,7 @@ final class DockedShip {
     private let body: SKSpriteNode
     private let source: CGSize
     private var piles = [SKSpriteNode]()
+    private var sling = [SKSpriteNode]()
     private var lamps = [SKSpriteNode]()
     private var hatch: PacketHatch?
     private var lastFill: CGFloat = -1
@@ -34,7 +35,7 @@ final class DockedShip {
             holds(art)
             lamp(art, x: 1715, y: 288, size: 152)
             lamp(art, x: 140, y: 315, size: 74)
-        } else if berth.isPacket {
+        } else if berth.hasRoofHatch {
             hatch = PacketHatch(art: art, ship: node, hull: texture)
             for (x, y) in [(254, 848), (707, 934), (1306, 907)] {
                 contact(art, x: CGFloat(x), y: CGFloat(y), width: 406)
@@ -43,11 +44,25 @@ final class DockedShip {
             lamp(art, x: 1420, y: 650, size: 126)
             lamp(art, x: 672, y: 486, size: 110)
         } else {
-            let pads = berth.finish.design.pads.map { CGFloat($0) }
-            for (x, y) in zip([0.20, 0.35, 0.6, 0.75] as [CGFloat], pads) {
+            if let item = berth.slingCargo {
+                // Keep the clamps in front of the load. The top cassette
+                // locks to the truss first, the second hangs below it.
+                for row in 0..<2 {
+                    let skid = node.attach(SKSpriteNode(texture: art.load(item)), depth: 0, name: "sling.\(row)")
+                    skid.size = CGSize(width: w * 0.48, height: h * 0.217)
+                    skid.place(w * 0.519, h * (row == 0 ? 0.56 : 0.745))
+                    skid.zRotation = -0.055
+                    skid.isHidden = true
+                    sling.append(skid)
+                }
+                lamp(art, x: 1022, y: 214, size: 97)
+                lamp(art, x: 432, y: 490, size: 79)
+            }
+            for pad in berth.finish.design.pads {
+                let (x, y, width) = (CGFloat(pad.x), CGFloat(pad.y), CGFloat(pad.width))
                 let foot = art.sprite(AssetManifest.ceresEquipment,
                                       CGRect(x: 450, y: 478, width: 874, height: 388),
-                                      width: w * 0.13, parent: node, depth: 0)
+                                      width: w * width, parent: node, depth: 0)
                 foot.anchorPoint = CGPoint(x: 0.5, y: 1)
                 foot.place(w * x, h * (y - 0.018))
                 contact(art, x: w * x, y: h * (y - 0.018) + foot.size.height * 0.95, width: w * 0.22)
@@ -109,8 +124,11 @@ final class DockedShip {
         for (i, lamp) in lamps.enumerated() {
             lamp.alpha = 0.44 + 0.1 * sin(time * 1.5 + CGFloat(i)) + alarm * 0.15
         }
-        guard !piles.isEmpty, lastFill != fill else { return }
+        guard lastFill != fill else { return }
         lastFill = fill
+        for (index, skid) in sling.enumerated() {
+            skid.isHidden = fill <= CGFloat(index) / CGFloat(sling.count)
+        }
         for (index, pile) in piles.enumerated() {
             let level = CargoLift.level(index, fill)
             pile.parent?.isHidden = level == 0

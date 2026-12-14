@@ -105,6 +105,10 @@ struct FlightOrderDesk: View {
             }
             options
             if let offer = leg.offer {
+                if let passenger = offer.lane.passenger {
+                    Label("\(passenger.name) · \(passenger.fare.credits) fare included", systemImage: "person.fill")
+                        .font(.callout).foregroundStyle(PortPalette.keyLight)
+                }
                 HStack {
                     CommodityIcon(id: offer.commodity, size: 31)
                     Text("Deliver \(offer.quantity) × \(catalog.good(offer.commodity))").font(.callout.bold())

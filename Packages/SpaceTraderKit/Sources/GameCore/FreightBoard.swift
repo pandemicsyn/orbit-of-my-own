@@ -1,5 +1,32 @@
 import Foundation
 
+/// A passenger travels with a small, specified consignment. One signed
+/// contract reserves the berth and the freight. The fare is included in
+/// the posting, frozen at signing and settled exactly once on delivery.
+public struct CabinBooking: Codable, Equatable, Sendable {
+    public let name: String
+    public let role: String
+    public let fare: Int
+    public let portrait: Int?
+    public let request: String
+    public let arrival: String
+
+    public init(_ name: String, role: String, fare: Int, portrait: Int? = nil, request: String, arrival: String) {
+        self.name = name
+        self.role = role
+        self.fare = fare
+        self.portrait = portrait
+        self.request = request
+        self.arrival = arrival
+    }
+
+    func valid(for payment: Int) -> Bool {
+        fare > 0 && fare < payment && [name, role, request, arrival].allSatisfy {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+}
+
 /// A buyer's standing request. A posting is made only when the warehouse is
 /// short by at least a full shipment. A specific reserve can be higher than
 /// the market target, e.g. Arcadia's emergency cell stock.
@@ -17,6 +44,7 @@ public struct FreightLane: Codable, Equatable, Sendable, Identifiable {
     public let earlyBonus: Int
     public let priorityDays: Int
     public let priorityBonus: Int
+    public internal(set) var passenger: CabinBooking?
     public let requiredCapabilities: Set<ShipCapability>
     /// Use only for intentionally exclusive model commissions.
     public let requiredHull: ShipHullID?
@@ -25,7 +53,8 @@ public struct FreightLane: Codable, Equatable, Sendable, Identifiable {
         _ name: String, id: FreightLaneID, from origin: StationID, to destination: StationID,
         cargo commodity: CommodityID, quantity: Int, reserve: Int? = nil,
         payment: Int, days: Int, earlyDays: Int, earlyBonus: Int,
-        priorityDays: Int, priorityBonus: Int, requires: Set<ShipCapability> = [], requiredHull: ShipHullID? = nil
+        priorityDays: Int, priorityBonus: Int, requires: Set<ShipCapability> = [], requiredHull: ShipHullID? = nil,
+        passenger: CabinBooking? = nil
     ) {
         self.id = id
         self.name = name
@@ -40,8 +69,18 @@ public struct FreightLane: Codable, Equatable, Sendable, Identifiable {
         self.earlyBonus = earlyBonus
         self.priorityDays = priorityDays
         self.priorityBonus = priorityBonus
-        self.requiredCapabilities = requires
+        self.passenger = passenger
+        self.requiredCapabilities = passenger == nil ? requires : requires.union([.passengerBerth])
         self.requiredHull = requiredHull
+    }
+
+    /// An editorial change is safe. A different passenger or a change in
+    /// the split between freight and fare requires fresh approval.
+    mutating func adoptCopy(from other: Self) {
+        name = other.name
+        if passenger?.name == other.passenger?.name, passenger?.fare == other.passenger?.fare {
+            passenger = other.passenger
+        }
     }
 
     public var isSpecialist: Bool { !requiredCapabilities.isEmpty || requiredHull != nil }
@@ -84,8 +123,12 @@ public struct FreightOffer: Codable, Equatable, Sendable, Identifiable {
 
     init?(lane: FreightLane, time: GameTime, eventID: String? = nil,
           commission: CaptainCommission? = nil, premiums: [FreightPremium] = []) {
+        guard lane.passenger.map({ $0.valid(for: lane.payment) }) ?? true,
+              lane.requiredCapabilities.contains(.passengerBerth) == (lane.passenger != nil) else { return nil }
+        // Trade premiums apply only to the freight portion of a combined job.
+        let freight = lane.payment - (lane.passenger?.fare ?? 0)
         let percent = premiums.reduce(0) { $0 + $1.percent }
-        guard let rateBonus = Int(exactly: Int128(lane.payment) * Int128(percent) / 100),
+        guard let rateBonus = Int(exactly: Int128(freight) * Int128(percent) / 100),
               let amount = Int(exactly: Int128(lane.payment) + Int128(rateBonus)) else { return nil }
         basePayment = lane.payment
         var lane = lane
@@ -126,7 +169,7 @@ public struct FreightOffer: Codable, Equatable, Sendable, Identifiable {
     /// A copy edit or localization is harmless.
     func matches(_ other: Self) -> Bool {
         var copy = self
-        copy.lane.name = other.lane.name
+        copy.lane.adoptCopy(from: other.lane)
         return copy == other
     }
 
@@ -149,6 +192,12 @@ public struct FreightOffer: Codable, Equatable, Sendable, Identifiable {
 
     public func payout(at arrival: GameTime) -> Int {
         terms(at: arrival)?.payout ?? 0
+    }
+
+    /// The guest pays a fixed fare. Speed bonuses belong to the freight.
+    public func freightPayout(at arrival: GameTime) -> Int {
+        guard let terms = terms(at: arrival) else { return 0 }
+        return terms.payout - (lane.passenger?.fare ?? 0)
     }
 }
 

@@ -2,9 +2,9 @@
 
 **December 2026.** Captain registration, regular customers, scheduled solo trading, a persistent pause, the [first sound pass](#sound-and-arrival-calls) and [ship ownership and customization](#3-ships-with-a-history) are playable on iPad and Mac. The first map experiments are a short shift out of Ceres, a second independent Belt port at Vesta and a first expedition beyond Jupiter to Titan.
 
-**Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [six working ports](ArtSource/PORTS.md), [six commodities, 33 opening freight routes and a project export](ECONOMY_PLAN.md), [eight hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
+**Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [six working ports](ArtSource/PORTS.md), [six commodities, 43 standing contracts and a project export](ECONOMY_PLAN.md), [eleven hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
 
-The first four passes are playable. The [Ceres refinery](#4-permanent-projects) is the first industry the captain can build. The next progression step is a specialist hull with a proven job. The first [map experiment](#growing-the-map) also fits the solo-captain phase.
+The first five passes are playable. The [Ceres refinery](#4-permanent-projects) gives the new ships a nearby reason to trade. Two directions remain open for the next pass. Try a [short shift in the Belt](#start-at-ceres) for the solo captain, or put a second ship to work with [one hired captain](#6-first-hired-captain).
 
 **Finishing a milestone.** After each major roadmap item passes the [relevant checks](BUILDING.md), merge the work into `main` and push to `origin`.
 
@@ -22,13 +22,13 @@ After **Arcadia coolant**, the captain at Mars can take [Belt Three spares](WORL
 >
 > — Controller Imani Vale, Ceres
 
-- **Help Vale.** Deliver the machinery in time to shorten the conveyor outage. Vale gives you first refusal on three water shipments as the line recovers. Take a small lot in the Cicada, save for a Mule to bid on the full load, or let another captain take it. Each posting shows the destination and a signing deadline.
+- **Help Vale.** Deliver the machinery in time to shorten the conveyor outage. Vale gives you first refusal on three water shipments as the line recovers. Take six drums in the Pipit, ten in the Cicada or twenty in a Mule. Each posting shows the destination and a signing deadline.
 - **Help Finch.** Deliver the cells to Earth-Luna. Harbormaster Elara Finch calls you next time a rush mail run to Mars opens. Completing it puts you on Director Cassian Rook’s short list for priority machinery work back to Ceres.
 - **Keep the door open.** Ordinary deliveries earn another introduction if a captain misses the crisis or declines the job. The board checks stock, buyer capacity and deadlines before offering work. Signing still requires the captain, ship and cargo at the departure port.
 
 Two paid deliveries to the same port earn 5% more base pay on regular jobs bound there. The board and receipts list the premiums. The log keeps the introductions even after an individual offer expires. Manufacturer commissions and regional fitting privileges remain future work.
 
-**Verified in [career tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/MerchantCareerTests.swift).** Earn a Mule, leave the Cicada at Earth-Luna, take the Mule to Mars and pay for a Starliner back to the packet to work for Finch. The forecast accounts for fare and travel time. Other runs cover both Vale load sizes, missed introductions, repeat buyers and single settlement across reloads.
+**Verified in [career tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/MerchantCareerTests.swift).** Earn a Mule, leave the Pipit at Earth-Luna, take the Mule to Mars and pay for a Starliner back to the packet to work for Finch. The forecast accounts for fare and travel time. Other runs cover all three Vale load sizes, missed introductions, repeat buyers and single settlement across reloads.
 
 ## 2. Make a plan worth coming back to
 
@@ -49,7 +49,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 ### Sound and arrival calls
 
-**Playable.** Open [Sound mix](ArtSource/Audio/README.md) from the speaker on the license or clock strip, or press **⌘,**. Move the cabin balance toward Engine for more drive hum and low brown noise, or toward Airflow for more fan and ventilation. The eight ships and the Starliner each have their own cabin. The sound moves in real time, even at ×100.
+**Playable.** Open [Sound mix](ArtSource/Audio/README.md) from the speaker on the license or clock strip, or press **⌘,**. Move the cabin balance toward Engine for more drive hum and low brown noise, or toward Airflow for more fan and ventilation. The eleven ships and the Starliner each have their own cabin. The sound moves in real time, even at ×100.
 
 - The six stations have distinct ambience and short radio signatures. Crane pickups, ore pours, pumps, trains and workshop sounds follow the visible work. A passenger hears the terminal while waiting and the liner after boarding.
 - Keys give a short digital tick. Trades, refusals, departures, docking, price alerts, mail and stopped orders have distinct cues. Arrival text appears in the voyage statement or the Starliner concourse. An offline return plays at most one summary.
@@ -61,7 +61,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **Playable.** Each hull has a permanent registration and a record of its owners, work, service and modifications. Use [Hangar](SHIPS_AND_STARLINERS.md#make-a-ship-your-own) to name a ship, paint it, inspect lifetime earnings or try a builder system alongside a utility fitting. Compare loaded flights and wear before spending. **Shipyard → Used** shows an inspected local hull beside the cost of a new one. A captain can buy back a recent trade-in with its identity intact.
 
-**Verified.** In the [ownership tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipOwnershipTests.swift), a Dart-equipped Cicada earns more per day than a Mule on an Economy machinery run from Mars to Ceres. The Mule wins on Standard. A trial ship added through [one catalog entry](ADDING_SHIPS.md) inherits the same equipment, ownership, pricing and flight rules. Foreground and scheduled arrivals update the same record.
+**Verified.** In the [ownership tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipOwnershipTests.swift), a Relay-equipped Cicada earns more per day than a Mule on an Economy machinery run from Mars to Ceres. The Mule wins on Standard. A trial ship added through [one catalog entry](ADDING_SHIPS.md) inherits the same equipment, ownership, pricing and flight rules. Foreground and scheduled arrivals update the same record.
 
 **Architecture pass complete.** [Freight and customer stories](ADDING_FREIGHT_AND_STORIES.md) use permanent IDs. A signed job keeps its price and deadlines through a balance change. A planned job stops for review if its terms change. [New specialists](ADDING_SHIPS.md#qualify-a-new-specialist) qualify by equipment. On load, the game recalculates each ship’s capacity and [protects a rejected save](BUILDING.md#save-recovery) before writing a new career.
 
@@ -73,12 +73,17 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **Verified.** The [career tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/RefineryTests.swift) cover both tank suppliers, all six backgrounds, a full warehouse, a stopped line, a price alert and a 40,000-day wait. Future sites could include a lunar yard, Venus farms, Mars fabrication or Callisto housing.
 
-## 5–6. Specialist ships and a first hire
+## 5. First ships and specialist work
 
-| Order | What the player gains | Test before moving on |
-| --- | --- | --- |
-| 5. Specialist ships | Add a survey tender or a deep-range carrier when a proven route gives it useful work. Keep regional dealerships and equipment identities. | The newcomer wins a particular job after fuel and wait time. A packet and a bulk hauler still have paying work. |
-| 6. First hired captain | Pay one person to reach a parked ship by Starliner, load once and fly one approved route. Expand to repeat assignments after [this trial](CAPTAINS_AND_EVENTS.md#5-delivery-sequence-and-tests). | Account for wages, fare, location and reserved cargo. A missed connection or unavailable load leaves a clear request for instructions. |
+**Playable.** The two Independent Traders now take different ships out of Ceres. The young captain buys a two-seat Kite Pipit and starts with a working passenger bound for Mars. The ex-Navy captain takes a Pelagic Petrel to Venus with an orchard keeper. The original Cicada is a Meridian light freighter with room for twelve water. [All six backgrounds](SHIPS_AND_STARLINERS.md#first-ships) have a funded first dispatch.
+
+**Shipyard.** Browse **All models** by builder or price. All eight original ships remain available. The three additions have distinct shapes and cabin sounds. Eight named charters use a passenger berth and a small consignment. The Caldera Yoke carries up to eighteen machinery crates, with two jobs that require its external lift frame. The crew loads its visible sling at the dock.
+
+**Verified.** The [first ship tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) fly every charter on both passenger ships, check fare settlement through an offline arrival and exercise both kinds of cargo space on the Yoke. The [balance survey](ECONOMY_PLAN.md#verification-and-balance) checks all 43 standing contracts. Add a survey tender or a deep-range carrier once a route supports it.
+
+## 6. First hired captain
+
+**Proposed.** Pay one person to reach a parked ship by Starliner, load once and fly one approved route. Account for wages, fare, location and reserved cargo. A missed connection or unavailable load should leave a clear request for instructions. Try repeat assignments after [this trial](CAPTAINS_AND_EVENTS.md#5-delivery-sequence-and-tests).
 
 **Throughout.** On iPad and Mac, compare time, cash at risk and net per day alongside the live berth. Let the authority deliver a short transmission at arrival. Put the history in the log. Give each port a recognizable sound and let the machinery reveal which industry is running. Keep essential choices readable on a phone and with audio off.
 

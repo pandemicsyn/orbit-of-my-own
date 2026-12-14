@@ -1,7 +1,9 @@
 # An Orbit of My Own
 
-Trade cargo between ports, outfit your ship and time your departures as the
-planets move. The game runs on Mac, iPhone and iPad.
+Trade cargo between ports, take paying passengers and time your departures
+as the planets move. Your captain’s background determines your [first ship
+and opening job](SHIPS_AND_STARLINERS.md#first-ships). The game runs on Mac,
+iPhone and iPad.
 
 ## Play from source
 

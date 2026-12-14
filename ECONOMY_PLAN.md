@@ -1,8 +1,25 @@
 # Making a living with freight
 
-The freight economy is playable on macOS and iOS. Six ports share a simulation clock, six cargo types and 33 standing freight contracts. The [System Wire](WORLD_EVENTS.md) adds 16 event types and 14 named orders when stock and transfer windows permit. One captain can own and park [eight types of ship](SHIPS_AND_STARLINERS.md) and travel between them by Starliner. A new business starts at Ceres on day 12 with **1,600 cr** or **2,000 cr** as an Independent Trader, 68 of 80 tank units and 8 of 24 hold units occupied. Signing the [merchant license](CAPTAINS_AND_EVENTS.md#captain-registration) starts a version 5 save and leaves older files in place.
+Six working ports trade six commodities. The 43 standing contracts include eight passenger charters and two external lift jobs. [North Cut](#north-cut-refinery) adds an export after construction. [System Wire](WORLD_EVENTS.md) adds temporary orders when stock and transfer windows permit. One captain can own and park [eleven types of ship](SHIPS_AND_STARLINERS.md) and travel between them by Starliner.
+
+## Starting wallets
+
+Each [license](CAPTAINS_AND_EVENTS.md#captain-registration) starts on day 12 at Ceres. Two water and a spare machine occupy eight hold units. The ship, fuel, working capital and lead depend on the background. These [survey results](Packages/SpaceTraderKit/Sources/EconomyReport/NetworkSurvey.swift) use the signed career, seed 31, a sale of the spare, the missing cargo and an immediate Economy departure. Net includes the book cost of opening cargo and replacement value of fuel. The wallet includes the spare sale and deducts only fuel actually purchased.
+
+| Background | Ship | Job | Fare included | Fuel burned | Voyage net | Arrival wallet |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Under My Own Name | Pipit | Relief engineer | 360 | 32 | +620 | 3,491 |
+| Former Courier | Pipit | Relief engineer | 360 | 32 | +620 | 3,091 |
+| Off Watch | Petrel | Garden passage | 610 | 98 | +549 | 4,316 |
+| Belt Rat | Cicada | Arcadia coolant | — | 35 | +558 | 3,071 |
+| Dockworker | Cicada | Arcadia coolant | — | 35 | +448 | 2,961 |
+| Corporate Expat | Cicada | Arcadia coolant | — | 35 | +448 | 2,961 |
+
+A [charter](SHIPS_AND_STARLINERS.md#carry-a-passenger) reserves one berth and an agreed cargo quantity. The cabin takes no cargo space. Jo’s Economy delivery pays 805 cr for the freight including the early bonus and 360 cr for the passenger. The flight earns 1,165 cr exactly once. The buyer leaves any extra drums aboard for the captain to sell or keep.
 
 ## Play the first two deliveries
+
+Choose **Dockworker** for this Cicada example. The same two deliveries work with the other Cicada backgrounds. The Belt Rat has a higher freight rate and the Corporate Expat gets a Meridian discount.
 
 1. In **Market**, sell the spare machinery at Ceres. The opening bid is 389 cr. The two water already aboard have a combined cost of 34 cr.
 2. Take **Arcadia coolant**. Buy eight water for 128 cr to cover the order, or buy ten for 162 cr to fill the hold. The extra two can sell at the Mars spot bid. Each water occupies two hold units.
@@ -61,7 +78,7 @@ stockMilli = clamp(stockMilli + producedMilli − consumedMilli + freight,
 
 A port’s pressure label describes the local rate before freight. [Event flows](Packages/SpaceTraderKit/Sources/GameCore/EventMarkets.swift) change production and consumption before the stock update. A local dock strike also sets outside freight to zero for Iron Ore and Machinery during the walkout. A delivery changes the immediate bid, then its effect decays. In the idle fixture all 36 listings still have whole stock and room after 5,000 days.
 
-The tuned base prices are 60 for Mars water, 328 for Venus machinery and 123 for Mercury food. Mercury charges 20 cr per tank unit. This keeps a full Cicada of machinery viable on the cheaper Venus window after a signed job has closed. The [scenario](Packages/SpaceTraderKit/Sources/GameContent/CeresTradingRoom.swift) defines the six goods and fourteen general requests. The [shipping network](Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) adds nineteen requests, eight ship models and six scheduled passenger services.
+The tuned base prices are 60 for Mars water, 328 for Venus machinery and 123 for Mercury food. Mercury charges 20 cr per tank unit. This keeps a full Cicada of machinery viable on the cheaper Venus window after a signed job has closed. The [scenario](Packages/SpaceTraderKit/Sources/GameContent/CeresTradingRoom.swift) defines the six goods and fourteen general requests. The [shipping network](Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) adds nineteen requests, eleven ship models and six scheduled passenger services. [StartingShips.swift](Packages/SpaceTraderKit/Sources/GameContent/StartingShips.swift) adds the eight charters and two lift orders.
 
 Iron Ore and Mail Pods each occupy one unit. Ore production at Ceres and Callisto supports refinery and drydock orders of up to 240 units. The Swift, Skiff and Sounding have designated mail, cold-chain and tanker work. Ordinary spot markets stay open to any ship with suitable space. The ship’s loaded mass affects the actual fuel bill. A loaded freighter can also need a longer coast, so check the arrival bonus after choosing the load.
 
@@ -96,7 +113,7 @@ At the ordinary Ceres rates the water surplus falls from 0.18 to 0.08 per day an
 
 When only a later departure fits the wallet and tank, the dock shows the earliest affordable window and how much to keep for fuel. The planner opens on that route. At every port, the authority offers a sealed one-unit delivery if no immediate or suggested departure can be funded, or if the player has zero credits and no saleable goods. It uses existing fuel first and supplies only the missing amount at launch. The player confirms any required wait. Docking releases the crate and pays **120 cr**. Sponsored work does not advance the fitting unlock. Selling or confirming a zero-credit surrender can free a crowded hold. The earlier cash shifts have been retired.
 
-Each ship has a [builder mount](SHIPS_AND_STARLINERS.md#builder-systems). Two paid deliveries unlock a separate utility slot per hull. Each new utility fitting costs **2,400 cr** at standard rates. Ship previews the selected route at each full-tank capacity. A refit must preserve the existing cargo, dedicated bays and fuel. Removed fittings stay in local storage, ready to fit to another ship at that port. The starter has these configurations.
+Each ship has a [builder mount](SHIPS_AND_STARLINERS.md#builder-systems). Two paid deliveries unlock a separate utility slot per hull. Each new utility fitting costs **2,400 cr** at standard rates. Ship previews the selected route at each full-tank capacity. A refit must preserve the existing cargo, dedicated bays and fuel. Removed fittings stay in local storage, ready to fit to another ship at that port. The Cicada has these configurations.
 
 | Configuration | Hold | Tank | Machinery capacity |
 | --- | ---: | ---: | ---: |
@@ -108,7 +125,9 @@ Each ship has a [builder mount](SHIPS_AND_STARLINERS.md#builder-systems). Two pa
 
 A locally purchased used hull can put a captain in a larger hold sooner. Compare the delivered fuel and condition to the cost of filling and servicing it. [Wear](SHIPS_AND_STARLINERS.md#wear-and-service) affects trade value and fuel rate. Hardware goes to local storage on trade. Service and parts are cash expenses separate from voyage net.
 
-A [seeded route test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipOwnershipTests.swift) compares full loads of machinery from Mars to Ceres on day 12. At Economy the Dart-equipped Cicada earns 2.39 cr per day against the Mule’s 2.20. At Standard the Mule earns 2.80 against 2.70. The Mule moves ten crates to the packet’s six and earns more per trip in both cases. Different dates, freight and local conditions can change that choice.
+A [seeded route test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipOwnershipTests.swift) compares full loads of machinery from Mars to Ceres on day 12. At Economy the Relay-equipped Cicada earns 2.28 cr per day against the Mule’s 2.20. At Standard the Mule earns 2.80 against 2.59. The Mule moves ten crates to the Cicada’s six and earns more per trip in both cases. Different dates, freight and local conditions can change that choice.
+
+The Yoke has a 48-unit machinery sling, a 24-unit general hold and an external lift certificate. **Aerostat truss** fills both compartments with eighteen crates. A day 12 Economy departure from Mercury yields 3,964 cr net including the priority bonus. The same ship earns 3,771 cr carrying Cloud deck spares with thirteen extra spot crates. The Gantry carries a larger 24-crate job for 4,925 cr net. The opening prices make the lift worth taking while preserving a reason to save for the Gantry.
 
 ## Verification and balance
 
@@ -130,15 +149,15 @@ The [network survey](Packages/SpaceTraderKit/Sources/EconomyReport/NetworkSurvey
 | Mercury | 88 | 30 | 71 | 0 | 122 |
 | Callisto | 122 | 107 | 122 | 107 | 122 |
 
-The second pass also considers the next suggested windows, pairs of goods sharing a hold and spare space on signed jobs. It executes the highest positive net/day plan through production commands and checks each receipt against the forecast. All 732 visits have a profitable option now or at a window. Mercury is the tightest departure. The packet can leave immediately on 88 dates and earn an immediate profit on 71. On the other dates check the Venus window and machinery, cell and manifest orders.
+The second pass also considers the next suggested windows, pairs of goods sharing a hold and spare space on signed jobs. It executes the highest positive net/day plan through production commands and checks each receipt against the forecast. All 732 visits have a profitable option now or at a window. Mercury is the tightest departure. The Cicada can leave immediately on 88 dates and earn an immediate profit on 71. On the other dates check the Venus window and machinery, cell and manifest orders.
 
-A separate twelve-leg run carries the actual wallet, inventories and fuel forward. It starts with Arcadia, then selects by forecast net per elapsed day. It bought the rack on leg three, earned 2.90 cr/day and 31.35 cr per occupied hold unit, spent 649.0 days waiting and took no empty or sponsored flights. The sixth leg to Venus lost 105 cr. Aerostat power bank, Arcadia relief and Greenhouse rations all paid out. These are deterministic samples with one loading strategy. A full tank and fresh markets in the independent survey can conceal risks from earlier decisions.
+A separate twelve-leg run carries the actual wallet, inventories and fuel forward. It starts with Arcadia, then selects by forecast net per elapsed day. It bought the rack on leg three, earned 2.89 cr/day and 31.23 cr per occupied hold unit, spent 649.0 days waiting and took no empty or sponsored flights. The sixth leg to Venus lost 105 cr. Aerostat power bank, Arcadia relief and Greenhouse rations all paid out. These are deterministic samples with one loading strategy. A full tank and fresh markets in the independent survey can conceal risks from earlier decisions.
 
 ### Buying and returning to ships
 
-The dealer survey uses a full tank and 10,000 cr of operating cash after purchase at 41 dates per model and yard. Each of the 533 visits found a profitable load. A separate check posted, flew and settled each of the 33 contracts profitably at least once.
+The dealer survey uses a full tank and 10,000 cr of operating cash after purchase at 41 dates per model and yard. Each of the 779 visits found a profitable load. A separate check posted, flew and settled each of the 43 contracts profitably at least once.
 
-The career run starts with the opening wallet and inventory. After the first two Economy deliveries it trades the empty packet at Earth-Luna. It then picks single loads by net per elapsed day and pays ordinary Starliner fares to reach dealers and parked ships. It keeps each later purchase and lets the ships wear without paying for an overhaul. The table records the balance immediately after each action.
+The career run starts with the opening wallet and inventory. After the first two Economy deliveries it trades the empty Cicada at Earth-Luna. It then picks single loads by net per elapsed day and pays ordinary Starliner fares to reach dealers and parked ships. It keeps each later purchase and lets the ships wear without paying for an overhaul. The table records the balance immediately after each action.
 
 | Action | Freight legs flown | Balance |
 | --- | ---: | ---: |
@@ -151,15 +170,15 @@ The career run starts with the opening wallet and inventory. After the first two
 
 This run spent 525 cr on fares in total. Its final balance equals the opening wallet plus cumulative cash flow, with four ships still owned. Timing and player choices change these results.
 
-The [verification instructions](BUILDING.md) cover orbital sweeps and 70,272 empty-wallet recovery cases across eight hulls, including worn ships with both mounts in use. Tests also exercise order sizes across all 36 listings, inclusive deadlines, mixed old and new lots, overflow, partial sales, gate refunds, through tickets, stored parts, save restoration and speed changes.
+The [verification instructions](BUILDING.md) cover orbital sweeps and 96,624 empty-wallet recovery cases across eleven hulls, including worn ships with both mounts in use. Tests also exercise order sizes across all 36 listings, inclusive deadlines, mixed old and new lots, overflow, partial sales, gate refunds, through tickets, stored parts, save restoration and speed changes.
 
 ### System Wire sample
 
-The [event survey](Packages/SpaceTraderKit/Sources/EconomyReport/EventSurvey.swift) starts four new careers with fixed seeds and runs 96 announcements in each after the Mars delivery. It leaves the underlying markets alone and tests each funded order separately in a copy. All 375 posted orders in this sample had a profitable direct flight on at least one stock hull 15 days after filing. The test assumes the captain is at the origin with an empty hold, a full tank and 10,000 cr. It excludes the trip to the origin. A particular captain can still be out of range, short of cash or too late.
+The [event survey](Packages/SpaceTraderKit/Sources/EconomyReport/EventSurvey.swift) starts four new careers with fixed seeds and runs 96 announcements in each after the Mars delivery. It leaves the underlying markets alone and tests each funded order separately in a copy. All 376 posted orders in this sample had a profitable direct flight on at least one stock hull 15 days after filing. The test assumes the captain is at the origin with an empty hold, a full tank and 10,000 cr. It excludes the trip to the origin. A particular captain can still be out of range, short of cash or too late.
 
 Each breakthrough uses the first listed port’s actual bids at local onset and 45 days later. Median changes were −54% for turbine printing, +136% for lattice casting and −57% for orbital orchards. Two orchard samples lacked a bid at one of the endpoints and were excluded. The flare sample includes 11 minor, 7 strong, 16 severe and 14 extreme alerts.
 
-For the first occurrence of each story the survey compares every stock hull at all six ports during forecast, disruption and recovery. These 2,304 visits use ordinary flight and freight estimates, including upcoming windows. Some hull and date combinations lack a profitable single load. All 2,304 separate empty-tank and zero-credit visits retained a sponsored departure. The Swift, Skiff, Caravel, Gantry and Massif each led the net-per-day comparison in at least one market.
+For the first occurrence of each story the survey compares every stock hull at all six ports during forecast, disruption and recovery. These 3,168 visits use ordinary flight and freight estimates, including upcoming windows. Some hull and date combinations lack a profitable single load. All 3,168 separate empty-tank and zero-credit visits retained a sponsored departure. The Swift, Skiff, Yoke, Caravel, Gantry and Massif each led the net-per-day comparison in at least one market.
 
 ## Art
 

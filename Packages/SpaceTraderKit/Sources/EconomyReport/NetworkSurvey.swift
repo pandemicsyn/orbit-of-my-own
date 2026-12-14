@@ -165,6 +165,36 @@ func sequentialRun() throws {
     guard let firstUpgrade, (2...4).contains(firstUpgrade) else { throw ProbeError.missingContent }
 }
 
+/// Use the signed career here. The longer anonymous runs below deliberately
+/// keep the original Cicada baseline for comparisons with earlier reports.
+func surveyStartingShips() throws {
+    print("First dispatch · sell spare machinery · order the missing cargo · Economy now")
+    print("Background\tShip\tJob\tPassenger\tFare included\tFuel\tNet\tCash on arrival")
+    for origin in CaptainOrigin.allCases {
+        var game = Playthrough(GameContent.newCareer)
+        game.state.worldSeed = 31
+        guard let registry = game.catalog.registry else { throw ProbeError.missingContent }
+        var license = registry.draft()
+        license.origin = origin
+        if origin == .offWatch { license.home = registry.earth }
+        try game.send(.signLicense(license))
+        let balance = game.state.player.credits
+        try game.send(.sell(commodity: machinery, quantity: 1, station: ceres, ship: game.ship))
+        let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner, windows: false, profiles: [.economy])
+        guard let ship = game.state.player.boardedShip, let offer = game.state.firstDispatch(in: game.catalog),
+              let plan = desk.jobs.first(where: { $0.id == offer.id })?.best, plan.affordable, plan.forecast.net > 0
+        else { throw ProbeError.unservedOrders([origin.title]) }
+        try game.execute(plan)
+        guard let receipt = game.state.ledger.latest, receipt.manifest.contract == offer,
+              receipt.passengerFare == (offer.lane.passenger?.fare ?? 0), game.state.player.credits > balance else {
+            throw ProbeError.inconsistentForecast
+        }
+        print([origin.title, ship.displayName, offer.lane.name, offer.lane.passenger?.name ?? "—",
+               "\(receipt.passengerFare)", "\(receipt.journey.fuelCommitted)", "\(receipt.realizedNet)",
+               "\(game.state.player.credits)"].joined(separator: "\t"))
+    }
+}
+
 /// Buy each stock model at its actual yard. Sample independent arrivals so
 /// the comparison reflects the local goods, timetable and operating budget.
 /// Replay winning voyages and every distinct lane at least once.
@@ -174,7 +204,7 @@ func surveyShips() throws {
     let dates = Array(stride(from: 0, to: 3_650, by: 90))
     print("Shipyards · ten years · independent visits · 10,000 cr after purchase")
     print("Ship\tDealer\tProfit+\tSigned+\tMedian best net/day\tPeak net/trip")
-    for model in fixture.catalog.hulls.values.sorted(by: { $0.price < $1.price }) {
+    for model in fixture.catalog.hullsByPrice {
         for port in model.dealers {
             var rates: [Double] = []
             var signed = 0, bestNet = 0
@@ -211,7 +241,7 @@ func surveyShips() throws {
         let date = GameTime(elapsedSeconds: visit.state.currentTime.elapsedSeconds + Int64(offset) * day)
         try visit.send(.advanceTime(to: date))
         for lane in fixture.catalog.freightLanes where !delivered.contains(lane.id) {
-            for model in fixture.catalog.hulls.values.sorted(by: { $0.price < $1.price })
+            for model in fixture.catalog.hullsByPrice
                 where lane.accepts(model) {
                 var game = visit
                 game.state.player.currentStation = lane.origin

@@ -490,7 +490,7 @@ struct StarlinerTests {
 
 struct HullTests {
     @Test func everyDealerStocksAReachableShipAndEachModelHasWork() throws {
-        let launchModels = ["cicada", "mule", "swift", "skiff", "caravel", "gantry", "sounding", "massif"]
+        let launchModels = ["cicada", "pipit", "petrel", "yoke", "mule", "swift", "skiff", "caravel", "gantry", "sounding", "massif"]
         #expect(Set(launchModels.map(model)).isSubset(of: catalog.hulls.keys))
         #expect(Set(catalog.hulls.values.map(\.builder)) == Set(Shipbuilder.allCases))
         #expect(catalog.starliners.count == 6)
@@ -558,16 +558,16 @@ struct HullTests {
         try run.deliverOpeningPair()
         run.state.player.credits = 40_000
         try run.send(.refit(.auxiliaryTank, ship: packet))
-        let system = try run.state.systemQuote(.longwing, for: packet, catalog: catalog)
+        let system = try run.state.systemQuote(.stacker, for: packet, catalog: catalog)
         try run.send(.install(system))
-        #expect(run.state.player.boardedShip?.fuelCapacity == 114)
-        #expect(run.state.player.boardedShip?.cargoCapacity == 20)
+        #expect(run.state.player.boardedShip?.fuelCapacity == 98)
+        #expect(run.state.player.boardedShip?.cargoCapacity == 32)
         let purchase = try run.quote("mule", trade: packet)
-        #expect(purchase.storedSystem == .longwing)
+        #expect(purchase.storedSystem == .stacker)
         #expect(purchase.stored == .auxiliaryTank)
         try run.send(.purchase(purchase))
         #expect(run.state.player.stored(.auxiliaryTank, at: earth) == 1)
-        #expect(run.state.player.storedSystem(.longwing, at: earth) == 1)
+        #expect(run.state.player.storedSystem(.stacker, at: earth) == 1)
         let parked = try #require(run.state.usedShips(at: earth, catalog: catalog).first { $0.id == packet })
         #expect(parked.ship.installedModules.isEmpty && parked.ship.fuelCapacity == 80 && parked.ship.cargoCapacity == 24)
         let id = purchase.ship.id
@@ -590,7 +590,7 @@ struct HullTests {
     }
 
     @Test func dealerTrialMatchesLoadedDepartureAndMovingIntercept() throws {
-        let names = ["cicada", "swift", "mule", "caravel", "gantry", "sounding", "massif", "skiff"]
+        let names = ["cicada", "pipit", "petrel", "yoke", "swift", "mule", "caravel", "gantry", "sounding", "massif", "skiff"]
         for name in names {
             let hull = try #require(catalog.hulls[model(name)])
             let port = try #require(hull.dealers.first)

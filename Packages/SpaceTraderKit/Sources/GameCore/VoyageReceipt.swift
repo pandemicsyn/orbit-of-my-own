@@ -13,6 +13,7 @@ public struct FlightManifest: Codable, Equatable, Sendable {
     public static let sponsorshipPay = 120
     public let cargo: [CargoBasis]
     public let contract: FreightOffer?
+    public var passenger: CabinBooking? { contract?.lane.passenger }
     public let sponsoredFuel: Int?
     public let fuelValue: Int
     public let fuelPurchases: Int
@@ -65,6 +66,9 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
     public var id: JourneyID { journey.id }
     public var manifest: FlightManifest { journey.manifest }
     public var late: Bool { manifest.contract.map { journey.arrivesAt > $0.dueAt } ?? false }
+    /// Both figures are portions of deliveryPayment, never additional income.
+    public var passengerFare: Int { deliveryPayment > 0 ? manifest.passenger?.fare ?? 0 : 0 }
+    public var freightPayment: Int { deliveryPayment - passengerFare }
     public var deliveryPayment: Int {
         manifest.sponsored ? FlightManifest.sponsorshipPay : sales.first(where: { $0.kind == .contract })?.proceeds ?? 0
     }

@@ -80,7 +80,7 @@ constexpr Environment spaces[STSpaceCount] = {
     { 65.41f,  .56f,  .85f, .92f,  .72f,  .12f }, // Aerostat, circulation
     { 61.74f, 1.08f,  .96f, .75f,  .86f, 1.62f }, // Helios, heat pumps
     { 48.99f, 1.04f, 1.04f, .59f,  .67f,  .84f }, // Freeport, ice works
-    { 55.00f,  .95f, 1.07f, .97f,  .70f,     0 }, // Kite
+    { 55.00f,  .95f, 1.07f, .97f,  .70f,     0 }, // Cicada, original packet drive
     { 49.00f, 1.02f, 1.13f, .92f,  .67f,     0 }, // Meridian
     { 41.20f, 1.12f, 1.23f, .89f,  .59f,     0 }, // Caldera
     { 46.25f,  .88f, 1.18f, .92f,  .64f,     0 }, // Pelagic
@@ -89,6 +89,9 @@ constexpr Environment spaces[STSpaceCount] = {
     { 58.27f,  .69f, 1.05f, 1.04f, .68f,     0 }, // Skiff, refrigeration
     { 46.25f, 1.06f, 1.16f, .93f,  .65f,     0 }, // Caravel, heavier than Mule
     { 43.65f, 1.11f, 1.19f, .94f,  .62f,     0 }, // Gantry, industrial carrier
+    { 61.74f,  .91f, 1.04f, .95f,  .70f,     0 }, // Pipit, close coupled twins
+    { 51.91f,  .70f, 1.09f, 1.02f, .62f,     0 }, // Petrel, insulated cabin ring
+    { 38.89f, 1.05f, 1.20f, .87f,  .60f,     0 }, // Yoke, suspended frame
 };
 
 struct Atmosphere {

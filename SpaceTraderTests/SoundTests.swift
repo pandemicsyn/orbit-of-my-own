@@ -96,6 +96,7 @@ struct SoundTests {
         let game = game(GameContent.newCareer)
         let registry = try #require(game.catalog.registry)
         #expect(game.send(.signLicense(registry.draft())).wasAccepted)
+        let ship = try #require(game.state.player.activeShip)
         let sound = listen(game)
         defer { sound.release(window: window); game.stopClock() }
         let options = game.transferPlanner.starlinerOptions(for: game.state, catalog: game.catalog)
@@ -122,6 +123,7 @@ struct SoundTests {
         let game = game(GameContent.newCareer)
         let registry = try #require(game.catalog.registry)
         #expect(game.send(.signLicense(registry.draft())).wasAccepted)
+        let ship = try #require(game.state.player.activeShip)
         let sound = listen(game)
         #expect(game.send(.depart(destination: mars, burnProfile: .economy, ship: ship)).wasAccepted)
         sound.release(window: window)
@@ -334,9 +336,8 @@ struct SoundTests {
         #expect(Set(Shipbuilder.allCases.map { $0.cabin.rawValue }).count == 4)
         // The original eight cabins stay distinct. New models can inherit
         // a builder's existing cabin without needing another audio program.
-        let originals = ["cicada", "mule", "swift", "skiff", "caravel", "gantry", "sounding", "massif"]
-        let cabins = originals.compactMap { game.catalog.hulls[ShipHullID(rawValue: "hull." + $0)]?.cabin.rawValue }
-        #expect(Set(cabins).count == originals.count)
+        let cabins = game.catalog.hulls.values.map { $0.cabin.rawValue }
+        #expect(Set(cabins).count == game.catalog.hulls.count)
         for hull in game.catalog.hulls.values where hull.design.cabin == .builder {
             #expect(hull.cabin == hull.builder.cabin)
         }

@@ -1,36 +1,61 @@
 # A captain’s guide to ships and Starliners
 
-Open **Hangar** at a station, select the **Docked** badge on the berth or press **⌘6**. You start with a Cicada at Ceres, two water and a spare machine. The [license](CAPTAINS_AND_EVENTS.md#captain-registration) starts you with 1,600 cr, or 2,000 cr as an Independent Trader. The [opening deliveries](ECONOMY_PLAN.md#play-the-first-two-deliveries) can pay for your first upgrade.
+Choose a background in the [license office](CAPTAINS_AND_EVENTS.md#captain-registration). The footer shows the actual ship you’ll board at Ceres. Each starts with two drums of water, one spare machine and a partly filled tank. You have 1,600 cr, or 2,000 cr as an Independent Trader.
+
+## First ships
+
+| License | Starting ship | Hold | Fuel | First dispatch |
+| --- | --- | ---: | ---: | --- |
+| Under My Own Name or Former Courier | Kite Pipit | 16 | 70/82 | Take Jo Ibarra and six water drums to Mars |
+| Off Watch | Pelagic Petrel | 20 | 96/108 | Take Lale Okafor and eight water drums to Venus |
+| Belt Rat, Dockworker, Corporate Expat | Meridian Cicada | 24 | 68/80 | Bring ten water drums to Mars for Arcadia coolant |
+
+Open **Jobs** for the buyer’s terms. You can keep the spare machine or sell it to make room for extra cargo. For instance, the Pipit already has two of Jo’s six drums. Buy four more for the charter or six to leave two extra for the spot market. Check the deadline, fuel and net before signing. After docking at Mars, look for **Tug handover** to take Jules Ortiz and twelve cells to Earth-Luna.
+
+### Carry a passenger
+
+The Pipit and Petrel have a berth for **one paying passenger**. A charter combines the named passenger with their consignment. Their seat stays available with a full hold. The quoted payment includes the fare. Speed and reputation bonuses apply to the freight portion. The flight manifest and arrival ledger show the split.
+
+The eight charters cover all six ports. Each depends on local stock, demand and a flight that can meet the deadline. **Orders** can fly a charter while you’re away. If the passenger or terms change before departure, the order stops for review. To travel without taking your own ship, [buy a Starliner ticket](#ride-a-starliner).
+
+Open **Hangar** from the station, select the **Docked** badge or press **⌘6** to manage your ships.
 
 ## The first upgrade
+
+Here’s one way to trade up from the Cicada. The [opening deliveries](ECONOMY_PLAN.md#play-the-first-two-deliveries) each use 20 of its 24 hold units, leaving room for spot cargo.
 
 1. Sell the spare machine. Load **eight more water** to cover **Arcadia coolant**. Fly Economy to Mars.
 2. Load **twenty Propellant Cells** for **Lunar tug reserve**. Top up for the Economy flight to Earth-Luna. Propellant Cells are freight. Buy tank fuel at the pump.
 3. At Earth-Luna, open **Hangar → Shipyard → Mule**. Compare the 40-unit hold and 88-unit tank against the Cicada. **Route check** prices the empty and loaded flight to a buyer, including the cost of replacing the fuel burned.
-4. Empty the Cicada and choose **Trade** for a 2,100 cr allowance. Pay 2,900 cr for the Mule. Or save the full 5,000 cr and choose **Keep** to leave your packet in the local hangar. The purchase review shows the cash left and an example of work you can fund.
+4. Empty the Cicada and choose **Trade** for a 2,100 cr allowance. Pay 2,900 cr for the Mule. Or save the full 5,000 cr and choose **Keep** to leave the Cicada in the local hangar. The purchase review shows the cash left and an example of work you can fund.
 
 The example uses standard rates and a 1,600 cr starting balance. Corporate Expats pay 4,750 cr for a Mule, or 2,650 cr after the Cicada trade-in.
 
 In the opening simulation, buying only the fuel needed leaves 3,803 cr at Earth-Luna and **903 cr after the exchange**. Filling the tank on Mars leaves 474 cr after the exchange. Both get the same full tank on the Mule. Prices and transfer windows move while you’re docked.
 
-A third option is to keep the packet and fit a freight rack after two completed contracts. A rack adds 8 general hold units and costs 12 tank units. An auxiliary tank adds 18 tank units and costs 4 general hold units. Each ship has one utility slot and a separate builder mount. A new utility fitting costs 2,400 cr, or 1,920 cr for a Dockworker. Removing a part or trading in its ship puts the part in **local storage**. Reuse it at the same station for free.
+A third option is to keep the Cicada and fit a freight rack after two completed contracts. A rack adds 8 general hold units and costs 12 tank units. An auxiliary tank adds 18 tank units and costs 4 general hold units. Each ship has one utility slot and a separate builder mount. A new utility fitting costs 2,400 cr, or 1,920 cr for a Dockworker. Removing a part or trading in its ship puts the part in **local storage**. Reuse it at the same station for free.
 
 ## Where to buy
 
-Select **All models** to browse across the system. Select a distant dealer to plan a flight or get a passenger quote. New hulls are always available at the listed yards and come with a full tank. Purchase and trade-in require a personal visit. A ship at 90% condition or better trades for 70% of list price, including when you trade down. Each point below 90% takes another 0.4 percentage points off the allowance. The old ship keeps its fuel up to its original tank capacity.
+Open **Shipyard → All models** to browse the four builders. Switch **By builder** to **By price** to compare the entire fleet. Select a distant dealer to plan a flight or get a passenger quote. New hulls are always available at the listed yards and come with a full tank. Purchase and trade-in require a personal visit. A ship at 90% condition or better trades for 70% of list price, including when you trade down. Each point below 90% takes another 0.4 percentage points off the allowance. The old ship keeps its fuel up to its original tank capacity.
 
 | Builder | Ship | Hold | Tank | Price | Dealers | Best use |
 | --- | --- | ---: | ---: | ---: | --- | --- |
-| Kite Packet Works | Cicada | 24 | 80 | 3,000 cr | Ceres, Mars | Small contracts and cheap repositioning |
+| Kite Packet Works | Pipit | 16 | 82 | 3,000 cr | Ceres, Earth-Luna | Fast packet with one passenger seat |
+| Meridian Freight | Cicada | 24 | 80 | 3,000 cr | Ceres, Mars | Light freight and mixed spot loads |
+| Pelagic Orbital | Petrel | 20 | 108 | 3,000 cr | Venus, Callisto | Longer charters with one private cabin |
 | Meridian Freight | Mule | 40 | 88 | 5,000 cr | Mars, Earth-Luna | Ten machinery crates or 36-cell depot orders |
 | Kite Packet Works | Swift | 14 | 94 | 7,800 cr | Earth-Luna | Priority mail between Venus, Earth-Luna and Mars |
 | Pelagic Orbital | Skiff | 28 | 104 | 9,600 cr | Venus | Refrigerated food orders with tight bonuses |
+| Caldera Heavy Industries | Yoke | 72 | 122 | 12,400 cr | Mercury, Mars | 48 units reserved for machinery and 24 general units. Economy and Standard burns |
 | Meridian Freight | Caravel | 76 | 116 | 14,000 cr | Venus, Earth-Luna | Mixed freight and industrial orders |
 | Caldera Heavy Industries | Gantry | 96 | 134 | 19,500 cr | Mercury, Ceres | Heavy machinery and ore. Economy and Standard burns |
 | Pelagic Orbital | Sounding | 60 | 175 | 24,000 cr | Callisto | 36 units reserved for cells and 24 general units |
 | Caldera Heavy Industries | Massif | 240 | 220 | 42,000 cr | Ceres, Callisto | 216 units reserved for ore and 24 general units. Economy only |
 
-Reserved goods fill their own bays first and can use the general hold too. The Massif can take 240 Iron Ore to the **Lunar drydocks** at Earth-Luna. Plan a smaller return load. A larger hold also means more cash tied up in inventory. Compare **net per day** as well as net per trip.
+Reserved goods fill their own bays first and can use the general hold too. The Yoke carries 12 machinery crates in its sling and up to six more inside. Its frame fills as the dock loads the ship. Try **Arcadia pump skids** from Mars to Ceres or **Aerostat truss** from Mercury to Venus.
+
+The Massif can take 240 Iron Ore to the **Lunar drydocks** at Earth-Luna. Plan a smaller return load. A larger hold also means more cash tied up in inventory. Compare **net per day** as well as net per trip.
 
 Specialist jobs check the ship’s [certifications](ADDING_SHIPS.md#qualify-a-new-specialist). The Swift has a sealed mail vault, the Skiff has refrigeration and the Sounding handles bulk cells. A second model with the same equipment can compete for the same work if the freight fits and the ship can make the deadline.
 
@@ -43,6 +68,8 @@ Select a local ship in **Hangar**. You can paint, service or change the builder 
 - **Log** separates a previous operator’s work from your voyages, hold units hauled, revenue and voyage net. Cargo sold after arrival updates the ship that carried it. Purchases, hardware and service are separate from voyage net. The most recent twelve registry and service entries stay with the hull.
 
 ### Builder systems
+
+The original Cicada is now a **Meridian** light freighter. It keeps its registration, hatch, cargo and cabin sound. An already fitted Kite Dart or Longwing can stay aboard. After removal, use a compatible Kite ship to fit that part again. New Cicada refits use Stacker or Relay.
 
 Each ship can carry one builder system from its maker. A port sells the systems supported by its local models. A Dockworker pays 20% less for new systems. When you swap or trade, both types of removed equipment stay in that port’s locker. Reinstall a compatible stored part there for free. The workshop refuses a change that would discard cargo or fuel.
 

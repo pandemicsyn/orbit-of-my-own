@@ -32,10 +32,18 @@ Declare the capabilities on the hull. For example, add `capabilities: [.secureMa
 | `.secureMail` | Sealed mail vault | Swift |
 | `.refrigeration` | Refrigerated hold | Skiff |
 | `.bulkCells` | Bulk cell handling | Sounding |
+| `.passengerBerth` | One guest seat or cabin | Pipit, Petrel |
+| `.externalLift` | External machinery sling | Yoke |
 
 A [freight lane](ADDING_FREIGHT_AND_STORIES.md) can require several capabilities. A ship needs all of them, a hold that fits the load and a feasible transfer. A bulk certification and a cargo bay are separate. A dedicated bay still reserves physical space for its cargo.
 
 [ShipConfiguration](Packages/SpaceTraderKit/Sources/GameCore/ShipConfiguration.swift) derives hold, tank and flight effects from the model, builder system and utility fitting. Use `ship.configured(system:)` and `ship.configured(with:)` for previews. Applying them in either order produces the same ship. On restore, stock, parked, fitted and traded ships all take the current model dimensions. A capacity reduction that leaves too much cargo or fuel rejects the checkpoint and preserves the original file.
+
+### Offer a starter
+
+Assign each license a hull, starting fuel and standing dispatch in [StartingShips.swift](Packages/SpaceTraderKit/Sources/GameContent/StartingShips.swift). The draft, signature, shipyard trial and opening lead use the same IDs. The ship inherits the original cargo lots, their costs, condition and registration. Check the opening job with a live transfer and the actual wallet in [StartingShipTests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift). Run the ship survey to check each signed background.
+
+To reassign an existing hull, keep its ID and art, change its builder and review dealer coverage. Specify `retainedSystems` only for formerly supported parts that should keep working until removal. The active builder controls all new installations and locker refits.
 
 ## 2. Supply the art
 
@@ -51,7 +59,7 @@ design: .init(
     mount: .init(0.50, 0.67, 0.34),
     driveMount: .init(0.17, 0.56, 0.23),
     utilityMount: .init(0.41, 0.37, 0.20),
-    pads: [0.71, 0.80, 0.83, 0.80],
+    pads: ShipDesign.stance(0.71, 0.80, 0.83, 0.80),
     berth: .init(774, 673, hatch: (0.43, 0.245), socket: (0.75, 0.58))
 )
 ```
@@ -62,10 +70,10 @@ These example measurements fit the Mule. Adjust them for the new silhouette.
 | --- | --- |
 | `plating` | The [material filter](SpaceTrader/Presentation/ShipFinish.swift) targets cool metal with `.alloy`, blue panels with `.cobalt`, pale and red ceramic with `.ceramic`, white and teal with `.enamel`, or rust and ochre with `.industrial`. Check lights and shadows on both dark and bright paint. |
 | `mount`, `driveMount`, `utilityMount` | Each triple gives the part center x, center y and width as a fraction of hull width. Height follows the part artwork. Drives fall back to the main mount. Leave room for both parts at once. |
-| `pads` | Four y positions for landing feet, at 20%, 35%, 60% and 75% across the sprite. |
+| `pads` | Use `ShipDesign.stance` for a conventional four-point cargo deck. Otherwise supply an array of normalized `(x, y, width)` mounts for the actual contact points, as on the two-foot Petrel. |
 | `berth` | Width and bottom in dock scene coordinates. The crane follows the normalized hatch point and the pump follows the normalized socket. |
-| `rig`, `landed`, `mapIcon` | Use the standard rig for ordinary ships. The packet doors and ore bins are specific to the Cicada and Massif drawings. A separate landed view or map sprite is optional. |
-| `cabin` | Defaults to the maker’s sound. Optional profiles include courier, cold chain, medium and carrier. |
+| `rig`, `landed`, `mapIcon` | The standard rig handles most hulls. `.packetHatch` animates the Cicada roof, `.oreBins` fills the Massif bins, and `.liftFrame` shows loads in the Yoke’s open bay. A separate landed view or map sprite is optional. |
+| `cabin` | Defaults to the maker’s sound. `.twoSeat`, `.touring` and `.openFrame` are the Pipit, Petrel and Yoke. `.lightFreight` preserves the original Cicada mix. |
 
 ## 3. Fly it
 
@@ -74,7 +82,7 @@ swift test -c release --package-path Packages/SpaceTraderKit \
   --filter 'GameContentTests|ShipOwnershipTests|HullTests|HullNetworkTests'
 ```
 
-The [ownership suite](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipOwnershipTests.swift) injects a ninth hull into a copy of the catalog. It buys one used, changes name and paint, services and refits it, fills the new capacity and flies the quoted route. It checks the actual fuel, arrival, registration and log after a save and reload. A second variant exercises a restricted mount.
+The [ownership suite](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipOwnershipTests.swift) injects a new hull into a copy of the catalog. It buys one used, changes name and paint, services and refits it, fills the new capacity and flies the quoted route. It checks the actual fuel, arrival, registration and log after a save and reload. A second variant exercises a restricted mount.
 
 - In the [Mac preview](BUILDING.md#optional-dock-tour-for-mac), open **Window → Dock Tour** with ⌘9. Select **Workshop → Compare hulls** to see the stock sprite alongside each compatible system with a utility fitted. Switch on **Mount guides**. The amber span marks the builder part, the blue span marks the utility and the center ticks show their anchors.
 - Click any sample to load it into the temporary berth. Check the crane and pump during a cargo lift and refuel. Use **Workshop** to change paint, either part and condition independently. The preview runs in memory.

@@ -9,6 +9,8 @@ extension ShippingNetwork {
             postcardPrompt: .gardens, milestones: milestones + projects.flatMap(\.milestones),
             commissions: [
                 .init(.vale, sender: "Imani Vale", unlockedBy: .vale, limit: 3, lanes: [
+                    FreightLane("Vale’s packet run", id: "vale-packet-run", from: ceres, to: mars, cargo: water, quantity: 6,
+                                payment: 990, days: 1_200, earlyDays: 760, earlyBonus: 125, priorityDays: 540, priorityBonus: 230),
                     FreightLane("Vale’s water share", id: "vale-water-share", from: ceres, to: mars, cargo: water, quantity: 10,
                                 payment: 1_410, days: 1_200, earlyDays: 805, earlyBonus: 150, priorityDays: 600, priorityBonus: 330),
                     FreightLane("Vale’s full allocation", id: "vale-full-allocation", from: ceres, to: mars, cargo: water, quantity: 20,

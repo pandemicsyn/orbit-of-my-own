@@ -164,6 +164,58 @@
       "review": "Verified in the native station and shipyard layouts"
     },
     {
+      "id": "character.cabin.guests",
+      "category": "character",
+      "canvas": "1774x887",
+      "region": "shared",
+      "file": "SpaceTrader/Assets.xcassets/character.cabin.guests.imageset/character_cabin_guests.png",
+      "source": "SpaceTrader/Assets.xcassets/character.cabin.guests.imageset/character_cabin_guests.png",
+      "alphaUsage": "opaque",
+      "status": "in-game",
+      "generationDate": "2026-12-14",
+      "promptNotes": "ArtSource/SHIPS.md",
+      "review": "Four by two. Cabin charters, transit and arrival."
+    },
+    {
+      "id": "ship.pipit.docked",
+      "category": "ship",
+      "canvas": "1682x935",
+      "region": "shared",
+      "file": "SpaceTrader/Assets.xcassets/ship.pipit.docked.imageset/ship_pipit_docked.png",
+      "source": "SpaceTrader/Assets.xcassets/ship.pipit.docked.imageset/ship_pipit_docked.png",
+      "alphaUsage": "transparent-cutout",
+      "status": "in-game",
+      "generationDate": "2026-12-14",
+      "promptNotes": "ArtSource/SHIPS.md",
+      "review": "Factory paint, workshop fittings and station placement"
+    },
+    {
+      "id": "ship.petrel.docked",
+      "category": "ship",
+      "canvas": "1681x936",
+      "region": "shared",
+      "file": "SpaceTrader/Assets.xcassets/ship.petrel.docked.imageset/ship_petrel_docked.png",
+      "source": "SpaceTrader/Assets.xcassets/ship.petrel.docked.imageset/ship_petrel_docked.png",
+      "alphaUsage": "transparent-cutout",
+      "status": "in-game",
+      "generationDate": "2026-12-14",
+      "promptNotes": "ArtSource/SHIPS.md",
+      "review": "Factory paint, workshop fittings and station placement"
+    },
+    {
+      "id": "ship.yoke.docked",
+      "category": "ship",
+      "canvas": "1683x935",
+      "region": "shared",
+      "file": "SpaceTrader/Assets.xcassets/ship.yoke.docked.imageset/ship_yoke_docked.png",
+      "source": "SpaceTrader/Assets.xcassets/ship.yoke.docked.imageset/ship_yoke_docked.png",
+      "alphaUsage": "transparent-cutout",
+      "status": "in-game",
+      "generationDate": "2026-12-14",
+      "promptNotes": "ArtSource/SHIPS.md",
+      "review": "Factory paint, workshop fittings and station placement"
+    },
+    {
       "id": "ship.swift.docked",
       "category": "ship",
       "canvas": "1774x887",

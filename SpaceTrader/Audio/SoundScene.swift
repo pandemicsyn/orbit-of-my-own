@@ -57,6 +57,10 @@ extension ShipHullDefinition {
         case .coldChain: STColdChain
         case .medium: STMedium
         case .carrier: STCarrier
+        case .lightFreight: STPacket
+        case .twoSeat: STTwoSeat
+        case .touring: STTouring
+        case .openFrame: STOpenFrame
         case .builder: builder.cabin
         }
     }

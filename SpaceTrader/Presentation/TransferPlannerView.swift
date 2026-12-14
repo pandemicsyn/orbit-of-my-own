@@ -456,7 +456,11 @@ struct TransferPlannerView: View {
                         ForEach(jobs) { job in saleChoice(job, flight: flight, state: state) }
                     }
                     if let selected = jobs.first(where: { $0.id == offer?.id }) {
-                        let pay = selected.payout(at: GameTime(elapsedSeconds: flight.arrivalElapsedSeconds))
+                        let arrival = GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)
+                        let pay = selected.freightPayout(at: arrival)
+                        if let guest = selected.lane.passenger, pay > 0 {
+                            AccountLine("Passenger · \(guest.name)", guest.fare.credits, color: PortPalette.good)
+                        }
                         AccountLine("Lock \(selected.quantity) × \(store.catalog.good(selected.commodity))", pay > 0 ? pay.credits : "Too late",
                                     color: pay > 0 ? PortPalette.good : PortPalette.warning)
                     }
@@ -534,9 +538,13 @@ struct TransferPlannerView: View {
                 caution(error.message + " Showing spot terms.")
             }
         }
-        if let job = manifest.contract, let sale = manifest.forecastSales.first(where: { $0.kind == .contract }) {
+        if let job = manifest.contract {
             LicenseLine(record: store.state.captain, role: "Signatory")
-            detail("Order · \(job.quantity) × \(store.catalog.good(job.commodity))", sale.proceeds.credits)
+            if let guest = manifest.passenger {
+                detail("Passenger · \(guest.name)", guest.fare.credits)
+            }
+            let freight = job.freightPayout(at: GameTime(elapsedSeconds: plan.quote.arrivalElapsedSeconds))
+            detail("Order · \(job.quantity) × \(store.catalog.good(job.commodity))", freight.credits)
         }
         ForEach(manifest.forecastSales.filter { $0.kind == .spot }, id: \.basis.commodity) { sale in
             detail("Spot · \(sale.basis.quantity) × \(store.catalog.good(sale.basis.commodity))", sale.proceeds.credits)

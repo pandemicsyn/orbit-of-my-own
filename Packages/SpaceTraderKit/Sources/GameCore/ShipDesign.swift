@@ -6,10 +6,10 @@ public struct ShipDesign: Codable, Hashable, Sendable {
         case alloy, cobalt, ceramic, enamel, industrial
     }
     public enum DockRig: String, Codable, Sendable {
-        case standard, packetHatch, oreBins
+        case standard, packetHatch, oreBins, liftFrame
     }
     public enum Cabin: String, Codable, Sendable {
-        case builder, courier, coldChain, medium, carrier
+        case builder, courier, coldChain, medium, carrier, lightFreight, twoSeat, touring, openFrame
     }
 
     public struct Mount: Codable, Hashable, Sendable {
@@ -42,7 +42,15 @@ public struct ShipDesign: Codable, Hashable, Sendable {
     public let mount: Mount
     public let driveMount: Mount?
     public let utilityMount: Mount
-    public let pads: [Double]
+    /// Landing feet use independent attachment points for ring habitats,
+    /// split drive pods and open frames. The common four-point stance is
+    /// deliberately just a convenience for a level cargo deck.
+    public let pads: [Mount]
+
+    public static func stance(_ aft: Double, _ near: Double, _ front: Double, _ bow: Double) -> [Mount] {
+        [.init(0.20, aft, 0.13), .init(0.35, near, 0.13), .init(0.60, front, 0.13), .init(0.75, bow, 0.13)]
+    }
+
     public let rig: DockRig
     public let landed: String?
     public let mapIcon: String?
@@ -51,7 +59,7 @@ public struct ShipDesign: Codable, Hashable, Sendable {
     public init(
         plating: Plating = .alloy, mount: Mount = .init(0.38, 0.56, 0.23),
         driveMount: Mount? = nil, utilityMount: Mount = .init(0.65, 0.60, 0.18),
-        pads: [Double] = [0.7, 0.74, 0.8, 0.81],
+        pads: [Mount] = ShipDesign.stance(0.7, 0.74, 0.8, 0.81),
         berth: Berth = .init(1_108, 683, hatch: (0.5, 0.25), socket: (0.76, 0.58)),
         rig: DockRig = .standard, landed: String? = nil, mapIcon: String? = nil, cabin: Cabin = .builder
     ) {

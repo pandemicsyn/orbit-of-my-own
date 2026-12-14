@@ -794,8 +794,14 @@ struct SpaceTraderTests {
 
     @Test @MainActor
     func specialistShipyardAndStationFeatureMatchingFreight() throws {
-        let catalog = GameContent.coreLoop.catalog
+        let scenario = GameContent.newCareer
+        let catalog = scenario.catalog
         let cases = [
+            ("pipit", "ceres-mining-one", "Relief engineer"),
+            ("petrel", "ceres-mining-one", "Garden passage"),
+            ("cicada", "ceres-mining-one", "Arcadia coolant"),
+            ("yoke", "mars-arcadia-exchange", "Arcadia pump skids"),
+            ("yoke", "mercury-helios-forge", "Aerostat truss"),
             ("swift", "earth-luna-gateway", "Arcadia dispatches"),
             ("skiff", "venus-aerostat-exchange", "Fresh greens"),
             ("sounding", "callisto-freeport", "Outer grid supply"),
@@ -806,10 +812,20 @@ struct SpaceTraderTests {
             let port = StationID(rawValue: "station." + station)
             let suggested = try #require(catalog.suggestedLane(for: hull, from: port, among: catalog.freightLanes))
             #expect(suggested.name == order)
-            var state = GameContent.coreLoop.initialState
+            var state = scenario.initialState
             state.player.currentStation = port
-            let posted = FreightBoard.posted(for: state, catalog: catalog).offers.map(\.lane)
+            state.board = .posted(for: state, catalog: catalog)
+            let posted = state.board.offers.map(\.lane)
             #expect(catalog.suggestedLane(for: hull, from: port, among: posted) == suggested)
+            if hull.id == .pipit || hull.id == .yoke {
+                let trial = try #require(state.dealerTrial(
+                    hull, at: port, to: suggested.destination, loading: suggested.commodity, burn: .economy,
+                    catalog: catalog, planner: GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
+                ))
+                let forecast = try #require(trial.forecast)
+                #expect(forecast.net > 0)
+                #expect(forecast.manifest.contract?.lane.id == suggested.id)
+            }
         }
         let markers = Set(catalog.hulls.values.map(\.mapAsset))
         #expect(markers.count == catalog.hulls.count)
@@ -1115,10 +1131,12 @@ extension SpaceTraderTests {
         let draft = try #require(scenario.catalog.registry?.draft())
         #expect(game.send(.signLicense(draft)).wasAccepted)
         #expect(game.send(.readCaptainLog).wasAccepted)
-        let job = try #require(game.state.board.offers.first { $0.lane.name == "Arcadia coolant" })
+        let shipID = try #require(game.state.player.activeShip)
+        let job = try #require(game.state.firstDispatch(in: game.catalog))
+        let passenger = try #require(job.lane.passenger)
         let spare = CommodityID(rawValue: "commodity.machinery")
         #expect(game.send(.sell(commodity: spare, quantity: 1, station: ceres, ship: shipID)).wasAccepted)
-        #expect(game.send(.buy(commodity: water, quantity: 10, station: ceres, ship: shipID)).wasAccepted)
+        #expect(game.send(.buy(commodity: water, quantity: job.quantity, station: ceres, ship: shipID)).wasAccepted)
         #expect(game.send(.signAndDepart(offer: job.id, burnProfile: .economy, ship: shipID)).wasAccepted)
         let flight = try #require(game.state.activeJourney)
         let expected = game.preview(.advanceTime(to: flight.arrivesAt))
@@ -1135,6 +1153,8 @@ extension SpaceTraderTests {
         let message = try #require(game.persistenceNotice?.message)
         #expect(message.contains("Received"))
         #expect(message.contains("2 unsold items"))
+        #expect(message.contains(passenger.name))
+        #expect(game.state.ledger.latest?.passengerFare == passenger.fare)
         #expect(!message.contains("offline limit"))
         #expect(game.state.captain?.hasMail == true)
         #expect(game.state.captain?.received(.firstInvoice) == true)
@@ -1325,6 +1345,27 @@ extension SpaceTraderTests {
         #expect(store.send(.schedule(.route([editor.leg]), ship: shipID)).wasAccepted)
         #expect(store.state.orders.active?.leg == editor.leg)
         #expect(store.state.activeJourney == nil)
+    }
+
+    @Test(arguments: CaptainOrigin.allCases)
+    @MainActor func firstRouteMatchesTheLicenseAndDockWithTheSpareStillAboard(_ origin: CaptainOrigin) throws {
+        var scenario = GameContent.newCareer
+        scenario.initialState.worldSeed = 31
+        let registry = try #require(scenario.catalog.registry)
+        var license = registry.draft()
+        license.origin = origin
+        if origin == .offWatch { license.home = registry.earth }
+        let store = GameStore(scenario: scenario, repository: nil, clock: FixedClock(now: 0), gameSecondsPerRealSecond: 0)
+        #expect(store.send(.signLicense(license)).wasAccepted)
+        let start = store.state
+        let lead = try #require(start.firstDispatch(in: store.catalog))
+        let draft = try #require(RouteDraft(state: start, catalog: store.catalog, planner: store.transferPlanner))
+        #expect(draft.leg.offer == lead)
+        let quote = try #require(draft.projection)
+        #expect(quote.receipt.manifest.passenger == lead.lane.passenger)
+        #expect(quote.receipt.realizedNet > 0)
+        #expect(quote.spend <= start.player.credits)
+        #expect(store.state == start)
     }
 
     @Test @MainActor

@@ -19,6 +19,12 @@ FreightLane(
 - Add `requires: [.secureMail]` for a certified mail job. A [new ship](ADDING_SHIPS.md#qualify-a-new-specialist) can qualify without editing this lane. The optional `requiredHull` is available for a deliberate model-exclusive commission.
 - A posting combines the issuer, lane ID and posting time. Wire orders include the issuing event ID. The next edition is a new offer even when the words and rate are identical.
 
+### Give a passenger a consignment
+
+Add `passenger: CabinBooking(...)` to the lane, as in [Relief engineer](Packages/SpaceTraderKit/Sources/GameContent/StartingShips.swift). This adds the passenger berth requirement. The posted payment includes the fixed fare. Set the fare above zero and below the base payment. Prices, cargo and deadlines stay on the lane. The fare takes no hold space, and bonuses apply to the freight portion. A charter counts as one delivery.
+
+Write a name, role, request and arrival line. The optional [portrait](ArtSource/SHIPS.md#cabin-passengers) is a zero-based index into the two rows of four. Leave it empty for a generic profile. A change to dialogue or portrait preserves a waiting order. A changed passenger or fare requires a fresh approval. Once the ship leaves, its signed manifest fixes the terms.
+
 ## 2. Write an introduction and a follow-up
 
 In [CaptainStories.swift](Packages/SpaceTraderKit/Sources/GameContent/CaptainStories.swift), append these entries to `ShippingNetwork.milestones` in story order. The introduction below is for an independent captain who has delivered the original Arcadia job and visited Mars. The follow-up waits for the private shipment in step 3.

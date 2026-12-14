@@ -14,14 +14,36 @@ struct ShippingNetwork {
     var models: [ShipHullDefinition] {
         [
             ShipHullDefinition(
-                id: .init(rawValue: "hull.cicada"), displayName: "Cicada", builder: .kite,
-                role: "Light packet", description: "Cheap to run and quick off the dock. Carries ten water with room for two more.",
+                id: .pipit, displayName: "Pipit", builder: .kite,
+                role: "Fast packet", description: "Two seats under amber glass. Run a private charter and take a small load with you.",
+                hold: 16, tank: 82, price: 3_000, dealers: [ceres, earth], capabilities: [.passengerBerth],
+                dryMass: 63, driveRating: 80, coastBias: -0.48,
+                design: .init(plating: .ceramic, mount: .init(0.40, 0.48, 0.21), driveMount: .init(0.30, 0.835, 0.25),
+                              utilityMount: .init(0.54, 0.64, 0.15),
+                              pads: [.init(0.31, 0.88, 0.12), .init(0.535, 0.70, 0.11), .init(0.76, 0.74, 0.13)],
+                              berth: .init(617, 689, hatch: (0.53, 0.415), socket: (0.607, 0.64)), cabin: .twoSeat)
+            ),
+            ShipHullDefinition(
+                id: .cicada, displayName: "Cicada", builder: .meridian,
+                role: "Light freighter", description: "A practical first freighter with a roof hatch and outboard cargo lockers. Carries twelve water.",
                 hold: 24, tank: 80, price: 3_000, dealers: [ceres, mars],
                 dryMass: 104, driveRating: 124,
                 design: .init(mount: .init(0.32, 0.63, 0.26), driveMount: .init(0.16, 0.54, 0.25),
                               utilityMount: .init(0.53, 0.68, 0.19),
                               berth: .init(732, 696, hatch: (1043.0 / 1586, 210.0 / 992), socket: (1075.0 / 1586, 609.0 / 992)),
-                              rig: .packetHatch, landed: AssetManifest.cicadaLanded.rawValue, mapIcon: AssetManifest.cicadaMapIcon.rawValue)
+                              rig: .packetHatch, landed: AssetManifest.cicadaLanded.rawValue, mapIcon: AssetManifest.cicadaMapIcon.rawValue,
+                              cabin: .lightFreight),
+                retainedSystems: [.dart, .longwing]
+            ),
+            ShipHullDefinition(
+                id: .petrel, displayName: "Petrel", builder: .pelagic,
+                role: "Touring cruiser", description: "A private cabin in a quiet ring. Fly a passenger to the inner worlds with fuel to spare.",
+                hold: 20, tank: 108, price: 3_000, dealers: [venus, callisto], capabilities: [.passengerBerth],
+                dryMass: 110, driveRating: 134, coastBias: 0.18, expressCost: 1.12,
+                design: .init(plating: .enamel, mount: .init(0.20, 0.58, 0.18),
+                              utilityMount: .init(0.492, 0.49, 0.16),
+                              pads: [.init(0.395, 0.898, 0.135), .init(0.568, 0.919, 0.135)],
+                              berth: .init(726, 664, hatch: (0.472, 0.079), socket: (0.664, 0.52)), cabin: .touring)
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.mule"), displayName: "Mule", builder: .meridian,
@@ -30,7 +52,7 @@ struct ShippingNetwork {
                 dryMass: 132, driveRating: 146, coastBias: 0.24, expressCost: 1.25,
                 design: .init(plating: .cobalt, mount: .init(0.5, 0.67, 0.34), driveMount: .init(0.17, 0.56, 0.23),
                               utilityMount: .init(0.41, 0.37, 0.2),
-                              pads: [0.71, 0.8, 0.83, 0.8],
+                              pads: ShipDesign.stance(0.71, 0.8, 0.83, 0.8),
                               berth: .init(774, 673, hatch: (0.43, 0.245), socket: (0.75, 0.58)))
             ),
             ShipHullDefinition(
@@ -40,7 +62,7 @@ struct ShippingNetwork {
                 dryMass: 54, driveRating: 75, coastBias: -0.85,
                 design: .init(plating: .ceramic, mount: .init(0.37, 0.69, 0.25), driveMount: .init(0.26, 0.65, 0.27),
                               utilityMount: .init(0.58, 0.65, 0.157),
-                              pads: [0.7, 0.7, 0.73, 0.76],
+                              pads: ShipDesign.stance(0.7, 0.7, 0.73, 0.76),
                               berth: .init(811, 685, hatch: (0.56, 0.28), socket: (0.765, 0.58)),
                               cabin: .courier)
             ),
@@ -51,7 +73,7 @@ struct ShippingNetwork {
                 dryMass: 105, driveRating: 111, coastBias: -0.25,
                 design: .init(plating: .enamel, mount: .init(0.46, 0.55, 0.26),
                               utilityMount: .init(0.28, 0.34, 0.16),
-                              pads: [0.67, 0.76, 0.78, 0.77],
+                              pads: ShipDesign.stance(0.67, 0.76, 0.78, 0.77),
                               berth: .init(752, 685, hatch: (0.46, 0.26), socket: (0.76, 0.59)),
                               cabin: .coldChain)
             ),
@@ -62,9 +84,21 @@ struct ShippingNetwork {
                 dryMass: 156, driveRating: 168, coastBias: 0.44, expressCost: 1.15,
                 design: .init(plating: .cobalt, mount: .init(0.5, 0.67, 0.25), driveMount: .init(0.13, 0.51, 0.21),
                               utilityMount: .init(0.34, 0.39, 0.168),
-                              pads: [0.74, 0.785, 0.837, 0.87],
+                              pads: ShipDesign.stance(0.74, 0.785, 0.837, 0.87),
                               berth: .init(924, 680, hatch: (0.53, 0.22), socket: (0.76, 0.59)),
                               cabin: .medium)
+            ),
+            ShipHullDefinition(
+                id: .yoke, displayName: "Yoke", builder: .caldera,
+                role: "Sling carrier", description: "Winch oversized machinery into an open frame. A separate hold leaves room for stores.",
+                hold: 72, tank: 122, price: 12_400, dealers: [mercury, mars],
+                bay: CargoBay(machinery, capacity: 48), capabilities: [.externalLift],
+                burns: [.economy, .standard], dryMass: 143, driveRating: 166, coastBias: 0.32,
+                design: .init(plating: .industrial, mount: .init(0.234, 0.35, 0.177),
+                              utilityMount: .init(0.663, 0.33, 0.161),
+                              pads: [.init(0.267, 0.89, 0.113), .init(0.746, 0.947, 0.117)],
+                              berth: .init(850, 652, hatch: (0.51, 0.226), socket: (0.827, 0.42)),
+                              rig: .liftFrame, cabin: .openFrame)
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.gantry"), displayName: "Gantry", builder: .caldera,
@@ -73,7 +107,7 @@ struct ShippingNetwork {
                 dryMass: 218, driveRating: 188, coastBias: 0.65,
                 design: .init(plating: .industrial, mount: .init(0.48, 0.63, 0.28),
                               utilityMount: .init(0.7, 0.61, 0.16),
-                              pads: [0.75, 0.84, 0.85, 0.86],
+                              pads: ShipDesign.stance(0.75, 0.84, 0.85, 0.86),
                               berth: .init(975, 683, hatch: (0.56, 0.245), socket: (0.763, 0.62)),
                               cabin: .carrier)
             ),
@@ -84,7 +118,7 @@ struct ShippingNetwork {
                 dryMass: 212, driveRating: 234, coastBias: 0.36,
                 design: .init(plating: .enamel, mount: .init(0.49, 0.52, 0.23),
                               utilityMount: .init(0.70, 0.52, 0.15),
-                              pads: [0.71, 0.83, 0.90, 0.81],
+                              pads: ShipDesign.stance(0.71, 0.83, 0.90, 0.81),
                               berth: .init(981, 673, hatch: (0.44, 0.24), socket: (0.75, 0.6)))
             ),
             ShipHullDefinition(

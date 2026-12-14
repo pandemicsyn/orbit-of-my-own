@@ -44,6 +44,11 @@ struct RouteDraft {
         }
         let spot = ranked.filter { $0.offer == nil && ports.insert($0.destination).inserted }
         choices = paid + spot
+        // Match the first lead at the dock when it can still earn a profit.
+        // An explicit planner selection always takes precedence.
+        let opening = state.firstDispatch(in: catalog).flatMap { lead in
+            paid.first { $0.offer?.id == lead.id && $0.forecast.net > 0 }
+        }
         if let intent, let destination = intent.destination {
             leg = ScheduledLeg(
                 origin: port, destination: destination, burn: intent.burn, departure: state.currentTime,
@@ -52,7 +57,7 @@ struct RouteDraft {
                 maximumSpend: state.player.credits, minimumSpotProceeds: intent.job == nil && intent.purchase != nil ? 0 : nil
             )
             timing = intent.preferWindow ? .window : .now
-        } else if let best = paid.first(where: { $0.forecast.net > 0 }) ?? ranked.first {
+        } else if let best = opening ?? paid.first(where: { $0.forecast.net > 0 }) ?? ranked.first {
             leg = ScheduledLeg(plan: best)
         } else {
             let target = desk.flights.first.map { StationID(rawValue: $0.destination.rawValue) }

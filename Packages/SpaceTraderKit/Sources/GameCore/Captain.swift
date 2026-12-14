@@ -173,6 +173,11 @@ extension GameState {
             throw CommandRejection(.invalidState, "A license can only be issued at the start of a career.")
         }
         let license = try draft.validated(in: registry)
+        guard let starter = startingShip(for: license.origin, in: catalog),
+              starter.id == catalog.firstRegistration, player.ownedShips.count == 1 else {
+            throw CommandRejection(.invalidState, "The starting ship is unavailable. Check the license desk.")
+        }
+        player.ownedShips[starter.id] = starter
         player.credits = try checkedCredits(Int128(player.credits) + Int128(license.origin.workingCapital))
         captain = CaptainRecord(license: license, at: currentTime, balance: player.credits, port: port, registry: registry)
         board = .posted(for: self, catalog: catalog)
