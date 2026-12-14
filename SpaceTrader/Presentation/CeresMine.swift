@@ -2,10 +2,24 @@ import GameContent
 import SpaceAudio
 import SpriteKit
 
+/// Local pixels in each frame of the sheet, registered against the vault.
+/// Both the working berth and the Wire camera look at this same ledge.
+enum NorthCutArt {
+    static let frames = 3
+    static let side: CGFloat = 724
+    static let scale: CGFloat = 0.54
+    static let base = CGPoint(x: 1_460, y: 455)
+    static let origin = CGPoint(x: base.x - 364 * scale, y: base.y - 668 * scale)
+    static let center = CGPoint(x: origin.x + side * scale / 2, y: origin.y + side * scale / 2)
+}
+
 /// The two conveyor inclines, cutting arcs and ore railway of Mining One.
 @MainActor
 final class CeresMine: PortActivity {
     private let rail: RailService
+    private let art: BerthArt
+    private let ledge: SKNode
+    private var refinery: NorthCut?
     private let welder, bounce: SKSpriteNode
     private var belt = [SKSpriteNode]()
     private var sparks = [SKSpriteNode]()
@@ -14,6 +28,12 @@ final class CeresMine: PortActivity {
     private var mist = [SKSpriteNode]()
 
     init(art: BerthArt, city: SKNode) {
+        self.art = art
+        ledge = city.attach(SKNode(), depth: 1.35, name: "northCut")
+        // The feet rest on the gallery behind the rail. Work in local
+        // sheet pixels so the pipe, rings and welds stay on their marks.
+        ledge.setScale(NorthCutArt.scale)
+        ledge.place(NorthCutArt.origin)
         rail = RailService(art: art, city: city, interior: .ceres,
                            crop: CGRect(x: 66, y: 227, width: 2106, height: 264),
                            width: 319, track: 402...1574, elevation: 459,
@@ -60,6 +80,11 @@ final class CeresMine: PortActivity {
     func draw(_ state: BerthState, shift: DockShift, time: CGFloat) {
         let halted = state.strike
         rail.draw(shift)
+        ledge.isHidden = state.refinery == nil
+        if let site = state.refinery {
+            if refinery == nil { refinery = NorthCut(art: art, parent: ledge) }
+            refinery?.draw(site, shift: shift, time: time)
+        }
         for (i, car) in belt.enumerated() {
             let far = i >= 20
             let motion = far ? shift.lineTime / 15 : shift.railTime / 24
@@ -103,5 +128,57 @@ final class CeresMine: PortActivity {
             speck.place(325 + CGFloat(i * 137 % 1227) + p * 127, 432 - p * 395 + sin(n) * 29)
             speck.alpha = (0.28 + state.flare * 0.53) * sin(p * .pi)
         }
+    }
+}
+
+/// Load the construction sheet only after steel reaches the site. The same
+/// node, with three registered textures, survives a change of shift or cargo.
+@MainActor
+private final class NorthCut {
+    private let plant: SKSpriteNode
+    private let stages: [SKTexture]
+    private let weld: HotWork
+    private let vapor: Plume
+    private let lowRing, highRing, office: SKSpriteNode
+    private var installed = 0
+
+    init(art: BerthArt, parent: SKNode) {
+        stages = (0..<NorthCutArt.frames).map { index in
+            let crop = CGRect(x: CGFloat(index) * NorthCutArt.side + 64, y: 150, width: 600, height: 530)
+            return art.texture(AssetManifest.ceresRefinery, crop)
+        }
+        plant = parent.attach(SKSpriteNode(texture: stages[0]), depth: 0, name: "installation")
+        plant.place(364, 415)
+        plant.color = SKColor(red: 0.08, green: 0.24, blue: 0.34, alpha: 1)
+        // Keep even the highest spark behind the passing train.
+        let effects = parent.attach(SKNode(), depth: -1.85)
+        weld = HotWork(art: art, parent: effects, color: BerthArt.cold, scale: 0.77)
+        vapor = Plume(art: art, parent: effects, x: 450, y: 201, color: BerthArt.cold, size: 0.88)
+        lowRing = art.light(BerthArt.cold, 249, 74, parent: parent, depth: 0.1)
+        lowRing.place(224, 420)
+        highRing = art.light(BerthArt.cold, 272, 79, parent: parent, depth: 0.1)
+        highRing.name = "pressure"
+        highRing.place(433, 309)
+        office = art.light(BerthArt.warm, 294, 169, parent: parent, depth: 0.1)
+        office.place(439, 613)
+    }
+
+    func draw(_ site: BerthState.Refinery, shift: DockShift, time: CGFloat) {
+        let index = min(stages.count, max(1, site.completed))
+        if index != installed {
+            installed = index
+            plant.texture = stages[index - 1]
+        }
+        let built = index == stages.count
+        let flow = site.throughput.unit
+        let heat = (shift.lineTime + 1.1).cycle(7.4) * 7.4
+        let arc = (heat.ramp(0, 0.32) - heat.ramp(1.1, 1.6)) * shift.lineSpeed
+        weld.draw(x: index == 1 ? 288 : 421, y: index == 1 ? 525 : 348,
+                  time: shift.lineTime, intensity: built ? 0 : arc)
+        plant.colorBlendFactor = built ? 0.47 - flow * 0.25 : 0.27
+        office.alpha = built ? 0.45 + 0.11 * sin(time * 0.78) : 0
+        lowRing.alpha = (0.51 + 0.18 * sin(time * 1.26)) * flow
+        highRing.alpha = (0.55 + 0.19 * sin(time * 1.26 - 1.45)) * flow
+        vapor.draw(time, drift: 78, pressure: (0.5 + 0.2 * sin(time * 0.7)) * flow)
     }
 }

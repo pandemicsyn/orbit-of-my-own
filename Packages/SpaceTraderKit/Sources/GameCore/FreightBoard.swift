@@ -171,14 +171,17 @@ public struct FreightBoard: Codable, Equatable, Sendable {
                     guard !state.liveEvents.contains(where: { $0.suspends(lane, at: state.currentTime) }),
                           let source = try? state.pricing(at: port, for: lane.commodity, catalog: catalog),
                           Int128(source.listing.stock) + Int128(state.player.boardedShip?.cargo[lane.commodity] ?? 0) >= Int128(lane.quantity),
-                          let buyer = try? state.pricing(at: lane.destination, for: lane.commodity, catalog: catalog),
-                          buyer.warehouseRoom >= lane.quantity,
+                          state.markets[lane.destination]?.accepts(lane, commission: job.id, catalog: catalog) == true,
                           let offer = FreightOffer(lane: lane, time: state.currentTime, commission: job.id) else { continue }
                     board.offers.append(offer)
                 }
             }
         }
-        for lane in catalog.freightLanes where lane.origin == port && lane.destination != port {
+        var requests = catalog.freightLanes
+        if let site = catalog.projects[port], state.markets[port]?.project?.isComplete(site) == true {
+            requests.append(site.export)
+        }
+        for lane in requests where lane.origin == port && lane.destination != port {
             let premiums = catalog.registry.map { state.premiums(for: lane, registry: $0) } ?? []
             guard !state.liveEvents.contains(where: { $0.suspends(lane, at: state.currentTime) }),
                   let book = try? state.pricing(at: lane.destination, for: lane.commodity, catalog: catalog),
@@ -217,8 +220,11 @@ extension GameState {
                 throw CommandRejection(.offerUnavailable, "This private commission is no longer available.")
             }
         }
-        let book = try pricing(at: offer.destination, for: offer.commodity, catalog: catalog)
-        guard book.warehouseRoom >= offer.quantity else {
+        if let plant = catalog.projects[offer.origin], plant.export.id == offer.lane.id,
+           markets[offer.origin]?.project?.isComplete(plant) != true {
+            throw CommandRejection(.offerUnavailable, "This plant has not opened for dispatch.")
+        }
+        guard markets[offer.destination]?.accepts(offer.lane, commission: offer.commission, catalog: catalog) == true else {
             throw CommandRejection(.warehouseFull, "The destination can no longer reserve this much cargo.")
         }
         guard let ship = player.boardedShip, offer.lane.accepts(catalog.hulls[ship.hull]) else {

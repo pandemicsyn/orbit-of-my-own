@@ -35,59 +35,59 @@ extension MarketImpact {
     }
 }
 
-extension MarketState {
-    /// Split only the affected listing at changes in flow. Each piece counts
-    /// absolute midnights over (start, end], so an extra tick at a forecast,
-    /// reopening or phase boundary is a no-op.
-    func advanceListing(
-        _ listing: MarketListing, item: CommodityID, rule: MarketRule, reserved: Int,
-        to time: GameTime, events: [WorldEvent],
-        sample: ((GameTime, MarketListing) -> Void)? = nil
-    ) throws -> MarketListing {
-        var result = listing
-        var cursor = lastUpdatedAt
-        let day = CoreLoopCommandHandler.gameDaySeconds
-        func integrate(to boundary: GameTime, rule: MarketRule, carriers: Bool = true) throws {
-            let until = min(boundary, time)
-            guard until > cursor else { return }
-            let count = until.elapsedSeconds / day - cursor.elapsedSeconds / day
-            if count > 0 {
-                let book = try MarketPricing(rule: rule, listing: result)
-                let startDay = cursor.elapsedSeconds / day
-                let reading = sample.map { observe in
-                    { (offset: Int64, value: MarketListing) in
-                        observe(GameTime(elapsedSeconds: (startDay + offset) * day), value)
-                    }
-                }
-                result = try book.advanced(days: count, reserved: reserved, carriers: carriers, sample: reading)
-            }
-            cursor = until
-        }
-        // A system-wide change can coincide with a single local one.
-        // Merge their boundaries first, then apply both rates to the same
-        // inventory. Advancing the two reports separately would lose one.
-        var changes: [(WorldEvent, MarketImpact)] = []
-        var boundaries: [GameTime] = []
-        for event in events where event.endsAt > cursor && event.startsAt < time {
+/// A local event and a system event can overlap. Split a run only when
+/// either changes rate, including the last-day remainder of a breakthrough.
+struct MarketTimeline {
+    private let rule: MarketRule
+    private var changes: [(WorldEvent, MarketImpact)] = []
+    private(set) var boundaries: [GameTime] = []
+
+    init(at station: StationID, item: CommodityID, rule: MarketRule, events: [WorldEvent]) {
+        self.rule = rule
+        for event in events {
             guard let impact = event.impacts.first(where: { $0.station == station && $0.commodity == item }) else { continue }
-            let start = event.begins(impact)
-            guard start < time else { continue }
             changes.append((event, impact))
+            let start = event.begins(impact)
             let half = GameTime(elapsedSeconds: event.recoversAt.elapsedSeconds +
                                 (event.endsAt.elapsedSeconds - event.recoversAt.elapsedSeconds) / 2)
             boundaries += [start, event.recoversAt, half, event.endsAt]
             if impact.batch != 0 { boundaries += [start.addingDays(44), start.addingDays(45)] }
         }
-        for end in boundaries.sorted() where end > cursor && cursor < time {
-            var effective = rule
-            var carriers = true
-            for (event, impact) in changes {
-                effective = impact.adjusted(effective, during: event, at: cursor)
-                if event.kind == .strike && event.phase(at: cursor) == .active { carriers = false }
-            }
-            try integrate(to: end, rule: effective, carriers: carriers)
+    }
+
+    func conditions(at time: GameTime) -> (rule: MarketRule, carriers: Bool) {
+        var effective = rule
+        var carriers = true
+        for (event, impact) in changes {
+            effective = impact.adjusted(effective, during: event, at: time)
+            if event.kind == .strike && event.phase(at: time) == .active { carriers = false }
         }
-        try integrate(to: time, rule: rule)
+        return (effective, carriers)
+    }
+}
+
+extension MarketState {
+    func advanceListing(
+        _ listing: MarketListing, item: CommodityID, rule: MarketRule, reserved: Int,
+        to time: GameTime, events: [WorldEvent], sample: StockSample? = nil
+    ) throws -> MarketListing {
+        let timeline = MarketTimeline(at: station, item: item, rule: rule, events: events)
+        var result = listing
+        var cursor = lastUpdatedAt
+        let day = CoreLoopCommandHandler.gameDaySeconds
+        for end in (timeline.boundaries + [time]).sorted() where end > cursor && end <= time {
+            let startDay = cursor.elapsedSeconds / day
+            let count = end.elapsedSeconds / day - startDay
+            let rates = timeline.conditions(at: cursor)
+            let book = try MarketPricing(rule: rates.rule, listing: result)
+            let reading = sample.map { observe in
+                { (offset: Int64, value: MarketListing) in
+                    observe(GameTime(elapsedSeconds: (startDay + offset) * day), item, value)
+                }
+            }
+            result = try book.advanced(days: count, reserved: reserved, carriers: rates.carriers, sample: reading)
+            cursor = end
+        }
         return result
     }
 }
@@ -98,8 +98,7 @@ public extension GameState {
     func projectedPricing(
         at station: StationID, for commodity: CommodityID, on date: GameTime, catalog: GameCatalog
     ) throws -> MarketPricing {
-        guard date >= currentTime, let market = markets[station],
-              let rule = catalog.stations[station]?.marketRules[commodity] else { throw CommandRejection.arithmetic }
+        guard date >= currentTime, let market = markets[station] else { throw CommandRejection.arithmetic }
         var forecast = market
         var events = liveEvents
         if let flight = activeJourney, flight.arrivesAt <= date, let order = flight.manifest.contract {
@@ -120,9 +119,8 @@ public extension GameState {
             reservation: activeJourney.flatMap { date < $0.arrivesAt ? $0.manifest.contract : nil },
             events: events
         )
-        guard let listing = forecast.listings[commodity] else { throw CommandRejection.arithmetic }
-        let effective = rule.adjusted(at: station, for: commodity, on: date, events: events)
-        return try MarketPricing(rule: effective, listing: listing)
+        return try forecast.pricing(for: commodity, at: date, catalog: catalog, events: events,
+                                    reservation: activeJourney.flatMap { date < $0.arrivesAt ? $0.manifest.contract : nil })
     }
 }
 

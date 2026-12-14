@@ -217,6 +217,20 @@ struct MarketView: View {
         Text("\(book.pressureMilliPerDay < 0 ? "Demand" : "Supply") \(pressureValue)/day  ·  Warehouse accepts \(book.warehouseRoom) more")
             .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
             .fixedSize(horizontal: false, vertical: true)
+        if let brief = dock.localProject, brief.site.station == dock.port,
+           let rate = brief.contribution(to: item.id) {
+            Button { openWire.project(brief.site, dock: dock) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "gearshape.2.fill")
+                    Text(brief.site.name + " · " + rate).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                }
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(brief.flow?.status == .running ? PortPalette.instrumentBlue : PortPalette.warning)
+                .frame(minHeight: 35).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityIdentifier("exchange.project")
+        }
         if let bay = dock.catalog.hulls[dock.ship.hull]?.bay {
             let free = dock.catalog.availableVolume(on: dock.ship)
             Text("\(free) general units free  ·  \(bay.capacity) reserved for \(dock.catalog.good(bay.commodity))")

@@ -51,13 +51,7 @@ extension GameState {
     private mutating func integrateStock(to time: GameTime, catalog: GameCatalog) throws {
         guard time >= currentTime else { throw CommandRejection(.invalidState, "A market cannot run backward.") }
         try checkMarketNetwork(catalog: catalog)
-        let events = liveEvents
-        if !orders.watches.isEmpty { try sampleWatches(to: time, events: events, catalog: catalog) }
-        for (id, market) in markets {
-            markets[id] = try market.advanced(
-                to: time, catalog: catalog, reservation: activeJourney?.manifest.contract, events: events
-            )
-        }
+        try advanceWarehouses(to: time, events: liveEvents, catalog: catalog)
         currentTime = time
     }
 

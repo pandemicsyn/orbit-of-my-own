@@ -65,6 +65,25 @@ The tuned base prices are 60 for Mars water, 328 for Venus machinery and 123 for
 
 Iron Ore and Mail Pods each occupy one unit. Ore production at Ceres and Callisto supports refinery and drydock orders of up to 240 units. The Swift, Skiff and Sounding have designated mail, cold-chain and tanker work. Ordinary spot markets stay open to any ship with suitable space. The ship’s loaded mass affects the actual fuel bill. A loaded freighter can also need a longer coast, so check the arrival bonus after choosing the load.
 
+## North Cut Refinery
+
+A signed captain who completes a paid freight delivery **to Ceres** receives an invitation from Imani Vale. The [opening repair run](WORLD_EVENTS.md#fly-a-repair-run) qualifies. Open **Wire → Projects** or use the link in the log, arrival ledger or Jobs. The invitation survives a board refresh and a change of ship.
+
+| Delivery to Ceres | Pickup | Cargo | Hold units | Base pay |
+| --- | --- | --- | ---: | ---: |
+| Raise the frame | Mars | 4 Machinery | 16 | 2,260 cr |
+| Fit the tanks, lighter kit | Earth-Luna | 4 Machinery | 16 | 2,760 cr |
+| Fit the tanks, heavier kit | Mars | 6 Machinery | 24 | 2,690 cr |
+| Start the line | Earth-Luna | 8 Mail Pods | 8 | 2,440 cr |
+
+Fly one tank shipment. The other supplier stands down when the load arrives. Each stage uses one private allocation and the usual purchase, deadline, fuel, wear and bonus rules. The work site accepts the signed quantities in a dedicated bay even if the local warehouse is full. A late load stays on the ship. Spot sales and unsigned deliveries leave the site unchanged.
+
+**At midnight.** From the first midnight after commissioning, North Cut consumes up to **0.10 Water** and produces **0.20 Propellant Cells** per game day. One milliunit of water yields two milliunits of cells. Ordinary suppliers, consumers, carriers and public events all share those inventories. The [conversion](Packages/SpaceTraderKit/Sources/GameCore/StationProduction.swift) checks available water and free space before and after normal market flows, honors inbound reservations, and scales both sides down together. At zero usable water or zero room the line stalls. Supply water or buy cells to restart it. Pump fuel is a separate service.
+
+At the ordinary Ceres rates the water surplus falls from 0.18 to 0.08 per day and the cell surplus rises from 0.04 to 0.24. Starting at target stock with no new trades or events, the [steady-state test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/RefineryTests.swift) measures 149.2 Water and 167.6 cells after 5,000 days, versus 185.7 and 94.6 without the plant. The 30, 90 and 365-day outlook uses public news and the current signed flight. Prices change again as fresh trades and events arrive.
+
+**Lunar cell shuttle.** The new Ceres → Earth-Luna contract pays a base 2,150 cr for 18 cells when the buyer is at least one shipment below its 145-cell reserve. Check range with all 18 cells aboard. If a better window falls beyond the signing deadline, the Wire lets you wait in port and recheck Jobs without committing cash. The old rate expires. Construction pays once and ongoing income comes from trade.
+
 ## Orders, forecasts and receipts
 
 - The [board](Packages/SpaceTraderKit/Sources/GameCore/FreightBoard.swift) posts on arrival and refreshes every 90 docked days. A standing order requires a shortage of at least the full requested quantity. Wire orders have separate funding and delivery dates and can open between postings. Industrial and specialist orders can specify a reserve above the ordinary market target. The job board filters by supply, ship eligibility, available bays, tank, reachable dates and receiving space.
@@ -148,4 +167,4 @@ The [Mars and Earth-Luna terminals](ArtSource/FREIGHT_TERMINALS.md) appear behin
 
 ## Later work
 
-The [development roadmap](ROADMAP.md) builds on repeat business and scheduled departures. Later industrial projects could let Ceres turn water into cells when machinery is available, or let Mars consume water and food to sustain fabrication. Add one visible bottleneck at a time. The [captain plan](CAPTAINS_AND_EVENTS.md#5-delivery-sequence-and-tests) describes a possible first employee.
+The [development roadmap](ROADMAP.md) builds on repeat business and scheduled departures. A future Mars fabrication project could consume water and food and change the local supply of Machinery. Add one visible bottleneck at a time. The [captain plan](CAPTAINS_AND_EVENTS.md#5-delivery-sequence-and-tests) describes a possible first employee.

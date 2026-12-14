@@ -6,11 +6,13 @@ struct CalendarCheckpoint {
     let index: Int
     let listings: [StationID: [CommodityID: MarketListing]]
     let history: [WorldEvent]
+    let projects: [StationID: ProjectProgress]
 
     init(state: GameState, calendar: WorldCalendar) {
         date = state.currentTime
         index = calendar.index
         listings = state.markets.mapValues(\.listings)
+        projects = state.markets.compactMapValues(\.project)
         history = calendar.history.map { $0.marketCopy(offset: -state.currentTime.elapsedSeconds) }
     }
 }
@@ -37,7 +39,7 @@ extension GameState {
     ) {
         let current = CalendarCheckpoint(state: self, calendar: calendar)
         guard let past = checkpoints.last(where: {
-            $0.listings == current.listings && $0.history == current.history
+            $0.listings == current.listings && $0.history == current.history && $0.projects == current.projects
         }) else {
             checkpoints.append(current)
             return

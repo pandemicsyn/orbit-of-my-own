@@ -38,6 +38,7 @@ public enum AssetManifest {
     public static let massifLanded = AssetID(rawValue: "ship.massif.landed")
     public static let ceresHoist = AssetID(rawValue: "port.ceres.hoist")
     public static let ceresCoupler = AssetID(rawValue: "port.ceres.coupler")
+    public static let ceresRefinery = AssetID(rawValue: "port.ceres.refinery")
     public static let ceresTram = AssetID(rawValue: "port.ceres.tram")
     public static let ceresPickets = AssetID(rawValue: "port.ceres.pickets")
     public static let ceresOre = AssetID(rawValue: "port.ceres.ore")
@@ -46,7 +47,7 @@ public enum AssetManifest {
     public static let dockShields = AssetID(rawValue: "port.dock.shields")
     public static let dockEquipment = [
         dockLoads, dockShields,
-        ceresHoist, ceresCoupler, ceresPickets, ceresOre, ceresEquipment
+        ceresHoist, ceresCoupler, ceresPickets, ceresOre, ceresEquipment, ceresRefinery
     ]
     public static let interiors = PortInterior.allCases.flatMap {
         [AssetID(rawValue: $0.rawValue), $0.apron, $0.traffic, $0.wings]

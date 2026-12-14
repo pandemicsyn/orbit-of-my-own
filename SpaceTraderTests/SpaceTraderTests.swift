@@ -1424,3 +1424,33 @@ extension SpaceTraderTests {
         store.stopClock()
     }
 }
+
+#if DEBUG || DOCK_TOUR
+extension SpaceTraderTests {
+    @Test @MainActor
+    func projectBulletinSurvivesAnOvernightDeliveryAndExpiresIndependentlyOfThePlant() throws {
+        let underway = try #require(NorthCutVisit.underway.scenario())
+        let outbound = GameStore(scenario: underway, repository: nil, clock: FixedClock(now: 0))
+        let order = try #require(outbound.projects.first?.signed?.manifest.contract)
+        #expect(order.lane.id == .northCutControls)
+        let saved = SaveEnvelope(savedAtUnixSeconds: 0, state: outbound.state)
+        let repository = MemoryRepository(loadResult: .loaded(saved))
+        let wall = FixedClock(now: 28_800)
+        let morning = GameStore(scenario: GameContent.newCareer, repository: repository, clock: wall)
+        let news = try #require(morning.projectNews)
+        #expect(news.online && news.onAir && news.signed == nil)
+        #expect(morning.persistenceNotice?.message.contains("North Cut Refinery is online.") == true)
+        #expect(morning.arrivalSummary?.station == news.site.station)
+        #expect(morning.state.isPaused)
+        repository.loadResult = .loaded(try #require(repository.savedEnvelope))
+        let again = GameStore(scenario: GameContent.newCareer, repository: repository, clock: wall)
+        #expect(again.state == morning.state)
+        #expect(again.persistenceNotice == nil)
+        #expect(again.send(.setPaused(false)).wasAccepted)
+        #expect(again.send(.advanceTime(to: again.state.currentTime.addingDays(365))).wasAccepted)
+        #expect(again.projectNews == nil)
+        #expect(again.projects.first?.records == news.records)
+        #expect(again.projects.first?.online == true)
+    }
+}
+#endif

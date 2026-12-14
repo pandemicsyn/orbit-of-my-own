@@ -248,6 +248,11 @@ struct FreightJobsView: View {
                         }.buttonStyle(.plain)
                         DockRule()
                     }
+                    if let brief = dock.localProject {
+                        ProjectLink(brief: brief) { openWire.project(brief.site, dock: dock) }
+                            .padding(.horizontal, 16)
+                        DockRule()
+                    }
                     ForEach(jobs) { job in
                         lane(job, active: !dock.compact && current?.id == job.id)
                     }
@@ -300,7 +305,11 @@ struct FreightJobsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if let id = offer.commission, let commission = dock.catalog.registry?.commission(id) {
                         InstrumentLabel(commission.sender, tone: PortPalette.keyLight)
-                    } else if offer.rateBonus > 0 {
+                        if dock.catalog.project(for: offer) != nil {
+                    Text("The site takes the entire contract load. Only extra cargo goes to the exchange.")
+                        .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                }
+            } else if offer.rateBonus > 0 {
                         InstrumentLabel("Preferred rate", tone: PortPalette.good)
                     }
                     if offer.eventID != nil { InstrumentLabel("Wire job", tone: PortPalette.keyLight) }
@@ -353,6 +362,10 @@ struct FreightJobsView: View {
                 Label("Reserved for \(dock.state.captain?.license.callsign ?? "you") by \(commission.sender)",
                       systemImage: "envelope.badge.fill")
                     .font(.callout.weight(.semibold)).foregroundStyle(PortPalette.keyLight)
+                if dock.catalog.project(for: offer) != nil {
+                    Text("The site takes the entire contract load. Only extra cargo goes to the exchange.")
+                        .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                }
             } else if offer.rateBonus > 0 {
                 Text("\(offer.premiumDescription) · \(offer.rateBonus.credits) included in base pay")
                     .font(.callout).foregroundStyle(PortPalette.good)

@@ -34,7 +34,8 @@ struct StationBerth: View {
                 if !layout.folded {
                     BerthPanorama(station: dock.station, asset: dock.catalog.hulls[dock.ship.hull]?.asset ?? AssetManifest.cicadaDocked.rawValue,
                                   state: dock.state, ship: dock.ship, signal: feedback,
-                                  departure: dock.linerDeparture, design: dock.catalog.hulls[dock.ship.hull]?.design)
+                                  departure: dock.linerDeparture, design: dock.catalog.hulls[dock.ship.hull]?.design,
+                                  catalog: dock.catalog)
                         .environment(\.dockSound, console.dock(at: dock.station.interior))
                     if layout.canExpand {
                         RadialGradient(colors: [.black.opacity(0.74), .black.opacity(0.44), .clear],
@@ -196,9 +197,11 @@ struct BerthPanorama: View {
     var signal: GameFeedback?
     var departure: GameTime?
     var design: ShipDesign?
+    var catalog = GameContent.newCareer.catalog
 
     var body: some View {
-        if let berth = BerthState(station: station, asset: asset, ship: ship, state: state, departure: departure, design: design) {
+        if let berth = BerthState(station: station, asset: asset, ship: ship, state: state, departure: departure,
+                                  design: design, catalog: catalog) {
             // A dealer can switch ports in place. Keep the SKView through
             // trades and resizes, and replace the whole set on a port change.
             LiveBerth(berth: berth, signal: signal).id(station.id)
@@ -313,6 +316,8 @@ struct StationRadio: View {
         .accessibilityHidden(!dock.compact)
     }
 
+    @Environment(\.openWire) private var openWire
+
     @ViewBuilder private var transmission: some View {
         if let run = dock.state.orders.active {
             PendingDispatch(dock: dock, run: run)
@@ -323,7 +328,16 @@ struct StationRadio: View {
             case .sponsored(let route):
                 SponsoredDispatch(dock: dock, route: route)
             case nil:
-                if let dispatch = dock.dispatch {
+                if let news = dock.store.projectNews, news.site.station == dock.port,
+                   dock.state.ledger.latest?.journey.arrivesAt == news.issued {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if !condensed {
+                            Text(news.latest?.message.subject ?? news.site.name)
+                                .font(.headline).fixedSize(horizontal: false, vertical: true)
+                        }
+                        ProjectLink(brief: news) { openWire.project(news.site, dock: dock) }
+                    }
+                } else if let dispatch = dock.dispatch {
                     WireDispatch(dock: dock, event: dispatch.event, offer: dispatch.offer, condensed: condensed)
                 } else {
                     OpeningDispatch(dock: dock, condensed: condensed)

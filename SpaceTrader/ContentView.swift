@@ -117,7 +117,6 @@ struct ContentView: View {
             }
         }
         .background(Color(red: 0.012, green: 0.028, blue: 0.038))
-        .environment(\.openWire, WireOpener { console(STOpen); wire = $0 })
         .environment(\.openCaptain, CaptainOpener { dock in
             console(STOpen)
             captainDock = dock
@@ -138,6 +137,7 @@ struct ContentView: View {
                     .transition(surfaceTransition)
             }
         }
+        .environment(\.openWire, WireOpener { console(STOpen); wire = $0 })
         .preferredColorScheme(.dark)
         .onAppear {
             store.showWindow(windowID)

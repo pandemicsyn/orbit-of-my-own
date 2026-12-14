@@ -35,6 +35,8 @@
 		B00000000000000000000230 /* StarlinerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000130 /* StarlinerView.swift */; };
 		B00000000000000000000243 /* DockEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000143 /* DockEffects.swift */; };
 		B00000000000000000000242 /* WireSignals.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000142 /* WireSignals.swift */; };
+		B000000000000000000002F8 /* ProjectMarket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B000000000000000000001F8 /* ProjectMarket.swift */; };
+		B000000000000000000002F9 /* StationProjects.swift in Sources */ = {isa = PBXBuildFile; fileRef = B000000000000000000001F9 /* StationProjects.swift */; };
 		B00000000000000000000241 /* WireReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000141 /* WireReport.swift */; };
 		B00000000000000000000240 /* WireView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000140 /* WireView.swift */; };
 		B00000000000000000000281 /* CaptainRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000181 /* CaptainRegistry.swift */; };
@@ -109,6 +111,8 @@
 		B00000000000000000000130 /* StarlinerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StarlinerView.swift; sourceTree = "<group>"; };
 		B00000000000000000000143 /* DockEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockEffects.swift; sourceTree = "<group>"; };
 		B00000000000000000000142 /* WireSignals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireSignals.swift; sourceTree = "<group>"; };
+		B000000000000000000001F8 /* ProjectMarket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectMarket.swift; sourceTree = "<group>"; };
+		B000000000000000000001F9 /* StationProjects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StationProjects.swift; sourceTree = "<group>"; };
 		B00000000000000000000141 /* WireReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireReport.swift; sourceTree = "<group>"; };
 		B00000000000000000000140 /* WireView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireView.swift; sourceTree = "<group>"; };
 		B00000000000000000000181 /* CaptainRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptainRegistry.swift; sourceTree = "<group>"; };
@@ -238,6 +242,8 @@
 				B00000000000000000000130 /* StarlinerView.swift */,
 				B00000000000000000000143 /* DockEffects.swift */,
 				B00000000000000000000142 /* WireSignals.swift */,
+				B000000000000000000001F8 /* ProjectMarket.swift */,
+				B000000000000000000001F9 /* StationProjects.swift */,
 				B00000000000000000000141 /* WireReport.swift */,
 				B00000000000000000000140 /* WireView.swift */,
 				B00000000000000000000181 /* CaptainRegistry.swift */,
@@ -426,6 +432,8 @@
 				B00000000000000000000230 /* StarlinerView.swift in Sources */,
 				B00000000000000000000243 /* DockEffects.swift in Sources */,
 				B00000000000000000000242 /* WireSignals.swift in Sources */,
+				B000000000000000000002F8 /* ProjectMarket.swift in Sources */,
+				B000000000000000000002F9 /* StationProjects.swift in Sources */,
 				B00000000000000000000241 /* WireReport.swift in Sources */,
 				B00000000000000000000240 /* WireView.swift in Sources */,
 				B00000000000000000000281 /* CaptainRegistry.swift in Sources */,

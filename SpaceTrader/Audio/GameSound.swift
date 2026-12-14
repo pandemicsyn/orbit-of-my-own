@@ -49,7 +49,18 @@ struct SoundSettings: Codable, Equatable {
 @MainActor
 @Observable
 final class GameSound {
+    #if SILENT_PREVIEW
+    // Capture and test hosts never acquire the audio device. The player's
+    // mixer preferences and the injected outputs in sound tests stay intact.
+    private final class SilentOutput: SoundOutput {
+        func update(_ mix: STMix) {}
+        func play(_ cue: STCue, gain: Float, pan: Float) {}
+        func clear() {}
+    }
+    static let shared = GameSound(output: SilentOutput(), defaults: .standard)
+    #else
     static let shared = GameSound(output: NativeSoundOutput(), defaults: .standard)
+    #endif
     private let output: any SoundOutput
     private let defaults: UserDefaults
     @ObservationIgnored private weak var store: GameStore?

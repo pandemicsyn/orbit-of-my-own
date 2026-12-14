@@ -108,6 +108,7 @@ public struct MarketState: Codable, Equatable, Sendable {
     public var station: StationID
     public var listings: [CommodityID: MarketListing]
     public var lastUpdatedAt: GameTime
+    public internal(set) var project: ProjectProgress?
 
     public init(
         station: StationID,
@@ -230,6 +231,7 @@ extension GameState {
         try copy.checkLocations(catalog: catalog)
         if let flight = copy.activeJourney { try copy.checkJourney(flight, catalog: catalog) }
         try copy.checkWarehouses(catalog: catalog)
+        try copy.checkProjects(catalog: catalog)
         if let registry = catalog.registry {
             // New stories may recognize past work. Deliver the introduction
             // once at the checkpoint, without replaying a sale or its reward.

@@ -14,7 +14,7 @@ public extension GameCatalog {
                 throw CommandRejection(.invalidState, "Check the ports and cargo for \(id.rawValue).")
             }
         }
-        for lane in freightLanes + (registry?.commissions.flatMap(\.lanes) ?? []) {
+        for lane in standingLanes + (registry?.commissions.flatMap(\.lanes) ?? []) {
             try register(lane.id, from: lane.origin, to: lane.destination, item: lane.commodity)
             if lane.isSpecialist && !hulls.values.contains(where: { lane.accepts($0) }) {
                 throw CommandRejection(.invalidState, "No model qualifies for \(lane.id.rawValue).")
@@ -27,6 +27,11 @@ public extension GameCatalog {
             try register(order.id, from: order.origin, to: order.destination, item: order.commodity)
         }
         try registry?.validate(in: self, lanes: ids)
+        guard Set(projects.values.map(\.id)).count == projects.count,
+              projects.allSatisfy({ $0.key == $0.value.station }) else {
+            throw CommandRejection(.invalidState, "Duplicate project ID or incorrect construction site.")
+        }
+        for site in projects.values { try site.validate(in: self) }
     }
 }
 
@@ -65,7 +70,7 @@ struct FreightRoute: Codable, Equatable, Sendable {
                 $0.id == id && $0.origin == origin && $0.destination == destination && $0.commodity == commodity
             } == true
         }
-        if let lane = catalog.freightLanes.first(where: { $0.id == id }) {
+        if let lane = catalog.standingLanes.first(where: { $0.id == id }) {
             return lane.origin == origin && lane.destination == destination && lane.commodity == commodity
         }
         // A withdrawn standing request can still settle. It cannot claim
@@ -78,7 +83,7 @@ struct FreightRoute: Codable, Equatable, Sendable {
 extension FreightOffer {
     func definition(in catalog: GameCatalog) -> FreightLane? {
         if let commission { return catalog.registry?.commission(commission)?.lanes.first { $0.id == lane.id } }
-        return catalog.freightLanes.first { $0.id == lane.id }
+        return catalog.standingLanes.first { $0.id == lane.id }
     }
 
     /// Wire appropriations come from the live event, not a standing rate.

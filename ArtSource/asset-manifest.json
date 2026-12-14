@@ -551,6 +551,19 @@
       "review": "Checked in the native Ceres scene on macOS and iPad Simulator"
     },
     {
+      "id": "port.ceres.refinery",
+      "category": "port",
+      "canvas": "2172x724",
+      "region": "ceres",
+      "file": "SpaceTrader/Assets.xcassets/port.ceres.refinery.imageset/port_ceres_refinery.png",
+      "source": "SpaceTrader/Assets.xcassets/port.ceres.refinery.imageset/port_ceres_refinery.png",
+      "alphaUsage": "transparent-cutout",
+      "status": "in-game",
+      "generationDate": "2026-12-14",
+      "promptNotes": "ArtSource/CERES.md",
+      "review": "Checked in the native Ceres scene on macOS and iPad Simulator"
+    },
+    {
       "id": "port.ceres.pickets",
       "category": "port",
       "canvas": "887x1774",

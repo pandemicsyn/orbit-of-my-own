@@ -436,13 +436,16 @@ final class GameStore {
         let newItems = state.orders.entries.prefix { $0.id > (saved.orders.latest?.id ?? 0) }
         let signals = newItems.filter { $0.kind == .price }
         let notice = signals.count > 1 ? "\(signals.count) price alerts in Orders." : signals.first?.message
+        let construction = projects.first { brief in
+            brief.hasNewReport(since: saved)
+        }?.announcement
         if saved.orders.active != nil {
             let cash = state.player.credits - saved.player.credits
             let change = cash == 0 ? nil : "Cash \(cash > 0 ? "+" : "")\(cash.formatted()) cr."
             let action = newItems.first(where: { $0.kind != .price })?.message ?? "Orders still active."
-            return [action, change, notice].compactMap { $0 }.joined(separator: " ")
+            return [action, change, construction, notice].compactMap { $0 }.joined(separator: " ")
         }
-        let parts = [tradeRecap(since: saved), notice].compactMap { $0 }
+        let parts = [tradeRecap(since: saved), construction, notice].compactMap { $0 }
         let base = parts.isEmpty ? nil : parts.joined(separator: " ")
         let history = state.world?.history ?? []
         let changed = history.filter { event in

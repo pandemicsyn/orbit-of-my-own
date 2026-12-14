@@ -79,6 +79,7 @@ struct LicenseLine: View {
 /// Frozen identifiers and dates come from the log. Live jobs are resolved
 /// again using the active hull, cargo, prices and current departure options.
 struct CaptainLog: View {
+    @Environment(\.openWire) private var openWire
     let store: GameStore
     let record: CaptainRecord
     let registry: MerchantRegistry
@@ -231,6 +232,16 @@ struct CaptainLog: View {
                     }
                     Text(note.text).font(.system(size: 15)).lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let brief = store.projects.first(where: { $0.latest?.id == entry.id }) {
+                        Button {
+                            close()
+                            openWire.project(brief.site, dock: dock)
+                        } label: {
+                            Label("View " + brief.site.name, systemImage: "building.2.crop.circle")
+                        }
+                        .buttonStyle(StationKeyStyle())
+                        .accessibilityIdentifier("captain.project")
+                    }
                     if entry.id == .licensed {
                         Image(license.origin.keepsake.rawValue)
                             .resizable().interpolation(.high).scaledToFit()

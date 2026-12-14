@@ -20,15 +20,17 @@ extension MarketState {
         _ contract: FreightOffer?, from ship: inout ShipState, catalog: GameCatalog
     ) throws -> CargoSale? {
         guard let contract, lastUpdatedAt <= contract.dueAt else { return nil }
-        let id = contract.commodity
-        guard station == contract.destination, let rule = catalog.stations[station]?.marketRules[id],
-              let listing = listings[id], contract.quantity > 0,
-              try MarketPricing(rule: rule, listing: listing).warehouseRoom >= contract.quantity else {
-            throw CommandRejection(.warehouseFull, "The reserved warehouse space is missing.")
+        guard contract.quantity > 0, accepts(contract.lane, commission: contract.commission, catalog: catalog) else {
+            throw CommandRejection(.warehouseFull, "The destination cannot receive this shipment.")
         }
-        let basis = try ship.consume(id, quantity: contract.quantity)
-        listings[id]?.stockMilli += contract.quantity * 1_000
-        return CargoSale(basis: basis, proceeds: contract.payout(at: lastUpdatedAt), kind: .contract)
+        let basis = try ship.consume(contract.commodity, quantity: contract.quantity)
+        let credits = contract.payout(at: lastUpdatedAt)
+        if let site = catalog.project(for: contract) {
+            build(site, with: contract, credits: credits)
+        } else {
+            listings[contract.commodity]?.stockMilli += contract.quantity * 1_000
+        }
+        return CargoSale(basis: basis, proceeds: credits, kind: .contract)
     }
 
     func spotSales(

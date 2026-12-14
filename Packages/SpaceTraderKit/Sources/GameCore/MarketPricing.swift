@@ -94,29 +94,44 @@ public struct MarketPricing: Sendable {
         )
     }
 
-    /// Cross each absolute midnight exactly once. The recurrence is monotone
-    /// and stops at its integer fixed point, including for very large waits.
+    /// A day of ordinary production, consumption and independent freight.
+    /// Both single listings and paired industrial inventories use this step.
+    struct DailyFlow {
+        let limit: Int
+        private let target: Int
+        private let pressure: Int
+        private let carriers: Bool
+
+        init(_ book: MarketPricing, reserved: Int, carriers: Bool) throws {
+            guard (0...book.warehouseRoom).contains(reserved) else {
+                throw CommandRejection(.invalidState, "Invalid warehouse reservation.")
+            }
+            limit = (book.rule.storageCapacity - reserved) * 1_000
+            target = book.rule.targetStock * 1_000
+            pressure = book.pressureMilliPerDay
+            self.carriers = carriers
+        }
+
+        func next(_ stock: Int) -> Int {
+            let freight = carriers ? (target - stock) / 365 : 0
+            let updated = Int(clamping: Int128(stock) + Int128(pressure) + Int128(freight))
+            return min(limit, max(0, updated))
+        }
+    }
+
+    /// Each period has constant rates. Stop at its integer fixed point.
     func advanced(
         days: Int64, reserved: Int = 0, carriers: Bool = true,
         sample: ((Int64, MarketListing) -> Void)? = nil
     ) throws -> MarketListing {
-        guard days >= 0, (0...warehouseRoom).contains(reserved) else {
-            throw CommandRejection(.invalidState, "Invalid market time or warehouse reservation.")
-        }
-        let limit = (rule.storageCapacity - reserved) * 1_000
-        let target = rule.targetStock * 1_000
-        let pressure = pressureMilliPerDay
+        guard days >= 0 else { throw CommandRejection(.invalidState, "Invalid market time.") }
+        let flow = try DailyFlow(self, reserved: reserved, carriers: carriers)
         var next = listing
-        var remaining = days
-        while remaining > 0 {
+        for day in 0..<days {
             let stock = next.stockMilli
-            let freight = carriers ? (target - stock) / 365 : 0
-            let change = Int128(pressure) + Int128(freight)
-            let updated = Int(clamping: Int128(stock) + change)
-            next.stockMilli = min(limit, max(0, updated))
+            next.stockMilli = flow.next(stock)
             if next.stockMilli == stock { break }
-            sample?(days - remaining + 1, next)
-            remaining -= 1
+            sample?(day + 1, next)
         }
         return next
     }
@@ -130,19 +145,19 @@ public extension GameState {
         guard market.station == station, definition.id == station else {
             throw CommandRejection(.invalidState, "Invalid station identifier.")
         }
-        guard let listing = market.listings[commodity], let rule = definition.marketRules[commodity] else {
-            throw CommandRejection(.unknownCommodity, "This station does not trade this cargo.")
-        }
-        let effective = rule.adjusted(at: station, for: commodity, on: currentTime, events: world?.history ?? [])
-        return try MarketPricing(rule: effective, listing: listing)
+        return try market.pricing(for: commodity, at: currentTime, catalog: catalog,
+                                  events: liveEvents, reservation: activeJourney?.manifest.contract)
     }
 }
 
+typealias StockSample = (GameTime, CommodityID, MarketListing) -> Void
+
 extension MarketState {
     func advanced(
-        to time: GameTime, catalog: GameCatalog, reservation: FreightOffer? = nil, events: [WorldEvent] = []
+        to time: GameTime, catalog: GameCatalog, reservation: FreightOffer? = nil, events: [WorldEvent] = [],
+        sample: StockSample? = nil
     ) throws -> MarketState {
-        guard lastUpdatedAt.elapsedSeconds >= 0, time >= lastUpdatedAt,
+        guard lastUpdatedAt >= .zero, time >= lastUpdatedAt,
               let definition = catalog.stations[station], definition.id == station,
               Set(listings.keys) == Set(definition.marketRules.keys) else {
             throw CommandRejection(.invalidState, "The station’s warehouse data is inconsistent.")
@@ -150,18 +165,29 @@ extension MarketState {
         let day = CoreLoopCommandHandler.gameDaySeconds
         let days = time.elapsedSeconds / day - lastUpdatedAt.elapsedSeconds / day
         var copy = self
-        for (id, listing) in listings {
+        let line = operatingLine(in: catalog)
+        if let line {
+            try copy.advanceProduction(line, through: time, catalog: catalog,
+                                       reservation: reservation, events: events, sample: sample)
+        }
+        for (id, listing) in listings where id != line?.input && id != line?.output {
             guard let rule = definition.marketRules[id] else { throw CommandRejection.arithmetic }
-            let book = try MarketPricing(rule: rule, listing: listing)
-            let reserved = reservation?.destination == station && reservation?.commodity == id
-                ? reservation?.quantity ?? 0 : 0
-            if days > 0 && !events.isEmpty {
-                copy.listings[id] = try advanceListing(listing, item: id, rule: rule, reserved: reserved, to: time, events: events)
+            let reserved = reservedSpace(for: id, reservation: reservation, catalog: catalog)
+            if days > 0 && (!events.isEmpty || sample != nil) {
+                copy.listings[id] = try advanceListing(listing, item: id, rule: rule, reserved: reserved,
+                                                       to: time, events: events, sample: sample)
             } else {
+                let book = try MarketPricing(rule: rule, listing: listing)
                 copy.listings[id] = try book.advanced(days: days, reserved: reserved)
             }
         }
         copy.lastUpdatedAt = time
         return copy
+    }
+
+    func reservedSpace(for item: CommodityID, reservation: FreightOffer?, catalog: GameCatalog) -> Int {
+        guard let offer = reservation, offer.destination == station, offer.commodity == item,
+              catalog.project(for: offer) == nil else { return 0 }
+        return offer.quantity
     }
 }

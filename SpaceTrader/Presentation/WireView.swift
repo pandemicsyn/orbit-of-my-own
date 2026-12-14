@@ -4,12 +4,17 @@ import SwiftUI
 /// The same receiver can be opened from a berth, a liner or a flight.
 struct WireRequest {
     var id: String?
+    var projectID: String?
     var dock: Dock?
     var passage: (@MainActor (StationID) -> Void)?
 }
 
 struct WireOpener: Sendable {
     let present: @MainActor @Sendable (WireRequest) -> Void
+
+    @MainActor func project(_ site: StationProject, dock: Dock?) {
+        present(WireRequest(projectID: site.id, dock: dock))
+    }
 
     @MainActor func callAsFunction(
         _ event: WorldEvent? = nil, dock: Dock? = nil, passage: (@MainActor (StationID) -> Void)? = nil
@@ -24,6 +29,7 @@ extension EnvironmentValues {
 
 private enum WireChannel: String, CaseIterable {
     case live = "Live"
+    case projects = "Projects"
     case log = "Archive"
     case guide = "Guide"
 }
@@ -51,11 +57,13 @@ struct WireView: View {
         self.close = close
         let choice = store.state.world?.history.first(where: { $0.id == request.id })
         let closed = choice.map { $0.endsAt <= store.state.currentTime } ?? false
-        _channel = State(initialValue: closed ? .log : store.state.world == nil ? .guide : .live)
-        _selected = State(initialValue: request.id)
+        let initial: WireChannel = closed ? .log : store.state.world == nil ? .guide : .live
+        _channel = State(initialValue: request.projectID == nil ? initial : .projects)
+        _selected = State(initialValue: request.projectID ?? request.id)
     }
 
     private var editions: [Edition] {
+        if channel == .projects { return [] }
         if channel == .guide {
             let kinds: [WorldEventKind] = [.storm, .strike, .printer, .dust, .conveyor, .lift, .relay, .foundry,
                                            .festival, .ice, .orchard, .yard, .convoy, .migration, .scrap, .heat]
@@ -83,7 +91,19 @@ struct WireView: View {
             let current = rows.first(where: { $0.id == selected }) ?? rows.first
             VStack(spacing: 0) {
                 masthead(wide: wide, short: short)
-                if let current {
+                if channel == .live, let news = store.projectNews {
+                    ProjectLink(brief: news, headline: news.latest?.message.subject) {
+                        selected = news.site.id
+                        channel = .projects
+                    }
+                    .padding(.horizontal, wide ? 22 : 14)
+                    .background(PortPalette.instrument)
+                    DockRule()
+                }
+                if channel == .projects {
+                    StationProjects(store: store, request: request, selected: $selected,
+                                    wide: wide && !short, low: proxy.size.height < 865, close: close)
+                } else if let current {
                     if wide {
                         HStack(spacing: 0) {
                             index(rows, current: current, wide: true, tight: short).frame(width: rail)
@@ -106,7 +126,7 @@ struct WireView: View {
             }
         }
         .background(PortPalette.deepSteel.ignoresSafeArea())
-        .onChange(of: state.world != nil) { if state.world != nil { channel = .live; selected = nil } }
+        .onChange(of: state.world != nil) { if state.world != nil && channel != .projects { channel = .live; selected = nil } }
         .foregroundStyle(PortPalette.ink)
         .tint(PortPalette.brass)
         .accessibilityAction(.escape, close)
@@ -125,7 +145,7 @@ struct WireView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if wide {
-                    channels.frame(maxWidth: short ? 285 : 355)
+                    channels.frame(maxWidth: short ? 310 : 419)
                     Spacer(minLength: 0)
                 }
                 Text(GameTimeText.day(state.currentTime).uppercased())
@@ -151,7 +171,8 @@ struct WireView: View {
 
     private var channels: some View {
         HStack(spacing: 4) {
-            ForEach(WireChannel.allCases, id: \.self) { item in
+            let available = WireChannel.allCases.filter { $0 != .projects || !store.catalog.projects.isEmpty }
+            ForEach(available, id: \.self) { item in
                 let active = channel == item
                 Button {
                     if !active { selected = nil; channel = item }
@@ -165,6 +186,7 @@ struct WireView: View {
                         }
                     }
                     .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.75)
                     .foregroundStyle(active ? PortPalette.brass : PortPalette.secondaryInk)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(active ? PortPalette.selected.opacity(0.55) : .clear, in: ClippedPlate(cut: 4))

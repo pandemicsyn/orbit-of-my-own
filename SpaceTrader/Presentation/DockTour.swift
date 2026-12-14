@@ -1,12 +1,73 @@
-#if os(macOS) && DOCK_TOUR
+#if DEBUG || DOCK_TOUR
 import GameContent
 import GameCore
 import OrbitalMechanics
 import SwiftUI
 
+/// A preview is an ordinary signed career, flown with the standard wallet.
+/// No public API for manufacturing project receipts or unlocking a station.
+enum NorthCutVisit: String, CaseIterable {
+    case invitation = "Invitation"
+    case frame = "Frame raised"
+    case tanks = "Tanks fitted"
+    case underway = "Controls in transit"
+    case online = "Plant online"
+
+    func scenario() -> GameScenario? {
+        var sample = GameContent.newCareer
+        let catalog = sample.catalog
+        var state = sample.initialState
+        state.worldSeed = 31
+        guard var draft = catalog.registry?.draft(), let port = state.player.currentStation,
+              let ship = state.player.activeShip else { return nil }
+        draft.origin = .ownName
+        let calculator = DeterministicTransferCalculator()
+        let handler = CoreLoopCommandHandler(transferQuoting: calculator)
+        let planner = GameTransferPlanner(transferQuoting: calculator)
+        func send(_ command: GameCommand) -> Bool {
+            let result = handler.transition(for: command, from: state, catalog: catalog)
+            state = result.state
+            return result.result.wasAccepted
+        }
+        func run(_ lane: FreightLaneID) -> Bool {
+            for _ in 0..<15 {
+                let offers = FreightDesk(state: state, catalog: catalog, planner: planner, windows: false).jobs
+                if let load = offers.first(where: { $0.offer.lane.id == lane })?.best, load.affordable {
+                    guard send(.schedule(.route([ScheduledLeg(plan: load)]), ship: ship)),
+                          let flight = state.activeJourney else { return false }
+                    if self == .underway && lane == .northCutControls { return true }
+                    return send(.advanceTime(to: flight.arrivesAt)) && send(.setPaused(false))
+                }
+                let next = state.currentTime.elapsedSeconds + 90 * CoreLoopCommandHandler.gameDaySeconds
+                guard send(.advanceTime(to: GameTime(elapsedSeconds: next))) else { return false }
+            }
+            return false
+        }
+        let supply: [[FreightLaneID]] = [
+            [.arcadiaCoolant, .beltThreeSpares], [.arcadiaCoolant, .northCutFrame],
+            [.arcadiaCoolant, .northCutTanks], ["gateway-cisterns", .northCutControls]
+        ]
+        let count = switch self {
+        case .invitation: 1
+        case .frame: 2
+        case .tanks: 3
+        case .underway, .online: 4
+        }
+        guard send(.signLicense(draft)),
+              send(.sell(commodity: .init(rawValue: "commodity.machinery"), quantity: 1, station: port, ship: ship)),
+              supply.prefix(count).joined().allSatisfy(run) else { return nil }
+        sample.initialState = state
+        return sample
+    }
+}
+#endif
+
+#if os(macOS) && DOCK_TOUR
+
 /// Try another origin without replacing the signed license in the main window.
 struct CaptainPreview: View {
     @State private var store = sample()
+    @State private var failedVisit = false
 
     static func sample() -> GameStore {
         GameStore(scenario: GameContent.newCareer, repository: nil, clock: SystemUnixWallClock())
@@ -19,6 +80,19 @@ struct CaptainPreview: View {
                     .font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
                 Text("This window doesn’t save.").font(.callout).foregroundStyle(PortPalette.secondaryInk)
                 Spacer(minLength: 0)
+                Menu("North Cut") {
+                    ForEach(NorthCutVisit.allCases, id: \.self) { visit in
+                        Button(visit.rawValue) {
+                            guard let career = visit.scenario() else { failedVisit = true; return }
+                            store.stopClock()
+                            store = GameStore(scenario: career, repository: nil, clock: SystemUnixWallClock())
+                        }
+                    }
+                }
+                .fixedSize()
+                .alert("The preview captain couldn’t complete the supply run.", isPresented: $failedVisit) {
+                    Button("Close", role: .cancel) {}
+                }
                 Button {
                     store.stopClock()
                     store = Self.sample()

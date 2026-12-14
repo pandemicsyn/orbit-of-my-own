@@ -172,7 +172,7 @@ public struct WorldEvent: Codable, Equatable, Identifiable, Sendable {
         startsAt.addingDays(impact.delay)
     }
 
-    func suspends(_ lane: FreightLane, at time: GameTime) -> Bool {
+    public func suspends(_ lane: FreightLane, at time: GameTime) -> Bool {
         kind == .strike && phase(at: time) == .active && affects(lane.origin, lane.commodity)
     }
 

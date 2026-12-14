@@ -2,9 +2,9 @@
 
 **December 2026.** Captain registration, regular customers, scheduled solo trading, a persistent pause, the [first sound pass](#sound-and-arrival-calls) and [ship ownership and customization](#3-ships-with-a-history) are playable on iPad and Mac. The first map experiments are a short shift out of Ceres, a second independent Belt port at Vesta and a first expedition beyond Jupiter to Titan.
 
-**Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [six working ports](ArtSource/PORTS.md), [six commodities and 33 standing freight contracts](ECONOMY_PLAN.md), [eight hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
+**Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [six working ports](ArtSource/PORTS.md), [six commodities, 33 opening freight routes and a project export](ECONOMY_PLAN.md), [eight hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
 
-The first three passes are playable. Permanent projects are next in the progression plan. The first [map experiment](#growing-the-map) also fits the solo-captain phase.
+The first four passes are playable. The [Ceres refinery](#4-permanent-projects) is the first industry the captain can build. The next progression step is a specialist hull with a proven job. The first [map experiment](#growing-the-map) also fits the solo-captain phase.
 
 **Finishing a milestone.** After each major roadmap item passes the [relevant checks](BUILDING.md), merge the work into `main` and push to `origin`.
 
@@ -65,11 +65,18 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **Architecture pass complete.** [Freight and customer stories](ADDING_FREIGHT_AND_STORIES.md) use permanent IDs. A signed job keeps its price and deadlines through a balance change. A planned job stops for review if its terms change. [New specialists](ADDING_SHIPS.md#qualify-a-new-specialist) qualify by equipment. On load, the game recalculates each ship’s capacity and [protects a rejected save](BUILDING.md#save-recovery) before writing a new career.
 
-## 4–6. Make success visible
+## 4. Permanent projects
+
+**Playable.** Finish a paid delivery into Ceres. Imani Vale invites the captain to build [North Cut Refinery](ECONOMY_PLAN.md#north-cut-refinery). Open **Wire → Projects** to find the next pickup, inspect the site and check the actual payments. Supply the frame, choose a tank supplier, then carry the controls. Watch the ledge above the ore railway change after each delivery.
+
+**After commissioning.** The plant buys no cargo for the captain and pays no automatic dividend. It uses the same Water traders can export, produces Propellant Cells and unlocks a recurring lunar shuttle contract. Compare the exchange outlook with the cost of an outbound load. The plant and its receipts remain after the last dispatch leaves Live.
+
+**Verified.** The [career tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/RefineryTests.swift) cover both tank suppliers, all six backgrounds, a full warehouse, a stopped line, a price alert and a 40,000-day wait. Future sites could include a lunar yard, Venus farms, Mars fabrication or Callisto housing.
+
+## 5–6. Specialist ships and a first hire
 
 | Order | What the player gains | Test before moving on |
 | --- | --- | --- |
-| 4. Permanent projects | Supply a Ceres refinery over several deliveries. Show construction in the berth. The finished plant consumes water to produce extra Propellant Cells. | The plant still competes with water exporters after the Wire story ends. Try a lunar yard, Venus farms, Mars fabrication or Callisto housing next. |
 | 5. Specialist ships | Add a survey tender or a deep-range carrier when a proven route gives it useful work. Keep regional dealerships and equipment identities. | The newcomer wins a particular job after fuel and wait time. A packet and a bulk hauler still have paying work. |
 | 6. First hired captain | Pay one person to reach a parked ship by Starliner, load once and fly one approved route. Expand to repeat assignments after [this trial](CAPTAINS_AND_EVENTS.md#5-delivery-sequence-and-tests). | Account for wages, fare, location and reserved cargo. A missed connection or unavailable load leaves a clear request for instructions. |
 

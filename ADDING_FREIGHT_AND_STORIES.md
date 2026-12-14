@@ -63,7 +63,7 @@ This title deliberately matches a standing request. The private job earns the ne
 
 ```sh
 swift test --package-path Packages/SpaceTraderKit \
-  --filter 'FreightIdentityTests|StoryDefinitionTests|MerchantCareerTests|ScheduledTradingTests|ShipOwnershipTests'
+  --filter 'FreightIdentityTests|StoryDefinitionTests|MerchantCareerTests|ScheduledTradingTests|ShipOwnershipTests|RefineryTests'
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --network --ships --events
 ```
 
@@ -72,3 +72,12 @@ The [customer test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/Story
 A signed flight carries the original payout and deadlines. On restore, unsigned postings take the current terms on the original board clock. A scheduled departure with changed terms stops before spending. Review it in **Orders → Log** and approve it again. A change to the title alone allows the plan to continue. Removing a standing request closes its unsigned postings. A ship already carrying that load still gets paid and keeps the delivery on its record. Keep definitions referenced by milestones, private commissions and Wire orders in the catalog.
 
 Completed work stays with the captain after old receipts and Wire editions expire. Newly authored milestones can recognize past work once on restore. Keep IDs for published story steps and customer relationships stable. A new station network or incompatible save format needs an explicit release decision. See [save recovery](BUILDING.md#save-recovery).
+
+## 5. Make a project permanent
+
+[North Cut](Packages/SpaceTraderKit/Sources/GameContent/CeresRefinery.swift) is a worked example. The signed career catalog indexes one [project](Packages/SpaceTraderKit/Sources/GameCore/StationProject.swift) per participating station. The same definition supplies the captain’s invitation, private commissions and handover messages to `ShippingNetwork.registry(projects:)`. Keep the anonymous economy fixture independent.
+
+- Publish a stable project ID and keep stage order and IDs stable. Each job spends one allocation. Multiple lanes on the same job let suppliers compete for it. A handover message depends on completion of that job and unlocks the next one.
+- Set a positive input rate in thousandths per day and a positive integer output ratio. Both goods need local market rules. The export starts here, carries the product and has its own permanent lane ID. Register it on the project only. The board includes it after the final receipt, subject to ordinary demand and availability.
+- The station stores dated handover receipts. Their count drives construction. Never derive progress from the current ship, the last twelve flights or an open Wire article. A signed job keeps its frozen price. A forecast can advance a copy of the plant without touching the captain.
+- Give the [working berth](SpaceTrader/Presentation/CeresMine.swift) and [project report](SpaceTrader/Presentation/StationProjects.swift) the same stage artwork and placement. Supply the invitation text, stage names, status guidance and a local recipe for the new site. Confirm [both economic and visual behavior](BUILDING.md#north-cut-checks), especially a full store, a dry line, a gated export and the first midnight.

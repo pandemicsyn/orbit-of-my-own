@@ -58,30 +58,33 @@ extension GameState {
         }
     }
 
-    /// Replay only watched listings through the existing flow integrator.
-    /// A transient crossing in a long sleep counts even if the price recovers.
-    /// Inventory, news and the authoritative market are still advanced once.
-    mutating func sampleWatches(to time: GameTime, events: [WorldEvent], catalog: GameCatalog) throws {
-        var hits: [(PriceWatch, Int, GameTime)] = []
-        for watch in orders.watches {
-            guard let market = markets[watch.station], let listing = market.listings[watch.item],
-                  let rule = catalog.stations[watch.station]?.marketRules[watch.item] else { continue }
-            let job = activeJourney?.manifest.contract
-            let reserved = job?.destination == watch.station && job?.commodity == watch.item ? job?.quantity ?? 0 : 0
-            let intercept = activeJourney?.arrivesAt
-            var found = false
-            _ = try market.advanceListing(
-                listing, item: watch.item, rule: rule, reserved: reserved, to: time, events: events
-            ) { date, stock in
-                // Intercepts at midnight clear the signed load first.
-                guard !found, date != intercept, let book = try? MarketPricing(rule: rule, listing: stock),
-                      let price = watch.hit(on: book) else { return }
-                found = true
-                hits.append((watch, price, date))
+    /// The same midnight samples that update the warehouse drive watches.
+    /// Hold crossings until every market succeeds, then emit them in time
+    /// order. Equal timestamps follow the captain's original watch order.
+    mutating func advanceWarehouses(to time: GameTime, events: [WorldEvent], catalog: GameCatalog) throws {
+        let watches = orders.watches
+        let intercept = activeJourney?.arrivesAt
+        let reservation = activeJourney?.manifest.contract
+        var hits = [Int: (date: GameTime, price: Int)]()
+        for (port, market) in markets {
+            let local = watches.indices.filter { watches[$0].station == port }
+            var sample: StockSample?
+            if !local.isEmpty {
+                sample = { date, item, listing in
+                    guard date != intercept else { return }
+                    for i in local where watches[i].item == item && hits[i] == nil {
+                        guard let rule = catalog.stations[port]?.marketRules[item],
+                              let book = try? MarketPricing(rule: rule, listing: listing),
+                              let price = watches[i].hit(on: book) else { continue }
+                        hits[i] = (date, price)
+                    }
+                }
             }
+            markets[port] = try market.advanced(to: time, catalog: catalog, reservation: reservation,
+                                                events: events, sample: sample)
         }
-        for (watch, price, date) in hits.sorted(by: { $0.2 < $1.2 }) {
-            signal(watch, price: price, at: date, catalog: catalog)
+        for (index, hit) in hits.sorted(by: { ($0.value.date, $0.key) < ($1.value.date, $1.key) }) {
+            signal(watches[index], price: hit.price, at: hit.date, catalog: catalog)
         }
     }
 }

@@ -61,6 +61,15 @@ swift test --package-path Packages/SpaceTraderKit --filter MerchantCareerTests
 3. Deliver **Arcadia coolant**, then finish **Belt Three spares** in time. Open the portrait, select Vale’s offer and check the buyer, tonnage, pay and both deadlines. A second load size appears for a sufficiently large ship.
 4. The [captain art exporter](ArtSource/Captains/PROMPTS.md) uses the Swift toolchain. All exported images are checked into the asset catalog. Normal builds need no asset generation.
 
+## North Cut checks
+
+1. From the opening Ceres career, fly **Arcadia coolant** to Mars and bring **Belt Three spares** back. Look for Vale’s invitation in the log and **Wire → Projects**. Choose a paying job to the next pickup or plan a direct flight.
+2. Fly the [three construction loads](ECONOMY_PLAN.md#north-cut-refinery). Verify the frame, two vessels and illuminated plant behind the ore railway. Either tank supplier completes the second stage. The job quantity goes straight to the site.
+3. Leave the final run under Orders and relaunch after arrival. Check one payment, an offline report, a paused clock and the new lunar export. Resume, wait past the live dispatch and compare Water and Propellant Cells in the market and the 90-day outlook. Verify that waiting for a loaded window keeps the wallet and hold intact.
+4. The Mac [temporary captain](#optional-dock-tour-for-mac) has a **North Cut** menu for the invitation, each construction stage and the controls in flight. It replays a signed starter career in memory. Standard releases omit the menu.
+
+For silent native checks, append `SILENT_PREVIEW` to `SWIFT_ACTIVE_COMPILATION_CONDITIONS` alongside `$(inherited)` and any preview flags. This build skips the hardware output. Normal game preferences remain untouched. The sound tests still exercise their injected outputs.
+
 ## Scheduled trading checks
 
 Use a separate save. **Pause** (⌘P) persists through a quit. Opening **Orders** (⌘O) holds a live quote only while the app is in the foreground. Close the desk and resume before testing an overnight run.

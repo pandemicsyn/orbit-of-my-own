@@ -142,6 +142,13 @@ struct VoyageLedgerView: View {
                 Text("Sealed crate delivered · \(receipt.deliveryPayment.credits) paid.")
                     .font(.callout.bold()).foregroundStyle(PortPalette.good)
             }
+            if !receipt.late, receipt.deliveryPayment > 0,
+               let brief = dock.store.projects.first(where: {
+                   $0.site.station == receipt.journey.destination &&
+                   ($0.issued == receipt.journey.arrivesAt || $0.records.contains { $0.at == receipt.journey.arrivesAt })
+               }) {
+                ProjectLink(brief: brief) { openWire.project(brief.site, dock: dock) }
+            }
             if let captain = dock.state.captain, let order = receipt.manifest.contract,
                !receipt.late, receipt.deliveryPayment > 0 {
                 let note = captain.log.last(where: { $0.at == receipt.journey.arrivesAt })

@@ -335,3 +335,69 @@ extension CeresTests {
         #expect(try view(game) == modified)
     }
 }
+
+#if DEBUG || DOCK_TOUR
+extension CeresTests {
+    private func visit(_ phase: NorthCutVisit) throws -> GameStore {
+        let scenario = try #require(phase.scenario())
+        return GameStore(scenario: scenario, repository: nil, clock: SystemUnixWallClock(), gameSecondsPerRealSecond: 0)
+    }
+
+    @Test func threeReceiptsRebuildTheSameLedgeBehindTheRailAndOnlyTheLastStartsProduction() throws {
+        let invited = try visit(.invitation)
+        #expect(invited.projectNews?.next?.job.lanes.first?.id == .northCutFrame)
+        let scene = try BerthScene(size: size, berth: view(invited))
+        let ledge = try #require(scene.childNode(withName: "//northCut"))
+        let bridge = try #require(scene.childNode(withName: "//bridge"))
+        #expect(ledge.isHidden && ledge.children.isEmpty)
+        #expect(ledge.zPosition < bridge.zPosition)
+        var previous: SKTexture?
+        for (i, phase) in [NorthCutVisit.frame, .tanks, .online].enumerated() {
+            let store = try visit(phase)
+            let brief = try #require(store.projectNews)
+            #expect(brief.records.count == i + 1)
+            #expect(brief.online == (phase == .online))
+            if phase == .frame { #expect(Set(brief.cargo.map(\.id)) == [.northCutVessels, .northCutTanks]) }
+            if phase == .tanks { #expect(brief.cargo.first?.id == .northCutControls) }
+            if phase == .online { #expect(brief.cargo.first?.id == .lunarCellShuttle) }
+            let sample = try view(store)
+            scene.configure(sample, signal: nil, reduced: false)
+            let installed = try #require(ledge.childNode(withName: "installation") as? SKSpriteNode)
+            let pressure = try #require(ledge.childNode(withName: "pressure"))
+            #expect(!ledge.isHidden)
+            #expect(installed.texture !== previous)
+            #expect(installed.size.width > 599 && installed.size.width < 601)
+            #expect((pressure.alpha > 0) == (phase == .online))
+            previous = installed.texture
+            scene.configure(sample, signal: nil, reduced: true)
+            let frozen = pressure.alpha
+            play(scene, frames: 36)
+            #expect(pressure.alpha == frozen)
+            #expect(scene.lift == nil)
+        }
+        scene.configure(try view(invited), signal: nil, reduced: false)
+        #expect(ledge.isHidden)
+    }
+
+    @Test func pressureLightsAndExchangeReadFromTheSameFiniteWaterSupply() throws {
+        var scenario = try #require(NorthCutVisit.online.scenario())
+        scenario.initialState.markets[port]?.listings[water] = MarketListing(stock: 0)
+        let empty = GameStore(scenario: scenario, repository: nil, clock: SystemUnixWallClock())
+        let brief = try #require(empty.projectNews)
+        #expect(brief.flow?.status == .needsInput)
+        #expect(brief.flow?.outputMilli == 0)
+        #expect(brief.contribution(to: water) != nil)
+        #expect(brief.contribution(to: ore) == nil)
+        let scene = try BerthScene(size: size, berth: view(empty))
+        let light = try #require(scene.childNode(withName: "//pressure"))
+        #expect(light.alpha == 0)
+        let producing = try visit(.online)
+        scene.configure(try view(producing), signal: nil, reduced: false)
+        #expect(light.alpha > 0)
+        #expect(producing.projectNews?.flow?.outputMilli == 200)
+        let before = light.alpha
+        play(scene, frames: 30)
+        #expect(before != light.alpha)
+    }
+}
+#endif

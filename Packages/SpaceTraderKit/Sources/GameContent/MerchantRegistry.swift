@@ -2,11 +2,11 @@ import Foundation
 import GameCore
 
 extension ShippingNetwork {
-    var registry: MerchantRegistry {
+    func registry(projects: [StationProject]) -> MerchantRegistry {
         MerchantRegistry(
             homes: [earth, mars, ceres, venus, mercury, callisto],
             earth: earth, ceres: ceres, venus: venus, mail: mail,
-            postcardPrompt: .gardens, milestones: milestones,
+            postcardPrompt: .gardens, milestones: milestones + projects.flatMap(\.milestones),
             commissions: [
                 .init(.vale, sender: "Imani Vale", unlockedBy: .vale, limit: 3, lanes: [
                     FreightLane("Vale’s water share", id: "vale-water-share", from: ceres, to: mars, cargo: water, quantity: 10,
@@ -32,7 +32,7 @@ extension ShippingNetwork {
                     relief(mercury, venus, machinery, 3, 2_030, 590),
                     relief(callisto, ceres, cells, 12, 2_150, 3_500),
                 ]),
-            ]
+            ] + projects.flatMap { $0.stages.map(\.job) }
         )
     }
 

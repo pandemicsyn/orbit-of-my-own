@@ -11,6 +11,10 @@ Open **Wire** at the berth, in the hangar, on a flight or on a Starliner. On Mac
 
 The reference trip sells the spare machine at the opening price, carries exactly ten Water, and leaves Mars with four Machinery. The return costs 672 cr for the cargo and burns fuel worth 649 cr. The buyer pays 2,150 cr plus a 420 cr priority bonus for **1,249 cr net**. Prices, orbital geometry and deadlines continue to change while you decide. A late start can put this job out of reach.
 
+## Project dispatches
+
+A paid delivery into Ceres, including **Belt Three spares**, brings an invitation from Imani Vale. Each [North Cut](ECONOMY_PLAN.md#north-cut-refinery) handover puts a new dispatch at the top of **Live** for 365 game days. **Projects** keeps the paid loads and the current site view. The project does not take a slot in the rotating event calendar. The plant keeps converting water after the dispatch expires, including while the captain is away.
+
 ## Reading a report
 
 - **Filed** is the first public notice. **Onset** is when the first affected market changes. Later ports show their own start dates. **Easing** starts a two-step recovery. **Clear** ends the special stock flow. Existing inventory still takes time to move.

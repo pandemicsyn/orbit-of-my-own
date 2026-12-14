@@ -23,6 +23,41 @@ public struct JobPreview: Equatable, Sendable, Identifiable {
     public var id: String { offer.id }
 }
 
+/// Range is useful even when a signed job cannot be flown from the board.
+/// Waiting for cheaper geometry never renews the current buyer's offer.
+public struct FreightWindow: Sendable {
+    public let purchase: OrderQuote?
+    public let now: TransferQuote
+    public let efficient: TransferQuote?
+    public let canSignLater: Bool
+}
+
+public extension GameTransferPlanner {
+    func freightWindow(for offer: FreightOffer, state: GameState, catalog: GameCatalog) throws -> FreightWindow {
+        guard let ship = state.player.boardedShip, state.player.currentStation == offer.origin else {
+            throw CommandRejection(.wrongStation, "Board a ship at the pickup port.")
+        }
+        var loaded = state
+        let missing = max(0, offer.quantity - ship.cargo[offer.commodity, default: 0])
+        let purchase = missing > 0
+            ? try loaded.clear(.buy, offer.commodity, missing, at: offer.origin, ship: ship.id, catalog: catalog)
+            : nil
+        try loaded.checkReservation(offer, at: state.currentTime, catalog: catalog)
+        let now = try quote(destination: offer.destination, burnProfile: .economy, ship: ship.id,
+                            state: loaded, catalog: catalog)
+        let efficient = try now.nextEfficientDepartureElapsedSeconds.map { departure in
+            try quote(destination: offer.destination, burnProfile: .economy, ship: ship.id,
+                      state: loaded, catalog: catalog, departure: GameTime(elapsedSeconds: departure),
+                      searchForWindow: false)
+        }
+        let later = efficient.flatMap { flight in
+            try? loaded.forecast(flight, catalog: catalog, offer: offer)
+        }
+        return FreightWindow(purchase: purchase, now: now, efficient: efficient,
+                             canSignLater: later?.manifest.contract == offer)
+    }
+}
+
 public extension GameState {
     /// Preview purchases without committing them. A route which the player
     /// cannot yet fuel is visible but cannot become a recommended load.
@@ -87,8 +122,8 @@ public struct FreightDesk: Sendable {
                   offer.quantity <= catalog.availableVolume(on: emptied(ship), for: offer.commodity) / size,
                   let market = try? state.pricing(at: port, for: offer.commodity, catalog: catalog),
                   market.listing.stock >= missing,
-                  let buyer = try? state.pricing(at: offer.destination, for: offer.commodity, catalog: catalog),
-                  buyer.warehouseRoom >= offer.quantity else { return nil }
+                  state.markets[offer.destination]?.accepts(offer.lane, commission: offer.commission, catalog: catalog) == true
+            else { return nil }
             let flights = flights.filter {
                 $0.destination.rawValue == offer.destination.rawValue &&
                 $0.departureElapsedSeconds <= offer.acceptUntil.elapsedSeconds &&

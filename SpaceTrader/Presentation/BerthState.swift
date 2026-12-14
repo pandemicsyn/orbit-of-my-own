@@ -87,6 +87,11 @@ struct BerthState: Equatable {
     let events: Set<WorldEventKind>
     let flare: CGFloat
     let yardProgress: CGFloat
+    struct Refinery: Equatable {
+        let completed: Int
+        let throughput: CGFloat
+    }
+    let refinery: Refinery?
     var departure: GameTime?
 
     var isMassif: Bool { finish.design.rig == .oreBins }
@@ -98,9 +103,17 @@ struct BerthState: Equatable {
     }
 
     init?(station: StationDefinition, asset: String, ship: ShipState?, state: GameState, departure: GameTime? = nil,
-          design: ShipDesign? = nil) {
+          design: ShipDesign? = nil, catalog: GameCatalog = GameContent.newCareer.catalog) {
         guard let interior = station.interior else { return nil }
         self.interior = interior
+        if interior == .ceres, let project = catalog.projects[station.id],
+           let work = state.markets[station.id]?.project, work.projectID == project.id {
+            let rate = state.production(at: station.id, catalog: catalog)?.inputMilli ?? 0
+            refinery = Refinery(completed: work.deliveries.count,
+                                throughput: CGFloat(rate) / CGFloat(project.production.inputMilliPerDay))
+        } else {
+            refinery = nil
+        }
         self.departure = departure
         self.asset = asset
         self.ship = ship?.id

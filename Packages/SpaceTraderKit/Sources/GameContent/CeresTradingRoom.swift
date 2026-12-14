@@ -461,7 +461,14 @@ public enum GameContent {
             starliners: network.services, stories: network.stories
         )
 
-        if registration { catalog.registry = network.registry }
+        if registration {
+            let projects = [network.refinery]
+            for site in projects {
+                precondition(catalog.projects[site.station] == nil, "Duplicate construction site")
+                catalog.projects[site.station] = site
+            }
+            catalog.registry = network.registry(projects: projects)
+        }
         // These definitions ship together. Catch conflicting content at assembly.
         do { try catalog.validateFreight() }
         catch { preconditionFailure("Invalid shipping network: \(error)") }

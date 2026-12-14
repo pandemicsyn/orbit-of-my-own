@@ -27,10 +27,11 @@ struct OrderTestRun {
     var ship: ShipID { state.player.activeShip! }
     var now: GameTime { state.currentTime }
 
-    init(sellSpare: Bool = true) throws {
-        state.worldSeed = 31
+    init(sellSpare: Bool = true, origin: CaptainOrigin = .ownName, seed: UInt64 = 31) throws {
+        state.worldSeed = seed
         var license = catalog.registry!.draft()
-        license.origin = .ownName
+        license.origin = origin
+        if origin == .offWatch { license.home = earth }
         try send(.signLicense(license))
         if sellSpare { try send(.sell(commodity: machine, quantity: 1, station: ceres, ship: ship)) }
     }

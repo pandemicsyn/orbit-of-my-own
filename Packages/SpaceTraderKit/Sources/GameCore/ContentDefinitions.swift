@@ -150,6 +150,7 @@ public struct GameCatalog: Codable, Equatable, Sendable {
     public var starliners: [StarlinerService]
     public var stories: [WorldStory]
     public package(set) var registry: MerchantRegistry?
+    public package(set) var projects: [StationID: StationProject] = [:]
 
     public init(
         commodities: [CommodityID: CommodityDefinition],
