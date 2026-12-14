@@ -16,6 +16,7 @@
 		A00000000000000000000290 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000190 /* AppIcon.icon */; };
 		A00000000000000000000205 /* SpaceTraderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000105 /* SpaceTraderTests.swift */; };
 		E00000000000000000000209 /* MenuBarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000109 /* MenuBarTests.swift */; };
+		D1F87E1FF60D1F2D0ED4BEFE /* BeltPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F593DD2F9822CDDF320B69 /* BeltPresentationTests.swift */; };
 		A00000000000000000000265 /* CeresTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000165 /* CeresTests.swift */; };
 		A00000000000000000000266 /* PortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000166 /* PortTests.swift */; };
 		A00000000000000000000206 /* GameStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000108 /* GameStore.swift */; };
@@ -103,6 +104,7 @@
 		A00000000000000000000190 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		A00000000000000000000105 /* SpaceTraderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceTraderTests.swift; sourceTree = "<group>"; };
 		E00000000000000000000109 /* MenuBarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarTests.swift; sourceTree = "<group>"; };
+		89F593DD2F9822CDDF320B69 /* BeltPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeltPresentationTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000165 /* CeresTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CeresTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000166 /* PortTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000106 /* An Orbit of My Own.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "An Orbit of My Own.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -228,6 +230,7 @@
 			children = (
 				A00000000000000000000105 /* SpaceTraderTests.swift */,
 				E00000000000000000000109 /* MenuBarTests.swift */,
+				89F593DD2F9822CDDF320B69 /* BeltPresentationTests.swift */,
 				A00000000000000000000165 /* CeresTests.swift */,
 				D00000000000000000000105 /* SoundTests.swift */,
 				A00000000000000000000166 /* PortTests.swift */,
@@ -504,6 +507,7 @@
 			files = (
 				A00000000000000000000205 /* SpaceTraderTests.swift in Sources */,
 				E00000000000000000000209 /* MenuBarTests.swift in Sources */,
+				D1F87E1FF60D1F2D0ED4BEFE /* BeltPresentationTests.swift in Sources */,
 				A00000000000000000000265 /* CeresTests.swift in Sources */,
 				D00000000000000000000205 /* SoundTests.swift in Sources */,
 				A00000000000000000000266 /* PortTests.swift in Sources */,

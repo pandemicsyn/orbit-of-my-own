@@ -55,6 +55,8 @@ struct BeltTests {
         #expect(event.events == [.shiftReturned(receipt)])
         #expect(receipt.shift == run)
         #expect(game.state == offline.state)
+        #expect(game.state.player.boardedShip?.record.captain.voyages == 1)
+        #expect(game.state.player.boardedShip?.record.captain.net == run.net)
         #expect(game.state.player.currentStation == region.hub)
         #expect(game.state.player.credits == original.player.credits - run.spend + run.proceeds)
         #expect(game.state.ledger.cash.change == original.ledger.cash.change + run.proceeds - run.spend)
@@ -216,6 +218,70 @@ struct BeltTests {
         try game.send(.sellArrivalCargo(journey: receipt.id))
         #expect(shift.net + (game.state.ledger.latest?.realizedNet ?? 0) == after.net)
         #expect(game.state.player.boardedShip?.record.captain.net == after.net)
+    }
+
+    @Test func immediatePriorityAndAnEconomyDetourBothHaveAReasonToFly() throws {
+        // At the same berth with the same lots, the decision can change
+        // purely because an urgent bonus is lost during a supply shift.
+        let game = try OrderTestRun()
+        let economy = game.tender(burn: .economy)
+        let express = game.tender(burn: .express)
+        let leave = try #require(economy.direct)
+        let stay = try #require(economy.afterShift)
+        let priority = try #require(express.direct)
+        let delayed = try #require(express.afterShift)
+        #expect(stay.net > leave.net && stay.arrival > leave.arrival)
+        #expect(priority.net > delayed.net && priority.arrival < delayed.arrival)
+        #expect(priority.bonus == 310 && delayed.bonus == 130)
+        #expect(priority.plan.offer?.id == delayed.plan.offer?.id)
+        #expect(leave.plan.offer?.id == stay.plan.offer?.id)
+    }
+
+    @Test func returnCargoUsedOnAShiftCannotBeSoldOrChargedTwice() throws {
+        var game = try OrderTestRun()
+        let region = try #require(game.catalog.belt)
+        let home = region.hub
+        let mars = region.buyer
+        try game.send(.depart(destination: mars, burnProfile: .economy, ship: game.ship))
+        game.state = try game.sleep().state
+        try game.send(.buy(commodity: region.machinery, quantity: 2, station: mars, ship: game.ship))
+        let tank = try #require(game.state.player.boardedShip)
+        try game.send(.refuel(units: tank.fuelCapacity - tank.fuel, station: mars, ship: game.ship))
+        try game.send(.depart(destination: home, burnProfile: .economy, ship: game.ship))
+        game.state = try game.sleep().state
+        let inbound = try #require(game.state.ledger.latest)
+        let shift = try #require(game.tender().shift)
+        #expect(shift.machineryBought == 0)
+        try game.send(.startBeltShift(shift))
+        game.state = try game.sleep().state
+        let prior = try #require(game.state.ledger.latest)
+        #expect(prior.remaining[region.machinery] == 1)
+        #expect(prior.carriedBasis == inbound.carriedBasis - shift.machinery.cost)
+        #expect(prior.realizedNet == inbound.realizedNet)
+        try game.send(.sellArrivalCargo(journey: prior.id))
+        let sale = try #require(game.state.ledger.latest)
+        #expect(sale.remaining.isEmpty && sale.carriedBasis == 0)
+        #expect(game.state.player.boardedShip?.cargo[region.ore] == shift.keptOre)
+        #expect(try game.sleep(0).state == game.state)
+    }
+
+    @Test func invalidManifestAndOverlappingReceiptsCannotResume() throws {
+        var game = try OrderTestRun(sellSpare: false)
+        let run = try #require(game.tender().shift)
+        try game.send(.startBeltShift(run))
+        let data = try JSONEncoder().encode(run)
+        for (key, value) in [("oreCount", 99), ("outFuel", Int.max), ("fee", 12_000), ("buyerPrice", 31)] {
+            var record = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            record[key] = value
+            let altered = try JSONSerialization.data(withJSONObject: record)
+            var broken = game
+            broken.state.beltFlight = try JSONDecoder().decode(BeltShift.self, from: altered)
+            #expect(throws: OfflineReconciliationError.self) { try broken.sleep(0) }
+        }
+        game.state = try game.sleep().state
+        let last = try #require(game.state.beltReceipts.first)
+        game.state.beltReceipts = [last, last]
+        #expect(throws: OfflineReconciliationError.self) { try game.sleep(0) }
     }
 
     @Test func anUnresuppliedCalendarSkipsStraightToTheCorrectClaim() throws {

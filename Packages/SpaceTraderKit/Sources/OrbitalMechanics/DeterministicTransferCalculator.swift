@@ -159,7 +159,10 @@ public struct DeterministicTransferCalculator: TransferQuoting, Sendable {
         /// bias already accounts for load and fitted drive systems. Across
         /// eight AU a packet takes ~6 weeks and a full bulk carrier ~1 year.
         private func ionDays(spanAU: Double) -> Double {
-            let daysPerRootAU = coastBias < 0 ? max(12.7, 50 / (1 - 3.8 * coastBias)) : 50 + 58 * coastBias
+            // The first half point of packet boost has the largest effect.
+            // Keep headroom for a sprint drive even on a factory Swift.
+            let boost = max(0, -coastBias)
+            let daysPerRootAU = (50 + 58 * max(0, coastBias)) / (1 + 3 * boost + 0.8 * min(0.5, boost))
             let throttle: Double = switch profile {
             case .economy: 1.15
             case .standard: 1

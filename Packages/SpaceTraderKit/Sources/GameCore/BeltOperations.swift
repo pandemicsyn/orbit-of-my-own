@@ -41,7 +41,8 @@ extension GameState {
         let food = try inbound.consume(region.food, quantity: 1)
         let machinery = try inbound.consume(region.machinery, quantity: 1)
         if !sellAtClaim {
-            guard catalog.availableVolume(on: inbound, for: region.ore) >= claim.share else {
+            guard let size = catalog.commodities[region.ore]?.cargoUnitsPerItem, size > 0,
+                  catalog.availableVolume(on: inbound, for: region.ore) / size >= claim.share else {
                 throw CommandRejection(.cargoFull, "Leave room for \(claim.share) Iron Ore on the way home.")
             }
             try inbound.load([.init(commodity: region.ore, quantity: claim.share, unitCost: 0)])
@@ -63,7 +64,7 @@ extension GameState {
             food: food, machinery: machinery, fee: claim.site.fee, oreCount: claim.share, ore: region.ore,
             buyerPrice: sellAtClaim ? claim.buyerPrice : nil
         )
-        try shift.validate(region: region)
+        try shift.validate(region: region, seed: worldSeed ?? 0)
         player.ownedShips[id]?.fuel = shift.fuelRemaining
         player.ownedShips[id]?.fuelPurchasesAtPort = 0
         player.currentStation = nil
@@ -103,9 +104,11 @@ extension GameState {
         ledger.cash.spotSales = try checkedCredits(Int128(ledger.cash.spotSales) + Int128(run.proceeds - run.fee))
         try ship.record.captain.add(proceeds: run.proceeds, profit: run.net)
         guard let foodSize = catalog.commodities[region.food]?.cargoUnitsPerItem,
-              let gearSize = catalog.commodities[region.machinery]?.cargoUnitsPerItem else { throw CommandRejection.arithmetic }
+              let gearSize = catalog.commodities[region.machinery]?.cargoUnitsPerItem,
+              let oreSize = catalog.commodities[region.ore]?.cargoUnitsPerItem else { throw CommandRejection.arithmetic }
+        ship.record.captain.voyages = try checkedCredits(Int128(ship.record.captain.voyages) + 1)
         ship.record.captain.hauled = try checkedCredits(
-            Int128(ship.record.captain.hauled) + Int128(foodSize) + Int128(gearSize) + Int128(run.keptOre)
+            Int128(ship.record.captain.hauled) + Int128(foodSize) + Int128(gearSize) + Int128(run.keptOre) * Int128(oreSize)
         )
         ship.condition -= ship.wear(for: .economy, duration: run.arrival.elapsedSeconds - run.departure.elapsedSeconds)
         player.ownedShips[ship.id] = ship

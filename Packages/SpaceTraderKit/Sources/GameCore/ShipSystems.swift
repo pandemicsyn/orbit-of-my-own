@@ -39,7 +39,7 @@ public enum ShipSystem: String, CaseIterable, Codable, Sendable {
             if hold > 0 { parts.append("+\(hold) general hold") }
             if tank > 0 { parts.append("+\(tank) tank capacity") }
             if saving > 0 { parts.append("−\(saving)% fuel rate") }
-            if coast < 0 { parts.append("shorter coast") }
+            if coast < 0 { parts.append("shorter flight") }
             if protection > 0 { parts.append("−\(protection) wear (min 1)") }
             return parts.joined(separator: " · ")
         }

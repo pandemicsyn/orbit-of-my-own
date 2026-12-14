@@ -6,9 +6,19 @@ import OrbitalMechanics
 private let planner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
 
 extension Playthrough {
-    /// Replay the selected plan with real commands. Even the wait is a
-    /// command, so a stale job or an inconsistent forecast fails the survey.
+    /// Forecasts include every published event. Replay that information set
+    /// exactly, then allow the actual career to receive new Wire stories.
     mutating func execute(_ plan: LoadPlan) throws {
+        let quotedAt = state.currentTime
+        if let next = state.world?.nextAnnouncement, next.elapsedSeconds < plan.forecast.quote.arrivalElapsedSeconds {
+            var known = self
+            known.catalog.stories = []
+            try known.replay(plan, quotedAt: quotedAt)
+        }
+        try replay(plan, quotedAt: quotedAt)
+    }
+
+    private mutating func replay(_ plan: LoadPlan, quotedAt: GameTime) throws {
         guard let origin = state.player.currentStation else { throw ProbeError.missingContent }
         for order in plan.purchases {
             try send(.buy(commodity: order.commodity, quantity: order.quantity, station: origin, ship: ship))
@@ -26,10 +36,39 @@ extension Playthrough {
             try send(.depart(destination: plan.destination, burnProfile: flight.burnProfile, ship: ship))
         }
         guard let journey = state.activeJourney, journey.arrivesAt.elapsedSeconds == flight.arrivalElapsedSeconds,
-              journey.manifest == plan.forecast.manifest else { throw ProbeError.inconsistentForecast }
+              journey.fuelCommitted == flight.fuelRequired else { throw ProbeError.inconsistentForecast }
+        let expected = plan.forecast.manifest
+        let loaded = journey.manifest
         try send(.advanceTime(to: journey.arrivesAt))
         if !(try state.arrivalBids(catalog: catalog)).isEmpty { try send(.sellArrivalCargo(journey: journey.id)) }
-        guard state.ledger.latest?.realizedNet == plan.forecast.net else { throw ProbeError.inconsistentForecast }
+        guard let receipt = state.ledger.latest else { throw ProbeError.missingContent }
+        if loaded == expected && receipt.realizedNet == plan.forecast.net { return }
+
+        // Only newly announced shocks to this cargo at this destination may
+        // change spot proceeds. Signed fees, freight and fuel must still match.
+        let news = state.world?.history.filter { $0.announcedAt > quotedAt } ?? []
+        func exposed(_ sale: CargoSale) -> Bool {
+            sale.kind == .spot && news.contains { event in
+                event.impacts.contains {
+                    $0.station == plan.destination && $0.commodity == sale.basis.commodity &&
+                        event.begins($0) < journey.arrivesAt
+                }
+            }
+        }
+        let protected = expected.forecastSales.filter { !exposed($0) }
+        let repriced = FlightManifest(cargo: expected.cargo, contract: expected.contract,
+                                      sponsoredFuel: expected.sponsoredFuel, fuelValue: expected.fuelValue,
+                                      fuelPurchases: expected.fuelPurchases, fees: expected.fees,
+                                      forecastSales: loaded.forecastSales, keepExtras: expected.keepExtras)
+        func spotNet(_ sales: [CargoSale]) -> Int {
+            sales.filter(exposed).reduce(0) { $0 + $1.proceeds - $1.basis.cost }
+        }
+        let difference = spotNet(receipt.sales) - spotNet(expected.forecastSales)
+        guard !news.isEmpty, loaded == repriced,
+              loaded.forecastSales.filter({ !exposed($0) }) == protected,
+              receipt.sales.filter({ !exposed($0) }) == protected,
+              receipt.realizedNet == plan.forecast.net + difference else { throw ProbeError.inconsistentForecast }
+        print("  Wire update · \(plan.forecast.net) cr forecast · \(receipt.realizedNet) cr realized")
     }
 
     /// Sample mixed loads using half-hold pairs and by filling spare space on

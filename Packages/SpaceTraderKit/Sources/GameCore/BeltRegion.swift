@@ -48,6 +48,16 @@ public struct BeltRegion: Codable, Equatable, Sendable {
     static let day = CoreLoopCommandHandler.gameDaySeconds
     static let interval = Int64(leaseDays) * day
     static let serviceDays = 40
+    static let buyerPrice = 31
+    static let buyerOpens = 24
+    static let buyerCloses = 84
+
+    func hasBuyer(at time: GameTime, seed: UInt64) -> Bool {
+        guard time >= .zero else { return false }
+        let offset = Int((time.elapsedSeconds % Self.interval) / Self.day)
+        return (Self.buyerOpens..<Self.buyerCloses).contains(offset) &&
+            assay(time.elapsedSeconds / Self.interval, seed: seed)
+    }
 
     /// Lease zero is the same training run in every career. Later assays
     /// vary by career seed, independently of the news calendar.
@@ -69,7 +79,7 @@ public struct BeltClaim: Equatable, Sendable {
     public let rushEnds: GameTime?
     public let share: Int
     public var depleted: Bool { remaining < share }
-    public var buyerPrice: Int? { rushEnds == nil ? nil : 31 }
+    public var buyerPrice: Int? { rushEnds == nil ? nil : BeltRegion.buyerPrice }
     public var accepting: Bool { !depleted && nextRequest < closes }
 }
 
@@ -110,13 +120,12 @@ public extension GameState {
             }
         }
         excavate(until: currentTime)
-        let rush = region.assay(cycle, seed: worldSeed ?? 0)
-            && currentTime >= start.addingDays(24) && currentTime < start.addingDays(84)
+        let rush = region.hasBuyer(at: currentTime, seed: worldSeed ?? 0)
         let remaining = max(0, site.ore - extracted / 12 - reserved)
         let share = min(site.share + (rush ? 2 : 0), max(site.share, remaining))
         return BeltClaim(cycle: cycle, site: site, nextSite: next, opened: start, closes: closes,
                          storesThrough: min(stores, closes), remaining: remaining,
                          nextRequest: max(currentTime, request), isSlow: currentTime >= stores,
-                         rushEnds: rush ? start.addingDays(84) : nil, share: share)
+                         rushEnds: rush ? start.addingDays(BeltRegion.buyerCloses) : nil, share: share)
     }
 }

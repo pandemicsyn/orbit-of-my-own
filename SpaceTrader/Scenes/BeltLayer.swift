@@ -29,10 +29,10 @@ final class BeltLayer: SKNode {
             let sprite = SKSpriteNode(texture: texture)
             sprite.zRotation = Double(i) * 2.4
             sprite.color = rock.group == .main
-                ? SKColor(red: 0.93, green: 0.76, blue: 0.55, alpha: 1)
-                : SKColor(red: 0.57, green: 0.78, blue: 0.88, alpha: 1)
+                ? SKColor(red: 1.0, green: 0.78, blue: 0.51, alpha: 1)
+                : SKColor(red: 0.55, green: 0.82, blue: 1.0, alpha: 1)
             sprite.colorBlendFactor = i.isMultiple(of: 3) ? 0.55 : 0.88
-            sprite.alpha = 0.36 + 0.45 * rock.magnitude
+            sprite.alpha = 0.54 + 0.42 * rock.magnitude
             sprites.append(sprite)
             addChild(sprite)
         }
@@ -57,7 +57,7 @@ final class BeltLayer: SKNode {
         for (index, rock) in field.rocks.enumerated() {
             let node = sprites[index]
             if resize {
-                let width = (1.7 + 2.7 * rock.magnitude) * projection.scale
+                let width = (2.2 + 3.4 * rock.magnitude) * projection.scale
                 node.size = CGSize(width: width, height: width * 0.86)
             }
             if moved {

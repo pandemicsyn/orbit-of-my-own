@@ -35,17 +35,26 @@ public struct BeltShift: Codable, Equatable, Sendable, Identifiable {
 
     /// Check dates and bounded quantities before using any arithmetic on
     /// values decoded from disk. Flight performance is fixed at signing.
-    func validate(region: BeltRegion) throws {
+    func validate(region: BeltRegion, seed: UInt64) throws {
         let invalid = CommandRejection(.invalidState, "Check the signed Belt manifest.")
+        guard !region.sites.isEmpty, departure >= .zero, cycle == departure.elapsedSeconds / BeltRegion.interval
+        else { throw invalid }
+        let site = region.sites[Int(cycle % Int64(region.sites.count))]
+        let rich = region.hasBuyer(at: departure, seed: seed)
         guard hub == region.hub, ore == region.ore, food.commodity == region.food,
               machinery.commodity == region.machinery, food.quantity == 1, machinery.quantity == 1,
-              departure >= .zero, cycle == departure.elapsedSeconds / BeltRegion.interval,
-              departure < handoff, handoff < loaded, loaded < arrival, arrival <= departure.addingDays(90),
-              !name.isEmpty, (1...100).contains(oreCount), (1...1_000_000).contains(fee),
-              buyerPrice.map({ (1...1_000).contains($0) }) ?? true,
+              departure < handoff, handoff <= departure.addingDays(30),
+              loaded > handoff, loaded == handoff.addingDays(3) || loaded == handoff.addingDays(8),
+              loaded < arrival, arrival <= loaded.addingDays(30),
+              !ship.rawValue.isEmpty, name == site.name, fee == site.fee, (1...1_000_000).contains(fee),
+              (1...100).contains(oreCount), oreCount >= site.share, oreCount - site.share <= (rich ? 2 : 0),
+              buyerPrice == nil || (rich && buyerPrice == BeltRegion.buyerPrice),
               (1...10_000).contains(fuelPrice), (1...10_000).contains(outFuel), (1...10_000).contains(homeFuel),
               (0...fuel).contains(fuelBought), (0...100_000).contains(fuelRemaining),
               (0...1_000_000).contains(food.cost), (0...1_000_000).contains(machinery.cost),
+              (0...1).contains(food.openingQuantity), (0...1).contains(machinery.openingQuantity),
+              food.openingCost == food.cost * food.openingQuantity,
+              machinery.openingCost == machinery.cost * machinery.openingQuantity,
               foodBought == 0 || foodBought == food.cost,
               machineryBought == 0 || machineryBought == machinery.cost else { throw invalid }
     }
@@ -61,10 +70,11 @@ extension GameState {
     func checkBelt(catalog: GameCatalog) throws {
         guard beltFlight != nil || !beltReceipts.isEmpty else { return }
         let invalid = CommandRejection(.invalidState, "The Belt log and this ship disagree.")
-        guard let region = catalog.belt, beltReceipts.count <= 8 else { throw invalid }
+        guard let region = catalog.belt, beltReceipts.count <= 8,
+              let oreSize = catalog.commodities[region.ore]?.cargoUnitsPerItem, oreSize > 0 else { throw invalid }
         var end = currentTime
         if let run = beltFlight {
-            try run.validate(region: region)
+            try run.validate(region: region, seed: worldSeed ?? 0)
             guard let ship = player.boardedShip, ship.id == run.ship, activeJourney == nil, passage == nil,
                   player.currentStation == nil, run.departure <= currentTime, currentTime < run.arrival,
                   ship.fuel == run.fuelRemaining, ship.fuel + run.fuel <= ship.fuelCapacity,
@@ -75,14 +85,20 @@ extension GameState {
                       try check.consume(region.machinery, quantity: 1) == run.machinery else { throw invalid }
             }
             if currentTime < run.loaded {
-                guard catalog.availableVolume(on: check, for: region.ore) >= run.keptOre else { throw invalid }
+                guard catalog.availableVolume(on: check, for: region.ore) / oreSize >= run.keptOre else { throw invalid }
             } else if check.cargo[region.ore, default: 0] < run.keptOre { throw invalid }
             end = run.departure
         }
+        var later = beltFlight
         for receipt in beltReceipts {
-            try receipt.shift.validate(region: region)
-            guard receipt.shift.arrival <= end else { throw invalid }
-            end = receipt.shift.departure
+            let shift = receipt.shift
+            try shift.validate(region: region, seed: worldSeed ?? 0)
+            guard !receipt.vessel.isEmpty, shift.arrival <= end else { throw invalid }
+            if later?.cycle == shift.cycle, end < shift.handoff.addingDays(BeltRegion.serviceDays) {
+                throw invalid
+            }
+            end = shift.departure
+            later = shift
         }
     }
 }

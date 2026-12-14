@@ -22,7 +22,7 @@ enum ProbeError: Error {
 }
 
 struct Playthrough {
-    let catalog: GameCatalog
+    var catalog: GameCatalog
     let handler = CoreLoopCommandHandler(transferQuoting: DeterministicTransferCalculator())
     var state: GameState
     var ship: ShipID { state.player.activeShip! }

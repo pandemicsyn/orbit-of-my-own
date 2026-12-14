@@ -382,7 +382,12 @@ struct ShipOwnershipTests {
                 let updated = try planner.request(destination: destination, burnProfile: .economy, ship: packet,
                                                   state: test, catalog: game.catalog)
                 if part.spec.saving > 0 { #expect(updated.fuelScale < original.fuelScale) }
-                if part.spec.coast < 0 { #expect(updated.coastBias < original.coastBias) }
+                if part.spec.coast < 0 {
+                    #expect(updated.coastBias < original.coastBias)
+                    let stock = calculator.quote(for: original)
+                    let tuned = calculator.quote(for: updated)
+                    #expect(tuned.flightDurationSeconds > 0 && tuned.flightDurationSeconds < stock.flightDurationSeconds)
+                }
                 if part.spec.protection > 0 {
                     #expect(preview.wear(for: .standard, duration: 2) < ship.wear(for: .standard, duration: 2))
                 }

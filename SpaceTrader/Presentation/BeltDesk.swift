@@ -67,7 +67,10 @@ struct BeltDesk: View {
                     if wide {
                         HStack(spacing: 0) {
                             ScrollView {
-                                landscape(region, claim, forecast.shift, height: min(398, max(196, proxy.size.height - 465)))
+                                VStack(spacing: 0) {
+                                    landscape(region, claim, height: min(408, max(186, proxy.size.height - 514)))
+                                    claimDetails(region, claim, forecast.shift)
+                                }
                             }
                             .frame(width: min(proxy.size.width * 0.52, 795))
                             Rectangle().fill(PortPalette.seam).frame(width: 1)
@@ -77,13 +80,15 @@ struct BeltDesk: View {
                     } else {
                         ScrollView {
                             VStack(spacing: 0) {
-                                landscape(region, claim, forecast.shift, height: min(338, proxy.size.width * 0.51))
+                                landscape(region, claim, height: min(295, proxy.size.width * 0.48, proxy.size.height * 0.32))
                                 terms(region, claim, forecast).background(PortPalette.instrument)
+                                DockRule()
+                                claimDetails(region, claim, forecast.shift)
                             }
                         }
                     }
                     DockRule()
-                    actions(claim, forecast)
+                    actions(claim, forecast, compact: !wide)
                 }
                 .onChange(of: claim.rushEnds) { _, _ in sellAtClaim = false }
                 .onChange(of: claim.cycle) { _, _ in message = nil }
@@ -121,7 +126,7 @@ struct BeltDesk: View {
         }.lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 18).frame(minHeight: 50)
     }
 
-    private func landscape(_ region: BeltRegion, _ claim: BeltClaim, _ run: BeltShift?, height: CGFloat) -> some View {
+    private func landscape(_ region: BeltRegion, _ claim: BeltClaim, height: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             CutterVista(region: region, working: !claim.depleted && !state.isPaused, fast: !claim.isSlow)
                 .frame(height: height)
@@ -148,6 +153,11 @@ struct BeltDesk: View {
                 Spacer(minLength: 0)
             }.padding(.horizontal, 17).padding(.vertical, 13).background(PortPalette.instrument)
             DockRule()
+        }
+    }
+
+    private func claimDetails(_ region: BeltRegion, _ claim: BeltClaim, _ run: BeltShift?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             BeltChart(region: region, name: claim.site.name, run: run).frame(height: 142)
             DockRule()
             VStack(alignment: .leading, spacing: 11) {
@@ -186,7 +196,7 @@ struct BeltDesk: View {
                 PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
             }
             if let previous = state.beltReceipts.first, previous.shift.ship == state.player.activeShip,
-               forecast.shift == nil {
+               forecast.shift == nil || now < previous.shift.arrival.addingDays(1) {
                 SectionLabel("Shift settled", detail: previous.shift.name)
                 BeltStatement(receipt: previous)
                 DockRule()
@@ -220,7 +230,7 @@ struct BeltDesk: View {
                     }
                     .pickerStyle(.segmented).labelsHidden().selectionSound(sellAtClaim)
                 }
-                AccountLine("Net before retained ore", run.net.netText, color: run.net.netColor)
+                AccountLine(run.keptOre == 0 ? "Net with ore sale" : "Net before ore sale", run.net.netText, color: run.net.netColor)
                 AccountLine("Return to Ceres", GameTimeText.stamp(run.arrival))
                 Text("Includes \((run.food.cost + run.machinery.cost).credits) for stores and \(run.fuelValue.credits) in fuel. " +
                      (run.keptOre == 0 ? "The buyer collects your share at the claim." :
@@ -300,8 +310,15 @@ struct BeltDesk: View {
                 let job = option.plan.offer?.lane.name ?? "Spot sale"
                 let premium = option.bonus > 0 ? " · +\(option.bonus.formatted()) bonus" : ""
                 Text("\(job)\(premium)").font(.system(size: 14)).foregroundStyle(PortPalette.secondaryInk)
-                Text("Arrive \(GameTimeText.stamp(option.arrival))")
-                    .font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(PortPalette.instrumentBlue)
+                let seconds = max(1, option.arrival.elapsedSeconds - now.elapsedSeconds)
+                let rate = Double(option.net) * Double(CoreLoopCommandHandler.gameDaySeconds) / Double(seconds)
+                HStack {
+                    Text("Arrive \(GameTimeText.stamp(option.arrival))")
+                    Spacer(minLength: 6)
+                    Text(rate.rateText)
+                }
+                .lineLimit(1).minimumScaleFactor(0.77)
+                .font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(PortPalette.instrumentBlue)
             } else {
                 Text("No affordable burn with this load. Check flight planning.")
                     .font(.callout).foregroundStyle(PortPalette.warning)
@@ -309,8 +326,19 @@ struct BeltDesk: View {
         }
     }
 
-    private func actions(_ claim: BeltClaim, _ forecast: BeltForecast) -> some View {
+    private func actions(_ claim: BeltClaim, _ forecast: BeltForecast, compact: Bool) -> some View {
         VStack(spacing: 8) {
+            if compact, let run = forecast.shift {
+                HStack {
+                    Text(GameTimeText.duration(run.arrival.elapsedSeconds - run.departure.elapsedSeconds))
+                    Spacer()
+                    let ore = run.keptOre > 0 ? " + \(run.keptOre) ore" : ""
+                    Text("Pay \(run.proceeds.credits)\(ore)").foregroundStyle(PortPalette.good)
+                }
+                .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: 810)
+            }
             if let message { Text(message).font(.callout.weight(.medium)).foregroundStyle(PortPalette.warning) }
             HStack(spacing: 12) {
                 if let direct = forecast.direct, state.orders.active == nil {

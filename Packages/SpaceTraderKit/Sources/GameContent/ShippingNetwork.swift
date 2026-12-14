@@ -154,7 +154,7 @@ struct ShippingNetwork {
             // A light return shipment still clears the high-cost Mercury
             // departure when a full pallet would put a packet out of range.
             FreightLane("Foundry manifests", id: "foundry-manifests", from: mercury, to: venus, cargo: mail, quantity: 4, reserve: 86,
-                        payment: 2_275, days: 47, earlyDays: 12, earlyBonus: 90, priorityDays: 9, priorityBonus: 190),
+                        payment: 2_275, days: 148, earlyDays: 43, earlyBonus: 90, priorityDays: 20, priorityBonus: 190),
             FreightLane("Cloud post", id: "cloud-post", from: earth, to: venus, cargo: mail, quantity: 12, reserve: 90,
                         payment: 1_880, days: 54, earlyDays: 16, earlyBonus: 550, priorityDays: 11, priorityBonus: 1_080, requires: [.secureMail]),
             FreightLane("Lunar express", id: "lunar-express", from: venus, to: earth, cargo: mail, quantity: 12, reserve: 108,
