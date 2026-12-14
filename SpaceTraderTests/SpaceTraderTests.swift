@@ -59,7 +59,8 @@ struct SpaceTraderTests {
         store.setClockSpeed(.x100)
         store.enterBackground()
         repository.loadResult = .loaded(try #require(repository.savedEnvelope))
-        clock.now += 300
+        let halfway = (journey.arrivesAt.elapsedSeconds - journey.departedAt.elapsedSeconds) / (2 * 86_400)
+        clock.now += halfway
         store.enterBackground()
         store.startClock()
         let relaunched = GameStore(
@@ -67,7 +68,7 @@ struct SpaceTraderTests {
         )
         #expect(store.state == relaunched.state)
         #expect(store.state.activeJourney == journey)
-        #expect(store.state.currentTime.elapsedSeconds == journey.departedAt.elapsedSeconds + 300 * 86_400)
+        #expect(store.state.currentTime.elapsedSeconds == journey.departedAt.elapsedSeconds + halfway * 86_400)
         #expect(store.clockSpeed == .x1)
         #expect(store.mapClock.seconds == Double(store.state.currentTime.elapsedSeconds))
 
@@ -77,7 +78,7 @@ struct SpaceTraderTests {
         #expect(store.state.activeJourney == nil)
         #expect(store.arrivalSummary?.arrivedAt == journey.arrivesAt)
         #expect(store.lastEvents.count == 1)
-        #expect(store.state.currentTime.elapsedSeconds == journey.departedAt.elapsedSeconds + 665 * 86_400)
+        #expect(store.state.currentTime == journey.arrivesAt)
         store.dismissArrivalSummary()
         store.enterBackground()
         clock.now += 1
@@ -294,7 +295,7 @@ struct SpaceTraderTests {
     }
 
     @Test @MainActor
-    func outerTransferRescalesInPlaceAndKeepsLabelsClearOnPhone() throws {
+    func outerTransferKeepsScaleAndLabelsStableOnPhone() throws {
         let store = makeStore()
         let callisto = StationID(rawValue: "station.callisto-freeport")
         let target = try #require(store.catalog.stations[callisto]?.body)
@@ -317,7 +318,9 @@ struct SpaceTraderTests {
             let width = try #require(orbit.path?.boundingBox.width)
             if let firstPlanet, let originalExtent {
                 #expect(firstPlanet === planet)
-                #expect(width < originalExtent)
+                // Short powered arcs stay inside the outer system. Changing
+                // departure dates must not make the chart jump in scale.
+                #expect(abs(width - originalExtent) < 0.01)
             } else {
                 firstPlanet = planet
                 originalExtent = width
@@ -778,15 +781,14 @@ struct SpaceTraderTests {
         #expect(game.send(.buy(commodity: water, quantity: 10, station: ceres, ship: shipID)).wasAccepted)
         #expect(game.send(.signAndDepart(offer: job.id, burnProfile: .express, ship: shipID)).wasAccepted)
         let flight = try #require(game.state.activeJourney)
-        let end = GameTime(elapsedSeconds: flight.departedAt.elapsedSeconds + 600 * 86_400)
-        let reference = game.preview(.advanceTime(to: end))
+        let reference = game.preview(.advanceTime(to: flight.arrivesAt))
         #expect(reference.result.wasAccepted)
         game.setClockSpeed(.x4)
-        _ = game.tick(realSeconds: 10)
+        _ = game.tick(realSeconds: 3)
         game.setClockSpeed(.x10)
-        _ = game.tick(realSeconds: 6)
-        game.setClockSpeed(.x100)
         _ = game.tick(realSeconds: 2)
+        game.setClockSpeed(.x100)
+        #expect(game.state.currentTime == flight.departedAt.addingDays(32))
         game.enterBackground()
         let before = try #require(repo.savedEnvelope)
         clock.now += 300
@@ -918,9 +920,10 @@ struct SpaceTraderTests {
         game.enterBackground()
         let parked = try #require(repository.savedEnvelope)
         repository.loadResult = .loaded(parked)
-        clock.now += 1_000
+        clock.now += 60
         game.startClock()
-        #expect(game.state.currentTime.elapsedSeconds == parked.state.currentTime.elapsedSeconds + 365 * 86_400)
+        #expect(game.state.currentTime == parked.state.currentTime.addingDays(60))
+        #expect(game.state.currentTime > ticket.departure && game.state.currentTime < ticket.arrival)
         #expect(game.clockSpeed == .x1)
         let restored = GameStore(scenario: GameContent.coreLoop, repository: repository, clock: clock)
         #expect(restored.state == game.state)
@@ -1091,7 +1094,7 @@ extension SpaceTraderTests {
         #expect(game.send(.refuel(units: load.forecast.fuelToBuy, station: mars, ship: shipID)).wasAccepted)
         #expect(game.send(.signAndDepart(offer: offer.id, burnProfile: load.forecast.quote.burnProfile, ship: shipID)).wasAccepted)
         let arrival = try #require(game.state.activeJourney?.arrivesAt)
-        let before = GameTime(elapsedSeconds: arrival.elapsedSeconds - 100 * 86_400)
+        let before = arrival.addingDays(-10)
         #expect(game.send(.advanceTime(to: before)).wasAccepted)
         let repo = MemoryRepository(loadResult: .loaded(SaveEnvelope(savedAtUnixSeconds: 1_000, state: game.state)))
         let restored = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: FixedClock(now: 1_100))

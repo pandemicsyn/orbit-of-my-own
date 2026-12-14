@@ -322,14 +322,15 @@ extension MerchantCareerTests {
         try run.send(.sell(commodity: machine, quantity: 1, station: rules.ceres, ship: run.ship))
         let flight = try run.depart(name: "Arcadia coolant")
         let day = CoreLoopCommandHandler.gameDaySeconds
-        #expect(flight.arrivesAt.elapsedSeconds - run.state.currentTime.elapsedSeconds > 365 * day)
+        let halfway = (flight.arrivesAt.elapsedSeconds - run.state.currentTime.elapsedSeconds) / (2 * day)
+        #expect(halfway > 0 && halfway < 100)
         var live = run
         try live.send(.advanceTime(to: flight.arrivesAt))
 
         var early = run
-        try early.reload(seconds: 410)
+        try early.reload(seconds: halfway)
         #expect(early.state.activeJourney == flight)
-        #expect(early.state.currentTime.elapsedSeconds == run.state.currentTime.elapsedSeconds + 410 * day)
+        #expect(early.state.currentTime.elapsedSeconds == run.state.currentTime.elapsedSeconds + halfway * day)
         try early.reload(seconds: 32_000)
         #expect(early.state == live.state)
 

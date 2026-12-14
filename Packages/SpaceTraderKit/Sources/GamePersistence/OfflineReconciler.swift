@@ -115,7 +115,7 @@ public struct OfflineReconciler: Sendable {
         // the last authorized action or first failure, even across a reload.
         let currentGameSeconds = saved.currentTime.elapsedSeconds
         let scheduled = saved.orders.active != nil
-        let arrival = saved.captain == nil || scheduled ? nil : saved.bookedArrival
+        let arrival = scheduled ? nil : saved.bookedArrival
         let remaining = arrival.map {
             Self.saturatingPositiveDifference(later: $0.elapsedSeconds, earlier: currentGameSeconds)
         }

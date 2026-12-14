@@ -92,9 +92,9 @@ struct FreightVoyageTests {
     func starterQuoteSettlementAndSaveAgree(_ profile: BurnProfile) throws {
         var run = Run()
         let quoted = run.offer
-        #expect(quoted.dueAt.elapsedSeconds == 730 * day)
-        #expect(quoted.earlyBy.elapsedSeconds == 620 * day)
-        #expect(quoted.priorityBy.elapsedSeconds == 540 * day)
+        #expect(quoted.dueAt.elapsedSeconds == 157 * day)
+        #expect(quoted.earlyBy.elapsedSeconds == 112 * day)
+        #expect(quoted.priorityBy.elapsedSeconds == 92 * day)
         try run.reload()
         #expect(run.offer == quoted)
         try run.send(.sell(commodity: machinery, quantity: 1, station: ceres, ship: run.ship))
@@ -140,8 +140,11 @@ struct FreightVoyageTests {
     func inclusiveDeadlinesPayOnlyOneTierAndLateCargoStaysInHold() throws {
         var start = Run()
         try start.load()
-        for (time, payout) in [(540 * day, 1_410), (540 * day + 1, 1_230), (620 * day, 1_230),
-                               (620 * day + 1, 1_100), (730 * day, 1_100)] {
+        let priority = start.offer.priorityBy.elapsedSeconds
+        let early = start.offer.earlyBy.elapsedSeconds
+        let due = start.offer.dueAt.elapsedSeconds
+        for (time, payout) in [(priority, 1_410), (priority + 1, 1_230), (early, 1_230),
+                               (early + 1, 1_100), (due, 1_100)] {
             var run = start
             run.engine = CoreLoopCommandHandler(transferQuoting: ArrivalQuoter(at: time))
             try run.sign()
@@ -149,7 +152,7 @@ struct FreightVoyageTests {
             #expect(run.state.ledger.latest?.deliveryPayment == payout)
         }
         var late = start
-        late.engine = CoreLoopCommandHandler(transferQuoting: ArrivalQuoter(at: 730 * day + 1))
+        late.engine = CoreLoopCommandHandler(transferQuoting: ArrivalQuoter(at: due + 1))
         late.reject(.signAndDepart(offer: late.offer.id, burnProfile: .economy, ship: late.ship), .deadlineMissed)
         try late.signWithSimulatedDelay()
         let cash = late.state.player.credits
@@ -237,17 +240,17 @@ struct FreightVoyageTests {
         let envelope = SaveEnvelope(savedAtUnixSeconds: 42, state: run.state)
         let reconciler = OfflineReconciler(clock: WallClock(time: 442))
         let away = try reconciler.reconcile(envelope, catalog: run.catalog, commandHandler: run.engine)
-        #expect(away.wasCapped)
-        #expect(away.advancedGameSeconds == 365 * day)
+        #expect(!away.wasCapped)
+        #expect(away.advancedGameSeconds == day)
+        #expect(away.state.currentTime == flight.arrivesAt)
         #expect(away.events.count == 1)
         #expect(away.state.ledger.latest?.deliveryPayment == 1_410)
         #expect(away.state.ledger.latest?.journey.arrivesAt == flight.arrivesAt)
         #expect(away.state.player.currentStation == mars)
         #expect(away.state.activeJourney == nil)
-        try exact.send(.advanceTime(to: away.state.currentTime))
         #expect(away.state == exact.state)
         var chunked = run
-        for offset in [1, day - 1, day + 50, 3 * day, 134 * day, 365 * day] {
+        for offset in [1, day / 2, day - 1, day] {
             try chunked.send(.advanceTime(to: GameTime(elapsedSeconds: approaching.elapsedSeconds + offset)))
         }
         #expect(chunked.state == away.state)
@@ -327,7 +330,7 @@ struct LedgerAndFittingTests {
         try run.send(.depart(destination: earth, burnProfile: .economy, ship: run.ship))
         try run.arrive()
         let empty = try #require(run.state.ledger.latest)
-        #expect(empty.realizedNet == -35 * 11)
+        #expect(empty.realizedNet == -27 * 11)
         #expect(empty.manifest.fuelPurchases == 47 * 11)
         #expect(empty.manifest.forecastNet == empty.realizedNet)
         #expect(run.state.player.boardedShip?.fuelPurchasesAtPort == 0)
@@ -385,7 +388,8 @@ struct LedgerAndFittingTests {
         #expect(tank.cargoCapacity == 20)
         #expect(tank.installedModules == [UtilityFitting.auxiliaryTank.module])
         #expect(run.state.ledger.fittings == [.freightRack, .auxiliaryTank])
-        try run.send(.refuel(units: 98, station: ceres, ship: run.ship))
+        try run.send(.refuel(units: 98 - tank.fuel, station: ceres, ship: run.ship))
+        #expect(run.state.player.boardedShip?.fuel == 98)
         run.reject(.refit(.freightRack, ship: run.ship), .capacityConflict)
         run.reject(.refit(nil, ship: run.ship), .capacityConflict)
     }

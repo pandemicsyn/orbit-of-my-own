@@ -10,8 +10,9 @@ struct FreightIdentityTests {
         var game = try OrderTestRun()
         let first = try #require(game.first().offer)
         let small = FreightLane(first.lane.name, id: "coolant.small", from: first.origin, to: first.destination,
-                                cargo: first.commodity, quantity: 8, payment: 980, days: 718,
-                                earlyDays: 608, earlyBonus: 130, priorityDays: 528, priorityBonus: 310)
+                                cargo: first.commodity, quantity: 8, payment: 980, days: first.lane.days,
+                                earlyDays: first.lane.earlyDays, earlyBonus: 130,
+                                priorityDays: first.lane.priorityDays, priorityBonus: 310)
         game.catalog.freightLanes.append(small)
         try game.catalog.validateFreight()
         game.state.board = .posted(for: game.state, catalog: game.catalog)

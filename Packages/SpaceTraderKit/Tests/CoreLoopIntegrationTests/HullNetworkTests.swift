@@ -5,10 +5,40 @@ import OrbitalMechanics
 import Testing
 
 struct HullNetworkTests {
+    @Test func fullyLoadedOuterRunsKeepClassTimetables() throws {
+        let s = GameContent.coreLoop
+        let planner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
+        var state = s.initialState
+        let id = try #require(state.player.activeShip)
+        let to = StationID(rawValue: "station.callisto-freeport")
+        let ore = CommodityID(rawValue: "commodity.ore")
+        let day = CoreLoopCommandHandler.gameDaySeconds
+        for (name, target) in [("swift", 36...46), ("pipit", 53...61), ("massif", 335...370)] {
+            let hull = try #require(s.catalog.hulls[ShipHullID(rawValue: "hull." + name)])
+            var ship = hull.stockShip(id: id, serial: 1)
+            ship.fuel = ship.fuelCapacity
+            let count = s.catalog.availableVolume(on: ship, for: ore)
+            ship.lots = [.init(commodity: ore, quantity: count, unitCost: 1)]
+            state.player.ownedShips[id] = ship
+            var longest: Int64 = 0
+            for d in stride(from: 12, through: 5_250, by: 37) {
+                state.currentTime = .init(elapsedSeconds: Int64(d) * day)
+                let q = try planner.quote(destination: to, burnProfile: .economy, ship: id,
+                                          state: state, catalog: s.catalog, searchForWindow: false)
+                #expect(q.feasibility != .invalidRequest)
+                if q.feasibility == .feasible {
+                    longest = max(longest, q.flightDurationSeconds)
+                    #expect(q.warnings.contains(.longFlight) == (q.flightDurationSeconds > 180 * day))
+                }
+            }
+            #expect(target.contains(Int((longest + day - 1) / day)), "\(name)")
+        }
+    }
+
     static let days = ProcessInfo.processInfo.environment["SPACE_TRADER_ORBIT_SWEEP"] == "1"
         ? TransferNetworkTests.departureDays : [12, 917, 5_000]
 
-    /// A drive may select a different part of the prograde arc. Check both
+    /// The drive changes where we meet a moving destination. Check both
     /// limits of every payload envelope, including the fastest courier and
     /// the heaviest hauler, before allowing a model into the dealer catalog.
     @Test(arguments: days)

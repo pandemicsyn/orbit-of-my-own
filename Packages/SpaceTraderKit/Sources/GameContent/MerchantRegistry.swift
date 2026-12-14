@@ -10,29 +10,29 @@ extension ShippingNetwork {
             commissions: [
                 .init(.vale, sender: "Imani Vale", unlockedBy: .vale, limit: 3, lanes: [
                     FreightLane("Vale’s packet run", id: "vale-packet-run", from: ceres, to: mars, cargo: water, quantity: 6,
-                                payment: 990, days: 1_200, earlyDays: 760, earlyBonus: 125, priorityDays: 540, priorityBonus: 230),
+                                payment: 990, days: 125, earlyDays: 40, earlyBonus: 125, priorityDays: 29, priorityBonus: 230),
                     FreightLane("Vale’s water share", id: "vale-water-share", from: ceres, to: mars, cargo: water, quantity: 10,
-                                payment: 1_410, days: 1_200, earlyDays: 805, earlyBonus: 150, priorityDays: 600, priorityBonus: 330),
+                                payment: 1_410, days: 145, earlyDays: 90, earlyBonus: 150, priorityDays: 67, priorityBonus: 330),
                     FreightLane("Vale’s full allocation", id: "vale-full-allocation", from: ceres, to: mars, cargo: water, quantity: 20,
-                                payment: 2_540, days: 1_360, earlyDays: 935, earlyBonus: 250, priorityDays: 705, priorityBonus: 450),
+                                payment: 2_540, days: 198, earlyDays: 117, earlyBonus: 250, priorityDays: 96, priorityBonus: 450),
                 ]),
                 .init(.finch, sender: "Elara Finch", unlockedBy: .finch, lanes: [
                     FreightLane("Finch’s express", id: "finch-express", from: earth, to: mars, cargo: mail, quantity: 6,
-                                payment: 1_650, days: 680, earlyDays: 420, earlyBonus: 380, priorityDays: 285, priorityBonus: 950),
+                                payment: 1_650, days: 110, earlyDays: 44, earlyBonus: 380, priorityDays: 25, priorityBonus: 950),
                 ]),
                 .init(.rook, sender: "Cassian Rook", unlockedBy: .rook, lanes: [
                     FreightLane("Rook’s priority spares", id: "rook-priority-spares", from: mars, to: ceres, cargo: machinery, quantity: 4,
-                                payment: 2_490, days: 1_560, earlyDays: 950, earlyBonus: 230, priorityDays: 720, priorityBonus: 510),
+                                payment: 2_490, days: 163, earlyDays: 91, earlyBonus: 230, priorityDays: 69, priorityBonus: 510),
                 ]),
                 .init(.family, sender: "Family dispatch", unlockedBy: .family, lanes: [
                     // A small overflow load, available from whichever of the
                     // six counters the young captain reaches with a free hold.
-                    relief(ceres, earth, water, 7, 1_650, 1_220),
-                    relief(mars, earth, cells, 10, 1_430, 790),
-                    relief(earth, mars, food, 5, 1_390, 820),
-                    relief(venus, earth, water, 8, 1_080, 560),
-                    relief(mercury, venus, machinery, 3, 2_030, 590),
-                    relief(callisto, ceres, cells, 12, 2_150, 3_500),
+                    relief(ceres, earth, water, 7, 1_650, 149),
+                    relief(mars, earth, cells, 10, 1_430, 112),
+                    relief(earth, mars, food, 5, 1_390, 120),
+                    relief(venus, earth, water, 8, 1_080, 99),
+                    relief(mercury, venus, machinery, 3, 2_030, 93),
+                    relief(callisto, ceres, cells, 12, 2_150, 208),
                 ]),
             ] + projects.flatMap { $0.stages.map(\.job) }
         )

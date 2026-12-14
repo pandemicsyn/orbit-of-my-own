@@ -316,7 +316,7 @@ struct ShipOwnershipTests {
             #expect((hull.tradeValue(at: condition) < hull.tradeValue) == (penalty > 0))
             #expect(ship.condition - ship.wear(for: .express, duration: .max) >= ShipWear.floor)
         }
-        let boundary = 1_800 * CoreLoopCommandHandler.gameDaySeconds
+        let boundary = 180 * CoreLoopCommandHandler.gameDaySeconds
         #expect(game.ship.wear(for: .economy, duration: boundary) == 1)
         #expect(game.ship.wear(for: .economy, duration: boundary + 1) == 2)
         #expect(game.ship.wear(for: .express, duration: boundary + 1) == 4)
@@ -423,11 +423,11 @@ struct ShipOwnershipTests {
         let economyPacket = try forecast(relay, .economy)
         let economyFreighter = try forecast(mule, .economy)
         #expect(economyFreighter.net > economyPacket.net && economyPacket.net > 0)
-        #expect(economyPacket.ratePerDay > economyFreighter.ratePerDay)
+        #expect(economyFreighter.ratePerDay > economyPacket.ratePerDay)
         let standardPacket = try forecast(relay, .standard)
         let standardFreighter = try forecast(mule, .standard)
         #expect(standardFreighter.net > standardPacket.net && standardPacket.net > 0)
-        #expect(standardFreighter.ratePerDay > standardPacket.ratePerDay)
+        #expect(standardPacket.ratePerDay > standardFreighter.ratePerDay)
     }
 
     @Test func bindingsPreventMovingOrDuplicatingUpgradesAndExpiredListings() throws {

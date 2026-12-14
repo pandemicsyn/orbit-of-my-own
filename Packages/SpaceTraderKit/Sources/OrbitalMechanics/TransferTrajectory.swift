@@ -1,7 +1,7 @@
 import Foundation
 
-/// A single elliptic coast between two moving endpoints, with a departure
-/// and a rendezvous impulse. Saved times are sufficient to reconstruct it.
+/// A single transfer ellipse between two moving endpoints. The ion drive
+/// traverses the same family of arcs on an accelerated timetable.
 public struct TransferTrajectory: Sendable {
     public let start: OrbitalPosition
     public let end: OrbitalPosition
@@ -10,19 +10,20 @@ public struct TransferTrajectory: Sendable {
     public let maximumRadiusAU: Double
 
     private let ellipse: KeplerEllipse
+    private let driveScale: Double
     private let initialMeanAnomaly: Double
     private let meanSweep: Double
 
     public init?(
         from origin: KeplerOrbit, to destination: KeplerOrbit,
-        departureElapsedSeconds: Int64, arrivalElapsedSeconds: Int64
+        departureElapsedSeconds: Int64, arrivalElapsedSeconds: Int64, propulsion: Propulsion = .ballistic
     ) {
         guard departureElapsedSeconds >= 0, arrivalElapsedSeconds > departureElapsedSeconds,
               let origin = Ephemeris(origin), let destination = Ephemeris(destination) else { return nil }
         self.init(
             start: origin.state(at: departureElapsedSeconds),
             end: destination.state(at: arrivalElapsedSeconds),
-            duration: Double(arrivalElapsedSeconds - departureElapsedSeconds)
+            duration: Double(arrivalElapsedSeconds - departureElapsedSeconds), propulsion: propulsion
         )
     }
 
@@ -35,12 +36,12 @@ public struct TransferTrajectory: Sendable {
         return ellipse.position(eccentricAnomaly: angle)
     }
 
-    /// Vis-viva speed during the coast, before the rendezvous impulse.
+    /// Vis-viva speed scaled to the time the ship actually spends on the arc.
     /// Compute this in physical space, independent of map zoom and clock rate.
     public func telemetry(atProgress progress: Double) -> (radiusAU: Double, speedKMPerSecond: Double) {
         let radius = position(atProgress: progress).radiusAU
         let speed = sqrt(max(0, Self.solarMuAU * (2 / radius - 1 / ellipse.axis)))
-        return (radius, speed * (DeterministicTransferCalculator.astronomicalUnitMetres / 1_000))
+        return (radius, speed * driveScale * (DeterministicTransferCalculator.astronomicalUnitMetres / 1_000))
     }
 
     static let solarMuAU = DeterministicTransferCalculator.solarGravitationalParameter
@@ -49,7 +50,8 @@ public struct TransferTrajectory: Sendable {
     /// Zero-revolution, elliptic Lambert solution. Lancaster–Blanchard's x
     /// stays well conditioned at 180 degrees (including a Hohmann transfer).
     /// See Izzo, "Revisiting Lambert's Problem", eqs. 17–22 and Algorithm 1.
-    init?(start origin: OrbitalState, end destination: OrbitalState, duration: Double) {
+    init?(start origin: OrbitalState, end destination: OrbitalState, duration: Double,
+          propulsion: Propulsion = .ballistic) {
         let start = origin.position
         let end = destination.position
         let r1 = start.radiusAU
@@ -62,15 +64,23 @@ public struct TransferTrajectory: Sendable {
         guard r1 > 0, r2 > 0, s.isFinite, chord > 0, duration > 0 else { return nil }
         let mu = Self.solarMuAU
         let prograde = OrbitalPositionCalculator.normalizePositive(end.longitude - start.longitude)
-        // Game quotes use 30°...288° prograde. Other schedules can
-        // place the target just behind the launch longitude, sending a
-        // nearly 360° solution through the Sun. Use the opposite short arc
-        // for that geometry without changing a saved arrival or tank charge.
-        let direction = prograde > 2 * .pi - .pi / 4 ? -1.0 : 1.0
+        // A powered ship can take the short arc in either direction.
+        let limit: Double = propulsion == .ion ? .pi : 2 * .pi - .pi / 4
+        let direction = prograde > limit ? -1.0 : 1.0
         let sweep = direction < 0 ? 2 * .pi - prograde : prograde
         let lambda = sqrt(r1 * r2) * cos(sweep / 2) / s
-        let target = duration * sqrt(2 * mu / (s * s * s))
-        guard let x = Self.solve(lambda: lambda, target: target) else { return nil }
+        let timeScale = sqrt(2 * mu / (s * s * s))
+        let x: Double
+        if propulsion == .ion {
+            // Lambert's minimum-energy ellipse (x = 0) passes through the
+            // actual rendezvous point. Speed up just the ship along that arc.
+            x = 0
+            driveScale = (acos(lambda) + lambda * sqrt(1 - lambda * lambda)) / (timeScale * duration)
+        } else {
+            guard let solution = Self.solve(lambda: lambda, target: duration * timeScale) else { return nil }
+            x = solution
+            driveScale = 1
+        }
 
         let y = sqrt(1 - lambda * lambda * (1 - x * x))
         let scale = sqrt(mu * s / 2)
@@ -90,12 +100,14 @@ public struct TransferTrajectory: Sendable {
         let axis = s / (2 * (1 - x * x))
         let eCosE = 1 - r1 / axis
         let eSinE = vr1 * r1 / sqrt(mu * axis)
-        let e = hypot(eCosE, eSinE)
+        let eccentricity = hypot(eCosE, eSinE)
+        // Exactly collinear points are the limiting radial ellipse.
+        let e = propulsion == .ion ? min(eccentricity, 1.0.nextDown) : eccentricity
         guard e < 1, axis.isFinite, deltaV.isFinite else { return nil }
         let initialE = atan2(eSinE, eCosE)
         let trueAnomaly = atan2(sqrt(1 - e * e) * sin(initialE), cos(initialE) - e)
         let initialMean = initialE - eSinE
-        let meanSweep = duration * sqrt(mu / (axis * axis * axis))
+        let meanSweep = duration * driveScale * sqrt(mu / (axis * axis * axis))
         let lastMean = initialMean + meanSweep
         guard meanSweep.isFinite, meanSweep > 0 else { return nil }
 

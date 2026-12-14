@@ -80,7 +80,7 @@ func shipFingerprint(_ value: String) -> UInt64 {
 public enum ShipWear {
     public static let reserve = 90
     public static let floor = 36
-    public static let longHaulDays = 1_800
+    public static let longHaulDays = DeterministicTransferCalculator.ionLongHaulDays
 
     static func pointsBelowReserve(_ condition: Int) -> Int {
         max(0, reserve - max(0, condition))
