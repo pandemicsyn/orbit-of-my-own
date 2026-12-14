@@ -1,0 +1,74 @@
+# Adding freight and recurring customers
+
+For an ordinary job, edit the shipping catalog. For a recurring customer, add an introduction, commission and follow-up message in the content package. The simulator handles board eligibility, settlement, correspondence and restoration.
+
+## 1. Give each load a permanent ID
+
+Add a standing request to `ShippingNetwork.orders` in [ShippingNetwork.swift](Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift). The following example is a small cargo lot alongside the existing ten-unit request.
+
+```swift
+FreightLane(
+    "Arcadia coolant", id: "arcadia-coolant.small", from: ceres, to: mars,
+    cargo: water, quantity: 8, payment: 980, days: 718,
+    earlyDays: 608, earlyBonus: 130, priorityDays: 528, priorityBonus: 310
+)
+```
+
+- Keep IDs unique across standing work, private jobs and [Wire response orders](Packages/SpaceTraderKit/Sources/GameContent/WorldStories.swift). Use letters, numbers, dots, dashes and underscores. Reuse a static `FreightLaneID` constant when several definitions refer to the same lane.
+- Keep the ID across copy edits and balance changes. Give a new route, cargo or issuer its own ID. Generated variants can include a stable station ID, as with Family overflow. Never use a translated name or an array index.
+- Add `requires: [.secureMail]` for a certified mail job. A [new ship](ADDING_SHIPS.md#qualify-a-new-specialist) can qualify without editing this lane. The optional `requiredHull` is available for a deliberate model-exclusive commission.
+- A posting combines the issuer, lane ID and posting time. Wire orders include the issuing event ID. The next edition is a new offer even when the words and rate are identical.
+
+## 2. Write an introduction and a follow-up
+
+In [CaptainStories.swift](Packages/SpaceTraderKit/Sources/GameContent/CaptainStories.swift), append these entries to `ShippingNetwork.milestones` in story order. The introduction below is for an independent captain who has delivered the original Arcadia job and visited Mars. The follow-up waits for the private shipment in step 3.
+
+```swift
+.init("dispatch.intro",
+      when: .all([.origin(.ownName), .delivered(.arcadiaCoolant), .visited(mars)]),
+      authorityAt: mars,
+      message: .init("Dispatch", "First call", "Ready for another load, {callsign}?")),
+.init("dispatch.thanks", when: .completed("dispatch"),
+      message: .init("Dispatch", "Delivered", "The tug is back in service."))
+```
+
+The optional `authorityAt` uses that station’s portrait. The log inserts the captain’s callsign when it displays the message. Put prerequisites before their dependents. Multiple milestones can unlock on the same arrival.
+
+| Condition | When it succeeds |
+| --- | --- |
+| `.origin(.ownName)` | The license has that background. |
+| `.visited(venus)` | The captain has visited, including by Starliner. |
+| `.deliveries(2, at: earth)` | Two jobs have settled at Earth-Luna. Use `nil` for two at any one port. |
+| `.delivered(.lunarTugReserve)` | The specified lane has paid out at least once. |
+| `.repaired(.beltThreeSpares)` | The delivery actually shortened the outage. |
+| `.received("dispatch.intro")` | The introduction was earned. Reading it is optional. |
+| `.completed("dispatch")` | All allocations in the commission were delivered. |
+| `.all([...])` or `.any([...])` | Combine prerequisites or provide another route into a storyline. |
+
+## 3. Supply the private work
+
+Append to `commissions` in [MerchantRegistry.swift](Packages/SpaceTraderKit/Sources/GameContent/MerchantRegistry.swift). Every job listed under one commission draws from its shared limit. A lapsed offer spends nothing.
+
+```swift
+.init("dispatch", sender: "Dispatch", unlockedBy: "dispatch.intro", limit: 1, lanes: [
+    FreightLane("Lunar tug reserve", id: "dispatch.reserve", from: mars, to: earth,
+                cargo: cells, quantity: 8, payment: 1_320, days: 700,
+                earlyDays: 410, earlyBonus: 180, priorityDays: 240, priorityBonus: 300),
+])
+```
+
+This title deliberately matches a standing request. The private job earns the new dispatch message. Finch still requires her original lane or the normal repeat-customer threshold.
+
+## 4. Check the career
+
+```sh
+swift test --package-path Packages/SpaceTraderKit \
+  --filter 'FreightIdentityTests|StoryDefinitionTests|MerchantCareerTests|ScheduledTradingTests|ShipOwnershipTests'
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --network --ships --events
+```
+
+The [customer test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StoryDefinitionTests.swift) demonstrates the new commission in a disposable catalog. The [identity tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/FreightIdentityTests.swift) cover ambiguous titles, duplicate IDs, renaming, repricing and a stopped order. The [catalog checks](Packages/SpaceTraderKit/Sources/GameCore/FreightValidation.swift) run at scenario assembly and restore.
+
+A signed flight carries the original payout and deadlines. On restore, unsigned postings take the current terms on the original board clock. A scheduled departure with changed terms stops before spending. Review it in **Orders → Log** and approve it again. A change to the title alone allows the plan to continue. Removing a standing request closes its unsigned postings. A ship already carrying that load still gets paid and keeps the delivery on its record. Keep definitions referenced by milestones, private commissions and Wire orders in the catalog.
+
+Completed work stays with the captain after old receipts and Wire editions expire. Newly authored milestones can recognize past work once on restore. Keep IDs for published story steps and customer relationships stable. A new station network or incompatible save format needs an explicit release decision. See [save recovery](BUILDING.md#save-recovery).

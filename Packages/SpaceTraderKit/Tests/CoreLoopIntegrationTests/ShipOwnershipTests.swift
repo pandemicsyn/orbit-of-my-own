@@ -443,3 +443,115 @@ struct ShipOwnershipTests {
         #expect(game.state.player.credits == 100_000 + game.state.ledger.cash.change)
     }
 }
+
+extension ShipOwnershipTests {
+    @Test func aSecondBuilderCanQualifyForExistingMailWorkUsingOnlyCatalogData() throws {
+        let id = ShipHullID(rawValue: "hull.test-meridian-courier")
+        func courier(vault: Bool) throws -> Yard {
+            var game = Yard(at: earth)
+            let model = ShipHullDefinition(
+                id: id, displayName: "Runner", builder: .meridian, hold: 14, tank: 94, price: 8_200,
+                dealers: [earth], capabilities: vault ? [.secureMail] : [], dryMass: 54,
+                driveRating: 75, coastBias: -0.85
+            )
+            game.catalog.hulls[id] = model
+            try game.send(.purchase(try game.state.purchaseQuote(for: id, catalog: game.catalog)))
+            game.state.board = .posted(for: game.state, catalog: game.catalog)
+            return game
+        }
+        func jobs(_ game: Yard) -> [JobPreview] {
+            FreightDesk(state: game.state, catalog: game.catalog, planner: planner, windows: false).jobs
+        }
+        var licensed = try courier(vault: true)
+        var ordinary = try courier(vault: false)
+        let specialist = try #require(jobs(licensed).first { $0.offer.lane.requiredCapabilities == [.secureMail] })
+        let plan = try #require(specialist.best)
+        let contract = specialist.offer
+        #expect(contract.lane.requiredHull == nil)
+        #expect(!jobs(ordinary).contains { $0.id == contract.id })
+        #expect(ordinary.state.board.offers.contains(contract))
+        let leg = ScheduledLeg(plan: plan)
+        ordinary.reject(.schedule(.route([leg]), ship: ordinary.ship.id), .incompatibleHull)
+        try ordinary.send(.buy(commodity: contract.commodity, quantity: contract.quantity, station: earth, ship: ordinary.ship.id))
+        let quote = try planner.quote(destination: contract.destination, burnProfile: leg.burn, ship: ordinary.ship.id,
+                                      state: ordinary.state, catalog: ordinary.catalog)
+        let projection = try ordinary.state.forecast(quote, catalog: ordinary.catalog, offer: contract)
+        #expect(projection.contractIssue?.reason == .incompatibleHull)
+        ordinary.reject(.signAndDepart(offer: contract.id, burnProfile: leg.burn, ship: ordinary.ship.id), .incompatibleHull)
+        try licensed.send(.schedule(.route([leg]), ship: licensed.ship.id))
+        let flight = try #require(licensed.state.activeJourney)
+        try licensed.reload(away: 28_800)
+        #expect(licensed.state.ledger.latest?.manifest.contract == contract)
+        #expect(licensed.state.ledger.latest?.deliveryPayment == contract.payout(at: flight.arrivesAt))
+    }
+
+    @Test func hullEditsRebindStockFittedParkedAndTradedShips() throws {
+        var game = Yard()
+        let cicada = game.ship.hull
+        try game.send(.install(try game.part(.longwing)))
+        try game.send(.purchase(try game.offer("cicada")))
+        let forTrade = game.ship.id
+        try game.send(.purchase(try game.offer("cicada", trading: forTrade)))
+        let stock = game.ship.id
+        let original = game.state
+        game.catalog.hulls[cicada] = ShipHullDefinition(id: cicada, displayName: "Cicada",
+                                                       hold: 25, tank: 81, price: 3_000, dealers: [ceres])
+        try game.reload()
+        let parked = try #require(game.state.player.ownedShips[packet])
+        let traded = try #require(game.state.usedShips(at: ceres, catalog: game.catalog).first { $0.id == forTrade })
+        #expect(game.ship.id == stock && game.ship.cargoCapacity == 25 && game.ship.fuelCapacity == 81)
+        #expect(parked.cargoCapacity == 25 && parked.fuelCapacity == 97 && parked.system == .longwing)
+        #expect(parked.lots == original.player.ownedShips[packet]?.lots && parked.fuel == 68)
+        #expect(traded.ship.cargoCapacity == 25 && traded.ship.fuelCapacity == 81)
+        #expect(game.ship.fuel == 80 && traded.ship.fuel == 80)
+        let refreshed = game.state
+        try game.reload()
+        #expect(game.state == refreshed)
+
+        for (hold, tank) in [(7, 81), (25, 79)] {
+            game.catalog.hulls[cicada] = ShipHullDefinition(id: cicada, displayName: "Cicada", hold: hold, tank: tank)
+            #expect(throws: OfflineReconciliationError.self) { try game.reload() }
+            #expect(game.state == refreshed)
+        }
+    }
+
+    @Test func savedDimensionsCannotGrantHoldOrTankAndIncompatibleSystemsFailClosed() throws {
+        for system: ShipSystem? in [nil, .dart] {
+            var game = Yard()
+            if let system { try game.send(.install(try game.part(system))) }
+            let bytes = try JSONEncoder().encode(SaveEnvelope(savedAtUnixSeconds: 0, state: game.state))
+            let source = String(decoding: bytes, as: UTF8.self)
+            func restore(_ json: String) throws -> GameState {
+                let save = try JSONDecoder().decode(SaveEnvelope.self, from: Data(json.utf8))
+                return try OfflineReconciler(clock: YardClock(elapsed: 0))
+                    .reconcile(save, catalog: game.catalog, commandHandler: handler).state
+            }
+            let edited = source.replacingOccurrences(of: #""stockHold":24"#, with: #""stockHold":124"#)
+                .replacingOccurrences(of: #""stockTank":80"#, with: #""stockTank":180"#)
+            #expect(edited != source)
+            #expect(try restore(edited) == game.state)
+            if system != nil {
+                let invalid = source.replacingOccurrences(of: #""system":"dart""#, with: #""system":"stacker""#)
+                #expect(invalid != source)
+                #expect(throws: OfflineReconciliationError.self) { try restore(invalid) }
+            }
+        }
+    }
+
+    @Test func mountOrderCannotAccumulateCapacityOrChangeTheReservedBay() {
+        for model in GameContent.coreLoop.catalog.hulls.values {
+            let stock = model.stockShip(id: packet, serial: 1)
+            for system in model.systems {
+                for fitting in UtilityFitting.allCases {
+                    let ship = stock.configured(system: system).configured(with: fitting)
+                    #expect(ship == stock.configured(with: fitting).configured(system: system))
+                    #expect(ship.cargoCapacity == model.hold + fitting.holdChange + system.spec.hold)
+                    #expect(ship.fuelCapacity == model.tank + fitting.tankChange + system.spec.tank)
+                    #expect(ship.configuration.bay == model.bay)
+                    #expect(ship.configured(system: system).configured(with: fitting) == ship)
+                    #expect(ship.configured(with: nil).configured(system: nil) == stock)
+                }
+            }
+        }
+    }
+}

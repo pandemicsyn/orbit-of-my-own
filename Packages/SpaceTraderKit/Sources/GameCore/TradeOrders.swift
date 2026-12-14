@@ -201,7 +201,7 @@ extension ScheduledLeg {
             throw CommandRejection(.deadlineMissed, "The selected window is past your latest departure.")
         }
         if let offer {
-            guard offer.origin == origin, offer.destination == destination, offer.isOpen(at: departure),
+            guard offer.hasConsistentTerms, offer.origin == origin, offer.destination == destination, offer.isOpen(at: departure),
                   latestDeparture <= offer.acceptUntil else {
                 throw CommandRejection(.offerUnavailable, "The freight posting closes before this departure window.")
             }

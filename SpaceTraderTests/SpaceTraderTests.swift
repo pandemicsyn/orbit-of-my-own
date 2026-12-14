@@ -603,6 +603,7 @@ struct SpaceTraderTests {
         store.saveCurrentState()
         store.saveCurrentState()
         #expect(repository.recoveryCopies == 1)
+        #expect(store.persistenceNotice == nil)
         #expect(repository.savedEnvelope?.state == store.state)
         store.stopClock()
     }
@@ -1293,6 +1294,39 @@ extension SpaceTraderTests {
 }
 
 extension SpaceTraderTests {
+    @Test @MainActor
+    func aRepricedJobRequiresAnExplicitReviewAndPreservesSpendingLimits() throws {
+        let prior = makeStore()
+        let desk = FreightDesk(state: prior.state, catalog: prior.catalog, planner: prior.transferPlanner,
+                               windows: false, profiles: [.economy])
+        let load = try #require(desk.jobs.first { $0.offer.lane.id == .arcadiaCoolant }?.best)
+        var approved = ScheduledLeg(plan: load)
+        approved.departure = prior.state.currentTime.addingDays(10)
+        approved.maximumSpend += 100
+        #expect(prior.send(.schedule(.route([approved]), ship: shipID)).wasAccepted)
+        let repository = MemoryRepository(loadResult: .loaded(SaveEnvelope(savedAtUnixSeconds: 0, state: prior.state)))
+        var scenario = GameContent.coreLoop
+        let index = try #require(scenario.catalog.freightLanes.firstIndex { $0.id == .arcadiaCoolant })
+        scenario.catalog.freightLanes[index].payment += 1
+        let store = GameStore(scenario: scenario, repository: repository, clock: FixedClock(now: 100))
+        let before = store.state
+        #expect(before.orders.active == nil && before.isPaused)
+        #expect(before.orders.revision?.leg == approved)
+        #expect(before.player == prior.state.player)
+        #expect(!store.preview(.schedule(.route([approved]), ship: shipID)).result.wasAccepted)
+        var editor = try #require(RouteDraft(state: before, catalog: store.catalog, planner: store.transferPlanner))
+        editor.review(approved)
+        #expect(editor.projection != nil)
+        #expect(editor.leg.offer?.id == approved.offer?.id)
+        #expect(editor.leg.offer?.lane.payment == scenario.catalog.freightLanes[index].payment)
+        #expect(editor.leg.maximumSpend == approved.maximumSpend)
+        #expect(editor.leg.purchases == approved.purchases)
+        #expect(store.state == before)
+        #expect(store.send(.schedule(.route([editor.leg]), ship: shipID)).wasAccepted)
+        #expect(store.state.orders.active?.leg == editor.leg)
+        #expect(store.state.activeJourney == nil)
+    }
+
     @Test @MainActor
     func plannerHandoffCarriesPurchaseWindowAndPinnedLimitsWithoutMutatingTheDock() throws {
         let store = makeStore()

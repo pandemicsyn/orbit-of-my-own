@@ -445,7 +445,7 @@ struct TransferPlannerView: View {
         if let state = loaded, let ship = state.player.boardedShip {
             let jobs = state.board.offers.filter {
                 $0.origin == state.player.currentStation && $0.destination == destination &&
-                ($0.lane.requiredHull == nil || $0.lane.requiredHull == ship.hull) &&
+                $0.lane.accepts(store.catalog.hulls[ship.hull]) &&
                 $0.isOpen(at: state.currentTime) && ship.cargo[$0.commodity, default: 0] >= $0.quantity
             }
             if !jobs.isEmpty || offer != nil {
@@ -506,7 +506,7 @@ struct TransferPlannerView: View {
                 HStack(spacing: 5) {
                     Image(systemName: selected ? "largecircle.fill.circle" : "circle")
                         .foregroundStyle(selected ? PortPalette.brass : PortPalette.secondaryInk)
-                    Text(job?.lane.name ?? "Spot market")
+                    Text(job.map { "\($0.lane.name) · \($0.quantity) × \(store.catalog.good($0.commodity))" } ?? "Spot market")
                         .font(.callout.bold()).lineLimit(2).minimumScaleFactor(0.82)
                 }
                 if let forecast, flight.withinTank, forecast.contractIssue == nil {

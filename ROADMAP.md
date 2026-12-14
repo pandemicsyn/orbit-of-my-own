@@ -6,6 +6,8 @@
 
 The first three passes are playable. Permanent projects are next in the progression plan. The first [map experiment](#growing-the-map) also fits the solo-captain phase.
 
+**Finishing a milestone.** After each major roadmap item passes the [relevant checks](BUILDING.md), merge the work into `main` and push to `origin`.
+
 ## 1. Create a captain and earn regular customers
 
 **Playable.** Open at Ceres with an [Interplanetary Merchant License](CAPTAINS_AND_EVENTS.md#captain-registration). Pick a name, callsign, one of ten portraits, a homeworld and a background, or randomize a draft and sign. The license appears on contracts, passenger tickets and the captain’s log. Tap the portrait or press **⌘K** to check messages and standing.
@@ -60,6 +62,8 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 **Playable.** Each hull has a permanent registration and a record of its owners, work, service and modifications. Use [Hangar](SHIPS_AND_STARLINERS.md#make-a-ship-your-own) to name a ship, paint it, inspect lifetime earnings or try a builder system alongside a utility fitting. Compare loaded flights and wear before spending. **Shipyard → Used** shows an inspected local hull beside the cost of a new one. A captain can buy back a recent trade-in with its identity intact.
 
 **Verified.** In the [ownership tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipOwnershipTests.swift), a Dart-equipped Cicada earns more per day than a Mule on an Economy machinery run from Mars to Ceres. The Mule wins on Standard. A trial ship added through [one catalog entry](ADDING_SHIPS.md) inherits the same equipment, ownership, pricing and flight rules. Foreground and scheduled arrivals update the same record.
+
+**Architecture pass complete.** [Freight and customer stories](ADDING_FREIGHT_AND_STORIES.md) use permanent IDs. A signed job keeps its price and deadlines through a balance change. A planned job stops for review if its terms change. [New specialists](ADDING_SHIPS.md#qualify-a-new-specialist) qualify by equipment. On load, the game recalculates each ship’s capacity and [protects a rejected save](BUILDING.md#save-recovery) before writing a new career.
 
 ## 4–6. Make success visible
 

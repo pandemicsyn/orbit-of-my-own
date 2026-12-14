@@ -338,7 +338,7 @@ struct TradingCommandHandlerTests {
         var state = fixture.state
         state.player.credits = 126
         state.player.ownedShips[fixture.ship]?.lots = []
-        state.player.ownedShips[fixture.ship]?.cargoCapacity = 9
+        state.player.ownedShips[fixture.ship]?.configuration.stockHold = 9
 
         let exact = handler.transition(
             for: .buy(
@@ -458,7 +458,7 @@ struct TradingCommandHandlerTests {
         var state = fixture.state
         state.player.credits = .max
         state.player.ownedShips[fixture.ship]?.lots = []
-        state.player.ownedShips[fixture.ship]?.cargoCapacity = .max
+        state.player.ownedShips[fixture.ship]?.configuration.stockHold = .max
         state.markets[fixture.station]?.listings[fixture.water] = MarketListing(stock: .max)
 
         expectRejection(
@@ -506,7 +506,7 @@ struct TradingCommandHandlerTests {
         )
 
         var negativeCapacity = fixture.state
-        negativeCapacity.player.ownedShips[fixture.ship]?.cargoCapacity = -1
+        negativeCapacity.player.ownedShips[fixture.ship]?.configuration.stockHold = -1
         expectRejection(
             fixture.buyWater,
             from: negativeCapacity,
@@ -529,7 +529,7 @@ struct TradingCommandHandlerTests {
         )
 
         var overCapacityState = fixture.state
-        overCapacityState.player.ownedShips[fixture.ship]?.cargoCapacity = 3
+        overCapacityState.player.ownedShips[fixture.ship]?.configuration.stockHold = 3
         expectRejection(
             fixture.buyWater,
             from: overCapacityState,
@@ -543,7 +543,7 @@ struct TradingCommandHandlerTests {
         let fixture = Fixture()
         var state = fixture.state
         state.player.ownedShips[fixture.ship]?.lots[0].quantity = .max
-        state.player.ownedShips[fixture.ship]?.cargoCapacity = .max
+        state.player.ownedShips[fixture.ship]?.configuration.stockHold = .max
 
         expectRejection(
             fixture.buyWater,
@@ -647,7 +647,7 @@ private struct Fixture {
                 water: CommodityDefinition(id: water, displayName: "Water", cargoUnitsPerItem: 2),
                 food: CommodityDefinition(id: food, displayName: "Food", cargoUnitsPerItem: 3),
             ],
-            hulls: [hull: ShipHullDefinition(id: hull, displayName: "Cicada")],
+            hulls: [hull: ShipHullDefinition(id: hull, displayName: "Cicada", hold: 20, tank: 10)],
             bodies: [:],
             stations: [station: StationDefinition(
                 id: station, displayName: "Ceres", body: CelestialBodyID(rawValue: "body.ceres"),
@@ -666,14 +666,11 @@ private struct Fixture {
     var state: GameState {
         let shipState = ShipState(
             id: ship,
-            hull: hull,
+            model: catalog.hulls[hull]!,
             displayName: "Cicada",
             cargo: [water: 2],
-            cargoCapacity: 20,
             fuel: 10,
-            fuelCapacity: 10,
-            condition: 100,
-            installedModules: []
+            condition: 100
         )
         let market = MarketState(
             station: station,

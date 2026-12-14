@@ -95,6 +95,8 @@ Show the ask and bid, local stock, hold units, local pressure and available rece
 
 ### Delivery orders and accounting
 
+Each [freight lane](ADDING_FREIGHT_AND_STORIES.md) has a permanent ID. A posting combines issuer, lane and time. Repricing updates unsigned work only. If approved terms change, the ship stops at the affected berth before spending. The signed manifest holds the original rate, premiums and deadlines through delivery.
+
 The board posts on arrival and every 90 docked days. Signing and departure are atomic. An order needs an eligible hull, sufficient goods aboard, space in the receiving warehouse, an open offer and an achievable deadline. A dedicated bay accepts only its specified cargo. Excess can use general space. A wait advances the board before the player signs. The accepted manifest captures the full terms, cargo costs, expected proceeds, fuel and dates. One job and additional spot goods can share the hold.
 
 Settle at the exact intercept after production and before posting new demand. The best eligible bonus is inclusive. A missed deadline leaves the goods aboard for a spot sale. Sales use the oldest cost lots first. The receipt charges the fuel burned at origin replacement cost once and keeps unsold basis with the cargo. Actual fuel purchases appear in the cash ledger.
@@ -207,7 +209,7 @@ Persistence uses a versioned JSON save in Application Support:
 - Return an offline summary including elapsed time and any arrival. The destination receipt reflects the actual settlement and current bids.
 - Corrupt or unsupported saves produce a recoverable error and retain the option to begin a new game; they do not crash.
 
-Version 4 stores the license, standing, personal log, private work, ship register, lockers, active itinerary, current leg, pause state, market alerts, orders log and ledger in `SpaceTrader/captain-v4.json`. Older save files stay in place. Save coding and offline calculations can be exercised without waiting in real time.
+Version 5 stores the license, standing, personal log, private work, ship register, lockers, active itinerary, current leg, pause state, market alerts, orders log and ledger in `SpaceTrader/captain-v5.json`. Older save files stay in place. Save coding and offline calculations can be exercised without waiting in real time.
 
 ## Shared contract additions
 

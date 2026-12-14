@@ -60,42 +60,10 @@ public enum ShipSystem: String, CaseIterable, Codable, Sendable {
 
     public var asset: String { "system." + rawValue }
     var module: ModuleID { ModuleID(rawValue: asset) }
-    init?(module: ModuleID) {
-        guard module.rawValue.hasPrefix("system.") else { return nil }
-        self.init(rawValue: String(module.rawValue.dropFirst("system.".count)))
-    }
 }
 
 public extension Shipbuilder {
     var systems: [ShipSystem] { ShipSystem.allCases.filter { $0.spec.builder == self } }
-}
-
-public extension ShipState {
-    var system: ShipSystem? { installedModules.lazy.compactMap(ShipSystem.init(module:)).first }
-
-    /// Preview only. No credits or locker inventory change until confirmation.
-    func configured(system part: ShipSystem?) -> ShipState {
-        var copy = self
-        copy.installedModules.removeAll { ShipSystem(module: $0) != nil }
-        if let part { copy.installedModules.append(part.module) }
-        copy.cargoCapacity = Int(clamping: Int128(cargoCapacity) + Int128((part?.spec.hold ?? 0) - (system?.spec.hold ?? 0)))
-        copy.fuelCapacity = Int(clamping: Int128(fuelCapacity) + Int128((part?.spec.tank ?? 0) - (system?.spec.tank ?? 0)))
-        return copy
-    }
-
-    /// Look up by registered module IDs so a save cannot silently equip a
-    /// second drive, mix builders or grant extra capacity through a refit.
-    internal func validEquipment(in catalog: GameCatalog) -> Bool {
-        guard (0...100).contains(condition),
-              installedModules.filter({ UtilityFitting(rawValue: $0.rawValue) != nil }).count <= 1 else { return false }
-        let systems = installedModules.filter { $0.rawValue.hasPrefix("system.") }
-        if systems.isEmpty { return true }
-        guard systems.count == 1, let part = system, let model = catalog.hulls[hull], model.systems.contains(part) else {
-            return false
-        }
-        let stock = configured(system: nil).configured(with: nil)
-        return stock.cargoCapacity == model.hold && stock.fuelCapacity == model.tank
-    }
 }
 
 public struct ShipSystemQuote: Equatable, Sendable {

@@ -591,8 +591,8 @@ private struct HarborReports: View {
                     }
                     Text("\(job.quantity) × \(catalog.good(job.commodity))  →  \(catalog.portName(job.destination))")
                         .font(.caption)
-                    let model = job.lane.requiredHull.flatMap { catalog.hulls[$0] }
-                    Text((model.map { $0.displayName + " only  ·  " } ?? "") + (job.eventID == nil ? "Sign by " : "Wire · Deliver by ") + GameTimeText.stamp(job.acceptUntil))
+                    let equipment = job.lane.isSpecialist ? job.lane.requirements(in: catalog) + "  ·  " : ""
+                    Text(equipment + (job.eventID == nil ? "Sign by " : "Wire · Deliver by ") + GameTimeText.stamp(job.acceptUntil))
                         .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                 }.padding(.horizontal, 15).padding(.vertical, 10)
                 DockRule()

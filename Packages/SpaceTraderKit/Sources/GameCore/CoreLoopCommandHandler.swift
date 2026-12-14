@@ -196,9 +196,7 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             return try state.advancePassage(passage, to: time, catalog: catalog)
         }
         if let journey = state.activeJourney {
-            guard valid(journey: journey, in: state, catalog: catalog) else {
-                throw CommandRejection(.invalidState, "The ship and its voyage disagree.")
-            }
+            try state.checkJourney(journey, catalog: catalog)
             try state.advanceMarkets(to: min(time, journey.arrivesAt), catalog: catalog)
             guard time >= journey.arrivesAt else { return [] }
             try state.settle(journey, catalog: catalog)
@@ -255,40 +253,6 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
         case .invalidRequest:
             return true
         }
-    }
-
-    private func valid(journey: ActiveJourney, in state: GameState, catalog: GameCatalog) -> Bool {
-        guard let ship = state.player.ownedShips[journey.ship] else { return false }
-        let (fuelBeforeDeparture, fuelOverflow) = ship.fuel.addingReportingOverflow(
-            journey.fuelCommitted
-        )
-        guard journey.id.rawValue.isEmpty == false,
-              journey.departedAt.elapsedSeconds >= 0,
-              journey.departedAt <= state.currentTime,
-              state.currentTime < journey.arrivesAt,
-              journey.origin != journey.destination,
-              state.player.currentStation == nil,
-              state.player.activeShip == journey.ship,
-              ship.id == journey.ship,
-              ship.fuel >= 0,
-              ship.fuelCapacity >= 0,
-              ship.fuel <= ship.fuelCapacity,
-              catalog.stations[journey.origin]?.id == journey.origin,
-              catalog.stations[journey.destination]?.id == journey.destination,
-              journey.fuelCommitted > 0,
-              let volume = try? catalog.checkedVolume(of: ship),
-              volume <= ship.cargoCapacity, catalog.availableVolume(on: ship) >= journey.manifest.sealedUnits,
-              (try? ship.manifest()) == journey.manifest.cargo,
-              !journey.manifest.sponsored || journey.manifest.contract == nil,
-              journey.manifest.contract.map({ $0.origin == journey.origin && $0.destination == journey.destination }) ?? true,
-              journey.projectedArrivalFuel >= 0,
-              journey.projectedArrivalFuel == ship.fuel,
-              !fuelOverflow,
-              fuelBeforeDeparture <= ship.fuelCapacity,
-              journey.phaseErrorRadians.isFinite else {
-            return false
-        }
-        return true
     }
 
     private func rejectionReason(for error: TransferPlanningError) -> CommandRejectionReason {

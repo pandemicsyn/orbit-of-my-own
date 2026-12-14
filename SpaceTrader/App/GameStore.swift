@@ -366,7 +366,10 @@ final class GameStore {
                 needsRecoveryCopy = false
             }
             try repository.save(envelope)
-            if case .recoveredFromLoadFailure = persistenceNotice { persistenceNotice = nil }
+            switch persistenceNotice {
+            case .recoveredFromLoadFailure, .saveFailed: persistenceNotice = nil
+            default: break
+            }
         } catch {
             persistenceNotice = .saveFailed(error.localizedDescription)
         }

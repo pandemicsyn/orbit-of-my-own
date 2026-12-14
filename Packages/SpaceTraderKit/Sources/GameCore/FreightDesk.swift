@@ -82,7 +82,7 @@ public struct FreightDesk: Sendable {
         return state.board.offers.compactMap { offer in
             let missing = max(0, offer.quantity - ship.cargo[offer.commodity, default: 0])
             guard offer.origin == port, offer.isOpen(at: state.currentTime),
-                  offer.lane.requiredHull == nil || offer.lane.requiredHull == ship.hull,
+                  offer.lane.accepts(catalog.hulls[ship.hull]),
                   let size = catalog.commodities[offer.commodity]?.cargoUnitsPerItem, size > 0,
                   offer.quantity <= catalog.availableVolume(on: emptied(ship), for: offer.commodity) / size,
                   let market = try? state.pricing(at: port, for: offer.commodity, catalog: catalog),

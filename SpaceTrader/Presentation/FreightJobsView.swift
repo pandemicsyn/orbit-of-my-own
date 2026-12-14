@@ -14,7 +14,7 @@ struct OpeningDispatch: View {
     var body: some View {
         if dock.state.ledger.voyages.isEmpty, dock.ship.id.rawValue == "ship.player.cicada",
            let first = dock.state.board.offers.first(where: {
-               $0.destination.rawValue == "station.mars-arcadia-exchange" && $0.commodity.rawValue == "commodity.water"
+               $0.lane.id == .arcadiaCoolant
            }),
            let job = FreightDesk(
                state: dock.state, catalog: dock.catalog, planner: dock.store.transferPlanner,
@@ -329,7 +329,7 @@ struct FreightJobsView: View {
             .modifier(SelectionRow(selected: active))
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("job.\(offer.lane.name)")
+        .accessibilityIdentifier("job.\(offer.id)")
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
@@ -363,8 +363,8 @@ struct FreightJobsView: View {
                         .font(.callout.bold()).foregroundStyle(PortPalette.keyLight).frame(minHeight: 34)
                 }.buttonStyle(.plain)
             }
-            if let id = lane.requiredHull, let model = dock.catalog.hulls[id] {
-                InstrumentLabel("\(model.displayName) only  /  \(model.role)", tone: model.builder.livery)
+            if lane.isSpecialist {
+                InstrumentLabel(lane.requirements(in: dock.catalog), tone: PortPalette.instrumentBlue)
             }
             if let plan = job.best {
                 forecast(plan)

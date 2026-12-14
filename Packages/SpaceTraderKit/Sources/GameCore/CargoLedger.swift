@@ -25,7 +25,7 @@ public struct CargoBasis: Codable, Equatable, Sendable {
 extension GameCatalog {
     func checkedVolume(of ship: ShipState) throws -> Int {
         var volume = 0
-        let bay = hulls[ship.hull]?.bay
+        let bay = ship.configuration.bay
         var general = 0
         var value = 0
         for lot in ship.lots {
@@ -50,7 +50,7 @@ extension GameCatalog {
     public func availableVolume(on ship: ShipState, for item: CommodityID? = nil) -> Int {
         guard let used = try? checkedVolume(of: ship) else { return 0 }
         let free = ship.cargoCapacity - used
-        guard let bay = hulls[ship.hull]?.bay, bay.commodity != item,
+        guard let bay = ship.configuration.bay, bay.commodity != item,
               let definition = commodities[bay.commodity] else { return free }
         let filled = ship.cargo[bay.commodity, default: 0] * definition.cargoUnitsPerItem
         return free - max(0, bay.capacity - filled)

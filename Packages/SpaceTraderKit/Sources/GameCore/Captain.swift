@@ -75,8 +75,7 @@ public enum FreightPremium: String, Codable, Sendable {
 /// Compact lifetime totals are independent of the rotating voyage ledger.
 /// At most one entry per authored lane, including repeated event editions.
 struct CompletedWork: Codable, Equatable, Sendable {
-    let destination: StationID
-    let commission: CaptainCommission?
+    let route: FreightRoute
     var count = 0
     var repaired = false
 }
@@ -94,7 +93,7 @@ public struct CaptainRecord: Codable, Equatable, Sendable {
     private(set) var work: [FreightLaneID: CompletedWork] = [:]
     public var deliveries: [StationID: Int] {
         work.values.reduce(into: [:]) { totals, job in
-            totals[job.destination] = Int(clamping: Int128(totals[job.destination, default: 0]) + Int128(job.count))
+            totals[job.route.destination] = Int(clamping: Int128(totals[job.route.destination, default: 0]) + Int128(job.count))
         }
     }
     public private(set) var log: [CaptainEntry] = []
@@ -105,7 +104,7 @@ public struct CaptainRecord: Codable, Equatable, Sendable {
     public func jobs(at port: StationID) -> Int { deliveries[port, default: 0] }
 
     public func completed(_ id: CaptainCommission) -> Int {
-        Int(clamping: work.values.filter { $0.commission == id }.reduce(Int128(0)) { $0 + Int128($1.count) })
+        Int(clamping: work.values.filter { $0.route.commission == id }.reduce(Int128(0)) { $0 + Int128($1.count) })
     }
 
     public func available(_ id: CaptainCommission, in registry: MerchantRegistry) -> Bool {
@@ -126,7 +125,7 @@ public struct CaptainRecord: Codable, Equatable, Sendable {
         log.append(CaptainEntry(id: id, at: time))
     }
 
-    private mutating func awardMilestones(at time: GameTime, registry: MerchantRegistry) {
+    mutating func awardMilestones(at time: GameTime, registry: MerchantRegistry) {
         for beat in registry.milestones where !received(beat.id) && beat.condition.met(by: self, in: registry) {
             add(beat.id, at: time)
         }
@@ -142,8 +141,9 @@ public struct CaptainRecord: Codable, Equatable, Sendable {
         if let commission = order.commission, !available(commission, in: registry) {
             throw CommandRejection(.offerUnavailable, "This commission has already been settled.")
         }
-        var job = work[order.lane.id] ?? CompletedWork(destination: order.destination, commission: order.commission)
-        guard job.destination == order.destination, job.commission == order.commission else {
+        let route = FreightRoute(order)
+        var job = work[order.lane.id] ?? CompletedWork(route: route)
+        guard job.route == route else {
             throw CommandRejection(.invalidState, "The freight ID has been reused for another customer or port.")
         }
         job.count = try checkedCredits(Int128(job.count) + 1)
@@ -233,19 +233,8 @@ extension GameState {
                   catalog.stations[port] != nil && time >= captain.issued && time <= currentTime
               }),
               captain.work.allSatisfy({ lane, job in
-                  guard job.count > 0, captain.visits[job.destination] != nil else { return false }
-                  if let id = job.commission {
-                      return !job.repaired && registry.commission(id)?.lanes.contains {
-                          $0.id == lane && $0.destination == job.destination
-                      } == true
-                  }
-                  if !job.repaired && catalog.freightLanes.contains(where: {
-                      $0.id == lane && $0.destination == job.destination
-                  }) { return true }
-                  return catalog.stories.contains { story in
-                      story.orders.contains { $0.id == lane && $0.destination == job.destination &&
-                          (!job.repaired || $0.repairDays > 0) }
-                  }
+                  job.count > 0 && captain.visits[job.route.destination] != nil &&
+                      job.route.isValid(lane, in: catalog, repaired: job.repaired)
               }),
               captain.work.values.reduce(Int128(0), { $0 + Int128($1.count) }) == Int128(ledger.completedJobs),
               Int128(captain.openingBalance) + Int128(ledger.cash.change) == Int128(player.credits)

@@ -61,10 +61,27 @@ struct StoryDefinitionTests {
         #expect(try game.sleep().state.captain == settled)
     }
 
+    @Test func newlyAuthoredIntroductionRecognizesPastWorkExactlyOnce() throws {
+        var game = try OrderTestRun()
+        let first = try game.first()
+        try game.send(.schedule(.route([first]), ship: game.ship))
+        game.state = try game.sleep().state
+        let original = game.state
+        let existing = try #require(game.catalog.registry)
+        game.catalog.registry = withCustomer(existing, after: .delivered(.arcadiaCoolant))
+        game.state = try game.sleep(0).state
+        #expect(game.state.captain?.log.last?.id == introduction)
+        #expect(game.state.captain?.log.last?.at == original.currentTime)
+        #expect(game.state.ledger == original.ledger)
+        #expect(game.state.player == original.player)
+        #expect(try game.sleep(0).state == game.state)
+    }
+
     @Test func invalidStoryReferencesAndSelfUnlocksAreCaughtWhenAssemblingContent() throws {
         var catalog = GameContent.newCareer.catalog
         let original = try #require(catalog.registry)
-        for condition: StoryCondition in [.delivered("missing"), .completed(dispatch), .received(thanks),
+        for condition: StoryCondition in [.delivered("missing"), .delivered("dispatch.reserve"),
+                                         .completed(dispatch), .received(thanks),
                                          .repaired(.arcadiaCoolant), .any([]), .deliveries(0, at: mars)] {
             catalog.registry = withCustomer(original, after: condition)
             #expect(throws: CommandRejection.self) { try catalog.validateFreight() }

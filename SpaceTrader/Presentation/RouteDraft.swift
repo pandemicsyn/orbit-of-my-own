@@ -93,6 +93,14 @@ struct RouteDraft {
 
     mutating func review(_ failed: ScheduledLeg) {
         leg = failed
+        // Requote only while the captain is explicitly reviewing a stopped
+        // leg. Never select a later posting or change the purchase limits.
+        if let old = failed.offer,
+           let current = start.board.offers.first(where: { $0.id == old.id }),
+           current.origin == old.origin, current.destination == old.destination,
+           current.commodity == old.commodity, current.quantity == old.quantity {
+            leg.offer = current
+        }
         timing = .now
         pinned = [.unit, .spend, .sale]
         recalculate()

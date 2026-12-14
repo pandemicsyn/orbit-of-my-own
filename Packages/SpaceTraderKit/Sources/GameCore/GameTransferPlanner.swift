@@ -94,16 +94,15 @@ public struct GameTransferPlanner: Sendable {
         guard let hull = catalog.hulls[ship.hull], hull.id == ship.hull else {
             throw TransferPlanningError.invalidCatalog
         }
+        guard ship.validEquipment(in: catalog) else { throw TransferPlanningError.invalidState }
         guard hull.burns.contains(burnProfile) else { throw TransferPlanningError.unavailableBurn }
         guard var payload = try? catalog.checkedVolume(of: ship) else { throw TransferPlanningError.invalidState }
         if sealedCrate {
             guard catalog.availableVolume(on: ship) > 0 else { throw TransferPlanningError.invalidState }
             payload += 1
         }
-        let performance = hull.performance(payload: payload, burn: burnProfile)
-        let system = ship.system?.spec
-        let efficiency = Double(100 - (system?.saving ?? 0)) / 100
-        let wear = Double(100 + ship.fuelPenalty) / 100
+        let performance = ship.configuration.performance(for: hull, payload: payload, burn: burnProfile,
+                                                         fuelPenalty: ship.fuelPenalty)
 
         return TransferRequest(
             origin: TransferEndpoint(
@@ -118,8 +117,8 @@ public struct GameTransferPlanner: Sendable {
             currentFuel: ship.fuel,
             fuelCapacity: ship.fuelCapacity,
             burnProfile: burnProfile,
-            fuelScale: performance.fuelScale * efficiency * wear,
-            coastBias: max(-1, min(1, performance.coastBias + (system?.coast ?? 0)))
+            fuelScale: performance.fuelScale,
+            coastBias: performance.coastBias
         )
     }
 

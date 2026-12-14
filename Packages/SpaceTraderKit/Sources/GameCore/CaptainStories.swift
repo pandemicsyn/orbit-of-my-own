@@ -136,7 +136,12 @@ public struct MerchantRegistry: Codable, Equatable, Sendable {
             case .origin: true
             case .visited(let port): catalog.stations[port] != nil
             case .deliveries(let count, let port): count > 0 && (port.map { catalog.stations[$0] != nil } ?? true)
-            case .delivered(let lane): lanes.contains(lane)
+            case .delivered(let lane):
+                if let job = commissions.first(where: { $0.lanes.contains { $0.id == lane } }) {
+                    known.contains(job.unlockedBy)
+                } else {
+                    lanes.contains(lane)
+                }
             case .repaired(let lane):
                 catalog.stories.contains { $0.orders.contains { $0.id == lane && $0.repairDays > 0 } }
             case .received(let id): known.contains(id)

@@ -84,20 +84,15 @@ public struct OfflineReconciler: Sendable {
             throw OfflineReconciliationError.invalidConfiguration
         }
 
-        var saved = loadedEnvelope.state
+        let saved: GameState
         do {
             guard loadedEnvelope.schemaVersion == SaveEnvelope.currentSchemaVersion else {
                 throw CommandRejection(reason: .invalidState, message: "This career uses a different save format.")
             }
-            guard Set(saved.markets.keys) == Set(catalog.stations.keys) else {
-                throw CommandRejection(reason: .invalidState, message: "This career uses a different station network.")
-            }
-            try saved.checkCaptain(catalog: catalog)
-            try saved.checkWire(catalog: catalog)
-            try saved.checkOrders(catalog: catalog)
-            try saved.restoreFreight(catalog: catalog)
+            saved = try loadedEnvelope.state.restored(in: catalog)
+        } catch let error as CommandRejection {
+            throw OfflineReconciliationError.commandRejected(error)
         }
-        catch let error as CommandRejection { throw OfflineReconciliationError.commandRejected(error) }
 
         let wallNow = clock.nowUnixSeconds()
         let elapsedRealSeconds = Self.saturatingPositiveDifference(
@@ -137,10 +132,6 @@ public struct OfflineReconciler: Sendable {
         )
 
         guard actualRequestedGameSeconds > 0 else {
-            // Advancing time normally validates the captain and booked leg.
-            // An immediate reload skips the command, but still needs that check.
-            do { try saved.checkLocations(catalog: catalog) }
-            catch let error as CommandRejection { throw OfflineReconciliationError.commandRejected(error) }
             return OfflineReconciliationSummary(
                 elapsedRealSeconds: elapsedRealSeconds,
                 advancedGameSeconds: 0,

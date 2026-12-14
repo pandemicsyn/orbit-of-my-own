@@ -17,13 +17,15 @@ public struct FreightLane: Codable, Equatable, Sendable, Identifiable {
     public let earlyBonus: Int
     public let priorityDays: Int
     public let priorityBonus: Int
+    public let requiredCapabilities: Set<ShipCapability>
+    /// Use only for intentionally exclusive model commissions.
     public let requiredHull: ShipHullID?
 
     public init(
         _ name: String, id: FreightLaneID, from origin: StationID, to destination: StationID,
         cargo commodity: CommodityID, quantity: Int, reserve: Int? = nil,
         payment: Int, days: Int, earlyDays: Int, earlyBonus: Int,
-        priorityDays: Int, priorityBonus: Int, requiredHull: ShipHullID? = nil
+        priorityDays: Int, priorityBonus: Int, requires: Set<ShipCapability> = [], requiredHull: ShipHullID? = nil
     ) {
         self.id = id
         self.name = name
@@ -38,14 +40,29 @@ public struct FreightLane: Codable, Equatable, Sendable, Identifiable {
         self.earlyBonus = earlyBonus
         self.priorityDays = priorityDays
         self.priorityBonus = priorityBonus
+        self.requiredCapabilities = requires
         self.requiredHull = requiredHull
+    }
+
+    public var isSpecialist: Bool { !requiredCapabilities.isEmpty || requiredHull != nil }
+
+    public func accepts(_ model: ShipHullDefinition?) -> Bool {
+        guard let model else { return false }
+        return (requiredHull == nil || requiredHull == model.id) && model.capabilities.isSuperset(of: requiredCapabilities)
+    }
+
+    public func requirements(in catalog: GameCatalog) -> String {
+        var parts = [String]()
+        if let id = requiredHull { parts.append((catalog.hulls[id]?.displayName ?? id.rawValue) + " only") }
+        if !requiredCapabilities.isEmpty { parts.append(requiredCapabilities.equipmentList) }
+        return parts.joined(separator: " · ")
     }
 }
 
 /// All deadlines and amounts are frozen when the board is posted. Once
 /// signed this entire value travels with the ship, independent of later boards.
 public struct FreightOffer: Codable, Equatable, Sendable, Identifiable {
-    public let lane: FreightLane
+    public private(set) var lane: FreightLane
     public let postedAt: GameTime
     public let acceptUntil: GameTime
     public let dueAt: GameTime
@@ -98,20 +115,26 @@ public struct FreightOffer: Codable, Equatable, Sendable, Identifiable {
         priorityBy = priority
     }
 
-    /// A new title does not renegotiate a load, change a deadline or grant
-    /// permission to substitute a different posting on an approved route.
+    /// Catalog terms before any personal rate was applied at posting.
     var originalLane: FreightLane {
         var original = lane
         original.payment = basePayment
         return original
     }
 
+    /// The approved posting and every financial term must still match.
+    /// A copy edit or localization is harmless.
     func matches(_ other: Self) -> Bool {
-        guard id == other.id else { return false }
-        var original = originalLane
-        original.name = other.lane.name
-        return Self(lane: original, time: postedAt, eventID: eventID,
-                    commission: commission, premiums: premiums) == other
+        var copy = self
+        copy.lane.name = other.lane.name
+        return copy == other
+    }
+
+    var hasConsistentTerms: Bool {
+        guard eventID == nil || commission == nil, postedAt >= .zero,
+              Set(premiums).count == premiums.count else { return false }
+        return Self(lane: originalLane, time: postedAt, eventID: eventID,
+                    commission: commission, premiums: premiums) == self
     }
 
     public func isOpen(at time: GameTime) -> Bool { postedAt <= time && time <= acceptUntil }
@@ -198,10 +221,10 @@ extension GameState {
         guard book.warehouseRoom >= offer.quantity else {
             throw CommandRejection(.warehouseFull, "The destination can no longer reserve this much cargo.")
         }
-        if let hull = offer.lane.requiredHull, hull != player.boardedShip?.hull {
-            throw CommandRejection(.incompatibleHull, "This order requires a \(catalog.hulls[hull]?.displayName ?? "specialist ship").")
+        guard let ship = player.boardedShip, offer.lane.accepts(catalog.hulls[ship.hull]) else {
+            throw CommandRejection(.incompatibleHull, "Required for this job · \(offer.lane.requirements(in: catalog))")
         }
-        guard let ship = player.boardedShip, ship.cargo[offer.commodity, default: 0] >= offer.quantity else {
+        guard ship.cargo[offer.commodity, default: 0] >= offer.quantity else {
             throw CommandRejection(.insufficientCargo, "Load the required cargo before signing.")
         }
     }

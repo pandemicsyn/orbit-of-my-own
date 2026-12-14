@@ -31,16 +31,29 @@ extension GameState {
         }.min()
     }
 
-    private mutating func integrateStock(to time: GameTime, catalog: GameCatalog) throws {
-        guard time >= currentTime, currentTime >= .zero, Set(markets.keys) == Set(catalog.stations.keys) else {
+    private func checkMarketNetwork(catalog: GameCatalog) throws {
+        guard currentTime >= .zero, Set(markets.keys) == Set(catalog.stations.keys),
+              markets.allSatisfy({ $0.key == $0.value.station && $0.value.lastUpdatedAt <= currentTime }) else {
             throw CommandRejection(.invalidState, "A market or date is missing from the system.")
         }
+    }
+
+    /// Validate a zero-day step at each warehouse's own checkpoint. This
+    /// checks inventory, pricing and reserved space without sampling a watch,
+    /// applying an event or advancing a single listing.
+    func checkWarehouses(catalog: GameCatalog) throws {
+        try checkMarketNetwork(catalog: catalog)
+        for market in markets.values {
+            _ = try market.advanced(to: market.lastUpdatedAt, catalog: catalog, reservation: activeJourney?.manifest.contract)
+        }
+    }
+
+    private mutating func integrateStock(to time: GameTime, catalog: GameCatalog) throws {
+        guard time >= currentTime else { throw CommandRejection(.invalidState, "A market cannot run backward.") }
+        try checkMarketNetwork(catalog: catalog)
         let events = liveEvents
         if !orders.watches.isEmpty { try sampleWatches(to: time, events: events, catalog: catalog) }
         for (id, market) in markets {
-            guard market.station == id, market.lastUpdatedAt <= currentTime else {
-                throw CommandRejection(.invalidState, "A market has the wrong station or date.")
-            }
             markets[id] = try market.advanced(
                 to: time, catalog: catalog, reservation: activeJourney?.manifest.contract, events: events
             )

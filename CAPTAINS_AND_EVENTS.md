@@ -74,6 +74,8 @@ After [Arcadia coolant](ECONOMY_PLAN.md#play-the-first-two-deliveries), Mars off
 
 Select a private job in the log to review the board. The **Sign by** date belongs to the current posting. If you let it lapse, the customer can offer fresh terms later. Stock, hold size, buyer capacity, disruptions and reachable deadlines affect which jobs appear. You still buy the cargo, refuel and sign on departure. The relationship travels with the captain through ship exchanges, parking and passenger trips.
 
+See [Adding freight and recurring customers](ADDING_FREIGHT_AND_STORIES.md) for a worked example of a follow-up contract. The introduction, conditions, cargo, payment, allocation and thank-you letter live in the content package.
+
 A booked flight, approved route or Starliner trip can finish while the game is closed. Pause holds the game at the same instant through relaunch. The simulation uses elapsed time at ×1 through the final arrival and leaves the next decision to you. A fresh docked absence advances up to 365 game days. The [career tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/MerchantCareerTests.swift) compare foreground trips with overnight arrivals and repeat loads of the same checkpoint.
 
 ## 1. Start small and keep a reason to fly the starter
@@ -184,6 +186,6 @@ Slices A through D are playable. The [event survey](Packages/SpaceTraderKit/Sour
 | D. Regional specializations | Test the eight playable hulls and their freight against planetary, regional and system events. | Extend the [network survey](Packages/SpaceTraderKit/Sources/EconomyReport/NetworkSurvey.swift) with loaded hulls, waits and event phases. Check median net per day, worst cash reserve, rescue availability and whether any hull dominates every lane. Remove unreachable offers. |
 | E. First employee | Send one hired captain by Starliner to one parked ship and authorize one load and destination. | Test cancellation before departure, reserved hulls, insufficient fare or wages, unavailable relief cargo and offline arrival. Stop for instructions on any failure. |
 
-Keep the game state and time transitions in `GameCore`, yard catalogs and event definitions in `GameContent`, physical trajectories in `OrbitalMechanics` and durable itinerary and event snapshots in `GamePersistence`. SwiftUI presents quotes and submits commands. SpriteKit reflects the resulting state. The signed license, ship ownership, passage and personal log use schema version 4.
+Keep the game state and time transitions in `GameCore`, yard catalogs and event definitions in `GameContent`, physical trajectories in `OrbitalMechanics` and durable itinerary and event snapshots in `GamePersistence`. SwiftUI presents quotes and submits commands. SpriteKit reflects the resulting state. The signed license, ship ownership, passage and personal log use schema version 5.
 
 **First playtest question.** After buying a Mule, does someone voluntarily pay to get back to the Cicada for a time-sensitive job? If no one does, improve packet economics and passenger access before adding another tier of freighters.

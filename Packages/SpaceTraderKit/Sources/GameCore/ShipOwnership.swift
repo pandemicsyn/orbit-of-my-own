@@ -114,7 +114,7 @@ public extension ShipState {
         let base = switch burn { case .economy: 1; case .standard: 2; case .express: 3 }
         let longHaul = duration > Int64(ShipWear.longHaulDays) * CoreLoopCommandHandler.gameDaySeconds ? 1 : 0
         let available = max(ShipWear.floor, condition) - ShipWear.floor
-        return min(available, max(1, base + longHaul - (system?.spec.protection ?? 0)))
+        return min(available, max(1, base + longHaul - configuration.protection))
     }
 
     internal mutating func logArrival(_ receipt: VoyageReceipt, volume: Int) throws {

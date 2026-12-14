@@ -6,8 +6,7 @@ public extension GameCatalog {
     func validateFreight() throws {
         var ids = Set<FreightLaneID>()
         func register(_ id: FreightLaneID, from: StationID, to: StationID, item: CommodityID) throws {
-            guard !id.rawValue.isEmpty, id.rawValue.allSatisfy({ $0.isLetter || $0.isNumber || ".-_".contains($0) }),
-                  ids.insert(id).inserted else {
+            guard id.isValid, ids.insert(id).inserted else {
                 throw CommandRejection(.invalidState, "Invalid or duplicate freight ID \(id.rawValue).")
             }
             guard from != to, commodities[item] != nil,
@@ -17,6 +16,9 @@ public extension GameCatalog {
         }
         for lane in freightLanes + (registry?.commissions.flatMap(\.lanes) ?? []) {
             try register(lane.id, from: lane.origin, to: lane.destination, item: lane.commodity)
+            if lane.isSpecialist && !hulls.values.contains(where: { lane.accepts($0) }) {
+                throw CommandRejection(.invalidState, "No model qualifies for \(lane.id.rawValue).")
+            }
             guard FreightOffer(lane: lane, time: .zero) != nil else {
                 throw CommandRejection(.invalidState, "Check rates and deadlines for \(lane.id.rawValue).")
             }
@@ -25,6 +27,51 @@ public extension GameCatalog {
             try register(order.id, from: order.origin, to: order.destination, item: order.commodity)
         }
         try registry?.validate(in: self, lanes: ids)
+    }
+}
+
+/// The parts of a job that cannot be repurposed under a published ID.
+/// Keep these facts after the last receipt rotates out of the ledger.
+struct FreightRoute: Codable, Equatable, Sendable {
+    let origin: StationID
+    let destination: StationID
+    let commodity: CommodityID
+    let commission: CaptainCommission?
+    let isResponse: Bool
+
+    init(_ offer: FreightOffer) {
+        origin = offer.origin
+        destination = offer.destination
+        commodity = offer.commodity
+        commission = offer.commission
+        isResponse = offer.eventID != nil
+    }
+
+    func isValid(_ id: FreightLaneID, in catalog: GameCatalog, repaired: Bool = false) -> Bool {
+        guard id.isValid, origin != destination,
+              catalog.stations[origin]?.marketRules[commodity] != nil,
+              catalog.stations[destination]?.marketRules[commodity] != nil else { return false }
+        if isResponse {
+            return commission == nil && catalog.stories.contains { story in
+                story.orders.contains {
+                    $0.id == id && $0.origin == origin && $0.destination == destination &&
+                    $0.commodity == commodity && (!repaired || $0.repairDays > 0)
+                }
+            }
+        }
+        guard !repaired else { return false }
+        if let commission {
+            return catalog.registry?.commission(commission)?.lanes.contains {
+                $0.id == id && $0.origin == origin && $0.destination == destination && $0.commodity == commodity
+            } == true
+        }
+        if let lane = catalog.freightLanes.first(where: { $0.id == id }) {
+            return lane.origin == origin && lane.destination == destination && lane.commodity == commodity
+        }
+        // A withdrawn standing request can still settle. It cannot claim
+        // credit for an existing private commission or a disaster response.
+        return catalog.registry?.commissions.contains { $0.lanes.contains { $0.id == id } } != true &&
+            !catalog.stories.contains { $0.orders.contains { $0.id == id } }
     }
 }
 
@@ -49,30 +96,21 @@ extension GameState {
     /// patch can change future prices without rewriting an accepted manifest.
     private func checkSnapshot(_ offer: FreightOffer, catalog: GameCatalog) throws {
         let invalid = CommandRejection(.invalidState, "The saved freight terms are inconsistent.")
-        guard offer.postedAt >= .zero, offer.postedAt <= currentTime,
-              catalog.stations[offer.origin]?.marketRules[offer.commodity] != nil,
-              catalog.stations[offer.destination]?.marketRules[offer.commodity] != nil else { throw invalid }
+        guard offer.hasConsistentTerms, offer.postedAt <= currentTime,
+              FreightRoute(offer).isValid(offer.lane.id, in: catalog) else { throw invalid }
         if let job = offer.commission {
             guard offer.eventID == nil, let registry = catalog.registry, captain?.available(job, in: registry) == true else { throw invalid }
         }
         let rates = offer.commission == nil && offer.eventID == nil
             ? catalog.registry.map { premiums(for: offer.originalLane, registry: $0) } ?? [] : []
-        guard offer == FreightOffer(lane: offer.originalLane, time: offer.postedAt, eventID: offer.eventID,
-                                    commission: offer.commission, premiums: rates) else { throw invalid }
+        guard offer.premiums == rates else { throw invalid }
     }
 
-    package mutating func restoreFreight(catalog: GameCatalog) throws {
-        try catalog.validateFreight()
+    mutating func restoreFreight(catalog: GameCatalog) throws {
         let invalid = CommandRejection(.invalidState, "The freight board and the voyage disagree.")
         guard Set(board.offers.map(\.id)).count == board.offers.count else { throw invalid }
-        if let flight = activeJourney, let signed = flight.manifest.contract {
-            try checkSnapshot(signed, catalog: catalog)
-            guard signed.origin == flight.origin, signed.destination == flight.destination,
-                  signed.isOpen(at: flight.departedAt), flight.arrivesAt <= signed.dueAt,
-                  let basis = try player.boardedShip?.basis(of: signed.commodity, quantity: signed.quantity),
-                  flight.manifest.forecastSales.filter({ $0.kind == .contract }) == [
-                      CargoSale(basis: basis, proceeds: signed.payout(at: flight.arrivesAt), kind: .contract)
-                  ] else { throw invalid }
+        if let flight = activeJourney {
+            try checkManifest(flight, catalog: catalog)
         }
 
         // Keep the original board clock. Only unsigned listings change.
@@ -83,11 +121,25 @@ extension GameState {
             // for a refund. Location is checked when a job is signed.
             if saved.eventID != nil { return saved }
             guard board.postedAt == saved.postedAt else { throw invalid }
-            guard let lane = saved.definition(in: catalog), lane.origin == saved.origin else { return nil }
+            guard let lane = saved.definition(in: catalog) else { return nil }
             let rates = saved.commission == nil ? catalog.registry.map { premiums(for: lane, registry: $0) } ?? [] : []
             return FreightOffer(lane: lane, time: saved.postedAt, commission: saved.commission, premiums: rates)
         }
         stopForChangedTerms(catalog: catalog)
+    }
+
+    private func checkManifest(_ flight: ActiveJourney, catalog: GameCatalog) throws {
+        let invalid = CommandRejection(.invalidState, "The signed freight and the cargo manifest disagree.")
+        let sales = flight.manifest.forecastSales.filter { $0.kind == .contract }
+        guard let signed = flight.manifest.contract else {
+            guard sales.isEmpty else { throw invalid }
+            return
+        }
+        try checkSnapshot(signed, catalog: catalog)
+        guard signed.isOpen(at: flight.departedAt), flight.arrivesAt <= signed.dueAt,
+              let basis = try player.boardedShip?.basis(of: signed.commodity, quantity: signed.quantity),
+              sales == [CargoSale(basis: basis, proceeds: signed.payout(at: flight.arrivesAt), kind: .contract)]
+        else { throw invalid }
     }
 
     /// Called on load and between scheduled legs. An in-flight leg always

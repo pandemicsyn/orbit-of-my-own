@@ -8,6 +8,26 @@ public enum Shipbuilder: String, Codable, Sendable, CaseIterable {
     case pelagic = "Pelagic Orbital"
 }
 
+/// Certifications are independent of model, manufacturer, and free space.
+/// The bay and volume checks still apply to each load.
+public enum ShipCapability: String, CaseIterable, Codable, Sendable {
+    case secureMail, refrigeration, bulkCells
+
+    public var title: String {
+        switch self {
+        case .secureMail: "Sealed mail vault"
+        case .refrigeration: "Refrigerated hold"
+        case .bulkCells: "Bulk cell handling"
+        }
+    }
+}
+
+public extension Set where Element == ShipCapability {
+    var equipmentList: String {
+        ShipCapability.allCases.filter(contains).map(\.title).joined(separator: " · ")
+    }
+}
+
 /// A reserved bay accepts one kind of cargo. That commodity can also spill
 /// into the general hold. Utility fittings change only the general space.
 public struct CargoBay: Codable, Equatable, Sendable {
@@ -31,6 +51,7 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
     public let price: Int
     public let dealers: [StationID]
     public let bay: CargoBay?
+    public let capabilities: Set<ShipCapability>
     public let burns: [BurnProfile]
     public let dryMass: Int
     public let driveRating: Int
@@ -48,7 +69,7 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
         id: ShipHullID, displayName: String, builder: Shipbuilder = .kite,
         role: String = "Packet", description: String = "",
         hold: Int = 24, tank: Int = 80, price: Int = 0, dealers: [StationID] = [],
-        bay: CargoBay? = nil, burns: [BurnProfile] = BurnProfile.allCases,
+        bay: CargoBay? = nil, capabilities: Set<ShipCapability> = [], burns: [BurnProfile] = BurnProfile.allCases,
         dryMass: Int = 0, driveRating: Int = 0, coastBias: Double = 0, expressCost: Double = 1,
         asset: String? = nil, design: ShipDesign = .init(), systems: [ShipSystem]? = nil
     ) {
@@ -62,6 +83,7 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
         self.price = price
         self.dealers = dealers
         self.bay = bay
+        self.capabilities = capabilities
         self.burns = burns
         self.dryMass = dryMass
         self.driveRating = driveRating
@@ -76,9 +98,8 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
 
     public func stockShip(id: ShipID, serial: Int, livery: ShipLivery = .factory) -> ShipState {
         var ship = ShipState(
-            id: id, hull: self.id, displayName: "\(displayName) \(serial)",
-            cargo: [:], cargoCapacity: hold, fuel: tank, fuelCapacity: tank,
-            condition: 100, installedModules: []
+            id: id, model: self, displayName: "\(displayName) \(serial)",
+            cargo: [:], fuel: tank, condition: 100
         )
         if livery != .factory { ship.record.livery = livery }
         return ship

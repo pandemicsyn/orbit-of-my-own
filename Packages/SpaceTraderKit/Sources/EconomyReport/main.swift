@@ -96,7 +96,7 @@ func report() throws {
         var run = start
         try run.send(.sell(commodity: machinery, quantity: 1, station: ceres, ship: run.ship))
         let desk = FreightDesk(state: run.state, catalog: run.catalog, planner: planner, windows: false, profiles: [burn])
-        guard let plan = desk.singleLoads().first(where: { $0.offer?.commodity == water && $0.destination == mars }) else {
+        guard let plan = desk.singleLoads().first(where: { $0.offer?.lane.id == .arcadiaCoolant }) else {
             throw ProbeError.missingContent
         }
         let spot = try run.state.loadPlan(for: plan.forecast.quote, buying: [water: 8], catalog: run.catalog, planner: planner)

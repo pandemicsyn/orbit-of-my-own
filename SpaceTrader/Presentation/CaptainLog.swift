@@ -295,7 +295,7 @@ struct CaptainLog: View {
                             }.padding(7)
                         }
                         .buttonStyle(StationKeyStyle())
-                        .accessibilityIdentifier("captain.review.\(job.offer.lane.id.rawValue)")
+                        .accessibilityIdentifier("captain.review.\(job.offer.id)")
                     }
                 }
                 if state.activeJourney?.manifest.contract?.commission != task {

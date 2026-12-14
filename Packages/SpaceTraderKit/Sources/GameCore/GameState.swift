@@ -3,7 +3,7 @@ import OrbitalMechanics
 
 public struct ShipState: Codable, Equatable, Sendable {
     public var id: ShipID
-    public var hull: ShipHullID
+    public let hull: ShipHullID
     public var displayName: String
     /// The oldest lot is sold first. The displayed hold is derived from these
     /// entries, so a cargo count cannot get out of sync with its cost basis.
@@ -13,43 +13,36 @@ public struct ShipState: Codable, Equatable, Sendable {
             result[lot.commodity] = Int(clamping: Int128(result[lot.commodity, default: 0]) + Int128(lot.quantity))
         }
     }
-    public var cargoCapacity: Int
+    public internal(set) var configuration: ShipConfiguration
     public var fuel: Int
-    public var fuelCapacity: Int
     public var condition: Int
     private var savedRecord: ShipRecord?
     public internal(set) var record: ShipRecord {
         get { savedRecord ?? ShipRecord() }
         set { savedRecord = newValue }
     }
-    public var installedModules: [ModuleID]
     /// A boarded ship follows the captain. Every other hull occupies one berth.
     public var berth: StationID?
     public internal(set) var fuelPurchasesAtPort = 0
 
     public init(
         id: ShipID,
-        hull: ShipHullID,
+        model: ShipHullDefinition,
         displayName: String,
         cargo: [CommodityID: Int],
-        cargoCapacity: Int,
         fuel: Int,
-        fuelCapacity: Int,
         condition: Int,
-        installedModules: [ModuleID],
         openingCosts: [CommodityID: Int] = [:]
     ) {
         self.id = id
-        self.hull = hull
+        self.hull = model.id
         self.displayName = displayName
         self.lots = cargo.keys.sorted { $0.rawValue < $1.rawValue }.map {
             CargoLot(commodity: $0, quantity: cargo[$0, default: 0], unitCost: openingCosts[$0, default: 0], opening: true)
         }
-        self.cargoCapacity = cargoCapacity
+        self.configuration = ShipConfiguration(model)
         self.fuel = fuel
-        self.fuelCapacity = fuelCapacity
         self.condition = condition
-        self.installedModules = installedModules
     }
 }
 
@@ -204,5 +197,48 @@ public struct GameState: Codable, Equatable, Sendable {
         self.player = player
         self.markets = markets
         self.activeJourney = activeJourney
+    }
+}
+
+extension GameState {
+    /// Use the same flight invariants for a paused save and a live tick.
+    /// Never recalculate a booked intercept with newer model performance.
+    func checkJourney(_ journey: ActiveJourney, catalog: GameCatalog) throws {
+        let invalid = CommandRejection(.invalidState, "The ship and its voyage disagree.")
+        guard let ship = player.boardedShip, ship.id == journey.ship, player.activeShip == ship.id,
+              player.currentStation == nil, passage == nil, !journey.id.rawValue.isEmpty,
+              journey.departedAt >= .zero, journey.departedAt <= currentTime, currentTime < journey.arrivesAt,
+              journey.origin != journey.destination, journey.phaseErrorRadians.isFinite,
+              catalog.stations[journey.origin]?.id == journey.origin,
+              catalog.stations[journey.destination]?.id == journey.destination,
+              journey.fuelCommitted > 0, ship.fuel >= 0, journey.projectedArrivalFuel == ship.fuel,
+              Int128(ship.fuel) + Int128(journey.fuelCommitted) <= Int128(ship.fuelCapacity),
+              (try? catalog.checkedVolume(of: ship)) != nil,
+              catalog.availableVolume(on: ship) >= journey.manifest.sealedUnits,
+              (try? ship.manifest()) == journey.manifest.cargo,
+              !journey.manifest.sponsored || journey.manifest.contract == nil,
+              journey.manifest.contract.map({ $0.origin == journey.origin && $0.destination == journey.destination }) ?? true
+        else { throw invalid }
+    }
+
+    /// Resolve the whole checkpoint on a copy before either a same-second
+    /// resume or an offline advance. No partially repaired state escapes.
+    package func restored(in catalog: GameCatalog) throws -> GameState {
+        try catalog.validateFreight()
+        var copy = self
+        try copy.restoreShips(catalog: catalog)
+        try copy.checkLocations(catalog: catalog)
+        if let flight = copy.activeJourney { try copy.checkJourney(flight, catalog: catalog) }
+        try copy.checkWarehouses(catalog: catalog)
+        if let registry = catalog.registry {
+            // New stories may recognize past work. Deliver the introduction
+            // once at the checkpoint, without replaying a sale or its reward.
+            copy.captain?.awardMilestones(at: currentTime, registry: registry)
+        }
+        try copy.checkCaptain(catalog: catalog)
+        try copy.checkWire(catalog: catalog)
+        try copy.checkOrders(catalog: catalog)
+        try copy.restoreFreight(catalog: catalog)
+        return copy
     }
 }

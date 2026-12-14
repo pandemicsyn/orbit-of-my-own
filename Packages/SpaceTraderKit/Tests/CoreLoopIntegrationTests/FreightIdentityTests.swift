@@ -83,6 +83,77 @@ struct FreightIdentityTests {
         #expect(try game.sleep().state == arrival)
     }
 
+    @Test func aWithdrawnStandingLaneHonorsTheFlightAndItsHistory() throws {
+        var game = try OrderTestRun()
+        let leg = try game.first()
+        let offer = try #require(leg.offer)
+        var docked = game
+        try game.send(.schedule(.route([leg]), ship: game.ship))
+        let flight = try #require(game.state.activeJourney)
+        game.catalog.freightLanes.removeAll { $0.id == offer.lane.id }
+        docked.catalog = game.catalog
+        #expect(try !docked.sleep(0).state.board.offers.contains { $0.id == offer.id })
+        game.state = try game.sleep().state
+        #expect(game.state.ledger.latest?.deliveryPayment == offer.payout(at: flight.arrivesAt))
+        #expect(game.state.captain?.jobs(at: offer.destination) == 1)
+        #expect(try game.sleep().state == game.state)
+    }
+
+    @Test func changedSecondLegStopsAtTheFirstBerthAfterOneSettlement() throws {
+        var game = try OrderTestRun()
+        let first = try game.first()
+        let arrival = try game.projected(first).arrival
+        let desk = FreightDesk(state: arrival, catalog: game.catalog,
+                               planner: .init(transferQuoting: DeterministicTransferCalculator()),
+                               windows: false, profiles: [.economy])
+        let load = try #require(desk.jobs.first { $0.offer.lane.id == .lunarTugReserve }?.best)
+        let second = ScheduledLeg(plan: load)
+        try game.send(.schedule(.route([first, second]), ship: game.ship))
+        let index = try #require(game.catalog.freightLanes.firstIndex { $0.id == .lunarTugReserve })
+        game.catalog.freightLanes[index].payment += 1
+        game.state = try game.sleep().state
+        #expect(game.state.isPaused && game.state.orders.active == nil)
+        #expect(game.state.orders.latest?.kind == .stopped)
+        #expect(game.state.orders.revision?.leg == second)
+        #expect(game.state.ledger.completedJobs == 1)
+        #expect(game.state.player == arrival.player)
+        #expect(game.state.currentTime == arrival.currentTime)
+        #expect(try game.sleep().state == game.state)
+    }
+
+    @Test func pausedManifestAndWarehouseAreCheckedBeforeResume() throws {
+        var game = try OrderTestRun()
+        let offer = try #require(game.first().offer)
+        try game.send(.buy(commodity: offer.commodity, quantity: 8, station: offer.origin, ship: game.ship))
+        try game.send(.signAndDepart(offer: offer.id, burnProfile: .economy, ship: game.ship))
+        try game.send(.setPaused(true))
+        let paused = game.state
+        #expect(try game.sleep().state == paused)
+        game.state.activeJourney?.projectedArrivalFuel += 1
+        #expect(throws: OfflineReconciliationError.self) { try game.sleep() }
+        game.state = paused
+        game.state.activeJourney?.manifest = FlightManifest()
+        #expect(throws: OfflineReconciliationError.self) { try game.sleep() }
+        game.state = paused
+        let rule = try #require(game.catalog.stations[offer.destination]?.marketRules[offer.commodity])
+        game.state.markets[offer.destination]?.listings[offer.commodity] = .init(stock: rule.storageCapacity)
+        #expect(throws: OfflineReconciliationError.self) { try game.sleep() }
+    }
+
+    @Test func aSignedLaneCannotBorrowAnotherCustomersIdentity() throws {
+        var game = try OrderTestRun()
+        let leg = try game.first()
+        try game.send(.schedule(.route([leg]), ship: game.ship))
+        let bytes = try JSONEncoder().encode(game.state)
+        let json = try #require(String(data: bytes, encoding: .utf8))
+        for other in [FreightLaneID.lunarTugReserve, .beltThreeSpares, "finch-express", "invalid:separator"] {
+            let changed = json.replacingOccurrences(of: FreightLaneID.arcadiaCoolant.rawValue, with: other.rawValue)
+            #expect(changed != json)
+            game.state = try JSONDecoder().decode(GameState.self, from: Data(changed.utf8))
+            #expect(throws: OfflineReconciliationError.self) { try game.sleep(0) }
+        }
+    }
+
     @Test func pendingJobToleratesNewCopyButNeverAcceptsChangedPay() throws {
         var game = try OrderTestRun()
         let leg = try game.first(wait: 10)

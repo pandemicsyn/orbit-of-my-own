@@ -212,7 +212,7 @@ func surveyShips() throws {
         try visit.send(.advanceTime(to: date))
         for lane in fixture.catalog.freightLanes where !delivered.contains(lane.id) {
             for model in fixture.catalog.hulls.values.sorted(by: { $0.price < $1.price })
-                where lane.requiredHull == nil || lane.requiredHull == model.id {
+                where lane.accepts(model) {
                 var game = visit
                 game.state.player.currentStation = lane.origin
                 game.state.player.credits = 10_000
@@ -220,7 +220,7 @@ func surveyShips() throws {
                 game.state.player.ownedShips[ship] = model.stockShip(id: ship, serial: 1)
                 game.state.board = .posted(for: game.state, catalog: game.catalog)
                 let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner, destinations: [lane.destination])
-                if let plan = desk.jobs.first(where: { $0.offer.lane == lane })?.best, plan.affordable, plan.forecast.net > 0 {
+                if let plan = desk.jobs.first(where: { $0.offer.lane.id == lane.id })?.best, plan.affordable, plan.forecast.net > 0 {
                     try game.execute(plan)
                     delivered.insert(lane.id)
                     break

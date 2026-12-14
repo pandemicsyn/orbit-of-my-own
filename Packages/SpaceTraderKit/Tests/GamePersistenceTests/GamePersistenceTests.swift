@@ -100,6 +100,35 @@ struct GamePersistenceTests {
     }
 
     @Test
+    func aChangedStationNetworkOrCorruptMarketFailsBeforeTheClockStarts() throws {
+        let source = scenario.initialState
+        let port = try #require(source.player.currentStation)
+        let commodity = try #require(source.markets[port]?.listings.keys.first)
+        let clock = OfflineReconciler(clock: FixedClock(now: 500))
+        func rejects(_ state: GameState, _ catalog: GameCatalog, at line: SourceLocation = #_sourceLocation) {
+            let file = SaveEnvelope(savedAtUnixSeconds: 500, state: state)
+            #expect(throws: OfflineReconciliationError.self, sourceLocation: line) {
+                try clock.reconcile(file, catalog: catalog, commandHandler: RejectEveryCommandHandler())
+            }
+        }
+
+        var expanded = scenario.catalog
+        var annex = try #require(expanded.stations[port])
+        annex.id = StationID(rawValue: "station.ceres-annex")
+        expanded.stations[annex.id] = annex
+        rejects(source, expanded)
+        var damaged = source
+        damaged.markets[port]?.listings.removeValue(forKey: commodity)
+        rejects(damaged, scenario.catalog)
+        damaged = source
+        damaged.markets[port]?.listings[commodity]?.stockMilli = -1
+        rejects(damaged, scenario.catalog)
+        damaged = source
+        damaged.markets[port]?.lastUpdatedAt = source.currentTime.addingDays(1)
+        rejects(damaged, scenario.catalog)
+    }
+
+    @Test
     func noElapsedWallTimeCheckpointsWithoutCallingTheHandler() throws {
         let envelope = SaveEnvelope(savedAtUnixSeconds: 500, state: scenario.initialState)
         let reconciler = OfflineReconciler(
@@ -226,6 +255,8 @@ struct GamePersistenceTests {
         let destination = StationID(rawValue: "station.mars-arcadia-exchange")
         let journey = JourneyID(rawValue: "journey.persistence-test")
         var travelingState = scenario.initialState
+        let vessel = try #require(travelingState.player.boardedShip)
+        travelingState.player.ownedShips[ship]?.fuel -= 1
         travelingState.player.currentStation = nil
         travelingState.activeJourney = ActiveJourney(
             ship: ship,
@@ -233,7 +264,8 @@ struct GamePersistenceTests {
             destination: destination,
             departedAt: travelingState.currentTime,
             arrivesAt: GameTime(elapsedSeconds: travelingState.currentTime.elapsedSeconds + 10),
-            id: journey
+            id: journey, fuelCommitted: 1, projectedArrivalFuel: vessel.fuel - 1,
+            manifest: FlightManifest(cargo: try vessel.manifest())
         )
         let loaded = SaveEnvelope(savedAtUnixSeconds: 100, state: travelingState)
         let firstReconciler = OfflineReconciler(

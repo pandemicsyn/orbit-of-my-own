@@ -1,6 +1,6 @@
 # Making a living with freight
 
-The freight economy is playable on macOS and iOS. Six ports share a simulation clock, six cargo types and 33 standing freight contracts. The [System Wire](WORLD_EVENTS.md) adds 16 event types and 14 named orders when stock and transfer windows permit. One captain can own and park [eight types of ship](SHIPS_AND_STARLINERS.md) and travel between them by Starliner. A new business starts at Ceres on day 12 with **1,600 cr** or **2,000 cr** as an Independent Trader, 68 of 80 tank units and 8 of 24 hold units occupied. Signing the [merchant license](CAPTAINS_AND_EVENTS.md#captain-registration) starts a version 4 save and leaves older files in place.
+The freight economy is playable on macOS and iOS. Six ports share a simulation clock, six cargo types and 33 standing freight contracts. The [System Wire](WORLD_EVENTS.md) adds 16 event types and 14 named orders when stock and transfer windows permit. One captain can own and park [eight types of ship](SHIPS_AND_STARLINERS.md) and travel between them by Starliner. A new business starts at Ceres on day 12 with **1,600 cr** or **2,000 cr** as an Independent Trader, 68 of 80 tank units and 8 of 24 hold units occupied. Signing the [merchant license](CAPTAINS_AND_EVENTS.md#captain-registration) starts a version 5 save and leaves older files in place.
 
 ## Play the first two deliveries
 

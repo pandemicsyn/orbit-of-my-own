@@ -209,6 +209,9 @@ private struct DealerSheet: View {
                                      harbor.state.purchasePrice(for: model).credits, PortPalette.brass)
                             }
                             Text(model.description).font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                            if !model.capabilities.isEmpty {
+                                AccountLine("Specialist work", model.capabilities.equipmentList)
+                            }
                             if let bay = model.bay {
                                 AccountLine("\(bay.capacity) \(catalog.good(bay.commodity)) only", "\(model.hold - bay.capacity) general")
                             }

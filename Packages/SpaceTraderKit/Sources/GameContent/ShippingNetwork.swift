@@ -36,7 +36,7 @@ struct ShippingNetwork {
             ShipHullDefinition(
                 id: .init(rawValue: "hull.swift"), displayName: "Swift", builder: .kite,
                 role: "Priority courier", description: "A sealed mail vault and the fastest drive in service. Look for priority post at Earth, Mars and Venus.",
-                hold: 14, tank: 94, price: 7_800, dealers: [earth],
+                hold: 14, tank: 94, price: 7_800, dealers: [earth], capabilities: [.secureMail],
                 dryMass: 54, driveRating: 75, coastBias: -0.85,
                 design: .init(plating: .ceramic, mount: .init(0.37, 0.69, 0.25), driveMount: .init(0.26, 0.65, 0.27),
                               utilityMount: .init(0.58, 0.65, 0.157),
@@ -47,7 +47,7 @@ struct ShippingNetwork {
             ShipHullDefinition(
                 id: .init(rawValue: "hull.skiff"), displayName: "Skiff", builder: .pelagic,
                 role: "Cold-chain packet", description: "Refrigeration wins fresh food orders at Venus and Earth. Cooling draws power from the drive.",
-                hold: 28, tank: 104, price: 9_600, dealers: [venus],
+                hold: 28, tank: 104, price: 9_600, dealers: [venus], capabilities: [.refrigeration],
                 dryMass: 105, driveRating: 111, coastBias: -0.25,
                 design: .init(plating: .enamel, mount: .init(0.46, 0.55, 0.26),
                               utilityMount: .init(0.28, 0.34, 0.16),
@@ -80,7 +80,7 @@ struct ShippingNetwork {
             ShipHullDefinition(
                 id: .init(rawValue: "hull.sounding"), displayName: "Sounding", builder: .pelagic,
                 role: "Outer-system tanker", description: "Haul cells from Callisto in dedicated bays. A separate long-range tank powers the drive.",
-                hold: 60, tank: 175, price: 24_000, dealers: [callisto], bay: CargoBay(cells, capacity: 36),
+                hold: 60, tank: 175, price: 24_000, dealers: [callisto], bay: CargoBay(cells, capacity: 36), capabilities: [.bulkCells],
                 dryMass: 212, driveRating: 234, coastBias: 0.36,
                 design: .init(plating: .enamel, mount: .init(0.49, 0.52, 0.23),
                               utilityMount: .init(0.70, 0.52, 0.15),
@@ -112,10 +112,7 @@ struct ShippingNetwork {
     }
 
     var orders: [FreightLane] {
-        let swift = ShipHullID(rawValue: "hull.swift")
-        let skiff = ShipHullID(rawValue: "hull.skiff")
-        let tanker = ShipHullID(rawValue: "hull.sounding")
-        return [
+        [
             FreightLane("Gateway depot", id: "gateway-depot", from: mars, to: earth, cargo: cells, quantity: 36, reserve: 145,
                         payment: 2_750, days: 870, earlyDays: 450, earlyBonus: 230, priorityDays: 320, priorityBonus: 550),
             FreightLane("Arcadia canteens", id: "arcadia-canteens", from: earth, to: mars, cargo: food, quantity: 12, reserve: 120,
@@ -125,19 +122,19 @@ struct ShippingNetwork {
             FreightLane("Foundry manifests", id: "foundry-manifests", from: mercury, to: venus, cargo: mail, quantity: 4, reserve: 86,
                         payment: 2_275, days: 330, earlyDays: 170, earlyBonus: 90, priorityDays: 125, priorityBonus: 190),
             FreightLane("Cloud post", id: "cloud-post", from: earth, to: venus, cargo: mail, quantity: 12, reserve: 90,
-                        payment: 1_880, days: 295, earlyDays: 205, earlyBonus: 550, priorityDays: 138, priorityBonus: 1_080, requiredHull: swift),
+                        payment: 1_880, days: 295, earlyDays: 205, earlyBonus: 550, priorityDays: 138, priorityBonus: 1_080, requires: [.secureMail]),
             FreightLane("Lunar express", id: "lunar-express", from: venus, to: earth, cargo: mail, quantity: 12, reserve: 108,
-                        payment: 2_150, days: 360, earlyDays: 225, earlyBonus: 500, priorityDays: 154, priorityBonus: 950, requiredHull: swift),
+                        payment: 2_150, days: 360, earlyDays: 225, earlyBonus: 500, priorityDays: 154, priorityBonus: 950, requires: [.secureMail]),
             FreightLane("Arcadia dispatches", id: "arcadia-dispatches", from: earth, to: mars, cargo: mail, quantity: 14, reserve: 90,
-                        payment: 2_600, days: 490, earlyDays: 342, earlyBonus: 650, priorityDays: 235, priorityBonus: 1_450, requiredHull: swift),
+                        payment: 2_600, days: 490, earlyDays: 342, earlyBonus: 650, priorityDays: 235, priorityBonus: 1_450, requires: [.secureMail]),
             FreightLane("Diplomatic pouch", id: "diplomatic-pouch", from: mars, to: earth, cargo: mail, quantity: 10, reserve: 108,
-                        payment: 2_080, days: 460, earlyDays: 310, earlyBonus: 600, priorityDays: 240, priorityBonus: 1_200, requiredHull: swift),
+                        payment: 2_080, days: 460, earlyDays: 310, earlyBonus: 600, priorityDays: 240, priorityBonus: 1_200, requires: [.secureMail]),
             FreightLane("Fresh greens", id: "fresh-greens", from: venus, to: mercury, cargo: food, quantity: 9, reserve: 120,
-                        payment: 2_600, days: 205, earlyDays: 134, earlyBonus: 445, priorityDays: 90, priorityBonus: 850, requiredHull: skiff),
+                        payment: 2_600, days: 205, earlyDays: 134, earlyBonus: 445, priorityDays: 90, priorityBonus: 850, requires: [.refrigeration]),
             FreightLane("Aerostat fruit", id: "aerostat-fruit", from: venus, to: earth, cargo: food, quantity: 8, reserve: 236,
-                        payment: 2_550, days: 350, earlyDays: 230, earlyBonus: 475, priorityDays: 160, priorityBonus: 945, requiredHull: skiff),
+                        payment: 2_550, days: 350, earlyDays: 230, earlyBonus: 475, priorityDays: 160, priorityBonus: 945, requires: [.refrigeration]),
             FreightLane("Icebox delivery", id: "icebox-delivery", from: earth, to: mars, cargo: food, quantity: 9, reserve: 135,
-                        payment: 2_945, days: 515, earlyDays: 400, earlyBonus: 550, priorityDays: 285, priorityBonus: 1_025, requiredHull: skiff),
+                        payment: 2_945, days: 515, earlyDays: 400, earlyBonus: 550, priorityDays: 285, priorityBonus: 1_025, requires: [.refrigeration]),
             FreightLane("Lift overhaul", id: "lift-overhaul", from: earth, to: venus, cargo: machinery, quantity: 16, reserve: 105,
                         payment: 6_200, days: 550, earlyDays: 300, earlyBonus: 570, priorityDays: 185, priorityBonus: 1_050),
             FreightLane("Dome irrigation", id: "dome-irrigation", from: venus, to: earth, cargo: water, quantity: 36, reserve: 145,
@@ -147,9 +144,9 @@ struct ShippingNetwork {
             FreightLane("Belt smelter", id: "belt-smelter", from: ceres, to: mars, cargo: ore, quantity: 90, reserve: 380,
                         payment: 4_800, days: 1_970, earlyDays: 1_500, earlyBonus: 580, priorityDays: 990, priorityBonus: 1_000),
             FreightLane("Jovian cell train", id: "jovian-cell-train", from: callisto, to: ceres, cargo: cells, quantity: 56, reserve: 170,
-                        payment: 5_750, days: 4_300, earlyDays: 2_500, earlyBonus: 950, priorityDays: 1_940, priorityBonus: 1_650, requiredHull: tanker),
+                        payment: 5_750, days: 4_300, earlyDays: 2_500, earlyBonus: 950, priorityDays: 1_940, priorityBonus: 1_650, requires: [.bulkCells]),
             FreightLane("Outer grid supply", id: "outer-grid-supply", from: callisto, to: mars, cargo: cells, quantity: 60, reserve: 225,
-                        payment: 6_450, days: 3_700, earlyDays: 2_350, earlyBonus: 950, priorityDays: 1_750, priorityBonus: 1_770, requiredHull: tanker),
+                        payment: 6_450, days: 3_700, earlyDays: 2_350, earlyBonus: 950, priorityDays: 1_750, priorityBonus: 1_770, requires: [.bulkCells]),
             FreightLane("Arcadia refineries", id: "arcadia-refineries", from: ceres, to: mars, cargo: ore, quantity: 216, reserve: 540,
                         payment: 12_960, days: 2_200, earlyDays: 1_640, earlyBonus: 1_250, priorityDays: 1_130, priorityBonus: 2_450),
             FreightLane("Lunar drydocks", id: "lunar-drydocks", from: ceres, to: earth, cargo: ore, quantity: 240, reserve: 550,

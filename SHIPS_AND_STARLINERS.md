@@ -32,6 +32,8 @@ Select **All models** to browse across the system. Select a distant dealer to pl
 
 Reserved goods fill their own bays first and can use the general hold too. The Massif can take 240 Iron Ore to the **Lunar drydocks** at Earth-Luna. Plan a smaller return load. A larger hold also means more cash tied up in inventory. Compare **net per day** as well as net per trip.
 
+Specialist jobs check the ship’s [certifications](ADDING_SHIPS.md#qualify-a-new-specialist). The Swift has a sealed mail vault, the Skiff has refrigeration and the Sounding handles bulk cells. A second model with the same equipment can compete for the same work if the freight fits and the ship can make the deadline.
+
 ## Make a ship your own
 
 Select a local ship in **Hangar**. You can paint, service or change the builder system of a parked ship while you’re at its station. Board it to change a utility fitting. Finish or cancel active orders before changing the ship.
@@ -100,6 +102,6 @@ A strike can stop new heavy contracts. Tank fuel, ordinary spot trades, standby 
 
 ## Saves and playtests
 
-This build starts a fresh captain in `SpaceTrader/captain-v4.json` under Application Support. Older saves stay in place. The game currently has a single pilot. [Scheduled trading](ECONOMY_PLAN.md#trading-while-away) lets you authorize up to three flights aboard the same ship. Cancel pending orders before changing hulls or buying passage. Hired crews and indefinitely repeating orders remain in the [design plan](CAPTAINS_AND_EVENTS.md#5-delivery-sequence-and-tests).
+This build starts a fresh captain in `SpaceTrader/captain-v5.json` under Application Support. Older saves stay in place. The game currently has a single pilot. [Scheduled trading](ECONOMY_PLAN.md#trading-while-away) lets you authorize up to three flights aboard the same ship. Cancel pending orders before changing hulls or buying passage. Hired crews and indefinitely repeating orders remain in the [design plan](CAPTAINS_AND_EVENTS.md#5-delivery-sequence-and-tests).
 
 The [build guide](BUILDING.md) includes a reproducible career run, dealer and route surveys, and save checks. The [art register](ArtSource/SHIPS.md) lists the original ship, liner and cargo sprites. See [builder equipment](ArtSource/SHIP_SYSTEMS.md) for the eight new parts and [Adding a ship](ADDING_SHIPS.md) for the catalog workflow.

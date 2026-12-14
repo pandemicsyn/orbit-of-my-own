@@ -11,24 +11,6 @@ public enum UtilityFitting: String, Codable, Sendable, CaseIterable {
     public var tankChange: Int { self == .freightRack ? -12 : 18 }
 }
 
-public extension ShipState {
-    var fitting: UtilityFitting? {
-        installedModules.lazy.compactMap { UtilityFitting(rawValue: $0.rawValue) }.first
-    }
-
-    /// For comparing route range in the yard, even before the slot unlocks.
-    func configured(with fitting: UtilityFitting?) -> ShipState {
-        var copy = self
-        copy.installedModules.removeAll { UtilityFitting(rawValue: $0.rawValue) != nil }
-        if let fitting { copy.installedModules.append(fitting.module) }
-        let holdChange = (fitting?.holdChange ?? 0) - (self.fitting?.holdChange ?? 0)
-        let tankChange = (fitting?.tankChange ?? 0) - (self.fitting?.tankChange ?? 0)
-        copy.cargoCapacity = Int(clamping: Int128(cargoCapacity) + Int128(holdChange))
-        copy.fuelCapacity = Int(clamping: Int128(fuelCapacity) + Int128(tankChange))
-        return copy
-    }
-}
-
 extension PlayerState {
     public func stored(_ fitting: UtilityFitting, at port: StationID) -> Int {
         lockers[port]?[fitting] ?? 0

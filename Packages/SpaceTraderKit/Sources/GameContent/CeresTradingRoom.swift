@@ -409,22 +409,20 @@ public enum GameContent {
         ]
 
         let now = GameTime(elapsedSeconds: 12 * 86_400)
+        let hulls = Dictionary(uniqueKeysWithValues: network.models.map { ($0.id, $0) })
         let cicada = ShipState(
             id: ship,
-            hull: hull,
+            model: hulls[hull]!,
             displayName: "Cicada",
             cargo: [water: 2, machinery: 1],
-            cargoCapacity: 24,
             fuel: 68,
-            fuelCapacity: 80,
             condition: 94,
-            installedModules: [],
             openingCosts: [water: 17, machinery: 389]
         )
 
         var catalog = GameCatalog(
             commodities: Dictionary(uniqueKeysWithValues: commodities.map { ($0.id, $0) }),
-            hulls: Dictionary(uniqueKeysWithValues: network.models.map { ($0.id, $0) }),
+            hulls: hulls,
             bodies: Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) }),
             stations: Dictionary(uniqueKeysWithValues: stations.map { ($0.id, $0) }),
             characters: Dictionary(uniqueKeysWithValues: characters.map { ($0.id, $0) }),

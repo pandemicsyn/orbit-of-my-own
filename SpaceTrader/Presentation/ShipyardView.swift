@@ -25,7 +25,7 @@ struct HoldList: View {
             }
             SectionLabel("Cargo hold", detail: "\(volume) / \(dock.ship.cargoCapacity) units")
             ResourceGauge(value: volume, capacity: dock.ship.cargoCapacity, color: PortPalette.good)
-            if let bay = dock.catalog.hulls[dock.ship.hull]?.bay {
+            if let bay = dock.ship.configuration.bay {
                 AccountLine("General space free", "\(dock.catalog.availableVolume(on: dock.ship)) units")
                 AccountLine("\(dock.catalog.good(bay.commodity)) only", "\(bay.capacity) units reserved")
             }
@@ -243,7 +243,7 @@ struct ShipyardView: View {
                                                  state: dock.state, catalog: dock.catalog)
         }
         return VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(candidate?.title ?? "Empty utility", detail: "\(max(0, target.cargoCapacity - (dock.catalog.hulls[target.hull]?.bay?.capacity ?? 0)) / 4) machinery slots")
+            SectionLabel(candidate?.title ?? "Empty utility", detail: "\(max(0, target.cargoCapacity - (target.configuration.bay?.capacity ?? 0)) / 4) machinery slots")
             HStack {
                 Text("Compare flight to").font(.callout).foregroundStyle(PortPalette.secondaryInk)
                 Spacer()

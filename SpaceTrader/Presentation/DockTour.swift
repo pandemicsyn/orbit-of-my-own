@@ -219,7 +219,7 @@ struct DockVisit: Equatable, Sendable {
         }
         let water = CommodityID(rawValue: "commodity.water")
         guard let start = state.player.currentStation, let ship = state.player.activeShip,
-              let job = state.board.offers.first(where: { $0.destination.rawValue == "station.mars-arcadia-exchange" && $0.commodity == water }),
+              let job = state.board.offers.first(where: { $0.lane.id == .arcadiaCoolant }),
               apply(.sell(commodity: .init(rawValue: "commodity.machinery"), quantity: 1, station: start, ship: ship)),
               apply(.buy(commodity: water, quantity: 8, station: start, ship: ship)),
               apply(.signAndDepart(offer: job.id, burnProfile: .economy, ship: ship)),

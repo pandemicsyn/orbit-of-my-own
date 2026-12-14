@@ -48,4 +48,8 @@ public struct FreightLaneID: GameIdentifier, ExpressibleByStringLiteral {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(stringLiteral value: String) { self.init(rawValue: value) }
+
+    var isValid: Bool {
+        !rawValue.isEmpty && rawValue.allSatisfy { $0.isLetter || $0.isNumber || ".-_".contains($0) }
+    }
 }

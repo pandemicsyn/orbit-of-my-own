@@ -168,7 +168,11 @@ struct FlightOrderDesk: View {
                 Section("Freight board") {
                     ForEach(jobs.indices, id: \.self) { i in
                         let job = jobs[i]
-                        Button("\(job.offer?.lane.name ?? "Freight") → \(catalog.portName(job.destination))") { route.current.use(job) }
+                        if let offer = job.offer {
+                            Button("\(offer.lane.name) · \(offer.quantity) × \(catalog.good(offer.commodity)) → \(catalog.portName(job.destination))") {
+                                route.current.use(job)
+                            }
+                        }
                     }
                 }
             }

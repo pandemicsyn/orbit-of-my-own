@@ -16,12 +16,26 @@ ShipHullDefinition(
 ```
 
 - Pick a stable, unique `hull.*` ID. Keep it when changing the display name. Use the existing station and commodity IDs in this file.
-- The hold includes the reserved bay. For a 60-unit tanker with 36 dedicated units, use `hold: 60` and `bay: .init(commodity: cells, capacity: 36)`. Other freight can fill 24 units. A frame or rack adds general space.
+- The hold includes the reserved bay. For a 60-unit tanker with 36 dedicated units, use `hold: 60` and `bay: .init(cells, capacity: 36)`. Other freight can fill 24 units. A frame or rack adds general space.
 - Set `burns` if the ship cannot fly all three profiles. Keep Economy available for recovery work. Tune `dryMass`, `driveRating`, `coastBias` and `expressCost` against the [network tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/HullNetworkTests.swift). Let the orbital solver calculate the intercept.
 - The default builder mount accepts all systems for this manufacturer. Meridian ships inherit Stacker and Relay. Set `systems: [.relay]` to restrict the mount, or `systems: []` to omit it. Utility fittings are independent. Dealers sell parts that fit at least one model they stock.
 - Use [stockShip(id:serial:livery:)](Packages/SpaceTraderKit/Sources/GameCore/Shipyard.swift) for a demonstrator or a fresh hull. A purchase generates its own ID. Preview changes on a copy. Confirm through the normal game commands so the wallet, lockers, orders and save agree.
 
 New and used listings, route trials, paint selection, wear, ledger, parking, trade-ins, buybacks, cabin sound and Dock Tour all read the catalog. A special contract needs its own lane only if the existing board lacks suitable work.
+
+### Qualify a new specialist
+
+Declare the capabilities on the hull. For example, add `capabilities: [.secureMail]` after `dealers` or `bay` for a competing courier. Existing mail contracts accept it automatically. The dealer and workshop show the same certification.
+
+| Capability | Equipment | Current example |
+| --- | --- | --- |
+| `.secureMail` | Sealed mail vault | Swift |
+| `.refrigeration` | Refrigerated hold | Skiff |
+| `.bulkCells` | Bulk cell handling | Sounding |
+
+A [freight lane](ADDING_FREIGHT_AND_STORIES.md) can require several capabilities. A ship needs all of them, a hold that fits the load and a feasible transfer. A bulk certification and a cargo bay are separate. A dedicated bay still reserves physical space for its cargo.
+
+[ShipConfiguration](Packages/SpaceTraderKit/Sources/GameCore/ShipConfiguration.swift) derives hold, tank and flight effects from the model, builder system and utility fitting. Use `ship.configured(system:)` and `ship.configured(with:)` for previews. Applying them in either order produces the same ship. On restore, stock, parked, fitted and traded ships all take the current model dimensions. A capacity reduction that leaves too much cargo or fuel rejects the checkpoint and preserves the original file.
 
 ## 2. Supply the art
 

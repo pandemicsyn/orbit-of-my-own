@@ -258,7 +258,7 @@ struct CoreLoopCommandHandlerTests {
         var broke = fixture.state
         broke.player.credits = 0
         broke.player.ownedShips[fixture.ship]?.fuel = 0
-        broke.player.ownedShips[fixture.ship]?.cargoCapacity = 2
+        broke.player.ownedShips[fixture.ship]?.lots[0].quantity = 20
         fixture.expectRejection(
             .sponsoredDeparture(destination: fixture.destination, waitUntil: nil, ship: fixture.ship),
             state: broke, reason: .cargoFull, handler: fixture.handler(feasibility: .insufficientCurrentFuel)
@@ -496,7 +496,7 @@ private struct CoreLoopFixture {
             commodities: [
                 water: CommodityDefinition(id: water, displayName: "Water", cargoUnitsPerItem: 1),
             ],
-            hulls: [hull: ShipHullDefinition(id: hull, displayName: "Cicada")],
+            hulls: [hull: ShipHullDefinition(id: hull, displayName: "Cicada", hold: 20, tank: 20)],
             bodies: [
                 originBody: CelestialBodyDefinition(
                     id: originBody,
@@ -521,14 +521,11 @@ private struct CoreLoopFixture {
     var state: GameState {
         let shipState = ShipState(
             id: ship,
-            hull: hull,
+            model: catalog.hulls[hull]!,
             displayName: "Cicada",
             cargo: [water: 2],
-            cargoCapacity: 20,
             fuel: 10,
-            fuelCapacity: 20,
-            condition: 100,
-            installedModules: []
+            condition: 100
         )
         let market = { (station: StationID) in
             MarketState(

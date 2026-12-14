@@ -88,11 +88,13 @@ Loads immutable definitions for:
 - Contracts and events
 - Port themes and art references
 
-Authored definitions live in GameContent. Saves use stable identifiers and freeze dated job terms so a board or flight can resume with the same conditions.
+The [freight and story guide](ADDING_FREIGHT_AND_STORIES.md) shows how to add a customer, the conditions for an introduction, a shipment and a follow-up. Author new [hulls and certifications](ADDING_SHIPS.md) in the same package. The scenario checks IDs and references as it assembles the catalog. GameCore uses the same rules to evaluate eligibility in a forecast, at departure and on reload.
+
+A posting identifies its issuer, lane and date. Editing its title leaves that identity intact. Unsigned listings take the latest offer terms when a career loads. A signed manifest keeps the original payout and deadlines. If a planned job changes, the route stops at the affected berth for fresh approval.
 
 ### Persistence
 
-The first save format is a single versioned `Codable` snapshot containing:
+Each save is a versioned `Codable` snapshot with these fields.
 
 - Format version
 - Last saved real-world timestamp
@@ -100,7 +102,15 @@ The first save format is a single versioned `Codable` snapshot containing:
 - Authoritative mutable game state
 - Random seeds or generator states
 
-The [single-captain game](SHIPS_AND_STARLINERS.md) uses schema version 4 in `SpaceTrader/captain-v4.json`. It stores the [license and correspondence](CAPTAINS_AND_EVENTS.md#captain-registration), paid deliveries by port, private commissions, each ship and berth, local equipment lockers, the captain’s current passage or freight flight, receipts and the [System Wire](WORLD_EVENTS.md) calendar. The Wire stores a seed, the next slot, up to 24 issued stories, funded orders, completed deliveries and observed bid samples. Offline reconciliation validates this snapshot before advancing the clock. Older saves stay in place. SwiftData or SQLite can be evaluated when market history, event logs, and fleet size make a snapshot inconvenient. CloudKit sync can be added after local saves are reliable.
+The [single-captain game](SHIPS_AND_STARLINERS.md) uses schema version 5 in `SpaceTrader/captain-v5.json`. It stores the license, paid work by freight ID, private commissions, correspondence, ships, berth assignments, equipment, passage or flight, orders and receipts. The [System Wire](WORLD_EVENTS.md) keeps its seed, next slot, up to 24 stories, funded orders, deliveries and observed bid samples. A captain’s lifetime record survives the rotation of both receipts and Wire stories.
+
+[OfflineReconciler](Packages/SpaceTraderKit/Sources/GamePersistence/OfflineReconciler.swift) calls [GameState.restored(in:)](Packages/SpaceTraderKit/Sources/GameCore/GameState.swift) before applying elapsed time, even when the clock is paused. It works on a copy and publishes it only after the checks succeed.
+
+1. Resolve each ship from the current hull, builder system and utility fitting through [ShipConfiguration](Packages/SpaceTraderKit/Sources/GameCore/ShipConfiguration.swift). Verify the active flight against its booked cargo, fuel and arrival. Check every warehouse, including space reserved for the incoming shipment.
+2. Evaluate new introductions against the captain’s existing work. Verify standing, correspondence, the Wire, and authority to continue the queued orders.
+3. Validate signed terms, refresh unsigned postings at their original dates and stop changed orders. Only then can the normal time command advance the simulation.
+
+[GameStore](SpaceTrader/App/GameStore.swift) preserves [a recovery copy](BUILDING.md#save-recovery) before a new captain can replace an unreadable or rejected save. Older versions keep their own files.
 
 ## State and command flow
 
@@ -118,15 +128,7 @@ Command result + new state
 SwiftUI and SpriteKit update presentation
 ```
 
-Examples include:
-
-- `BuyCommodity`
-- `SellCommodity`
-- `InstallModule`
-- `AcceptContract`
-- `CreateTransferPlan`
-- `DepartShip`
-- `AdvanceSimulation`
+[GameCommand](Packages/SpaceTraderKit/Sources/GameCore/GameCommands.swift) includes `.buy` and `.sell` for cargo, `.install` and `.refit` for equipment, `.signAndDepart` for an immediate contract, `.schedule` for an authorized plan, and `.advanceTime` for both live and offline play.
 
 Views must not directly edit credits, inventory, ship mass, or journey state.
 
