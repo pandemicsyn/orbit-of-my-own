@@ -86,6 +86,8 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 return try next.refit(fitting, ship: ship, catalog: catalog)
             case .depart(let destination, let profile, let ship):
                 return try depart(to: destination, burn: profile, ship: ship, in: &next, catalog: catalog)
+            case .startBeltShift(let terms):
+                return try signBelt(terms, in: &next, catalog: catalog)
             case .signAndDepart(let id, let profile, let ship):
                 guard let offer = next.board.uniqueOffer(id) else {
                     throw CommandRejection(.offerUnavailable, "This job has closed. Check the current board.")

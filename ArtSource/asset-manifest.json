@@ -6,6 +6,45 @@
   "promptNotes": "ArtSource/GENERATION_NOTES.md",
   "assets": [
     {
+      "id": "port.ceres.lantern.background",
+      "category": "port",
+      "canvas": "1536x864",
+      "region": "ceres",
+      "file": "SpaceTrader/Assets.xcassets/port.ceres.lantern.background.imageset/port_ceres_lantern_background.png",
+      "source": "ArtSource/Lantern/cutter.png",
+      "alphaUsage": "opaque",
+      "status": "in-game",
+      "generationDate": "2026-12-14",
+      "promptNotes": "ArtSource/Lantern/PROMPTS.md",
+      "review": "Lantern Cooperative mobile cutter on the iron ridge."
+    },
+    {
+      "id": "character.ceres.shift-boss",
+      "category": "character",
+      "canvas": "256x256",
+      "region": "ceres",
+      "file": "SpaceTrader/Assets.xcassets/character.ceres.shift-boss.imageset/character_ceres_shift_boss.png",
+      "source": "ArtSource/Lantern/nika.png",
+      "alphaUsage": "opaque",
+      "status": "in-game",
+      "generationDate": "2026-12-14",
+      "promptNotes": "ArtSource/Lantern/PROMPTS.md",
+      "review": "Nika Renn, prospector and shift boss."
+    },
+    {
+      "id": "body.lantern.surface",
+      "category": "body",
+      "canvas": "64x64",
+      "region": "ceres",
+      "file": "SpaceTrader/Assets.xcassets/body.lantern.surface.imageset/body_lantern_surface.png",
+      "source": "ArtSource/Lantern/claim.png",
+      "alphaUsage": "transparent",
+      "status": "in-game",
+      "generationDate": "2026-12-14",
+      "promptNotes": "ArtSource/Lantern/PROMPTS.md",
+      "review": "Regional claim silhouette with a work platform and folded boom."
+    },
+    {
       "id": "port.ceres.mining.background",
       "category": "port",
       "canvas": "1536x864",

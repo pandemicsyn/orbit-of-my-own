@@ -155,6 +155,10 @@ struct OrderControls: View {
             if compact && latest.kind == .price { return "Price alert" }
             return latest.message
         }
+        if let flight = state.beltFlight {
+            let prefix = state.isPaused ? "Paused · " : ""
+            return prefix + flight.name + " · " + flight.phase(at: date).rawValue
+        }
         if let run = orders.active {
             let prefix = state.isPaused && !compact ? "Paused · " : ""
             switch run.instruction {

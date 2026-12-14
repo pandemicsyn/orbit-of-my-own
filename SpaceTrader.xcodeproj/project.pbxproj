@@ -10,6 +10,7 @@
 		A00000000000000000000201 /* SpaceTraderApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000101 /* SpaceTraderApp.swift */; };
 		A00000000000000000000202 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000102 /* ContentView.swift */; };
 		A00000000000000000000203 /* SystemMapScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000103 /* SystemMapScene.swift */; };
+		BCF8F67F092E189762FBAB6C /* BeltLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C783FF68137F0CE57905E2C3 /* BeltLayer.swift */; };
 		A00000000000000000000214 /* OrbitMapGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000112 /* OrbitMapGeometry.swift */; };
 		A00000000000000000000204 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000104 /* Assets.xcassets */; };
 		A00000000000000000000290 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000190 /* AppIcon.icon */; };
@@ -18,6 +19,9 @@
 		A00000000000000000000266 /* PortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000166 /* PortTests.swift */; };
 		A00000000000000000000206 /* GameStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000108 /* GameStore.swift */; };
 		A00000000000000000000207 /* StationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000109 /* StationView.swift */; };
+		673ED1C47C712E340A2D84E6 /* BeltFlightView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 541730559111653B9EEF0851 /* BeltFlightView.swift */; };
+		CB624DF3C4C124D140F0EA9B /* BeltVisuals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A44717C5D63C8C6EF2E13A2 /* BeltVisuals.swift */; };
+		9861F6BC73741854CFF61D72 /* BeltDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EA77FF91F8E17A20E7E9456 /* BeltDesk.swift */; };
 		A00000000000000000000208 /* GameCore in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000901 /* GameCore */; };
 		A00000000000000000000209 /* GameContent in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000902 /* GameContent */; };
 		A00000000000000000000210 /* OrbitalMechanics in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000903 /* OrbitalMechanics */; };
@@ -90,6 +94,7 @@
 		A00000000000000000000101 /* SpaceTraderApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceTraderApp.swift; sourceTree = "<group>"; };
 		A00000000000000000000102 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A00000000000000000000103 /* SystemMapScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemMapScene.swift; sourceTree = "<group>"; };
+		C783FF68137F0CE57905E2C3 /* BeltLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeltLayer.swift; sourceTree = "<group>"; };
 		A00000000000000000000112 /* OrbitMapGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMapGeometry.swift; sourceTree = "<group>"; };
 		A00000000000000000000104 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A00000000000000000000190 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
@@ -100,6 +105,9 @@
 		A00000000000000000000107 /* SpaceTraderTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpaceTraderTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000108 /* GameStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStore.swift; sourceTree = "<group>"; };
 		A00000000000000000000109 /* StationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StationView.swift; sourceTree = "<group>"; };
+		541730559111653B9EEF0851 /* BeltFlightView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeltFlightView.swift; sourceTree = "<group>"; };
+		7A44717C5D63C8C6EF2E13A2 /* BeltVisuals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeltVisuals.swift; sourceTree = "<group>"; };
+		2EA77FF91F8E17A20E7E9456 /* BeltDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeltDesk.swift; sourceTree = "<group>"; };
 		A00000000000000000000110 /* TransferPlannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferPlannerView.swift; sourceTree = "<group>"; };
 		A00000000000000000000113 /* OrbitalMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitalMapView.swift; sourceTree = "<group>"; };
 		A00000000000000000000111 /* TransitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitView.swift; sourceTree = "<group>"; };
@@ -232,6 +240,9 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000109 /* StationView.swift */,
+				541730559111653B9EEF0851 /* BeltFlightView.swift */,
+				7A44717C5D63C8C6EF2E13A2 /* BeltVisuals.swift */,
+				2EA77FF91F8E17A20E7E9456 /* BeltDesk.swift */,
 				A00000000000000000000110 /* TransferPlannerView.swift */,
 				A00000000000000000000113 /* OrbitalMapView.swift */,
 				A00000000000000000000111 /* TransitView.swift */,
@@ -285,6 +296,7 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000103 /* SystemMapScene.swift */,
+				C783FF68137F0CE57905E2C3 /* BeltLayer.swift */,
 				A00000000000000000000112 /* OrbitMapGeometry.swift */,
 			);
 			path = Scenes;
@@ -415,6 +427,7 @@
 				A00000000000000000000201 /* SpaceTraderApp.swift in Sources */,
 				A00000000000000000000202 /* ContentView.swift in Sources */,
 				A00000000000000000000203 /* SystemMapScene.swift in Sources */,
+				BCF8F67F092E189762FBAB6C /* BeltLayer.swift in Sources */,
 				A00000000000000000000214 /* OrbitMapGeometry.swift in Sources */,
 				D00000000000000000000200 /* SoundScene.swift in Sources */,
 				D00000000000000000000201 /* SoundOutput.swift in Sources */,
@@ -423,6 +436,9 @@
 				D00000000000000000000204 /* DockSound.swift in Sources */,
 				A00000000000000000000206 /* GameStore.swift in Sources */,
 				A00000000000000000000207 /* StationView.swift in Sources */,
+				673ED1C47C712E340A2D84E6 /* BeltFlightView.swift in Sources */,
+				CB624DF3C4C124D140F0EA9B /* BeltVisuals.swift in Sources */,
+				9861F6BC73741854CFF61D72 /* BeltDesk.swift in Sources */,
 				A00000000000000000000212 /* TransferPlannerView.swift in Sources */,
 				A00000000000000000000215 /* OrbitalMapView.swift in Sources */,
 				A00000000000000000000213 /* TransitView.swift in Sources */,

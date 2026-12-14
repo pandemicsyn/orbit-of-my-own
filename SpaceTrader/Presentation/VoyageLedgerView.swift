@@ -17,7 +17,7 @@ struct VoyageLedgerView: View {
         var choices: [Page] = [.arrival]
         if dock.compact { choices.append(.loads) }
         choices.append(.cash)
-        if ledger.voyages.count > 1 { choices.append(.history) }
+        if ledger.voyages.count > 1 || !dock.state.beltReceipts.isEmpty { choices.append(.history) }
         return choices
     }
 
@@ -40,7 +40,7 @@ struct VoyageLedgerView: View {
                 WorkPane {
                     VStack(alignment: .leading, spacing: 0) {
                         cashFlow
-                        if !ledger.voyages.isEmpty { previous }
+                        if !ledger.voyages.isEmpty || !dock.state.beltReceipts.isEmpty { previous }
                         if dock.compact { firstVoyage }
                     }
                 }
@@ -77,7 +77,15 @@ struct VoyageLedgerView: View {
 
     private var previous: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionLabel("Voyage history", detail: "All ships")
+            if !dock.state.beltReceipts.isEmpty {
+                SectionLabel("Belt shifts", detail: "Ceres")
+                ForEach(dock.state.beltReceipts) { receipt in
+                    DockRule()
+                    Text(receipt.shift.name).font(.callout.bold())
+                    BeltStatement(receipt: receipt)
+                }
+            }
+            if ledger.voyages.count > 1 { SectionLabel("Voyage history", detail: "All ships") }
             ForEach(ledger.voyages.filter { $0.id != dock.state.dockedReceipt?.id }) { voyage in
                 DockRule()
                 Button { history = history == voyage.id ? nil : voyage.id } label: {

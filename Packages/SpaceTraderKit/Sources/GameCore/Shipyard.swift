@@ -221,6 +221,8 @@ extension GameState {
               ledger.cash.service >= 0, player.systemLockers.allSatisfy({ port, systems in
             catalog.stations[port] != nil && systems.values.allSatisfy { $0 > 0 }
         }) else { throw CommandRejection(.invalidState, "Check the workshop register.") }
+        try checkBelt(catalog: catalog)
+        if beltFlight != nil { return }
         if let flight = activeJourney {
             guard flight.ship == player.activeShip, player.currentStation == nil, passage == nil else {
                 throw CommandRejection(.invalidState, "This ship already has a voyage in progress.")

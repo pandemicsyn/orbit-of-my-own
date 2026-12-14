@@ -461,6 +461,7 @@ public enum GameContent {
             starliners: network.services, stories: network.stories
         )
 
+        catalog.belt = network.lantern
         if registration {
             catalog.firstRegistration = ship
             catalog.starts = network.starts
@@ -566,5 +567,24 @@ public enum GameContent {
 
         state.board = .posted(for: state, catalog: catalog)
         return GameScenario(catalog: catalog, initialState: state)
+    }
+}
+
+private extension ShippingNetwork {
+    var lantern: BeltRegion {
+        BeltRegion(
+            hub: ceres, buyer: mars, food: food, machinery: machinery, ore: ore,
+            cooperative: "Lantern Cooperative", boss: "Nika Renn",
+            background: "port.ceres.lantern.background", portrait: "character.ceres.shift-boss",
+            marker: "body.lantern.surface",
+            sites: [
+                .init("Far Lantern", "A bright seam under a split ridge. The short approach leaves room for a Mars run.",
+                      ore: 48, travelDays: 6, fee: 582, share: 4),
+                .init("Bellweather", "A hollow iron shell. Listen for the cutter ringing through the crew quarters.",
+                      ore: 60, travelDays: 9, fee: 608, share: 6),
+                .init("The Narrows", "The tug can only take one sling through the gap. The best metal lies on the far side.",
+                      ore: 54, travelDays: 12, fee: 626, share: 8)
+            ]
+        )
     }
 }

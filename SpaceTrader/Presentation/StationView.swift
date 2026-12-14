@@ -346,6 +346,9 @@ struct GameFeedback: Identifiable {
                 handling = .service
                 title = "Propellant loaded"
                 message = "\(units) tank unit\(units == 1 ? "" : "s") loaded for \(total.formatted()) credits."
+            case .shiftStarted(let run):
+                title = "Shift signed"
+                message = "\(run.name) · Back at Ceres \(GameTimeText.stamp(run.arrival))."
             case .departed(_, _, let destination, let fuel, let arrival):
                 title = "Transfer committed"
                 message = "\(fuel) fuel units committed for \(catalog.stations[destination]?.displayName ?? destination.rawValue). Arrives \(GameTimeText.stamp(arrival))."

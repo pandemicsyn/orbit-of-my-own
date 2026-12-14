@@ -77,10 +77,20 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
     public var realizedNet: Int {
         Int(clamping: Int128(proceeds) - Int128(realizedBasis) - Int128(manifest.fuelValue) - Int128(manifest.fees))
     }
-    public var carriedBasis: Int { manifest.basis - realizedBasis }
+    /// A local tender can take FIFO lots off a previous arrival. Its
+    /// own receipt charges their cost, so those lots leave this manifest
+    /// without a fictitious sale or a second loss.
+    private var supplied: [CargoBasis]?
+    mutating func allocateToShift(_ basis: CargoBasis) {
+        guard remaining[basis.commodity, default: 0] > 0 else { return }
+        supplied = (supplied ?? []) + [basis]
+    }
+
+    public var carriedBasis: Int { manifest.basis - realizedBasis - (supplied ?? []).reduce(0) { $0 + $1.cost } }
     public var remaining: [CommodityID: Int] {
         var counts = manifest.cargo.reduce(into: [CommodityID: Int]()) { $0[$1.commodity] = $1.quantity }
         for sale in sales { counts[sale.basis.commodity, default: 0] -= sale.basis.quantity }
+        for lot in supplied ?? [] { counts[lot.commodity, default: 0] -= lot.quantity }
         return counts.filter { $0.value > 0 }
     }
 

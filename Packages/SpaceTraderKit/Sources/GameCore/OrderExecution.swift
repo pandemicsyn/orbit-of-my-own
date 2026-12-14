@@ -42,10 +42,15 @@ extension CoreLoopCommandHandler {
     ) throws -> [GameEvent] {
         guard target >= state.currentTime else { throw CommandRejection(.timeCannotMoveBackward, "Time cannot run backward.") }
         guard !state.isPaused else { throw CommandRejection(.invalidState, "Resume the clock to advance time.") }
-        guard state.orders.active != nil else {
-            return try advanceSegment(to: target, in: &state, catalog: catalog)
-        }
         var events: [GameEvent] = []
+        if let run = state.beltFlight {
+            guard let receipt = try state.flyBelt(run, through: min(target, run.arrival), catalog: catalog) else { return [] }
+            events.append(.shiftReturned(receipt))
+        }
+        guard state.orders.active != nil else {
+            events += try advanceSegment(to: target, in: &state, catalog: catalog)
+            return events
+        }
         while let run = state.orders.active {
             switch run.instruction {
             case .purchase(let order):
@@ -166,7 +171,7 @@ extension CoreLoopCommandHandler {
 extension GameCommand {
     var compatibleWithOrders: Bool {
         switch self {
-        case .setPaused, .advanceTime, .cancelOrders, .watch, .removeWatch, .readOrders, .readCaptainLog, .sendPostcard:
+        case .startBeltShift, .setPaused, .advanceTime, .cancelOrders, .watch, .removeWatch, .readOrders, .readCaptainLog, .sendPostcard:
             true
         default:
             false

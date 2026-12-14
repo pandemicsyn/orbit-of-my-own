@@ -170,8 +170,21 @@ public struct GameState: Codable, Equatable, Sendable {
     public var markets: [StationID: MarketState]
     public var activeJourney: ActiveJourney?
     public var passage: Passage?
-    public var isTravelling: Bool { activeJourney != nil || passage != nil }
-    public var bookedArrival: GameTime? { activeJourney?.arrivesAt ?? passage?.ticket.arrival }
+    // Keep a signed manifest off the synchronous command stack. Only
+    // immutable values are shared when projecting routes on a state copy.
+    private indirect enum Tender: Codable, Equatable, Sendable { case signed(BeltShift) }
+    private var tender: Tender?
+    public internal(set) var beltFlight: BeltShift? {
+        get { if case .signed(let run) = tender { return run }; return nil }
+        set { tender = newValue.map(Tender.signed) }
+    }
+    private var savedBeltReceipts: [BeltReceipt]?
+    public internal(set) var beltReceipts: [BeltReceipt] {
+        get { savedBeltReceipts ?? [] }
+        set { savedBeltReceipts = newValue }
+    }
+    public var isTravelling: Bool { activeJourney != nil || passage != nil || beltFlight != nil }
+    public var bookedArrival: GameTime? { activeJourney?.arrivesAt ?? passage?.ticket.arrival ?? beltFlight?.arrival }
     public internal(set) var captain: CaptainRecord?
     // Absent in a new career and in checkpoints from before the orders desk.
     private var savedOrders: CaptainOrders?

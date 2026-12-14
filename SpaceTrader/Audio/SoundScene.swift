@@ -81,7 +81,7 @@ struct SoundScene: Equatable {
         let berthed = waiting ? state.passage?.leg.origin : state.player.currentStation
         let interior = berthed.flatMap { catalog.stations[$0]?.interior }
         let model = state.player.boardedShip.flatMap { catalog.hulls[$0.hull] }
-        let flying = state.activeJourney != nil || (state.passage != nil && !waiting)
+        let flying = state.isTravelling && !waiting
         cabin = state.passage != nil ? STLiner : model?.cabin ?? STPacket
         cabinName = state.passage != nil ? "Starliner" : model?.displayName ?? "Cicada"
         port = flying ? nil : interior
@@ -104,6 +104,10 @@ struct SoundScene: Equatable {
         let after = SoundScene(next, catalog)
         if next.activeJourney != nil, next.activeJourney?.id != old.activeJourney?.id {
             return next.isPaused ? [STConfirm] : [STDeparture]
+        }
+        if let run = next.beltFlight {
+            if old.beltFlight == nil { return next.isPaused ? [STConfirm] : [STDeparture] }
+            if old.currentTime < run.loaded, next.currentTime >= run.loaded { return [STTrade] }
         }
         if let booking = next.passage, next.currentTime >= booking.leg.departure,
            old.passage?.leg != booking.leg || old.currentTime < booking.leg.departure {
@@ -131,7 +135,7 @@ struct SoundScene: Equatable {
                 }
             }
             return []
-        case .departed, .ordersRead, .logRead: return []
+        case .departed, .shiftStarted, .ordersRead, .logRead: return []
         }
     }
 

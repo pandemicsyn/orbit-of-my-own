@@ -245,6 +245,11 @@ struct FreightJobsView: View {
                         .padding(.horizontal, 18).frame(minHeight: 51)
                         .background(PortPalette.instrument)
                     DockRule()
+                    if let region = dock.catalog.belt, region.hub == dock.port,
+                       let claim = dock.state.beltClaim(in: dock.catalog) {
+                        BeltPosting(region: region, claim: claim, now: dock.state.currentTime)
+                        DockRule()
+                    }
                     if let strike = dock.state.weather(at: dock.port).first(where: { $0.kind == .strike }) {
                         Button { openWire(strike, dock: dock) } label: {
                             Label("Dock strike · New heavy jobs paused", systemImage: "pause.circle.fill")

@@ -27,6 +27,7 @@ public enum GameCommand: Equatable, Sendable {
         burnProfile: BurnProfile,
         ship: ShipID
     )
+    indirect case startBeltShift(BeltShift)
     case signAndDepart(offer: String, burnProfile: BurnProfile, ship: ShipID)
     case sponsoredDeparture(destination: StationID, waitUntil: GameTime?, ship: ShipID)
     case sellArrivalCargo(journey: JourneyID)
@@ -63,6 +64,7 @@ public enum CommandReceipt: Codable, Equatable, Sendable {
         fuelCommitted: Int,
         arrivesAt: GameTime
     )
+    indirect case shiftStarted(BeltShift)
     case soldManifest(journey: JourneyID, quantity: Int, totalCredits: Int)
     case surrendered(commodity: CommodityID, quantity: Int)
     case customized(ship: ShipID)
@@ -83,6 +85,7 @@ public enum CommandReceipt: Codable, Equatable, Sendable {
 }
 
 public enum GameEvent: Codable, Equatable, Sendable {
+    indirect case shiftReturned(BeltReceipt)
     case passengerArrived(ticket: Int, destination: StationID, arrivedAt: GameTime)
     case arrived(
         journey: JourneyID,

@@ -188,9 +188,11 @@ final class GameStore {
         let scheduled = state.orders.active
         let previousPassage = state.passage?.ticket.id
         let previousJourney = state.activeJourney?.id
+        let previousTender = state.beltFlight?.id
         let result = apply(command)
         if atRegistry, !needsLicense { startClock() }
         if state.currentTime != previousTime || state.activeJourney?.id != previousJourney ||
+            state.beltFlight?.id != previousTender ||
             state.passage?.ticket.id != previousPassage || paused != state.isPaused || scheduled != state.orders.active {
             resetClock(at: uptime())
         }
@@ -213,7 +215,7 @@ final class GameStore {
             }
             if state.player.activeShip != transition.state.player.activeShip { arrivalSummary = nil }
             if !transition.state.isTravelling && transition.state.orders.active == nil { clockSpeed = .x1 }
-            if transition.state.activeJourney != nil || transition.state.orders.active != nil { arrivalSummary = nil }
+            if transition.state.isTravelling || transition.state.orders.active != nil { arrivalSummary = nil }
             state = transition.state
             captureArrival(from: transition.events)
             saveCurrentState()
@@ -472,6 +474,11 @@ final class GameStore {
     }
 
     private func tradeRecap(since saved: GameState) -> String? {
+        if let run = saved.beltFlight {
+            if state.beltFlight != nil { return "\(run.name) · Returns to Ceres \(GameTimeText.stamp(run.arrival))." }
+            return "\(run.name) paid \(run.proceeds.credits). " + (run.keptOre > 0
+                ? "\(run.keptOre) Iron Ore aboard at Ceres." : "Your ore share went to the local buyer.")
+        }
         if let trip = saved.passage {
             if state.passage == nil {
                 let name = catalog.stations[trip.ticket.destination]?.displayName ?? "the destination"

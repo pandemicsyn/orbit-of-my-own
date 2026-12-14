@@ -6,6 +6,7 @@ import SwiftUI
 private enum GameSurface {
     case port
     case planner
+    case belt
 }
 
 struct ContentView: View {
@@ -89,6 +90,9 @@ struct ContentView: View {
             if store.needsLicense, let registry = store.catalog.registry {
                 CaptainRegistry(store: store, registry: registry)
                     .transition(surfaceTransition)
+            } else if let shift = store.state.beltFlight, let region = store.catalog.belt {
+                BeltFlightView(store: store, region: region, run: shift)
+                    .transition(surfaceTransition)
             } else if let passage = store.state.passage {
                 PassengerTransitView(store: store, passage: passage)
                     .transition(surfaceTransition)
@@ -107,6 +111,12 @@ struct ContentView: View {
                         StationView(store: store, tab: $tab, openPlanner: openPlanner, expanded: startInDock)
                             .transition(surfaceTransition)
                     }
+                case .belt:
+                    BeltDesk(store: store, close: {
+                        console(STClose)
+                        setSurface(.port)
+                    }, plan: openPlanner)
+                    .transition(surfaceTransition)
                 case .planner:
                     TransferPlannerView(store: store, intent: intent) {
                         console(STClose)
@@ -117,6 +127,10 @@ struct ContentView: View {
             }
         }
         .background(Color(red: 0.012, green: 0.028, blue: 0.038))
+        .environment(\.openBelt, BeltOpener {
+            console(STOpen)
+            setSurface(.belt)
+        })
         .environment(\.openCaptain, CaptainOpener { dock in
             console(STOpen)
             captainDock = dock
@@ -142,6 +156,17 @@ struct ContentView: View {
         .onAppear {
             store.showWindow(windowID)
             if store.arrivalSummary != nil { tab = .ledger }
+            if store.lastEvents.contains(where: { if case .shiftReturned = $0 { true } else { false } }) {
+                showBeltReturn()
+            }
+        }
+        .onChange(of: store.state.beltReceipts.first?.id) { _, _ in showBeltReturn() }
+        .onChange(of: store.state.beltFlight?.id) { _, id in
+            if id != nil {
+                wire = nil
+                closeCaptain()
+                surface = .belt
+            }
         }
         .onChange(of: store.state.orders.active != nil) { _, active in
             if active {
@@ -182,6 +207,14 @@ struct ContentView: View {
 
     private var surfaceTransition: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .trailing))
+    }
+
+    private func showBeltReturn() {
+        guard !store.state.isTravelling, store.state.player.currentStation == store.catalog.belt?.hub,
+              store.state.player.boardedShip != nil, store.state.orders.active == nil else { return }
+        wire = nil
+        closeCaptain()
+        setSurface(.belt)
     }
 
     private func closeCaptain() {

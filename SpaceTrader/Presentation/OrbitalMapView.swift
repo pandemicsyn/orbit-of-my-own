@@ -94,6 +94,7 @@ struct OrbitalMapView: View {
     var events: [WorldEvent] = []
     @Environment(\.accessibilityReduceMotion) private var reduced
 
+    @AppStorage("showJupiterTrojans") private var trojans = true
     @State private var scene: SystemMapScene?
 
     private struct Inputs: Equatable {
@@ -106,12 +107,13 @@ struct OrbitalMapView: View {
         let markerAsset: ShipFinish?
         let events: [WorldEvent]
         let reduced: Bool
+        let trojans: Bool
     }
 
     var body: some View {
         let inputs = Inputs(
             origin: origin, destination: destination, clock: clock,
-            quote: quote, journey: journey, preview: preview, markerAsset: markerAsset, events: events, reduced: reduced
+            quote: quote, journey: journey, preview: preview, markerAsset: markerAsset, events: events, reduced: reduced, trojans: trojans
         )
         GeometryReader { proxy in
             ZStack {
@@ -137,7 +139,7 @@ struct OrbitalMapView: View {
                     elapsedSeconds: value.quote?.departureElapsedSeconds ?? value.journey?.departedAt.elapsedSeconds ?? 0,
                     origin: value.origin, destination: value.destination,
                     quote: value.quote, journey: value.journey, clock: value.clock, preview: value.preview,
-                    markerAsset: value.markerAsset, events: value.events, reducedMotion: value.reduced
+                    markerAsset: value.markerAsset, events: value.events, reducedMotion: value.reduced, showTrojans: value.trojans
                 )
             }
         }

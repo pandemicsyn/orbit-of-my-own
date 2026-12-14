@@ -6,6 +6,16 @@ The inner and outer system are not six menu skins. Each port exists because its 
 
 These are original settings in the game's grounded, tactile pixel-art language. They borrow the broad appeal of believable working spacecraft and strongly differentiated settlements without copying protected characters, logos, costumes, or named designs.
 
+## Ceres · Lantern Cooperative
+
+A prospector can afford a cutter or a berth at Mining Station One. Few can afford both. The Lantern Cooperative rents one tug at a time from Imani Vale’s dock and works small iron bodies in the Ceres approaches. When the tug’s lease expires it strips the cutters off the rock and moves on. The next crew leaves a transponder on its survey pick. There’s no public berth out there.
+
+Shift boss **Nika Renn** signs for every crate that leaves the station. She keeps flour in the crew lockers and a spare drive on the crusher. Miss a boat and she has to idle one of the two cutting heads. She pays for the lift, then sets the captain’s share of iron aside in numbered cages. A tow closing early won’t cost a signed pilot their cargo. When a cut opens into bright metal, a local buyer sends a lighter to bid for that shift’s share. For a captain with hold space, the Arcadia foundries are usually worth the longer haul.
+
+The cooperative’s crawler grips the face with three ochre anchor feet. A truss carries blue-white bunk lights and a small warm mess along its back. The ore cages queue at a folding delivery boom. Look past the jagged nickel edge into black sky and the thin sunlit crescent of Ceres. The mine below the station is enclosed in vaults of blue ice. Here, everything including the galley has to be strapped to the rock.
+
+The local chart is a service diagram. Runs use the same game clock, fuel tank and cargo lots as solar flights. The depot, markets, lockers, passenger gates and parking all stay at Ceres. The claims and their tug have no independent solar transfer or permanent market.
+
 ## Mars Arcadia Exchange
 
 Arcadia consolidates surface freight in low Mars orbit. The orbital machine shops can ship parts and propellant cells cheaply. Bringing up enough water, food and ore for another shift is the hard part. Rigid departure slots let the station move a second product in the same holds, the surface settlements’ mail.

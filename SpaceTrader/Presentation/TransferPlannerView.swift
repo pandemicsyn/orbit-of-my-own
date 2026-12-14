@@ -4,6 +4,8 @@ import SwiftUI
 
 @MainActor
 struct TransferPlannerView: View {
+    @AppStorage("showJupiterTrojans") private var trojans = true
+    @Environment(\.openBelt) private var openBelt
     let store: GameStore
     let goBack: () -> Void
 
@@ -130,6 +132,20 @@ struct TransferPlannerView: View {
                 }
                 .buttonStyle(.plain)
                 Spacer()
+                if preview == nil {
+                    Menu {
+                        if origin?.id == store.catalog.belt?.hub {
+                            Button("Ceres supply run", systemImage: "shippingbox") { openBelt() }
+                        }
+                        Toggle("Jupiter Trojans", isOn: $trojans)
+                    } label: {
+                        Label("Belt", systemImage: "circle.hexagongrid")
+                            .frame(minHeight: 40)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .accessibilityLabel("Belt and map options")
+                }
                 CaptainKey(record: store.state.captain)
                 WireButton(state: store.state, small: true)
                 if preview != nil {

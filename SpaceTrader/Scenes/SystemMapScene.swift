@@ -54,6 +54,8 @@ final class SystemMapScene: SKScene {
     private var destination: StationID?
     private var course: Course?
     private var projection = OrbitMapProjection(size: .zero, outerAU: 1)
+    private var beltLayer: BeltLayer?
+    private var showTrojans = true
     private var bodies: [Body] = []
     private var routeNodes: [SKNode] = []
     private var flight: ProjectedFlight?
@@ -86,7 +88,7 @@ final class SystemMapScene: SKScene {
         quote: TransferQuote? = nil, journey: ActiveJourney? = nil,
         simulationSecondsPerRealSecond: Double = 0,
         clock: OrbitalClock? = nil, preview: Bool = false, markerAsset: ShipFinish? = nil,
-        events: [WorldEvent] = [], reducedMotion: Bool = false
+        events: [WorldEvent] = [], reducedMotion: Bool = false, showTrojans: Bool = true
     ) {
         let next: Course?
         if let journey {
@@ -102,7 +104,7 @@ final class SystemMapScene: SKScene {
         } else {
             next = nil
         }
-        let mapChanged = self.catalog?.bodies != catalog.bodies
+        let mapChanged = self.catalog?.bodies != catalog.bodies || self.catalog?.belt != catalog.belt
             || self.origin != origin || self.destination != destination
         let routeChanged = course != next
         if events != reports || reducedMotion != self.reducedMotion {
@@ -110,6 +112,7 @@ final class SystemMapScene: SKScene {
             self.reducedMotion = reducedMotion
             signalDate = nil
         }
+        self.showTrojans = showTrojans
         self.catalog = catalog
         self.origin = origin
         self.destination = destination
@@ -179,6 +182,8 @@ final class SystemMapScene: SKScene {
             signalDate = nil
             bodies.removeAll(keepingCapacity: true)
             drawSky()
+            beltLayer = BeltLayer(catalog: catalog)
+            if let beltLayer { addChild(beltLayer) }
             let ordered = catalog.bodies.values.sorted { $0.orbit.semiMajorAxisAU < $1.orbit.semiMajorAxisAU }
             for body in ordered { addBody(body) }
             // Place destination and origin labels before background bodies.
@@ -463,6 +468,8 @@ final class SystemMapScene: SKScene {
             let gap = bodies[index].radius + 3
             bodies[index].label.place(in: &layout, near: point, gap: gap)
         }
+        beltLayer?.draw(at: seconds, projection: projection, excluding: layout.occupied,
+                        trojans: showTrojans, reducedMotion: reducedMotion)
     }
 
     /// Markers are children of the projected bodies so they follow both a

@@ -251,8 +251,9 @@ extension OrderRun {
                     throw CommandRejection(.invalidState, "The approved leg does not match the flight in progress.")
                 }
             } else {
-                guard !state.isTravelling, state.player.currentStation == leg.origin,
-                      state.currentTime <= leg.departure else {
+                let atOrigin = !state.isTravelling && state.player.currentStation == leg.origin
+                let backInTime = state.beltFlight.map { $0.hub == leg.origin && $0.arrival <= leg.departure } ?? false
+                guard atOrigin || backInTime, state.currentTime <= leg.departure else {
                     throw CommandRejection(.staleQuote, "That departure has passed. Review the route from your current port.")
                 }
             }

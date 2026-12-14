@@ -374,6 +374,7 @@ struct StationInstruments: View {
 }
 
 struct StationKeys: View {
+    @Environment(\.openBelt) private var openBelt
     @Environment(\.openOrders) private var openOrders
     let dock: Dock
     let tab: DockTab
@@ -405,6 +406,20 @@ struct StationKeys: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .keyboardShortcut(KeyEquivalent(Character("\(item == .hangar ? 6 : index + 1)")), modifiers: .command)
                 .accessibilityIdentifier("dock.\(item.rawValue.lowercased())")
+            }
+            if !layout.compact, dock.port == dock.catalog.belt?.hub {
+                Button { openBelt() } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "circle.hexagongrid")
+                        Text("Belt")
+                    }
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: height)
+                }
+                .buttonStyle(StationKeyStyle(height: height))
+                .keyboardShortcut("b", modifiers: .command)
+                .accessibilityIdentifier("dock.belt")
+                .help("Ceres approaches and supply runs")
             }
             let assigned = dock.state.orders.active != nil
             Button {

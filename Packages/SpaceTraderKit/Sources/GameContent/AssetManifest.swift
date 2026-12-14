@@ -32,6 +32,9 @@ extension StationDefinition {
 }
 
 public enum AssetManifest {
+    public static let lanternCutter = AssetID(rawValue: "port.ceres.lantern.background")
+    public static let lanternBoss = AssetID(rawValue: "character.ceres.shift-boss")
+    public static let lanternClaim = AssetID(rawValue: "body.lantern.surface")
     public static let ceresPortForeground = AssetID(rawValue: "port.ceres.mining.foreground")
     public static let ceresVault = AssetID(rawValue: "port.ceres.vault")
     public static let cicadaLanded = AssetID(rawValue: "ship.cicada.landed")
@@ -104,6 +107,7 @@ public enum AssetManifest {
         starlinerDocked,
         freightRack,
         auxiliaryTank,
+        lanternCutter, lanternBoss, lanternClaim,
         ceresTradeAuthority,
         marsTradeAuthority,
         earthLunaTradeAuthority,
