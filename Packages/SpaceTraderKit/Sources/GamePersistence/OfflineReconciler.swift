@@ -55,9 +55,9 @@ public struct OfflineReconciliationSummary: Equatable, Sendable {
 /// is never edited directly. A rejected transition throws while leaving the
 /// caller's original envelope available as the recovery point.
 public struct OfflineReconciler: Sendable {
-    /// A captain reading the board gets an hour and a half per posting.
+    /// An idle captain at a berth keeps wall time, including while away.
     /// Only an approved itinerary or flight authorizes the faster clock.
-    public static let dockSecondsPerDay: Int64 = 60
+    public static let dockSecondsPerDay = CoreLoopCommandHandler.gameDaySeconds
     public static func rate(for state: GameState) -> Int64 {
         let day = CoreLoopCommandHandler.gameDaySeconds
         return state.isTravelling || state.orders.active != nil ? day : day / dockSecondsPerDay

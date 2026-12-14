@@ -111,7 +111,7 @@ final class GameStore {
     var paceLabel: String {
         if state.isPaused { return "Paused" }
         if canCompress { return clockSpeed == .x1 ? "1 day/sec" : "\(clockSpeed.rawValue) days/sec" }
-        return "1 day/min"
+        return "Real time"
     }
     @ObservationIgnored weak var sound: GameSound?
     @ObservationIgnored var pendingSoundSummary = false
@@ -421,8 +421,14 @@ final class GameStore {
         state = summary.state
         lastEvents = summary.events
         captureArrival(from: summary.events)
-        if summary.advancedGameSeconds > 0 {
-            pendingSoundSummary = SoundScene.needsSummary(from: envelope.state, to: state, events: summary.events)
+        let important = SoundScene.needsSummary(from: envelope.state, to: state, events: summary.events)
+        // A quick switch between windows should not cover the market in a
+        // recap. Still report any alert, new board or finished trip.
+        if summary.advancedGameSeconds > 0,
+           important || envelope.state.isTravelling || envelope.state.orders.active != nil ||
+            envelope.state.board.postedAt != state.board.postedAt ||
+            summary.advancedGameSeconds >= CoreLoopCommandHandler.gameDaySeconds {
+            pendingSoundSummary = important
             persistenceNotice = .offlineProgress(
                 gameSeconds: summary.advancedGameSeconds,
                 wasCapped: summary.wasCapped,

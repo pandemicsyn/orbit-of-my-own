@@ -350,8 +350,8 @@ extension MerchantCareerTests {
         let afterDocking = try OfflineReconciler(clock: LicenseClock(elapsed: 64_000)).reconcile(
             again.envelope, catalog: book, commandHandler: handler
         )
-        #expect(afterDocking.wasCapped)
-        #expect(afterDocking.advancedGameSeconds == 365 * day)
+        #expect(!afterDocking.wasCapped)
+        #expect(afterDocking.advancedGameSeconds == 32_000)
         #expect(afterDocking.state.ledger.completedJobs == 1)
     }
 
