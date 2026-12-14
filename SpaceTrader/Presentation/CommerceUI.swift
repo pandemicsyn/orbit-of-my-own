@@ -151,6 +151,83 @@ extension GameTimeText {
     }
 }
 
+/// Positive margins mean time to spare. Use the arrival on the loaded
+/// quote, even if the deadline prevented the forecast from signing the job.
+struct DeliveryMargin: Equatable {
+    let seconds: Int64
+
+    init(arriving arrival: GameTime, by cutoff: GameTime) {
+        seconds = cutoff.elapsedSeconds - arrival.elapsedSeconds
+    }
+
+    var interval: String {
+        if seconds == 0 { return "At cutoff" }
+        return (seconds > 0 ? "+" : "−") + GameTimeText.interval(abs(seconds))
+    }
+
+    var label: String {
+        if seconds == 0 { return "At cutoff" }
+        return interval + (seconds > 0 ? " spare" : " late")
+    }
+
+    var color: Color { seconds < 0 ? PortPalette.warning : seconds == 0 ? PortPalette.brass : PortPalette.good }
+}
+
+struct MissionTiming {
+    let offer: FreightOffer
+    let arrival: GameTime
+    let openAtDeparture: Bool
+
+    init?(_ offer: FreightOffer?, flight: TransferQuote) {
+        guard let offer, flight.withinTank, flight.origin.rawValue == offer.origin.rawValue,
+              flight.destination.rawValue == offer.destination.rawValue else { return nil }
+        self.offer = offer
+        arrival = GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)
+        openAtDeparture = offer.isOpen(at: GameTime(elapsedSeconds: flight.departureElapsedSeconds))
+    }
+
+    var margin: DeliveryMargin { DeliveryMargin(arriving: arrival, by: offer.dueAt) }
+
+    var tier: String {
+        guard openAtDeparture else { return "Closed at launch" }
+        guard let terms = offer.terms(at: arrival) else { return "Missed deadline" }
+        let bonus = terms.payout - offer.lane.payment
+        guard bonus > 0 else { return "Base pay" }
+        let name = terms.cutoff == offer.priorityBy ? "Priority" : "Early"
+        return "\(name) +\(bonus.credits)"
+    }
+}
+
+/// Keep the deadline visible alongside the action even when the route
+/// details scroll offscreen. Closed postings must never promise a bonus.
+struct MissionETA: View {
+    let timing: MissionTiming
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("ETA  \(GameTimeText.deadline(timing.arrival))")
+                    .foregroundStyle(PortPalette.ink)
+                Spacer(minLength: 0)
+                Text(timing.margin.label)
+                    .foregroundStyle(timing.openAtDeparture ? timing.margin.color : PortPalette.secondaryInk)
+                    .fontWeight(.bold)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("Due  \(GameTimeText.deadline(timing.offer.dueAt))")
+                Spacer(minLength: 0)
+                Text(timing.tier)
+                    .foregroundStyle(timing.openAtDeparture && timing.margin.seconds >= 0 ? PortPalette.secondaryInk : PortPalette.warning)
+            }
+            .foregroundStyle(PortPalette.secondaryInk)
+        }
+        .font(.system(.caption, design: .monospaced, weight: .semibold))
+        .lineLimit(1).minimumScaleFactor(0.78)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("flight.deliveryMargin")
+    }
+}
+
 struct SectionLabel: View {
     let title: String
     var detail: String?

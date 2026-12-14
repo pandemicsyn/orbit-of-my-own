@@ -150,6 +150,10 @@ struct FlightOrderDesk: View {
             }
             if let forecast {
                 AccountLine("Arrive", GameTimeText.stamp(forecast.flight.arrivesAt))
+                if let offer = leg.offer {
+                    let margin = DeliveryMargin(arriving: forecast.flight.arrivesAt, by: offer.dueAt)
+                    AccountLine("Delivery margin", margin.label, color: margin.color)
+                }
             }
             if let issue = step.issue {
                 Label(issue, systemImage: "exclamationmark.triangle.fill")

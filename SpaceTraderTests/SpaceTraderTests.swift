@@ -139,6 +139,56 @@ struct SpaceTraderTests {
     }
 
     @Test @MainActor
+    func deliveryMarginsKeepTheSignAndIncludeExactCutoffs() {
+        let cutoff = GameTime(elapsedSeconds: 9 * 86_400)
+        func margin(_ gap: Int64) -> DeliveryMargin {
+            DeliveryMargin(arriving: GameTime(elapsedSeconds: cutoff.elapsedSeconds - gap), by: cutoff)
+        }
+        #expect(margin(2 * 86_400 + 3_600).label == "+2d 1h spare")
+        #expect(margin(-86_400).label == "−1d 0h late")
+        #expect(margin(-3599).label == "−59m late")
+        #expect(margin(60).label == "+1m spare")
+        #expect(margin(1).label == "+1s spare")
+        #expect(margin(0).label == "At cutoff")
+        #expect(margin(-1).label == "−1s late")
+    }
+
+    @Test @MainActor
+    func deliveryReadoutUsesTheLoadedQuoteAndDistinguishesSigningFromArrival() throws {
+        let game = makeStore()
+        let job = try #require(game.state.board.offers.first { $0.lane.id == .arcadiaCoolant })
+        let id = CommodityID(rawValue: "commodity.machinery")
+        #expect(game.send(.sell(commodity: id, quantity: 1, station: ceres, ship: shipID)).wasAccepted)
+        let loaded = game.preview(.buy(commodity: water, quantity: 8, station: ceres, ship: shipID)).state
+        let flights = game.transferPlanner.routes(from: loaded, to: mars, catalog: game.catalog, windows: false)
+        var q = try #require(flights.first { $0.burnProfile == .economy })
+        let express = try #require(flights.first { $0.burnProfile == .express })
+        let now = try #require(MissionTiming(job, flight: q))
+        #expect(now.margin.seconds == job.dueAt.elapsedSeconds - q.arrivalElapsedSeconds)
+        #expect(now.tier == "Base pay")
+        #expect(MissionTiming(job, flight: express)?.tier == "Priority +310 cr")
+        #expect(MissionTiming(nil, flight: q) == nil)
+        q.arrivalElapsedSeconds = job.priorityBy.elapsedSeconds
+        #expect(MissionTiming(job, flight: q)?.tier == "Priority +310 cr")
+        q.arrivalElapsedSeconds += 1
+        #expect(MissionTiming(job, flight: q)?.tier == "Early +130 cr")
+        q.arrivalElapsedSeconds = job.dueAt.elapsedSeconds
+        #expect(MissionTiming(job, flight: q)?.margin.label == "At cutoff")
+        #expect(MissionTiming(job, flight: q)?.tier == "Base pay")
+        q.arrivalElapsedSeconds += 1
+        #expect(MissionTiming(job, flight: q)?.margin.label == "−1s late")
+        #expect(MissionTiming(job, flight: q)?.tier == "Missed deadline")
+        q.departureElapsedSeconds = job.acceptUntil.elapsedSeconds + 1
+        q.arrivalElapsedSeconds = job.dueAt.elapsedSeconds - 1
+        #expect(MissionTiming(job, flight: q)?.tier == "Closed at launch")
+        q.feasibility = .exceedsTankCapacity
+        #expect(MissionTiming(job, flight: q) == nil)
+        q = express
+        q.destination = q.origin
+        #expect(MissionTiming(job, flight: q) == nil)
+    }
+
+    @Test @MainActor
     func rehearsalKeepsTheLoadedCostsAndBonusTiersWhileLiveOffersExpire() throws {
         let game = makeStore()
         let offer = try #require(game.state.board.offers.first { $0.destination == mars })

@@ -81,6 +81,12 @@ For silent native checks, append `SILENT_PREVIEW` to `SWIFT_ACTIVE_COMPILATION_C
 3. Sign the supply run. The hold should lose one Food and one Machinery at handoff. Close the window en route and check the countdown in the [Mac dashboard](MENU_BAR.md). Reopen after the return. Inspect the single payment, ore share, fuel and next call. On iPad repeat across a background transition.
 4. In the live planner toggle **Belt → Jupiter Trojans**. Change burn, scrub forward and back and check that the chart, heading and arrival follow the selected trip. The [loaded hull tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/HullNetworkTests.swift) check the stock Swift, Pipit and Massif against their respective targets.
 
+## Delivery timing
+
+1. Select Arcadia coolant, sell the spare machine and load ten water. On day 12 compare all three burns. Check the margin against the final deadline and the separate values for each bonus. Express should show the priority payment.
+2. Preview a flight, change the burn and scrub. Only the burn should change its arrival margin. Select Spot and check that the mission times disappear.
+3. With the same order still open on day 80, check that Economy shows a negative margin and Express still has time to spare. Compare a later launch. A window after the signing cutoff must show that the job has closed.
+
 ## Scheduled trading checks
 
 Use a separate save. **Pause** (⌘P) persists through a quit. Opening **Orders** (⌘O) holds a live quote only while the app is in the foreground. Close the desk and resume before testing an overnight run.

@@ -176,6 +176,8 @@ struct TransferPlannerView: View {
         station: StationDefinition?, plans: [TransferQuote], selected: TransferQuote?, compact: Bool
     ) -> some View {
         let padding: CGFloat = compact ? 14 : 20
+        let later = preview == nil && preferWindow ? selected.flatMap(nextWindow) : nil
+        let active = later ?? selected
         return VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: compact ? 13 : 18) {
@@ -208,13 +210,13 @@ struct TransferPlannerView: View {
                         }
                         if preview == nil {
                             if let station {
-                                let trip = preferWindow ? nextWindow(selected) ?? selected : selected
+                                let trip = later ?? selected
                                 WireAdvisory(state: store.state, destination: station.id,
                                              arrival: GameTime(elapsedSeconds: trip.arrivalElapsedSeconds),
                                              offer: offer, withinTank: trip.withinTank)
                             }
-                            cargoChoices(selected)
-                            if preferWindow, let better = nextWindow(selected) { window(current: selected, better: better) }
+                            cargoChoices(later ?? selected)
+                            if let later { window(current: selected, better: later) }
                         }
                         readout(selected)
                         if preview == nil, !preferWindow, let better = nextWindow(selected) {
@@ -228,6 +230,9 @@ struct TransferPlannerView: View {
             }
             Divider().overlay(PortPalette.seam)
             VStack(spacing: 9) {
+                if let active, let timing = MissionTiming(offer, flight: active) {
+                    MissionETA(timing: timing)
+                }
                 if preview != nil {
                     if let offer, !store.state.board.offers.contains(offer) {
                         caution("This job closed on the live board. Preview prices are frozen.")
@@ -238,7 +243,7 @@ struct TransferPlannerView: View {
                     Button("Return to live plan") { preview = nil }
                         .buttonStyle(StationKeyStyle())
                 } else {
-                    action(selected)
+                    action(selected, atWindow: later)
                 }
             }
             .padding(.horizontal, padding)
@@ -304,8 +309,16 @@ struct TransferPlannerView: View {
                             Text("\(option.fuelRequired) fuel")
                                 .font(.system(.body, design: .monospaced, weight: .bold))
                                 .foregroundStyle(option.feasibility == .feasible ? PortPalette.ink : PortPalette.warning)
-                            Text("\(option.flightDurationSeconds / 86_400) days")
+                            Text(GameTimeText.interval(option.flightDurationSeconds))
                                 .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                            if let timing = MissionTiming(offer, flight: option) {
+                                Text(timing.openAtDeparture ? timing.margin.label : "Job closed")
+                                    .font(.system(.caption, design: .monospaced, weight: .semibold))
+                                    .foregroundStyle(timing.openAtDeparture ? timing.margin.color : PortPalette.warning)
+                                    .lineLimit(1).minimumScaleFactor(0.72)
+                                    .accessibilityLabel("Delivery deadline")
+                                    .accessibilityValue(timing.openAtDeparture ? timing.margin.label : "Job closed")
+                            }
                             if let result = estimate(option) {
                                 let missed = result.contractIssue != nil
                                 Text(missed ? "No job" : result.net.netText)
@@ -389,6 +402,9 @@ struct TransferPlannerView: View {
             detail("Wait", GameTimeText.interval(waitTime))
             detail("Departure", GameTimeText.stamp(GameTime(elapsedSeconds: better.departureElapsedSeconds)))
             detail("Arrival", GameTimeText.stamp(GameTime(elapsedSeconds: better.arrivalElapsedSeconds)))
+            if let timing = MissionTiming(offer, flight: better) {
+                AccountLine("Delivery margin", timing.margin.label, color: timing.margin.color)
+            }
             if difference != 0 {
                 detail("Compared with now", "\(GameTimeText.interval(abs(difference))) \(difference > 0 ? "later" : "earlier")")
             }
@@ -471,7 +487,8 @@ struct TransferPlannerView: View {
                         saleChoice(nil, flight: flight, state: state)
                         ForEach(jobs) { job in saleChoice(job, flight: flight, state: state) }
                     }
-                    if let selected = jobs.first(where: { $0.id == offer?.id }) {
+                    if let selected = offer, jobs.contains(selected),
+                       selected.isOpen(at: GameTime(elapsedSeconds: flight.departureElapsedSeconds)) {
                         let arrival = GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)
                         let pay = selected.freightPayout(at: arrival)
                         if let guest = selected.lane.passenger, pay > 0 {
@@ -486,8 +503,9 @@ struct TransferPlannerView: View {
                         } else {
                             FreightPostingLine(offer: offer)
                             AccountLine("Deliver by", GameTimeText.deadline(offer.dueAt))
-                            Text("+\(offer.lane.earlyBonus.credits) by \(GameTimeText.deadline(offer.earlyBy)) or +\(offer.lane.priorityBonus.credits) by \(GameTimeText.deadline(offer.priorityBy)).")
-                                .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                            let timing = MissionTiming(offer, flight: flight)
+                            bonusLine("Priority", bonus: offer.lane.priorityBonus, by: offer.priorityBy, timing: timing)
+                            bonusLine("Early", bonus: offer.lane.earlyBonus, by: offer.earlyBy, timing: timing)
                         }
                     }
                 }
@@ -512,6 +530,25 @@ struct TransferPlannerView: View {
                     }
                 }
             }.padding(12).background(PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    @ViewBuilder private func bonusLine(_ name: String, bonus: Int, by cutoff: GameTime, timing: MissionTiming?) -> some View {
+        if bonus > 0 {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text("\(name) +\(bonus.credits)")
+                Spacer(minLength: 1)
+                Text(GameTimeText.deadline(cutoff))
+                if let timing, timing.openAtDeparture {
+                    let margin = DeliveryMargin(arriving: timing.arrival, by: cutoff)
+                    Text(margin.interval).fontWeight(.bold)
+                        .frame(minWidth: 65, alignment: .trailing)
+                        .foregroundStyle(margin.seconds < 0 ? PortPalette.secondaryInk : margin.color)
+                        .accessibilityLabel(margin.label)
+                }
+            }
+            .font(.system(.caption, design: .monospaced)).foregroundStyle(PortPalette.secondaryInk)
+            .lineLimit(1).minimumScaleFactor(0.7).accessibilityElement(children: .combine)
         }
     }
 
@@ -609,15 +646,16 @@ struct TransferPlannerView: View {
         }
     }
 
-    @ViewBuilder private func action(_ candidate: TransferQuote?) -> some View {
+    @ViewBuilder private func action(_ candidate: TransferQuote?, atWindow: TransferQuote?) -> some View {
         if let candidate {
-            let atWindow = preferWindow ? nextWindow(candidate) : nil
             let flight = atWindow ?? candidate
             let projection = estimate(flight)
             if store.state.orders.active != nil {
                 Button("Review active orders") { openOrders(.desk) }.buttonStyle(StationKeyStyle(primary: true))
             } else if let issue = projection?.contractIssue {
-                caution(issue.message)
+                if issue.reason != .deadlineMissed || MissionTiming(offer, flight: flight) == nil {
+                    caution(issue.message)
+                }
                 Button("Switch to spot") { offer = nil }.buttonStyle(StationKeyStyle())
             } else if let purchaseCommand, let loading, case .accepted(.bought(_, let count, let total)) = loading.result {
                 let item = purchase.map { store.catalog.good($0.commodity).lowercased() } ?? "items"
