@@ -10,6 +10,12 @@ DerivedData/
 *.dSYM
 *.profraw
 
+# Apple signing and notarization credentials
+*.p8
+*.p12
+*.mobileprovision
+*.provisionprofile
+
 # Local Codex environment configuration
 /.codex/
 

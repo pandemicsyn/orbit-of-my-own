@@ -9,6 +9,12 @@ You can build and play for free. Open `SpaceTrader.xcodeproj` in Xcode,
 choose the `SpaceTrader` scheme, select **My Mac** or an iOS simulator, and
 press **⌘R**. See [Building and verification](BUILDING.md) for more options.
 
+## Package a Mac build
+
+Run `./script/release_macos.py 0.1.0-beta.1` to create a local DMG for
+Apple silicon and Intel Macs. See [Mac releases](RELEASING.md) to sign,
+notarize and share a build through GitHub Releases.
+
 ## License
 
 The [software and documentation](LICENSE.md) use the **Functional Source
