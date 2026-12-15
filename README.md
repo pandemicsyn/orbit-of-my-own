@@ -58,7 +58,20 @@ npx skills add pandemicsyn/orbit-of-my-own --skill orbit-mcp orbit-game-master
 [Orbit MCP](.agents/skills/orbit-mcp/SKILL.md) covers access, live data and rehearsals.
 [Orbit Game Master](.agents/skills/orbit-game-master/SKILL.md) covers pacing, meaningful
 choices and economic consequences. [Try a dry run](ORBIT_MCP.md#install-the-agent-skills)
-or request a sealed surprise. The captain controls access in the game.
+or request a sealed surprise.
+
+Installing the skills gives your agent instructions. **Access starts Off every time
+you launch the game.** Open **System Wire → books icon → Agents** to choose what
+local clients running under your Mac account can do.
+
+- **Observer** can read public prices, routes, ships and news.
+- **Game Master** can also test scenarios and book a surprise without another prompt.
+  You can cancel it in **Surprises** before the news breaks.
+- **World Builder** can also propose custom content. You review and install each pack
+  yourself in **Agents**.
+
+Closing the window leaves the game running in the menu bar. Choose **Off** or quit
+the game to disconnect agents. Booked events and installed packs stay in your career.
 
 ## Play from source
 
