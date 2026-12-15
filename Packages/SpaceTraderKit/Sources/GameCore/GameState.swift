@@ -187,6 +187,7 @@ public struct GameState: Codable, Equatable, Sendable {
     public var currentTime: GameTime
     public var player: PlayerState
     public var markets: [StationID: MarketState]
+    var networkRevision: Int?
     public var activeJourney: ActiveJourney?
     public var passage: Passage?
     // Keep a signed manifest off the synchronous command stack. Only
@@ -253,6 +254,7 @@ extension GameState {
             throw CommandRejection(.invalidState, "A ship announcement is dated after this checkpoint.")
         }
         var copy = self
+        try copy.openMarkets(in: catalog)
         try copy.restoreShips(catalog: catalog)
         try copy.checkLocations(catalog: catalog)
         if let flight = copy.activeJourney { try copy.checkJourney(flight, catalog: catalog) }

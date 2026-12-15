@@ -2,7 +2,7 @@
 
 ## Shared premise
 
-The inner and outer system are not six menu skins. Each port exists because its environment makes one kind of work unusually valuable, and its authority exists to control the dangerous bottleneck that work creates. The first view of a dock should therefore explain the market before the player opens the trade panel.
+Each port exists because its environment makes one kind of work unusually valuable, and its authority exists to control the dangerous bottleneck that work creates. The first view of a dock should therefore explain the market before the player opens the trade panel.
 
 These are original settings in the game's grounded, tactile pixel-art language. They borrow the broad appeal of believable working spacecraft and strongly differentiated settlements without copying protected characters, logos, costumes, or named designs.
 
@@ -95,9 +95,23 @@ The dock is a cooperative machine room carved through blue-black ice. Patched st
 
 Palette: midnight navy, glacial cyan, oxidized steel, faded ochre, small red work lamps, cream-and-rust Jupiter bands.
 
+## Vesta · Quiet Works
+
+[Vesta Quiet Works art and prompts](ArtSource/VESTA.md)
+
+A bearing for a mine hoist has to turn for years without anyone opening its housing. On Vesta a union of machinists bought the old survey tunnels on the rim of the [Rheasilvia impact basin](https://science.nasa.gov/solar-system/asteroids/4-vesta/). They set their grinders on separate foundations across a cut in the rock. Even a tug nudging a docking clamp can ruin a finish. When the white lamps go on, the Quiet Works charter gives the measuring room the right to stop the trains.
+
+**Examiner Tova Bell** signs for the Vesta Gauge House. She still wears her flip-up loupe on the flight line. A quiet, exacting woman in her early forties, she has a knack for spotting a bent packing frame from the other side of a lock. She wants two independent supplies of ore so neither Mars nor the big mining crews can dictate price. “I’ll hear the pitch after the spindle stops. What did the crate weigh when you loaded it?”
+
+The survey workings make a good workshop and a poor source of clean feedstock. Captains bring iron ore to the lathes, water for the grinding circuit and food for the shifts. The works ships matched bearing sets in small, valuable cases and rebuilds machinery for the mines. A stoppage at Arcadia can fill the order book here. Fuel stays available from an independent tank farm, with a premium for the slow handling windows. A local cutter can always carry a sponsored parcel out. Surveyors and fitters change ships here for Ceres and Mars.
+
+The hall looks over pale ash and dark, fluted scarps under a small hard sun. Sealed violet steel ribs, champagne metal spindle housings, green coolant sight glasses and the white inspection lamps separate it from the blue mine galleries and orange furnaces. A long isolation trench cuts across the far wall of the berth. In the inspection bay a race turns under a travelling gauge. In front, an arriving captain sees the difference between the heavy ore cages and the shallow cases of polished bearings that leave.
+
+Vesta follows a separate solar ellipse. The [JPL Small-Body Database record for 4 Vesta](https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=4&full-prec=true) at JD 2461200.5 gives the values used here, rounded to 2.36137 AU, 1,325.39 days, eccentricity 0.09020 and longitude of perihelion 255.17° (node plus argument). As elsewhere in the game, the orbit is flattened into the trading plane and the opening alignment is fictional. The port and people are fiction.
+
 ## Live berths
 
-The [live scenes](ArtSource/PORTS.md) at all six stations share the same physical ship fittings and commodity containers. Local work sets the tempo of each room. Helios moves castings through a shielded furnace and vents coolant under heat stress. Venus winds produce gondolas through the cloud layer, ties them off during a lift closure and lights the gardens for the festival. Callisto runs ice sleds between the cutting face and the cracking plant, adding a second shift when a seam opens. At Ceres the rail traffic, hoist and bucket lines remain underground.
+The [live scenes](ArtSource/PORTS.md) at all seven stations share the same physical ship fittings and commodity containers. Local work sets the tempo of each room. Helios moves castings through a shielded furnace and vents coolant under heat stress. Venus winds produce gondolas through the cloud layer, ties them off during a lift closure and lights the gardens for the festival. Callisto runs ice sleds between the cutting face and the cracking plant, adding a second shift when a seam opens. At Ceres the rail traffic, hoist and bucket lines remain underground.
 
 The original 16:9 destination paintings below establish the places. The live stage has a wider field of view so the cranes, landing pads, windows and independent traffic can share the same horizon. These are the same destinations, markets, authorities and flight times. Callisto still follows Jupiter on the system map.
 

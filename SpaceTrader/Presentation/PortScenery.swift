@@ -18,6 +18,7 @@ extension PortInterior {
         case .gateway: SKColor(red: 0.08, green: 0.50, blue: 0.55, alpha: 1)
         case .aerostat: SKColor(red: 0.88, green: 0.49, blue: 0.17, alpha: 1)
         case .helios: SKColor(red: 0.77, green: 0.28, blue: 0.045, alpha: 1)
+        case .quiet: SKColor(red: 0.37, green: 0.24, blue: 0.52, alpha: 1)
         case .freeport: SKColor(red: 0.06, green: 0.36, blue: 0.67, alpha: 1)
         }
     }
@@ -41,6 +42,10 @@ extension PortInterior {
         case .helios:
             return city.opening([[(278, 86), (1060, 86), (1060, 378), (457, 378), (406, 274)]],
                                 depth: 1, name: "gallery")
+        case .quiet:
+            return city.opening([[(283, 193), (346, 133), (1594, 133), (1657, 193),
+                                  (1657, 436), (1597, 495), (345, 495), (283, 436)]],
+                                depth: 1, name: "basin")
         case .freeport:
             return city.opening([[(421, 190), (561, 118), (680, 44), (1371, 44), (1568, 181),
                                   (1575, 253), (1374, 384), (591, 350), (402, 244)]],
@@ -93,6 +98,7 @@ final class PortScenery {
         case .gateway: Gateway(art: art, city: city, exterior: exterior)
         case .aerostat: Aerostat(art: art, city: city, exterior: exterior)
         case .helios: Helios(art: art, city: city)
+        case .quiet: QuietWorks(art: art, city: city, exterior: exterior)
         case .freeport: Freeport(art: art, city: city, exterior: exterior)
         }
         traffic = PortTraffic(art: art, exterior: exterior, interior: interior)
@@ -105,6 +111,7 @@ final class PortScenery {
         case .gateway: (405, 1430)
         case .aerostat: (405, 1370)
         case .helios: (93, 1550)
+        case .quiet: (405, 1420)
         case .freeport: (93, 1390)
         case .ceres: (93, 1270)
         }
@@ -125,10 +132,11 @@ final class PortScenery {
                           CGRect(x: 0, y: 369, width: 602, height: 518)
         let right = mine ? CGRect(x: 972, y: 345, width: 564, height: 484) :
                            CGRect(x: 1122, y: 369, width: 652, height: 518)
-        nearLeft = art.sprite(interior.wings, left, width: mine ? 402 : 360,
+        let guardRail = interior == .quiet
+        nearLeft = art.sprite(interior.wings, guardRail ? CGRect(x: 0, y: 445, width: 683, height: 442) : left, width: mine ? 402 : 360,
                               parent: foreground, depth: 0, name: "foreground.left")
         nearLeft.anchorPoint = CGPoint(x: 0, y: 0)
-        nearRight = art.sprite(interior.wings, right, width: mine ? 421 : 390,
+        nearRight = art.sprite(interior.wings, guardRail ? CGRect(x: 1095, y: 445, width: 679, height: 442) : right, width: mine ? 421 : 390,
                                parent: foreground, depth: 0, name: "foreground.right")
         nearRight.anchorPoint = CGPoint(x: 1, y: 0)
     }

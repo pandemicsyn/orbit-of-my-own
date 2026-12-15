@@ -6,6 +6,7 @@ public extension GameCatalog {
     func validateFreight() throws {
         try passengerNetwork?.validate(in: self)
         try validateIndustries()
+        try validateWorkshops()
         var ids = Set<FreightLaneID>()
         func register(_ id: FreightLaneID, from: StationID, to: StationID, item: CommodityID) throws {
             guard id.isValid, ids.insert(id).inserted else {

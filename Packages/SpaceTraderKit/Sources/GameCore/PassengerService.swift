@@ -48,7 +48,7 @@ public struct PassengerNetwork: Codable, Equatable, Sendable {
         guard Set(contacts.map(\.id)).count == contacts.count,
               contacts.allSatisfy({ $0.id >= 0 && !$0.name.isEmpty && !$0.role.isEmpty }),
               ports.values.allSatisfy({ lines in
-                  lines.count <= contacts.count / PassengerOffer.partiesPerFlight &&
+                  lines.count <= contacts.count / 2 &&
                       Set(lines.map(\.destination)).count == lines.count
               }),
               routes.allSatisfy({ route in
@@ -160,9 +160,12 @@ public extension GameState {
         let served = Set(taken.flatMap(\.partyIDs))
         let departures = network.routes.filter { $0.origin == origin }
         let localCount = departures.filter { $0.service == .local }.count
+        // Every destination gets a solo traveller and a later shift. Assign
+        // remaining contacts to today's crews without double-booking a lead.
+        let crews = network.contacts.count - departures.count * 2
+        guard crews >= 0 else { return [] }
         return departures.enumerated().compactMap { index, route in
-            guard index < network.contacts.count / PassengerOffer.partiesPerFlight,
-                  (1...100_000).contains(route.fare) else { return nil }
+            guard (1...100_000).contains(route.fare) else { return nil }
             let event = liveEvents.first { event in
                 switch event.kind {
                 case .festival, .migration, .convoy, .yard, .lift, .ice:
@@ -176,7 +179,7 @@ public extension GameState {
             let rush = news != nil
             let long = route.service == .longRange
             let seed = rotation &+ (UInt64(index) &* 17)
-            let offset = Int(rotation % UInt64(network.contacts.count)) + index * PassengerOffer.partiesPerFlight
+            let offset = Int(rotation % UInt64(network.contacts.count)) + index * 2 + min(index, crews)
             let demand = Int(seed % 4)
             let extra = Int((seed / 7) % 4)
             let crew = long ? 2 + demand : 1 + demand / 2
@@ -186,8 +189,9 @@ public extension GameState {
             // Preserve a port's only local connection for short-range ships.
             let quiet = !rush && (long || localCount > 1) && seed % 13 == 12
             let parties = sizes.enumerated().compactMap { slot, size -> PassengerParty? in
-                if quiet && slot < 2 { return nil }
-                let lead = network.contacts[(offset + slot) % network.contacts.count]
+                if quiet && slot < 2 || index >= crews && slot == 1 { return nil }
+                let contact = index >= crews && slot == 2 ? 1 : slot
+                let lead = network.contacts[(offset + contact) % network.contacts.count]
                 guard !served.contains(lead.id) else { return nil }
                 let label = [lead.role, route.purpose, route.shift][slot]
                 // Solo travelers only need a carry-on. Some crews share a

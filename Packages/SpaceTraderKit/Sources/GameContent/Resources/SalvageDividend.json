@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "namespace": "orbit.salvage",
-  "revision": 1,
+  "revision": 2,
   "title": "Salvage dividend",
   "stories": [
     {
@@ -9,7 +9,7 @@
       "slot": "scrap",
       "scope": "System",
       "headline": "Salvage dividend",
-      "report": "All six exchanges have agreed to grade retired hulls as iron ore. Breakers will sell their first cut in the outer ports. Expect cheaper ore as the scrap reaches the inner yards.",
+      "report": "All seven exchanges have agreed to grade retired hulls as iron ore. Breakers will sell their first cut in the outer ports. Expect cheaper ore as the scrap reaches the inner yards.",
       "update": "The salvage crews have opened the first hulls. Iron is reaching the outer exchanges first and moving inward. Check the local release date before loading ore.",
       "resolution": "The last retired hull has cleared the breakers. Ore buyers are looking to the mines again.",
       "leadDays": 300,
@@ -18,6 +18,7 @@
       "impacts": [
         { "station": "station.callisto-freeport", "commodity": "commodity.ore", "supplyMilliPerDay": 260, "batchUnits": 140, "delayDays": 0 },
         { "station": "station.ceres-mining-one", "commodity": "commodity.ore", "supplyMilliPerDay": 260, "batchUnits": 140, "delayDays": 74 },
+        { "station": "station.vesta-quiet-works", "commodity": "commodity.ore", "supplyMilliPerDay": 260, "batchUnits": 140, "delayDays": 111 },
         { "station": "station.mars-arcadia-exchange", "commodity": "commodity.ore", "supplyMilliPerDay": 260, "batchUnits": 140, "delayDays": 148 },
         { "station": "station.earth-luna-gateway", "commodity": "commodity.ore", "supplyMilliPerDay": 260, "batchUnits": 140, "delayDays": 222 },
         { "station": "station.venus-aerostat-exchange", "commodity": "commodity.ore", "supplyMilliPerDay": 260, "batchUnits": 140, "delayDays": 296 },

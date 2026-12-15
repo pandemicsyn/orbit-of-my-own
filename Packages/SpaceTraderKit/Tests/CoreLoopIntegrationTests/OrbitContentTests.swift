@@ -42,22 +42,22 @@ extension OrderTestRun {
 
 struct OrbitContentTests {
     @Test(arguments: [1, 31, 812, 998])
-    func salvageReplaysTheOriginalSwiftDefinition(seed: UInt64) throws {
+    func salvageReplaysThePublishedTimetableIncludingVesta(seed: UInt64) throws {
         var run = try OrderTestRun(seed: seed)
         try run.openWire()
         let index = try #require(run.catalog.stories.firstIndex { $0.kind == .scrap })
         let story = run.catalog.stories[index]
         #expect(story.source?.namespace == "orbit.salvage")
-        let ports = ["callisto-freeport", "ceres-mining-one", "mars-arcadia-exchange", "earth-luna-gateway",
+        let ports = ["callisto-freeport", "ceres-mining-one", "vesta-quiet-works", "mars-arcadia-exchange", "earth-luna-gateway",
                      "venus-aerostat-exchange", "mercury-helios-forge"].map { StationID(rawValue: "station." + $0) }
         var control = run
         var original = WorldStory(
             .scrap, .system, "Salvage dividend",
-            "All six exchanges have agreed to grade retired hulls as iron ore. Breakers will sell their first cut in the outer ports. Expect cheaper ore as the scrap reaches the inner yards.",
+            "All seven exchanges have agreed to grade retired hulls as iron ore. Breakers will sell their first cut in the outer ports. Expect cheaper ore as the scrap reaches the inner yards.",
             update: "The salvage crews have opened the first hulls. Iron is reaching the outer exchanges first and moving inward. Check the local release date before loading ore.",
             resolution: "The last retired hull has cleared the breakers. Ore buyers are looking to the mines again.",
             lead: 300, duration: 710, recovery: 180,
-            impacts: ports.enumerated().map { .init($1, ore, supply: 260, batch: 140, delay: $0 * 74) }
+            impacts: ports.enumerated().map { .init($1, ore, supply: 260, batch: 140, delay: [0, 74, 111, 148, 222, 296, 370][$0]) }
         )
         original.source = story.source
         #expect(original == story)

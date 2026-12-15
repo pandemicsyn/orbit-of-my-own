@@ -165,12 +165,12 @@ extension MarketState {
         let day = CoreLoopCommandHandler.gameDaySeconds
         let days = time.elapsedSeconds / day - lastUpdatedAt.elapsedSeconds / day
         var copy = self
-        let line = operatingLine(in: catalog)
-        if let line {
+        let lines = productionLines(in: catalog)
+        for line in lines {
             try copy.advanceProduction(line, through: time, catalog: catalog,
                                        reservation: reservation, events: events, sample: sample)
         }
-        for (id, listing) in listings where id != line?.input && id != line?.output {
+        for (id, listing) in listings where !lines.contains(where: { id == $0.input || id == $0.output }) {
             guard let original = definition.marketRules[id] else { throw CommandRejection.arithmetic }
             let rule = baseRule(original, for: id, in: catalog)
             let reserved = reservedSpace(for: id, reservation: reservation, catalog: catalog)

@@ -14,6 +14,7 @@ public enum PortInterior: String, CaseIterable, Sendable {
     case gateway = "port.earth-luna.gateway.background"
     case aerostat = "port.venus.aerostat.background"
     case helios = "port.mercury.helios.background"
+    case quiet = "port.vesta.quiet.background"
     case freeport = "port.callisto.freeport.background"
 
     private func layer(_ name: String) -> AssetID {
@@ -46,9 +47,10 @@ public enum AssetManifest {
     public static let ceresOre = AssetID(rawValue: "port.ceres.ore")
     public static let ceresEquipment = AssetID(rawValue: "port.ceres.equipment")
     public static let dockLoads = AssetID(rawValue: "port.dock.loads")
+    public static let bearingCases = AssetID(rawValue: "port.dock.bearings")
     public static let dockShields = AssetID(rawValue: "port.dock.shields")
     public static let dockEquipment = [
-        dockLoads, dockShields,
+        dockLoads, bearingCases, dockShields,
         ceresHoist, ceresCoupler, ceresPickets, ceresOre, ceresEquipment, ceresRefinery
     ]
     public static let interiors = PortInterior.allCases.flatMap {
@@ -67,6 +69,8 @@ public enum AssetManifest {
     public static let mercuryTradeAuthority = AssetID(rawValue: "character.mercury.trade-authority")
     public static let venusTradeAuthority = AssetID(rawValue: "character.venus.trade-authority")
     public static let callistoTradeAuthority = AssetID(rawValue: "character.callisto.trade-authority")
+    public static let vestaTradeAuthority = AssetID(rawValue: "character.vesta.trade-authority")
+    public static let vestaSurface = AssetID(rawValue: "body.vesta.surface")
     public static let earthSurface = AssetID(rawValue: "body.earth.surface")
     public static let marsSurface = AssetID(rawValue: "body.mars.surface")
     public static let ceresSurface = AssetID(rawValue: "body.ceres.surface")
@@ -75,6 +79,7 @@ public enum AssetManifest {
     public static let jupiterSurface = AssetID(rawValue: "body.jupiter.surface")
 
     public static let commodityIcons: [CommodityID: AssetID] = [
+        .bearings: AssetID(rawValue: "commodity.bearings.icon"),
         CommodityID(rawValue: "commodity.ore"): AssetID(rawValue: "commodity.ore.icon"),
         CommodityID(rawValue: "commodity.mail"): AssetID(rawValue: "commodity.mail.icon"),
         CommodityID(rawValue: "commodity.water"): AssetID(rawValue: "commodity.water.icon"),
@@ -112,6 +117,8 @@ public enum AssetManifest {
         mercuryTradeAuthority,
         venusTradeAuthority,
         callistoTradeAuthority,
+        vestaTradeAuthority,
+        vestaSurface,
         earthSurface,
         marsSurface,
         ceresSurface,

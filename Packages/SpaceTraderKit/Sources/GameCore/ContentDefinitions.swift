@@ -151,6 +151,8 @@ public struct GameCatalog: Codable, Equatable, Sendable {
     public var passengerNetwork: PassengerNetwork?
     public var stories: [WorldStory]
     public internal(set) var contentPacks: [ContentPin] = []
+    public package(set) var expansions: [MarketExpansion] = []
+    public package(set) var workshops: [Workshop] = []
     public package(set) var industries: [IndustrySite] = []
     public package(set) var supplyPrograms: [SupplyProgram] = []
     var surpriseTemplates: [OrbitDocument.Story] = []

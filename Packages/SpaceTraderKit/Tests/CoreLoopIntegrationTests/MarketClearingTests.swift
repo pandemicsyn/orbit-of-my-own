@@ -35,7 +35,7 @@ struct MarketClearingTests {
                 }
             }
         }
-        #expect(listings == 36)
+        #expect(listings == scenario.catalog.stations.count * scenario.catalog.commodities.count)
     }
 
     @Test
@@ -106,7 +106,7 @@ struct MarketClearingTests {
                 if listing.stock > 0, listing.stock < rule.storageCapacity { interior += 1 }
             }
         }
-        #expect(interior == 36)
+        #expect(interior == scenario.catalog.stations.count * scenario.catalog.commodities.count)
         let distant = handler.transition(for: .advanceTime(to: GameTime(elapsedSeconds: .max)), from: pieces, catalog: scenario.catalog)
         #expect(distant.result.wasAccepted)
         #expect(distant.state.currentTime.elapsedSeconds == Int64.max)

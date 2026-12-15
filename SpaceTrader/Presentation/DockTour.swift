@@ -441,6 +441,7 @@ struct DockVisit: Equatable, Sendable {
         case .gateway: [.yard, .foundry, .strike]
         case .aerostat: [.festival, .lift, .printer]
         case .helios: [.heat, .foundry, .strike]
+        case .quiet: [.foundry, .strike]
         case .freeport: [.ice, .orchard, .strike]
         case .ceres: [.conveyor, .orchard, .strike]
         case nil: []
@@ -452,11 +453,17 @@ struct DockVisit: Equatable, Sendable {
         var scenario = GameContent.coreLoop
         guard let model = scenario.catalog.hulls[hull],
               let id = scenario.initialState.player.activeShip else { return nil }
-        // Seed 8 schedules a Freeport walkout in its opening season.
-        let freeportStrike = event == .strike && scenario.catalog.stations[port]?.interior == .freeport
-        scenario.initialState.worldSeed = freeportStrike ? 8 : 31
+        scenario.initialState.worldSeed = 31
         if let event {
-            guard let shift = find(event, in: scenario) else { return nil }
+            // Preview this port's walkout in the normal labor slot. A fixed
+            // seed can miss a given dock for the entire repeating calendar.
+            var preview = scenario
+            if event == .strike {
+                preview.catalog.stories.removeAll { story in
+                    story.kind == .strike && !story.impacts.contains { $0.station == port }
+                }
+            }
+            guard let shift = find(event, in: preview) else { return nil }
             scenario.initialState = shift
         }
         let part = system.flatMap { model.systems.contains($0) ? $0 : nil }

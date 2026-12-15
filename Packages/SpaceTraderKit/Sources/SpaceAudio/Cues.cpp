@@ -241,6 +241,7 @@ struct Patch {
         case STAerostatCall: signature(574, 981, "0010010101"); break;
         case STHeliosCall:   signature(738, 1072, "101110010001"); break;
         case STFreeportCall: signature(376, 535, "11001101"); break;
+        case STQuietWorksCall: signature(629, 457, "10011001"); break;
         case STHoist: servo(0, 1.47, 347, .78, .09); break;
         case STLatch: latch(0, .58, 1.09, 0); latch(.167, .38, .87, 0); break;
         case STOre:

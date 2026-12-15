@@ -37,6 +37,10 @@ extension ShippingNetwork {
              outbound: ("Ice claims hearing", "Cutter crew"), back: ("Mine rescue training", "Refinery rotation"))
         link(mercury, callisto, .longRange, 670, 33, 143,
              outbound: ("Outer moons survey", "Seismic team"), back: ("Solar physics conference", "Coolant plant crew"))
+        link(ceres, vesta, .local, 465, 24, 103,
+             outbound: ("Gauge House apprentices", "Winch technicians"), back: ("Cutter inspection", "Mine fitters"))
+        link(mars, vesta, .local, 470, 22, 97,
+             outbound: ("Bearing trials", "Surveyors on rotation"), back: ("Arcadia certification", "Factory installers"))
         return PassengerNetwork(routes: routes, contacts: PassengerProfile.all.map {
             .init(id: $0.id, name: $0.name, role: $0.role)
         })

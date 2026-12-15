@@ -197,8 +197,8 @@ struct WorldEventsTests {
         try run.start()
         let storm = try run.next(.storm)
         #expect(storm.scope == .system)
-        #expect(storm.impacts.map(\.station) == [mercury, venus, earth, mars, ceres, callisto])
-        #expect(storm.impacts.count == 6)
+        #expect(storm.impacts.map(\.station) == [mercury, venus, earth, mars, StationID(rawValue: "station.vesta-quiet-works"), ceres, callisto])
+        #expect(storm.impacts.count == 7)
         #expect(storm.orders.count == 2)
         for (near, far) in zip(storm.impacts, storm.impacts.dropFirst()) {
             #expect(near.demand > far.demand)
@@ -221,7 +221,7 @@ struct WorldEventsTests {
         #expect(observed.listing.stockMilli < fuel.listing.stockMilli)
         #expect(observed.bid! > fuel.bid!)
         let seats = planner.starlinerOptions(for: run.state, catalog: run.catalog)
-        #expect(seats.count == 5)
+        #expect(seats.count == run.catalog.stations.count - 1)
         #expect(seats[earth]?.cheapest.charge == 120)
         #expect(run.catalog.stations[mercury]?.services.propellantUnitPrice == 20)
     }

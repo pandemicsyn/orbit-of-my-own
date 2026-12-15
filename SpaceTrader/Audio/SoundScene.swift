@@ -12,6 +12,7 @@ extension PortInterior {
         case .aerostat: STAerostat
         case .helios: STHelios
         case .freeport: STFreeport
+        case .quiet: STQuietWorks
         }
     }
 
@@ -23,6 +24,7 @@ extension PortInterior {
         case .aerostat: STAerostatCall
         case .helios: STHeliosCall
         case .freeport: STFreeportCall
+        case .quiet: STQuietWorksCall
         }
     }
 
@@ -34,6 +36,7 @@ extension PortInterior {
         case .gateway: "Gateway to inbound. Pressure equalized. Earthside concourse is open."
         case .aerostat: "Aerostat Control. Lines secure above the clouds."
         case .helios: "Helios Control. Sunshields locked. You’re clear to disembark."
+        case .quiet: "Vesta Gauge House. Cut the drive, please. We’re taking a reading."
         case .freeport: "Freeport receiving. Welcome to Callisto. The ice crews have the line."
         }
     }

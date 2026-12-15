@@ -49,7 +49,7 @@ struct Voice {
         r = event.gain * std::sqrt(1 + event.pan);
         release = 1;
         retiring = false;
-        wait = (cue >= STCeresCall && cue <= STFreeportCall) ? int(.64 * rate) : 0;
+        wait = (cue >= STCeresCall && cue < STHoist) ? int(.64 * rate) : 0;
     }
 
     void mix(Stereo& out, float bed, float keys, float signals, float machinery) {

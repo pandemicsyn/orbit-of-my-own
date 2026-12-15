@@ -332,7 +332,7 @@ struct SoundTests {
             for frame in 361...600 { scene.update(Double(frame) / 12) }
             #expect(track.played == events)
         }
-        #expect(ports.count == 6 && calls.count == 6 && texts.count == 6)
+        #expect(ports.count == game.catalog.stations.count && calls.count == ports.count && texts.count == ports.count)
         #expect(Set(Shipbuilder.factoryBuilders.map { $0.cabin.rawValue }).count == 4)
         // Every current hull has its own sound. Future variants can
         // deliberately share one by naming the same profile.

@@ -4,7 +4,7 @@ public struct ProductionLine: Codable, Equatable, Sendable {
     public let input, output: CommodityID
     public let inputMilliPerDay: Int
     public let outputPerInput: Int
-    let inputPerBatch: Int
+    public let inputPerBatch: Int
 
     package init(input: CommodityID, output: CommodityID, inputMilliPerDay: Int, outputPerInput: Int, inputPerBatch: Int = 1) {
         self.inputPerBatch = inputPerBatch
@@ -108,9 +108,15 @@ extension MarketState {
         listings[line.output] = run.product
     }
 
+    func productionLines(in catalog: GameCatalog) -> [ProductionLine] {
+        var lines = operatingLine(in: catalog).map { [$0] } ?? []
+        for site in catalog.workshops where site.station == station { lines.append(site.recipe) }
+        return lines
+    }
+
     func production(at date: GameTime, catalog: GameCatalog, events: [WorldEvent],
-                    reservation: FreightOffer?) throws -> ProductionLine.Flow? {
-        guard let line = operatingLine(in: catalog) else { return nil }
+                    reservation: FreightOffer?, line selected: ProductionLine? = nil) throws -> ProductionLine.Flow? {
+        guard let line = selected ?? productionLines(in: catalog).first else { return nil }
         var run = try ProductionPeriod(line, market: self, catalog: catalog, events: events, reservation: reservation)
         let (supply, demand) = try run.rates(at: date)
         return line.run(input: &run.source, output: &run.product, supply: supply, demand: demand)
@@ -122,8 +128,8 @@ extension MarketState {
             throw CommandRejection(.unknownCommodity, "This station does not trade this cargo.")
         }
         var effective = baseRule(rule, for: item, in: catalog).adjusted(at: station, for: item, on: date, events: events)
-        if let line = operatingLine(in: catalog), item == line.input || item == line.output,
-           let flow = try production(at: date, catalog: catalog, events: events, reservation: reservation) {
+        if let line = productionLines(in: catalog).first(where: { item == $0.input || item == $0.output }),
+           let flow = try production(at: date, catalog: catalog, events: events, reservation: reservation, line: line) {
             if item == line.input {
                 effective.consumptionMilliPerDay = try checkedCredits(Int128(effective.consumptionMilliPerDay) + Int128(flow.inputMilli))
             } else {

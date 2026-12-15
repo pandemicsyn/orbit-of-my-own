@@ -1,6 +1,6 @@
 import Foundation
 import GameContent
-import GameCore
+@testable import GameCore
 import OrbitalMechanics
 import Testing
 
@@ -90,7 +90,21 @@ struct HullNetworkTests {
                             }
                             previous = quote
                             if let light = empty[profile] {
-                                #expect(quote.fuelRequired > light.fuelRequired, "\(context)")
+                                // The short Vesta crossing can round a few seats and an
+                                // empty cabin to the same whole tank unit. Fixed-timetable
+                                // drives must still pay strictly more before rounding.
+                                let units = count * item.cargoUnitsPerItem
+                                let dry = ship.configuration.performance(for: model, payload: 0, burn: profile, fuelPenalty: 0)
+                                let full = ship.configuration.performance(for: model, payload: units, burn: profile, fuelPenalty: 0)
+                                #expect(full.fuelScale > dry.fuelScale, "\(context)")
+                                if dry.coastBias == full.coastBias {
+                                    let ratio = full.fuelScale / dry.fuelScale
+                                    let lower = Double(light.fuelRequired - 1) * ratio
+                                    let upper = ceil(Double(light.fuelRequired) * ratio)
+                                    #expect(Double(quote.fuelRequired) > lower && Double(quote.fuelRequired) <= upper, "\(context)")
+                                } else {
+                                    #expect(quote.fuelRequired > light.fuelRequired, "\(context)")
+                                }
                                 #expect(quote.flightDurationSeconds >= light.flightDurationSeconds, "\(context)")
                             } else {
                                 empty[profile] = quote

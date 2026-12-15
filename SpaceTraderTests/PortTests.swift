@@ -173,6 +173,7 @@ extension SpaceTraderTests {
         case .aerostat: "gondola.west"
         case .helios: "ladle"
         case .freeport: "iceLift"
+        case .quiet: "race"
         }
         let local = try #require(scene.childNode(withName: "//" + name))
         let start = local.position
@@ -231,7 +232,7 @@ extension SpaceTraderTests {
     private enum NoReport: Error { case missing(WorldEventKind) }
 
     @Test
-    func shuttersOpenOnLocalTimeAndFollowTheSameFlareAcrossAllSixPorts() throws {
+    func shuttersOpenOnLocalTimeAndFollowTheSameFlareAcrossAllPorts() throws {
         let (issuedState, story, catalog) = try issued(.storm)
         var state = issuedState
         var strengths = [CGFloat]()
@@ -255,7 +256,7 @@ extension SpaceTraderTests {
             scene.configure(try berth(port, state: state), signal: nil, reduced: true)
             #expect(shield.isHidden)
         }
-        #expect(strengths.count == 6)
+        #expect(strengths.count == catalog.stations.count)
         #expect(zip(strengths, strengths.dropFirst()).allSatisfy { $0 > $1 })
     }
 

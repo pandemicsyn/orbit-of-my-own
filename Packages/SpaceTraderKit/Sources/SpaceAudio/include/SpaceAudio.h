@@ -12,7 +12,7 @@ extern "C" {
 enum { STSampleRate = 48000 };
 
 typedef enum {
-    STSilence, STCeres, STArcadia, STGateway, STAerostat, STHelios, STFreeport,
+    STSilence, STCeres, STArcadia, STGateway, STAerostat, STHelios, STFreeport, STQuietWorks,
     STPacket, STFreight, STHeavy, STTanker, STLiner,
     STCourier, STColdChain, STMedium, STCarrier, STTwoSeat, STTouring, STOpenFrame,
     STShuttle, STJumper, STSpaceCount
@@ -22,7 +22,7 @@ typedef enum {
     STKey, STSelect, STOpen, STClose, STPause, STResume, STTrade, STConfirm,
     STReject, STTransmit, STDeparture, STDocking,
     STPrice, STStopped, STMessage, STWire, STSummary,
-    STCeresCall, STArcadiaCall, STGatewayCall, STAerostatCall, STHeliosCall, STFreeportCall,
+    STCeresCall, STArcadiaCall, STGatewayCall, STAerostatCall, STHeliosCall, STFreeportCall, STQuietWorksCall,
     STHoist, STLatch, STOre, STPump, STFit, STRail, STWeld, STFan, STCoolant, STGantry,
     STCueCount
 } STCue;

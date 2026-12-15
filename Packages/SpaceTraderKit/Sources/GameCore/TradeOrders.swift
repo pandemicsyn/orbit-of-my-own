@@ -180,7 +180,7 @@ public struct OrderEntry: Codable, Equatable, Sendable, Identifiable {
 }
 
 public struct CaptainOrders: Codable, Equatable, Sendable {
-    public static let maximumWatches = 12
+    public static let maximumWatches = 14
     static let historyLimit = 48
     public internal(set) var paused = false
     public internal(set) var active: OrderRun?

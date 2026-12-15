@@ -2,7 +2,7 @@ import Foundation
 import GameCore
 
 public enum GameContent {
-    /// The deterministic six-port freight scenario.
+    /// The deterministic seven-port freight scenario.
     public static let coreLoop = makeScenario(registration: false)
     public static let newCareer = makeScenario(registration: true)
 
@@ -12,6 +12,7 @@ public enum GameContent {
         let venus = CelestialBodyID(rawValue: "body.venus")
         let mars = CelestialBodyID(rawValue: "body.mars")
         let ceres = CelestialBodyID(rawValue: "body.ceres")
+        let vesta = CelestialBodyID(rawValue: "body.vesta")
         let jupiter = CelestialBodyID(rawValue: "body.jupiter")
 
         let ceresStation = StationID(rawValue: "station.ceres-mining-one")
@@ -19,6 +20,7 @@ public enum GameContent {
         let earthStation = StationID(rawValue: "station.earth-luna-gateway")
         let mercuryStation = StationID(rawValue: "station.mercury-helios-forge")
         let venusStation = StationID(rawValue: "station.venus-aerostat-exchange")
+        let works = StationID(rawValue: "station.vesta-quiet-works")
         let callistoStation = StationID(rawValue: "station.callisto-freeport")
 
         let ship = ShipID(rawValue: registration ? "ship.player.1" : "ship.player.cicada")
@@ -33,11 +35,12 @@ public enum GameContent {
         let mail = CommodityID(rawValue: "commodity.mail")
         let network = ShippingNetwork(
             mercury: mercuryStation, venus: venusStation, earth: earthStation,
-            mars: marsStation, ceres: ceresStation, callisto: callistoStation,
+            mars: marsStation, ceres: ceresStation, vesta: works, callisto: callistoStation,
             ore: ore, mail: mail, water: water, food: food, machinery: machinery, cells: propellantCells
         )
 
         let commodities = [
+            CommodityDefinition(id: .bearings, displayName: "Bearing Sets", cargoUnitsPerItem: 2),
             CommodityDefinition(id: ore, displayName: "Iron Ore", cargoUnitsPerItem: 1),
             CommodityDefinition(id: mail, displayName: "Mail Pods", cargoUnitsPerItem: 1),
             CommodityDefinition(id: water, displayName: "Water", cargoUnitsPerItem: 2),
@@ -97,6 +100,15 @@ public enum GameContent {
                 phaseAtEpochRadians: 4.1,
                 eccentricity: 0.07914,
                 longitudeOfPerihelionRadians: 152.98 * .pi / 180
+            ),
+            CelestialBodyDefinition(
+                id: vesta,
+                displayName: "Vesta",
+                orbitalRadiusAstronomicalUnits: 2.36137,
+                orbitalPeriodSeconds: 114_513_696,
+                phaseAtEpochRadians: 3.57,
+                eccentricity: 0.09020,
+                longitudeOfPerihelionRadians: 255.17 * .pi / 180
             ),
             CelestialBodyDefinition(
                 id: jupiter,
@@ -272,7 +284,7 @@ public enum GameContent {
             ),
         ]
 
-        let stations = [
+        var stations = [
             StationDefinition(
                 id: ceresStation,
                 displayName: "Ceres Mining Station One",
@@ -369,7 +381,28 @@ public enum GameContent {
             ),
         ]
 
+        for index in stations.indices {
+            stations[index].marketRules[.bearings] = network.bearingRule(at: stations[index].id)
+        }
+        stations.append(StationDefinition(
+            id: network.vesta, displayName: "Vesta Quiet Works", body: vesta,
+            marketRules: network.vestaRules,
+            services: StationServiceDefinition(propellantUnitPrice: 15),
+            visualIdentity: StationVisualIdentity(
+                theme: "Precision bearings in an isolated workshop above Rheasilvia",
+                backgroundAssetName: "port.vesta.quiet.background",
+                authorityPortraitAssetName: "character.vesta.trade-authority",
+                mapIconAssetName: "body.vesta.surface"
+            )
+        ))
+
         let characters = [
+            CharacterDefinition(
+                id: CharacterID(rawValue: "character.vesta.trade-authority"),
+                displayName: "Examiner Tova Bell",
+                role: "Vesta Gauge House",
+                station: network.vesta
+            ),
             CharacterDefinition(
                 id: CharacterID(rawValue: "character.ceres.trade-authority"),
                 displayName: "Controller Imani Vale",
@@ -457,7 +490,7 @@ public enum GameContent {
                 FreightLane("Arcadia grid reserve", id: "arcadia-grid-reserve", from: callistoStation, to: marsStation, cargo: propellantCells,
                             quantity: 20, reserve: 195, payment: 1_730, days: 192, earlyDays: 139, earlyBonus: 145,
                             priorityDays: 102, priorityBonus: 355),
-            ] + network.orders + network.cabinAndLiftJobs,
+            ] + network.orders + network.cabinAndLiftJobs + network.worksOrders,
             starliners: network.services, stories: network.stories
         )
 
@@ -465,6 +498,8 @@ public enum GameContent {
         catalog.passengerNetwork = network.passengerNetwork
         catalog.supplyPrograms = network.supplyPrograms
         catalog.industries = network.industries
+        catalog.workshops = [network.spindleRoom]
+        catalog.expansions = [network.expansion]
         if registration {
             catalog.firstRegistration = ship
             catalog.starts = network.starts
@@ -576,6 +611,8 @@ public enum GameContent {
             activeJourney: nil
         )
 
+        do { try state.openMarkets(in: catalog) }
+        catch { preconditionFailure("Invalid opening inventory: \(error)") }
         state.board = .posted(for: state, catalog: catalog)
         return GameScenario(catalog: catalog, initialState: state)
     }

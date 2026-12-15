@@ -91,6 +91,7 @@
 		B00000000000000000000254 /* DockMachinery.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000154 /* DockMachinery.swift */; };
 		B00000000000000000000255 /* CeresMine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000155 /* CeresMine.swift */; };
 		B00000000000000000000256 /* Arcadia.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000156 /* Arcadia.swift */; };
+		511DB52B6DDDE3E4CCCA4652 /* QuietWorks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92E9F084D91D18C8BD99CEDA /* QuietWorks.swift */; };
 		B00000000000000000000257 /* Gateway.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000157 /* Gateway.swift */; };
 		B00000000000000000000258 /* Aerostat.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000158 /* Aerostat.swift */; };
 		B00000000000000000000259 /* Helios.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000159 /* Helios.swift */; };
@@ -202,6 +203,7 @@
 		B00000000000000000000154 /* DockMachinery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockMachinery.swift; sourceTree = "<group>"; };
 		B00000000000000000000155 /* CeresMine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CeresMine.swift; sourceTree = "<group>"; };
 		B00000000000000000000156 /* Arcadia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Arcadia.swift; sourceTree = "<group>"; };
+		92E9F084D91D18C8BD99CEDA /* QuietWorks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietWorks.swift; sourceTree = "<group>"; };
 		B00000000000000000000157 /* Gateway.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Gateway.swift; sourceTree = "<group>"; };
 		B00000000000000000000158 /* Aerostat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Aerostat.swift; sourceTree = "<group>"; };
 		B00000000000000000000159 /* Helios.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Helios.swift; sourceTree = "<group>"; };
@@ -367,6 +369,7 @@
 				B00000000000000000000154 /* DockMachinery.swift */,
 				B00000000000000000000155 /* CeresMine.swift */,
 				B00000000000000000000156 /* Arcadia.swift */,
+				92E9F084D91D18C8BD99CEDA /* QuietWorks.swift */,
 				B00000000000000000000157 /* Gateway.swift */,
 				B00000000000000000000158 /* Aerostat.swift */,
 				B00000000000000000000159 /* Helios.swift */,
@@ -586,6 +589,7 @@
 				B00000000000000000000254 /* DockMachinery.swift in Sources */,
 				B00000000000000000000255 /* CeresMine.swift in Sources */,
 				B00000000000000000000256 /* Arcadia.swift in Sources */,
+				511DB52B6DDDE3E4CCCA4652 /* QuietWorks.swift in Sources */,
 				B00000000000000000000257 /* Gateway.swift in Sources */,
 				B00000000000000000000258 /* Aerostat.swift in Sources */,
 				B00000000000000000000259 /* Helios.swift in Sources */,

@@ -8,7 +8,7 @@ public extension FreightLaneID {
 
 /// Dealers and service schedules share the station IDs used by this scenario.
 struct ShippingNetwork {
-    let mercury, venus, earth, mars, ceres, callisto: StationID
+    let mercury, venus, earth, mars, ceres, vesta, callisto: StationID
     let ore, mail, water, food, machinery, cells: CommodityID
 
     var models: [ShipHullDefinition] {
@@ -119,6 +119,8 @@ struct ShippingNetwork {
             StarlinerService(mars, ceres, every: 60, fare: 150),
             StarlinerService(earth, ceres, every: 90, fare: 165),
             StarlinerService(ceres, callisto, every: 90, fare: 230),
+            StarlinerService(ceres, vesta, every: 45, fare: 115),
+            StarlinerService(mars, vesta, every: 60, fare: 145),
         ]
     }
 

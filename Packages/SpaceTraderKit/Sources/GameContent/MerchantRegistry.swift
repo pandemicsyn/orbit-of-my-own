@@ -4,7 +4,7 @@ import GameCore
 extension ShippingNetwork {
     func registry(projects: [StationProject]) -> MerchantRegistry {
         MerchantRegistry(
-            homes: [earth, mars, ceres, venus, mercury, callisto],
+            homes: [earth, mars, ceres, venus, mercury, callisto, vesta],
             earth: earth, ceres: ceres, venus: venus, mail: mail,
             postcardPrompt: .gardens, milestones: milestones + projects.flatMap(\.milestones),
             commissions: [

@@ -57,6 +57,7 @@ extension PortInterior {
         case .aerostat: ("food", "water")
         case .helios: ("ore", "machinery")
         case .freeport: ("water", "fuel")
+        case .quiet: ("ore", "bearings")
         }
         return (.init(rawValue: "commodity." + ids.0), .init(rawValue: "commodity." + ids.1))
     }
@@ -70,6 +71,7 @@ extension PortInterior {
         case .aerostat: 550
         case .helios: 558
         case .freeport: 576
+        case .quiet: 562
         }
     }
 }
@@ -93,13 +95,14 @@ struct BerthState: Equatable {
         let throughput: CGFloat
     }
     let refinery: Refinery?
+    let spindleRunning: Bool
     var departure: GameTime?
 
     var isMassif: Bool { finish.design.rig == .oreBins }
     var hasRoofHatch: Bool { finish.design.rig == .packetHatch }
     var strike: Bool { events.contains(.strike) }
     var lineStopped: Bool {
-        strike || (interior == .ceres && events.contains(.conveyor)) ||
+        strike || (interior == .quiet && !spindleRunning) || (interior == .ceres && events.contains(.conveyor)) ||
             (interior == .aerostat && events.contains(.lift))
     }
 
@@ -107,6 +110,7 @@ struct BerthState: Equatable {
           design: ShipDesign? = nil, catalog: GameCatalog = GameContent.newCareer.catalog, paint: ShipLivery? = nil) {
         guard let interior = station.interior else { return nil }
         self.interior = interior
+        spindleRunning = interior == .quiet && (state.production(at: station.id, catalog: catalog)?.outputMilli ?? 0) > 0
         if interior == .ceres, let project = catalog.projects[station.id],
            let work = state.markets[station.id]?.project, work.projectID == project.id {
             let rate = state.production(at: station.id, catalog: catalog)?.inputMilli ?? 0

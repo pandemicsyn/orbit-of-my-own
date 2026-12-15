@@ -42,17 +42,17 @@ struct GameContentTests {
         let second = GameContent.coreLoop
 
         #expect(first == second)
-        #expect(first.catalog.commodities.count == 6)
-        #expect(first.catalog.bodies.count == 6)
-        #expect(first.catalog.stations.count == 6)
-        #expect(first.catalog.characters.count == 6)
-        #expect(first.initialState.markets.count == 6)
+        #expect(first.catalog.commodities.count == 7)
+        #expect(first.catalog.bodies.count == 7)
+        #expect(first.catalog.stations.count == 7)
+        #expect(first.catalog.characters.count == 7)
+        #expect(first.initialState.markets.count == 7)
         #expect(first.initialState.player.credits == 1_600)
         #expect(first.initialState.player.ownedShips.count == 1)
     }
 
     @Test
-    func coreLoopHasSixCompleteAndDistinctPorts() throws {
+    func coreLoopHasSevenCompleteAndDistinctPorts() throws {
         let scenario = GameContent.coreLoop
         let commodityIDs = Set(scenario.catalog.commodities.keys)
         let ceres = StationID(rawValue: "station.ceres-mining-one")
@@ -61,7 +61,7 @@ struct GameContentTests {
         let mercury = StationID(rawValue: "station.mercury-helios-forge")
         let venus = StationID(rawValue: "station.venus-aerostat-exchange")
         let callisto = StationID(rawValue: "station.callisto-freeport")
-        let expected = [ceres, mars, earth, mercury, venus, callisto]
+        let expected = [ceres, mars, earth, mercury, venus, callisto, StationID(rawValue: "station.vesta-quiet-works")]
 
         #expect(Set(scenario.catalog.stations.keys) == Set(expected))
 
@@ -80,8 +80,8 @@ struct GameContentTests {
 
         let themes = Set(scenario.catalog.stations.values.map(\.visualIdentity.theme))
         let servicePrices = Set(scenario.catalog.stations.values.map(\.services.propellantUnitPrice))
-        #expect(themes.count == 6)
-        #expect(servicePrices.count == 6)
+        #expect(themes.count == 7)
+        #expect(servicePrices.count == 7)
     }
 
     @Test

@@ -77,7 +77,7 @@ extension ShippingNetwork {
 
     private var mobileStories: [WorldStory] {
         let ports = [(mercury, "Helios"), (venus, "Venus"), (earth, "Gateway"), (mars, "Arcadia"),
-                     (ceres, "Ceres"), (callisto, "Callisto")]
+                     (ceres, "Ceres"), (callisto, "Callisto"), (vesta, "Vesta")]
         var stories: [WorldStory] = []
         for (port, name) in ports {
             if port != venus {
@@ -116,7 +116,7 @@ extension ShippingNetwork {
     }
 
     private var systemStories: [WorldStory] {
-        let ports = [mercury, venus, earth, mars, ceres, callisto]
+        let ports = [mercury, venus, earth, mars, vesta, ceres, callisto]
         return [
             WorldStory(
                 .storm, .system, "Solar flare watch",
@@ -155,11 +155,12 @@ extension ShippingNetwork {
             WorldStory(
                 .foundry, .region, "Helios cracks lattice casting",
                 "Mercury can cast a drive ring in a single pour. Competing foundries on Mercury and Earth are buying machine tools faster than shops can make them. The first buying rush lasts 45 days.",
-                update: "The first single-pour rings have passed inspection. Mercury’s yards are buying every machine tool they can find. Earth-Luna’s conversion orders follow 65 days later.",
+                update: "Mercury is buying machine tools. Earth-Luna follows 65 days later. Vesta has 110 days to ship matched bearings to the new lines.",
                 resolution: "The conversion rush is over. Both foundry districts are selling surplus tooling again.",
                 lead: 135, duration: 505, recovery: 195,
                 impacts: [.init(mercury, machinery, demand: 325, batch: -108),
-                          .init(earth, machinery, demand: 275, batch: -95, delay: 65)]
+                          .init(earth, machinery, demand: 275, batch: -95, delay: 65),
+                          .init(vesta, .bearings, demand: 105, batch: -35, delay: 110)]
             ),
             WorldStory(
                 .orchard, .region, "First harvest in orbit",

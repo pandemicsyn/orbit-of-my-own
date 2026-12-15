@@ -1,0 +1,13 @@
+{
+  "images" : [
+    {
+      "filename" : "commodity_bearings_icon.png",
+      "idiom" : "universal",
+      "scale" : "1x"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

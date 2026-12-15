@@ -80,6 +80,7 @@ constexpr Environment spaces[STSpaceCount] = {
     { 65.41f,  .56f,  .85f, .92f,  .72f,  .12f }, // Aerostat, circulation
     { 61.74f, 1.08f,  .96f, .75f,  .86f, 1.62f }, // Helios, heat pumps
     { 48.99f, 1.04f, 1.04f, .59f,  .67f,  .84f }, // Freeport, ice works
+    { 87.31f,  .58f,  .71f, .51f,  .61f,  .36f }, // Quiet Works, isolated spindles
     { 55.00f,  .95f, 1.07f, .97f,  .70f,     0 }, // Cicada, original packet drive
     { 49.00f, 1.02f, 1.13f, .92f,  .67f,     0 }, // Meridian
     { 41.20f, 1.12f, 1.23f, .89f,  .59f,     0 }, // Caldera
