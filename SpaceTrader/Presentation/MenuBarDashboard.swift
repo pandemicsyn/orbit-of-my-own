@@ -75,7 +75,8 @@ struct MenuBarReadout {
 }
 
 struct MenuBarDashboard: View {
-    let store: GameStore
+    let currentStore: () -> GameStore
+    private var store: GameStore { currentStore() }
     let showGame: (_ orders: Bool) -> Void
     private var state: GameState { store.state }
 
@@ -214,6 +215,10 @@ struct MenuBarDashboard: View {
     private var instruments: some View {
         let ship = state.player.boardedShip
         return VStack(spacing: 11) {
+            if let record = state.captain {
+                LicenseLine(record: record, role: "Captain")
+                    .accessibilityIdentifier("menu.captain")
+            }
             HStack(spacing: 12) {
                 Text(state.passage != nil ? "Starliner passenger" : ship?.displayName ?? "Passenger concourse")
                     .font(.system(size: 17, weight: .bold)).lineLimit(1)
@@ -344,7 +349,7 @@ struct MenuBarDashboard: View {
     private var warning: String? {
         switch store.persistenceNotice {
         case .saveFailed: "Couldn’t save progress. Check the game before quitting."
-        case .recoveredFromLoadFailure: "Couldn’t load this career. Check the license office."
+        case .recoveredFromLoadFailure, .unavailableCaptain: "Couldn’t load this career. Check the license office."
         case .resumeFailed: "Couldn’t advance time. Check the game for details."
         default: nil
         }

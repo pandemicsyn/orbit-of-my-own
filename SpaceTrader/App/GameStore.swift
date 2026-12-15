@@ -52,6 +52,7 @@ enum StorePersistenceNotice: Equatable, Sendable {
     case offlineProgress(gameSeconds: Int64, wasCapped: Bool, recap: String? = nil)
     case resumeFailed(String)
     case recoveredFromLoadFailure(String)
+    case unavailableCaptain(String)
     case saveFailed(String)
 
     var message: String {
@@ -63,6 +64,8 @@ enum StorePersistenceNotice: Equatable, Sendable {
             return "While away · \(elapsed)\(limit)." + (recap.map { " " + $0 } ?? "")
         case .recoveredFromLoadFailure(let detail):
             return "The saved voyage could not be loaded. Your original file will be backed up before a new career is saved. \(detail)"
+        case .unavailableCaptain(let detail):
+            return "Couldn’t open the last captain. Choose another in Captains or sign a new license. Existing saves are untouched. \(detail)"
         case .resumeFailed(let detail):
             return "Could not advance the voyage while away. Resuming from the last checkpoint. \(detail)"
         case .saveFailed(let detail):
@@ -120,7 +123,9 @@ final class GameStore {
     }
 
     private let commandHandler: any GameCommandHandling
-    private let repository: (any GameSaveRepository)?
+    private var repository: (any GameSaveRepository)?
+    @ObservationIgnored var registerCaptain: ((SaveEnvelope) throws -> JSONSaveRepository)?
+    private var retired = false
     private var needsRecoveryCopy = false
     private let clock: any UnixWallClock
     private let uptime: () -> TimeInterval
@@ -135,16 +140,6 @@ final class GameStore {
     @ObservationIgnored var pendingSoundSummary = false
     @ObservationIgnored private var clockTask: Task<Void, Never>?
     @ObservationIgnored private var backgroundedAt: Int64?
-
-    /// App default: production simulation and one Application Support save.
-    convenience init(scenario: GameScenario) {
-        self.init(
-            scenario: scenario,
-            repository: JSONSaveRepository(fileURL: Self.defaultSaveURL()),
-            clock: SystemUnixWallClock(),
-            guide: PortGuide(defaults: .standard)
-        )
-    }
 
     /// Production mechanics with injectable persistence and time seams.
     convenience init(
@@ -197,6 +192,9 @@ final class GameStore {
 
     @discardableResult
     func send(_ command: GameCommand) -> CommandResult {
+        guard !retired else {
+            return .rejected(CommandRejection(reason: .invalidState, message: "This captain is no longer active."))
+        }
         // Respect the actual gate cutoff even when a tap falls between ticks.
         switch command {
         case .schedule(.route(let legs), _) where legs.contains(where: { $0.cabin != nil }):
@@ -234,6 +232,20 @@ final class GameStore {
 
     private func apply(_ command: GameCommand, checkpoint: Checkpoint = .decision) -> CommandResult {
         let transition = preview(command)
+        // Signing is the only point at which an unsigned draft can become
+        // the startup selection. A failed write leaves the form editable.
+        var signed = false
+        if case .accepted(.licenseSigned) = transition.result, let registerCaptain {
+            let save = SaveEnvelope(savedAtUnixSeconds: clock.nowUnixSeconds(), state: transition.state, catalog: catalog)
+            do {
+                repository = try registerCaptain(save)
+                self.registerCaptain = nil
+                persistenceNotice = nil
+                signed = true
+            } catch {
+                return .rejected(CommandRejection(reason: .invalidState, message: "Couldn’t sign the license. " + error.localizedDescription))
+            }
+        }
         sound?.consume(from: state, to: transition, catalog: catalog)
         lastResult = transition.result
         lastEvents = transition.events
@@ -249,7 +261,7 @@ final class GameStore {
                 (checkpoint == .clock && reachedMilestone(transition))
             state = transition.state
             captureArrival(from: transition.events)
-            if shouldSave { saveCurrentState() }
+            if shouldSave && !signed { saveCurrentState() }
         }
 
         return transition.result
@@ -277,7 +289,7 @@ final class GameStore {
     /// Explicit integer stepping for deterministic playthroughs.
     @discardableResult
     func tick(realSeconds: Int64 = 1) -> CommandResult? {
-        guard !needsLicense, !state.isPaused, orderReviews.isEmpty,
+        guard !retired, !needsLicense, !state.isPaused, orderReviews.isEmpty,
               realSeconds > 0, gameSecondsPerRealSecond > 0 else { return nil }
         let rate = Int64(clamping: Int128(gameSecondsPerRealSecond) * Int128(clockSpeed.rawValue))
         let start = state.schedule
@@ -307,7 +319,7 @@ final class GameStore {
     /// Freeze a quote while the orders desk is open. This is a temporary
     /// foreground hold, independent of a captain's persistent pause.
     func beginOrderReview(_ window: UUID) {
-        guard !orderReviews.contains(window) else { return }
+        guard !retired, !orderReviews.contains(window) else { return }
         let now = uptime()
         let fraction = synchronize(at: now)
         orderReviews.insert(window)
@@ -333,7 +345,7 @@ final class GameStore {
     }
 
     func startClock() {
-        guard !foreground, !needsLicense else { return }
+        guard !retired, !foreground, !needsLicense else { return }
         if let saved = backgroundedAt {
             backgroundedAt = nil
             do {
@@ -532,7 +544,7 @@ final class GameStore {
             ?? fileManager.temporaryDirectory
         return root
             .appendingPathComponent("SpaceTrader", isDirectory: true)
-            .appendingPathComponent("captain-v\(SaveEnvelope.currentSchemaVersion).json", isDirectory: false)
+            .appendingPathComponent(CaptainSlot.original.filename, isDirectory: false)
     }
 
     private func restoreIfAvailable() {
@@ -547,7 +559,42 @@ final class GameStore {
         }
     }
 
+    /// Prepare the new store before publishing it. On launch, the selected
+    /// captain is already authoritative, even if writing the recap fails.
+    @discardableResult
+    func restoreCaptain(_ envelope: SaveEnvelope, repository: JSONSaveRepository, atLaunch: Bool) throws -> SaveEnvelope {
+        let checkpoint = try restoredCheckpoint(envelope)
+        registerCaptain = nil
+        self.repository = repository
+        if atLaunch { persist(checkpoint) }
+        resetClock(at: uptime())
+        return checkpoint
+    }
+
+    func reportUnavailableCaptain(_ error: Error) {
+        persistenceNotice = .unavailableCaptain(error.localizedDescription)
+    }
+
+    /// Old windows can disappear after a new window has already mounted.
+    /// Their final callbacks must never write another checkpoint.
+    func retire() {
+        #if os(macOS)
+        agentLink.revoke()
+        #endif
+        guide.suspend()
+        retired = true
+        foreground = false
+        orderReviews.removeAll()
+        resetClock(at: uptime())
+        repository = nil
+        registerCaptain = nil
+    }
+
     private func reconcile(_ envelope: SaveEnvelope) throws {
+        persist(try restoredCheckpoint(envelope))
+    }
+
+    private func restoredCheckpoint(_ envelope: SaveEnvelope) throws -> SaveEnvelope {
         let reconciler = OfflineReconciler(
             clock: clock,
             gameSecondsPerRealSecond: rateOverride
@@ -582,7 +629,7 @@ final class GameStore {
 
         sound?.restore(self)
 
-        persist(summary.envelope)
+        return summary.envelope
     }
 
     /// Describe changes at reconciliation, before the next dock tick or sale.

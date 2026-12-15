@@ -53,8 +53,7 @@ final class AgentLink {
     @ObservationIgnored private var listener: WireListener?
     @ObservationIgnored private var cancelWork: (() -> Void)?
 
-    func change(to level: AgentAccess, store: GameStore, path: String = WireSocket.path) throws {
-        guard access != level else { return }
+    func revoke() {
         generation = UUID()
         cancelWork?()
         cancelWork = nil
@@ -63,6 +62,11 @@ final class AgentLink {
         rehearsal = nil
         listener = nil
         access = .off
+    }
+
+    func change(to level: AgentAccess, store: GameStore, path: String = WireSocket.path) throws {
+        guard access != level else { return }
+        revoke()
         guard level != .off else { return }
         _ = try store.agentSnapshot()
         let session = generation

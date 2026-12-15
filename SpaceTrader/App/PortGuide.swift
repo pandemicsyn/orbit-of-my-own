@@ -10,12 +10,12 @@ enum GuideTrigger: Equatable {
     case flight(JourneyID)
 }
 
-/// Presentation preferences belong to this installation. A captain restored
-/// without a guide record never opted in. Only signing a new license opts in
-/// by default. Temporary captains have no defaults suite.
+/// Preferences belong to this license on this installation. A captain
+/// restored without a guide record never opted in. Only signing a new
+/// license opts in by default. Temporary captains have no defaults suite.
 @MainActor @Observable
 final class PortGuide {
-    private static let key = "spaceTrader.portGuide.v1"
+    private let key: String
     private let defaults: UserDefaults?
     private var preference: Bool?
     private var seen: Set<String>
@@ -24,9 +24,10 @@ final class PortGuide {
     private(set) var replay = 0
     @ObservationIgnored private var live: GuideTrigger?
 
-    init(defaults: UserDefaults? = nil) {
+    init(defaults: UserDefaults? = nil, captain: UUID? = nil) {
+        key = "spaceTrader.portGuide.v1" + (captain.map { "." + $0.uuidString } ?? "")
         self.defaults = defaults
-        let record = defaults?.dictionary(forKey: Self.key)
+        let record = defaults?.dictionary(forKey: key)
         preference = record?["enabled"] as? Bool
         seen = Set(record?["seen"] as? [String] ?? [])
     }
@@ -85,7 +86,7 @@ final class PortGuide {
     }
 
     private func save() {
-        defaults?.set(["enabled": enabled, "seen": seen.sorted()], forKey: Self.key)
+        defaults?.set(["enabled": enabled, "seen": seen.sorted()], forKey: key)
     }
 }
 

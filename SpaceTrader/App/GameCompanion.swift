@@ -8,17 +8,23 @@ import SwiftUI
 @MainActor
 final class GameCompanion: NSObject, NSPopoverDelegate {
     static let gameID = "game"
-    let store: GameStore
+    enum Request { case orders, captains }
+    private let currentStore: () -> GameStore
+    var store: GameStore { currentStore() }
     private let links = NSHashTable<CompanionWindow.Link>.weakObjects()
     private var item: NSStatusItem?
     private let panel = NSPopover()
     private var openWindow: OpenWindowAction?
     private var active = false
-    private var pendingOrders = false
+    private var pending: (request: Request, store: ObjectIdentifier)?
     private var sleeping = false
 
-    init(store: GameStore) {
-        self.store = store
+    convenience init(store: GameStore) {
+        self.init(currentStore: { store })
+    }
+
+    init(currentStore: @escaping () -> GameStore) {
+        self.currentStore = currentStore
         super.init()
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(refresh), name: NSWindow.didChangeOcclusionStateNotification, object: nil)
@@ -52,8 +58,8 @@ final class GameCompanion: NSObject, NSPopoverDelegate {
         guard !sleeping else { return }
         guard !panel.isShown else { panel.close(); return }
         store.startClock()
-        let dashboard = MenuBarDashboard(store: store) { [weak self] orders in
-            self?.showGame(orders: orders)
+        let dashboard = MenuBarDashboard(currentStore: currentStore) { [weak self] orders in
+            self?.showGame(orders ? .orders : nil)
         }
         let host = NSHostingController(rootView: dashboard)
         host.sizingOptions = [.preferredContentSize]
@@ -78,9 +84,9 @@ final class GameCompanion: NSObject, NSPopoverDelegate {
         Task { @MainActor [weak self, weak link] in
             guard let self else { return }
             refresh()
-            if pendingOrders, let link, link.window != nil {
-                pendingOrders = false
-                link.orders()
+            if let pending, let link, link.window != nil {
+                self.pending = nil
+                if pending.store == ObjectIdentifier(store) { link.open(pending.request) }
             }
         }
     }
@@ -121,30 +127,32 @@ final class GameCompanion: NSObject, NSPopoverDelegate {
         refresh()
     }
 
-    private func showGame(orders: Bool) {
+    func showGame(_ request: Request?) {
         panel.close()
         // A transient status popover restores the previous app when it
         // closes. Request activation after AppKit has completed that handoff.
-        DispatchQueue.main.async { [weak self] in self?.focusGame(orders: orders) }
+        DispatchQueue.main.async { [weak self, weak store] in
+            guard let self, self.store === store else { return }
+            self.focusGame(request)
+        }
     }
 
-    private func focusGame(orders: Bool) {
+    private func focusGame(_ request: Request?) {
         let all = links.allObjects
         let desks = all.filter(\.reviewing)
-        let games = orders && !desks.isEmpty ? desks : all
+        let games = request == .orders && !desks.isEmpty ? desks : all
         let front = NSApp.orderedWindows.lazy.compactMap { window in
             games.first { $0.window === window }
         }.first ?? games.first
         if NSApp.isHidden { NSApp.unhide(nil) }
         NSApp.activate(ignoringOtherApps: true)
-        let review = orders && !store.needsLicense
         if let front, let window = front.window {
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
             refresh()
-            if review { front.orders() }
+            if let request { front.open(request) }
         } else {
-            pendingOrders = review
+            pending = request.map { ($0, ObjectIdentifier(store)) }
             openWindow?(id: Self.gameID)
         }
     }
@@ -179,12 +187,12 @@ final class GameCompanion: NSObject, NSPopoverDelegate {
 struct CompanionWindow: NSViewRepresentable {
     let companion: GameCompanion
     let reviewing: Bool
-    let orders: () -> Void
+    let open: (GameCompanion.Request) -> Void
 
     final class Link: NSView {
         weak var companion: GameCompanion?
         var reviewing = false
-        var orders: () -> Void = {}
+        var open: (GameCompanion.Request) -> Void = { _ in }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -196,13 +204,13 @@ struct CompanionWindow: NSViewRepresentable {
         let link = Link()
         link.companion = companion
         link.reviewing = reviewing
-        link.orders = orders
+        link.open = open
         return link
     }
 
     func updateNSView(_ view: Link, context: Context) {
         view.reviewing = reviewing
-        view.orders = orders
+        view.open = open
     }
 }
 #endif
