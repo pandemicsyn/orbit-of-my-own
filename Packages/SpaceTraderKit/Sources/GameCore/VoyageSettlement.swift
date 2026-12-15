@@ -1,0 +1,48 @@
+import Foundation
+
+extension GameState {
+    /// Local supply has already moved for this midnight. Credit the locked
+    /// terms exactly once at the intercept, then publish the next board.
+    mutating func settle(_ journey: ActiveJourney, catalog: GameCatalog) throws {
+        guard activeJourney?.id == journey.id, let ship = player.ownedShips[journey.ship],
+              let market = markets[journey.destination], currentTime == journey.arrivesAt else {
+            throw CommandRejection(.invalidState, "Missing ship or destination at arrival.")
+        }
+        let arrival = try VesselArrival(journey, vessel: ship, market: market, catalog: catalog)
+        var receipt = arrival.receipt
+        if let order = arrival.delivered {
+            if let id = order.eventID {
+                guard let index = world?.history.firstIndex(where: { $0.id == id }) else {
+                    throw CommandRejection(.invalidState, "The response fund is missing from the wire.")
+                }
+                receipt.response = try world?.history[index].deliver(order, at: currentTime)
+            }
+            if let registry = catalog.registry {
+                try captain?.delivered(order, at: currentTime, repaired: (receipt.response?.daysSaved ?? 0) > 0, registry: registry)
+            }
+            ledger.completedJobs = try checkedCredits(Int128(ledger.completedJobs) + 1)
+        }
+        try ledger.recordPassengers(receipt)
+        player.credits = try checkedCredits(Int128(player.credits) + Int128(receipt.deliveryPayment))
+        ledger.cash.deliveries = try checkedCredits(Int128(ledger.cash.deliveries) + Int128(receipt.deliveryPayment))
+        let cargo = journey.manifest.cargo.map(\.commodity)
+        let relevant = world?.history.filter { event in
+            event.id == journey.manifest.contract?.eventID ||
+                (event.endsAt > journey.departedAt && event.impacts.contains {
+                    $0.station == journey.destination && cargo.contains($0.commodity) && event.begins($0) < currentTime
+                })
+        }.map(\.headline) ?? []
+        if !relevant.isEmpty { receipt.marketNews = relevant }
+        ledger.add(receipt, owned: Set(player.ownedShips.keys))
+        markets[journey.destination] = arrival.market
+        player.ownedShips[ship.id] = arrival.vessel
+        player.currentStation = journey.destination
+        if let registry = catalog.registry { captain?.visit(journey.destination, at: currentTime, registry: registry) }
+        activeJourney = nil
+        if world == nil, !catalog.stories.isEmpty, !cargo.isEmpty || journey.manifest.sponsored || journey.manifest.passengers != nil {
+            world = WorldCalendar(epoch: currentTime, seed: worldSeed ?? UInt64(currentTime.elapsedSeconds))
+        }
+        publish(catalog: catalog)
+        board = .posted(for: self, catalog: catalog)
+    }
+}

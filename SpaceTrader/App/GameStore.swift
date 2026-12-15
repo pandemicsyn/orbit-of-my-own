@@ -102,7 +102,7 @@ final class GameStore {
     @ObservationIgnored private var gameWindows: Set<UUID> = []
     var isReviewingOrders: Bool { !orderReviews.isEmpty }
     var isClockRunning: Bool { foreground && !state.isPaused && !isReviewingOrders }
-    var canCompress: Bool { state.isTravelling || state.orders.active != nil }
+    var canCompress: Bool { state.schedule.accelerated }
     private(set) var clockSpeed: GameClockSpeed = .x1
     private(set) var mapClock = OrbitalClock(seconds: 0)
 
@@ -119,7 +119,7 @@ final class GameStore {
     private let clock: any UnixWallClock
     private let uptime: () -> TimeInterval
     private let rateOverride: Int64?
-    private var gameSecondsPerRealSecond: Int64 { rateOverride ?? OfflineReconciler.rate(for: state) }
+    private var gameSecondsPerRealSecond: Int64 { rateOverride ?? state.schedule.baseRate }
     var paceLabel: String {
         if state.isPaused { return "Paused" }
         if canCompress { return clockSpeed == .x1 ? "1 day/sec" : "\(clockSpeed.rawValue) days/sec" }
@@ -264,23 +264,10 @@ final class GameStore {
     func tick(realSeconds: Int64 = 1) -> CommandResult? {
         guard !needsLicense, !state.isPaused, orderReviews.isEmpty,
               realSeconds > 0, gameSecondsPerRealSecond > 0 else { return nil }
-        let (baseScaled, baseOverflowed) = realSeconds.multipliedReportingOverflow(
-            by: gameSecondsPerRealSecond
-        )
-        let (speedScaled, speedOverflowed) = baseScaled.multipliedReportingOverflow(
-            by: clockSpeed.rawValue
-        )
-        let delta = baseOverflowed || speedOverflowed ? Int64.max : speedScaled
-        let (rawTarget, targetOverflowed) = state.currentTime.elapsedSeconds.addingReportingOverflow(delta)
-        var targetSeconds = targetOverflowed ? Int64.max : rawTarget
-
-        // Never present a time later than a just-completed arrival. The next
-        // clock tick resumes from the exact arrival instant while docked.
-        if state.orders.active == nil, let arrival = travelEnd {
-            targetSeconds = min(targetSeconds, arrival.elapsedSeconds)
-        }
-        guard targetSeconds > state.currentTime.elapsedSeconds else { return nil }
-        let result = apply(.advanceTime(to: GameTime(elapsedSeconds: targetSeconds)), checkpoint: .clock)
+        let rate = Int64(clamping: Int128(gameSecondsPerRealSecond) * Int128(clockSpeed.rawValue))
+        let target = state.schedule.target(realSeconds: realSeconds, rate: rate).time
+        guard target > state.currentTime else { return nil }
+        let result = apply(.advanceTime(to: target), checkpoint: .clock)
         if result.wasAccepted { resetClock(at: uptime()) }
         return result
     }
@@ -378,22 +365,16 @@ final class GameStore {
         return state.isPaused ? 0 : sample - Double(whole)
     }
 
-    private var travelEnd: GameTime? { state.bookedArrival ?? state.orders.active?.nextCheck }
-
     private func resetClock(at now: TimeInterval, fraction: Double = 0) {
         clockTask?.cancel()
         clockTask = nil
         let rate = mapSimulationSecondsPerRealSecond
         let seconds = Double(state.currentTime.elapsedSeconds) + fraction
-        let limit = travelEnd.map { Double($0.elapsedSeconds) }
+        let schedule = state.schedule
+        let limit = schedule.displayLimit.map { Double($0.elapsedSeconds) }
         mapClock = OrbitalClock(seconds: seconds, rate: rate, limit: limit, anchor: now)
         guard rate > 0 else { return }
-        // Wake at the actual intercept even if less than one tick remains.
-        // Wake on gates and connections while keeping the same rate and
-        // allowing one delayed task to cross multiple reserved legs.
-        let next = state.passage.map {
-            Double((state.currentTime < $0.leg.departure ? $0.leg.departure : $0.leg.arrival).elapsedSeconds)
-        } ?? limit
+        let next = schedule.nextBoundary.map { Double($0.elapsedSeconds) }
         let delay = min(1, next.map { max(0.001, ($0 - seconds) / rate) } ?? 1)
         clockTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }

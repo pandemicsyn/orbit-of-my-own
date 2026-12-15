@@ -59,8 +59,7 @@ public struct OfflineReconciler: Sendable {
     /// Only an approved itinerary or flight authorizes the faster clock.
     public static let dockSecondsPerDay = CoreLoopCommandHandler.gameDaySeconds
     public static func rate(for state: GameState) -> Int64 {
-        let day = CoreLoopCommandHandler.gameDaySeconds
-        return state.isTravelling || state.orders.active != nil ? day : day / dockSecondsPerDay
+        state.schedule.baseRate
     }
     public static let defaultMaxOfflineGameSeconds: Int64 = 365 * 86_400
     // More than a complete itinerary through the current network. Bound the
@@ -108,37 +107,15 @@ public struct OfflineReconciler: Sendable {
         )
         let checkpointUnixSeconds = max(wallNow, loadedEnvelope.savedAtUnixSeconds)
 
-        let (scaledElapsed, multiplicationOverflowed) =
-            elapsedRealSeconds.multipliedReportingOverflow(by: gameSecondsPerRealSecond)
-        let uncappedGameSeconds = multiplicationOverflowed ? Int64.max : scaledElapsed
-        // An approved run owns its intermediate stops. The command stops at
-        // the last authorized action or first failure, even across a reload.
-        let currentGameSeconds = saved.currentTime.elapsedSeconds
-        let scheduled = saved.orders.active != nil
-        let arrival = scheduled ? nil : saved.bookedArrival
-        let remaining = arrival.map {
-            Self.saturatingPositiveDifference(later: $0.elapsedSeconds, earlier: currentGameSeconds)
-        }
-        if remaining == 0 {
+        let schedule = saved.schedule
+        if let arrival = schedule.decision, arrival <= schedule.now {
             throw OfflineReconciliationError.commandRejected(
                 CommandRejection(reason: .invalidState, message: "The booked arrival must still be in the future.")
             )
         }
-        let limit = maxOfflineGameSeconds ?? (arrival == nil && !scheduled ? Self.defaultMaxOfflineGameSeconds : Self.travelSafetyLimit)
-        let untilDecision = saved.isPaused ? 0 : min(uncappedGameSeconds, remaining ?? Int64.max)
-        let requestedGameSeconds = min(untilDecision, limit)
-        let wasCapped = untilDecision > limit
-
-        let targetGameSeconds = Self.saturatingAdd(
-            currentGameSeconds,
-            requestedGameSeconds
-        )
-        let actualRequestedGameSeconds = Self.saturatingPositiveDifference(
-            later: targetGameSeconds,
-            earlier: currentGameSeconds
-        )
-
-        guard actualRequestedGameSeconds > 0 else {
+        let limit = maxOfflineGameSeconds ?? (schedule.accelerated ? Self.travelSafetyLimit : Self.defaultMaxOfflineGameSeconds)
+        let (target, wasCapped) = schedule.target(realSeconds: elapsedRealSeconds, rate: gameSecondsPerRealSecond, limit: limit)
+        guard target > schedule.now else {
             return OfflineReconciliationSummary(
                 elapsedRealSeconds: elapsedRealSeconds,
                 advancedGameSeconds: 0,
@@ -152,7 +129,7 @@ public struct OfflineReconciler: Sendable {
         }
 
         let transition = commandHandler.transition(
-            for: .advanceTime(to: GameTime(elapsedSeconds: targetGameSeconds)),
+            for: .advanceTime(to: target),
             from: saved,
             catalog: catalog
         )
@@ -170,7 +147,7 @@ public struct OfflineReconciler: Sendable {
         return OfflineReconciliationSummary(
             elapsedRealSeconds: elapsedRealSeconds,
             advancedGameSeconds: Self.saturatingPositiveDifference(
-                later: transition.state.currentTime.elapsedSeconds, earlier: currentGameSeconds
+                later: transition.state.currentTime.elapsedSeconds, earlier: schedule.now.elapsedSeconds
             ),
             wasCapped: wasCapped && !transition.state.isPaused,
             events: transition.events,
@@ -185,10 +162,5 @@ public struct OfflineReconciler: Sendable {
         guard later > earlier else { return 0 }
         let (difference, overflowed) = later.subtractingReportingOverflow(earlier)
         return overflowed ? Int64.max : difference
-    }
-
-    private static func saturatingAdd(_ lhs: Int64, _ nonnegativeRHS: Int64) -> Int64 {
-        let (sum, overflowed) = lhs.addingReportingOverflow(nonnegativeRHS)
-        return overflowed ? Int64.max : sum
     }
 }

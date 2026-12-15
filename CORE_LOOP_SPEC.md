@@ -202,6 +202,10 @@ Advancing time updates every market. If the interval crosses `arrivesAt`, the ac
 
 ## Time, idle progress, and persistence
 
+[SimulationSchedule](Packages/SpaceTraderKit/Sources/GameCore/SimulationSchedule.swift) derives the next wake-up, the displayed intercept and the stopping point for automatic travel from the signed itinerary. A gate, a Belt handoff or a limit check can wake the simulation before the final ETA. A price ceiling is checked at absolute midnight and expiry. A scheduled route may cross multiple intercepts before asking for instructions.
+
+[SimulationTimeline](Packages/SpaceTraderKit/Sources/GameCore/SimulationTimeline.swift) advances markets to a boundary, resolves the arriving [vessel and warehouse](Packages/SpaceTraderKit/Sources/GameCore/VesselMovement.swift), then applies [payment and pilot consequences](Packages/SpaceTraderKit/Sources/GameCore/VoyageSettlement.swift). An approved spot sale runs before a simultaneous next departure. A failed sale keeps the paid delivery and unsold cargo. Forecasts use the same travel functions on a copy. The captain can still authorize only one itinerary at a time. Concurrent contracts will need per-vessel warehouse reservations and an ordering rule for two arrivals at one port.
+
 Core simulation time is elapsed game seconds from the existing documented epoch. No package target reads `Date.now` directly.
 
 While docked with no approved orders, one real day advances one game day. A 30-second look at Jobs costs 30 seconds. Travel, Starliners and approved orders run at one game day per second at ×1. The same pace applies while away. At the next decision the clock returns to dock pace or honors an order stop.

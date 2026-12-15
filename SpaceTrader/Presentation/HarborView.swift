@@ -439,7 +439,7 @@ private struct HangarView: View {
         HarborSplit(harbor: harbor, detailOpen: selected != nil, back: { selected = nil }) {
             VStack(spacing: 0) {
                 if harbor.narrow, harbor.height >= 500 {
-                    let local = player.hangar.first { player.location(of: $0.id) == harbor.port }
+                    let local = player.hangar.first { harbor.state.position(of: $0.id)?.station == harbor.port }
                     let art = local.flatMap { catalog.hulls[$0.hull]?.asset } ?? AssetManifest.starlinerDocked.rawValue
                     HarborArt(station: harbor.station, asset: art, state: harbor.state, ship: local,
                               hull: local.flatMap { catalog.hulls[$0.hull] }, catalog: catalog,
@@ -447,15 +447,15 @@ private struct HangarView: View {
                               height: min(182, harbor.height * 0.22))
                 }
                 if player.boardedShip == nil { onFoot }
-                let local = player.hangar.filter { player.location(of: $0.id) == harbor.port }
-                let remote = player.hangar.filter { player.location(of: $0.id) != harbor.port }
+                let local = player.hangar.filter { harbor.state.position(of: $0.id)?.station == harbor.port }
+                let remote = player.hangar.filter { harbor.state.position(of: $0.id)?.station != harbor.port }
                 if !local.isEmpty { group("At \(harbor.location)", ships: local) }
                 if !remote.isEmpty { group("Other ports", ships: remote) }
                 facilities
             }
         } detail: {
             if let ship = selection, let model = catalog.hulls[ship.hull],
-               let port = player.location(of: ship.id), let station = catalog.stations[port] {
+               let port = harbor.state.position(of: ship.id)?.station, let station = catalog.stations[port] {
                 ShipWorkshop(harbor: harbor, ship: ship, hull: model, station: station).id(ship.id)
             }
         }
@@ -504,7 +504,7 @@ private struct HangarView: View {
         VStack(spacing: 0) {
             HarborLabel(title: title, detail: "\(ships.count)")
             ForEach(ships, id: \.id) { ship in
-                if let model = catalog.hulls[ship.hull], let port = player.location(of: ship.id) {
+                if let model = catalog.hulls[ship.hull], let port = harbor.state.position(of: ship.id)?.station {
                     let active = player.activeShip == ship.id
                     let local = port == harbor.port
                     Button { selected = ship.id } label: {

@@ -232,31 +232,12 @@ public struct GameState: Codable, Equatable, Sendable {
 }
 
 extension GameState {
-    /// Use the same flight invariants for a paused save and a live tick.
-    /// Never recalculate a booked intercept with newer model performance.
     func checkJourney(_ journey: ActiveJourney, catalog: GameCatalog) throws {
-        let invalid = CommandRejection(.invalidState, "The ship and its voyage disagree.")
-        if let flight = journey.manifest.passengers {
-            let booking = flight.booking
-            guard let ship = player.boardedShip, let hull = catalog.hulls[ship.hull],
-                  !journey.manifest.sponsored, journey.manifest.contract == nil,
-                  flight.arrival == journey.arrivesAt, journey.arrivesAt <= booking.dueAt else { throw invalid }
-            try booking.check(on: hull, from: journey.origin, to: journey.destination, at: journey.departedAt)
+        guard player.activeShip == journey.ship, player.currentStation == nil,
+              passage == nil, beltFlight == nil, let ship = player.ownedShips[journey.ship] else {
+            throw CommandRejection(.invalidState, "The captain and assigned vessel disagree.")
         }
-        guard let ship = player.boardedShip, ship.id == journey.ship, player.activeShip == ship.id,
-              player.currentStation == nil, passage == nil, !journey.id.rawValue.isEmpty,
-              journey.departedAt >= .zero, journey.departedAt <= currentTime, currentTime < journey.arrivesAt,
-              journey.origin != journey.destination, journey.phaseErrorRadians.isFinite,
-              catalog.stations[journey.origin]?.id == journey.origin,
-              catalog.stations[journey.destination]?.id == journey.destination,
-              journey.fuelCommitted > 0, ship.fuel >= 0, journey.projectedArrivalFuel == ship.fuel,
-              Int128(ship.fuel) + Int128(journey.fuelCommitted) <= Int128(ship.fuelCapacity),
-              (try? catalog.checkedVolume(of: ship)) != nil,
-              catalog.availableVolume(on: ship) >= journey.manifest.sealedUnits,
-              (try? ship.manifest()) == journey.manifest.cargo,
-              !journey.manifest.sponsored || journey.manifest.contract == nil,
-              journey.manifest.contract.map({ $0.origin == journey.origin && $0.destination == journey.destination }) ?? true
-        else { throw invalid }
+        try journey.validate(vessel: ship, at: currentTime, catalog: catalog)
     }
 
     /// Resolve the whole checkpoint on a copy before either a same-second

@@ -134,10 +134,10 @@ public extension GameTransferPlanner {
         var visit = state
         do {
             _ = try visit.book(ticket, planner: self, catalog: catalog)
-            guard let trip = visit.passage else { return nil }
+            guard visit.passage != nil else { return nil }
             var announced = catalog
             announced.stories = []
-            _ = try visit.advancePassage(trip, to: ticket.arrival, catalog: announced)
+            _ = try visit.advanceTravel(to: ticket.arrival, catalog: announced)
             try visit.board(ship)
         } catch { return nil }
         let desk = FreightDesk(state: visit, catalog: catalog, planner: self)

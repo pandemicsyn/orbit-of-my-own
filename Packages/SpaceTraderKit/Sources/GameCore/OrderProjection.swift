@@ -106,7 +106,7 @@ extension CoreLoopCommandHandler {
               flight.arrivesAt <= state.currentTime.addingDays(TradeInstruction.maximumRouteDays) else {
             throw CommandRejection(.unavailableRoute, "This flight is beyond the planning horizon.")
         }
-        _ = try advanceSegment(to: flight.arrivesAt, in: &preview, catalog: known)
+        _ = try preview.advanceTravel(to: flight.arrivesAt, catalog: known)
         try sellExtras(leg, ship: ship.id, in: &preview, catalog: known, enforceLimits: false)
         guard let receipt = preview.ledger.latest, receipt.id == flight.id else { throw CommandRejection.arithmetic }
         return LegProjection(

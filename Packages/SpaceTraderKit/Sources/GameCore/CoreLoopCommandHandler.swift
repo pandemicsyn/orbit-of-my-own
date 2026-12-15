@@ -32,7 +32,7 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             case .setPaused(let paused):
                 next.orders.paused = paused
                 if !paused, next.orders.active != nil {
-                    events = try advanceOrders(to: next.currentTime, in: &next, catalog: catalog)
+                    events = try advanceSimulation(to: next.currentTime, in: &next, catalog: catalog)
                 }
                 return .clockPaused(next.isPaused)
             case .schedule(let instruction, let ship):
@@ -121,7 +121,7 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             case .cancelPassage(let id):
                 return try next.cancelPassage(id)
             case .advanceTime(let time):
-                events = try advanceOrders(to: time, in: &next, catalog: catalog)
+                events = try advanceSimulation(to: time, in: &next, catalog: catalog)
                 return .timeAdvanced(from: state.currentTime, to: next.currentTime)
             }
         }
@@ -187,44 +187,13 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
         _ = try checkedCredits(Int128(state.ledger.cash.deliveries) + Int128(delivery))
         if offer != nil { _ = try checkedCredits(Int128(state.ledger.completedJobs) + 1) }
 
-        ship.fuel = quote.projectedArrivalFuel
-        let journeyID = JourneyID(rawValue: [
-            "journey", String(state.currentTime.elapsedSeconds), id.rawValue,
-            origin.rawValue, destination.rawValue, burn.rawValue,
-        ].joined(separator: ":"))
-        let arrival = GameTime(elapsedSeconds: quote.arrivalElapsedSeconds)
-        state.activeJourney = ActiveJourney(
-            ship: id, origin: origin, destination: destination, departedAt: state.currentTime, arrivesAt: arrival,
-            id: journeyID, burnProfile: burn, fuelCommitted: quote.fuelRequired, projectedArrivalFuel: ship.fuel,
-            phaseErrorRadians: quote.phaseErrorRadians, alignment: quote.alignment, manifest: manifest
-        )
+        let journey = ship.launch(quote, manifest: manifest)
+        state.activeJourney = journey
         state.player.currentStation = nil
-        ship.fuelPurchasesAtPort = 0
         state.player.ownedShips[id] = ship
         state.board = FreightBoard()
-        return .departed(journey: journeyID, ship: id, destination: destination, fuelCommitted: quote.fuelRequired, arrivesAt: arrival)
-    }
-
-    func advanceSegment(to time: GameTime, in state: inout GameState, catalog: GameCatalog) throws -> [GameEvent] {
-        guard time >= state.currentTime else { throw CommandRejection(.timeCannotMoveBackward, "Time cannot run backward.") }
-        guard state.currentTime >= .zero else { throw CommandRejection(.invalidState, "Invalid game clock.") }
-        var events: [GameEvent] = []
-        if let passage = state.passage {
-            return try state.advancePassage(passage, to: time, catalog: catalog)
-        }
-        if let journey = state.activeJourney {
-            try state.checkJourney(journey, catalog: catalog)
-            try state.advanceMarkets(to: min(time, journey.arrivesAt), catalog: catalog)
-            guard time >= journey.arrivesAt else { return [] }
-            try state.settle(journey, catalog: catalog)
-            state.checkWatches(catalog: catalog)
-            events.append(.arrived(
-                journey: journey.id, ship: journey.ship, origin: journey.origin,
-                destination: journey.destination, arrivedAt: journey.arrivesAt
-            ))
-        }
-        try state.advanceDock(to: time, catalog: catalog)
-        return events
+        return .departed(journey: journey.id, ship: id, destination: destination,
+                         fuelCommitted: journey.fuelCommitted, arrivesAt: journey.arrivesAt)
     }
 
     private func valid(

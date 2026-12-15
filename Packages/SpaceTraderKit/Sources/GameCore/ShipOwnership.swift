@@ -183,7 +183,7 @@ extension GameState {
         guard let ship = player.ownedShips[id], ship.id == id else {
             throw CommandRejection(.unknownShip, "This ship is unavailable.")
         }
-        guard let port = player.currentStation, player.location(of: id) == port else {
+        guard let port = player.currentStation, position(of: id)?.station == port else {
             throw CommandRejection(.wrongStation, "Visit this ship’s berth to use the workshop.")
         }
         return (ship, port)

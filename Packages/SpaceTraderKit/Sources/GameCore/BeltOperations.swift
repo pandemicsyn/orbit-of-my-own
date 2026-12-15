@@ -147,7 +147,7 @@ extension CoreLoopCommandHandler {
         var known = catalog
         known.stories = []
         var returned = departure
-        _ = try returned.flyBelt(shift, through: shift.arrival, catalog: known)
+        _ = try returned.advanceTravel(to: shift.arrival, catalog: known)
         if let orders = state.orders.active {
             guard let leg = orders.leg, leg.origin == shift.hub, leg.departure >= shift.arrival else {
                 throw CommandRejection(.deadlineMissed, "This shift conflicts with your active orders.")
