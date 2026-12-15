@@ -1,6 +1,6 @@
 # Agent access, story packs and surprise events in Orbit
 
-The System Wire accepts [branching jobs](ORBIT_CAMPAIGNS.md), changes to industrial sites and private event requests for this career. A rush changes prices for a while. Your response decides which of two suppliers gets a lasting freight route. You can play without an agent, or let a local agent request an event on your Mac.
+The System Wire accepts [branching jobs](ORBIT_CAMPAIGNS.md), changes to industrial sites, [ship launches](ORBIT_SHIPYARDS.md) and private event requests for this career. A rush changes prices for a while. Your response decides which of two suppliers gets a lasting freight route. You can play without an agent, or let a local agent request an event on your Mac.
 
 ## Try it in the game
 
@@ -58,6 +58,14 @@ An agent can write an original [Wire pack](ORBIT_CONTENT.md#write-a-pack) in the
 5. With **World Builder** access, call `install_content_pack`. The reply `awaiting_captain_review` means the offer is waiting in **Agents**. Only one proposal can wait. The player can review the news, images, market changes and lasting consequences before accepting or declining. Check `get_universe` for the installed revision.
 
 Open submissions can include [campaigns](ORBIT_CAMPAIGNS.md#write-a-campaign) alongside news. The game resolves typed conditions, jobs and industrial changes. The agent has no command to edit a save, assign a price, move money, install code or add a hull. [Shipbuilders](ORBIT_EVOLUTION_ROADMAP.md#5-give-shipbuilders-a-history) are next on the roadmap.
+
+## Propose a new model
+
+Ask a Game Master to compare an updated ship with an upgraded original. A World Builder can also submit the result for a captain to review.
+
+> Design a successor to a medium freighter that can reach more destinations under load. Test a drive refit on the original first. Show the extra trips needed to recover the premium and what happens to current owners. Send the better design for review.
+
+Use [Last of the Line](Packages/SpaceTraderKit/Sources/GameContent/Resources/LastCaravel.json) as the starting point. Check `supportsVariant` on the parent hull. Inspect `stories[].shipLaunch` in the trial and `shipyards` in the public universe after approval. The [shipyard guide](ORBIT_SHIPYARDS.md#propose-a-series-through-mcp) lists the limits, trial fields and durable effects.
 
 ## Rehearse a draft
 

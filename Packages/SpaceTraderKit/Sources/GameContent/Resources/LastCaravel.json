@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "namespace": "meridian.caravel",
+  "revision": 1,
+  "title": "Last of the Line",
+  "stories": [],
+  "shipLaunch": {
+    "baseHull": "hull.caravel",
+    "series": "Reach",
+    "summary": "Meridian kept the six cargo bays and rebuilt the feed system behind the drive stack. Eight extra units of fuel and a more efficient drive give the Reach longer legs under load.",
+    "price": 136000,
+    "tank": 124,
+    "driveRating": 180,
+    "paint": "glacier",
+    "launchInDays": 180,
+    "overlapDays": 900,
+    "serviceDays": 1800,
+    "serviceName": "Callisto Rebuild Co-op",
+    "servicePort": "station.callisto-freeport"
+  }
+}

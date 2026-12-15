@@ -53,6 +53,19 @@ final class GameNavigation {
     var service = ShipService.cargo
     var cabin: CabinReservation?
     var harborDesk = HarborDesk.hangar
+    struct DealerFocus: Hashable {
+        let model: ShipHullID
+        let listing: ShipID?
+    }
+    var dealerFocus: DealerFocus?
+
+    func showDealer(_ model: ShipHullID, listing: ShipID? = nil) {
+        surface = .port
+        tab = .hangar
+        refitReturn = nil
+        harborDesk = .dealers
+        dealerFocus = DealerFocus(model: model, listing: listing)
+    }
     var linerDestination: StationID?
     var workshop = WorkshopPage.berth
     private(set) var selectedShip: ShipID?
@@ -128,6 +141,7 @@ final class GameNavigation {
             berth = nil
             intent = PlannerIntent()
             linerDestination = nil
+            dealerFocus = nil
             refitReturn = nil
             selectShip(nil)
             harborDesk = .hangar

@@ -1,6 +1,6 @@
 # Orbit Evolution Roadmap
 
-**Stages 1–4 playable · December 2026.** [Commission a surprise](ORBIT_MCP.md) or try [The Family Business](ORBIT_CAMPAIGNS.md) in the Wire Library. A captain returning to Mars can find a different employer, displaced crews or a shortage left by a company that shut its doors. Stage 5 turns to shipbuilders, secondhand supply and service agreements.
+**Stages 1–4 released · Stage 5 in progress · December 2026.** [Beta.11](https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.11) includes [The Family Business](ORBIT_CAMPAIGNS.md) and [agent rehearsals](ORBIT_MCP.md#rehearse-a-draft). The first playable part of Stage 5 is [Last of the Line](ORBIT_SHIPYARDS.md) in the source build.
 
 This is the companion to the [game roadmap](ROADMAP.md). It covers how the universe changes over a career and how a player, a designer or an outside agent can give it new material. The game runs the economy and keeps the history, even if the author never connects again.
 
@@ -121,9 +121,13 @@ Extend the local MCP simulation so an author can test, revise and retest a draft
 
 ### 5. Give shipbuilders a history
 
-Begin with variants of approved hulls. Then admit new builders and original [ship designs](ADDING_SHIPS.md) with dealer regions, roles, prices, fittings, cutaways and hull-specific refit artwork. Use [cabin sound presets](ArtSource/Audio/CONTENT.md) by default. Test range, earnings and upgrade progression before putting a design on sale.
+**Playable in source.** Choose **Wire → books → Story packs → Last of the Line**. Meridian announces the [Caravel Reach](ORBIT_SHIPYARDS.md), takes final orders for the Caravel and eventually hands its service agreement to the Callisto Rebuild Co-op. A retired ship can keep flying, change hands with its refits attached and return to its captain with the same registration and history. Visit **Yards** for the timeline, a fitted lease return and current dealer prices.
 
-Model launches, retirement, secondhand supply and service agreements. A bankrupt builder can leave behind a valuable fleet and an independent parts trade. Preserve registration, modifications and resale history.
+An agent can [test a series](ORBIT_SHIPYARDS.md#read-the-trial) against the original with stock and upgraded drives. The trial compares loaded range, net, return funding, resale and service. The captain must approve the permanent change. The [career survey](ORBIT_SHIPYARDS.md#reproduce-the-checks) follows the same starting ship through five different purchases.
+
+**Next** model a builder losing a dealer territory or failing outright. Decide who buys its service obligations, what happens to open orders and which independent yards stock parts. Preserve old ships and a route to service even when several production lines end together.
+
+After that, admit new builders and original [ship designs](ADDING_SHIPS.md) with dealer regions, roles, prices, fittings, cutaways and hull-specific refit artwork. Use [cabin sound presets](ArtSource/Audio/CONTENT.md) by default. Test range, earnings and upgrade progression before putting a design on sale.
 
 **Ready when** yesterday’s flagship can become an affordable used ship, change hands and keep flying after its builder stops taking orders.
 

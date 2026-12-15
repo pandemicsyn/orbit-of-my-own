@@ -12,14 +12,23 @@ private struct PreviewCareer {
     let handler = CoreLoopCommandHandler(transferQuoting: DeterministicTransferCalculator())
     let planner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
 
-    init?() {
+    init?(shipyard: Bool = false) {
+        if shipyard {
+            // The economic fixture has no first-purchase wait. Only the
+            // opening budget is supplied. Earn and fit both slots in play.
+            sample = GameContent.coreLoop
+            sample.initialState.player.credits = 310_000
+        }
         sample.initialState.worldSeed = 31
-        guard var draft = sample.catalog.registry?.draft(), let port = sample.initialState.player.currentStation,
+        guard let port = sample.initialState.player.currentStation,
               let id = sample.initialState.player.activeShip else { return nil }
         ship = id
-        draft.origin = .dockworker
-        guard send(.signLicense(draft)),
-              send(.sell(commodity: .init(rawValue: "commodity.machinery"), quantity: 1, station: port, ship: ship))
+        if !shipyard {
+            guard var draft = sample.catalog.registry?.draft() else { return nil }
+            draft.origin = .dockworker
+            guard send(.signLicense(draft)) else { return nil }
+        }
+        guard send(.sell(commodity: .init(rawValue: "commodity.machinery"), quantity: 1, station: port, ship: ship))
         else { return nil }
     }
 
@@ -41,6 +50,43 @@ private struct PreviewCareer {
             guard send(.advanceTime(to: sample.initialState.currentTime.addingDays(90))) else { return false }
         }
         return false
+    }
+}
+
+enum ShipyardVisit: String, CaseIterable {
+    case announcement = "Announcement"
+    case launch = "Both on sale"
+    case retirement = "Lease returns"
+    case service = "Independent service"
+
+    var phase: ShipProduction.Phase {
+        switch self {
+        case .announcement: .announced
+        case .launch: .launched
+        case .retirement: .retired
+        case .service: .independent
+        }
+    }
+
+    func scenario() -> GameScenario? {
+        guard var career = PreviewCareer(shipyard: true),
+              career.fly(.arcadiaCoolant), career.fly(.lunarTugReserve), career.send(.readOrders),
+              let port = career.sample.initialState.player.currentStation else { return nil }
+        let catalog = career.sample.catalog
+        let fit = ShipPlanFit(system: .relay, utility: .auxiliaryTank)
+        guard let hull = career.sample.initialState.usedShips(at: port, catalog: catalog)
+                .first(where: { $0.ship.hull.rawValue == "hull.caravel" }),
+              let sale = try? career.sample.initialState.purchaseQuote(listing: hull.id, catalog: catalog),
+              career.send(.purchase(sale)),
+              let parts = try? career.sample.initialState.outfitQuote(fit, for: hull.id, catalog: catalog),
+              career.send(.install(parts)),
+              career.send(.customize(ship: hull.id, name: "Second Shift", livery: .solar)) else { return nil }
+        let now = career.sample.initialState.currentTime
+        guard let library = try? catalog.installingContent(GameContent.lastCaravel(), at: now),
+              let line = library.shipProductions.first else { return nil }
+        career.sample.catalog = library
+        if phase != .announced, !career.send(.advanceTime(to: line.date(of: phase))) { return nil }
+        return career.sample
     }
 }
 
@@ -107,29 +153,59 @@ enum FamilyVisit: String, CaseIterable {
 
 #if os(macOS) && DOCK_TOUR
 
+/// Standalone previews have no main career, background companion or save repository.
+struct ShipyardPreviewApp: App {
+    var body: some Scene {
+        Window("Last of the Line", id: "shipyard-preview") {
+            CaptainPreview(startingAt: .retirement)
+        }
+        .defaultSize(width: 1_140, height: 872)
+    }
+}
+
 /// Try another origin without replacing the signed license in the main window.
 struct CaptainPreview: View {
-    @State private var store = sample()
+    @State private var store: GameStore
     @State private var failedVisit = false
+    @State private var shipyard: ShipyardVisit?
+
+    init(startingAt visit: ShipyardVisit? = nil) {
+        if let visit, let scene = visit.scenario() {
+            _store = State(initialValue: GameStore(scenario: scene, repository: nil, clock: SystemUnixWallClock()))
+            _shipyard = State(initialValue: visit)
+        } else {
+            _store = State(initialValue: Self.sample())
+        }
+    }
 
     static func sample() -> GameStore {
         GameStore(scenario: GameContent.newCareer, repository: nil, clock: SystemUnixWallClock())
     }
 
-    private func load(_ scenario: GameScenario?) {
+    private func load(_ scenario: GameScenario?, yard: ShipyardVisit? = nil) {
         guard let scenario else { failedVisit = true; return }
         store.stopClock()
+        shipyard = yard
         store = GameStore(scenario: scenario, repository: nil, clock: SystemUnixWallClock())
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Label("Temporary captain", systemImage: "person.crop.circle")
-                    .font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
-                Text("This window doesn’t save.").font(.callout).foregroundStyle(PortPalette.secondaryInk)
-                    .lineLimit(1).layoutPriority(-1)
+            HStack(spacing: 8) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        Label("Temporary captain", systemImage: "person.crop.circle").fontWeight(.bold)
+                        Text("This window doesn’t save.").foregroundStyle(PortPalette.secondaryInk)
+                    }.fixedSize()
+                    Label("No save", systemImage: "person.crop.circle").fontWeight(.bold).fixedSize()
+                    Image(systemName: "person.crop.circle").accessibilityLabel("Temporary captain · No save")
+                }
+                .font(.callout).foregroundStyle(PortPalette.keyLight)
                 Spacer(minLength: 0)
+                Button("Last of the Line") {
+                    load(ShipyardVisit.retirement.scenario(), yard: .retirement)
+                }
+                .fixedSize().accessibilityIdentifier("preview.shipyard")
                 Menu("The Family Business") {
                     ForEach(FamilyVisit.allCases, id: \.self) { visit in
                         Button(visit.rawValue) { load(visit.scenario()) }
@@ -147,16 +223,37 @@ struct CaptainPreview: View {
                 }
                 Button {
                     store.stopClock()
+                    shipyard = nil
                     store = Self.sample()
                 } label: {
                     Label("New draft", systemImage: "arrow.clockwise")
                 }
-                .accessibilityIdentifier("license.newDraft")
+                .fixedSize().accessibilityIdentifier("license.newDraft")
             }
             .padding(.horizontal, 16).frame(height: 44)
             .background(PortPalette.instrument)
+            if let shipyard {
+                HStack(spacing: 8) {
+                    ForEach(ShipyardVisit.allCases, id: \.self) { visit in
+                        Button {
+                            load(visit.scenario(), yard: visit)
+                        } label: {
+                            ViewThatFits(in: .horizontal) {
+                                Text(visit.rawValue).fixedSize()
+                                Text(visit == .service ? "Handover" : visit.rawValue).lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                        }
+                            .buttonStyle(StationKeyStyle(selected: visit == shipyard))
+                            .accessibilityIdentifier("preview.yards." + visit.phase.rawValue)
+                    }
+                }
+                .padding(.horizontal, 14).padding(.bottom, 6)
+                .background(PortPalette.instrument)
+                .help("Restart the temporary captain at this stage and open the shipyard bulletin.")
+            }
             DockRule()
-            ContentView(store: store).id(ObjectIdentifier(store))
+            ContentView(store: store, previewShipyard: shipyard == nil ? nil : store.catalog.shipProductions.first?.id)
+                .id(ObjectIdentifier(store))
         }
         .frame(minWidth: 600, minHeight: 584)
         .preferredColorScheme(.dark)

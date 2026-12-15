@@ -58,7 +58,7 @@ struct Harbor {
             families[builder].map { (builder, $0) }
         }
     }
-    var localStock: [ShipHullDefinition] { models.filter { $0.dealers.contains(port) } }
+    var localStock: [ShipHullDefinition] { models.filter { $0.dealers.contains(port) && $0.availability(at: state.currentTime).orderable } }
     var ports: [StationID] {
         catalog.stations.keys.sorted { a, b in
             let l = catalog.stations[a].flatMap { catalog.bodies[$0.body] }?.orbit.semiMajorAxisAU ?? 0

@@ -1946,6 +1946,69 @@ extension SpaceTraderTests {
 
 #if DEBUG || DOCK_TOUR
 extension SpaceTraderTests {
+    @Test(arguments: ShipyardVisit.allCases) @MainActor
+    func yardVisitsStartWithAWorkingRefitAndNoSave(_ visit: ShipyardVisit) throws {
+        let sample = try #require(visit.scenario())
+        let store = GameStore(scenario: sample, repository: nil, clock: FixedClock(now: 0))
+        let line = try #require(store.catalog.shipProductions.first)
+        let state = store.state
+        let boat = try #require(state.player.boardedShip)
+        #expect(!store.canSave && !store.needsLicense && !state.isPaused)
+        #expect(state.player.currentStation?.rawValue == "station.earth-luna-gateway")
+        #expect(state.ledger.serviceTrips == 2)
+        #expect(boat.hull == line.original && boat.system == .relay && boat.fitting == .auxiliaryTank)
+        #expect(line.phase(at: state.currentTime) == visit.phase)
+        if visit != .announcement {
+            let offer = try state.purchaseQuote(for: line.successor, trading: boat.id,
+                                                includingEquipment: true, catalog: store.catalog)
+            #expect(offer.canPurchase && offer.equipmentCredit > 0)
+        }
+    }
+
+    @Test @MainActor
+    func productionHeadlineRunsOnceAndTheDealerOpensTheSelectedSerial() throws {
+        let scene = try #require(ShipyardVisit.announcement.scenario())
+        let line = try #require(scene.catalog.shipProductions.first)
+        let then = scene.initialState.currentTime
+        let saved = SaveEnvelope(savedAtUnixSeconds: 0, state: scene.initialState, catalog: scene.catalog)
+        let files = MemoryRepository(loadResult: .loaded(saved))
+        let wall = FixedClock(now: line.launch.elapsedSeconds - then.elapsedSeconds)
+        let store = GameStore(scenario: GameContent.coreLoop, repository: files, clock: wall)
+        #expect(store.state.currentTime == line.launch)
+        #expect(store.persistenceNotice?.message.contains("Caravel Reach goes on sale") == true)
+        #expect(store.shipyardNews(since: line.launch) == nil)
+        files.loadResult = .loaded(try #require(files.savedEnvelope))
+        let again = GameStore(scenario: GameContent.coreLoop, repository: files, clock: wall)
+        #expect(again.persistenceNotice?.message.contains("Caravel Reach") != true)
+        #expect(again.catalog.shipProductions == [line])
+        let port = try #require(again.state.player.currentStation)
+        let current = try #require(again.state.player.boardedShip)
+        let next = try #require(again.catalog.hulls[line.successor])
+        let proposal = ShipPlanFit(current)
+        let fresh = next.stockShip(id: current.id, serial: 1)
+        let fitted = proposal.applying(to: fresh)
+        #expect(ShipFinish(next, ship: nil) == ShipFinish(next, ship: fresh))
+        #expect(ShipFinish(next, ship: fitted).paint == .glacier)
+        for boat in [fresh, fitted] {
+            for rooms in [false, true] {
+                let finish = ShipFinish(next, ship: boat, cutaway: rooms)
+                #expect(ShipPainter.image(finish) != nil)
+            }
+        }
+        #expect(again.send(.advanceTime(to: line.retirement)).wasAccepted)
+        let listing = try #require(again.state.usedShips(at: port, catalog: again.catalog).first { $0.isLeaseReturn })
+        #expect(listing.ship.system != nil && listing.ship.hull == line.original)
+        let navigation = GameNavigation()
+        navigation.showDealer(line.original, listing: listing.id)
+        #expect(navigation.tab == .hangar && navigation.harborDesk == .dealers)
+        #expect(navigation.dealerFocus?.listing == listing.id)
+        #expect(again.state.player.boardedShip == current)
+        let purchase = try again.state.purchaseQuote(listing: listing.id, catalog: again.catalog)
+        #expect(again.send(.purchase(purchase)).wasAccepted)
+        #expect(again.state.player.boardedShip?.id == listing.id)
+        #expect(again.state.player.ownedShips[current.id]?.berth == port)
+    }
+
     @Test(arguments: FamilyVisit.allCases) @MainActor
     func temporaryCaptainsReachTheChosenLetterOrIndustrialOutcome(_ visit: FamilyVisit) throws {
         let sample = try #require(visit.scenario())

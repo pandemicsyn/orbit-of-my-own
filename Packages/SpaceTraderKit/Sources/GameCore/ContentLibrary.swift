@@ -15,8 +15,9 @@ public extension GameCatalog {
         return pack.document.assets?.first(where: { $0.id == id })?.png
     }
 
-    func installingContent(_ data: Data) throws -> Self {
-        let pin = try ContentPin(data)
+    func installingContent(_ data: Data, at now: GameTime = .zero) throws -> Self {
+        var pin = try ContentPin(data)
+        if pin.shipLaunch != nil { pin.announcedAt = now }
         guard !pin.isBundled else { throw ContentError("namespace", "The orbit namespace belongs to the game.") }
         return try adding(pin)
     }
@@ -57,7 +58,15 @@ extension GameCatalog {
         var editions = Set<String>()
         var size = 0
         var compiled: [WorldStory] = []
+        var copy = self
+        // Only approved factory designs can be parents. Rebuild all pinned
+        // series, even when the pack's future stories have been switched off.
+        copy.hulls = hulls.filter { !$0.value.isSuccessor }
+        for id in copy.hulls.keys where copy.hulls[id]?.production != nil {
+            copy.hulls[id]?.production = nil
+        }
         let ordered = pins.sorted { ($0.id, $0.revision) < ($1.id, $1.revision) }
+        copy.contentPacks = ordered
         for required in contentPacks where required.isBundled && !ordered.contains(where: { $0.id == required.id }) {
             throw ContentError(required.id, "Missing built-in pack.")
         }
@@ -76,7 +85,8 @@ extension GameCatalog {
                 throw ContentError(pin.id, "Invalid built-in pack.")
             }
             latest[pin.id] = pin
-            let stories = try pin.document.compile(in: self)
+            try copy.registerLaunch(pin)
+            let stories = try pin.document.compile(in: copy)
             if pin.enabled { compiled.append(contentsOf: stories) }
         }
 
@@ -101,8 +111,6 @@ extension GameCatalog {
         for key in latest.keys.sorted() {
             if let pin = latest[key] { try visit(pin) }
         }
-        var copy = self
-        copy.contentPacks = ordered
         copy.stories.removeAll { $0.source != nil }
         copy.stories += compiled
         return copy

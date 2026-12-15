@@ -10,7 +10,11 @@ enum OrbitLaunch {
             return
         }
         #endif
+        #if os(macOS) && DOCK_TOUR && SHIPYARD_PREVIEW
+        ShipyardPreviewApp.main()
+        #else
         SpaceTraderApp.main()
+        #endif
     }
 }
 

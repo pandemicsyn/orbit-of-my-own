@@ -10,6 +10,7 @@ struct ShipDealerView: View {
     @State private var order = CatalogOrder.builder
     @State private var selection: ShipHullID?
     @State private var usedSelection: ShipID?
+    @State private var reveal: GameNavigation.DealerFocus?
     private var catalog: GameCatalog { harbor.catalog }
     private var grouped: Bool { inventory == .all && order == .builder }
     private var current: ShipHullDefinition? {
@@ -25,13 +26,25 @@ struct ShipDealerView: View {
     }
 
     var body: some View {
+        ScrollViewReader { reader in
+            exchange
+                .onChange(of: reveal) { _, target in
+                    guard let target else { return }
+                    if !harbor.narrow { reader.scrollTo(target, anchor: .center) }
+                    reveal = nil
+                }
+        }
+    }
+
+    private var exchange: some View {
         let listings = inventory == .used ? used : []
         let chosen = usedSelection.map { id in listings.first { $0.id == id } } ?? listings.first
-        HarborSplit(harbor: harbor, detailOpen: selection != nil || usedSelection != nil, back: reset) {
+        return HarborSplit(harbor: harbor, detailOpen: selection != nil || usedSelection != nil, back: reset) {
             VStack(alignment: .leading, spacing: 0) {
-                Selector(choices: Inventory.allCases, selection: $inventory) { $0.rawValue }
+                Selector(choices: Inventory.allCases, selection: Binding(
+                    get: { inventory }, set: { inventory = $0; reset() }
+                )) { $0.rawValue }
                     .padding(.horizontal, 12).padding(.vertical, 10)
-                    .onChange(of: inventory) { reset() }
                 if harbor.state.shipyardTripsRemaining > 0 {
                     ShipyardProgress(state: harbor.state)
                 }
@@ -55,7 +68,7 @@ struct ShipDealerView: View {
                     if let ship = harbor.player.boardedShip, let model = catalog.hulls[ship.hull] {
                         InstrumentLabel("Your ship", tone: PortPalette.instrumentBlue)
                         AccountLine(ship.displayName, "\(ship.cargoCapacity) hold · \(ship.fuelCapacity) tank")
-                        AccountLine("Trade · \(ship.condition)% condition", model.tradeValue(at: ship.condition).credits, color: PortPalette.good)
+                        AccountLine("Trade · \(ship.condition)% condition", model.tradeValue(at: ship.condition, on: harbor.state.currentTime).credits, color: PortPalette.good)
                         if !ship.lots.isEmpty {
                             Button("Review cargo before trade-in") { harbor.leave(.ship) }
                                 .buttonStyle(StationKeyStyle())
@@ -87,6 +100,15 @@ struct ShipDealerView: View {
                     }.padding(harbor.inset)
                 }
             } else if let current { DealerSheet(harbor: harbor, model: current, listing: nil).id(current.id) }
+        }
+        .onChange(of: harbor.navigation.dealerFocus, initial: true) { _, focus in
+            guard let focus else { return }
+            harbor.navigation.dealerFocus = nil
+            let local = harbor.localStock.contains { $0.id == focus.model }
+            inventory = focus.listing == nil ? (local ? .local : .all) : .used
+            reveal = focus
+            selection = focus.listing == nil ? focus.model : nil
+            usedSelection = focus.listing
         }
         .selectionSound(selection)
         .selectionSound(usedSelection)
@@ -147,7 +169,9 @@ struct ShipDealerView: View {
                         }
                         Text("\(model.displayName)  ·  \(ship.condition)%  ·  \(ship.fuel) fuel").font(.system(size: 13))
                             .foregroundStyle(PortPalette.secondaryInk)
-                        InstrumentLabel(sale.isTradeIn ? "Buyback" : "\(ship.record.lifetime.voyages) flights",
+                        let note = sale.isTradeIn ? "Buyback" : sale.isLeaseReturn ? "Lease return" : "\(ship.record.lifetime.voyages) flights"
+                        let equipment = ShipPlanFit(ship)
+                        InstrumentLabel(equipment == .stock ? note : note + " · " + equipment.equipmentNames,
                                         tone: sale.isTradeIn ? PortPalette.good : PortPalette.instrumentBlue)
                     }.lineLimit(1).minimumScaleFactor(0.74)
                     if harbor.narrow { Image(systemName: "chevron.right").font(.caption).foregroundStyle(PortPalette.brass) }
@@ -157,14 +181,16 @@ struct ShipDealerView: View {
             .accessibilityIdentifier("used.\(sale.id.rawValue)")
             DockRule()
         }
+        .id(GameNavigation.DealerFocus(model: model.id, listing: sale.id))
     }
 
     private func row(_ hull: ShipHullDefinition) -> some View {
-        let local = hull.dealers.contains(harbor.port)
+        let status = hull.availability(at: harbor.state.currentTime)
+        let local = status.orderable && hull.dealers.contains(harbor.port)
         return VStack(spacing: 0) {
             Button { selection = hull.id } label: {
                 HStack(spacing: 9) {
-                    Image(hull.thumbnail()).resizable().interpolation(.high).scaledToFit()
+                    ShipPortrait(finish: ShipFinish(hull, ship: nil))
                         .frame(width: harbor.narrow ? 80 : 91, height: 57)
                         .shadow(color: .black.opacity(0.6), radius: 2, y: 3)
                         .accessibilityHidden(true)
@@ -177,10 +203,11 @@ struct ShipDealerView: View {
                             }
                             Text(hull.displayName).font(.system(size: 17, weight: .bold))
                             Spacer(minLength: 0)
-                            Text(harbor.state.purchasePrice(for: hull).credits).font(.system(size: 14, weight: .bold, design: .monospaced))
+                            Text(status.orderable ? harbor.state.purchasePrice(for: hull).credits : status == .announced ? "Soon" : "Used only")
+                                .font(.system(size: 14, weight: .bold, design: .monospaced))
                                 .foregroundStyle(local ? PortPalette.brass : PortPalette.secondaryInk)
                         }.lineLimit(1).minimumScaleFactor(0.77)
-                        Text(hull.role + (hull.passengerSeats > 0 ? "  ·  " + hull.seatLabel : ""))
+                        Text(hull.role + (status == .standard ? (hull.passengerSeats > 0 ? "  ·  " + hull.seatLabel : "") : "  ·  " + status.caption))
                             .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
                             .lineLimit(1).minimumScaleFactor(0.78)
                         Text(local ? "\(hull.hold) hold  ·  \(hull.tank) tank" :
@@ -198,6 +225,7 @@ struct ShipDealerView: View {
             .accessibilityIdentifier("dealer.\(hull.id.rawValue)")
             DockRule()
         }
+        .id(GameNavigation.DealerFocus(model: hull.id, listing: nil))
     }
 }
 
@@ -234,6 +262,7 @@ private struct DealerSheet: View {
     let listing: UsedShip?
     @State private var selectedDealer: StationID?
     @State private var tradeIn = false
+    @State private var includeParts = false
     private enum Page: String, CaseIterable { case specs = "Specifications", record = "History", route = "Route check" }
     @State private var page = Page.specs
     @State private var compareOwn = false
@@ -248,14 +277,26 @@ private struct DealerSheet: View {
     }
     @State private var confirmation: Review?
     private var catalog: GameCatalog { harbor.catalog }
+    private var now: GameTime { harbor.state.currentTime }
+    private var status: ShipAvailability { model.availability(at: now) }
+    private var panoramaHeight: CGFloat {
+        let limit = listing == nil ? harbor.heroHeight : min(192, harbor.heroHeight)
+        guard !harbor.landscape else { return limit }
+        // Keep the first row of figures above the fixed purchase controls.
+        let controls: CGFloat = tradeIn && (active?.fittedCredit ?? 0) > 0 ? 574 : 522
+        return min(limit, max(138, harbor.height - controls))
+    }
+    private var retired: Bool { status == .retired || status == .independent }
     private var local: Bool { listing != nil || model.dealers.contains(harbor.port) }
     private var dealer: StationID { selectedDealer ?? (local ? harbor.port : model.dealers.first ?? harbor.port) }
     private var active: ShipState? { harbor.player.boardedShip }
     private var quote: ShipPurchase? {
         if let listing {
-            return try? harbor.state.purchaseQuote(listing: listing.id, trading: tradeIn ? active?.id : nil, catalog: catalog)
+            return try? harbor.state.purchaseQuote(listing: listing.id, trading: tradeIn ? active?.id : nil,
+                                                    includingEquipment: includeParts, catalog: catalog)
         }
-        return try? harbor.state.purchaseQuote(for: model.id, trading: tradeIn ? active?.id : nil, catalog: catalog)
+        return try? harbor.state.purchaseQuote(for: model.id, trading: tradeIn ? active?.id : nil,
+                                                    includingEquipment: includeParts, catalog: catalog)
     }
 
     var body: some View {
@@ -268,9 +309,9 @@ private struct DealerSheet: View {
                     }
                     if page == .specs, let station = catalog.stations[dealer] {
                         HarborArt(station: station, asset: model.asset, state: harbor.state,
-                                  ship: listing?.ship, hull: model, catalog: catalog,
-                                  caption: "\(catalog.portName(dealer))   /   \(listing?.ship.registration ?? "Dealer stock")",
-                                  height: listing == nil ? harbor.heroHeight : min(192, harbor.heroHeight))
+                                  ship: listing?.ship ?? (model.isSuccessor ? stock : nil), hull: model, catalog: catalog,
+                                  caption: "\(catalog.portName(dealer))   /   \(listing?.ship.registration ?? status.caption)",
+                                  height: panoramaHeight)
                     }
                     VStack(alignment: .leading, spacing: 13) {
                         if page == .record, let listing {
@@ -287,9 +328,10 @@ private struct DealerSheet: View {
                             HStack(spacing: 12) {
                                 spec("Hold", "\(model.hold)", PortPalette.good)
                                 spec("Tank", "\(model.tank)", PortPalette.instrumentBlue)
-                                spec(harbor.state.purchasePrice(for: model) < model.price ? "Your rate" : "Price",
-                                     harbor.state.purchasePrice(for: model).credits, PortPalette.brass)
+                                spec(retired ? "Last list" : harbor.state.purchasePrice(for: model) < model.price ? "Your rate" : "Price",
+                                     retired ? model.price.credits : harbor.state.purchasePrice(for: model).credits, PortPalette.brass)
                             }
+                            SeriesNote(hull: model, now: now, catalog: catalog)
                             Text(model.description).font(.callout).foregroundStyle(PortPalette.secondaryInk)
                             rigging
                             if !model.capabilities.isEmpty {
@@ -298,7 +340,7 @@ private struct DealerSheet: View {
                             if let bay = model.bay {
                                 AccountLine("\(bay.capacity) \(catalog.good(bay.commodity)) only", "\(model.hold - bay.capacity) general")
                             }
-                            AccountLine("Dealers", model.dealers.map(catalog.portName).joined(separator: " / "))
+                            AccountLine(retired ? "Used at" : "Dealers", resalePorts.map(catalog.portName).joined(separator: " / "))
                             if !model.systems.isEmpty {
                                 AccountLine("Builder options", model.systems.map { $0.spec.name }.joined(separator: " / "))
                             }
@@ -316,7 +358,19 @@ private struct DealerSheet: View {
                 }
             }.id(page)
             HarborAction(harbor: harbor) {
-                if local && harbor.state.orders.active != nil {
+                if listing == nil && !status.orderable {
+                    if retired, let local = harbor.state.usedShips(at: harbor.port, catalog: catalog)
+                        .filter({ $0.ship.hull == model.id }).min(by: { $0.price < $1.price }) {
+                        Button("Inspect used · \(local.price.credits)") {
+                            harbor.navigation.showDealer(model.id, listing: local.id)
+                        }.buttonStyle(StationKeyStyle(primary: true)).accessibilityIdentifier("dealer.usedLocal")
+                    } else {
+                        Label(retired ? "Used only · \(resalePorts.map(catalog.portName).joined(separator: " / "))"
+                              : "Orders open \(model.production.map { GameTimeText.day($0.launch) } ?? "soon")",
+                              systemImage: retired ? "tag" : "calendar")
+                            .font(.callout.bold()).foregroundStyle(PortPalette.brass).frame(minHeight: 44)
+                    }
+                } else if local && harbor.state.orders.active != nil {
                     Label("Finish or cancel active orders before buying a ship.", systemImage: "clock")
                         .font(.callout.bold()).foregroundStyle(PortPalette.warning).frame(minHeight: 44)
                 } else if local {
@@ -347,18 +401,26 @@ private struct DealerSheet: View {
         }
     }
 
+    private var resalePorts: [StationID] {
+        var ports = model.dealers
+        if status == .independent, let extra = model.production?.servicePort, !ports.contains(extra) { ports.append(extra) }
+        return ports
+    }
+
     @ViewBuilder private var routeCheck: some View {
         if let active {
             Selector(choices: [false, true], selection: $compareOwn) {
-                $0 ? "Against \(active.displayName)" : (listing == nil ? "Solo trial" : "Used vs new")
+                $0 ? "Against \(active.displayName)" : (listing == nil ? "Solo trial" : retired ? "Used vs successor" : "Used vs new")
             }
         }
         if compareOwn, let active {
             LoadComparison(harbor: harbor, hull: model, origin: dealer, before: active,
                            after: listing?.ship ?? stock, route: $route, left: "Yours", right: listing == nil ? "New" : "Used")
         } else if let listing {
+            let successor = retired ? model.production.flatMap { catalog.hulls[$0.successor] } : nil
             LoadComparison(harbor: harbor, hull: model, origin: dealer, before: listing.ship,
-                           after: stock, route: $route, left: "As listed", right: "New")
+                           after: successor?.stockShip(id: stock.id, serial: 0) ?? stock,
+                           route: $route, left: "As listed", right: successor?.displayName ?? "New")
         } else {
             FlightTrialView(harbor: harbor, hull: model, dealer: dealer).id(dealer)
         }
@@ -375,7 +437,7 @@ private struct DealerSheet: View {
 
     @ViewBuilder private func usedDetails(_ sale: UsedShip) -> some View {
         let ship = sale.ship
-        let service = model.serviceCost(at: ship.condition)
+        let service = model.serviceCost(at: ship.condition, on: now)
         let topUp = (ship.fuelCapacity - ship.fuel) * (catalog.stations[dealer]?.services.propellantUnitPrice ?? 0)
         ShipPlate(hull: model, name: ship.displayName)
         HStack(spacing: 10) {
@@ -387,13 +449,21 @@ private struct DealerSheet: View {
                     color: ship.fuelPenalty > 0 ? PortPalette.warning : PortPalette.good)
         HStack(spacing: 12) {
             spec("Restored & full", (sale.price + service + topUp).credits, PortPalette.ink)
-            spec("New · full tank", harbor.state.purchasePrice(for: model).credits, PortPalette.instrumentBlue)
+            if retired, let line = model.production, let replacement = catalog.hulls[line.successor] {
+                spec("New \(replacement.displayName)", harbor.state.purchasePrice(for: replacement).credits, PortPalette.instrumentBlue)
+            } else {
+                spec("New · full tank", harbor.state.purchasePrice(for: model).credits, PortPalette.instrumentBlue)
+            }
         }
+        if !ship.installedModules.isEmpty {
+            AccountLine("Included", ShipPlanFit(ship).equipmentNames, color: PortPalette.good)
+        }
+        SeriesNote(hull: model, now: now, catalog: catalog)
         AccountLine("Optional overhaul", service.credits)
         AccountLine("Full tank top-up", topUp.credits)
         rigging
         if let expiry = sale.expires { AccountLine("Listing ends", GameTimeText.day(expiry)) }
-        if !model.dealers.contains(dealer) {
+        if !retired && !model.dealers.contains(dealer) {
             AccountLine("New ships at", model.dealers.map(catalog.portName).joined(separator: " / "))
         }
         if let owner = ship.record.formerOwners.last {
@@ -415,12 +485,18 @@ private struct DealerSheet: View {
     @ViewBuilder private var purchase: some View {
         if let active, let old = catalog.hulls[active.hull] {
             if active.lots.isEmpty {
+                let allowance = old.tradeValue(at: active.condition, on: now)
                 Selector(choices: [false, true], selection: $tradeIn) {
-                    $0 ? "Trade · \(old.tradeValue(at: active.condition).credits)" : "Keep \(active.displayName)"
+                    $0 ? "Trade · \((allowance + (includeParts ? active.fittedCredit : 0)).credits)" : "Keep \(active.displayName)"
+                }
+                if tradeIn && active.fittedCredit > 0 {
+                    Selector(choices: [false, true], selection: $includeParts) {
+                        $0 ? "Sell fitted · +\(active.fittedCredit.credits)" : "Store parts here"
+                    }.accessibilityIdentifier("dealer.parts")
                 }
             } else {
                 HStack {
-                    Text("Empty \(active.displayName) for \(old.tradeValue(at: active.condition).credits) trade credit.")
+                    Text("Empty \(active.displayName) for \(old.tradeValue(at: active.condition, on: now).credits) trade credit.")
                         .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                     Spacer(minLength: 3)
                     Button("Cargo") { harbor.leave(.ship) }.buttonStyle(.plain).font(.callout.bold())
@@ -463,7 +539,9 @@ private struct DealerSheet: View {
         if let old = active {
             if terms.tradeIn != nil {
                 lines.append("Trade \(old.displayName) and its remaining fuel for \(terms.allowance.credits).")
-                if let hull = catalog.hulls[old.hull], old.fuel > hull.tank {
+                if terms.equipmentCredit > 0 {
+                    lines.append("Includes \(terms.equipmentCredit.credits) for \(ShipPlanFit(old).equipmentNames). The parts stay on \(old.displayName).")
+                } else if let hull = catalog.hulls[old.hull], old.fuel > hull.tank {
                     lines.append("The dealer drains \(old.fuel - hull.tank) excess fuel when removing the tanks.")
                 }
                 if let part = terms.storedSystem { lines.append("\(part.spec.name) goes into storage at \(harbor.location).") }

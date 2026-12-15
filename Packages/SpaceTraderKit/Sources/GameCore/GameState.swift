@@ -249,6 +249,9 @@ extension GameState {
     /// resume or an offline advance. No partially repaired state escapes.
     package func restored(in catalog: GameCatalog) throws -> GameState {
         try catalog.validateFreight()
+        guard !catalog.shipProductions.contains(where: { $0.announcedAt > currentTime }) else {
+            throw CommandRejection(.invalidState, "A ship announcement is dated after this checkpoint.")
+        }
         var copy = self
         try copy.restoreShips(catalog: catalog)
         try copy.checkLocations(catalog: catalog)

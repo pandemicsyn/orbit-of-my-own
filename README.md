@@ -36,11 +36,15 @@ to [commission a hidden event](ORBIT_MCP.md). Your response can establish a
 freight route for the rest of the career. You can also [import stories](ORBIT_CONTENT.md)
 or connect a local Mac agent.
 
-In a source build, choose **System Wire → books → Story packs → The Family Business**
+Choose **System Wire → books → Story packs → The Family Business**
 to try [branching freight and industry changes](ORBIT_CAMPAIGNS.md). Read Lea’s
 letter in **Inbox** after your first freight delivery. A missed job can close a buyer
 while you’re away. Review **Orders → Route → If the market changes** to set limits
 on waiting or approve a specific backup load.
+
+In a source build, try [Last of the Line](ORBIT_SHIPYARDS.md) from the same shelf.
+Meridian retires a freighter and introduces its successor. Check **Wire → Yards**
+for used prices and the date independent service begins.
 
 ## Play from source
 

@@ -67,6 +67,7 @@
 		C254BB6AEB6EB695E82E9123 /* CommissionDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */; };
 		BD8DB87E76FA3AB129C39B00 /* SupplyRegister.swift in Sources */ = {isa = PBXBuildFile; fileRef = 212AF60C2A067F3EDC992287 /* SupplyRegister.swift */; };
 		6ECB365CE1C84471916D6F17 /* CampaignInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 041616DF58574AAB880F581E /* CampaignInbox.swift */; };
+		698D79C485564FC5BCA42137 /* ShipBulletins.swift in Sources */ = {isa = PBXBuildFile; fileRef = D97506CE014F476C9CDC1251 /* ShipBulletins.swift */; };
 		B00000000000000000000281 /* CaptainRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000181 /* CaptainRegistry.swift */; };
 		B00000000000000000000282 /* CaptainLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000182 /* CaptainLog.swift */; };
 		C00000000000000000000283 /* OrderControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000183 /* OrderControls.swift */; };
@@ -174,6 +175,7 @@
 		2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommissionDesk.swift; sourceTree = "<group>"; };
 		212AF60C2A067F3EDC992287 /* SupplyRegister.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupplyRegister.swift; sourceTree = "<group>"; };
 		041616DF58574AAB880F581E /* CampaignInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignInbox.swift; sourceTree = "<group>"; };
+		D97506CE014F476C9CDC1251 /* ShipBulletins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShipBulletins.swift; sourceTree = "<group>"; };
 		B00000000000000000000181 /* CaptainRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptainRegistry.swift; sourceTree = "<group>"; };
 		B00000000000000000000182 /* CaptainLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptainLog.swift; sourceTree = "<group>"; };
 		C00000000000000000000183 /* OrderControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderControls.swift; sourceTree = "<group>"; };
@@ -335,6 +337,7 @@
 				2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */,
 				212AF60C2A067F3EDC992287 /* SupplyRegister.swift */,
 				041616DF58574AAB880F581E /* CampaignInbox.swift */,
+				D97506CE014F476C9CDC1251 /* ShipBulletins.swift */,
 				B00000000000000000000181 /* CaptainRegistry.swift */,
 				B00000000000000000000182 /* CaptainLog.swift */,
 				C00000000000000000000183 /* OrderControls.swift */,
@@ -551,6 +554,7 @@
 				C254BB6AEB6EB695E82E9123 /* CommissionDesk.swift in Sources */,
 				BD8DB87E76FA3AB129C39B00 /* SupplyRegister.swift in Sources */,
 				6ECB365CE1C84471916D6F17 /* CampaignInbox.swift in Sources */,
+				698D79C485564FC5BCA42137 /* ShipBulletins.swift in Sources */,
 				B00000000000000000000281 /* CaptainRegistry.swift in Sources */,
 				B00000000000000000000282 /* CaptainLog.swift in Sources */,
 				C00000000000000000000283 /* OrderControls.swift in Sources */,

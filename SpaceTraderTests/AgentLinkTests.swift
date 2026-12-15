@@ -70,7 +70,7 @@ struct AgentLinkTests {
             #expect((visible != nil) == (level != .off))
             if let visible {
                 #expect(Set(visible.keys) == ["access", "gameSeconds", "paused", "wireOpen", "ports", "routes",
-                                              "hulls", "packs", "news", "supplyPrograms", "surpriseAuthor", "industries"])
+                                              "hulls", "shipyards", "packs", "news", "supplyPrograms", "surpriseAuthor", "industries"])
                 let sites = try #require(visible["industries"] as? [Object])
                 #expect(sites.count == store.catalog.industries.count)
                 #expect(sites.first?["owner"] is String)
@@ -102,6 +102,38 @@ struct AgentLinkTests {
         #expect(store.catalog.currentPacks.contains { $0.id == "aurora.docks" })
         #expect(link.proposal == nil)
         try link.change(to: .off, store: store)
+    }
+
+    @Test func shipProposalIsDatedOnlyOnApprovalAndSurvivesAClosedLink() async throws {
+        let store = try open(), link = store.agentLink
+        let draft = try #require(JSONSerialization.jsonObject(with: GameContent.lastCaravel()) as? Object)
+        try link.change(to: .builder, store: store, path: path)
+        defer { try? link.change(to: .off, store: store) }
+        let initial = store.state.currentTime
+        let result = try await send(.propose, ["pack": draft], to: store)
+        let reply = try #require(result["structuredContent"] as? Object)
+        #expect(reply["status"] as? String == "awaiting_captain_review")
+        let pending = try #require(link.proposal)
+        #expect(store.catalog.shipProductions.isEmpty)
+        log.failing = true
+        #expect(throws: ContentError.self) { try store.installContent(pending.data) }
+        #expect(store.catalog.shipProductions.isEmpty)
+        log.failing = false
+        store.enterBackground()
+        wall.now += 86_400
+        try store.installContent(pending.data)
+        link.dismissProposal()
+        let line = try #require(store.catalog.shipProductions.first)
+        #expect(line.announcedAt == store.state.currentTime)
+        #expect(line.announcedAt > initial)
+        let response = try await send(.observe, to: store)
+        let bulletin = try #require(response["structuredContent"] as? Object)
+        let yards = try #require(bulletin["shipyards"] as? [Object])
+        #expect(yards.first?["phase"] as? String == "announced")
+        #expect(yards.first?["launch"] as? Int64 == line.launch.elapsedSeconds)
+        let restored = try open()
+        #expect(restored.agentLink.access == .off && restored.catalog.shipProductions == [line])
+        #expect(restored.state.currentTime == store.state.currentTime)
     }
 
     @Test func campaignTrialsReuseOnlyTheCurrentGrantAndNeverInstall() async throws {

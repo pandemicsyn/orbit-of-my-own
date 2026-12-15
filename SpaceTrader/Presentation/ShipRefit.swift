@@ -223,8 +223,8 @@ struct ShipRefit: View {
             if let site = hull.design.plan?.systems[part] {
                 Text(site.note).font(.callout).foregroundStyle(PortPalette.secondaryInk)
             }
-            if !catalog.suppliers(of: part).contains(port), harbor.player.storedSystem(part, at: port) == 0, ship.system != part {
-                let dealers = harbor.ports.filter { catalog.suppliers(of: part).contains($0) }
+            if !catalog.suppliers(of: part, for: hull, on: state.currentTime).contains(port), harbor.player.storedSystem(part, at: port) == 0, ship.system != part {
+                let dealers = harbor.ports.filter { catalog.suppliers(of: part, for: hull, on: state.currentTime).contains($0) }
                 AccountLine("Stocked at", dealers.map(catalog.portName).joined(separator: " / "), color: PortPalette.brass)
             }
         }
@@ -325,11 +325,12 @@ struct ShipRefit: View {
     }
 
     @ViewBuilder private var overhaul: some View {
+        SeriesNote(hull: hull, now: state.currentTime, catalog: catalog)
         SectionLabel("Full overhaul", detail: ship.condition == 100 ? "100%" : "\(ship.condition)% → 100%")
         ResourceGauge(value: ship.condition, capacity: 100, color: ship.fuelPenalty > 0 ? PortPalette.warning : PortPalette.good)
         if ship.fuelPenalty > 0 {
             AccountLine("Fuel penalty", "+\(ship.fuelPenalty)% → 0%", color: PortPalette.good)
-            AccountLine("Trade value", "\(hull.tradeValue(at: ship.condition).credits) → \(hull.tradeValue.credits)")
+            AccountLine("Trade value", "\(hull.tradeValue(at: ship.condition, on: state.currentTime).credits) → \(hull.tradeValue(at: 100, on: state.currentTime).credits)")
         } else {
             AccountLine("Wear reserve", "\(ship.condition - ShipWear.reserve) / \(100 - ShipWear.reserve) points")
             Text(serviceBenefit).font(.callout).foregroundStyle(PortPalette.good)

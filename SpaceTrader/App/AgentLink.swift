@@ -118,7 +118,7 @@ final class AgentLink {
                 return response
             case .pack(let tool, let pack):
                 let pin = try await check(store: store) {
-                    let candidate = try catalog.installingContent(pack)
+                    let candidate = try catalog.installingContent(pack, at: state.currentTime)
                     guard let pin = candidate.currentPacks.first(where: { !catalog.currentPacks.contains($0) }) else {
                         throw ContentError("Pack", "No new revision.")
                     }
@@ -183,7 +183,16 @@ final class AgentLink {
         }
         let hulls: [Object] = catalog.hullsByPrice.map {
             ["id": $0.id.rawValue, "model": $0.displayName, "role": $0.role, "hold": $0.hold,
-             "tank": $0.tank, "seats": $0.passengerSeats, "price": $0.price]
+             "tank": $0.tank, "seats": $0.passengerSeats, "price": $0.price, "driveRating": $0.driveRating,
+             "builder": $0.builder.rawValue, "tier": $0.tier.rawValue, "dealers": $0.dealers.map(\.rawValue),
+             "supportsVariant": $0.supportsVariant, "availability": $0.availability(at: state.currentTime).rawValue]
+        }
+        let yards: [Object] = catalog.shipProductions.map { line in
+            ["original": line.original.rawValue, "successor": line.successor.rawValue,
+             "phase": line.phase(at: state.currentTime).rawValue, "announcedAt": line.announcedAt.elapsedSeconds,
+             "launch": line.launch.elapsedSeconds, "retirement": line.retirement.elapsedSeconds,
+             "handover": line.handover.elapsedSeconds, "serviceName": line.serviceName,
+             "servicePort": line.servicePort.rawValue]
         }
         let programs: [Object] = catalog.supplyPrograms.map { program in
             ["id": program.id, "title": program.title, "station": program.successful.destination.rawValue,
@@ -210,7 +219,7 @@ final class AgentLink {
         let packs: [Object] = catalog.currentPacks.map { ["namespace": $0.id, "revision": $0.revision, "enabled": $0.enabled] }
         return OrbitMCP.toolResult([
             "access": access.rawValue, "gameSeconds": state.currentTime.elapsedSeconds, "paused": state.isPaused,
-            "wireOpen": state.world != nil, "ports": ports, "routes": routes, "hulls": hulls, "packs": packs,
+            "wireOpen": state.world != nil, "ports": ports, "routes": routes, "hulls": hulls, "shipyards": yards, "packs": packs,
             "industries": industries, "news": state.liveEvents.map(\.headline), "supplyPrograms": programs, "surpriseAuthor": "local-generator"
         ])
     }

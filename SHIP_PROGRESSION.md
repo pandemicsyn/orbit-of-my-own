@@ -26,7 +26,7 @@ These are 60 careers buying new, taking a local trade-in and fitting both mounts
 | Factory equipment, new | 27 | 93 | 155 | 369 | 642.5 |
 | Both mounts, used | 25 | 43 | 89 | 178 | 337.5 |
 
-Each column is a separate median in paid trips. Buying hardware can delay the first purchase by a trip or two. Its payoff grows as larger orders come into reach. Trading in sends the parts to the local locker. Rigging is a one-time expense per mount on that particular ship. See [workshop pricing](SHIPS_AND_STARLINERS.md#builder-systems).
+Each column is a separate median in paid trips. Buying hardware can delay the first purchase by a trip or two. Its payoff grows as larger orders come into reach. These captains store removed parts in the local locker. Players can also sell a ship with its equipment attached. Rigging is a one-time expense per mount on that particular ship. See [workshop pricing](SHIPS_AND_STARLINERS.md#builder-systems).
 
 ### Swift or Mule?
 
@@ -42,6 +42,10 @@ The Swift costs 23,500 cr. It sells speed to priority mail clients and can take 
 The Swift reaches the same purchase in about 21 minutes of travel at ×1. The Mule takes about 79 minutes and asks for far fewer departures. This assumes the next load leaves promptly. A longer flight is an advantage for a captain who checks the game between other activities.
 
 Across the full fitted freight career the median was 38,296.5 game days, about 10 hours and 38 minutes of travel at ×1. Time browsing at a quiet dock passes at real time. The simulation spans roughly 105 game years, a consideration for future character ages and recurring customers. Keep story timing and elapsed flight time in view when extending the map.
+
+## When a model goes out of production
+
+The baseline careers use the original catalog. The [shipyard survey](ORBIT_SHIPYARDS.md#reproduce-the-checks) branches at the first Mule purchase and compares a new Reach, a retired Caravel and a fitted lease return against the old market. Lower secondhand prices can bring a medium ship within reach sooner. Lower trade credit and higher upkeep matter on the way to a Gantry.
 
 ## Can every hull earn a living?
 

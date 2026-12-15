@@ -439,11 +439,11 @@ final class GameStore {
     /// A failed checkpoint must leave the active library and career alone.
     /// Rebuild from the latest catalog at commit time, even after a preview.
     func installContent(_ data: Data) throws {
-        try commitLibrary(catalog.installingContent(data))
+        try commitLibrary { try catalog.installingContent(data, at: state.currentTime) }
     }
 
     func setContent(_ namespace: String, enabled: Bool) throws {
-        try commitLibrary(catalog.settingContent(namespace, enabled: enabled))
+        try commitLibrary { try catalog.settingContent(namespace, enabled: enabled) }
     }
 
     #if os(macOS)
@@ -478,13 +478,16 @@ final class GameStore {
         return receipt
     }
 
-    private func commitLibrary(_ candidate: GameCatalog) throws {
+    private func commitLibrary(_ build: () throws -> GameCatalog) throws {
         guard canSave else { throw ContentError("Career", "Sign a license before installing a pack.") }
-        if isClockRunning {
+        if let saved = backgroundedAt {
+            try reconcile(SaveEnvelope(savedAtUnixSeconds: saved, state: state, catalog: catalog))
+        } else if isClockRunning {
             let now = uptime()
             let fraction = synchronize(at: now)
             resetClock(at: now, fraction: fraction)
         }
+        let candidate = try build()
         var proposed = state
         try proposed.beginCampaigns(catalog: candidate)
         let updated = SaveEnvelope(savedAtUnixSeconds: backgroundedAt ?? clock.nowUnixSeconds(),
@@ -565,7 +568,7 @@ final class GameStore {
         // recap. Still report any alert, new board or finished trip.
         if summary.advancedGameSeconds > 0,
            important || envelope.state.isTravelling || envelope.state.orders.active != nil ||
-            envelope.state.board.postedAt != state.board.postedAt ||
+            envelope.state.board.postedAt != state.board.postedAt || shipyardNews(since: envelope.state.currentTime) != nil ||
             summary.advancedGameSeconds >= CoreLoopCommandHandler.gameDaySeconds {
             // Opening the silent menu can reconcile multiple times before
             // a game window gets audio focus and consumes this summary.
@@ -607,6 +610,7 @@ final class GameStore {
         let newItems = state.orders.entries.prefix { $0.id > (saved.orders.latest?.id ?? 0) }
         let signals = newItems.filter { $0.kind == .price }
         let notice = signals.count > 1 ? "\(signals.count) price alerts in Orders." : signals.first?.message
+        let yards = shipyardNews(since: saved.currentTime)
         let construction = projects.first { brief in
             brief.hasNewReport(since: saved)
         }?.announcement
@@ -614,9 +618,9 @@ final class GameStore {
             let cash = state.player.credits - saved.player.credits
             let change = cash == 0 ? nil : "Cash \(cash > 0 ? "+" : "")\(cash.formatted()) cr."
             let action = newItems.first(where: { $0.kind != .price })?.message ?? "Orders still active."
-            return [action, change, update, award, construction, notice].compactMap { $0 }.joined(separator: " ")
+            return [action, change, update, award, construction, yards, notice].compactMap { $0 }.joined(separator: " ")
         }
-        let parts = [tradeRecap(since: saved), update, award, construction, notice].compactMap { $0 }
+        let parts = [tradeRecap(since: saved), update, award, construction, yards, notice].compactMap { $0 }
         if update != nil || award != nil { return parts.joined(separator: " ") }
         let base = parts.isEmpty ? nil : parts.joined(separator: " ")
         let history = state.world?.history ?? []

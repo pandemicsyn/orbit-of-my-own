@@ -140,6 +140,10 @@ func report() throws {
 }
 
 do {
+    if CommandLine.arguments.contains("--shipyards") {
+        try surveyShipyards()
+        exit(0)
+    }
     if CommandLine.arguments.contains("--family-business") {
         try surveyFamilyBusiness()
         exit(0)

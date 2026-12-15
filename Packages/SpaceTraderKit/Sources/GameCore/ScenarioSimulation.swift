@@ -33,6 +33,7 @@ public struct ScenarioReport: Encodable, Sendable {
     public var orders: OrderImpact?
     public var branches: [CampaignTrial]?
     public var warnings: [String]?
+    public var shipLaunch: ShipLaunchTrial?
 }
 
 public extension GameState {
@@ -43,7 +44,8 @@ public extension GameState {
         guard (0...3_650).contains(startInDays), (30...730).contains(observeDays) else {
             throw ContentError("Simulation", "Start within 3650 days and sample 30–730 days.")
         }
-        let candidate = try catalog.installingContent(data)
+        let announcement = (bookedArrival ?? currentTime).addingDays(startInDays)
+        let candidate = try catalog.installingContent(data, at: announcement)
         guard let pack = candidate.currentPacks.first(where: { !catalog.currentPacks.contains($0) }) else {
             throw ContentError("Pack", "No new revision to simulate.")
         }
@@ -85,6 +87,10 @@ public extension GameState {
             }
             if result.orders?.interrupted == true { result.warnings?.append("An approved route stops if the captain ignores this story.") }
             results.append(result)
+        }
+        if pack.shipLaunch != nil, let line = candidate.shipProductions.first(where: { $0.id == pack.id }) {
+            known.rehearsingCampaign = nil
+            results.append(try base.rehearseLaunch(line, headline: pack.title, catalog: known, observeDays: observeDays))
         }
         return results
     }
@@ -204,6 +210,7 @@ extension GameState {
     /// planner used by a captain. The real player may be elsewhere or broke.
     func trial(_ model: ShipHullDefinition, budget: Int, lane: FreightLane,
                        catalog: GameCatalog) -> (ScenarioReport.Run, GameState)? {
+        guard model.availability(at: currentTime) != .announced else { return nil }
         let id = ShipID(rawValue: "wire.trial")
         let ship = model.stockShip(id: id, serial: 1)
         guard catalog.canHaul(lane, on: ship) else { return nil }

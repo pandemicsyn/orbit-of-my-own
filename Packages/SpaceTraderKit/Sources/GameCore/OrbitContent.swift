@@ -33,6 +33,7 @@ struct OrbitDocument: Codable, Equatable, Sendable {
     let assets: [Artwork]?
     let stories: [Story]
     var campaigns: [Campaign]?
+    var shipLaunch: ShipLaunch?
 
     struct Dependency: Codable, Equatable, Sendable {
         let namespace: String
@@ -72,7 +73,13 @@ public struct ContentPin: Codable, Equatable, Sendable, Identifiable {
     public var id: String { document.namespace }
     public var revision: Int { document.revision }
     public var title: String { document.title }
-    public var headlines: [String] { document.stories.map(\.headline) + campaigns.map(\.title) }
+    /// Set by the game when the captain accepts a launch. An author can
+    /// specify relative lead times, never backdate a factory announcement.
+    public internal(set) var announcedAt: GameTime?
+    public var shipLaunch: ShipLaunch? { document.shipLaunch }
+    public var headlines: [String] {
+        document.stories.map(\.headline) + campaigns.map(\.title) + (shipLaunch == nil ? [] : [title])
+    }
     public var campaigns: [Campaign] { document.campaigns ?? [] }
     public var isBundled: Bool { id.hasPrefix("orbit.") }
 
@@ -155,8 +162,8 @@ extension OrbitDocument {
         try Self.identifier(namespace, field: "namespace")
         try Self.label(title, field: "title", limit: 72)
         guard (1...1_000_000).contains(revision) else { throw ContentError("revision", "Use 1–1000000.") }
-        guard (1...12).contains(stories.count + (campaigns?.count ?? 0)) else {
-            throw ContentError("stories", "Supply 1–12 stories and campaigns in total.")
+        guard (1...12).contains(stories.count + (campaigns?.count ?? 0) + (shipLaunch == nil ? 0 : 1)) else {
+            throw ContentError("stories", "Supply 1–12 stories, campaigns and ship launches in total.")
         }
         try validateCampaigns(in: catalog)
         guard (assets?.count ?? 0) <= 12 else { throw ContentError("assets", "Use at most 12 illustrations.") }

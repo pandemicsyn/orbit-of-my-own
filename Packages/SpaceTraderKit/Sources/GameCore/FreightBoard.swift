@@ -87,12 +87,16 @@ public struct FreightLane: Codable, Equatable, Sendable, Identifiable {
 
     public func accepts(_ model: ShipHullDefinition?) -> Bool {
         guard let model else { return false }
-        return (requiredHull == nil || requiredHull == model.id) && model.capabilities.isSuperset(of: requiredCapabilities)
+        return (requiredHull == nil || requiredHull == model.id || requiredHull == model.parentHull) && model.capabilities.isSuperset(of: requiredCapabilities)
     }
 
     public func requirements(in catalog: GameCatalog) -> String {
         var parts = [String]()
-        if let id = requiredHull { parts.append((catalog.hulls[id]?.displayName ?? id.rawValue) + " only") }
+        if let id = requiredHull {
+            let model = catalog.hulls[id]
+            let scope = model?.production?.original == id ? " series" : " only"
+            parts.append((model?.displayName ?? id.rawValue) + scope)
+        }
         if !requiredCapabilities.isEmpty { parts.append(requiredCapabilities.equipmentList) }
         return parts.joined(separator: " · ")
     }

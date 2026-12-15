@@ -60,6 +60,28 @@ public struct ShipRecord: Codable, Equatable, Sendable {
         prepared?.insert(mount)
     }
 
+    /// Keep title changes separately so repeated overhauls and repaints
+    /// cannot erase the last sale. Old careers retain their text log.
+    public struct Transfer: Codable, Equatable, Sendable {
+        public enum Kind: String, Codable, Sendable {
+            case commissioned, purchased, traded, repurchased
+        }
+        public let kind: Kind
+        public let at: GameTime
+        public let station: StationID
+        public let price: Int
+        public let equipment: ShipPlanFit
+    }
+
+    private var savedTransfers: [Transfer]?
+    public var transfers: [Transfer] { savedTransfers ?? [] }
+
+    mutating func transfer(_ kind: Transfer.Kind, at date: GameTime, station: StationID,
+                           price: Int, equipment: ShipPlanFit) {
+        let entry = Transfer(kind: kind, at: date, station: station, price: price, equipment: equipment)
+        savedTransfers = [entry] + transfers.prefix(7)
+    }
+
     public internal(set) var serviceSpend = 0
     public internal(set) var entries: [Entry] = []
 
@@ -78,7 +100,9 @@ public struct ShipRecord: Codable, Equatable, Sendable {
     }
 
     func valid(at now: GameTime, catalog: GameCatalog) -> Bool {
-        captain.valid && previous.valid && serviceSpend >= 0 && entries.count <= 12 &&
+        captain.valid && previous.valid && serviceSpend >= 0 && entries.count <= 12 && transfers.count <= 8 &&
+            transfers.allSatisfy { $0.price > 0 && $0.at >= .zero && $0.at <= now && catalog.stations[$0.station] != nil } &&
+            zip(transfers, transfers.dropFirst()).allSatisfy { $0.at >= $1.at } &&
             entries.allSatisfy { $0.at >= .zero && $0.at <= now && catalog.stations[$0.station] != nil }
     }
 }
@@ -167,6 +191,7 @@ public struct ShipServiceQuote: Equatable, Sendable {
     public let station: StationID
     public let ship: ShipState
     public let cost: Int
+    public let provider: String
     public let balance: Int
     public var restored: ShipState {
         var copy = ship
@@ -211,8 +236,9 @@ extension GameState {
         guard ship.condition < 100 else {
             throw CommandRejection(.serviceUnavailable, "Already in factory condition.")
         }
-        let cost = model.serviceCost(at: ship.condition)
-        return ShipServiceQuote(station: port, ship: ship, cost: cost, balance: player.credits - cost)
+        let cost = model.serviceCost(at: ship.condition, on: currentTime)
+        return ShipServiceQuote(station: port, ship: ship, cost: cost,
+                                provider: model.serviceProvider(on: currentTime), balance: player.credits - cost)
     }
 
     mutating func service(_ quote: ShipServiceQuote, catalog: GameCatalog) throws -> CommandReceipt {
@@ -224,7 +250,7 @@ extension GameState {
         }
         var ship = quote.restored
         ship.record.serviceSpend = try checkedCredits(Int128(ship.record.serviceSpend) + Int128(quote.cost))
-        ship.record.log("Overhaul · \(quote.ship.condition)% → 100% · \(quote.cost) cr", at: currentTime, station: quote.station)
+        ship.record.log("Overhaul · \(quote.ship.condition)% → 100% · \(quote.cost) cr · \(quote.provider)", at: currentTime, station: quote.station)
         player.credits = quote.balance
         ledger.cash.service = try checkedCredits(Int128(ledger.cash.service) + Int128(quote.cost))
         player.ownedShips[ship.id] = ship

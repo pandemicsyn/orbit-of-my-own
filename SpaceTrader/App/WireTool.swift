@@ -11,9 +11,9 @@ enum WireTool: String, CaseIterable, Sendable {
 
     private var summary: String {
         switch self {
-        case .observe: "Read public markets, ordinary routes, hulls, live news, industries and supported supplier programs."
+        case .observe: "Read public markets, ordinary routes, hulls, shipyard schedules, live news, industries and supported supplier programs."
         case .validate: "Check an open Wire pack against the active catalog. Requires Game Master access or higher."
-        case .simulate: "Compare each draft story and campaign against a copy of the public economy. Test every reachable choice, stockouts, starter work, return flights and disruption of approved routes. Use the returned baselineId to retest edits. No future news. Requires Game Master access or higher."
+        case .simulate: "Compare draft stories, campaigns and ship launches against a copy of the public economy. A ship trial replays matched loads at launch, halfway and at the end of observeDays. Test every reachable choice, stockouts, starter work, return flights and disruption of approved routes. Use the returned baselineId to retest edits. No future news. Requires Game Master access or higher."
         case .propose: "Send one validated pack for in-game review. Only the captain can install it. Requires World Builder access."
         case .commission: "Request one hidden system event from the local generator. The game chooses a scenario and a date. Return only its receipt. Reuse requestId for retries. Requires Game Master access or higher."
         }
@@ -73,10 +73,20 @@ enum WireTool: String, CaseIterable, Sendable {
             "contacts": list(object(["id": id, "name": string, "role": string]), max: 8),
             "steps": list(step, max: 8)
         ], required: ["id", "title", "contacts", "steps"])
+        let launch = object([
+            "baseHull": ["type": "string", "description": "An approved hull with supportsVariant in get_universe."],
+            "series": ["type": "string", "maxLength": 10], "summary": ["type": "string", "maxLength": 220],
+            "price": ["type": "integer", "description": "Above list, up to 15% higher."],
+            "driveRating": ["type": "integer", "description": "Above the parent's rating, up to 10% higher."],
+            "tank": ["type": "integer", "description": "Original tank capacity through 10% more."],
+            "paint": ["type": "string", "enum": ShipLivery.allCases.map(\.rawValue)],
+            "launchInDays": int(1, 3_650), "overlapDays": int(90, 7_300), "serviceDays": int(365, 36_500),
+            "serviceName": ["type": "string", "maxLength": 42], "servicePort": id
+        ])
         let revision = int(1, 1_000_000)
         return object([
             "schemaVersion": int(1, 1), "namespace": id, "revision": revision, "title": string,
-            "stories": list(story, max: 12, min: 0), "campaigns": list(campaign, max: 4, min: 0),
+            "shipLaunch": launch, "stories": list(story, max: 12, min: 0), "campaigns": list(campaign, max: 4, min: 0),
             "assets": list(object(["id": id, "sha256": string, "png": string]), max: 12, min: 0),
             "requires": ["type": "array", "items": object(["namespace": id, "minimumRevision": revision])]
         ], required: ["schemaVersion", "namespace", "revision", "title", "stories"])

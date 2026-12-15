@@ -21,7 +21,7 @@ private struct YardClock: UnixWallClock {
     func nowUnixSeconds() -> Int64 { elapsed }
 }
 
-private struct Yard {
+struct Yard {
     var state = GameContent.coreLoop.initialState
     var catalog = GameContent.coreLoop.catalog
     var ship: ShipState { state.player.boardedShip! }

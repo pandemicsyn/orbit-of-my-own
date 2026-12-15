@@ -12,7 +12,7 @@ public struct CaptainAccounts: Equatable, Sendable {
 
         fileprivate init(ship: ShipState, state: GameState, catalog: GameCatalog) {
             self.ship = ship
-            tradeValue = catalog.hulls[ship.hull]?.tradeValue(at: ship.condition) ?? 0
+            tradeValue = catalog.hulls[ship.hull]?.tradeValue(at: ship.condition, on: state.currentTime) ?? 0
             cargoCost = Int(clamping: ship.lots.reduce(Int128(0)) {
                 $0 + Int128($1.quantity) * Int128($1.unitCost)
             })

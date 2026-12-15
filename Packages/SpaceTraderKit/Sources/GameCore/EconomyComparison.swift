@@ -269,7 +269,8 @@ private extension GameState {
         guard let seller = bids.min(by: { $0.1 < $1.1 }), let size = catalog.commodities[item]?.cargoUnitsPerItem,
               size > 0, seller.1 > 0 else { return nil }
         let planner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
-        let hulls = try catalog.hullsByPrice.map { model -> EconomyComparison.FreightTest in
+        let available = catalog.hullsByPrice.filter { $0.availability(at: date) != .announced }
+        let hulls = try available.map { model -> EconomyComparison.FreightTest in
             try Task.checkCancellation()
             let budget = model.tier == .starter ? 1_600 : 10_000
             let id = ShipID(rawValue: "wire.spot")

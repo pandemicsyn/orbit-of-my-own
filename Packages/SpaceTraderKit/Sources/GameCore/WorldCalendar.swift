@@ -200,7 +200,7 @@ extension ResponseOrder {
         let id = ShipID(rawValue: "wire.dispatch")
         let cutoff = state.currentTime.addingDays(days - 15)
         let models = catalog.hulls.values.sorted { ($0.price, $0.id.rawValue) < ($1.price, $1.id.rawValue) }
-        for hull in models {
+        for hull in models where hull.availability(at: state.currentTime) != .announced {
             var ship = hull.stockShip(id: id, serial: 0)
             guard catalog.availableVolume(on: ship, for: commodity) / size >= quantity else { continue }
             ship.lots = load.lots

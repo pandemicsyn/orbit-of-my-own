@@ -1,5 +1,7 @@
 # Adding a ship
 
+For a new production series on an existing frame, start with a [ship launch pack](ORBIT_SHIPYARDS.md#propose-a-series-through-mcp). A small drive or tank revision can reuse the approved frame, dealer network, refits and sound. Use the workflow below for an original design or a change in geometry, occupation or mounting points.
+
 A playable hull combines one Swift declaration with a registered set of drawings. The hull declares how it flies, who sells it and where hardware fits. Each physical ship keeps its own name, registration, equipment, condition, cargo and history. Never use its name or its model as the key for a captain’s property.
 
 For a new design or a redraw, start with the [ship design skill](.agents/skills/design-space-trader-ship/SKILL.md). Choose a [builder and class](.agents/skills/design-space-trader-ship/references/design-language.md) and reserve solid panels for the two upgrades before generating the sprite.

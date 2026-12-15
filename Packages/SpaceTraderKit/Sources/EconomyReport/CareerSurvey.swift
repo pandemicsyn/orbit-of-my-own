@@ -24,11 +24,19 @@ private struct PurchaseGoal {
     let hull: ShipHullDefinition
     let reserve: Int
     let track: CareerTrack
+    var leaseOnly = false
+
+    func listing(in game: Playthrough, at port: StationID) -> UsedShip? {
+        game.state.usedShips(at: port, catalog: game.catalog).first {
+            $0.ship.hull == hull.id && $0.isLeaseReturn == leaseOnly
+        }
+    }
 
     func price(in game: Playthrough, at port: StationID) -> Int? {
         if track == .used {
-            return game.state.usedShips(at: port, catalog: game.catalog).first { $0.ship.hull == hull.id }?.price
+            return listing(in: game, at: port)?.price
         }
+        guard hull.availability(at: game.state.currentTime).orderable else { return nil }
         return game.state.purchasePrice(for: hull)
     }
 
@@ -36,14 +44,14 @@ private struct PurchaseGoal {
         guard game.state.shipyardTripsRemaining == 0, hull.dealers.contains(port),
               let price = price(in: game, at: port), let ship = game.state.player.boardedShip,
               let old = game.catalog.hulls[ship.hull] else { return false }
-        return game.state.player.credits + old.tradeValue(at: ship.condition) >= price + reserve
+        return game.state.player.credits + old.tradeValue(at: ship.condition, on: game.state.currentTime) >= price + reserve
     }
 
     func quote(_ game: Playthrough) throws -> ShipPurchase? {
         guard let port = game.state.player.currentStation, canTrade(game, at: port),
               game.state.player.boardedShip?.lots.isEmpty == true else { return nil }
         if track == .used {
-            guard let item = game.state.usedShips(at: port, catalog: game.catalog).first(where: { $0.ship.hull == hull.id }) else {
+            guard let item = listing(in: game, at: port) else {
                 throw ProbeError.missingContent
             }
             return try game.state.purchaseQuote(listing: item.id, trading: game.ship, catalog: game.catalog)
@@ -393,5 +401,77 @@ private extension Playthrough {
                 .jobs.first(where: { $0.id == offer.id })?.best else { throw ProbeError.missingContent }
         try execute(plan)
         guard state.ledger.latest?.response?.id == offer.id else { throw ProbeError.inconsistentForecast }
+    }
+}
+
+/// Start each branch with the same working Mule, then buy a medium and
+/// trade up to a new Gantry. No gifted credits or hand-picked listings.
+func surveyShipyards() throws {
+    let launch = try GameContent.lastCaravel()
+    print("seed\tmarket\twork\tseats\tfirst\ttoMedium\tprice\tcondition\ttoLarge\tflightDays\tnetPerFlightDay\tservice\ttrade\treserve")
+    for seed: UInt64 in [1, 31, 999] {
+        let (start, openingCash) = try launchCareer(origin: .dockworker, seed: seed)
+        var common = start
+        _ = try common.shop("hull.mule", reserve: 1_150, after: 3_500)
+        guard common.state.ledger.paidTrips >= GameState.firstPurchaseTrips else { throw ProbeError.inconsistentForecast }
+        let first = common.state.ledger.paidTrips
+        var control: (Int, Int)?
+        for branch in ["new", "used", "reach", "retired", "lease"] {
+            var game = common
+            if branch != "new" && branch != "used" {
+                game.catalog = try game.catalog.installingContent(launch, at: game.state.currentTime)
+            }
+            let horizon = game.state.currentTime.addingDays(1_080)
+            var observer = game
+            try observer.send(.advanceTime(to: horizon))
+            observer.state.player.currentStation = earth
+            let work = FreightBoard.posted(for: observer.state, catalog: observer.catalog).offers.count
+            let seats = observer.state.passengerOffers(catalog: observer.catalog).flatMap(\.parties).reduce(0) { $0 + $1.seats }
+            if let control {
+                guard control == (work, seats) else { throw ProbeError.inconsistentForecast }
+            } else { control = (work, seats) }
+            let target = branch == "reach" ? "hull.series.meridian.caravel" : "hull.caravel"
+            let medium = try game.shop(target, reserve: 3_500, after: 8_000,
+                                       used: branch != "new" && branch != "reach", lease: branch == "lease")
+            let count = game.state.ledger.paidTrips
+            let atSale = game.state.ledger.cash.service
+            let large = try game.shop("hull.gantry", reserve: 8_000, after: 12_000)
+            guard large.days > 0, large.net > 0,
+                  game.state.player.credits == openingCash + game.state.ledger.cash.change else {
+                throw ProbeError.inconsistentForecast
+            }
+            let fields = [String(seed), branch, String(work), String(seats), String(first), String(count - first),
+                          String(medium.offer.price), String(medium.offer.ship.condition), String(game.state.ledger.paidTrips - count),
+                          String(format: "%.1f", large.days), String(format: "%.2f", Double(large.net) / large.days),
+                          String(game.state.ledger.cash.service - atSale), String(large.offer.allowance), String(large.offer.balance)]
+            print(fields.joined(separator: "\t"))
+        }
+    }
+}
+
+private extension Playthrough {
+    mutating func shop(_ model: String, reserve: Int, after: Int, used: Bool = false,
+                       lease: Bool = false) throws -> (offer: ShipPurchase, days: Double, net: Int) {
+        guard let hull = catalog.hulls[ShipHullID(rawValue: model)] else { throw ProbeError.missingContent }
+        let goal = PurchaseGoal(hull: hull, reserve: after, track: used ? .used : .freight, leaseOnly: lease)
+        var seconds: Int64 = 0
+        var net = 0, attempts = 0
+        while try goal.quote(self) == nil {
+            try maintain(track: .freight, reserve: reserve)
+            let previous = state.ledger.latest?.id
+            try earn(toward: goal)
+            attempts += 1
+            guard let receipt = state.ledger.latest, receipt.id != previous, attempts < 1_000 else {
+                throw ProbeError.inconsistentForecast
+            }
+            seconds += receipt.journey.arrivesAt.elapsedSeconds - receipt.journey.departedAt.elapsedSeconds
+            net += receipt.realizedNet
+        }
+        guard let quote = try goal.quote(self), quote.canPurchase, quote.balance >= after else {
+            throw ProbeError.inconsistentForecast
+        }
+        try send(.purchase(quote))
+        _ = try state.restored(in: catalog)
+        return (quote, Double(seconds) / Double(day), net)
     }
 }

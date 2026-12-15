@@ -54,6 +54,7 @@ struct ShipWorkshop: View {
             VStack(alignment: .leading, spacing: 14) {
                 ShipPlate(hull: hull, name: ship.displayName)
                 ShipGauges(ship: ship, catalog: catalog)
+                SeriesNote(hull: hull, now: harbor.state.currentTime, catalog: catalog)
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack {
@@ -68,7 +69,7 @@ struct ShipWorkshop: View {
                     }
                     if here, ship.condition < 100 {
                         Button { service = true; harbor.navigation.workshop = .refit } label: {
-                            Label("Service · \(hull.serviceCost(at: ship.condition).credits)", systemImage: "wrench.and.screwdriver")
+                            Label("Service · \(hull.serviceCost(at: ship.condition, on: harbor.state.currentTime).credits)", systemImage: "wrench.and.screwdriver")
                                 .lineLimit(1).minimumScaleFactor(0.8)
                         }
                         .buttonStyle(StationKeyStyle()).frame(maxWidth: 208)
@@ -83,7 +84,7 @@ struct ShipWorkshop: View {
                 AccountLine("Paint", ship.livery.title)
                 AccountLine("Builder mount", ship.system.map { "\($0.spec.name) · \($0.spec.category)" } ?? "Factory")
                 AccountLine("Utility slot", ship.fitting?.title ?? "Empty")
-                AccountLine("Trade value", hull.tradeValue(at: ship.condition).credits, color: PortPalette.good)
+                AccountLine("Trade value", hull.tradeValue(at: ship.condition, on: harbor.state.currentTime).credits, color: PortPalette.good)
                 if !hull.capabilities.isEmpty {
                     AccountLine("Specialist work", hull.equipmentLabel)
                 }
@@ -139,6 +140,23 @@ extension ShipState {
     }
 }
 
+extension ShipPlanFit {
+    var equipmentNames: String {
+        [system?.spec.name, utility?.title].compactMap { $0 }.joined(separator: " + ")
+    }
+}
+
+private extension ShipRecord.Transfer.Kind {
+    var title: String {
+        switch self {
+        case .commissioned: "New"
+        case .purchased: "Bought used"
+        case .traded: "Traded in"
+        case .repurchased: "Bought back"
+        }
+    }
+}
+
 struct ShipLogbook: View {
     let ship: ShipState
     let hull: ShipHullDefinition
@@ -174,6 +192,16 @@ struct ShipLogbook: View {
             AccountLine("Former owners", record.formerOwners.isEmpty ? "First registration" : record.formerOwners.joined(separator: " → "))
             if let survey = record.survey {
                 Label(survey, systemImage: "checkmark.seal").font(.callout).foregroundStyle(PortPalette.instrumentBlue)
+            }
+            if !record.transfers.isEmpty {
+                SectionLabel("Title history", detail: "Latest \(record.transfers.count)")
+                ForEach(Array(record.transfers.enumerated()), id: \.offset) { _, entry in
+                    VStack(alignment: .leading, spacing: 4) {
+                        AccountLine(entry.kind.title + " · " + catalog.portName(entry.station), entry.price.credits)
+                        let parts = entry.equipment.equipmentNames
+                        InstrumentLabel(GameTimeText.day(entry.at) + "  /  " + (parts.isEmpty ? "Stock" : parts))
+                    }
+                }
             }
             if !record.entries.isEmpty {
                 SectionLabel("Registry & service", detail: "Latest \(record.entries.count)")

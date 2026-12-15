@@ -115,7 +115,16 @@ extension PlayerState {
 
 public extension GameCatalog {
     func suppliers(of part: ShipSystem) -> Set<StationID> {
-        Set(hulls.values.filter { $0.systems.contains(part) }.flatMap(\.dealers))
+        Set(hulls.values.filter { !$0.isSuccessor && $0.systems.contains(part) }.flatMap(\.dealers))
+    }
+
+    func suppliers(of part: ShipSystem, for model: ShipHullDefinition, on date: GameTime) -> Set<StationID> {
+        var ports = suppliers(of: part)
+        if model.availability(at: date) == .independent, model.systems.contains(part),
+           let production = model.production {
+            ports.insert(production.servicePort)
+        }
+        return ports
     }
 }
 

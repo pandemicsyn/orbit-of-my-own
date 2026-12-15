@@ -97,6 +97,7 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
     public let expressCost: Double
     public let asset: String
     public let design: ShipDesign
+    public internal(set) var production: ShipProduction?
     /// A refit can keep hardware from a previous builder until it is removed.
     /// New installations, dealer stock and locker refits use `systems` only.
     let retainedSystems: Set<ShipSystem>
@@ -148,7 +149,8 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
             id: id, model: self, displayName: "\(displayName) \(serial)",
             cargo: [:], fuel: tank, condition: 100
         )
-        if livery != .factory { ship.record.livery = livery }
+        let finish = livery == .factory ? factoryPaint : livery
+        if finish != .factory { ship.record.livery = finish }
         return ship
     }
 }
@@ -174,6 +176,8 @@ public struct ShipPurchase: Equatable, Sendable {
     let serial: Int
     public let price: Int
     public let allowance: Int
+    /// Included in the allowance. Zero means removable parts go to storage.
+    public let equipmentCredit: Int
     public let paidTripsRemaining: Int
     public let balance: Int
     public var payment: Int { price - allowance }
@@ -198,39 +202,41 @@ public extension GameState {
     }
 
     func purchaseQuote(
-        for hull: ShipHullID, trading ship: ShipID? = nil, catalog: GameCatalog
+        for hull: ShipHullID, trading ship: ShipID? = nil, includingEquipment: Bool = false, catalog: GameCatalog
     ) throws -> ShipPurchase {
         guard !isTravelling, let port = player.currentStation, catalog.stations[port] != nil,
               let model = catalog.hulls[hull], model.id == hull, model.dealers.contains(port),
+              model.availability(at: currentTime).orderable,
               model.price > 0, model.tank > 0, model.hold > 0 else {
             throw CommandRejection(.dealerUnavailable, "Visit a dealer that stocks this model.")
         }
         let id = ShipID(rawValue: "ship.player.\(player.nextSerial)")
         return try exchangeTerms(
             for: model.stockShip(id: id, serial: player.nextSerial), at: port, listing: nil,
-            price: purchasePrice(for: model), trading: ship, catalog: catalog
+            price: purchasePrice(for: model), trading: ship, includingEquipment: includingEquipment, catalog: catalog
         )
     }
 
     func purchaseQuote(
-        listing id: ShipID, trading ship: ShipID? = nil, catalog: GameCatalog
+        listing id: ShipID, trading ship: ShipID? = nil, includingEquipment: Bool = false, catalog: GameCatalog
     ) throws -> ShipPurchase {
         guard !isTravelling, let port = player.currentStation,
               let listing = usedShips(at: port, catalog: catalog).first(where: { $0.id == id }) else {
             throw CommandRejection(.staleQuote, "This hull is no longer listed at your station.")
         }
         return try exchangeTerms(
-            for: listing.ship, at: port, listing: listing, price: listing.price, trading: ship, catalog: catalog
+            for: listing.ship, at: port, listing: listing, price: listing.price, trading: ship, includingEquipment: includingEquipment, catalog: catalog
         )
     }
 
     private func exchangeTerms(
         for purchase: ShipState, at port: StationID, listing: UsedShip?, price: Int,
-        trading ship: ShipID?, catalog: GameCatalog
+        trading ship: ShipID?, includingEquipment: Bool, catalog: GameCatalog
     ) throws -> ShipPurchase {
         guard player.credits >= 0, player.nextSerial > 0, player.nextSerial < Int.max,
               price > 0, player.ownedShips[purchase.id] == nil else { throw CommandRejection.arithmetic }
         var credit = 0
+        var equipmentCredit = 0
         var outgoing: ShipState?
         if let ship {
             let old = try dockedShip(ship, at: port)
@@ -240,7 +246,8 @@ public extension GameState {
             guard let oldHull = catalog.hulls[old.hull], oldHull.price > 0 else {
                 throw CommandRejection(.tradeInUnavailable, "The dealer cannot value this ship.")
             }
-            credit = oldHull.tradeValue(at: old.condition)
+            equipmentCredit = includingEquipment ? old.fittedCredit : 0
+            credit = try checkedCredits(Int128(oldHull.tradeValue(at: old.condition, on: currentTime)) + Int128(equipmentCredit))
             outgoing = old
         }
         guard let balance = Int(exactly: Int128(player.credits) - Int128(price) + Int128(credit)) else {
@@ -248,9 +255,11 @@ public extension GameState {
         }
         return ShipPurchase(
             station: port, ship: purchase, previousShip: player.activeShip, tradeIn: ship,
-            stored: outgoing?.fitting, storedSystem: outgoing?.system, listing: listing,
+            stored: equipmentCredit > 0 ? nil : outgoing?.fitting,
+            storedSystem: equipmentCredit > 0 ? nil : outgoing?.system, listing: listing,
             tradeShip: outgoing, serial: player.nextSerial,
-            price: price, allowance: credit, paidTripsRemaining: shipyardTripsRemaining, balance: balance
+            price: price, allowance: credit, equipmentCredit: equipmentCredit,
+            paidTripsRemaining: shipyardTripsRemaining, balance: balance
         )
     }
 }
@@ -261,6 +270,7 @@ extension GameState {
     package func checkLocations(catalog: GameCatalog) throws {
         guard !player.ownedShips.isEmpty, player.ownedShips.allSatisfy({ id, ship in
             guard id == ship.id, ship.validEquipment(in: catalog),
+                  catalog.hulls[ship.hull]?.availability(at: currentTime) != .announced,
                   ship.record.valid(at: currentTime, catalog: catalog) else { return false }
             if id == player.activeShip { return ship.berth == nil }
             guard let berth = ship.berth else { return false }
@@ -316,9 +326,11 @@ extension GameState {
     mutating func purchase(_ quote: ShipPurchase, catalog: GameCatalog) throws -> CommandReceipt {
         let current: ShipPurchase
         if let listing = quote.listing {
-            current = try purchaseQuote(listing: listing.id, trading: quote.tradeIn, catalog: catalog)
+            current = try purchaseQuote(listing: listing.id, trading: quote.tradeIn,
+                                        includingEquipment: quote.equipmentCredit > 0, catalog: catalog)
         } else {
-            current = try purchaseQuote(for: quote.ship.hull, trading: quote.tradeIn, catalog: catalog)
+            current = try purchaseQuote(for: quote.ship.hull, trading: quote.tradeIn,
+                                        includingEquipment: quote.equipmentCredit > 0, catalog: catalog)
         }
         guard current == quote else {
             throw CommandRejection(.staleQuote, "The exchange terms have changed. Review this purchase again.")
@@ -336,7 +348,9 @@ extension GameState {
         if let old = current.tradeShip {
             if let fitting = current.stored { try player.store(fitting, at: current.station) }
             if let part = current.storedSystem { try player.storeSystem(part, at: current.station) }
-            shipExchange?.accept(old, at: current.station, time: currentTime, owner: captain?.license.name ?? "Independent captain")
+            shipExchange?.accept(old, at: current.station, time: currentTime,
+                                 owner: captain?.license.name ?? "Independent captain",
+                                 allowance: current.allowance, fitted: current.equipmentCredit > 0)
             player.ownedShips[old.id] = nil
             player.activeShip = nil
         } else if let active = player.activeShip {
@@ -347,6 +361,10 @@ extension GameState {
         ledger.cash.tradeIns = try checkedCredits(Int128(ledger.cash.tradeIns) + Int128(current.allowance))
         var acquired = current.ship
         let action = current.listing?.isTradeIn == true ? "Bought back" : (current.listing == nil ? "Commissioned" : "Bought used")
+        let kind: ShipRecord.Transfer.Kind = current.listing?.isTradeIn == true
+            ? .repurchased : (current.listing == nil ? .commissioned : .purchased)
+        acquired.record.transfer(kind, at: currentTime, station: current.station,
+                                 price: current.price, equipment: ShipPlanFit(current.ship))
         acquired.record.log("\(action) · \(current.price) cr", at: currentTime, station: current.station)
         player.ownedShips[acquired.id] = acquired
         player.activeShip = current.ship.id

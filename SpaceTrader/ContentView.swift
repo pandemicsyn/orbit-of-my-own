@@ -15,6 +15,9 @@ struct ContentView: View {
     var startInDock = false
     #if os(macOS)
     var companion: GameCompanion?
+    #if DOCK_TOUR
+    var previewShipyard: String?
+    #endif
     #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
@@ -186,7 +189,7 @@ struct ContentView: View {
                 GuidePanel(store: store, close: closePanel)
                     .transition(surfaceTransition)
             case .wire(let wire):
-                WireView(store: store, request: wire, close: closePanel).transition(surfaceTransition)
+                WireView(store: store, request: wire, navigation: navigation, close: closePanel).transition(surfaceTransition)
             case nil: EmptyView()
             }
         }
@@ -195,6 +198,9 @@ struct ContentView: View {
         .onAppear {
             #if os(macOS)
             if companion == nil { store.showWindow(windowID) }
+            #if DOCK_TOUR
+            if let previewShipyard { panel = .wire(WireRequest(productionID: previewShipyard)) }
+            #endif
             #else
             store.showWindow(windowID)
             #endif

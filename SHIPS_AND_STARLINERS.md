@@ -101,7 +101,7 @@ Select a local ship in **Hangar**. You can paint, service or change the builder 
 
 The original Cicada is now a **Meridian** light freighter. It keeps its registration, hatch, cargo and cabin sound. An already fitted Kite Dart or Longwing can stay aboard. After removal, use a compatible Kite ship to fit that part again. New Cicada refits use Stacker or Relay.
 
-Each ship can carry one builder system from its maker. A port sells the systems supported by its local models. A Dockworker pays 20% less for new systems. When you swap or trade, both types of removed equipment stay in that port’s locker. Stored parts cost nothing to reuse. A new mount can still need rigging. The workshop refuses a change that would discard cargo or fuel.
+Each ship can carry one builder system from its maker. A port sells the systems supported by its local models. A Dockworker pays 20% less for new systems. When you swap equipment or choose **Store parts here** on a trade, removed equipment stays in that port’s locker. Choose **Sell fitted** to leave it aboard for extra credit. Stored parts cost nothing to reuse. A new mount can still need rigging. The workshop refuses a change that would discard cargo or fuel.
 
 | Maker | System | Price | Effect |
 | --- | --- | ---: | --- |
@@ -136,7 +136,9 @@ At 90% and above, the ship runs at its normal rate. Below 90%, each started grou
 
 Choose **Shipyard → Used** for locally registered offers. Check the survey and former owners in **History**. Compare the asking price, fuel already aboard, optional overhaul and cost to fill the tank against a new ship. Choose **Route check** to see how it performs against a new example or your current ship. You can fly a used hull as delivered.
 
-Used starter ships cost up to 80% of list price. Other used hulls cost up to 90%. The dealer deducts wear from both the asking price and the trade allowance. Dealer inventory rotates every 900 game days. Your three most recent unsold trade-ins at each port stay on its list across rotations. Buying one back restores the same ship, paint, service history and totals. The dealer charges a spread. Refit stored equipment separately.
+Before equipment, used starter ships cost up to 80% of list price. Other used hulls cost up to 90%. The dealer deducts wear from both the asking price and the trade allowance. Dealer inventory rotates every 900 game days. Your three most recent unsold trade-ins at each port stay on its list across rotations. Buying one back restores the same ship, paint, service history and totals. The dealer charges a spread. Refit stored equipment separately. If you sold the ship fitted, its equipment stays aboard through the sale and buyback.
+
+A [shipyard bulletin](ORBIT_SHIPYARDS.md) can introduce a successor, bring fitted lease returns onto the exchange and change who supplies parts. **Wire → Yards** lists the dates. A retired design remains eligible for its existing work.
 
 ## Leave a ship behind
 

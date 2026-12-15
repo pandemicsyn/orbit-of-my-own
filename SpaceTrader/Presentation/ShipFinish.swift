@@ -27,7 +27,7 @@ struct ShipFinish: Hashable {
 
     init(_ model: ShipHullDefinition, ship: ShipState?, paint: ShipLivery? = nil, map: Bool = false, cutaway: Bool = false) {
         self.init(asset: (map ? model.design.mapIcon : nil) ?? model.thumbnail(ship: ship),
-                  design: model.design, ship: ship, paint: paint, cutaway: cutaway)
+                  design: model.design, ship: ship, paint: paint ?? ship?.livery ?? model.factoryPaint, cutaway: cutaway)
     }
 
     @MainActor func texture(maxWidth: Int? = nil) -> SKTexture? {

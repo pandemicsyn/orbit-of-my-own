@@ -31,8 +31,9 @@ Use a UTF-8 JSON file up to 1 MiB. Start with the [example](Examples/ArcadiaNigh
 | `namespace` | A permanent identifier, e.g. `arcadia.works`. The game reserves the `orbit.` prefix. |
 | `revision` | An integer from 1 to 1,000,000. An update must be newer than the installed revision. |
 | `title` | A single line up to 72 characters. |
-| `stories` | Rotating stories. Use an empty array for a campaign-only pack. Stories and campaigns share 1–12 slots and unique IDs. |
+| `stories` | Rotating stories. Use an empty array when there are none. Stories, campaigns and a launch share 1–12 slots. |
 | `campaigns` | Up to four [branching campaigns](ORBIT_CAMPAIGNS.md#write-a-campaign) and 16 steps in total. |
+| `shipLaunch` | One optional [model launch](ORBIT_SHIPYARDS.md#propose-a-series-through-mcp). The captain's approval starts a permanent production schedule. |
 | `requires` | Optional list of objects with `namespace` and `minimumRevision`. Install dependencies first. A pack cannot depend on itself, directly or through other packs. |
 | `assets` | Up to twelve optional illustrations. Each has an `id`, lowercase hex `sha256` of the image bytes and base64 `png`. Use a still image up to 512 KiB and 2048 pixels per side. |
 

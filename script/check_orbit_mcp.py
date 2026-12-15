@@ -16,7 +16,9 @@ SOCKET = pathlib.Path.home() / "Library/Containers" / IDENTIFIER / "Data/.orbit-
 
 def exercise(binary):
     pack = json.loads((ROOT / "Examples/CeresInspection.json").read_text())
-    family = json.loads((ROOT / "Packages/SpaceTraderKit/Sources/GameContent/Resources/FamilyBusiness.json").read_text())
+    samples = ROOT / "Packages/SpaceTraderKit/Sources/GameContent/Resources"
+    family = json.loads((samples / "FamilyBusiness.json").read_text())
+    launch = json.loads((samples / "LastCaravel.json").read_text())
     # A new namespace ensures the game cannot use its bundled sample in place of this draft.
     family["namespace"] = "qa.arcadia"
     booking = dict(requestId="commission-042", scope="system", withinGameYears=100,
@@ -55,6 +57,20 @@ def exercise(binary):
             plant = next(site for site in before["industries"] if site["id"] == "arcadia.works")
             assert plant["capacityPercent"] == 100 and "changedAt" not in plant
             assert plant["currentOutputMilliPerDay"] == plant["outputMilliPerDay"]
+            assert not before["shipyards"]
+            caravel = next(model for model in before["hulls"] if model["id"] == launch["shipLaunch"]["baseHull"])
+            assert caravel["supportsVariant"] and caravel["availability"] == "standard"
+            assert call("validate_content", pack=launch)["status"] == "valid"
+            series = call("simulate_scenario", pack=launch)
+            pairs = series["stories"][0]["shipLaunch"]
+            assert pairs["originalUsedBefore"] - pairs["originalUsedAfter"] == 15_360
+            assert len(pairs["rangeChecks"]) == 3 * len(caravel["dealers"]) * (len(before["ports"]) - 1)
+            assert all(not route["originalReachable"] or route["successorReachable"] for route in pairs["rangeChecks"])
+            assert any("originalWithDrive" in pair and "withDrive" in pair for pair in pairs["crossings"])
+            assert any(pair["successor"]["net"] > 0 and pair["successor"]["returnPossible"]
+                       for pair in pairs["crossings"])
+            assert series == call("simulate_scenario", pack=launch, baselineId=series["baselineId"])
+            assert before == call("get_universe")
             assert call("validate_content", pack=family)["status"] == "valid"
             study = call("simulate_scenario", pack=family, observeDays=365)
             outcomes = study["stories"][0]["branches"]

@@ -100,6 +100,16 @@ Use the isolated, silent build above with a fresh bundle ID for each new captain
 3. Sign the pump job and quit during the flight. Reopen after its expected arrival. Look for one payment, one link in the arrival receipt, the new bid deadline and no repeated hint. Quit and reopen again. The balance and the bid deadline should be unchanged.
 4. Compare the competing offers. Choose the second and verify the job board selected the two Mail Pods. Buy any required fuel, pause mid-flight and confirm the deadline margin stays fixed. Resume and check that the receipt, Wire and Mars market agree on the winning owner. Both bids should leave the board.
 
+## Shipyard playtest
+
+In a Mac build with `DOCK_TOUR`, press **⇧⌘K** and choose **Last of the Line**. Add `SHIPYARD_PREVIEW` and `SILENT_PREVIEW` for a standalone build that opens directly at **Lease returns**. This window uses in-memory captains. Changing dates restarts the trial.
+
+1. In **Announcement**, preview the Reach and test a route. Only the original is available new. In **Both on sale**, compare the two local factory quotes.
+2. In **Lease returns**, open the green used price, then the **Lease** button for the fitted return. Check each price against the selected registration. Compare against the successor under **Route check**.
+3. Buy a Reach by trading *Second Shift*. Compare **Store parts here** and **Sell fitted**. Confirm one choice. Buy the original back and check the serial, price, paint, fittings, locker and **History**.
+4. In **Independent service**, check the provider and overhaul cost. Fly to Callisto to inspect its stock of used Caravels and builder systems.
+5. In a separate signed test career, install the bulletin, close the app before a production change and advance the test clock across it. Check the offline recap and restore again. The report should appear once. The [shipyard survey](ORBIT_SHIPYARDS.md#reproduce-the-checks) covers earnings and progression.
+
 ## North Cut checks
 
 1. From a new Dockworker career, fly **Arcadia coolant** to Mars and bring **Belt Three spares** back. Look for Vale’s invitation in the log and **Wire → Projects**. Choose a paying job to the next pickup or plan a direct flight.

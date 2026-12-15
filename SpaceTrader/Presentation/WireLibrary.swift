@@ -59,6 +59,7 @@ struct WireLibrary: View {
 
     let store: GameStore
     var readCampaign: ((String) -> Void)? = nil
+    var readProduction: ((String) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var picking = false
     @State private var review: PackReview?
@@ -101,6 +102,10 @@ struct WireLibrary: View {
                         if !store.catalog.currentPacks.contains(where: { $0.id == "arcadia.family" }) {
                             familyBusiness
                         }
+                        if store.catalog.hulls[ShipHullID(rawValue: "hull.caravel")]?.supportsVariant == true,
+                           !store.catalog.currentPacks.contains(where: { $0.id == "meridian.caravel" }) {
+                            caravelLaunch
+                        }
                         ForEach(store.catalog.currentPacks) { pin in
                             DockRule()
                             HStack {
@@ -108,6 +113,9 @@ struct WireLibrary: View {
                                 Spacer()
                                 if pin.isBundled {
                                     InstrumentLabel("Built in", tone: PortPalette.instrumentBlue)
+                                } else if pin.shipLaunch != nil && pin.headlines.count == 1 {
+                                    Button("View in Yards") { readProduction?(pin.id) }
+                                        .buttonStyle(.plain).foregroundStyle(PortPalette.brass)
                                 } else {
                                     Toggle("Enable " + pin.title, isOn: Binding(
                                         get: { pin.enabled }, set: { change(pin.id, enabled: $0) }
@@ -171,6 +179,31 @@ struct WireLibrary: View {
         }.buttonStyle(.plain).accessibilityIdentifier("wire.family")
     }
 
+    private var caravelLaunch: some View {
+        Button {
+            receipt = nil
+            failure = nil
+            do { review = try PackReview(data: GameContent.lastCaravel(), catalog: store.catalog) }
+            catch { failure = error.localizedDescription }
+        } label: {
+            HStack(spacing: 12) {
+                if let hull = store.catalog.hulls[ShipHullID(rawValue: "hull.caravel")] {
+                    ShipPortrait(finish: ShipFinish(hull, ship: nil)).frame(width: 102, height: 75).accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    InstrumentLabel("Shipyard bulletin", tone: PortPalette.instrumentBlue)
+                    Text("Last of the Line").font(.headline)
+                    Text("Meridian replaces the Caravel. Review the launch, lease returns and parts agreement…")
+                        .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }.multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").foregroundStyle(PortPalette.brass)
+            }.padding(10).background(PortPalette.instrument, in: ClippedPlate())
+                .overlay { ClippedPlate().stroke(PortPalette.seam) }.contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityIdentifier("wire.caravel")
+    }
+
     private var actions: some View {
         HStack(spacing: 12) {
             if let review {
@@ -193,6 +226,8 @@ struct WireLibrary: View {
                             $0.source.namespace == review.pin.id && $0.source.revision == review.pin.revision
                         }) {
                             readCampaign?(run.id)
+                        } else if review.pin.shipLaunch != nil {
+                            readProduction?(review.pin.id)
                         }
                     } catch { failure = error.localizedDescription }
                 }.buttonStyle(StationKeyStyle(primary: true))
@@ -231,6 +266,12 @@ struct WireLibrary: View {
             if let previous = review.previous {
                 Text("Replaces revision \(previous) for future stories. Existing reports keep their original terms.")
                     .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            }
+            if let draft = review.pin.shipLaunch,
+               let line = review.candidate.shipProductions.first(where: { $0.id == review.pin.id }),
+               let model = review.candidate.hulls[line.successor], let old = review.candidate.hulls[line.original] {
+                ShipLaunchReview(model: model, old: old, draft: draft, catalog: review.candidate,
+                                 filed: store.catalog.shipProductions.contains(where: { $0.id == line.id }))
             }
             ForEach(review.pin.campaigns) { arc in
                 DockRule()
