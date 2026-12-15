@@ -1,0 +1,110 @@
+#if os(macOS)
+import Foundation
+import GameCore
+
+enum WireTool: String, CaseIterable, Sendable {
+    case observe = "get_universe"
+    case validate = "validate_content"
+    case simulate = "simulate_scenario"
+    case propose = "install_content_pack"
+    case commission = "commission_surprise"
+
+    private var summary: String {
+        switch self {
+        case .observe: "Read the selected career’s public markets, routes, hulls, live news and supported supplier programs."
+        case .validate: "Check an open Wire pack against the active catalog. Requires Game Master access or higher."
+        case .simulate: "Test each open story separately against current markets with no future news. Compare bids and stock through recovery and test supplier deliveries on stock hulls. Requires Game Master access or higher."
+        case .propose: "Send one validated pack for in-game review. Only the captain can install it. Requires World Builder access."
+        case .commission: "Request one hidden system event from the local generator. The game chooses a scenario and a date. Return only its receipt. Reuse requestId for retries. Requires Game Master access or higher."
+        }
+    }
+
+    typealias Object = OrbitMCP.Object
+    private static func object(_ fields: Object, required: [String]? = nil) -> Object {
+        ["type": "object", "properties": fields, "required": required ?? fields.keys.sorted(), "additionalProperties": false]
+    }
+    private static func list(_ item: Object, max: Int, min: Int = 1) -> Object {
+        ["type": "array", "items": item, "minItems": min, "maxItems": max]
+    }
+    private static func int(_ min: Int, _ max: Int) -> Object {
+        ["type": "integer", "minimum": min, "maximum": max]
+    }
+    private static var pack: Object {
+        let string = ["type": "string"]
+        let id: Object = ["type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9.-]*$"]
+        let impact = object([
+            "station": id, "commodity": id, "supplyMilliPerDay": int(-750, 750), "demandMilliPerDay": int(0, 750),
+            "batchUnits": int(-300, 300), "delayDays": int(0, 1_035)
+        ], required: ["station", "commodity"])
+        let story = object([
+            "id": id, "headline": ["type": "string", "maxLength": 78], "report": string, "update": string,
+            "resolution": string, "leadDays": int(1, 730), "durationDays": int(50, 1_200), "recoveryDays": int(1, 365),
+            "slot": ["type": "string", "enum": ["heat", "scrap", "relay"],
+                     "description": "System stories use scrap or relay and affect at least two ports. Other stories use heat."],
+            "scope": ["type": "string", "enum": ["Station", "Planet", "Regional", "System"]],
+            "impacts": list(impact, max: 18), "supplyProgram": id, "artwork": id
+        ], required: ["id", "slot", "scope", "headline", "report", "update", "resolution", "leadDays",
+                      "durationDays", "recoveryDays", "impacts"])
+        let revision = int(1, 1_000_000)
+        return object([
+            "schemaVersion": int(1, 1), "namespace": id, "revision": revision, "title": string,
+            "stories": list(story, max: 12),
+            "assets": list(object(["id": id, "sha256": string, "png": string]), max: 12, min: 0),
+            "requires": ["type": "array", "items": object(["namespace": id, "minimumRevision": revision])]
+        ], required: ["schemaVersion", "namespace", "revision", "title", "stories"])
+    }
+
+    var schema: Object {
+        let input: Object
+        switch self {
+        case .observe: input = Self.object([:])
+        case .commission:
+            input = Self.object([
+                "requestId": ["type": "string", "pattern": "^[a-zA-Z0-9._-]{1,80}$"],
+                "scope": ["type": "string", "enum": ["system"]], "withinGameYears": Self.int(1, 100),
+                "count": Self.int(1, 1), "lastingOutcomes": ["type": "string", "enum": ["approved-only"]]
+            ])
+        case .validate, .simulate, .propose: input = Self.object(["pack": Self.pack])
+        }
+        return ["name": rawValue, "description": summary, "inputSchema": input,
+                "annotations": ["readOnlyHint": self != .commission && self != .propose,
+                                "destructiveHint": false, "openWorldHint": false, "idempotentHint": true]]
+    }
+}
+
+/// Decode again at the game boundary. A local client cannot assert its own
+/// permissions or choose the file, save, date or effect behind a commission.
+enum OrbitToolRequest: Sendable {
+    case observe
+    case commission(id: String, years: Int)
+    case pack(WireTool, Data)
+
+    init(_ data: Data, access: AgentAccess) throws {
+        let invalid = ContentError("Request", "Check the tool name and arguments against tools/list.")
+        guard data.count <= WireSocket.limit,
+              let object = try? JSONSerialization.jsonObject(with: data) as? OrbitMCP.Object,
+              let name = object["name"] as? String, let tool = WireTool(rawValue: name),
+              let args = object["arguments"] as? OrbitMCP.Object else { throw invalid }
+        guard access.permits(tool) else {
+            throw ContentError("Access", "The captain has not enabled this tool in Wire Library.")
+        }
+        switch tool {
+        case .observe:
+            guard args.isEmpty else { throw invalid }
+            self = .observe
+        case .commission:
+            struct Terms: Decodable {
+                let requestId, scope, lastingOutcomes: String
+                let count, withinGameYears: Int
+            }
+            guard args.count == 5, let terms = try? JSONDecoder().decode(Terms.self, from: OrbitMCP.encode(args)),
+                  terms.scope == "system", terms.count == 1, terms.lastingOutcomes == "approved-only",
+                  (1...100).contains(terms.withinGameYears) else { throw invalid }
+            self = .commission(id: terms.requestId, years: terms.withinGameYears)
+        case .validate, .simulate, .propose:
+            guard args.count == 1, let pack = args["pack"] as? OrbitMCP.Object else { throw invalid }
+            self = .pack(tool, OrbitMCP.encode(pack))
+        }
+    }
+}
+#endif

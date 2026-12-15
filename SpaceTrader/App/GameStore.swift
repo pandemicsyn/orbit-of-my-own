@@ -77,6 +77,9 @@ enum StorePersistenceNotice: Equatable, Sendable {
 @MainActor
 @Observable
 final class GameStore {
+    #if os(macOS)
+    let agentLink = AgentLink()
+    #endif
     private(set) var state: GameState {
         didSet { cachedForecasts = nil }
     }
@@ -248,7 +251,7 @@ final class GameStore {
     // recovery. Capture each crossing once, even when a tick clears several.
     private func reachedMilestone(_ transition: CommandTransition) -> Bool {
         let next = transition.state
-        if next.supplyDecisions != state.supplyDecisions { return true }
+        if next.supplyDecisions != state.supplyDecisions || next.commissionReceipts != state.commissionReceipts { return true }
         if !transition.events.isEmpty || state.orders.latest?.id != next.orders.latest?.id ||
             state.orders.active != next.orders.active || state.isPaused != next.isPaused ||
             state.activeJourney?.id != next.activeJourney?.id { return true }
@@ -417,6 +420,38 @@ final class GameStore {
         try commitLibrary(catalog.settingContent(namespace, enabled: enabled))
     }
 
+    #if os(macOS)
+    /// A read while the game is in the menu bar sees current prices without
+    /// consuming the catch-up receipt, starting a clock or writing a file.
+    func agentSnapshot() throws -> GameState {
+        guard canSave, !needsRecoveryCopy else { throw ContentError("Career", "Open a saved career first.") }
+        guard let saved = backgroundedAt else { return state }
+        let envelope = SaveEnvelope(savedAtUnixSeconds: saved, state: state, catalog: catalog)
+        return try OfflineReconciler(clock: clock, gameSecondsPerRealSecond: rateOverride)
+            .reconcile(envelope, catalog: catalog, commandHandler: commandHandler).state
+    }
+    #endif
+
+    /// A commission counts as booked only once the exact edition and its
+    /// receipt are on disk. Cancellation follows the same durability rule.
+    func commitCommission(_ change: (inout GameState, GameCatalog) throws -> CommissionReceipt) throws -> CommissionReceipt {
+        guard canSave, !needsRecoveryCopy else { throw ContentError("Career", "Open a saved career first.") }
+        if let saved = backgroundedAt {
+            try reconcile(SaveEnvelope(savedAtUnixSeconds: saved, state: state, catalog: catalog))
+        } else if isClockRunning {
+            let now = uptime()
+            let fraction = synchronize(at: now)
+            resetClock(at: now, fraction: fraction)
+        }
+        var candidate = state
+        let receipt = try change(&candidate, catalog)
+        let envelope = SaveEnvelope(savedAtUnixSeconds: backgroundedAt ?? clock.nowUnixSeconds(),
+                                    state: candidate, catalog: catalog)
+        guard persist(envelope) else { throw ContentError("Career", "Could not save this request. Try again.") }
+        state = candidate
+        return receipt
+    }
+
     private func commitLibrary(_ candidate: GameCatalog) throws {
         guard canSave else { throw ContentError("Career", "Sign a license before installing a pack.") }
         if isClockRunning {
@@ -493,6 +528,7 @@ final class GameStore {
 
         catalog = summary.catalog
         state = summary.state
+        if backgroundedAt != nil { backgroundedAt = summary.envelope.savedAtUnixSeconds }
         lastEvents = summary.events
         captureArrival(from: summary.events)
         let important = SoundScene.needsSummary(from: envelope.state, to: state, events: summary.events)

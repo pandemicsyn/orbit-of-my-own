@@ -480,6 +480,10 @@ public enum GameContent {
                 preconditionFailure("Missing SalvageDividend.json in GameContent")
             }
             catalog = try catalog.installingBundledPack(Data(contentsOf: source))
+            guard let scenarios = Bundle.module.url(forResource: "CommissionDesk", withExtension: "json") else {
+                preconditionFailure("Missing CommissionDesk.json in GameContent")
+            }
+            try catalog.loadCommissionDesk(Data(contentsOf: scenarios))
             try catalog.validateFreight()
             try catalog.validateStarts()
         } catch { preconditionFailure("Invalid shipping network: \(error)") }

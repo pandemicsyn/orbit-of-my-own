@@ -1,6 +1,6 @@
 # Orbit Evolution Roadmap
 
-**In progress · December 2026.** A captain returning to Ceres after fifty years should recognize the station, discover a few new trades and be able to find out what happened. Some of it should be their fault.
+**First playable milestone · December 2026.** [Commission a surprise](ORBIT_MCP.md) in Wire Library or through a local Mac agent. A captain returning to Ceres after fifty years can find a new trade and see exactly which delivery made it possible.
 
 This is the companion to the [game roadmap](ROADMAP.md). It covers how the universe changes over a career and how a player, a designer or an outside agent can give it new material. The game runs the economy and keeps the history, even if the author never connects again.
 
@@ -65,17 +65,17 @@ Start with bounded stock changes, supply and demand rates, funded response order
 
 ### 3. Commission a surprise from an agent
 
-Add an opt-in local Mac helper speaking Model Context Protocol (MCP) over standard input and output. The running game accepts commands for the selected career and remains the only writer of its save. If the game is closed, report that it must open before it can accept work. Keep world rules and pack loading in the shared Swift package so the iPad game can keep working.
+**Playable.** The [Mac helper](ORBIT_MCP.md#connect-a-mac-agent) speaks Model Context Protocol (MCP) over standard input and output. The running game accepts commands for the selected career and remains the only writer of its save. The shared simulation also runs on iPad and iPhone. All three platforms offer **Wire Library → Surprises** without an agent.
 
 | Access | What the player permits |
 | --- | --- |
-| Observer | Read public markets, routes, catalogs, active news and selected career summaries. |
-| Game Master | Propose and simulate events or missions within limits. Schedule approved effects, including a choice among allowed lasting outcomes. |
-| World Builder | Add a manufacturer, industry, commodity or destination, or change a baseline rule. Show the proposed changes and require explicit approval before installation. |
+| Observer | Read public markets, routes, catalogs and active news. |
+| Game Master | Validate and simulate stories, then request one surprise with an approved lasting decision. |
+| World Builder | Also submit an open pack for the captain to review and install. Later stages add manufacturers, industries, commodities and destinations to this review. |
 
-**Open authoring.** Start with `get_universe`, `validate_content`, `simulate_scenario` and `install_content_pack`. Use the same validator for local files and MCP submissions. Limit reads to the selected universe. No tool can edit raw saves, set wallet balances or bypass market pricing.
+**Open authoring.** Use `get_universe`, `validate_content`, `simulate_scenario` and `install_content_pack`. Local files and MCP submissions share a validator. No tool can edit raw saves, set wallet balances or bypass market pricing.
 
-**Surprise mode.** A private authoring session can create an original scenario. A local generator can also assemble one from approved components. Tell the player which is available. Keep the hidden draft out of the visible conversation, tool arguments, previews, logs, forecasts and menu bar. The public `commission_surprise` request carries only constraints.
+**Surprise mode.** A local generator varies six approved designs across three supplier licenses. A future private authoring session could create original scenarios. Keep the hidden draft out of the visible conversation, tool arguments, previews, logs, forecasts and menu bar. The public `commission_surprise` request carries only constraints.
 
 ```json
 {
@@ -92,7 +92,7 @@ Add an opt-in local Mac helper speaking Model Context Protocol (MCP) over standa
 3. **Let the clock do the work.** Pause freezes the countdown. Orders, the menu bar and offline play use the [same timeline](CORE_LOOP_SPEC.md#time-idle-progress-and-persistence). Give commissions a separate queue and random seed so choosing a date leaves the regular calendar’s random draws alone. Stop [calendar fast-forwarding](Packages/SpaceTraderKit/Sources/GameCore/CalendarCheckpoint.swift) at every pending change. Never reroll a date on load. The player can cancel an unrevealed commission by receipt.
 4. **Give the captain a turn.** Let an approved trip finish. Markets keep moving, even if the whole rush passes while the player is away. Present the supplier decision at the first attended port call and start its deadline there. Recheck stock and travel times and offer an alternative if the original run has become impossible.
 
-**Ready when** a player can commission once, quit, disconnect the agent and encounter one surprise within the window. Compare the same commands at normal speed, accelerated, across a save and through offline catch-up. Check identical outcomes and an absence of spoilers before publication.
+**Verified.** The [external client check](script/check_orbit_mcp.py) commissions twice with the same request ID and disconnects. The game reloads the career and announces one event. [Simulation tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/WireCommissionTests.swift) cover a paused clock, large and small steps, signed flights, offline catch-up, unrevealed forecasts and paying freight in both futures.
 
 ### 4. Let people remember
 

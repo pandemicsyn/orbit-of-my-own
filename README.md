@@ -24,6 +24,11 @@ The game saves as you play. Use **Save now** (⌘S) to take an extra checkpoint
 or **Pause** (⌘P) to freeze time, even while away. On Mac, close the game
 window and follow the flight from the [menu bar](MENU_BAR.md).
 
+In a source build, finish a delivery and open **System Wire → books → Surprises**
+to [commission a hidden event](ORBIT_MCP.md). Your response can establish a
+freight route for the rest of the career. You can also [import stories](ORBIT_CONTENT.md)
+or connect a local Mac agent.
+
 ## Play from source
 
 You can build and play for free. Open `SpaceTrader.xcodeproj` in Xcode,

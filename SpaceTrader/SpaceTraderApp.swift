@@ -2,6 +2,18 @@ import GameContent
 import SwiftUI
 
 @main
+enum OrbitLaunch {
+    @MainActor static func main() {
+        #if os(macOS)
+        if CommandLine.arguments.dropFirst().first == "--orbit-mcp" {
+            OrbitMCP.run()
+            return
+        }
+        #endif
+        SpaceTraderApp.main()
+    }
+}
+
 @MainActor
 struct SpaceTraderApp: App {
     @Environment(\.scenePhase) private var scenePhase

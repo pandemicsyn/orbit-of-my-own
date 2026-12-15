@@ -16,6 +16,30 @@ public struct WorldCalendar: Codable, Equatable, Sendable {
     static let cycleSeconds = Int64(cycle) * 460 * CoreLoopCommandHandler.gameDaySeconds
     private var slot: Int { index % Self.cycle }
 
+    struct CommercialSlot {
+        let index: Int
+        let date: GameTime
+        let kind: WorldEventKind
+    }
+
+    func commercialSlot(at position: Int) -> CommercialSlot? {
+        guard position >= 6, position % 8 == 6 else { return nil }
+        var copy = self
+        copy.index = position
+        guard let date = copy.nextAnnouncement, let kind = copy.deck.first else { return nil }
+        return CommercialSlot(index: position, date: date, kind: kind)
+    }
+
+    func availableSlots(through limit: GameTime) -> [CommercialSlot] {
+        var position = index + (14 - index % 8) % 8
+        var result: [CommercialSlot] = []
+        while let next = commercialSlot(at: position), next.date < limit {
+            result.append(next)
+            position += 8
+        }
+        return result
+    }
+
     public var nextAnnouncement: GameTime? {
         guard (0..<1_000_000_000_000).contains(index) else { return nil }
         let offset: Int
@@ -72,6 +96,7 @@ public struct WorldCalendar: Codable, Equatable, Sendable {
                 guard story.kind == kind, story.lead > 0, story.duration >= 45, story.recovery > 0,
                       index >= 3 || story.source == nil,
                       !state.supplyDecisions.contains(where: { $0.id == story.supplyProgram }),
+                      story.supplyProgram == nil || story.supplyProgram != state.pendingCommission?.story.supplyProgram,
                       !story.impacts.isEmpty, story.impacts.allSatisfy({ impact in
                           catalog.stations[impact.station]?.marketRules[impact.commodity] != nil
                       }) else { return false }
@@ -102,10 +127,10 @@ public struct WorldCalendar: Codable, Equatable, Sendable {
         return nil
     }
 
-    mutating func issue(in state: GameState, catalog: GameCatalog) {
+    mutating func issue(in state: GameState, catalog: GameCatalog, reserved: WorldStory? = nil) {
         defer { index += 1 }
         let now = state.currentTime
-        guard let story = choose(in: state, catalog: catalog) else { return }
+        guard let story = reserved ?? choose(in: state, catalog: catalog) else { return }
         let id = "wire.\(story.kind.rawValue).\(now.elapsedSeconds)"
         let start = now.addingDays(story.lead)
         let duration = story.kind == .conveyor ? story.duration : story.duration * (90 + roll(21, salt: 6)) / 100

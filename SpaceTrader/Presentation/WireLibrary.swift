@@ -20,6 +20,7 @@ private struct PackReview {
     let data: Data
     let pin: ContentPin
     let stories: [WorldStory]
+    let candidate: GameCatalog
     let previous: Int?
 
     init(_ url: URL, catalog: GameCatalog) throws {
@@ -31,8 +32,13 @@ private struct PackReview {
         }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        data = try handle.read(upToCount: ContentPin.maximumBytes + 1) ?? Data()
+        try self.init(data: handle.read(upToCount: ContentPin.maximumBytes + 1) ?? Data(), catalog: catalog)
+    }
+
+    init(data: Data, catalog: GameCatalog) throws {
+        self.data = data
         let candidate = try catalog.installingContent(data)
+        self.candidate = candidate
         guard let pin = candidate.currentPacks.first(where: { !catalog.currentPacks.contains($0) }) else {
             throw ContentError("Pack", "Already installed.")
         }
@@ -43,12 +49,20 @@ private struct PackReview {
 }
 
 struct WireLibrary: View {
+    private enum Page: Hashable {
+        case packs, commissions
+        #if os(macOS)
+        case agents
+        #endif
+    }
+
     let store: GameStore
     @Environment(\.dismiss) private var dismiss
     @State private var picking = false
     @State private var review: PackReview?
     @State private var failure: String?
     @State private var receipt: String?
+    @State private var page = Page.packs
 
     var body: some View {
         VStack(spacing: 0) {
@@ -62,11 +76,23 @@ struct WireLibrary: View {
             }
             .padding(.horizontal, 18).padding(.vertical, 6).background(PortPalette.instrument)
             DockRule()
+            if review == nil {
+                Picker("Wire library", selection: $page) {
+                    Text("Story packs").tag(Page.packs)
+                    Text("Surprises").tag(Page.commissions)
+                    #if os(macOS)
+                    Text(store.agentLink.proposal == nil ? "Agents" : "Agents • 1").tag(Page.agents)
+                    #endif
+                }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 18).padding(.top, 14)
+                    .onChange(of: page) { receipt = nil; failure = nil }
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let review {
                         preview(review)
-                    } else {
+                    } else if page == .commissions {
+                        CommissionDesk(store: store)
+                    } else if page == .packs {
                         InstrumentLabel("This career  /  Story packs", tone: PortPalette.brass)
                         Text("Enabled stories can appear in future editions. Published reports finish even if you disable a pack.")
                             .font(.callout).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
@@ -85,31 +111,24 @@ struct WireLibrary: View {
                             }
                         }
                     }
+                    #if os(macOS)
+                    if page == .agents, review == nil {
+                        AgentControls(store: store) { data in
+                            do {
+                                review = try PackReview(data: data, catalog: store.catalog)
+                                failure = nil
+                            } catch { failure = error.localizedDescription }
+                        }
+                    }
+                    #endif
                     if let receipt { Label(receipt, systemImage: "checkmark.circle").foregroundStyle(PortPalette.good) }
                     if let failure { Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(PortPalette.warning) }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
             }
-            DockRule()
-            HStack(spacing: 12) {
-                if let review {
-                    Button("Cancel") { self.review = nil; failure = nil }.buttonStyle(StationKeyStyle())
-                    Button(review.previous == nil ? "Install pack" : "Install update") {
-                        do {
-                            try store.installContent(review.data)
-                            self.review = nil
-                            failure = nil
-                            receipt = "\(review.pin.title) saved with this career."
-                        } catch { failure = error.localizedDescription }
-                    }.buttonStyle(StationKeyStyle(primary: true))
-                } else {
-                    Button { picking = true } label: {
-                        Label("Import story pack…", systemImage: "square.and.arrow.down")
-                    }
-                    .buttonStyle(StationKeyStyle(primary: true))
-                    .disabled(!store.canSave)
-                    .accessibilityIdentifier("wire.import")
-                }
-            }.padding(16).background(PortPalette.instrument)
+            if review != nil || page == .packs {
+                DockRule()
+                actions
+            }
         }
         .foregroundStyle(PortPalette.ink).background(PortPalette.deepSteel)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { selection in
@@ -121,6 +140,37 @@ struct WireLibrary: View {
         #if os(macOS)
         .frame(width: 500, height: 480)
         #endif
+    }
+
+    private var actions: some View {
+        HStack(spacing: 12) {
+            if let review {
+                Button("Cancel") { self.review = nil; failure = nil }.buttonStyle(StationKeyStyle())
+                Button(review.previous == nil ? "Install pack" : "Install update") {
+                    do {
+                        #if os(macOS)
+                        if page == .agents && store.agentLink.proposal?.data != review.data {
+                            throw ContentError("Library", "This proposal has been withdrawn.")
+                        }
+                        #endif
+                        try store.installContent(review.data)
+                        #if os(macOS)
+                        if page == .agents { store.agentLink.dismissProposal() }
+                        #endif
+                        self.review = nil
+                        failure = nil
+                        receipt = "\(review.pin.title) saved with this career."
+                    } catch { failure = error.localizedDescription }
+                }.buttonStyle(StationKeyStyle(primary: true))
+            } else {
+                Button { picking = true } label: {
+                    Label("Import story pack…", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(StationKeyStyle(primary: true))
+                .disabled(!store.canSave)
+                .accessibilityIdentifier("wire.import")
+            }
+        }.padding(16).background(PortPalette.instrument)
     }
 
     private func label(_ pin: ContentPin) -> some View {
@@ -143,7 +193,13 @@ struct WireLibrary: View {
             ForEach(review.stories, id: \.source) { story in
                 DockRule()
                 Text(story.title).font(.headline)
+                if review.candidate.illustration(for: story.source) != nil {
+                    review.candidate.wireImage(story.kind, source: story.source)
+                        .resizable().scaledToFit().frame(maxHeight: 160).accessibilityHidden(true)
+                }
                 Text(story.report).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text("\(story.scope.rawValue)  ·  \(story.lead)d notice  ·  ~\(story.duration)d active  ·  \(story.recovery)d recovery")
+                    .font(.caption.monospaced()).foregroundStyle(PortPalette.secondaryInk)
                 if let program = store.catalog.supplyPrograms.first(where: { $0.id == story.supplyProgram }) {
                     Label("Permanent route decision · " + program.title, systemImage: "arrow.triangle.branch")
                         .font(.callout.bold()).foregroundStyle(PortPalette.brass)
@@ -154,8 +210,15 @@ struct WireLibrary: View {
                     let flow = Double(item.supply - item.demand) / 1_000
                     let rate = flow.formatted(.number.sign(strategy: .always()).precision(.fractionLength(0...3)))
                     let batch = item.batch == 0 ? "" : "  ·  \(item.batch.formatted(.number.sign(strategy: .always()))) total"
-                    Text("\(store.catalog.portName(item.station))  /  \(store.catalog.good(item.commodity))  ·  \(rate)/day\(batch)")
+                    let delay = item.delay == 0 ? "" : "  ·  +\(item.delay)d"
+                    Text("\(store.catalog.portName(item.station))  /  \(store.catalog.good(item.commodity))  ·  \(rate)/day\(batch)\(delay)")
                         .font(.caption.monospaced()).foregroundStyle(PortPalette.instrumentBlue)
+                }
+                DisclosureGroup("Update and closing report") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(story.update)
+                        Text(story.resolution)
+                    }.font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

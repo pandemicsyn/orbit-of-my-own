@@ -44,7 +44,7 @@ extension GameState {
         if world == nil, !catalog.stories.isEmpty, !cargo.isEmpty || journey.manifest.sponsored || journey.manifest.passengers != nil {
             world = WorldCalendar(epoch: currentTime, seed: worldSeed ?? UInt64(currentTime.elapsedSeconds))
         }
-        publish(catalog: catalog)
+        try publish(catalog: catalog)
         board = .posted(for: self, catalog: catalog)
     }
 }

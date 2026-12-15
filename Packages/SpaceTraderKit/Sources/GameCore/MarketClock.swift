@@ -64,22 +64,37 @@ extension GameState {
                 if stamp == activeJourney?.arrivesAt { break }
                 try advanceStock(to: stamp, catalog: catalog)
                 expireSupply()
-                if !isTravelling, let calendar = world, calendar.index.isMultiple(of: WorldCalendar.cycle),
+                if !isTravelling, pendingCommission == nil,
+                   let calendar = world, calendar.index.isMultiple(of: WorldCalendar.cycle),
                    time.elapsedSeconds - stamp.elapsedSeconds > 2 * WorldCalendar.cycleSeconds {
                     skipRepeatedCycles(through: time, calendar: calendar, checkpoints: &checkpoints)
                 }
-                publish(catalog: catalog)
+                try publish(catalog: catalog)
             }
         }
         try advanceStock(to: time, catalog: catalog)
         expireSupply()
     }
 
-    mutating func publish(catalog: GameCatalog) {
+    mutating func publish(catalog: GameCatalog) throws {
         guard !catalog.stories.isEmpty, var calendar = world, calendar.nextAnnouncement == currentTime else { return }
-        calendar.issue(in: self, catalog: catalog)
+        var reserved: WorldStory?
+        if let item = pendingCommission, item.edition <= calendar.index {
+            guard item.edition == calendar.index, item.date == currentTime else {
+                throw CommandRejection(.invalidState, "The Wire missed a reserved edition.")
+            }
+            reserved = try item.definition(in: catalog)
+        }
+        calendar.issue(in: self, catalog: catalog, reserved: reserved)
+        if let reserved, calendar.history.first?.source != reserved.source {
+            throw CommandRejection(.invalidState, "A reserved bulletin could not be published.")
+        }
         world = calendar
         if let event = calendar.history.first, event.announcedAt == currentTime {
+            if let reserved, event.source == reserved.source,
+               let index = commissions?.firstIndex(where: { $0.source == event.source }) {
+                commissions?[index].receipt.status = .announced
+            }
             registerSupplierCall(event, catalog: catalog)
         }
     }

@@ -216,6 +216,7 @@ public struct GameState: Codable, Equatable, Sendable {
     /// The exchange opens the wire after the first freight delivery.
     public internal(set) var world: WorldCalendar?
     var supplierHistory: [SupplyDecision]?
+    var commissions: [WireCommission]?
     /// Optional scenario seed, chosen once when a new career is created.
     public var worldSeed: UInt64?
 
@@ -257,6 +258,7 @@ extension GameState {
             copy.captain?.awardMilestones(at: currentTime, registry: registry)
         }
         try copy.checkCaptain(catalog: catalog)
+        try copy.checkCommissions(catalog: catalog)
         try copy.checkSupply(catalog: catalog)
         try copy.checkWire(catalog: catalog)
         try copy.checkOrders(catalog: catalog)

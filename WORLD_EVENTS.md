@@ -50,6 +50,8 @@ A paid delivery into Ceres, including **Belt Three spares**, brings an invitatio
 
 The [Wire Library](ORBIT_CONTENT.md) accepts local story packs. An imported story can join a supported slot after the three opening reports. Disabling it stops future editions. The game preserves the exact text, effects and illustrations behind earlier reports.
 
+Choose **Surprises** in that library to [commission one hidden event](ORBIT_MCP.md). A commercial system slot carries the news, preserving storm slots and the opening sequence. The event can pass while you are away. **Awards** keeps the supplier decision for the next attended berth after approved travel. The winning license survives the market recovery and the archive rotating out.
+
 An [inspection filing](ORBIT_CONTENT.md#change-a-trade-route) can open a supplier competition. Wire → Awards keeps the decision and the winning route after the rush subsides. An approved itinerary can finish before the personal deadline starts.
 
 The exchange protects signed payouts, reserved space, accepted trajectories, tank prices and paid passenger itineraries. Propellant Cells in the cargo hold trade separately from the pump. A Starliner transports the captain and leaves every hull in its berth. Compare arrival against the delivery cutoff and check for a local ship before paying.

@@ -1,6 +1,6 @@
 # Audio for authored ships and missions
 
-A content author can already give a new ship an engine, ventilation and instruments by choosing a cabin in the hull declaration. A mission can rely on the usual mail, Wire and transaction sounds. Neither needs a recording. A future MCP tool could accept those choices as data. The game has no MCP server or runtime audio manifest reader today.
+A content author can already give a new ship an engine, ventilation and instruments by choosing a cabin in the hull declaration. A mission can rely on the usual mail, Wire and transaction sounds. Neither needs a recording. The [local Mac MCP helper](../../ORBIT_MCP.md) accepts Wire stories today. Those stories use existing cues. Custom audio manifests and ship submissions remain future work.
 
 ## How the game sounds today
 

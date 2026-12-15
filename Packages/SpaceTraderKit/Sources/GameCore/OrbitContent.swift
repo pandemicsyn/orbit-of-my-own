@@ -8,7 +8,7 @@ public struct StoryReference: Codable, Equatable, Hashable, Sendable {
     public let namespace: String
     public let revision: Int
     public let story: String
-    public var isBundled: Bool { namespace.hasPrefix("orbit.") }
+    public var isBundled: Bool { namespace == "orbit.salvage" }
 }
 
 public struct ContentError: Error, LocalizedError, Equatable, Sendable {

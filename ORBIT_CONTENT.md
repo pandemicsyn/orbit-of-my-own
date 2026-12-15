@@ -2,6 +2,8 @@
 
 The [Orbit Evolution Roadmap](ORBIT_EVOLUTION_ROADMAP.md) starts with portable events for the System Wire. The game includes [Salvage dividend](Packages/SpaceTraderKit/Sources/GameContent/Resources/SalvageDividend.json). It loads through the same decoder, catalog checks and market simulation as a player’s pack.
 
+To schedule a hidden event or send a pack through a Mac agent, see [Commission a surprise](ORBIT_MCP.md).
+
 ## Try a local story
 
 1. Sign a license. Open the **System Wire** and choose the books icon beside the date.
@@ -41,7 +43,7 @@ IDs start with a lowercase ASCII letter. Use up to 64 lowercase letters, digits,
 - Choose an existing calendar `slot`. A `System` story can use `scrap` or `relay`. A `Station`, `Planet` or `Regional` story uses `heat`. These select a place in the rotation and a default illustration. Use `artwork` to select a PNG by ID in this pack. A new story has its own identity even when it shares a slot.
 - Use `leadDays` from 1–730, `durationDays` from 50–1200 and `recoveryDays` from 1–365. Allow for up to 10% variation in duration. The maximum combined span is 1,600 days for system stories and 2,000 otherwise.
 - List 1–18 `impacts`, once per station and commodity pair. Station and planet reports affect one port. Regional and system stories must reach at least two.
-- A system story may nominate an approved `supplyProgram` that affects its destination and commodity. The first program is `ceres.airlocks`. The [shipping network](Packages/SpaceTraderKit/Sources/GameContent/SupplyPrograms.swift) sets the routes and funding. The game offers each license once per career, even if a second pack names it.
+- A system story may nominate an approved `supplyProgram` that affects its destination and commodity. Use `ceres.airlocks` for Machinery at Ceres, `mars.galley` for Food at Mars or `venus.trim` for Machinery at Venus. The [shipping network](Packages/SpaceTraderKit/Sources/GameContent/SupplyPrograms.swift) sets the routes and funding. Each license is offered once per career. An existing sealed commission retains its reservation even if a later pack requests the same license.
 
 ### Market effects
 

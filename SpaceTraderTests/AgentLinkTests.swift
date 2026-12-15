@@ -1,0 +1,259 @@
+#if os(macOS)
+import Foundation
+import GameContent
+import GameCore
+import GamePersistence
+import SwiftUI
+import Testing
+@testable import SpaceTrader
+
+private typealias Object = OrbitMCP.Object
+
+private final class TestWall: UnixWallClock, @unchecked Sendable {
+    var now: Int64 = 0
+    func nowUnixSeconds() -> Int64 { now }
+}
+
+private final class CaptainsLog: GameSaveRepository, @unchecked Sendable {
+    var checkpoint: SaveEnvelope?
+    var failing = false
+    func load() throws -> SaveLoadResult {
+        if let checkpoint { return .loaded(checkpoint) }
+        return .missing
+    }
+    func archiveRejectedSave() throws {}
+    func save(_ envelope: SaveEnvelope) throws {
+        if failing { throw CocoaError(.fileWriteUnknown) }
+        checkpoint = envelope
+    }
+}
+
+@MainActor
+struct AgentLinkTests {
+    private let wall = TestWall()
+    private let log = CaptainsLog()
+    private var path: String { NSHomeDirectory() + "/." + UUID().uuidString.prefix(8) }
+    private var booking: Object {
+        ["requestId": "commission-042", "scope": "system", "withinGameYears": 100,
+         "count": 1, "lastingOutcomes": "approved-only"]
+    }
+    private var pack: Object {
+        ["schemaVersion": 1, "namespace": "aurora.docks", "revision": 1, "title": "New foundry",
+         "stories": [["id": "new-shift", "slot": "heat", "scope": "Station", "headline": "Shift change",
+                      "report": "Arrivals line up.", "update": "The line is in service.", "resolution": "Shift ends.",
+                      "leadDays": 30, "durationDays": 160, "recoveryDays": 30,
+                      "impacts": [["station": "station.mars-arcadia-exchange",
+                                   "commodity": "commodity.ore", "demandMilliPerDay": 260]]]]]
+    }
+
+    private func open() throws -> GameStore {
+        var scenario = GameContent.coreLoop
+        scenario.initialState = try SpaceTraderTests().firstWire().state
+        return GameStore(scenario: scenario, repository: log, clock: wall)
+    }
+
+    private func send(_ tool: WireTool, _ args: Object = [:], to store: GameStore) async throws -> Object {
+        let input = OrbitMCP.encode(["name": tool.rawValue, "arguments": args])
+        let response = await store.agentLink.handle(input, store: store)
+        return try #require(JSONSerialization.jsonObject(with: response) as? Object)
+    }
+
+    @Test func roleMatrixAndSafeReads() async throws {
+        let store = try open()
+        let link = store.agentLink
+        let original = store.state
+        #expect(link.access == .off)
+        for level in AgentAccess.allCases {
+            try link.change(to: level, store: store, path: path)
+            let view = try await send(.observe, to: store)
+            let visible = view["structuredContent"] as? Object
+            #expect((visible != nil) == (level != .off))
+            if let visible {
+                #expect(Set(visible.keys) == ["access", "gameSeconds", "paused", "wireOpen", "ports", "routes",
+                                              "hulls", "packs", "news", "supplyPrograms", "surpriseAuthor"])
+                #expect((visible["ports"] as? [Object])?.count == store.catalog.stations.count)
+            }
+            for tool in [WireTool.validate, .simulate, .propose] {
+                let result = try await send(tool, ["pack": pack], to: store)
+                let expected = level == .builder || (level == .director && tool != .propose)
+                #expect((result["structuredContent"] != nil) == expected)
+            }
+            if level == .off || level == .observer {
+                let denied = try await send(.commission, booking, to: store)
+                #expect(denied["isError"] as? Bool == true)
+            }
+            #expect((link.proposal != nil) == (level == .builder))
+        }
+        #expect(store.state == original)
+        #expect(!store.catalog.currentPacks.contains { $0.id == "aurora.docks" })
+        let proposal = try #require(link.proposal)
+        try store.installContent(proposal.data)
+        link.dismissProposal()
+        #expect(store.catalog.currentPacks.contains { $0.id == "aurora.docks" })
+        #expect(link.proposal == nil)
+        try link.change(to: .off, store: store)
+    }
+
+    @Test func revokedWorkAndFailedWritesLeaveNoReceipt() async throws {
+        let store = try open(), address = path
+        let link = store.agentLink
+        try link.change(to: .director, store: store, path: address)
+        let data = OrbitMCP.encode(["name": WireTool.commission.rawValue, "arguments": booking])
+        let pending = Task { await link.handle(data, store: store) }
+        for _ in 0..<1_000 where !link.checking { await Task.yield() }
+        try #require(link.checking)
+        try link.change(to: .off, store: store)
+        #expect(!FileManager.default.fileExists(atPath: address))
+        let denied = try JSONSerialization.jsonObject(with: await pending.value) as? Object
+        #expect(denied?["isError"] as? Bool == true)
+        #expect(store.state.commissionReceipts.isEmpty)
+        try link.change(to: .director, store: store, path: address)
+        log.failing = true
+        let failed = try await send(.commission, booking, to: store)
+        #expect(failed["isError"] as? Bool == true)
+        #expect(store.state.commissionReceipts.isEmpty)
+        log.failing = false
+        let result = try await send(.commission, booking, to: store)
+        let receipt = try #require(result["structuredContent"] as? Object)
+        let id = try #require(receipt["id"] as? String)
+        #expect(Set(receipt.keys) == ["acceptedAt", "id", "status", "withinGameYears"])
+        #expect(log.checkpoint?.state.commissionReceipts.first?.id == id)
+        let restored = try open()
+        #expect(restored.agentLink.access == .off)
+        #expect(restored.state.commissionReceipts == store.state.commissionReceipts)
+        log.failing = true
+        #expect(throws: ContentError.self) {
+            try restored.commitCommission { state, _ in try state.cancelSurprise(receipt: id) }
+        }
+        #expect(restored.state.commissionReceipts.first?.status == .queued)
+        log.failing = false
+        let cancelled = try restored.commitCommission { state, _ in try state.cancelSurprise(receipt: id) }
+        #expect(cancelled.status == .cancelled)
+        #expect(log.checkpoint?.state.commissionReceipts == [cancelled])
+    }
+
+    @Test func backgroundInspectionIsReadOnlyAndAcceptanceDoesNotDoubleCountElapsedTime() async throws {
+        let store = try open(), link = store.agentLink
+        try link.change(to: .director, store: store, path: path)
+        store.enterBackground()
+        let time = store.state.currentTime
+        wall.now += 86_400
+        let publicState = try await send(.observe, to: store)
+        let result = try #require(publicState["structuredContent"] as? Object)
+        #expect(result["gameSeconds"] as? Int64 == time.addingDays(1).elapsedSeconds)
+        #expect(store.state.currentTime == time)
+        #expect(log.checkpoint?.state.currentTime == time)
+        _ = try await send(.commission, booking, to: store)
+        #expect(store.state.commissionReceipts.first?.acceptedAt == time.addingDays(1))
+        wall.now += 86_400
+        store.startClock()
+        #expect(store.state.currentTime == time.addingDays(2))
+        store.stopClock()
+    }
+
+    @Test func malformedRequestsCannotReachPrivateDataOrTheCalendar() async throws {
+        let store = try open()
+        try store.agentLink.change(to: .builder, store: store, path: path)
+        for (key, value) in (["scope": "station", "withinGameYears": true, "requestId": "../foo",
+                              "count": 2, "lastingOutcomes": "any", "story": pack, "calendar": "private"] as Object) {
+            var args = booking
+            args[key] = value
+            let reply = try await send(.commission, args, to: store)
+            #expect(reply["isError"] as? Bool == true)
+        }
+        let invalid = try await send(.observe, ["save": true], to: store)
+        #expect(invalid["isError"] as? Bool == true)
+        #expect(store.state.commissionReceipts.isEmpty)
+    }
+
+    @Test func protocolDiscoveryAndLegacyRequestsAreSideEffectFree() throws {
+        func value(_ method: String, params: Object = [:]) throws -> Object {
+            let input = OrbitMCP.encode(["jsonrpc": "2.0", "id": "unit", "method": method, "params": params])
+            let data = try #require(OrbitMCP.reply(input) { _ in Issue.record("Unexpected connection"); return Data() })
+            let object = try #require(JSONSerialization.jsonObject(with: data) as? Object)
+            #expect(object["id"] as? String == "unit")
+            return object
+        }
+        let discovery = try #require(value("server/discover")["result"] as? Object)
+        #expect(discovery["resultType"] as? String == "complete")
+        let initResult = try #require(value("initialize", params: ["protocolVersion": "2025-11-25"])["result"] as? Object)
+        #expect(initResult["protocolVersion"] as? String == "2025-11-25")
+        let list = try #require(value("tools/list")["result"] as? Object)
+        #expect((list["tools"] as? [Object])?.count == 5)
+        let version = ["_meta": ["io.modelcontextprotocol/protocolVersion": "future"]]
+        let unsupported = try #require(value("tools/list", params: version)["error"] as? Object)
+        #expect(unsupported["code"] as? Int == -32022)
+        let malicious = try #require(value("tools/call", params: ["name": "set_balance"])["error"] as? Object)
+        #expect(malicious["code"] as? Int == -32602)
+        let note = OrbitMCP.encode(["jsonrpc": "2.0", "method": "notifications/initialized"])
+        #expect(OrbitMCP.reply(note) == nil)
+        #expect(OrbitMCP.reply(Data("{".utf8)) != nil)
+    }
+
+    @Test func signedConnectionOnlyServesTheActiveGrant() async throws {
+        let store = try open(), address = path
+        let link = store.agentLink
+        let query = OrbitMCP.encode(["name": "get_universe", "arguments": Object()])
+        try link.change(to: .observer, store: store, path: address)
+        let answer = try await Task.detached { try WireSocket.call(query, at: address) }.value
+        let result = try #require(JSONSerialization.jsonObject(with: answer) as? Object)
+        #expect(result["structuredContent"] != nil)
+        let attributes = try FileManager.default.attributesOfItem(atPath: address)
+        #expect(attributes[.posixPermissions] as? Int == 0o600)
+        let other = try open()
+        #expect(throws: WireSocket.Failure.self) {
+            try other.agentLink.change(to: .builder, store: other, path: address)
+        }
+        try link.change(to: .off, store: store)
+        #expect(throws: WireSocket.Failure.self) { try WireSocket.call(query, at: address) }
+        try other.agentLink.change(to: .observer, store: other, path: address)
+    }
+
+    @Test func libraryControlsFitTheNativeSheet() async throws {
+        let store = try open()
+        func render(_ body: some View) {
+            let content = body.padding(20).frame(width: 500)
+                .foregroundStyle(PortPalette.ink).background(PortPalette.deepSteel)
+                .environment(\.colorScheme, .dark)
+            let host = NSHostingView(rootView: content)
+            let size = host.fittingSize
+            #expect(size.width == 500)
+            #expect(size.height > 120 && size.height < 380)
+        }
+        render(CommissionDesk(store: store))
+        try store.agentLink.change(to: .builder, store: store, path: path)
+        _ = try await send(.propose, ["pack": pack], to: store)
+        render(AgentControls(store: store, review: { _ in }))
+        _ = try await send(.commission, booking, to: store)
+        render(CommissionDesk(store: store))
+    }
+
+    #if SILENT_PREVIEW && ORBIT_WIRE_CHECK
+    /// script/check_orbit_mcp.py launches the client outside the game sandbox,
+    /// as a desktop MCP host would. The only career here lives in CaptainsLog.
+    @Test func externalClient() async throws {
+        try #require(Bundle.main.bundleIdentifier?.hasPrefix("com.pandemicsyn.WireQA.") == true)
+        let store = try open(), link = store.agentLink
+        try link.change(to: .builder, store: store)
+        defer { try? link.change(to: .off, store: store) }
+        let deadline = ContinuousClock.now + .seconds(45)
+        while link.proposal == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try #require(link.proposal != nil)
+        #expect(store.state.commissionReceipts.count == 1)
+        #expect(store.state.commissionReceipts == log.checkpoint?.state.commissionReceipts)
+        #expect(!store.catalog.currentPacks.contains { $0.id == "ceres.inspections" })
+        try link.change(to: .off, store: store)
+        let reopened = try open()
+        #expect(reopened.agentLink.access == .off)
+        #expect(reopened.state.commissionReceipts == store.state.commissionReceipts)
+        let nextCentury = reopened.state.currentTime.addingDays(36_500)
+        #expect(reopened.send(.advanceTime(to: nextCentury)).wasAccepted)
+        #expect(reopened.state.commissionReceipts.first?.status == .announced)
+        #expect(reopened.state.supplyDecisions.count == 1)
+        #expect(reopened.state.needsSupplyReview)
+    }
+    #endif
+}
+#endif

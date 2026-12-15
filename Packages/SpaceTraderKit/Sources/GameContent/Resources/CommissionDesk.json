@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "namespace": "orbit.director",
+  "revision": 1,
+  "title": "Private commission desk",
+  "stories": [
+    {
+      "id": "rotor-run",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "Dockyards call in a generation of trim motors",
+      "report": "A survey tug’s routine overhaul has exposed a fatigue pattern in a common motor housing. Port engineers are ordering replacements before the next service interval.",
+      "update": "The repair queues have spread from the inner yards to the Belt. Crews on Venus are accepting bids to keep their trim systems in service.",
+      "resolution": "Inspectors have released the last group of motors. The special orders have stopped and the aerostat is buying spares through its new agreement.",
+      "leadDays": 100,
+      "durationDays": 460,
+      "recoveryDays": 110,
+      "supplyProgram": "venus.trim",
+      "impacts": [
+        { "station": "station.mercury-helios-forge", "commodity": "commodity.machinery", "demandMilliPerDay": 53, "delayDays": 0 },
+        { "station": "station.venus-aerostat-exchange", "commodity": "commodity.machinery", "demandMilliPerDay": 106, "delayDays": 23 },
+        { "station": "station.earth-luna-gateway", "commodity": "commodity.machinery", "demandMilliPerDay": 42, "delayDays": 46 },
+        { "station": "station.mars-arcadia-exchange", "commodity": "commodity.machinery", "demandMilliPerDay": 37, "delayDays": 69 },
+        { "station": "station.ceres-mining-one", "commodity": "commodity.machinery", "demandMilliPerDay": 50, "delayDays": 92 },
+        { "station": "station.callisto-freeport", "commodity": "commodity.machinery", "demandMilliPerDay": 35, "delayDays": 115 }
+      ]
+    },
+    {
+      "id": "freight-lines",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "Cargo unions adopt a common transfer collar",
+      "report": "No more breaking a pallet apart at each end of a voyage. All six ports have agreed to fit a shared collar to freight locks. Test hardware is already scarce.",
+      "update": "Conversion crews are working their way around the system. The two workshops bidding for Ceres have very different ideas about replacing parts.",
+      "resolution": "Most freight locks can accept the new collars. Prices are settling as conversion crews release spare machinery.",
+      "leadDays": 100,
+      "durationDays": 460,
+      "recoveryDays": 110,
+      "supplyProgram": "ceres.airlocks",
+      "impacts": [
+        { "station": "station.mercury-helios-forge", "commodity": "commodity.machinery", "demandMilliPerDay": 40, "delayDays": 0 },
+        { "station": "station.venus-aerostat-exchange", "commodity": "commodity.machinery", "demandMilliPerDay": 66, "delayDays": 23 },
+        { "station": "station.earth-luna-gateway", "commodity": "commodity.machinery", "demandMilliPerDay": 52, "delayDays": 46 },
+        { "station": "station.mars-arcadia-exchange", "commodity": "commodity.machinery", "demandMilliPerDay": 43, "delayDays": 69 },
+        { "station": "station.ceres-mining-one", "commodity": "commodity.machinery", "demandMilliPerDay": 97, "delayDays": 92 },
+        { "station": "station.callisto-freeport", "commodity": "commodity.machinery", "demandMilliPerDay": 63, "delayDays": 115 }
+      ]
+    },
+    {
+      "id": "kitchens",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "Terminal kitchens open to long-stay crews",
+      "report": "A new dock agreement lets crews eat ashore between watches. Six ports need to stock their canteens. The first reserve orders are in.",
+      "update": "Canteen traffic is up. In Arcadia the cooks are comparing fresh shipments from the Venus platforms with sealed pallets from Earth-Luna.",
+      "resolution": "The initial rush is over. Arcadia will receive its provisions under the new catering agreement.",
+      "leadDays": 100,
+      "durationDays": 460,
+      "recoveryDays": 110,
+      "supplyProgram": "mars.galley",
+      "impacts": [
+        { "station": "station.mercury-helios-forge", "commodity": "commodity.food", "demandMilliPerDay": 50, "delayDays": 0 },
+        { "station": "station.venus-aerostat-exchange", "commodity": "commodity.food", "demandMilliPerDay": 38, "delayDays": 23 },
+        { "station": "station.earth-luna-gateway", "commodity": "commodity.food", "demandMilliPerDay": 28, "delayDays": 46 },
+        { "station": "station.mars-arcadia-exchange", "commodity": "commodity.food", "demandMilliPerDay": 99, "delayDays": 69 },
+        { "station": "station.ceres-mining-one", "commodity": "commodity.food", "demandMilliPerDay": 64, "delayDays": 92 },
+        { "station": "station.callisto-freeport", "commodity": "commodity.food", "demandMilliPerDay": 61, "delayDays": 115 }
+      ]
+    },
+    {
+      "id": "crew-exchange",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "Exchange crews fill the passenger terminals",
+      "report": "A system-wide exchange scheme sends apprentices abroad for a full rotation. The new arrivals have meal vouchers, and the kitchens have very little warning.",
+      "update": "New shifts are checking in from Mercury to Callisto. Port kitchens are competing for the same loads of provisions.",
+      "resolution": "Most apprentices now have permanent lodgings. The kitchens at Arcadia have settled their future supply contract.",
+      "leadDays": 100,
+      "durationDays": 460,
+      "recoveryDays": 110,
+      "supplyProgram": "mars.galley",
+      "impacts": [
+        { "station": "station.mercury-helios-forge", "commodity": "commodity.food", "demandMilliPerDay": 58, "delayDays": 0 },
+        { "station": "station.venus-aerostat-exchange", "commodity": "commodity.food", "demandMilliPerDay": 51, "delayDays": 23 },
+        { "station": "station.earth-luna-gateway", "commodity": "commodity.food", "demandMilliPerDay": 37, "delayDays": 46 },
+        { "station": "station.mars-arcadia-exchange", "commodity": "commodity.food", "demandMilliPerDay": 116, "delayDays": 69 },
+        { "station": "station.ceres-mining-one", "commodity": "commodity.food", "demandMilliPerDay": 49, "delayDays": 92 },
+        { "station": "station.callisto-freeport", "commodity": "commodity.food", "demandMilliPerDay": 64, "delayDays": 115 }
+      ]
+    },
+    {
+      "id": "dock-test",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "New cargo seals fail their first winter",
+      "report": "A routine cold test at an outer freight lock has split a batch of replacement seals. Engineers across the system have put in orders for testing gear.",
+      "update": "Pressure rigs are in short supply. Ceres is taking samples for a new license as the inspection teams turn sunward.",
+      "resolution": "The last faulty seals are out of service. Emergency shipments have wound down, leaving one long-term order at Ceres.",
+      "leadDays": 100,
+      "durationDays": 460,
+      "recoveryDays": 110,
+      "supplyProgram": "ceres.airlocks",
+      "impacts": [
+        { "station": "station.mercury-helios-forge", "commodity": "commodity.machinery", "demandMilliPerDay": 31, "delayDays": 115 },
+        { "station": "station.venus-aerostat-exchange", "commodity": "commodity.machinery", "demandMilliPerDay": 39, "delayDays": 92 },
+        { "station": "station.earth-luna-gateway", "commodity": "commodity.machinery", "demandMilliPerDay": 60, "delayDays": 69 },
+        { "station": "station.mars-arcadia-exchange", "commodity": "commodity.machinery", "demandMilliPerDay": 56, "delayDays": 46 },
+        { "station": "station.ceres-mining-one", "commodity": "commodity.machinery", "demandMilliPerDay": 105, "delayDays": 23 },
+        { "station": "station.callisto-freeport", "commodity": "commodity.machinery", "demandMilliPerDay": 64, "delayDays": 0 }
+      ]
+    },
+    {
+      "id": "weather-balloon",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "High-altitude freight trial takes off",
+      "report": "A string of small lifting platforms has survived a full season in the clouds of Venus. Survey offices across the system are ordering pressure-control kits for their own trials.",
+      "update": "Orders are arriving at the inner foundries faster than the crews can clear them. The Venus platforms have opened a competition for maintenance work.",
+      "resolution": "Trials are complete. Survey offices have returned their test gear to stores and the Venus platforms have a standing maintenance agreement.",
+      "leadDays": 100,
+      "durationDays": 460,
+      "recoveryDays": 110,
+      "supplyProgram": "venus.trim",
+      "impacts": [
+        { "station": "station.mercury-helios-forge", "commodity": "commodity.machinery", "demandMilliPerDay": 44, "delayDays": 0 },
+        { "station": "station.venus-aerostat-exchange", "commodity": "commodity.machinery", "demandMilliPerDay": 95, "delayDays": 23 },
+        { "station": "station.earth-luna-gateway", "commodity": "commodity.machinery", "demandMilliPerDay": 55, "delayDays": 46 },
+        { "station": "station.mars-arcadia-exchange", "commodity": "commodity.machinery", "demandMilliPerDay": 36, "delayDays": 69 },
+        { "station": "station.ceres-mining-one", "commodity": "commodity.machinery", "demandMilliPerDay": 51, "delayDays": 92 },
+        { "station": "station.callisto-freeport", "commodity": "commodity.machinery", "demandMilliPerDay": 60, "delayDays": 115 }
+      ]
+    }
+  ]
+}

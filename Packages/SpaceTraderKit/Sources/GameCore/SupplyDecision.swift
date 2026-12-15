@@ -64,7 +64,7 @@ public struct SupplyDecision: Codable, Equatable, Identifiable, Sendable {
               announcedAt >= world.epoch, announcedAt <= state.currentTime,
               !announcement.isEmpty, !headline.isEmpty else { throw invalid }
         if let source {
-            let story = try catalog.definition(for: source)
+            let story = try state.definition(for: source, catalog: catalog)
             guard story.supplyProgram == id, story.title == headline,
                   announcement == "wire.\(story.kind.rawValue).\(announcedAt.elapsedSeconds)" else { throw invalid }
         }

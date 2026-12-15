@@ -152,6 +152,7 @@ public struct GameCatalog: Codable, Equatable, Sendable {
     public var stories: [WorldStory]
     public internal(set) var contentPacks: [ContentPin] = []
     public package(set) var supplyPrograms: [SupplyProgram] = []
+    var surpriseTemplates: [OrbitDocument.Story] = []
     public package(set) var belt: BeltRegion?
     public package(set) var registry: MerchantRegistry?
     public package(set) var firstRegistration: ShipID?

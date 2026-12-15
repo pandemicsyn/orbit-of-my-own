@@ -21,7 +21,7 @@ extension GameState {
         var totalDays: Int128 = 0
         for event in world.history {
             if let source = event.source {
-                let definition = try catalog.definition(for: source)
+                let definition = try definition(for: source, catalog: catalog)
                 let impacts = event.impacts.map { item in
                     MarketImpact(item.station, item.commodity, supply: item.supply, demand: item.demand,
                                  batch: item.batch, delay: item.delay)

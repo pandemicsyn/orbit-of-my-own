@@ -15,6 +15,7 @@
 		A00000000000000000000204 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000104 /* Assets.xcassets */; };
 		A00000000000000000000290 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000190 /* AppIcon.icon */; };
 		A00000000000000000000205 /* SpaceTraderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000105 /* SpaceTraderTests.swift */; };
+		222BE944952D75EC29D2756E /* AgentLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43883BB248BF957535FDD3D0 /* AgentLinkTests.swift */; };
 		E00000000000000000000209 /* MenuBarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000109 /* MenuBarTests.swift */; };
 		D1F87E1FF60D1F2D0ED4BEFE /* BeltPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F593DD2F9822CDDF320B69 /* BeltPresentationTests.swift */; };
 		A00000000000000000000265 /* CeresTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000165 /* CeresTests.swift */; };
@@ -22,6 +23,10 @@
 		D86B929B3493D36DEF6FDD7A /* NavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9A4F6146CB39192DA3491DE /* NavigationTests.swift */; };
 		A00000000000000000000266 /* PortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000166 /* PortTests.swift */; };
 		A00000000000000000000206 /* GameStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000108 /* GameStore.swift */; };
+		A38CD73FE0C2490C39A1CC15 /* WireSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4E1724F7B5A991615791434 /* WireSocket.swift */; };
+		A1AAA0BA87B3FEDE303EC401 /* OrbitMCP.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F557B61C9DF06B60E262FA /* OrbitMCP.swift */; };
+		81E64943700A2D3B4974A093 /* WireTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50547B07F3043BD52D9F9B6 /* WireTool.swift */; };
+		BE1C85728FAF7439F70AE886 /* AgentLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E599DE07C020B0B1B35ED0A /* AgentLink.swift */; };
 		26A2CAE82A4BBAD080C060E7 /* TradingForecasts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59443494DE1C2193350E3283 /* TradingForecasts.swift */; };
 		E00000000000000000000207 /* GameCompanion.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000107 /* GameCompanion.swift */; };
 		A00000000000000000000207 /* StationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000109 /* StationView.swift */; };
@@ -56,6 +61,7 @@
 		B00000000000000000000241 /* WireReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000141 /* WireReport.swift */; };
 		B00000000000000000000240 /* WireView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000140 /* WireView.swift */; };
 		5A897523E51B8084B7E5C101 /* WireLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */; };
+		C254BB6AEB6EB695E82E9123 /* CommissionDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */; };
 		BD8DB87E76FA3AB129C39B00 /* SupplyRegister.swift in Sources */ = {isa = PBXBuildFile; fileRef = 212AF60C2A067F3EDC992287 /* SupplyRegister.swift */; };
 		B00000000000000000000281 /* CaptainRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000181 /* CaptainRegistry.swift */; };
 		B00000000000000000000282 /* CaptainLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000182 /* CaptainLog.swift */; };
@@ -115,6 +121,7 @@
 		A00000000000000000000104 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A00000000000000000000190 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		A00000000000000000000105 /* SpaceTraderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceTraderTests.swift; sourceTree = "<group>"; };
+		43883BB248BF957535FDD3D0 /* AgentLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentLinkTests.swift; sourceTree = "<group>"; };
 		E00000000000000000000109 /* MenuBarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarTests.swift; sourceTree = "<group>"; };
 		89F593DD2F9822CDDF320B69 /* BeltPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeltPresentationTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000165 /* CeresTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CeresTests.swift; sourceTree = "<group>"; };
@@ -124,6 +131,10 @@
 		A00000000000000000000106 /* An Orbit of My Own.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "An Orbit of My Own.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000107 /* SpaceTraderTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpaceTraderTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000108 /* GameStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStore.swift; sourceTree = "<group>"; };
+		D4E1724F7B5A991615791434 /* WireSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireSocket.swift; sourceTree = "<group>"; };
+		F6F557B61C9DF06B60E262FA /* OrbitMCP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMCP.swift; sourceTree = "<group>"; };
+		D50547B07F3043BD52D9F9B6 /* WireTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireTool.swift; sourceTree = "<group>"; };
+		1E599DE07C020B0B1B35ED0A /* AgentLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentLink.swift; sourceTree = "<group>"; };
 		59443494DE1C2193350E3283 /* TradingForecasts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TradingForecasts.swift; sourceTree = "<group>"; };
 		E00000000000000000000107 /* GameCompanion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCompanion.swift; sourceTree = "<group>"; };
 		A00000000000000000000109 /* StationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StationView.swift; sourceTree = "<group>"; };
@@ -153,6 +164,7 @@
 		B00000000000000000000141 /* WireReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireReport.swift; sourceTree = "<group>"; };
 		B00000000000000000000140 /* WireView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireView.swift; sourceTree = "<group>"; };
 		0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireLibrary.swift; sourceTree = "<group>"; };
+		2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommissionDesk.swift; sourceTree = "<group>"; };
 		212AF60C2A067F3EDC992287 /* SupplyRegister.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupplyRegister.swift; sourceTree = "<group>"; };
 		B00000000000000000000181 /* CaptainRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptainRegistry.swift; sourceTree = "<group>"; };
 		B00000000000000000000182 /* CaptainLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptainLog.swift; sourceTree = "<group>"; };
@@ -253,6 +265,7 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000105 /* SpaceTraderTests.swift */,
+				43883BB248BF957535FDD3D0 /* AgentLinkTests.swift */,
 				E00000000000000000000109 /* MenuBarTests.swift */,
 				89F593DD2F9822CDDF320B69 /* BeltPresentationTests.swift */,
 				A00000000000000000000165 /* CeresTests.swift */,
@@ -268,6 +281,10 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000108 /* GameStore.swift */,
+				D4E1724F7B5A991615791434 /* WireSocket.swift */,
+				F6F557B61C9DF06B60E262FA /* OrbitMCP.swift */,
+				D50547B07F3043BD52D9F9B6 /* WireTool.swift */,
+				1E599DE07C020B0B1B35ED0A /* AgentLink.swift */,
 				59443494DE1C2193350E3283 /* TradingForecasts.swift */,
 				E00000000000000000000107 /* GameCompanion.swift */,
 			);
@@ -304,6 +321,7 @@
 				B00000000000000000000141 /* WireReport.swift */,
 				B00000000000000000000140 /* WireView.swift */,
 				0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */,
+				2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */,
 				212AF60C2A067F3EDC992287 /* SupplyRegister.swift */,
 				B00000000000000000000181 /* CaptainRegistry.swift */,
 				B00000000000000000000182 /* CaptainLog.swift */,
@@ -483,6 +501,10 @@
 				D00000000000000000000203 /* SoundPanel.swift in Sources */,
 				D00000000000000000000204 /* DockSound.swift in Sources */,
 				A00000000000000000000206 /* GameStore.swift in Sources */,
+				A38CD73FE0C2490C39A1CC15 /* WireSocket.swift in Sources */,
+				A1AAA0BA87B3FEDE303EC401 /* OrbitMCP.swift in Sources */,
+				81E64943700A2D3B4974A093 /* WireTool.swift in Sources */,
+				BE1C85728FAF7439F70AE886 /* AgentLink.swift in Sources */,
 				26A2CAE82A4BBAD080C060E7 /* TradingForecasts.swift in Sources */,
 				E00000000000000000000207 /* GameCompanion.swift in Sources */,
 				A00000000000000000000207 /* StationView.swift in Sources */,
@@ -512,6 +534,7 @@
 				B00000000000000000000241 /* WireReport.swift in Sources */,
 				B00000000000000000000240 /* WireView.swift in Sources */,
 				5A897523E51B8084B7E5C101 /* WireLibrary.swift in Sources */,
+				C254BB6AEB6EB695E82E9123 /* CommissionDesk.swift in Sources */,
 				BD8DB87E76FA3AB129C39B00 /* SupplyRegister.swift in Sources */,
 				B00000000000000000000281 /* CaptainRegistry.swift in Sources */,
 				B00000000000000000000282 /* CaptainLog.swift in Sources */,
@@ -552,6 +575,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A00000000000000000000205 /* SpaceTraderTests.swift in Sources */,
+				222BE944952D75EC29D2756E /* AgentLinkTests.swift in Sources */,
 				E00000000000000000000209 /* MenuBarTests.swift in Sources */,
 				D1F87E1FF60D1F2D0ED4BEFE /* BeltPresentationTests.swift in Sources */,
 				A00000000000000000000265 /* CeresTests.swift in Sources */,

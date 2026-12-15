@@ -50,6 +50,8 @@ The app writes `SpaceTrader/captain-v5.json` in Application Support after the fi
 
 The optional `contentPacks` field pins each career’s [Wire library](ORBIT_CONTENT.md). An existing v5 save acquires the bundled definitions on its next successful checkpoint. Restore validates all pinned revisions before advancing offline time.
 
+Optional `commissions` and `supplierHistory` records preserve [private bookings and lasting decisions](ORBIT_MCP.md). Keep the contents of saves out of public logs and bug reports. The access grant and unapproved proposals last only for the current Mac session.
+
 If the current file cannot be restored, the license office shows a warning. Signing a new captain first copies the rejected file beside it as `captain-v5.recovery-<UUID>.json`. A failed copy leaves the original intact and blocks writes until the copy succeeds. These files may contain the captain’s name and callsign. Use a disposable test repository when checking recovery.
 
 ## Isolated native tests
