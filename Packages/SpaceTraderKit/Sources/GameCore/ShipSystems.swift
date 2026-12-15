@@ -97,15 +97,6 @@ public extension GameState {
     }
 }
 
-public struct ShipSystemQuote: Equatable, Sendable {
-    public let station: StationID
-    public let ship: ShipState
-    public let part: ShipSystem?
-    public let cost: Int
-    public let balance: Int
-    public var refitted: ShipState { ship.configured(system: part) }
-}
-
 extension PlayerState {
     public func storedSystem(_ part: ShipSystem, at port: StationID) -> Int {
         systemLockers[port]?[part] ?? 0
@@ -131,54 +122,5 @@ public extension GameCatalog {
 extension GameState {
     public func systemPrice(_ part: ShipSystem) -> Int {
         captain?.license.origin == .dockworker ? part.spec.price * 4 / 5 : part.spec.price
-    }
-
-    public func systemQuote(_ part: ShipSystem?, for id: ShipID, catalog: GameCatalog) throws -> ShipSystemQuote {
-        let (ship, port) = try localShip(id)
-        guard let model = catalog.hulls[ship.hull], ship.validEquipment(in: catalog),
-              player.credits >= 0, ship.fuel >= 0, ship.fuel <= ship.fuelCapacity else {
-            throw CommandRejection(.invalidState, "Check the ship’s equipment.")
-        }
-        guard ship.system != part else { throw CommandRejection(.capacityConflict, "Already fitted.") }
-        var price = 0
-        if let part {
-            guard model.systems.contains(part) else {
-                throw CommandRejection(.incompatibleHull, "This part does not fit the \(model.displayName).")
-            }
-            let charge = installation(part, on: ship, at: port, model: model)
-            if charge.parts > 0, !catalog.suppliers(of: part).contains(port) {
-                throw CommandRejection(.dealerUnavailable, "Visit a \(model.builder.rawValue) dealer to purchase.")
-            }
-            price = charge.total
-        }
-        let preview = ship.configured(system: part)
-        guard ship.fuel <= preview.fuelCapacity else {
-            throw CommandRejection(.capacityConflict, "Burn \(ship.fuel - preview.fuelCapacity) more fuel before fitting.")
-        }
-        guard (try? catalog.checkedVolume(of: preview)) != nil else {
-            throw CommandRejection(.capacityConflict, "Unload general cargo to make room for this change.")
-        }
-        return ShipSystemQuote(station: port, ship: ship, part: part, cost: price, balance: player.credits - price)
-    }
-
-    mutating func install(_ quote: ShipSystemQuote, catalog: GameCatalog) throws -> CommandReceipt {
-        guard try systemQuote(quote.part, for: quote.ship.id, catalog: catalog) == quote else {
-            throw CommandRejection(.staleQuote, "The workshop terms have changed. Review the quote again.")
-        }
-        guard quote.balance >= 0 else {
-            throw CommandRejection(.insufficientCredits, "Earn \(-quote.balance) more credits for this system.")
-        }
-        if let old = quote.ship.system { try player.storeSystem(old, at: quote.station) }
-        if let part = quote.part, player.storedSystem(part, at: quote.station) > 0 {
-            player.takeSystem(part, at: quote.station)
-        }
-        var ship = quote.refitted
-        ship.record.prepare(.system)
-        let label = quote.part.map { "\($0.spec.name) fitted" } ?? "Builder system removed"
-        ship.record.log("\(label) · \(quote.cost) cr", at: currentTime, station: quote.station)
-        ledger.cash.fittings = try checkedCredits(Int128(ledger.cash.fittings) + Int128(quote.cost))
-        player.credits = quote.balance
-        player.ownedShips[ship.id] = ship
-        return .installed(quote.part, ship: ship.id, totalCredits: quote.cost)
     }
 }

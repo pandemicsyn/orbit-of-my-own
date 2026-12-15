@@ -9,10 +9,10 @@ struct ShipWorkshop: View {
     let hull: ShipHullDefinition
     let station: StationDefinition
 
-    private enum Page: String, CaseIterable {
-        case berth = "Berth", livery = "Livery", refit = "Refit", log = "Log"
+    private var page: WorkshopPage { harbor.navigation.workshop }
+    private var selection: Binding<WorkshopPage> {
+        Binding(get: { harbor.navigation.workshop }, set: { harbor.navigation.workshop = $0 })
     }
-    @State private var page = Page.berth
     @State private var service = false
     private var here: Bool { station.id == harbor.port }
     private var active: Bool { harbor.player.activeShip == ship.id }
@@ -22,7 +22,7 @@ struct ShipWorkshop: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Selector(choices: here ? Page.allCases : [.berth, .log], selection: $page) { $0.rawValue }
+            Selector(choices: here ? WorkshopPage.allCases : [.berth, .log], selection: selection) { $0.rawValue }
                 .padding(.horizontal, harbor.inset).padding(.vertical, harbor.landscape ? 4 : 9)
             if locked && (page == .livery || page == .refit) {
                 Text("Cancel active orders to change this ship. Previews are still available.")
@@ -67,7 +67,7 @@ struct ShipWorkshop: View {
                             .font(.caption.bold()).foregroundStyle(ship.fuelPenalty > 0 ? PortPalette.warning : PortPalette.secondaryInk)
                     }
                     if here, ship.condition < 100 {
-                        Button { service = true; page = .refit } label: {
+                        Button { service = true; harbor.navigation.workshop = .refit } label: {
                             Label("Service · \(hull.serviceCost(at: ship.condition).credits)", systemImage: "wrench.and.screwdriver")
                                 .lineLimit(1).minimumScaleFactor(0.8)
                         }

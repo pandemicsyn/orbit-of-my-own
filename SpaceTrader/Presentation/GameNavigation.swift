@@ -1,0 +1,150 @@
+import GameCore
+import Observation
+import SwiftUI
+
+enum GameSurface: Equatable { case port, planner, belt }
+enum WorkshopPage: String, CaseIterable {
+    case berth = "Berth", livery = "Livery", refit = "Refit", log = "Log"
+}
+
+struct RefitOpener: Sendable {
+    let open: @MainActor @Sendable (ShipID, ShipPlanFit) -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var openRefit: RefitOpener?
+}
+
+/// Only structural changes route a window. A normal market or clock tick
+/// cannot dismiss a sheet, reset a quantity or steal the current selection.
+struct NavigationContext: Equatable {
+    let port: StationID?
+    let ship: ShipID?
+    let flight: JourneyID?
+    let passage: Int?
+    let shift: GameTime?
+    let returned: GameTime?
+    let arrival: StoreArrivalSummary?
+    let scheduled: Bool
+    var travelling: Bool { flight != nil || passage != nil || shift != nil }
+
+    @MainActor init(_ store: GameStore) {
+        let state = store.state
+        port = state.player.currentStation
+        ship = state.player.activeShip
+        flight = state.activeJourney?.id
+        passage = state.passage?.ticket.id
+        shift = state.beltFlight?.id
+        returned = state.beltReceipts.first?.id
+        arrival = store.arrivalSummary
+        scheduled = state.orders.active != nil
+    }
+}
+
+/// One per game window. Keeps browsing and unapproved work out of the save.
+@MainActor @Observable
+final class GameNavigation {
+    private(set) var surface = GameSurface.port
+    private var plannerReturn = GameSurface.port
+    private(set) var intent = PlannerIntent()
+    var tab = DockTab.market
+    var ticket = MarketTicket(item: CommodityID(rawValue: "commodity.water"))
+    var selectedJob: String?
+    var service = ShipService.cargo
+    var cabin: CabinReservation?
+    var harborDesk = HarborDesk.hangar
+    var linerDestination: StationID?
+    var workshop = WorkshopPage.berth
+    private(set) var selectedShip: ShipID?
+    private(set) var refitReturn: DockTab?
+    private var draft: (ship: ShipID, installed: ShipPlanFit, proposal: ShipPlanFit)?
+    private var berth: (port: StationID, ship: ShipID)?
+    private var prior: NavigationContext?
+
+    func prepare(port: StationID, ship: ShipID, featured: CommodityID) {
+        guard berth?.port != port || berth?.ship != ship else { return }
+        berth = (port, ship)
+        ticket = MarketTicket(item: featured)
+        selectedJob = nil
+        service = .cargo
+        cabin = nil
+    }
+
+    func plan(_ request: PlannerIntent) {
+        if surface != .planner { plannerReturn = surface }
+        if request.cabin != nil { tab = .cabin }
+        intent = request
+        surface = .planner
+    }
+
+    func openBelt() { surface = .belt }
+    func back() { surface = surface == .planner ? plannerReturn : .port }
+
+    func selectShip(_ ship: ShipID?) {
+        selectedShip = ship
+        workshop = .berth
+        draft = nil
+    }
+
+    func proposal(for ship: ShipState) -> ShipPlanFit {
+        guard let draft, draft.ship == ship.id, draft.installed == ShipPlanFit(ship) else { return ShipPlanFit(ship) }
+        return draft.proposal
+    }
+
+    func propose(_ fit: ShipPlanFit, on ship: ShipState) {
+        draft = fit == ShipPlanFit(ship) ? nil : (ship.id, ShipPlanFit(ship), fit)
+    }
+
+    func outfit(_ id: ShipID, fit: ShipPlanFit? = nil, in state: GameState) {
+        guard let ship = state.player.ownedShips[id], let port = state.player.currentStation,
+              state.position(of: id)?.station == port else { return }
+        if tab != .hangar { refitReturn = tab }
+        if selectedShip != id { selectShip(id) }
+        if let fit { propose(fit, on: ship) }
+        tab = .hangar
+        harborDesk = .hangar
+        workshop = .refit
+        surface = .port
+    }
+
+    func leaveHarbor(_ next: DockTab) {
+        tab = next
+        refitReturn = nil
+        harborDesk = .hangar
+        selectShip(nil)
+    }
+
+    /// Return true when an open captain log or wire no longer describes the
+    /// current location. A completed order and a landing can arrive together.
+    @discardableResult
+    func reconcile(_ next: NavigationContext, returnedFromBelt: Bool = false) -> Bool {
+        let old = prior
+        prior = next
+        let moved = old != nil && (old?.port != next.port || old?.ship != next.ship)
+        let arrival = next.arrival != nil && next.arrival != old?.arrival
+        let returned = old == nil ? returnedFromBelt : old?.returned != next.returned
+        let signed = next.scheduled && old?.scheduled != true
+        if moved || arrival || returned {
+            berth = nil
+            intent = PlannerIntent()
+            linerDestination = nil
+            refitReturn = nil
+            selectShip(nil)
+            harborDesk = .hangar
+        }
+        if next.travelling || signed {
+            surface = .port
+        } else if arrival || (old?.flight != nil && !next.scheduled) {
+            tab = .ledger
+            surface = .port
+        } else if returned && next.ship != nil && !next.scheduled {
+            surface = .belt
+        } else if old?.passage != nil || (next.ship == nil && next.port != nil) {
+            tab = .hangar
+            surface = .port
+        } else if moved {
+            surface = .port
+        }
+        return moved || signed || arrival || returned || old?.flight != next.flight || old?.shift != next.shift
+    }
+}

@@ -1,6 +1,6 @@
 import Foundation
 import GameContent
-import GameCore
+@testable import GameCore
 import GamePersistence
 import OrbitalMechanics
 import Testing
@@ -72,7 +72,7 @@ private struct Yard {
         try state.purchaseQuote(for: ShipHullID(rawValue: "hull." + model), trading: trading, catalog: catalog)
     }
 
-    func part(_ system: ShipSystem?, ship: ShipID? = nil) throws -> ShipSystemQuote {
+    func part(_ system: ShipSystem?, ship: ShipID? = nil) throws -> OutfitQuote {
         try state.systemQuote(system, for: ship ?? self.ship.id, catalog: catalog)
     }
 
@@ -87,6 +87,63 @@ private struct Yard {
 }
 
 struct ShipOwnershipTests {
+    @Test func twoMountQuoteChecksTheFinalTankAndCommitsBothPartsOnce() throws {
+        var game = Yard(hull: .pipit)
+        let model = try #require(game.catalog.hulls[game.ship.hull])
+        game.state.ledger.completedJobs = 2
+        // The rack alone would leave fuel outside the tank. Longwing makes
+        // the complete work order valid, regardless of selection order.
+        try game.send(.refuel(units: 12, station: ceres, ship: packet))
+        game.reject(.refit(.freightRack, ship: packet), .capacityConflict)
+        let proposed = ShipPlanFit(system: .longwing, utility: .freightRack)
+        let start = game.state
+        let quote = try start.outfitQuote(proposed, for: packet, catalog: game.catalog)
+        #expect(quote.refitted.fuelCapacity == model.tank + 4)
+        #expect(quote.refitted.cargoCapacity == model.hold + 8)
+        #expect(quote.rigging == model.tier.systemRigging + model.tier.utilityRigging)
+        #expect(quote.cost == quote.rigging + game.state.systemPrice(.longwing) + game.state.fittingPrice)
+        #expect(game.state == start)
+        try game.send(.install(quote))
+        #expect(ShipPlanFit(game.ship) == proposed)
+        #expect(game.ship.record.entries.count == quote.ship.record.entries.count + 1)
+        #expect(game.state.ledger.cash.fittings == quote.cost)
+        #expect(game.state.player.credits == start.player.credits - quote.cost)
+        game.reject(.install(quote))
+        let remove = try game.state.outfitQuote(.stock, for: packet, catalog: game.catalog)
+        try game.send(.install(remove))
+        #expect(game.state.player.storedSystem(.longwing, at: ceres) == 1)
+        #expect(game.state.player.stored(.freightRack, at: ceres) == 1)
+        let again = try game.state.outfitQuote(proposed, for: packet, catalog: game.catalog)
+        #expect(again.cost == 0)
+        try game.send(.install(again))
+        #expect(game.state.player.storedSystem(.longwing, at: ceres) == 0)
+        #expect(game.state.player.stored(.freightRack, at: ceres) == 0)
+        #expect(game.state.ledger.cash.fittings == quote.cost)
+    }
+
+    @Test func refusedWorkOrdersNeverHalfInstallOrConsumeLockerParts() throws {
+        var game = Yard(hull: .pipit)
+        let proposed = ShipPlanFit(system: .dart, utility: .freightRack)
+        #expect(throws: CommandRejection.self) {
+            try game.state.outfitQuote(proposed, for: packet, catalog: game.catalog)
+        }
+        game.state.ledger.completedJobs = 2
+        try game.state.player.storeSystem(.dart, at: ceres)
+        let quote = try game.state.outfitQuote(proposed, for: packet, catalog: game.catalog)
+        #expect(quote.builder.parts == 0)
+        game.state.player.credits = quote.cost - 1
+        game.reject(.install(quote), .staleQuote)
+        let short = try game.state.outfitQuote(proposed, for: packet, catalog: game.catalog)
+        game.reject(.install(short), .insufficientCredits)
+        #expect(game.state.player.storedSystem(.dart, at: ceres) == 1)
+        #expect(ShipPlanFit(game.ship) == .stock)
+        game.state.player.credits = 100_000
+        game.state.ledger.cash.fittings = Int.max
+        game.reject(.install(quote))
+        #expect(game.state.player.storedSystem(.dart, at: ceres) == 1)
+        #expect(ShipPlanFit(game.ship) == .stock)
+    }
+
     @Test func futureHullInheritsBuilderEquipmentAndAllOwnershipFeatures() throws {
         var game = Yard()
         let model = ShipHullDefinition(

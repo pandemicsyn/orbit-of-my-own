@@ -23,6 +23,7 @@ enum HarborDesk: String, CaseIterable {
 @MainActor
 struct Harbor {
     let store: GameStore
+    let navigation: GameNavigation
     let station: StationDefinition
     let narrow: Bool
     let width: CGFloat
@@ -70,10 +71,9 @@ struct Harbor {
 struct HarborView: View {
     let store: GameStore
     let station: StationDefinition
-    let leave: (DockTab) -> Void
+    @Bindable var navigation: GameNavigation
     let plan: (PlannerIntent) -> Void
-    @State private var desk = HarborDesk.hangar
-    @State private var destination: StationID?
+    private var desk: HarborDesk { navigation.harborDesk }
     @State private var problem: String?
     @Environment(\.dynamicTypeSize) private var textSize
     #if os(iOS)
@@ -91,11 +91,11 @@ struct HarborView: View {
             #endif
             let narrow = proxy.size.width < 758 || landscape || textSize.isAccessibilitySize
             let harbor = Harbor(
-                store: store, station: station, narrow: narrow,
+                store: store, navigation: navigation, station: station, narrow: narrow,
                 width: min(1_460, proxy.size.width), height: proxy.size.height,
                 options: store.transferPlanner.starlinerOptions(for: store.state, catalog: store.catalog),
-                show: changeDesk, passage: { destination = $0; desk = .liners },
-                leave: leave, plan: plan, send: send, landscape: landscape
+                show: changeDesk, passage: { navigation.linerDestination = $0; navigation.harborDesk = .liners },
+                leave: navigation.leaveHarbor, plan: plan, send: send, landscape: landscape
             )
             VStack(spacing: 0) {
                 if harbor.landscape {
@@ -114,7 +114,7 @@ struct HarborView: View {
                 switch desk {
                 case .hangar: HangarView(harbor: harbor)
                 case .dealers: ShipDealerView(harbor: harbor)
-                case .liners: StarlinerView(harbor: harbor, destination: $destination)
+                case .liners: StarlinerView(harbor: harbor, destination: $navigation.linerDestination)
                 case .reports: HarborReports(harbor: harbor)
                 }
             }
@@ -125,7 +125,7 @@ struct HarborView: View {
         .tint(PortPalette.brass)
         .background(PortPalette.deepSteel.ignoresSafeArea())
         .selectionSound(desk)
-        .selectionSound(destination)
+        .selectionSound(navigation.linerDestination)
         .sensoryFeedback(.selection, trigger: desk)
         .alert("Unable to confirm", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("Review", role: .cancel) {}
@@ -133,8 +133,8 @@ struct HarborView: View {
     }
 
     private func changeDesk(_ next: HarborDesk) {
-        if next == .liners { destination = nil }
-        desk = next
+        if next == .liners { navigation.linerDestination = nil }
+        navigation.harborDesk = next
     }
 
     private func send(_ command: GameCommand) -> Bool {
@@ -144,9 +144,9 @@ struct HarborView: View {
     }
 
     private func header(_ h: Harbor) -> some View {
-        HStack(spacing: h.narrow ? 8 : 18) {
+        HStack(spacing: h.landscape ? 4 : h.narrow ? 8 : 18) {
             if let ship = h.player.boardedShip {
-                Button { leave(.market) } label: {
+                Button { navigation.leaveHarbor(navigation.refitReturn ?? .market) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left").foregroundStyle(PortPalette.brass)
                         Text(h.narrow ? h.location : station.displayName).font(.headline)
@@ -166,9 +166,13 @@ struct HarborView: View {
             Spacer(minLength: 0)
             CaptainKey(record: h.state.captain)
             WireButton(state: h.state, harbor: h, small: h.narrow)
-            Text(h.player.credits.credits)
-                .font(.system(size: h.narrow ? 15 : 20, weight: .bold, design: .monospaced))
-                .foregroundStyle(PortPalette.brass)
+            ViewThatFits(in: .horizontal) {
+                Text(h.player.credits.credits)
+                Text(h.player.credits, format: .number.notation(.compactName))
+            }
+            .font(.system(size: h.narrow ? 15 : 20, weight: .bold, design: .monospaced))
+            .foregroundStyle(PortPalette.brass)
+            .accessibilityLabel("Balance \(h.player.credits.credits)")
         }
         .lineLimit(1).minimumScaleFactor(0.67)
         .padding(.horizontal, h.inset)
@@ -430,13 +434,13 @@ struct ShipGauges: View {
 
 private struct HangarView: View {
     let harbor: Harbor
-    @State private var selected: ShipID?
+    private var selected: ShipID? { harbor.navigation.selectedShip }
     private var player: PlayerState { harbor.player }
     private var catalog: GameCatalog { harbor.catalog }
     private var selection: ShipState? { selected.flatMap { player.ownedShips[$0] } ?? player.hangar.first }
 
     var body: some View {
-        HarborSplit(harbor: harbor, detailOpen: selected != nil, back: { selected = nil }) {
+        HarborSplit(harbor: harbor, detailOpen: selected != nil, back: { harbor.navigation.selectShip(nil) }) {
             VStack(spacing: 0) {
                 if harbor.narrow, harbor.height >= 500 {
                     let local = player.hangar.first { harbor.state.position(of: $0.id)?.station == harbor.port }
@@ -507,7 +511,7 @@ private struct HangarView: View {
                 if let model = catalog.hulls[ship.hull], let port = harbor.state.position(of: ship.id)?.station {
                     let active = player.activeShip == ship.id
                     let local = port == harbor.port
-                    Button { selected = ship.id } label: {
+                    Button { harbor.navigation.selectShip(ship.id) } label: {
                         HStack(spacing: 10) {
                             ShipPortrait(finish: ShipFinish(model, ship: ship))
                                 .frame(width: 88, height: 64).accessibilityHidden(true)

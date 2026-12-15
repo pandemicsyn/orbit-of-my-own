@@ -85,14 +85,16 @@ Open **Ship plans** from the Hangar, Shipyard, Livery or Refit views. During a f
 - **Builds** shows all available combinations. Choose one to inspect it at full size.
 - **To scale** compares factory hulls using estimated lengths. Choose a ship to open its plans.
 
-Previews leave your ship and credits untouched. Use **Hangar → Refit** for local availability, locker stock, career discounts, remaining rigging and the final price.
+Previews leave your ship and credits untouched. On a locally owned ship, **Open in refit** carries both mounts into the workshop. The **Outfitter** button under Ship and the hull instrument lead to the same place. Dealer examples, remote berths and in-flight plans stay available for inspection.
+
+Start with the installed equipment. Switch between **Builder** and **Utility** to assemble a proposal, or use **Reset** to revert both slots. Check the loaded route and the balance after work. **Confirm refit** shows new parts, local locker withdrawals, rigging and everything going back into storage. Final confirmation checks the entire build, charges once and records one entry. If the station, inventory, ship or price changed, review the new quote. Utility work still requires boarding and two qualifying trips.
 
 ## Make a ship your own
 
 Select a local ship in **Hangar**. You can paint, service or change the builder system of a parked ship while you’re at its station. Board it to change a utility fitting. Finish or cancel active orders before changing the ship.
 
 - **Livery** lets you preview seven paints or restore the factory finish. Enter a name of 1–22 characters and press **Apply**. Paint and registration changes are free. The registration number stays with the hull.
-- **Refit** previews the selected part on your actual ship. Select the location beside the viewfinder to outline the installation on the hull. Select it again to hide the outline. Open **Route check** to choose a destination, commodity and burn. Both columns leave at the same time with full tanks and as much of that commodity as each can carry. Compare cargo cost, reserve, flight time, wear, net and net per day. The comparison leaves your cargo, fuel and wallet alone.
+- **Refit** previews both selected parts on your actual ship. Select the location beside the viewfinder to outline the installation on the hull. Select it again to hide the outline. Open **Route check** to choose a destination, commodity and burn. Both columns leave at the same time with full tanks and as much of that commodity as each can carry. Compare cargo cost, reserve, flight time, wear, net and net per day. The comparison leaves your cargo, fuel and wallet alone.
 - **Log** separates a previous operator’s work from your voyages, hold units hauled, revenue and voyage net. Cargo sold after arrival updates the ship that carried it. Purchases, hardware and service are separate from voyage net. The most recent twelve registry and service entries stay with the hull.
 
 ### Builder systems

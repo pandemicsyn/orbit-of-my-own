@@ -5,20 +5,16 @@ import SwiftUI
 @MainActor
 struct StationView: View {
     let store: GameStore
-    @Binding var tab: DockTab
+    @Bindable var navigation: GameNavigation
+    private var tab: DockTab { navigation.tab }
     let openPlanner: (PlannerIntent) -> Void
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var ticket = MarketTicket(item: CommodityID(rawValue: "commodity.water"))
-    @State private var shipService = ShipService.cargo
-    @State private var selectedJob: String?
     @State private var feedback: GameFeedback?
     @State private var folded = false
-    @State private var cabinSelection: CabinReservation?
     @State var expanded = false
-    var lastPlan: PlannerIntent? = nil
 
     var body: some View {
         GeometryReader { proxy in
@@ -35,15 +31,15 @@ struct StationView: View {
                     show: changeTab, service: openService,
                     reviewJob: { offer in
                         changeTab(.jobs)
-                        selectedJob = offer.id
+                        navigation.selectedJob = offer.id
                     },
                     trade: { request in
                         changeTab(.market)
-                        ticket = request
-                        ticket.editing = true
+                        navigation.ticket = request
+                        navigation.ticket.editing = true
                     },
                     plan: openPlanner, feedback: { feedback = $0 },
-                    cabinOpen: tab == .cabin && !layout.counter, cabinSelection: cabinSelection
+                    cabinOpen: tab == .cabin && !layout.counter, cabinSelection: navigation.cabin
                 )
                 VStack(spacing: 0) {
                     // Keep one live SKView across window changes and Dock view.
@@ -55,7 +51,7 @@ struct StationView: View {
                     StationInstruments(dock: dock, layout: layout, service: openService)
                     if !layout.sideBySide {
                         if layout.counter {
-                            DockCounter(dock: dock, ticket: $ticket)
+                            DockCounter(dock: dock, ticket: $navigation.ticket)
                                 .frame(height: layout.workHeight)
                         } else {
                             workspace(dock)
@@ -77,10 +73,8 @@ struct StationView: View {
                 }
                 #endif
                 .onChange(of: ship.id, initial: true) {
-                    if tab == .cabin && dock.seats == 0 { tab = .market }
-                    ticket = MarketTicket(item: dock.featuredCargo)
-                    shipService = .cargo
-                    selectedJob = nil
+                    if tab == .cabin && dock.seats == 0 { navigation.tab = .market }
+                    navigation.prepare(port: port, ship: ship.id, featured: dock.featuredCargo)
                 }
             }
         }
@@ -92,8 +86,8 @@ struct StationView: View {
             feedback = nil
         }
         .selectionSound(tab)
-        .selectionSound(ticket.item)
-        .selectionSound(selectedJob)
+        .selectionSound(navigation.ticket.item)
+        .selectionSound(navigation.selectedJob)
         .selectionSound(expanded)
         .selectionSound(folded)
         .sensoryFeedback(.selection, trigger: tab)
@@ -106,7 +100,7 @@ struct StationView: View {
     private func berth(_ dock: Dock, _ layout: StationLayout) -> some View {
         let clearance: CGFloat = layout.roomForCaptain && dock.state.captain != nil ? 60 : layout.folded ? 42 : 0
         return StationBerth(dock: dock, layout: layout, feedback: feedback,
-                     flagAssistance: tab != .market || ticket.editing,
+                     flagAssistance: tab != .market || navigation.ticket.editing,
                      toggleExpansion: { expanded.toggle() }) {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
                 folded.toggle()
@@ -142,30 +136,35 @@ struct StationView: View {
     }
 
     private func openService(_ service: ShipService) {
-        shipService = service
-        changeTab(.ship)
+        if service == .outfit, let id = store.state.player.activeShip {
+            if tab == .ledger { store.dismissArrivalSummary() }
+            navigation.outfit(id, in: store.state)
+        } else {
+            navigation.service = service
+            changeTab(.ship)
+        }
     }
 
     private func changeTab(_ newTab: DockTab) {
         expanded = false
         feedback = nil
         if tab == .ledger, newTab != tab { store.dismissArrivalSummary() }
-        if newTab == .market { ticket.editing = false }
-        if newTab == .jobs { selectedJob = nil }
-        tab = newTab
+        if newTab == .market { navigation.ticket.editing = false }
+        if newTab == .jobs { navigation.selectedJob = nil }
+        navigation.tab = newTab
     }
 
     private func workspace(_ dock: Dock) -> some View {
         Group {
             switch tab {
-            case .market: MarketView(dock: dock, ticket: $ticket)
-            case .jobs: FreightJobsView(dock: dock, selected: $selectedJob)
-            case .ship: ShipyardView(dock: dock, service: $shipService)
+            case .market: MarketView(dock: dock, ticket: $navigation.ticket)
+            case .jobs: FreightJobsView(dock: dock, selected: $navigation.selectedJob)
+            case .ship: ShipyardView(dock: dock, service: $navigation.service)
             case .ledger: VoyageLedgerView(dock: dock)
             case .hangar: EmptyView()
             case .cabin:
-                PassengerBoardView(dock: dock, returning: lastPlan)
-                    .onPreferenceChange(CabinSelectionKey.self) { [binding = $cabinSelection] value in
+                PassengerBoardView(dock: dock, returning: navigation.intent)
+                    .onPreferenceChange(CabinSelectionKey.self) { [binding = $navigation.cabin] value in
                         binding.wrappedValue = value
                     }
             }
@@ -376,14 +375,10 @@ struct GameFeedback: Identifiable {
                 handling = .service
                 title = "Overhaul complete"
                 message = "Restored to 100% for \(total.credits)."
-            case .installed(let part, _, let total):
+            case .outfitted(_, let fit, let total):
                 handling = .refit
-                title = part.map { $0.spec.name + " fitted" } ?? "Builder mount cleared"
-                message = total > 0 ? "\(total.credits) paid to the workshop." : "Local locker updated."
-            case .refitted(let fitting, let total):
-                handling = .refit
-                title = fitting.map { $0.title + " installed" } ?? "Utility slot cleared"
-                message = total > 0 ? "\(total.credits) paid to the shipyard." : "All removed equipment is in storage."
+                title = "Refit complete"
+                message = "\(fit.name) · " + (total > 0 ? "\(total.credits) paid to the workshop." : "Local locker updated.")
             case .parked:
                 title = "Ship parked"
                 message = "Cargo and fuel remain aboard."

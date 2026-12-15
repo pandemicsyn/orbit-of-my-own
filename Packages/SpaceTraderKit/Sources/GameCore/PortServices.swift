@@ -76,48 +76,4 @@ extension GameState {
         player.ownedShips[id] = ship
         return .surrendered(commodity: commodity, quantity: quantity)
     }
-
-    public func refitCost(_ fitting: UtilityFitting?, ship id: ShipID, catalog: GameCatalog) throws -> Int {
-        let ship = try dockedShip(id, at: player.currentStation)
-        guard ledger.serviceTrips >= UtilityFitting.requiredJobs else {
-            throw CommandRejection(.fittingLocked, "Complete two deliveries or passenger flights to unlock this slot.")
-        }
-        guard ship.fitting != fitting else { throw CommandRejection(.capacityConflict, "Already fitted.") }
-        let preview = ship.configured(with: fitting)
-        let used = try catalog.checkedVolume(of: ship)
-        guard used <= preview.cargoCapacity else {
-            throw CommandRejection(.capacityConflict, "Unload \(used - preview.cargoCapacity) hold units first.")
-        }
-        guard ship.fuel <= preview.fuelCapacity else {
-            throw CommandRejection(.capacityConflict, "Burn \(ship.fuel - preview.fuelCapacity) more fuel before fitting.")
-        }
-        guard (try? catalog.checkedVolume(of: preview)) != nil else {
-            throw CommandRejection(.capacityConflict, "Unload general cargo to free space for this fitting.")
-        }
-        guard let port = player.currentStation, let model = catalog.hulls[ship.hull] else {
-            throw CommandRejection.arithmetic
-        }
-        let price = fitting.map { installation($0, on: ship, at: port, model: model).total } ?? 0
-        guard price <= player.credits else {
-            throw CommandRejection(.insufficientCredits, "Earn \(price - player.credits) more credits to purchase.")
-        }
-        return price
-    }
-
-    mutating func refit(_ fitting: UtilityFitting?, ship id: ShipID, catalog: GameCatalog) throws -> CommandReceipt {
-        let cost = try refitCost(fitting, ship: id, catalog: catalog)
-        player.credits -= cost
-        ledger.cash.fittings = try checkedCredits(Int128(ledger.cash.fittings) + Int128(cost))
-        guard let port = player.currentStation else { throw CommandRejection.arithmetic }
-        if let old = player.ownedShips[id]?.fitting { try player.store(old, at: port) }
-        if let fitting {
-            ledger.fittings.insert(fitting)
-            if player.stored(fitting, at: port) > 0 { player.take(fitting, at: port) }
-        }
-        player.ownedShips[id] = player.ownedShips[id]?.configured(with: fitting)
-        player.ownedShips[id]?.record.prepare(.utility)
-        let label = fitting.map { $0 == .freightRack ? "Freight rack" : "Auxiliary tank" } ?? "Utility removed"
-        player.ownedShips[id]?.record.log("\(label) · \(cost) cr", at: currentTime, station: port)
-        return .refitted(fitting, totalCredits: cost)
-    }
 }

@@ -120,6 +120,10 @@ enum ShipPainter {
         }
     }
 
+    // NSCache may discard even a newly inserted frame under pressure. An
+    // adjacent view can reuse the live image without extending its lifetime.
+    private static var lastKey: Key?
+    private static weak var lastFrame: CGImage?
     private static let cache: NSCache<Key, CGImage> = {
         let cache = NSCache<Key, CGImage>()
         cache.totalCostLimit = 64 * 1_024 * 1_024
@@ -155,7 +159,12 @@ enum ShipPainter {
         let layers = [system, utility].compactMap { $0 }
         guard finish.paint != .factory || !layers.isEmpty || deck != nil || maxWidth != nil else { return nil }
         let key = Key(finish, maxWidth)
-        if let cached = cache.object(forKey: key) { return cached }
+        if let lastFrame, lastKey?.isEqual(key) == true { return lastFrame }
+        if let cached = cache.object(forKey: key) {
+            lastKey = key
+            lastFrame = cached
+            return cached
+        }
         guard let base = source(finish.asset) else { return nil }
         let sheet = layers.isEmpty && deck == nil ? nil : plan.flatMap { source($0.sheet) }
         let width = min(base.width, max(1, maxWidth ?? base.width))
@@ -178,6 +187,8 @@ enum ShipPainter {
             result = assemble(result, size: (width, height), sheet: sheet, layers: [deck],
                               interior: true, frame: base)
         }
+        lastKey = key
+        lastFrame = result
         cache.setObject(result, forKey: key, cost: result.height * result.bytesPerRow)
         return result
     }

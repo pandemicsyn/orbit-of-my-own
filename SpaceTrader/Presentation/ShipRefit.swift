@@ -31,9 +31,15 @@ struct ShipRefit: View {
     }
 
     @State private var rack: Rack
-    @State private var part: ShipSystem?
-    @State private var utility: UtilityFitting?
+    private var fit: ShipPlanFit { harbor.navigation.proposal(for: ship) }
+    private var part: ShipSystem? { fit.system }
+    private var utility: UtilityFitting? { fit.utility }
+
+    private func propose(_ selection: ShipPlanFit) {
+        harbor.navigation.propose(selection, on: ship)
+    }
     @State private var review: Review?
+    @State private var completed: ShipPlanFit?
     @State private var route = LoadSelection()
     @State private var showTrial = false
     private var catalog: GameCatalog { harbor.catalog }
@@ -41,8 +47,7 @@ struct ShipRefit: View {
     private var port: StationID { harbor.port }
     private var preview: ShipState {
         switch rack {
-        case .builder: return ship.configured(system: part)
-        case .utility: return ship.configured(with: utility)
+        case .builder, .utility: return fit.applying(to: ship)
         case .service:
             var restored = ship
             restored.condition = 100
@@ -55,9 +60,9 @@ struct ShipRefit: View {
         self.ship = ship
         self.hull = hull
         self.locked = locked
-        _rack = State(initialValue: service ? .service : (hull.systems.isEmpty ? .utility : .builder))
-        _part = State(initialValue: hull.systems.first { $0 != ship.system })
-        _utility = State(initialValue: UtilityFitting.allCases.first { $0 != ship.fitting })
+        let draft = harbor.navigation.proposal(for: ship)
+        let utilityFirst = hull.systems.isEmpty || (draft.system == ship.system && draft.utility != ship.fitting)
+        _rack = State(initialValue: service ? .service : (utilityFirst ? .utility : .builder))
     }
 
     var body: some View {
@@ -83,6 +88,12 @@ struct ShipRefit: View {
             }.id(showTrial)
             HarborAction(harbor: harbor) { controls }
         }
+        .onChange(of: fit) { _, next in
+            if next != completed { completed = nil }
+            if rack == .service && next != ShipPlanFit(ship) {
+                rack = next.system != ship.system ? .builder : .utility
+            }
+        }
         .selectionSound(showTrial)
         .selectionSound(part)
         .selectionSound(utility)
@@ -90,7 +101,10 @@ struct ShipRefit: View {
             get: { review != nil }, set: { if !$0 { review = nil } }
         ), presenting: review) { offer in
             Button(offer.price > 0 ? "Pay \(offer.price.credits)" : "Confirm") {
-                _ = harbor.send(offer.command)
+                if harbor.send(offer.command), case .install(let applied) = offer.command {
+                    completed = applied.fit
+                    harbor.navigation.propose(ShipPlanFit(ship), on: ship)
+                }
             }
             Button("Cancel", role: .cancel) {}
         } message: { offer in
@@ -116,6 +130,10 @@ struct ShipRefit: View {
                 }
             }
             DockRule()
+            if rack != .service {
+                fitStrip
+                DockRule()
+            }
             VStack(alignment: .leading, spacing: 12) {
                 Selector(choices: hull.systems.isEmpty ? [.utility, .service] : Rack.allCases,
                          selection: $rack) { $0.rawValue }
@@ -128,15 +146,35 @@ struct ShipRefit: View {
         }
     }
 
-    private func comparison(summary: Bool) -> some View {
-        let original: ShipState
-        switch rack {
-        case .builder where part != nil && part == ship.system: original = ship.configured(system: nil)
-        case .utility where utility != nil && utility == ship.fitting: original = ship.configured(with: nil)
-        default: original = ship
+    private var fitStrip: some View {
+        let changed = fit != ShipPlanFit(ship)
+        return HStack(spacing: 12) {
+            fittingLabel("Builder", part?.spec.name ?? "Factory", changed: part != ship.system)
+            Rectangle().fill(PortPalette.seam).frame(width: 1, height: 26)
+            fittingLabel("Utility", utility?.title ?? "Empty", changed: utility != ship.fitting)
+            if changed {
+                Button { propose(ShipPlanFit(ship)) } label: {
+                    Label("Reset", systemImage: "arrow.counterclockwise").font(.callout.bold())
+                        .foregroundStyle(PortPalette.instrumentBlue).frame(minHeight: 44)
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("refit.reset")
+            }
         }
-        return LoadComparison(harbor: harbor, hull: hull, origin: port, before: original, after: preview, route: $route,
-                              left: original == ship ? "Current" : "Without", right: original == ship ? "Preview" : "Fitted",
+        .padding(.horizontal, harbor.inset).padding(.vertical, 4)
+        .frame(minHeight: 56).background(PortPalette.instrument)
+    }
+
+    private func fittingLabel(_ label: String, _ name: String, changed: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            InstrumentLabel(changed ? "\(label) · New" : label, tone: changed ? PortPalette.brass : PortPalette.secondaryInk)
+            Text(name).font(.callout.bold()).lineLimit(1).minimumScaleFactor(0.76)
+                .foregroundStyle(changed ? PortPalette.keyLight : PortPalette.ink)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func comparison(summary: Bool) -> some View {
+        return LoadComparison(harbor: harbor, hull: hull, origin: port, before: ship, after: preview, route: $route,
+                              left: "Current", right: rack == .service ? "Serviced" : "Proposed",
                               inspect: summary ? { showTrial = true } : nil, compact: !wide)
     }
 
@@ -170,15 +208,15 @@ struct ShipRefit: View {
                 let price = state.installation(option, on: ship, at: port, model: hull)
                 let status = price.status(installed: installed, stored: stored)
                 partButton(asset: option.asset, name: option.spec.name, status: status,
-                           sample: ship.configured(system: option), site: hull.design.plan?.systems[option],
+                           sample: preview.configured(system: option), site: hull.design.plan?.systems[option],
                            selected: part == option) {
-                    part = option
+                    propose(ShipPlanFit(system: option, utility: utility))
                 }
             }
         }
         if let part {
             let spec = part.spec
-            rigging(state.installation(part, on: ship, at: port, model: hull))
+            if part != ship.system { rigging(state.installation(part, on: ship, at: port, model: hull)) }
             Text("\(spec.category)   ·   \(spec.effects)").font(.callout.bold()).foregroundStyle(PortPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
             if let site = hull.design.plan?.systems[part] {
@@ -189,12 +227,15 @@ struct ShipRefit: View {
                 AccountLine("Stocked at", dealers.map(catalog.portName).joined(separator: " / "), color: PortPalette.brass)
             }
         }
+        if ship.system == nil, part != nil {
+            clearButton("Use factory mount", selected: false) { propose(ShipPlanFit(utility: utility)) }
+        }
         if let old = ship.system {
             if !hull.systems.contains(old) {
                 Text("This \(old.spec.name) can stay fitted. Once stored it will only fit a compatible \(old.spec.builder.rawValue) ship.")
                     .font(.callout).foregroundStyle(PortPalette.brass).fixedSize(horizontal: false, vertical: true)
             }
-            clearButton("Store \(old.spec.name) at \(harbor.location)", selected: part == nil) { part = nil }
+            clearButton("Store \(old.spec.name) at \(harbor.location)", selected: part == nil) { propose(ShipPlanFit(utility: utility)) }
         }
         capacityLine
     }
@@ -207,17 +248,20 @@ struct ShipRefit: View {
                 let price = state.installation(item, on: ship, at: port, model: hull)
                 let status = price.status(installed: item == ship.fitting, stored: stored)
                 partButton(asset: item.rawValue, name: item.title, status: status,
-                           sample: ship.configured(with: item), site: hull.design.plan?.utilities[item],
+                           sample: preview.configured(with: item), site: hull.design.plan?.utilities[item],
                            selected: utility == item) {
-                    utility = item
+                    propose(ShipPlanFit(system: part, utility: item))
                 }
             }
         }
-        if let utility {
+        if let utility, utility != ship.fitting {
             rigging(state.installation(utility, on: ship, at: port, model: hull))
         }
+        if ship.fitting == nil, utility != nil {
+            clearButton("Leave slot empty", selected: false) { propose(ShipPlanFit(system: part)) }
+        }
         if let old = ship.fitting {
-            clearButton("Store \(old.title) at \(harbor.location)", selected: utility == nil) { utility = nil }
+            clearButton("Store \(old.title) at \(harbor.location)", selected: utility == nil) { propose(ShipPlanFit(system: part)) }
         }
         if let utility, let site = hull.design.plan?.utilities[utility] {
             Text(site.note).font(.callout).foregroundStyle(PortPalette.secondaryInk)
@@ -300,30 +344,40 @@ struct ShipRefit: View {
     }
 
     private func terms() throws -> Review {
-        let capacities = "\(preview.cargoCapacity) hold · \(preview.fuelCapacity) tank. Fuel level stays at \(ship.fuel)."
-        func fee(_ price: InstallationCost) -> String { price.rigging > 0 ? "\n" + price.breakdown : "" }
-        switch rack {
-        case .service:
+        if rack == .service {
             let quote = try state.serviceQuote(for: ship.id, catalog: catalog)
             return Review(command: .service(quote), action: "Overhaul ship", price: quote.cost,
                           detail: "Restore condition to 100%. \(serviceBenefit)")
-        case .builder:
-            let quote = try state.systemQuote(part, for: ship.id, catalog: catalog)
-            let removed = ship.system.map { "\n\($0.spec.name) goes into storage at \(harbor.location)." } ?? ""
-            let description = part.map { $0.spec.effects + "\n" } ?? ""
-            return Review(command: .install(quote), action: part.map { "Fit \($0.spec.name)" } ?? "Clear mount",
-                          price: quote.cost, detail: description + capacities + removed +
-                              (part.map { fee(state.installation($0, on: ship, at: port, model: hull)) } ?? ""))
-        case .utility:
-            guard harbor.player.activeShip == ship.id else {
-                throw CommandRejection(reason: .unknownShip, message: "Board this ship to change its utility fitting.")
-            }
-            let cost = try state.refitCost(utility, ship: ship.id, catalog: catalog)
-            let removed = ship.fitting.map { "\n\($0.title) goes into storage at \(harbor.location)." } ?? ""
-            return Review(command: .refit(utility, ship: ship.id),
-                          action: utility.map { "Fit \($0.title.lowercased())" } ?? "Clear slot",
-                          price: cost, detail: capacities + removed +
-                              (utility.map { fee(state.installation($0, on: ship, at: port, model: hull)) } ?? ""))
+        }
+        let quote = try state.outfitQuote(fit, for: ship.id, catalog: catalog)
+        var lines: [String] = []
+        var removed: [String] = []
+        if quote.changesSystem {
+            if let part { lines.append(line(part.spec.name, quote.builder)) }
+            if let old = ship.system { removed.append(old.spec.name) }
+        }
+        if quote.changesUtility {
+            if let utility { lines.append(line(utility.title, quote.utility)) }
+            if let old = ship.fitting { removed.append(old.title) }
+        }
+        if quote.rigging > 0 { lines.append("One-time rigging · \(quote.rigging.credits)") }
+        if !removed.isEmpty {
+            lines.append("To your locker at \(harbor.location) · \(removed.joined(separator: ", "))")
+        }
+        lines.append("Hold \(ship.cargoCapacity) → \(preview.cargoCapacity)  ·  Tank \(ship.fuelCapacity) → \(preview.fuelCapacity)")
+        return Review(command: .install(quote), action: "Confirm refit", price: quote.cost,
+                      detail: lines.joined(separator: "\n"))
+    }
+
+    private func line(_ name: String, _ price: InstallationCost) -> String {
+        name + " · " + (price.parts == 0 ? "From locker" : price.parts.credits)
+    }
+
+    private func priceLabel(_ mount: String, _ charge: InstallationCost, removed: Bool) -> some View {
+        let amount = charge.total > 0 ? charge.total.credits : removed ? "Store" : "Locker"
+        return HStack(spacing: 5) {
+            Text(mount).foregroundStyle(PortPalette.secondaryInk)
+            Text(amount).monospacedDigit().foregroundStyle(PortPalette.ink)
         }
     }
 
@@ -334,7 +388,26 @@ struct ShipRefit: View {
             if balance < 0 {
                 AccountLine("Short by", (-balance).credits, color: PortPalette.warning)
             } else {
-                AccountLine("After work", balance.credits, color: PortPalette.good)
+                if case .install(let quote) = offer.command {
+                    let horizontal = !harbor.landscape && (harbor.narrow ? harbor.width : harbor.width - harbor.listWidth) >= 500
+                    let flow = horizontal ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 6))
+                    flow {
+                        HStack(spacing: 12) {
+                            if quote.changesSystem { priceLabel("Builder", quote.builder, removed: part == nil) }
+                            if quote.changesUtility { priceLabel("Utility", quote.utility, removed: utility == nil) }
+                            Spacer(minLength: 0)
+                        }
+                        HStack(spacing: 8) {
+                            Text("After work")
+                            if !horizontal { Spacer(minLength: 0) }
+                            Text(balance.credits).monospacedDigit().foregroundStyle(PortPalette.good)
+                        }.fixedSize(horizontal: horizontal, vertical: true)
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.78)
+                } else {
+                    AccountLine("After work", balance.credits, color: PortPalette.good)
+                }
             }
             Button {
                 review = offer
@@ -349,9 +422,10 @@ struct ShipRefit: View {
             .buttonStyle(StationKeyStyle(primary: true, height: 46)).accessibilityIdentifier("refit.review")
         case .failure(let error):
             let issue = error as? CommandRejection
-            let complete = issue?.reason == .serviceUnavailable || (rack == .builder && ship.system == part) ||
-                (rack == .utility && ship.fitting == utility)
-            Label(issue?.message ?? "Work unavailable", systemImage: complete ? "checkmark.seal" : "info.circle")
+            let complete = issue?.reason == .serviceUnavailable || (rack != .service && fit == ShipPlanFit(ship))
+            let ready = completed == fit ? "Refit complete · \(fit.name)" : "As fitted · Select parts to preview a refit"
+            let hint = complete && rack != .service ? ready : issue?.message
+            Label(hint ?? "Work unavailable", systemImage: complete ? "checkmark.seal" : "info.circle")
                 .font(.callout.bold()).foregroundStyle(complete ? PortPalette.good : PortPalette.brass)
                 .frame(minHeight: 35)
         }

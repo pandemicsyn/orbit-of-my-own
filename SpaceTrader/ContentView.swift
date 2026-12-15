@@ -3,10 +3,9 @@ import GameCore
 import SpaceAudio
 import SwiftUI
 
-private enum GameSurface {
-    case port
-    case planner
-    case belt
+private enum GamePanel {
+    case wire(WireRequest)
+    case captain(Dock?)
 }
 
 struct ContentView: View {
@@ -19,12 +18,8 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.appearsActive) private var appearsActive
     @State private var showingSound = false
-    @State private var surface: GameSurface = .port
-    @State private var intent = PlannerIntent()
-    @State private var tab: DockTab = .market
-    @State private var wire: WireRequest?
-    @State private var showingCaptain = false
-    @State private var captainDock: Dock?
+    @State private var navigation = GameNavigation()
+    @State private var panel: GamePanel?
     @State private var orders: (id: UUID, request: OrdersRequest)?
     @State private var windowID = UUID()
 
@@ -121,27 +116,27 @@ struct ContentView: View {
                 TransitView(store: store, journey: journey)
                     .transition(surfaceTransition)
             } else {
-                switch surface {
+                switch navigation.surface {
                 case .port:
                     if let port = store.state.player.currentStation,
                        let station = store.catalog.stations[port],
-                       tab == .hangar || store.state.player.activeShip == nil {
-                        HarborView(store: store, station: station, leave: { tab = $0 }, plan: openPlanner)
+                       navigation.tab == .hangar || store.state.player.activeShip == nil {
+                        HarborView(store: store, station: station, navigation: navigation, plan: openPlanner)
                             .transition(surfaceTransition)
                     } else {
-                        StationView(store: store, tab: $tab, openPlanner: openPlanner, expanded: startInDock, lastPlan: intent)
+                        StationView(store: store, navigation: navigation, openPlanner: openPlanner, expanded: startInDock)
                             .transition(surfaceTransition)
                     }
                 case .belt:
                     BeltDesk(store: store, close: {
                         console(STClose)
-                        setSurface(.port)
+                        navigate { navigation.back() }
                     }, plan: openPlanner)
                     .transition(surfaceTransition)
                 case .planner:
-                    TransferPlannerView(store: store, intent: intent) {
+                    TransferPlannerView(store: store, intent: navigation.intent) {
                         console(STClose)
-                        setSurface(.port)
+                        navigate { navigation.back() }
                     }
                     .transition(surfaceTransition)
                 }
@@ -150,29 +145,31 @@ struct ContentView: View {
         .background(Color(red: 0.012, green: 0.028, blue: 0.038))
         .environment(\.openBelt, BeltOpener {
             console(STOpen)
-            setSurface(.belt)
+            navigate { navigation.openBelt() }
         })
         .environment(\.openCaptain, CaptainOpener { dock in
             console(STOpen)
-            captainDock = dock
-            showingCaptain = true
+            panel = .captain(dock)
         })
-        .environment(\.berthObscured, wire != nil || showingCaptain || orders != nil || showingSound || store.state.isPaused)
-        .disabled(wire != nil || showingCaptain)
-        .accessibilityHidden(wire != nil || showingCaptain)
+        .environment(\.openRefit, RefitOpener { id, fit in
+            navigate { navigation.outfit(id, fit: fit, in: store.state) }
+        })
+        .environment(\.berthObscured, panel != nil || orders != nil || showingSound || store.state.isPaused)
+        .disabled(panel != nil)
+        .accessibilityHidden(panel != nil)
         .overlay {
-            if showingCaptain, let record = store.state.captain, let registry = store.catalog.registry {
-                CaptainLog(store: store, record: record, registry: registry, dock: captainDock) {
-                    console(STClose)
-                    closeCaptain()
+            switch panel {
+            case .captain(let dock):
+                if let record = store.state.captain, let registry = store.catalog.registry {
+                    CaptainLog(store: store, record: record, registry: registry, dock: dock, close: closePanel)
+                        .transition(surfaceTransition)
                 }
-                    .transition(surfaceTransition)
-            } else if let wire {
-                WireView(store: store, request: wire) { console(STClose); self.wire = nil }
-                    .transition(surfaceTransition)
+            case .wire(let wire):
+                WireView(store: store, request: wire, close: closePanel).transition(surfaceTransition)
+            case nil: EmptyView()
             }
         }
-        .environment(\.openWire, WireOpener { console(STOpen); wire = $0 })
+        .environment(\.openWire, WireOpener { console(STOpen); panel = .wire($0) })
         .preferredColorScheme(.dark)
         .onAppear {
             #if os(macOS)
@@ -180,53 +177,10 @@ struct ContentView: View {
             #else
             store.showWindow(windowID)
             #endif
-            if store.arrivalSummary != nil { tab = .ledger }
-            if store.lastEvents.contains(where: { if case .shiftReturned = $0 { true } else { false } }) {
-                showBeltReturn()
-            }
         }
-        .onChange(of: store.state.beltReceipts.first?.id) { _, _ in showBeltReturn() }
-        .onChange(of: store.state.beltFlight?.id) { _, id in
-            if id != nil {
-                wire = nil
-                closeCaptain()
-                surface = .belt
-            }
-        }
-        .onChange(of: store.state.orders.active != nil) { _, active in
-            if active {
-                wire = nil
-                closeCaptain()
-                setSurface(.port)
-            }
-        }
-        .onChange(of: store.arrivalSummary) { _, summary in
-            if summary != nil, store.state.orders.active == nil, !store.state.isTravelling {
-                wire = nil
-                closeCaptain()
-                tab = .ledger
-                setSurface(.port)
-            }
-        }
-        .onChange(of: store.state.passage?.ticket.id) { old, new in
-            if old != nil && new == nil {
-                wire = nil
-                closeCaptain()
-                tab = .hangar
-                setSurface(.port)
-            }
-        }
-        .onChange(of: store.state.activeJourney?.id) { oldJourney, newJourney in
-            if newJourney != nil {
-                wire = nil
-                closeCaptain()
-                surface = .port
-            } else if oldJourney != nil {
-                wire = nil
-                closeCaptain()
-                tab = .ledger
-                setSurface(.port)
-            }
+        .onChange(of: NavigationContext(store), initial: true) { _, next in
+            let returned = store.lastEvents.contains { if case .shiftReturned = $0 { true } else { false } }
+            if navigation.reconcile(next, returnedFromBelt: returned) { panel = nil }
         }
     }
 
@@ -234,34 +188,18 @@ struct ContentView: View {
         reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .trailing))
     }
 
-    private func showBeltReturn() {
-        guard !store.state.isTravelling, store.state.player.currentStation == store.catalog.belt?.hub,
-              store.state.player.boardedShip != nil, store.state.orders.active == nil else { return }
-        wire = nil
-        closeCaptain()
-        setSurface(.belt)
+    private func closePanel() {
+        console(STClose)
+        panel = nil
     }
 
-    private func closeCaptain() {
-        showingCaptain = false
-        captainDock = nil
-    }
-
-    private func openPlanner(_ requested: PlannerIntent) {
+    private func openPlanner(_ request: PlannerIntent) {
         console(STOpen)
-        if requested.cabin != nil { tab = .cabin }
-        intent = requested
-        setSurface(.planner)
+        navigate { navigation.plan(request) }
     }
 
-    private func setSurface(_ next: GameSurface) {
-        if reduceMotion {
-            surface = next
-        } else {
-            withAnimation(.easeOut(duration: 0.2)) {
-                surface = next
-            }
-        }
+    private func navigate(_ change: () -> Void) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2), change)
     }
 }
 

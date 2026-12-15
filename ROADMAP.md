@@ -63,6 +63,8 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 ## 3. Ships with a history
 
+**One outfitter.** Pick a build in [Ship plans](SHIPS_AND_STARLINERS.md#inspect-a-ship) and open it in Refit. Builder and utility choices share one preview, loaded route comparison, price and confirmation. Each window keeps its own selection, job and trade ticket when returning from a flight plan.
+
 **Ship plans are playable.** All 13 hulls have their own exterior assemblies and pressure sections. The [inspector](SHIPS_AND_STARLINERS.md#inspect-a-ship) covers 117 builds, 63 room details and a common length scale. [Registered drawings](ArtSource/Studies/Fleet/README.md#exporting-for-the-game) drive the shop, the working dock and the flight marker.
 
 **Playable.** Each hull has a permanent registration and a record of its owners, work, service and modifications. Use [Hangar](SHIPS_AND_STARLINERS.md#make-a-ship-your-own) to name a ship, paint it, inspect lifetime earnings or try a builder system alongside a utility fitting. Compare loaded flights and wear before spending. **Shipyard → Used** shows an inspected local hull beside the cost of a new one. A captain can buy back a recent trade-in with its identity intact.

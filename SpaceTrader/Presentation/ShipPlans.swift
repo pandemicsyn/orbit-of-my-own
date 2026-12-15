@@ -16,6 +16,8 @@ struct ShipPlansButton: View {
     var dock: ShipPlanDock?
     var compact = false
     @State private var presented = false
+    @State private var proposal: ShipPlanFit?
+    @Environment(\.openRefit) private var openRefit
     @Environment(\.consoleSound) private var console
 
     var body: some View {
@@ -41,35 +43,35 @@ struct ShipPlansButton: View {
             .accessibilityIdentifier("plans.open")
             .help("Compare builds and explore the \(hull.displayName) cutaway")
             #if os(macOS)
-            .sheet(isPresented: $presented) {
+            .sheet(isPresented: $presented, onDismiss: handOff) {
                 let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1200, height: 860)
                 plans.frame(width: min(1080, screen.width * 0.91), height: min(760, screen.height * 0.86))
             }
             #else
-            .fullScreenCover(isPresented: $presented) { plans }
+            .fullScreenCover(isPresented: $presented, onDismiss: handOff) { plans }
             #endif
         }
     }
 
     private var plans: some View {
-        ShipPlans(hull: hull, ship: ship, paint: paint, catalog: catalog, dock: dock)
+        ShipPlans(hull: hull, ship: ship, paint: paint, catalog: catalog, dock: dock, review: { fit in
+            proposal = fit
+            presented = false
+        })
+    }
+
+    // Let the sheet finish dismissing before replacing its presenting view.
+    private func handOff() {
+        defer { proposal = nil }
+        if let ship, let proposal { openRefit?.open(ship.id, proposal) }
     }
 }
 
-struct ShipPlanFit: Hashable {
-    var system: ShipSystem?
-    var utility: UtilityFitting?
-
-    static let stock = Self()
-
+extension ShipPlanFit {
     static func builds(_ model: ShipHullDefinition) -> [Self] {
         let systems: [ShipSystem?] = [nil] + model.systems
         let utilities: [UtilityFitting?] = [nil] + UtilityFitting.allCases
         return systems.flatMap { system in utilities.map { Self(system: system, utility: $0) } }
-    }
-
-    func applying(to ship: ShipState) -> ShipState {
-        ship.configured(system: system).configured(with: utility)
     }
 
     var name: String {
@@ -94,6 +96,7 @@ struct ShipPlans: View {
     var paint: ShipLivery?
     let catalog: GameCatalog
     var dock: ShipPlanDock?
+    var review: ((ShipPlanFit) -> Void)?
     @State var page: Page = .exterior
     @State var room: ShipDesign.Room?
     @State private var viewing: ShipHullID?
@@ -360,25 +363,62 @@ struct ShipPlans: View {
                 }
             }.font(.callout).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
             DockRule()
-            HStack(spacing: 8) {
-                if fit == .stock {
-                    Text("Hull list price  ·  \(model.price.credits)")
-                } else if price.rigging > 0 {
-                    Text("New fit  ·  \((price.parts + price.rigging).credits)  ·  \(price.parts.credits) parts + \(price.rigging.credits) rigging")
-                } else {
-                    Text("New fit  ·  \(price.parts.credits)  ·  Rigging included")
-                }
-                Spacer(minLength: 5)
-                if selection != initial || comparing {
-                    tool("Reset", "arrow.counterclockwise") {
-                        drafts[model.id] = nil
-                        comparing = false
+            if let dock, let owned, let review, !comparing {
+                let flow = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) :
+                    AnyLayout(HStackLayout(spacing: 12))
+                flow {
+                    HStack(spacing: 9) {
+                        if fit == ShipPlanFit(owned) {
+                            Text("As fitted  ·  \(owned.displayName)")
+                        } else if let quote = try? dock.state.outfitQuote(fit, for: owned.id, catalog: catalog) {
+                            Text("Refit  ·  \(quote.cost.credits)")
+                            if quote.rigging > 0 && !compact {
+                                Text("Includes \(quote.rigging.credits) rigging").foregroundStyle(PortPalette.secondaryInk)
+                            }
+                        } else {
+                            Text("Check requirements in the workshop")
+                        }
+                        Spacer(minLength: 0)
+                        if selection != initial { reset }
                     }
-                } else {
-                    InstrumentLabel("Preview").frame(minHeight: 44)
+                    Button { console(); review(fit) } label: {
+                        Label("Open in refit", systemImage: "wrench.and.screwdriver")
+                    }
+                    .buttonStyle(StationKeyStyle(primary: true))
+                    .frame(maxWidth: compact ? .infinity : 204)
+                    .accessibilityIdentifier("plans.refit")
                 }
-            }.font(.callout.weight(.semibold)).foregroundStyle(PortPalette.brass)
+                .font(.callout.weight(.semibold)).foregroundStyle(PortPalette.brass)
+            } else {
+                HStack(spacing: 8) {
+                    if fit == .stock {
+                        Text("Hull list price  ·  \(model.price.credits)")
+                    } else if price.rigging > 0 {
+                        Text("New fit  ·  \((price.parts + price.rigging).credits)  ·  \(price.parts.credits) parts + \(price.rigging.credits) rigging")
+                    } else {
+                        Text("New fit  ·  \(price.parts.credits)  ·  Rigging included")
+                    }
+                    Spacer(minLength: 5)
+                    if selection != initial || comparing { reset }
+                    else { InstrumentLabel("Preview").frame(minHeight: 44) }
+                }.font(.callout.weight(.semibold)).foregroundStyle(PortPalette.brass)
+            }
         }.padding(.horizontal, compact ? 14 : 23).padding(.top, 16).padding(.bottom, 9)
+    }
+
+    private var owned: ShipState? {
+        guard model.id == hull.id, let ship, let dock,
+              let actual = dock.state.player.ownedShips[ship.id], actual.hull == model.id,
+              dock.state.player.currentStation == dock.station.id,
+              dock.state.position(of: ship.id)?.station == dock.station.id else { return nil }
+        return actual
+    }
+
+    private var reset: some View {
+        tool("Reset", "arrow.counterclockwise") {
+            drafts[model.id] = nil
+            comparing = false
+        }
     }
 
     private func choice<Value>(_ key: WritableKeyPath<ShipPlanFit, Value>) -> Binding<Value> {
