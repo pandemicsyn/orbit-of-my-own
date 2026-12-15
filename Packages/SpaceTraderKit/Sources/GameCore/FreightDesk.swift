@@ -159,7 +159,9 @@ public struct FreightDesk: Sendable {
 
     /// Leave room in the wallet for the pump first. Smaller holds, more
     /// expensive fuel, and newly acquired lots change the recommendation.
-    public func singleLoads() -> [LoadPlan] {
+    public func singleLoads() -> [LoadPlan] { singleLoads(using: jobs) }
+
+    private func singleLoads(using jobs: [JobPreview]) -> [LoadPlan] {
         guard let origin = state.player.currentStation, let ship = state.player.boardedShip else { return [] }
         let goods = catalog.commodities.keys.sorted { $0.rawValue < $1.rawValue }
         var plans: [LoadPlan] = []
@@ -234,10 +236,13 @@ public struct FreightDesk: Sendable {
         return plans
     }
 
-    public var recommendations: [LoadPlan] {
+    public var recommendations: [LoadPlan] { recommendations(using: jobs) }
+
+    /// Reuse the jobs already evaluated for this desk's market and departure time.
+    public func recommendations(using jobs: [JobPreview]) -> [LoadPlan] {
         // Feature the viable signed work first so the short and long jobs
         // at Mars remain visible as live spot estimates change underfoot.
-        let options = singleLoads().sorted(by: Self.preferred)
+        let options = singleLoads(using: jobs).sorted(by: Self.preferred)
         let signed = options.filter { ($0.cabin != nil || ($0.offer != nil && $0.waitSeconds == 0)) && $0.forecast.net > 0 }
         var seen: Set<StationID> = []
         let buyers = (signed + options).filter { seen.insert($0.destination).inserted }

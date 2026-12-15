@@ -34,7 +34,7 @@ struct OrderControls: View {
                 Button { store.send(.setPaused(!state.isPaused)) } label: {
                     HStack(spacing: 8) {
                         Image(systemName: state.isPaused ? "play.fill" : "pause.fill")
-                        if !compact || state.isPaused { Text(state.isPaused ? "Resume" : "Pause") }
+                        if !compact { Text(state.isPaused ? "Resume" : "Pause") }
                     }
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(state.isPaused ? PortPalette.actionInk : PortPalette.ink)
@@ -78,6 +78,9 @@ struct OrderControls: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("orders.status")
                     }
+                }
+                if store.canSave {
+                    SaveKey(store: store, compact: compact)
                 }
                 SoundKey()
                 if store.canCompress {
@@ -187,5 +190,43 @@ struct OrderControls: View {
         if watches > 0 { return "\(watches) price \(watches == 1 ? "alert" : "alerts") armed" }
         if state.isTravelling { return (state.passage != nil ? "Starliner" : "In transit") + " · " + store.paceLabel }
         return "Docked · " + store.paceLabel
+    }
+}
+
+private struct SaveKey: View {
+    let store: GameStore
+    let compact: Bool
+    @Environment(\.consoleSound) private var console
+    @State private var confirmation: UUID?
+
+    var body: some View {
+        let saved = confirmation != nil
+        Button {
+            confirmation = store.saveNow() ? UUID() : nil
+            if confirmation != nil { console() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: saved ? "checkmark.circle.fill" : "square.and.arrow.down")
+                    .font(.system(size: 15, weight: .semibold))
+                if !compact {
+                    Text(saved ? "Saved" : "Save now")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+            }
+            .foregroundStyle(saved ? PortPalette.keyLight : PortPalette.secondaryInk)
+            .frame(width: compact ? 44 : 98, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("game.save")
+        .accessibilityLabel("Save now")
+        .accessibilityValue(saved ? "Saved" : "")
+        .keyboardShortcut("s", modifiers: .command)
+        .help("Save now · ⌘S")
+        .task(id: confirmation) {
+            guard confirmation != nil else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            confirmation = nil
+        }
     }
 }

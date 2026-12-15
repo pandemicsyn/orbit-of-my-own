@@ -50,12 +50,7 @@ struct TransferPlannerView: View {
     }
 
     private func quote(_ id: StationID, _ profile: BurnProfile, at seconds: Int64? = nil) -> TransferQuote? {
-        guard let ship else { return nil }
-        return try? store.transferPlanner.quote(
-            destination: id, burnProfile: profile, ship: ship.id,
-            state: loaded ?? store.state, catalog: store.catalog,
-            departure: seconds.map { GameTime(elapsedSeconds: $0) } ?? boardingTime, searchForWindow: cabin == nil, cabin: cabin
-        )
+        projection.quote(id, profile, at: seconds.map { GameTime(elapsedSeconds: $0) } ?? boardingTime)
     }
 
     private func select(_ station: StationID) {
@@ -72,7 +67,7 @@ struct TransferPlannerView: View {
     /// the live market and transfer windows change under the player's hands.
     private func chooseFirstRoute() {
         guard destination == nil else { return }
-        if case .window(let route, _) = store.transferPlanner.departureAssistance(for: store.state, catalog: store.catalog) {
+        if case .window(let route, _) = store.forecasts.assistance {
             destination = StationID(rawValue: route.destination.rawValue)
             burnProfile = route.burnProfile
             preferWindow = true
@@ -463,12 +458,12 @@ struct TransferPlannerView: View {
         return .buy(commodity: purchase.commodity, quantity: purchase.quantity, station: origin.id, ship: ship.id)
     }
 
-    private var loading: CommandTransition? { purchaseCommand.map { store.preview($0) } }
-
-    private var loaded: GameState? {
-        guard let loading else { return store.state }
-        return loading.result.wasAccepted ? loading.state : nil
+    private var projection: FlightProjections {
+        store.forecasts.flight(purchase: purchaseCommand, cabin: cabin, preview: store.preview)
     }
+
+    private var loading: CommandTransition? { projection.loading }
+    private var loaded: GameState? { projection.loaded }
 
     private func rehearse(_ plan: TransferQuote) {
         guard let destination else { return }
@@ -480,7 +475,7 @@ struct TransferPlannerView: View {
     private func estimate(_ flight: TransferQuote) -> VoyageForecast? {
         guard flight.withinTank else { return nil }
         if let preview { return preview.comparison?.forecasts[flight.burnProfile] }
-        return try? loaded?.forecast(flight, catalog: store.catalog, offer: offer)
+        return projection.forecast(flight, offer: offer)
     }
 
     private func nextWindow(_ flight: TransferQuote) -> TransferQuote? {
@@ -499,8 +494,8 @@ struct TransferPlannerView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     let layout = jobs.count > 1 ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 7))
                     layout {
-                        saleChoice(nil, flight: flight, state: state)
-                        ForEach(jobs) { job in saleChoice(job, flight: flight, state: state) }
+                        saleChoice(nil, flight: flight)
+                        ForEach(jobs) { job in saleChoice(job, flight: flight) }
                     }
                     if let selected = offer, jobs.contains(selected),
                        selected.isOpen(at: GameTime(elapsedSeconds: flight.departureElapsedSeconds)) {
@@ -567,9 +562,9 @@ struct TransferPlannerView: View {
         }
     }
 
-    private func saleChoice(_ job: FreightOffer?, flight: TransferQuote, state: GameState) -> some View {
+    private func saleChoice(_ job: FreightOffer?, flight: TransferQuote) -> some View {
         let selected = job == offer
-        let forecast = try? state.forecast(flight, catalog: store.catalog, offer: job)
+        let forecast = projection.forecast(flight, offer: job)
         return Button {
             offer = job
             feedback = nil

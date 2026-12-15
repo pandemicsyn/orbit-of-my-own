@@ -31,7 +31,7 @@ struct StationView: View {
                 )
                 let dock = Dock(
                     store: store, station: station, ship: ship, layout: layout,
-                    assistance: store.transferPlanner.departureAssistance(for: store.state, catalog: store.catalog),
+                    assistance: store.forecasts.assistance,
                     show: changeTab, service: openService,
                     reviewJob: { offer in
                         changeTab(.jobs)

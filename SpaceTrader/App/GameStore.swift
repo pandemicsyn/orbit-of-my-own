@@ -72,12 +72,24 @@ enum StorePersistenceNotice: Equatable, Sendable {
 }
 
 /// Main-actor bridge between presentation and the authoritative simulation.
-/// Accepted commands are persisted, and all time advancement still travels
-/// through `CoreLoopCommandHandler` rather than mutating `GameState` in UI code.
+/// The clock advances through the same commands as explicit waits. Only player
+/// decisions and simulation milestones need a durable checkpoint.
 @MainActor
 @Observable
 final class GameStore {
-    private(set) var state: GameState
+    private(set) var state: GameState {
+        didSet { cachedForecasts = nil }
+    }
+    @ObservationIgnored private var cachedForecasts: TradingForecasts?
+    var forecasts: TradingForecasts {
+        // Register the read even on a hit so views observe the next revision.
+        let snapshot = state
+        if let cachedForecasts { return cachedForecasts }
+        let forecasts = TradingForecasts(state: snapshot, catalog: catalog, planner: transferPlanner)
+        cachedForecasts = forecasts
+        return forecasts
+    }
+
     let catalog: GameCatalog
     let transferPlanner: GameTransferPlanner
     private(set) var lastResult: CommandResult?
@@ -205,7 +217,9 @@ final class GameStore {
         commandHandler.transition(for: command, from: state, catalog: catalog)
     }
 
-    private func apply(_ command: GameCommand) -> CommandResult {
+    private enum Checkpoint { case decision, clock, deferred }
+
+    private func apply(_ command: GameCommand, checkpoint: Checkpoint = .decision) -> CommandResult {
         let transition = preview(command)
         sound?.consume(from: state, to: transition, catalog: catalog)
         lastResult = transition.result
@@ -218,12 +232,31 @@ final class GameStore {
             if state.player.activeShip != transition.state.player.activeShip { arrivalSummary = nil }
             if !transition.state.isTravelling && transition.state.orders.active == nil { clockSpeed = .x1 }
             if transition.state.isTravelling || transition.state.orders.active != nil { arrivalSummary = nil }
+            let shouldSave = checkpoint == .decision ||
+                (checkpoint == .clock && reachedMilestone(transition))
             state = transition.state
             captureArrival(from: transition.events)
-            saveCurrentState()
+            if shouldSave { saveCurrentState() }
         }
 
         return transition.result
+    }
+
+    // Between milestones the wall-clock anchor can replay elapsed time on
+    // recovery. Capture each crossing once, even when a tick clears several.
+    private func reachedMilestone(_ transition: CommandTransition) -> Bool {
+        let next = transition.state
+        if !transition.events.isEmpty || state.orders.latest?.id != next.orders.latest?.id ||
+            state.orders.active != next.orders.active || state.isPaused != next.isPaused ||
+            state.activeJourney?.id != next.activeJourney?.id { return true }
+        if let booking = state.passage {
+            return booking.legIndex != next.passage?.legIndex ||
+                (state.currentTime < booking.leg.departure && next.currentTime >= booking.leg.departure)
+        }
+        if let shift = state.beltFlight {
+            return shift.phase(at: state.currentTime) != shift.phase(at: next.currentTime)
+        }
+        return false
     }
 
     /// Explicit integer stepping for deterministic playthroughs.
@@ -247,7 +280,9 @@ final class GameStore {
             targetSeconds = min(targetSeconds, arrival.elapsedSeconds)
         }
         guard targetSeconds > state.currentTime.elapsedSeconds else { return nil }
-        return send(.advanceTime(to: GameTime(elapsedSeconds: targetSeconds)))
+        let result = apply(.advanceTime(to: GameTime(elapsedSeconds: targetSeconds)), checkpoint: .clock)
+        if result.wasAccepted { resetClock(at: uptime()) }
+        return result
     }
 
     /// Compression spans approved waits and connections, never idle dock time.
@@ -255,9 +290,10 @@ final class GameStore {
         guard canCompress, speed != clockSpeed else { return }
         let now = uptime()
         // Commit the old rate up to the tap before applying the new one.
-        let fraction = synchronize(at: now)
+        let fraction = synchronize(at: now, willSave: true)
         clockSpeed = canCompress ? speed : .x1
         resetClock(at: now, fraction: fraction)
+        saveCurrentState()
     }
 
     /// Freeze a quote while the orders desk is open. This is a temporary
@@ -285,7 +321,7 @@ final class GameStore {
     func hideWindow(_ id: UUID) {
         endOrderReview(id)
         gameWindows.remove(id)
-        if gameWindows.isEmpty { stopClock() }
+        if gameWindows.isEmpty { enterBackground() }
     }
 
     func startClock() {
@@ -305,7 +341,7 @@ final class GameStore {
     /// iOS may suspend this process and later reuse it without loading a save.
     /// Treat that interval like a relaunch, independent of foreground speed.
     func enterBackground() {
-        stopClock()
+        haltClock()
         guard !needsLicense, backgroundedAt == nil else { return }
         backgroundedAt = clock.nowUnixSeconds()
         clockSpeed = .x1
@@ -314,15 +350,21 @@ final class GameStore {
 
     func stopClock() {
         guard foreground else { return }
+        haltClock()
+        saveCurrentState()
+    }
+
+    private func haltClock() {
+        guard foreground else { return }
         let now = uptime()
-        _ = synchronize(at: now)
+        _ = synchronize(at: now, willSave: true)
         foreground = false
         resetClock(at: now)
     }
 
     /// Commit whole seconds through the same authoritative command used by
     /// waiting and offline reconciliation. Carry sub-second debt across ticks.
-    private func synchronize(at now: TimeInterval) -> Double {
+    private func synchronize(at now: TimeInterval, willSave: Bool = false) -> Double {
         guard isClockRunning else { return 0 }
         // The chart stops drawing at the current intercept. A delayed
         // callback may still owe time to later, already approved legs.
@@ -330,7 +372,8 @@ final class GameStore {
             : mapClock.seconds + max(0, now - mapClock.anchor) * mapClock.rate
         let whole = sample >= Double(Int64.max) ? Int64.max : Int64(sample)
         if whole > state.currentTime.elapsedSeconds {
-            guard apply(.advanceTime(to: GameTime(elapsedSeconds: whole))).wasAccepted else { return 0 }
+            let command = GameCommand.advanceTime(to: GameTime(elapsedSeconds: whole))
+            guard apply(command, checkpoint: willSave ? .deferred : .clock).wasAccepted else { return 0 }
         }
         return state.isPaused ? 0 : sample - Double(whole)
     }
@@ -361,13 +404,28 @@ final class GameStore {
         }
     }
 
-    func saveCurrentState() {
-        guard !needsLicense else { return }
-        persist(SaveEnvelope(savedAtUnixSeconds: backgroundedAt ?? clock.nowUnixSeconds(), state: state))
+    var canSave: Bool { repository != nil && !needsLicense }
+
+    @discardableResult
+    func saveNow() -> Bool {
+        guard canSave else { return false }
+        if isClockRunning {
+            let now = uptime()
+            let fraction = synchronize(at: now, willSave: true)
+            resetClock(at: now, fraction: fraction)
+        }
+        return saveCurrentState()
     }
 
-    private func persist(_ envelope: SaveEnvelope) {
-        guard let repository else { return }
+    @discardableResult
+    func saveCurrentState() -> Bool {
+        guard canSave else { return false }
+        return persist(SaveEnvelope(savedAtUnixSeconds: backgroundedAt ?? clock.nowUnixSeconds(), state: state))
+    }
+
+    @discardableResult
+    private func persist(_ envelope: SaveEnvelope) -> Bool {
+        guard let repository else { return false }
         do {
             if needsRecoveryCopy {
                 try repository.archiveRejectedSave()
@@ -378,8 +436,10 @@ final class GameStore {
             case .recoveredFromLoadFailure, .saveFailed: persistenceNotice = nil
             default: break
             }
+            return true
         } catch {
             persistenceNotice = .saveFailed(error.localizedDescription)
+            return false
         }
     }
 

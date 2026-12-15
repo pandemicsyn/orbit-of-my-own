@@ -326,13 +326,11 @@ struct VoyageLedgerView: View {
     }
 
     private func nextLeg(_ receipt: VoyageReceipt) -> some View {
-        var next = dock.state
         let afterSale = !bids.isEmpty
-        if afterSale {
-            next = dock.store.preview(.sellArrivalCargo(journey: receipt.id)).state
-        }
-        let desk = FreightDesk(state: next, catalog: dock.catalog, planner: dock.store.transferPlanner)
-        return NextLoads(dock: dock, plans: desk.recommendations, afterSale: afterSale)
+        let plans = afterSale ? dock.desk.afterSelling(receipt.id) {
+            dock.store.preview(.sellArrivalCargo(journey: receipt.id))
+        } : dock.desk.recommendations
+        return NextLoads(dock: dock, plans: plans, afterSale: afterSale)
     }
 
     private var cashFlow: some View {

@@ -66,7 +66,6 @@ struct SpaceTraderApp: App {
                 store.startClock()
             case .inactive:
                 store.stopClock()
-                store.saveCurrentState()
             case .background:
                 store.enterBackground()
             @unknown default:

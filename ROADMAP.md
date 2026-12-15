@@ -32,6 +32,8 @@ Two paid deliveries to the same port earn 5% more base pay on regular jobs bound
 
 ## 2. Make a plan worth coming back to
 
+**Checkpoints and quotes.** Save now (⌘S) is available from the game clock. Decisions, automatic milestones, pause and close [save automatically](CORE_LOOP_SPEC.md#time-idle-progress-and-persistence). Market, freight, cabin and flight displays share a read-only set of forecasts for the current game state. Changing a load or advancing the clock replaces the affected estimates. Launch and trade commands recheck the terms.
+
 **Playable.** The [offline clock](Packages/SpaceTraderKit/Sources/GamePersistence/OfflineReconciler.swift) follows real time while docked. Flights and approved orders run at one game day per real second. A signed captain can finish a flight or a booked Starliner itinerary while away. The simulation stops at the destination, including any prepaid connections along the way. The receipt shows payment, unsold cargo and the next loads. A docked absence still advances up to 365 game days.
 
 **Mac menu bar.** Click the [orbit beside the clock](MENU_BAR.md) to see your ship, fuel, hold, balance and current flight. Close the window to keep the dashboard available. You can reopen the game, check Orders, pause, change flight speed or quit there. Launch at login is optional.

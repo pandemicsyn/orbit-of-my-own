@@ -149,7 +149,7 @@ struct CabinFlightPanel: View {
     private func review() -> (plan: LoadPlan?, forecast: VoyageForecast?, issue: String?) {
         if let preview { return (nil, preview.comparison?.forecasts[preview.quote.burnProfile], nil) }
         do {
-            let desk = PassengerDesk(state: store.state, catalog: store.catalog, planner: store.transferPlanner)
+            let desk = store.forecasts.passengers
             let plan = try desk.plan(booking, departing: departure, burn: burn)
             let issue = plan.affordable ? nil : "Need \(plan.forecast.topUpCost.credits) at the pump before boarding."
             return (plan, plan.forecast, issue)

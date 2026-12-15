@@ -70,8 +70,8 @@ struct PassengerBoardView: View {
     }
 
     var body: some View {
-        let desk = PassengerDesk(state: dock.state, catalog: dock.catalog, planner: dock.store.transferPlanner)
-        let routes = desk.departures
+        let desk = dock.desk.passengers
+        let routes = dock.desk.departures
         let chosen = routes.first { $0.id == destination }
         let selected = chosen ?? routes.first
         GeometryReader { bounds in

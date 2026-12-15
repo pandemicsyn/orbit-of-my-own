@@ -13,16 +13,10 @@ struct OpeningDispatch: View {
 
     var body: some View {
         if let first = dock.state.firstDispatch(in: dock.catalog),
-           let job = FreightDesk(
-               state: dock.state, catalog: dock.catalog, planner: dock.store.transferPlanner,
-               destinations: [first.destination]
-           ).jobs.first(where: { $0.id == first.id }) {
+           let job = dock.desk.jobs(to: first.destination).first(where: { $0.id == first.id }) {
             dispatch(job)
         } else if let order = dock.featuredOrder,
-                  let job = FreightDesk(
-                      state: dock.state, catalog: dock.catalog, planner: dock.store.transferPlanner,
-                      destinations: [order.destination]
-                  ).jobs.first(where: { $0.id == order.id }), let plan = job.best, plan.forecast.net > 0 {
+                  let job = dock.desk.jobs(to: order.destination).first(where: { $0.id == order.id }), let plan = job.best, plan.forecast.net > 0 {
             featured(job, plan)
         } else {
             localReport

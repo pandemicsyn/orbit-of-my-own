@@ -216,7 +216,8 @@ Evaluate limit buys on placement or resume, at each absolute midnight and at exp
 
 Persistence uses a versioned JSON save in Application Support:
 
-- Autosave after every accepted command and when the app backgrounds.
+- Save each accepted player decision, including a deliberate wait, an order approval, a pause or a speed change. Save when an automatic action changes the itinerary, loads supplies, delivers a price alert or settles a trip, when the last active surface closes or backgrounds, and after offline reconciliation. Ordinary clock ticks leave the file alone.
+- **Save now** (⌘S) samples elapsed time, writes once and confirms success only after the repository accepts the checkpoint. A failed write keeps the live game and shows a retryable error. Following an abrupt shutdown, replay the time since the last checkpoint at the base offline rate. A temporary speed boost can therefore lose some elapsed progress.
 - Store the game state and the wall-clock instant at which it was saved.
 - On load, the platform layer converts elapsed wall time into an explicit time-advance command.
 - Cap an idle docked absence at 365 game days. Honor scheduled departure waits, approved trades and intermediate landings. Advance a licensed captain’s approved voyage through any paid connections to the final arrival, or as far as elapsed time allows. Checkpoint the current wall time to prevent duplicate settlement.

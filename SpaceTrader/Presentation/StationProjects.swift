@@ -258,8 +258,7 @@ private struct ProjectOperations: View {
         let destinations = brief.invited ? brief.cargo.map {
             $0.origin == dock.port ? $0.destination : $0.origin
         } : [site.station]
-        return FreightDesk(state: state, catalog: catalog, planner: dock.store.transferPlanner,
-                           destinations: destinations).jobs
+        return dock.desk.jobs(to: destinations)
     }
 
     var body: some View {

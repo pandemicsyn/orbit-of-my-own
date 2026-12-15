@@ -307,8 +307,7 @@ private struct WireOrder: View {
 
     @ViewBuilder private var options: some View {
         if local, let dock = request.dock {
-            let desk = FreightDesk(state: state, catalog: catalog, planner: store.transferPlanner, destinations: [order.destination])
-            if let job = desk.jobs.first(where: { $0.id == order.id }) {
+            if let job = dock.desk.jobs(to: order.destination).first(where: { $0.id == order.id }) {
                 if let plan = job.best {
                     if !plan.affordable {
                         Text("Keep \(plan.forecast.topUpCost.credits) for fuel after loading.")

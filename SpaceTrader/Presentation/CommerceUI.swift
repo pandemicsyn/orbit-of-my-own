@@ -83,7 +83,7 @@ struct Dock {
     var catalog: GameCatalog { store.catalog }
     var state: GameState { store.state }
     var port: StationID { station.id }
-    var desk: FreightDesk { FreightDesk(state: state, catalog: catalog, planner: store.transferPlanner) }
+    var desk: TradingForecasts { store.forecasts }
 
     /// The first lead comes from the signed captain's equipment. After
     /// that, offer suitable work for the ship actually at this counter.

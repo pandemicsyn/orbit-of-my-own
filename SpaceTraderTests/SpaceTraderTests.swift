@@ -15,6 +15,116 @@ struct SpaceTraderTests {
     private let mars = StationID(rawValue: "station.mars-arcadia-exchange")
 
     @Test @MainActor
+    func projectionsReuseOneRevisionAndNeverLeakAcrossEditsOrClockChanges() throws {
+        let store = GameStore(scenario: GameContent.coreLoop, repository: nil, clock: FixedClock(now: 0))
+        let snapshot = store.forecasts
+        let direct = FreightDesk(state: store.state, catalog: store.catalog, planner: store.transferPlanner)
+        #expect(snapshot.jobs(to: [mars, mars]) == direct.jobs.filter { $0.offer.destination == mars })
+        #expect(snapshot.jobs == direct.jobs)
+        #expect(snapshot.recommendations == direct.recommendations)
+        #expect(snapshot.buyers(for: water, buying: 2) == direct.buyers(for: water, buying: 2))
+        #expect(snapshot.buyers(for: water, buying: 0) == direct.buyers(for: water, buying: 0))
+        let order = GameCommand.buy(commodity: water, quantity: 1, station: ceres, ship: shipID)
+        var requests = 0
+        func draft(_ request: GameCommand) -> FlightProjections {
+            store.forecasts.flight(purchase: request, cabin: nil) {
+                requests += 1
+                return store.preview($0)
+            }
+        }
+        let first = draft(order)
+        let same = draft(order)
+        #expect(first === same)
+        #expect(requests == 1)
+        let loaded = try #require(first.loaded)
+        #expect(loaded != store.state)
+        let route = try #require(first.quote(mars, .standard, at: nil))
+        let predicted = try loaded.forecast(route, catalog: store.catalog)
+        #expect(first.forecast(route, offer: nil) == predicted)
+        #expect(same.forecast(route, offer: nil) == predicted)
+        let invalid = GameCommand.buy(commodity: water, quantity: -1, station: ceres, ship: shipID)
+        #expect(draft(invalid).loaded == nil)
+        #expect(requests == 2)
+        #expect(!store.send(invalid).wasAccepted)
+        #expect(store.forecasts === snapshot)
+        #expect(store.send(order).wasAccepted)
+        #expect(store.forecasts !== snapshot)
+        #expect(store.state == loaded)
+        let revised = store.forecasts
+        #expect(store.tick()?.wasAccepted == true)
+        #expect(store.forecasts !== revised)
+        let later = try #require(draft(order).quote(mars, .standard, at: nil))
+        #expect(later.departureElapsedSeconds > route.departureElapsedSeconds)
+    }
+
+    @Test @MainActor
+    func checkpointsSkipRoutineTicksAndKeepDecisionsAndArrival() throws {
+        let repo = MemoryRepository(loadResult: .missing)
+        let game = GameStore(scenario: GameContent.coreLoop, repository: repo,
+                             clock: FixedClock(now: 10), gameSecondsPerRealSecond: 1)
+        for _ in 0..<90 { #expect(game.tick()?.wasAccepted == true) }
+        #expect(repo.writes == 0)
+        #expect(game.send(.buy(commodity: water, quantity: -1, station: ceres, ship: shipID)).wasAccepted == false)
+        #expect(repo.writes == 0)
+        #expect(game.send(.buy(commodity: water, quantity: 1, station: ceres, ship: shipID)).wasAccepted)
+        #expect(repo.writes == 1)
+        #expect(repo.savedEnvelope?.state == game.state)
+        #expect(game.send(.depart(destination: mars, burnProfile: .standard, ship: shipID)).wasAccepted)
+        let flight = try #require(game.state.activeJourney)
+        #expect(repo.writes == 2)
+        #expect(game.tick(realSeconds: 3)?.wasAccepted == true)
+        #expect(repo.writes == 2)
+        #expect(game.tick(realSeconds: Int64.max)?.wasAccepted == true)
+        #expect(repo.writes == 3)
+        #expect(repo.savedEnvelope?.state.currentTime == flight.arrivesAt)
+        #expect(repo.savedEnvelope?.state == game.state)
+        #expect(game.send(.advanceTime(to: game.state.currentTime.addingDays(1))).wasAccepted)
+        #expect(repo.writes == 4)
+    }
+
+    @Test @MainActor
+    func manualSaveSamplesClockOnceAndOnlyConfirmsDurableWrites() {
+        var time = 10.0
+        let clock = FixedClock(now: 100)
+        let repo = MemoryRepository(loadResult: .missing)
+        let game = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: clock, uptime: { time })
+        let window = UUID()
+        game.showWindow(window)
+        let start = game.state.currentTime.elapsedSeconds
+        time += 3.75
+        clock.now += 3
+        #expect(game.saveNow())
+        #expect(repo.savedEnvelope?.state.currentTime.elapsedSeconds == start + 3)
+        #expect(repo.savedEnvelope?.savedAtUnixSeconds == clock.now)
+        #expect(game.mapClock.value(at: time) == Double(start) + 3.75)
+        #expect(repo.writes == 1)
+        time += 2
+        #expect(game.send(.setPaused(true)).wasAccepted)
+        #expect(repo.savedEnvelope?.state.isPaused == true)
+        #expect(repo.writes == 2)
+        let snapshot = game.state
+        time += 44
+        repo.failSaves = true
+        #expect(!game.saveNow())
+        #expect(game.persistenceNotice != nil)
+        repo.failSaves = false
+        #expect(game.saveNow())
+        #expect(game.persistenceNotice == nil)
+        #expect(game.state == snapshot)
+        #expect(repo.writes == 3)
+        #expect(game.send(.setPaused(false)).wasAccepted)
+        time += 5
+        game.hideWindow(window)
+        #expect(repo.writes == 5)
+        #expect(repo.savedEnvelope?.state.currentTime.elapsedSeconds == start + 10)
+        game.enterBackground()
+        #expect(repo.writes == 5)
+        let draft = GameStore(scenario: GameContent.newCareer, repository: repo, clock: clock)
+        #expect(!draft.saveNow())
+        #expect(repo.writes == 5)
+    }
+
+    @Test @MainActor
     func speedChangesAccountForPartialTicksAndClampTheLastFrame() throws {
         var uptime = 12.0
         let store = GameStore(
@@ -1062,6 +1172,7 @@ private final class FixedClock: UnixWallClock, @unchecked Sendable {
 private final class MemoryRepository: GameSaveRepository, @unchecked Sendable {
     var loadResult: SaveLoadResult
     var savedEnvelope: SaveEnvelope?
+    var writes = 0
     var failSaves = false
 
     init(loadResult: SaveLoadResult) { self.loadResult = loadResult }
@@ -1074,6 +1185,7 @@ private final class MemoryRepository: GameSaveRepository, @unchecked Sendable {
     }
     func save(_ envelope: SaveEnvelope) throws {
         if failSaves { throw TestPersistenceError.failed }
+        writes += 1
         savedEnvelope = envelope
     }
 }

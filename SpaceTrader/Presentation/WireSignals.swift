@@ -113,9 +113,7 @@ extension Dock {
         let relevant = state.news(at: port)
         let calls = state.board.offers.filter { $0.eventID != nil && $0.isOpen(at: state.currentTime) }
         if !calls.isEmpty {
-            let desk = FreightDesk(state: state, catalog: catalog, planner: store.transferPlanner,
-                                   destinations: Array(Set(calls.map(\.destination))))
-            let jobs = desk.jobs
+            let jobs = desk.jobs(to: calls.map(\.destination))
             for event in relevant {
                 if let job = jobs.first(where: {
                     $0.offer.eventID == event.id && $0.best?.affordable == true && ($0.best?.forecast.net ?? 0) > 0

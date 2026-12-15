@@ -343,8 +343,7 @@ struct StationRadio: View {
                 } else if let dispatch = dock.dispatch {
                     WireDispatch(dock: dock, event: dispatch.event, offer: dispatch.offer, condensed: condensed)
                 } else if dock.seats > 1,
-                          let lead = PassengerDesk(state: dock.state, catalog: dock.catalog, planner: dock.store.transferPlanner)
-                            .departures.compactMap(\.best).first(where: { $0.affordable && $0.forecast.net > 0 }) {
+                          let lead = dock.desk.departures.compactMap(\.best).first(where: { $0.affordable && $0.forecast.net > 0 }) {
                     CabinDispatch(dock: dock, booking: lead.cabin, condensed: condensed, suggestion: lead)
                 } else {
                     OpeningDispatch(dock: dock, condensed: condensed)
