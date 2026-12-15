@@ -63,6 +63,7 @@
 		B00000000000000000000242 /* WireSignals.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000142 /* WireSignals.swift */; };
 		B000000000000000000002F8 /* ProjectMarket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B000000000000000000001F8 /* ProjectMarket.swift */; };
 		B000000000000000000002F9 /* StationProjects.swift in Sources */ = {isa = PBXBuildFile; fileRef = B000000000000000000001F9 /* StationProjects.swift */; };
+		F352303D9961ADC9FE7A0B50 /* WorksRegister.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99A1EAA798890D287961F8F7 /* WorksRegister.swift */; };
 		B00000000000000000000241 /* WireReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000141 /* WireReport.swift */; };
 		B00000000000000000000240 /* WireView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000140 /* WireView.swift */; };
 		5A897523E51B8084B7E5C101 /* WireLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */; };
@@ -175,6 +176,7 @@
 		B00000000000000000000142 /* WireSignals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireSignals.swift; sourceTree = "<group>"; };
 		B000000000000000000001F8 /* ProjectMarket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectMarket.swift; sourceTree = "<group>"; };
 		B000000000000000000001F9 /* StationProjects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StationProjects.swift; sourceTree = "<group>"; };
+		99A1EAA798890D287961F8F7 /* WorksRegister.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorksRegister.swift; sourceTree = "<group>"; };
 		B00000000000000000000141 /* WireReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireReport.swift; sourceTree = "<group>"; };
 		B00000000000000000000140 /* WireView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireView.swift; sourceTree = "<group>"; };
 		0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireLibrary.swift; sourceTree = "<group>"; };
@@ -341,6 +343,7 @@
 				B00000000000000000000142 /* WireSignals.swift */,
 				B000000000000000000001F8 /* ProjectMarket.swift */,
 				B000000000000000000001F9 /* StationProjects.swift */,
+				99A1EAA798890D287961F8F7 /* WorksRegister.swift */,
 				B00000000000000000000141 /* WireReport.swift */,
 				B00000000000000000000140 /* WireView.swift */,
 				0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */,
@@ -561,6 +564,7 @@
 				B00000000000000000000242 /* WireSignals.swift in Sources */,
 				B000000000000000000002F8 /* ProjectMarket.swift in Sources */,
 				B000000000000000000002F9 /* StationProjects.swift in Sources */,
+				F352303D9961ADC9FE7A0B50 /* WorksRegister.swift in Sources */,
 				B00000000000000000000241 /* WireReport.swift in Sources */,
 				B00000000000000000000240 /* WireView.swift in Sources */,
 				5A897523E51B8084B7E5C101 /* WireLibrary.swift in Sources */,

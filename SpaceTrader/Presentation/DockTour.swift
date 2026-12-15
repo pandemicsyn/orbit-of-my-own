@@ -252,6 +252,12 @@ struct CaptainPreview: View {
                     }
                 }
                 .fixedSize().accessibilityIdentifier("preview.family")
+                Menu("Works") {
+                    ForEach(SettlementVisit.allCases, id: \.self) { visit in
+                        Button(visit.rawValue) { load(try? visit.scenario()) }
+                    }
+                }
+                .fixedSize().accessibilityIdentifier("preview.works")
                 Menu("North Cut") {
                     ForEach(NorthCutVisit.allCases, id: \.self) { visit in
                         Button(visit.rawValue) { load(visit.scenario()) }

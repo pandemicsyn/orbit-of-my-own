@@ -247,7 +247,7 @@ final class AgentLink {
         let industries: [Object] = catalog.industries.map { site in
             let notice = state.markets[site.station]?.industry
             let status = notice?.change.status ?? .operating
-            let shift = state.production(at: site.station, catalog: catalog)
+            let shift = state.production(for: site, catalog: catalog)
             var result: Object = [
                 "id": site.id, "name": site.name, "station": site.station.rawValue,
                 "input": site.input.rawValue, "output": site.output.rawValue,

@@ -222,6 +222,22 @@ struct MarketView: View {
             IndustryLink(dock: dock, notice: notice, label: site.name + " · " + notice.change.description)
                 .accessibilityIdentifier("exchange.industry")
         }
+        if let report = dock.store.works.first(where: {
+            let site = $0.plan
+            return site.station == dock.port && (item.id == site.evidence ||
+                (!$0.phase.collecting && [site.recipe.input, site.recipe.output, site.provisions, site.construction.commodity].contains(item.id)))
+        }) {
+            let detail = report.phase.collecting ? "\(report.shortfall) needed · \(report.unitsThisYear)/\(report.plan.annualUnits) credited this year" : nil
+            WorksLink(report: report, catalog: dock.catalog, detail: detail) { openWire.works(report.id, dock: dock) }
+        } else if let mill = dock.catalog.workshops.first(where: {
+            $0.station == dock.port && [$0.recipe.input, $0.recipe.output].contains(item.id)
+        }) {
+            Button { openWire.works(mill.id, dock: dock) } label: {
+                Label(mill.name + " · " + dock.catalog.good(mill.recipe.input) + " → " + dock.catalog.good(mill.recipe.output),
+                      systemImage: "gearshape.2.fill")
+                    .font(.callout.bold()).foregroundStyle(PortPalette.keyLight).frame(minHeight: 38)
+            }.buttonStyle(.plain).accessibilityIdentifier("works.mill")
+        }
         let pressure = Double(abs(book.pressureMilliPerDay)) / 1_000
         let pressureValue = pressure.formatted(.number.precision(.fractionLength(2...3)))
         let marketFlow = Text("\(book.pressureMilliPerDay < 0 ? "Demand" : "Supply") \(pressureValue)/day  ·  Warehouse accepts \(book.warehouseRoom) more")

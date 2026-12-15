@@ -110,6 +110,13 @@ struct ArrivalBrief: View {
             ForEach(dock.state.correspondence(for: receipt)) { run in
                 CampaignLink(run: run, catalog: dock.catalog) { openWire.campaign(run, dock: dock) }
             }
+            if let site = dock.store.works.first(where: { work in
+                if work.progress.history.last?.at == receipt.journey.arrivesAt { return true }
+                return work.phase.collecting && work.plan.station == receipt.journey.destination &&
+                    receipt.sales.contains { $0.basis.commodity == work.plan.evidence && $0.proceeds > 0 }
+            }) {
+                WorksLink(report: site, catalog: dock.catalog) { openWire.works(site.id, dock: dock) }
+            }
             if report.aboard > 0 {
                 cargo
             }

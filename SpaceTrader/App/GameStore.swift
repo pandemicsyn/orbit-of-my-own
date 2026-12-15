@@ -272,6 +272,9 @@ final class GameStore {
     private func reachedMilestone(_ transition: CommandTransition) -> Bool {
         let next = transition.state
         if next.campaigns != state.campaigns { return true }
+        if catalog.settlements.keys.contains(where: { state.markets[$0]?.settlement != next.markets[$0]?.settlement }) {
+            return true
+        }
         if next.supplyDecisions != state.supplyDecisions || next.commissionReceipts != state.commissionReceipts { return true }
         if !transition.events.isEmpty || state.orders.latest?.id != next.orders.latest?.id ||
             state.orders.active != next.orders.active || state.isPaused != next.isPaused ||
@@ -616,7 +619,7 @@ final class GameStore {
         if summary.advancedGameSeconds > 0,
            important || envelope.state.isTravelling || envelope.state.orders.active != nil ||
             envelope.state.board.postedAt != state.board.postedAt || shipyardNews(since: envelope.state.currentTime) != nil ||
-            summary.advancedGameSeconds >= CoreLoopCommandHandler.gameDaySeconds {
+            worksNews(since: envelope.state) != nil || summary.advancedGameSeconds >= CoreLoopCommandHandler.gameDaySeconds {
             // Opening the silent menu can reconcile multiple times before
             // a game window gets audio focus and consumes this summary.
             pendingSoundSummary = pendingSoundSummary || important
@@ -657,6 +660,7 @@ final class GameStore {
         let newItems = state.orders.entries.prefix { $0.id > (saved.orders.latest?.id ?? 0) }
         let signals = newItems.filter { $0.kind == .price }
         let notice = signals.count > 1 ? "\(signals.count) price alerts in Orders." : signals.first?.message
+        let expansion = worksNews(since: saved)
         let yards = shipyardNews(since: saved.currentTime)
         let construction = projects.first { brief in
             brief.hasNewReport(since: saved)
@@ -665,10 +669,10 @@ final class GameStore {
             let cash = state.player.credits - saved.player.credits
             let change = cash == 0 ? nil : "Cash \(cash > 0 ? "+" : "")\(cash.formatted()) cr."
             let action = newItems.first(where: { $0.kind != .price })?.message ?? "Orders still active."
-            return [action, change, update, award, construction, yards, notice].compactMap { $0 }.joined(separator: " ")
+            return [action, change, update, award, expansion, construction, yards, notice].compactMap { $0 }.joined(separator: " ")
         }
-        let parts = [tradeRecap(since: saved), update, award, construction, yards, notice].compactMap { $0 }
-        if update != nil || award != nil { return parts.joined(separator: " ") }
+        let parts = [tradeRecap(since: saved), update, award, expansion, construction, yards, notice].compactMap { $0 }
+        if update != nil || award != nil || expansion != nil { return parts.joined(separator: " ") }
         let base = parts.isEmpty ? nil : parts.joined(separator: " ")
         let history = state.world?.history ?? []
         let changed = history.filter { event in

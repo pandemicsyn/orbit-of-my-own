@@ -607,6 +607,10 @@ struct TransferPlannerView: View {
         }
         if let job = manifest.contract {
             LicenseLine(record: store.state.captain, role: "Signatory")
+            if let site = store.catalog.construction(for: job.lane) {
+                let date = GameTime(elapsedSeconds: plan.quote.arrivalElapsedSeconds).addingDays(SettlementPlan.installationDays)
+                detail(site.name, "Opens " + GameTimeText.day(date))
+            }
             if let guest = manifest.passenger {
                 detail("Passenger · \(guest.name)", guest.fare.credits)
             }

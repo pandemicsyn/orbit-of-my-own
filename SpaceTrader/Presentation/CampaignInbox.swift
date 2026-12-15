@@ -349,7 +349,7 @@ struct CampaignThread: View {
     private func industry(_ site: IndustrySite, current: IndustryNotice) -> some View {
         let change = current.change
         let state = store.state
-        let flow = state.production(at: site.station, catalog: catalog)
+        let flow = state.production(for: site, catalog: catalog)
         return VStack(alignment: .leading, spacing: 10) {
             InstrumentLabel("Industry now  /  " + GameTimeText.day(current.at), tone: PortPalette.brass)
             HStack(spacing: 12) {

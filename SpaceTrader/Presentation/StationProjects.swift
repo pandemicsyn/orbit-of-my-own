@@ -29,7 +29,7 @@ struct ProjectBrief: Identifiable {
         guard let issued else { return false }
         return state.currentTime.elapsedSeconds - issued.elapsedSeconds < 365 * CoreLoopCommandHandler.gameDaySeconds
     }
-    var flow: ProductionLine.Flow? { state.production(at: site.station, catalog: catalog) }
+    var flow: ProductionLine.Flow? { state.production(for: site, catalog: catalog) }
     var status: String {
         switch flow?.status {
         case .needsInput: return "Low " + catalog.good(site.production.input).lowercased()

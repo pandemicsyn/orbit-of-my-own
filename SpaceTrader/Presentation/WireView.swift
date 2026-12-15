@@ -5,6 +5,7 @@ import SwiftUI
 struct WireRequest {
     var id: String?
     var projectID: String?
+    var worksID: String?
     var awardID: String?
     var campaignID: String?
     var productionID: String?
@@ -14,6 +15,10 @@ struct WireRequest {
 
 struct WireOpener: Sendable {
     let present: @MainActor @Sendable (WireRequest) -> Void
+
+    @MainActor func works(_ id: String, dock: Dock?) {
+        present(WireRequest(worksID: id, dock: dock))
+    }
 
     @MainActor func project(_ site: StationProject, dock: Dock?) {
         present(WireRequest(projectID: site.id, dock: dock))
@@ -42,6 +47,7 @@ private enum WireChannel: String, CaseIterable {
     case live = "Live"
     case inbox = "Inbox"
     case projects = "Projects"
+    case works = "Works"
     case awards = "Awards"
     case yards = "Yards"
     case log = "Archive"
@@ -82,12 +88,14 @@ struct WireView: View {
         let initial: WireChannel = closed ? .log : store.state.world == nil ? .guide : .live
         let focus: WireChannel = request.awardID != nil ? .awards : request.projectID == nil ? initial : .projects
         let story: WireChannel = request.campaignID == nil ? focus : .inbox
-        _channel = State(initialValue: request.productionID == nil ? story : .yards)
-        _selected = State(initialValue: request.productionID ?? request.campaignID ?? request.awardID ?? request.projectID ?? request.id)
+        let active: WireChannel = request.productionID == nil ? story : .yards
+        _channel = State(initialValue: request.worksID == nil ? active : .works)
+        let company = request.worksID ?? request.productionID ?? request.campaignID
+        _selected = State(initialValue: company ?? request.awardID ?? request.projectID ?? request.id)
     }
 
     private var editions: [Edition] {
-        if channel == .projects || channel == .awards || channel == .inbox || channel == .yards { return [] }
+        if [.projects, .works, .awards, .inbox, .yards].contains(channel) { return [] }
         if channel == .guide {
             let kinds: [WorldEventKind] = [.storm, .strike, .printer, .dust, .conveyor, .lift, .relay, .foundry,
                                            .festival, .ice, .orchard, .yard, .convoy, .migration, .scrap, .heat]
@@ -135,6 +143,14 @@ struct WireView: View {
                     .padding(.horizontal, wide ? 22 : 14)
                     .background(PortPalette.instrument)
                     DockRule()
+                } else if channel == .live, let report = store.worksBulletin {
+                    WorksLink(report: report, catalog: store.catalog) {
+                        selected = report.id
+                        channel = .works
+                    }
+                    .padding(.horizontal, wide ? 22 : 14)
+                    .background(PortPalette.instrument)
+                    DockRule()
                 } else if channel == .live, let news = store.projectNews {
                     ProjectLink(brief: news, headline: news.latest?.message.subject) {
                         selected = news.site.id
@@ -153,7 +169,9 @@ struct WireView: View {
                     .background(PortPalette.instrument)
                     DockRule()
                 }
-                if channel == .yards {
+                if channel == .works {
+                    WorksRegister(store: store, request: request, selected: $selected, wide: wide && !short, close: close)
+                } else if channel == .yards {
                     ShipBulletins(store: store, selected: $selected, wide: wide && !short) { model, listing in
                         navigation.showDealer(model, listing: listing)
                         close()
@@ -188,7 +206,7 @@ struct WireView: View {
             }
         }
         .background(PortPalette.deepSteel.ignoresSafeArea())
-        .onChange(of: state.world != nil) { if state.world != nil && channel != .projects && channel != .yards { channel = .live; selected = nil } }
+        .onChange(of: state.world != nil) { if state.world != nil && channel == .guide { channel = .live; selected = nil } }
         .foregroundStyle(PortPalette.ink)
         .tint(PortPalette.brass)
         .accessibilityAction(.escape, close)
@@ -218,7 +236,7 @@ struct WireView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if wide {
-                    channels.frame(maxWidth: short ? 360 : 555)
+                    channels.frame(maxWidth: short ? 392 : 625)
                     Spacer(minLength: 0)
                 }
                 if !short {
@@ -257,7 +275,11 @@ struct WireView: View {
             .lineLimit(1).minimumScaleFactor(0.72)
             .frame(minHeight: wide && !short ? 63 : 47)
             .padding(.leading, wide ? 22 : 15).padding(.trailing, wide ? 16 : 7)
-            if !wide { channels.padding(.horizontal, 12) }
+            if !wide {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    channels.fixedSize(horizontal: true, vertical: false).padding(.horizontal, 12)
+                }.frame(height: 46)
+            }
             DockRule()
         }
         .background(LinearGradient(colors: [PortPalette.keyBase, PortPalette.instrument], startPoint: .top, endPoint: .bottom))
@@ -266,6 +288,7 @@ struct WireView: View {
     private var channels: some View {
         HStack(spacing: 4) {
             let available = WireChannel.allCases.filter {
+                ($0 != .works || !store.catalog.settlements.isEmpty || !store.catalog.workshops.isEmpty) &&
                 ($0 != .inbox || !state.correspondence.isEmpty) &&
                 ($0 != .yards || store.catalog.contentPacks.contains(where: \.hasFiling)) &&
                 ($0 != .projects || !store.catalog.projects.isEmpty) && ($0 != .awards || !state.supplyDecisions.isEmpty)
@@ -277,7 +300,8 @@ struct WireView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Text(item.rawValue)
-                        if item == .inbox && state.campaigns.contains(where: { $0.active != nil }) {
+                        if item == .works && store.worksBulletin != nil ||
+                            item == .inbox && state.campaigns.contains(where: { $0.active != nil }) {
                             Circle().fill(PortPalette.brass).frame(width: 6, height: 6)
                         } else if item == .live {
                             Text("\(state.liveEvents.count)")
@@ -288,6 +312,7 @@ struct WireView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .lineLimit(1).minimumScaleFactor(0.75)
                     .foregroundStyle(active ? PortPalette.brass : PortPalette.secondaryInk)
+                    .padding(.horizontal, 4)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(active ? PortPalette.selected.opacity(0.55) : .clear, in: ClippedPlate(cut: 4))
                     .overlay(alignment: .bottom) {

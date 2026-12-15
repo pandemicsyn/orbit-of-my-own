@@ -113,7 +113,7 @@ struct BerthState: Equatable {
         spindleRunning = interior == .quiet && (state.production(at: station.id, catalog: catalog)?.outputMilli ?? 0) > 0
         if interior == .ceres, let project = catalog.projects[station.id],
            let work = state.markets[station.id]?.project, work.projectID == project.id {
-            let rate = state.production(at: station.id, catalog: catalog)?.inputMilli ?? 0
+            let rate = state.production(for: project, catalog: catalog)?.inputMilli ?? 0
             refinery = Refinery(completed: work.deliveries.count,
                                 throughput: CGFloat(rate) / CGFloat(project.production.inputMilliPerDay))
         } else {

@@ -47,7 +47,7 @@ extension WorldEventKind {
     var tip: String {
         switch self {
         case .storm: "C, M, X and X+ flares draw progressively larger reserves of propellant cells. Mercury feels the steepest draw. Callisto is last and least exposed. Look for bids before the reserves return."
-        case .strike: "Heavy crews can walk out at five ports. New outbound ore and machinery jobs pause and outside carriers stop moving those goods. Old agreements, hand trades, fuel and passenger service stay open."
+        case .strike: "Heavy crews can walk out at six ports. New outbound ore and machinery jobs pause and outside carriers stop moving those goods. Old agreements, hand trades, fuel and passenger service stay open."
         case .conveyor: "Fewer loads of ice reach the Ceres tanks. Bring parts from Mars on the funded run to cut up to 120 days from a 180-day shutdown."
         case .dust: "Martian farms lose sunlight and canteens turn to the exchange. Watch the food reserve and look for a priority shipment from Earth-Luna."
         case .lift: "The same outage hits three markets. Venus loses food output and needs parts. Mercury loses access to fresh produce. A repair run restores both routes sooner."
@@ -60,7 +60,7 @@ extension WorldEventKind {
         case .festival: "Visitors crowd the Venusian garden decks. The kitchens buy food and the post office needs extra pods for souvenirs."
         case .migration: "An incoming charter brings new families to Mars, Ceres or Callisto. Until the habitat is self-sufficient, local stores supply food and water."
         case .printer: "A new ceramic nozzle turns Venus from a machinery buyer into a source of cheap parts. Watch for the first production run to drive bids down within 45 days."
-        case .foundry: "A casting process triggers a scramble for machine tools on Mercury and then Earth. A cheap outbound load can suddenly be worth more at home."
+        case .foundry: "A casting process triggers a scramble for machine tools on Mercury and then Earth. Vesta is buying extra bearings for the new lines."
         case .orchard: "New low-gravity fruit floods cold stores at Ceres and Callisto. The windfall can send food prices tumbling in the first 45 days."
         }
     }

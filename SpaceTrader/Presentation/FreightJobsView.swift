@@ -302,6 +302,15 @@ struct FreightJobsView: View {
                         }.buttonStyle(.plain)
                         DockRule()
                     }
+                    if let report = localWorks {
+                        let missing = report.plan.substitutes.contains { id in
+                            dock.catalog.freightLanes.contains { $0.origin == dock.port && $0.id == id }
+                        }
+                        let detail = missing && report.phase.shifts == 100 ? "Local production replaced regular imports" : nil
+                        WorksLink(report: report, catalog: dock.catalog, detail: detail) { openWire.works(report.id, dock: dock) }
+                            .padding(.horizontal, 16)
+                        DockRule()
+                    }
                     ForEach(withdrawals) { site in
                         if let notice = dock.state.markets[site.station]?.industry {
                             IndustryLink(dock: dock, notice: notice,
@@ -418,6 +427,17 @@ struct FreightJobsView: View {
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
+    private var localWorks: SettlementReport? {
+        dock.store.works.first { report in
+            if report.commission?.origin == dock.port { return true }
+            guard let latest = report.progress.history.last,
+                  dock.state.currentTime < latest.at.addingDays(365) else { return false }
+            return report.plan.station == dock.port || dock.catalog.freightLanes.contains {
+                $0.origin == dock.port && report.plan.substitutes.contains($0.id)
+            }
+        }
+    }
+
     private var withdrawals: [IndustrySite] {
         dock.catalog.industries.filter { site in
             guard dock.state.markets[site.station]?.industry?.change.status == .closed else { return false }
@@ -455,7 +475,13 @@ struct FreightJobsView: View {
                 Text("\(offer.premiumDescription) · \(offer.rateBonus.credits) included in base pay")
                     .font(.callout).foregroundStyle(PortPalette.good)
             }
-            if let run = dock.state.campaign(for: offer) {
+            if let project = dock.store.works.first(where: { report in
+                report.plan.lanes.contains { $0.id == lane.id }
+            }) {
+                let message = project.plan.construction.id == lane.id
+                    ? "The worksite takes this load. Installation takes \(SettlementPlan.installationDays) days." : nil
+                WorksLink(report: project, catalog: dock.catalog, detail: message) { openWire.works(project.id, dock: dock) }
+            } else if let run = dock.state.campaign(for: offer) {
                 CampaignLink(run: run, catalog: dock.catalog) { openWire.campaign(run, dock: dock) }
                 if let offers = run.active?.offers, offers.count > 1 {
                     Text("Delivering this job closes the competing bid.").font(.callout).foregroundStyle(PortPalette.brass)
