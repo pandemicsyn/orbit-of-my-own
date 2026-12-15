@@ -142,7 +142,9 @@ struct MarketView: View {
                         Image(systemName: importing ? "arrow.down.left" : "arrow.up.right")
                             .foregroundStyle(importing ? PortPalette.good : PortPalette.instrumentBlue)
                         if let signal {
-                            Text(signal.kind.shortName).foregroundStyle(signal.tone(at: dock.state.currentTime, port: dock.port))
+                            Text(signal.marketLabel(at: dock.state.currentTime, port: dock.port, item: good.id))
+                                .foregroundStyle(signal.tone(at: dock.state.currentTime, port: dock.port, commodity: good.id))
+                                .help(signal.headline)
                         } else {
                             Text(importing ? "Import" : "Export")
                         }

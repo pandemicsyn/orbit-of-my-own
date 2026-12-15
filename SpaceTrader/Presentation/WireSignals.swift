@@ -67,6 +67,24 @@ extension WorldEventKind {
 }
 
 extension WorldEvent {
+    /// An authored story borrows a calendar slot. Describe its effect on
+    /// this specific listing, including each port's delay, on the exchange.
+    func marketLabel(at time: GameTime, port: StationID, item: CommodityID) -> String {
+        guard source?.isBundled == false else { return kind.shortName }
+        switch phase(at: time, port: port, commodity: item) {
+        case .forecast: return "Forecast"
+        case .recovery: return "Easing"
+        case .closed: return "Closed"
+        case .active:
+            guard let impact = impacts.first(where: { $0.station == port && $0.commodity == item }) else { return "Wire" }
+            let rate = flow(impact, at: time)
+            if rate == 0 { return "Wire" }
+            return rate < 0 ? "Stock draw" : "New supply"
+        }
+    }
+
+    var recapName: String { source?.isBundled == false ? headline : kind.shortName }
+
     /// Keep the original filing on a receipt, even after the headline changes.
     func title(at time: GameTime) -> String {
         if source?.isBundled == false { return headline }
@@ -83,8 +101,8 @@ extension WorldEvent {
         }
     }
 
-    func tone(at time: GameTime, port: StationID? = nil) -> Color {
-        switch port.map({ phase(at: time, port: $0) }) ?? phase(at: time) {
+    func tone(at time: GameTime, port: StationID? = nil, commodity: CommodityID? = nil) -> Color {
+        switch port.map({ phase(at: time, port: $0, commodity: commodity) }) ?? phase(at: time) {
         case .active: kind.isBreakthrough ? PortPalette.keyLight : PortPalette.warning
         case .forecast: PortPalette.instrumentBlue
         case .recovery: PortPalette.good

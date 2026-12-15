@@ -645,7 +645,7 @@ final class GameStore {
                     $0.station == port && $0.commodity == item && event.begins($0) < state.currentTime
                 }
             }
-            let credit = source.map { " (\($0.kind.shortName))" } ?? ""
+            let credit = source.map { " (\($0.recapName))" } ?? ""
             return ("The \(name.lowercased()) bid moved from \(old.formatted()) to \(new.formatted()) cr\(credit).", abs(new - old))
         }
         if let largest = bids.max(by: { $0.1 < $1.1 }) { changes.append(largest.0) }

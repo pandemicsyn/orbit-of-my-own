@@ -1306,7 +1306,8 @@ extension SpaceTraderTests {
               "id":"hatches","slot":"scrap","scope":"System","headline":"Ports adopt a shared airlock standard",
               "report":"Ports are buying test rigs.","update":"The inspections have begun.","resolution":"The locks passed.",
               "supplyProgram":"ceres.airlocks","leadDays":120,"durationDays":450,"recoveryDays":120,"impacts":[
-                {"station":"station.ceres-mining-one","commodity":"commodity.machinery","demandMilliPerDay":95},
+                {"station":"station.ceres-mining-one","commodity":"commodity.machinery","demandMilliPerDay":95,"delayDays":25},
+                {"station":"station.ceres-mining-one","commodity":"commodity.water","supplyMilliPerDay":50},
                 {"station":"station.earth-luna-gateway","commodity":"commodity.machinery","demandMilliPerDay":80}
               ]}]}
             """.utf8))
@@ -1317,6 +1318,13 @@ extension SpaceTraderTests {
         #expect(store.state.needsSupplyReview)
         #expect(store.send(.reviewSupply).wasAccepted)
         let decision = try #require(store.state.supplyDecisions.first)
+        let event = try #require(store.state.liveEvents.first { $0.id == decision.announcement })
+        let parts = CommodityID(rawValue: "commodity.machinery")
+        #expect(event.recapName == "Ports adopt a shared airlock standard")
+        #expect(event.marketLabel(at: event.startsAt, port: ceres, item: water) == "New supply")
+        #expect(event.marketLabel(at: event.startsAt, port: ceres, item: parts) == "Forecast")
+        #expect(event.marketLabel(at: event.startsAt.addingDays(25), port: ceres, item: parts) == "Stock draw")
+        #expect(event.marketLabel(at: event.recoversAt, port: ceres, item: parts) == "Easing")
         #expect(decision.offer != nil)
         for phase in ["open", "awarded"] {
             if phase == "awarded" { #expect(store.send(.declineSupply(decision.id)).wasAccepted) }
