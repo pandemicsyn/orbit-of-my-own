@@ -208,6 +208,9 @@ struct TransferPlannerView: View {
                     destinationsStrip
                     if !compact { Divider().overlay(PortPalette.seam) }
                     profiles(plans)
+                        .portHint(preview == nil && store.state.orders.active == nil ? active.flatMap {
+                            PortHint.reserve($0, fuel: ship?.fuel ?? 0)
+                        } : nil)
                     if let selected {
                         if let preview, let origin, let station {
                             FlightProgress(

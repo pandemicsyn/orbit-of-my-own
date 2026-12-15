@@ -92,6 +92,7 @@ final class GameStore {
 
     let catalog: GameCatalog
     let transferPlanner: GameTransferPlanner
+    let guide: PortGuide
     private(set) var lastResult: CommandResult?
     private(set) var lastEvents: [GameEvent] = []
     private(set) var arrivalSummary: StoreArrivalSummary?
@@ -135,7 +136,8 @@ final class GameStore {
         self.init(
             scenario: scenario,
             repository: JSONSaveRepository(fileURL: Self.defaultSaveURL()),
-            clock: SystemUnixWallClock()
+            clock: SystemUnixWallClock(),
+            guide: PortGuide(defaults: .standard)
         )
     }
 
@@ -144,6 +146,7 @@ final class GameStore {
         scenario: GameScenario,
         repository: (any GameSaveRepository)?,
         clock: any UnixWallClock,
+        guide: PortGuide = PortGuide(),
         gameSecondsPerRealSecond: Int64? = nil,
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
@@ -154,6 +157,7 @@ final class GameStore {
             transferPlanner: GameTransferPlanner(transferQuoting: calculator),
             repository: repository,
             clock: clock,
+            guide: guide,
             gameSecondsPerRealSecond: gameSecondsPerRealSecond,
             uptime: uptime
         )
@@ -165,6 +169,7 @@ final class GameStore {
         transferPlanner: GameTransferPlanner,
         repository: (any GameSaveRepository)?,
         clock: any UnixWallClock,
+        guide: PortGuide = PortGuide(),
         gameSecondsPerRealSecond: Int64? = nil,
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
@@ -174,6 +179,7 @@ final class GameStore {
         self.transferPlanner = transferPlanner
         self.repository = repository
         self.clock = clock
+        self.guide = guide
         self.uptime = uptime
         self.rateOverride = gameSecondsPerRealSecond.map { max(0, $0) }
         restoreIfAvailable()
@@ -204,6 +210,7 @@ final class GameStore {
         let previousJourney = state.activeJourney?.id
         let previousTender = state.beltFlight?.id
         let result = apply(command)
+        guide.playerActed(result)
         if atRegistry, !needsLicense { startClock() }
         if state.currentTime != previousTime || state.activeJourney?.id != previousJourney ||
             state.beltFlight?.id != previousTender ||
@@ -328,6 +335,7 @@ final class GameStore {
     /// iOS may suspend this process and later reuse it without loading a save.
     /// Treat that interval like a relaunch, independent of foreground speed.
     func enterBackground() {
+        guide.suspend()
         haltClock()
         guard !needsLicense, backgroundedAt == nil else { return }
         backgroundedAt = clock.nowUnixSeconds()

@@ -65,7 +65,7 @@ struct CaptainRegistry: View {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
                             .font(.callout.weight(.medium)).foregroundStyle(PortPalette.warning).padding(9)
                     }
-                    footer(narrow: narrow)
+                    footer(narrow: narrow, width: width)
                 }
                 .frame(width: width)
                 .fixedSize(horizontal: false, vertical: true)
@@ -299,8 +299,8 @@ struct CaptainRegistry: View {
         }
     }
 
-    private func footer(narrow: Bool) -> some View {
-        let layout = narrow ? AnyLayout(VStackLayout(spacing: 15)) : AnyLayout(HStackLayout(spacing: 24))
+    private func footer(narrow: Bool, width: CGFloat) -> some View {
+        let layout = width < 930 ? AnyLayout(VStackLayout(spacing: 15)) : AnyLayout(HStackLayout(spacing: 24))
         return layout {
             HStack(spacing: 11) {
                 if let starter, let hull = store.catalog.hulls[starter.hull] {
@@ -338,16 +338,29 @@ struct CaptainRegistry: View {
                         .accessibilityIdentifier("license.wallet")
                 }
             }
-            Button(action: sign) {
-                HStack(spacing: 12) {
-                    Text("Sign license").font(.system(size: 17, weight: .bold))
-                    Image(systemName: "arrow.right")
+            let actions = narrow ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 24))
+            actions {
+                Toggle("Port control hints", isOn: Binding(
+                    get: { store.guide.offerOnSigning },
+                    set: { store.guide.setEnabled($0) }
+                ))
+                .toggleStyle(.switch)
+                .font(.callout.weight(.semibold))
+                .fixedSize(horizontal: !narrow, vertical: true)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("license.hints")
+                .accessibilityHint("Show one optional hint the first time you use a control.")
+                Button(action: sign) {
+                    HStack(spacing: 12) {
+                        Text("Sign license").font(.system(size: 17, weight: .bold))
+                        Image(systemName: "arrow.right")
+                    }
                 }
+                .buttonStyle(StationKeyStyle(primary: true, height: 50))
+                .frame(maxWidth: narrow ? .infinity : 214)
+                .accessibilityIdentifier("license.sign")
+                .keyboardShortcut(.return, modifiers: .command)
             }
-            .buttonStyle(StationKeyStyle(primary: true, height: 50))
-            .frame(maxWidth: narrow ? .infinity : 214)
-            .accessibilityIdentifier("license.sign")
-            .keyboardShortcut(.return, modifiers: .command)
         }
         .padding(.horizontal, narrow ? 14 : 26)
         .padding(.vertical, narrow ? 12 : 16)

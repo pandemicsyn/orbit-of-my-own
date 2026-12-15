@@ -225,6 +225,45 @@ struct StationRadio: View {
     var condensed = false
 
     var body: some View {
+        let opening = OpeningDispatch(dock: dock, condensed: true, highlighted: true)
+        let available = dock.guideOpening && dock.store.guide.enabled && dock.assistance == nil &&
+            dock.state.orders.active == nil && dock.store.arrivalSummary == nil && dock.dispatch == nil
+        GuideReceiver(hint: available ? opening.hint : nil, automatic: .dispatch) { callout in
+            if let callout {
+                if dock.compact {
+                    guided(callout, opening)
+                } else if dock.layout.pinDispatchKeys {
+                    opening.withPinnedKeys(below: callout)
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(PortPalette.instrument)
+                } else {
+                    WorkPane { guided(callout, opening) }
+                        .background(PortPalette.instrument)
+                }
+            } else {
+                regular
+            }
+        }
+    }
+
+    // A portrait iPad has a shallow radio strip. Put the controller's
+    // message beside the live offer so its action stays in view.
+    private func guided(_ callout: GuideCallout, _ opening: OpeningDispatch) -> some View {
+        let strip = dock.layout.radioHeight > 0 && !dock.layout.sideBySide
+        let layout = strip ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(spacing: 12))
+        return layout {
+            HStack(spacing: 10) {
+                portrait(size: strip ? 68 : 48)
+                callout
+            }
+            .frame(maxWidth: strip ? dock.layout.berthWidth * 0.46 : .infinity)
+            opening
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(PortPalette.instrument)
+    }
+
+    @ViewBuilder private var regular: some View {
         if dock.layout.radioHeight > 0, dock.layout.sideBySide {
             WorkPane {
                 HStack(alignment: .top, spacing: 14) {

@@ -83,6 +83,7 @@ struct TransitView: View {
                 )
 
                 TravelSpeed(store: store)
+                    .portHint(timeHint, automatic: .flight(journey.id))
                 WireAdvisory(state: store.state, destination: journey.destination, arrival: journey.arrivesAt, offer: journey.manifest.contract)
                 Divider().overlay(PortPalette.seam)
                 manifest
@@ -118,6 +119,13 @@ struct TransitView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(PortPalette.instrument)
+    }
+
+    private var timeHint: PortHint? {
+        guard store.state.orders.active == nil, store.persistenceNotice == nil else { return nil }
+        return PortHint(.time, store.state.isPaused
+            ? "Time is frozen. Use Resume to continue the flight, then choose ×100 to reach port sooner."
+            : "Use ×100 to reach port sooner. Pause freezes time, even while you’re away.")
     }
 
     private var manifest: some View {

@@ -57,6 +57,10 @@ struct MarketTicket: Equatable {
     var side: OrderSide = .buy
     var count = 1
     var editing = false
+
+    // On a two-column desk the default ticket is already visible. The
+    // captain can adjust it without ever selecting a commodity row.
+    var reviewing: Bool { editing || side == .sell || count > 1 }
 }
 
 /// Short-lived data for the currently rendered port. No UI owns a mutable
@@ -78,6 +82,7 @@ struct Dock {
     let feedback: (GameFeedback) -> Void
     var cabinOpen = false
     var cabinSelection: CabinReservation?
+    var guideOpening = false
 
     var authority: CharacterDefinition? { catalog.characters.values.first { $0.station == port } }
     var catalog: GameCatalog { store.catalog }

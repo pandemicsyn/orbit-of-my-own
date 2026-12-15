@@ -58,6 +58,7 @@ A separate bundle identifier keeps the test host's save and automatic clock away
 xcodebuild -project SpaceTrader.xcodeproj -scheme SpaceTrader \
   -configuration Debug -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath "${TMPDIR%/}/SpaceTraderTestsMac" \
+  'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) SILENT_PREVIEW' \
   'PRODUCT_BUNDLE_IDENTIFIER=com.pandemicsyn.EconomyQA.$(PRODUCT_NAME:rfc1034identifier)' test
 ```
 
@@ -73,6 +74,16 @@ swift test --package-path Packages/SpaceTraderKit --filter MerchantCareerTests
 2. Sign and open the portrait. Quit and reopen. Check the same name, callsign, portrait and balance, with the clock running and the license office closed. Open the log while the return notice is visible.
 3. Deliver **Relief engineer** in the Pipit or **Arcadia coolant** in the Cicada, then finish **Belt Three spares** in time. Open the portrait, select Vale’s offer and check the buyer, tonnage, pay and both deadlines. Vale offers six, ten or twenty water when the ship can carry them.
 4. The [captain art exporter](ArtSource/Captains/PROMPTS.md) uses the Swift toolchain. All exported images are checked into the asset catalog. Normal builds need no asset generation.
+
+## Port control guide checks
+
+Use the isolated, silent build above with a fresh bundle ID for each new captain. The guide stores its switch and delivered topics in the app’s preferences, separately from the captain save. An existing signed captain without those preferences starts with hints off. Temporary captains have independent, in-memory progress.
+
+1. With **Port control hints** on, sign at Ceres. Compare the highlighted spare sale with the hold. Sell the spare, load the job and compare burns. Change burns and check the reserve against the quote. Only the trade and departure keys should commit anything.
+2. Schedule a route, check the cap and close without approving. Depart manually, change speed, then compare the arrival hint to the receipt. Try a second run with extra cargo. Check the warehouse bid and **Keep aboard** before selling.
+3. On a fresh run, dismiss one hint and revisit its desk. Select a commodity, open **Limit buy**, and visit **Ship → Outfitter**. Check that only one hint shows at a time. **Skip guide** and relaunch. Open **?** or **⌘/**, read each chapter, switch hints back on and check that dismissed topics stay quiet. **Restart hints** should bring back the current topic without changing the draft or balance.
+4. Switch hints off before signing another license. Confirm they stay off across launch. With hints enabled, suspend during flight and return after docking. Check that the offline report takes priority and no hint plays on resume.
+5. Repeat on Mac, portrait and landscape iPad, and a compact window. Check keyboard navigation, VoiceOver labels, large text and Reduce Motion. The brackets should never intercept input or pulse.
 
 ## North Cut checks
 

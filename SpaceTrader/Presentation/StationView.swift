@@ -39,7 +39,9 @@ struct StationView: View {
                         navigation.ticket.editing = true
                     },
                     plan: openPlanner, feedback: { feedback = $0 },
-                    cabinOpen: tab == .cabin && !layout.counter, cabinSelection: navigation.cabin
+                    cabinOpen: tab == .cabin && !layout.counter, cabinSelection: navigation.cabin,
+                    guideOpening: tab == .market && !navigation.ticket.reviewing && !layout.expanded &&
+                        store.persistenceNotice == nil
                 )
                 VStack(spacing: 0) {
                     // Keep one live SKView across window changes and Dock view.

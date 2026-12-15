@@ -29,6 +29,9 @@ struct CabinFlightPanel: View {
                 VStack(alignment: .leading, spacing: 13) {
                     header
                     profiles
+                        .portHint(preview == nil ? active.flatMap {
+                            PortHint.reserve($0, fuel: store.state.player.boardedShip?.fuel ?? 0)
+                        } : nil)
                     if let arrival = active.map({ GameTime(elapsedSeconds: $0.arrivalElapsedSeconds) }) {
                         let early = DeliveryMargin(arriving: arrival, by: booking.priorityBy)
                         let timely = arrival <= booking.priorityBy

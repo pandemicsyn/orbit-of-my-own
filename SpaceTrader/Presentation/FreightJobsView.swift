@@ -9,11 +9,32 @@ struct OpeningDispatch: View {
     let dock: Dock
 
     var condensed = false
+    var highlighted = false
     private var short: Bool { condensed || dock.compact }
 
+    private var firstJob: JobPreview? {
+        guard let first = dock.state.firstDispatch(in: dock.catalog) else { return nil }
+        return dock.desk.jobs(to: first.destination).first { $0.id == first.id }
+    }
+
+    private func spareSale(_ job: JobPreview) -> OrderQuote? {
+        let machinery = CommodityID(rawValue: "commodity.machinery")
+        guard job.missing > 0, dock.ship.lots.contains(where: { $0.commodity == machinery && $0.opening }) else { return nil }
+        return try? dock.state.orderQuote(.sell, commodity: machinery, quantity: 1,
+                                         station: dock.port, ship: dock.ship.id, catalog: dock.catalog)
+    }
+
+    var hint: PortHint? {
+        guard let job = firstJob else { return nil }
+        if let spare = spareSale(job), let units = dock.catalog.commodities[spare.commodity]?.cargoUnitsPerItem,
+           let call = dock.state.captain?.license.callsign {
+            return PortHint(.spare, "Welcome, \(call). Sell the spare to free \(units) hold units, or keep it and check Jobs.")
+        }
+        return PortHint.cargo(job, catalog: dock.catalog)
+    }
+
     var body: some View {
-        if let first = dock.state.firstDispatch(in: dock.catalog),
-           let job = dock.desk.jobs(to: first.destination).first(where: { $0.id == first.id }) {
+        if let job = firstJob {
             dispatch(job)
         } else if let order = dock.featuredOrder,
                   let job = dock.desk.jobs(to: order.destination).first(where: { $0.id == order.id }), let plan = job.best, plan.forecast.net > 0 {
@@ -56,20 +77,30 @@ struct OpeningDispatch: View {
         }
     }
 
-    private func dispatch(_ job: JobPreview) -> some View {
+    @ViewBuilder func withPinnedKeys(below message: GuideCallout) -> some View {
+        if let job = firstJob { dispatch(job, message: message) }
+    }
+
+    private func dispatch(_ job: JobPreview, message: GuideCallout? = nil) -> some View {
         let first = job.offer
         let destination = dock.catalog.portName(first.destination)
         let cargo = dock.catalog.good(first.commodity).lowercased()
-        let machinery = CommodityID(rawValue: "commodity.machinery")
-        let spare = dock.ship.lots.contains { $0.commodity == machinery && $0.opening }
-        let sale = try? dock.state.orderQuote(.sell, commodity: machinery, quantity: 1,
-                                              station: dock.port, ship: dock.ship.id, catalog: dock.catalog)
         let bestPayout = job.options.map { first.payout(at: GameTime(elapsedSeconds: $0.arrivalElapsedSeconds)) }.max()
         let bonus = (bestPayout ?? first.lane.payment) - first.lane.payment
-        return VStack(alignment: .leading, spacing: short ? 6 : 12) {
+        let terms = VStack(alignment: .leading, spacing: short ? 6 : 12) {
             Button { dock.reviewJob(first) } label: {
                 HStack(spacing: 7) {
-                    Text(first.lane.name).font(.system(size: short ? 16 : 19, weight: .bold))
+                    if message != nil {
+                        let summary = "\(first.quantity) \(cargo) to \(destination) by \(GameTimeText.day(first.dueAt))"
+                        ViewThatFits(in: .horizontal) {
+                            Text("\(first.lane.name) · \(summary)").fixedSize()
+                            Text(summary)
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(minHeight: 28)
+                    } else {
+                        Text(first.lane.name).font(.system(size: short ? 16 : 19, weight: .bold))
+                    }
                     Spacer(minLength: 0)
                     Text(first.lane.payment.credits).font(.system(size: short ? 15 : 17, weight: .bold, design: .monospaced))
                         .foregroundStyle(PortPalette.good)
@@ -78,27 +109,42 @@ struct OpeningDispatch: View {
                 .lineLimit(1).minimumScaleFactor(0.78)
                 .contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityHint("View freight jobs")
-            VStack(alignment: .leading, spacing: 3) {
-                if let guest = first.lane.passenger {
-                    Label("\(guest.name)  ·  \(destination)", systemImage: "person.fill")
-                        .foregroundStyle(PortPalette.keyLight)
-                    Text("\(first.quantity) \(cargo) by \(GameTimeText.day(first.dueAt)) · \(guest.fare.credits) fare included")
-                } else {
-                    Text("\(destination) needs \(first.quantity) \(cargo) by \(GameTimeText.day(first.dueAt)).")
+            if message == nil {
+                VStack(alignment: .leading, spacing: 3) {
+                    if let guest = first.lane.passenger {
+                        Label("\(guest.name)  ·  \(destination)", systemImage: "person.fill")
+                            .foregroundStyle(PortPalette.keyLight)
+                        Text("\(first.quantity) \(cargo) by \(GameTimeText.day(first.dueAt)) · \(guest.fare.credits) fare included")
+                    } else {
+                        Text("\(destination) needs \(first.quantity) \(cargo) by \(GameTimeText.day(first.dueAt)).")
+                    }
+                    if bonus > 0 && first.lane.passenger == nil {
+                        Text("Up to \(bonus.credits) extra for speed.").foregroundStyle(PortPalette.secondaryInk)
+                    }
                 }
-                if bonus > 0 && first.lane.passenger == nil {
-                    Text("Up to \(bonus.credits) extra for speed.").foregroundStyle(PortPalette.secondaryInk)
-                }
+                .font(.system(size: short ? 14 : 15, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.system(size: short ? 14 : 15, weight: .medium))
-            .fixedSize(horizontal: false, vertical: true)
-            if spare, let sale {
+        }
+        return VStack(alignment: .leading, spacing: short ? 6 : 12) {
+            if let message {
+                WorkPane {
+                    VStack(alignment: .leading, spacing: 8) {
+                        message
+                        terms
+                    }
+                }
+                .id(message.hint.topic)
+            } else {
+                terms
+            }
+            if let sale = spareSale(job) {
                 if !short {
                     Text("Sell your spare machinery to free four hold units.")
                         .font(.system(size: 14)).foregroundStyle(PortPalette.secondaryInk)
                 }
                 Button {
-                    dock.send(.sell(commodity: machinery, quantity: 1, station: dock.port, ship: dock.ship.id))
+                    dock.send(.sell(commodity: sale.commodity, quantity: sale.quantity, station: dock.port, ship: dock.ship.id))
                 } label: {
                     HStack {
                         Text("Sell spare machinery")
@@ -110,6 +156,7 @@ struct OpeningDispatch: View {
                 }
                 .buttonStyle(StationKeyStyle())
                 .accessibilityIdentifier("dispatch.spare")
+                .guideTarget(highlighted)
             } else if let issue = job.loadingIssue {
                 Button { dock.service(.cargo) } label: {
                     Text(issue.message + " Check hold.").font(.callout).foregroundStyle(PortPalette.warning)
@@ -129,12 +176,15 @@ struct OpeningDispatch: View {
                         purchase(full, spot: true)
                     }
                 }
+                .guideTarget(highlighted)
             } else {
                 Button("Compare burns to \(destination)") {
                     let direct = job.options.first { $0.departureElapsedSeconds == dock.state.currentTime.elapsedSeconds }
                     let burn = direct?.burnProfile ?? job.best?.forecast.quote.burnProfile ?? .economy
                     dock.plan(PlannerIntent(destination: first.destination, burn: burn, job: first, preferWindow: direct == nil))
                 }.buttonStyle(StationKeyStyle(primary: true, height: 46))
+                    .accessibilityIdentifier("dispatch.compare")
+                    .guideTarget(highlighted)
             }
         }
     }
@@ -401,10 +451,12 @@ struct FreightJobsView: View {
                                        station: dock.port, ship: dock.ship.id))
                     }.buttonStyle(StationKeyStyle(primary: true, height: 46)).accessibilityIdentifier("job.load")
                 }
+                .portHint(PortHint.cargo(job, catalog: dock.catalog))
             } else if let plan = job.best {
                 Button("Plan delivery to \(dock.catalog.portName(offer.destination))") {
                     dock.plan(PlannerIntent(plan))
                 }.buttonStyle(StationKeyStyle(primary: true, height: 46)).accessibilityIdentifier("job.plan")
+                    .portHint(PortHint.cargo(job, catalog: dock.catalog))
             }
             DockRule()
             VStack(spacing: 5) {
