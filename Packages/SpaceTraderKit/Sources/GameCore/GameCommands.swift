@@ -31,7 +31,7 @@ public enum GameCommand: Equatable, Sendable {
     case carryPassengers(CabinReservation, burn: BurnProfile, maximumFuelCost: Int, ship: ShipID)
     case signAndDepart(offer: String, burnProfile: BurnProfile, ship: ShipID)
     case sponsoredDeparture(destination: StationID, waitUntil: GameTime?, ship: ShipID)
-    case sellArrivalCargo(journey: JourneyID)
+    case sellArrivalCargo(journey: JourneyID, bids: [CargoSale]? = nil)
     case surrender(commodity: CommodityID, quantity: Int, station: StationID, ship: ShipID)
     case customize(ship: ShipID, name: String, livery: ShipLivery)
     case service(ShipServiceQuote)

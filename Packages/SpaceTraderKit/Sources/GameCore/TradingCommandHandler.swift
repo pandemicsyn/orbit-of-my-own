@@ -140,18 +140,20 @@ extension GameState {
         try ship.record.captain.add(proceeds: proceeds, profit: proceeds - basis.cost)
     }
 
-    mutating func sellRemainder(of id: JourneyID, catalog: GameCatalog) throws -> CommandReceipt {
+    mutating func sellRemainder(of id: JourneyID, accepting quote: [CargoSale]?, catalog: GameCatalog) throws -> CommandReceipt {
         guard !isTravelling, let last = dockedReceipt, last.journey.id == id,
               let station = player.currentStation, station == last.journey.destination else {
             throw CommandRejection(.wrongStation, "This voyage is no longer at the dock.")
         }
+        let bids = try arrivalBids(catalog: catalog)
+        if let quote, bids != quote {
+            throw CommandRejection(.staleQuote, "The warehouse bid changed. Check the new quantities and offer.")
+        }
         var sold = 0, amount = 0
-        for (item, remaining) in last.remaining.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-            let book = try pricing(at: station, for: item, catalog: catalog)
-            let count = min(remaining, book.warehouseRoom)
-            guard count > 0 else { continue }
-            let order = try clear(.sell, item, count, at: station, ship: last.journey.ship, catalog: catalog)
-            sold += count
+        for bid in bids {
+            let order = try clear(.sell, bid.basis.commodity, bid.basis.quantity,
+                                  at: station, ship: last.journey.ship, catalog: catalog)
+            sold += bid.basis.quantity
             amount = try checkedCredits(Int128(amount) + Int128(order.total))
         }
         guard sold > 0 else { throw CommandRejection(.warehouseFull, "No remaining cargo can clear at this dock.") }

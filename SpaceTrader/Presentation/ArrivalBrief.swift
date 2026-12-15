@@ -1,0 +1,205 @@
+import GameContent
+import GameCore
+import SwiftUI
+
+/// Leave port control on the arrival frequency only for the actual landing.
+/// A parked hull's old receipt can be reviewed without replaying a hail.
+struct ArrivalHail: View {
+    let dock: Dock
+    let report: ArrivalReport
+    let condensed: Bool
+    @Environment(\.openOrders) private var orders
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var stopped: Bool {
+        guard let last = dock.state.orders.lastReport?.last else { return false }
+        return last.kind == .stopped && last.date == report.receipt.journey.arrivesAt
+    }
+
+    private var status: String {
+        let receipt = report.receipt
+        if stopped { return "Orders on hold. Check the dispatch log before departure." }
+        if receipt.late {
+            return receipt.manifest.passengers == nil
+                ? "The contract expired. Your cargo is still aboard."
+                : "Your passengers missed the connection. Fares refunded."
+        }
+        if let response = receipt.response, response.daysSaved > 0 {
+            return "Your delivery brought recovery forward by \(response.daysSaved) days."
+        }
+        if let booking = receipt.manifest.passengers?.booking {
+            let bonus = receipt.passengerFare > booking.fare ? " Early arrival bonus paid." : ""
+            return "\(booking.seatLabel) disembarked.\(bonus)"
+        }
+        if let passenger = receipt.manifest.passenger {
+            return "\(passenger.name) has checked in. We’ve transferred the \(receipt.passengerFare.credits) fare."
+        }
+        if receipt.manifest.sponsored { return "We have the sealed crate. \(receipt.deliveryPayment.credits) transferred." }
+        if let job = receipt.manifest.contract {
+            return "\(job.lane.name) delivered. \(receipt.deliveryPayment.credits) transferred."
+        }
+        if report.offered > 0 { return "The warehouse has a bid for \(report.offered.itemCount)." }
+        if report.aboard > 0 { return "Warehouse full. Keep your cargo aboard for now." }
+        return "\(receipt.inspection?.name ?? dock.ship.displayName) is clear for service."
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: condensed ? 5 : 9) {
+            if let interior = dock.station.interior {
+                Text(interior.arrivalCall)
+                    .font(.system(size: condensed ? 14 : 16, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(status)
+                .font(.system(size: 14)).foregroundStyle(stopped || report.receipt.late ? PortPalette.warning : PortPalette.instrumentBlue)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                if stopped { orders(.desk) } else { dock.store.dismissArrivalSummary() }
+            } label: {
+                HStack {
+                    Image(systemName: stopped ? "list.bullet.clipboard" : "waveform")
+                        .symbolEffect(.pulse, options: .nonRepeating, isActive: !reduceMotion)
+                    Text(stopped ? "Review orders" : "Next dispatch")
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
+                }
+                .padding(.horizontal, 6)
+            }
+            .buttonStyle(StationKeyStyle()).accessibilityIdentifier("arrival.dispatch")
+        }
+        .accessibilityIdentifier("arrival.hail")
+    }
+}
+
+/// Keep the decision and the estimate together. The detailed receipt, crew
+/// messages and market news stay available after the player leaves this tab.
+struct ArrivalBrief: View {
+    let dock: Dock
+    let report: ArrivalReport
+    let keeping: Bool
+    let toggleHold: () -> Void
+    let showReceipt: () -> Void
+    @Environment(\.dynamicTypeSize) private var type
+    private var receipt: VoyageReceipt { report.receipt }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(dock.catalog.portName(receipt.journey.origin)) → \(dock.catalog.portName(receipt.journey.destination))")
+                    .font(.system(size: 19, weight: .bold))
+                Spacer(minLength: 0)
+                if let due = report.dueAt {
+                    let margin = DeliveryMargin(arriving: receipt.journey.arrivesAt, by: due)
+                    Label(margin.label, systemImage: margin.seconds < 0 ? "clock.badge.exclamationmark" : "clock.badge.checkmark")
+                        .font(.system(size: 14, weight: .bold, design: .monospaced))
+                        .foregroundStyle(margin.color).accessibilityIdentifier("arrival.deadline")
+                } else {
+                    InstrumentLabel(GameTimeText.interval(report.duration))
+                }
+            }
+            .lineLimit(2).minimumScaleFactor(0.76)
+            Button(action: showReceipt) {
+                TripTotals(proceeds: receipt.proceeds, net: receipt.realizedNet, linked: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Open itemized receipt")
+            .accessibilityIdentifier("arrival.receipt")
+            if report.aboard > 0 {
+                cargo
+            }
+        }
+    }
+
+    @ViewBuilder private var cargo: some View {
+        let remaining = receipt.remaining
+        ForEach(remaining.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { id in
+            let bid = report.bids.first { $0.basis.commodity == id }
+            HStack(spacing: 8) {
+                CommodityIcon(id: id, size: 30)
+                Text("\(remaining[id, default: 0]) × \(dock.catalog.good(id)) aboard")
+                    .font(.system(size: 14, weight: .semibold))
+                Spacer(minLength: 0)
+                if remaining.count == 1 && bid != nil {
+                    netAfterSale
+                } else {
+                    Text(bid.map { "\($0.proceeds.credits) for \($0.basis.quantity)" } ?? "No room")
+                        .font(.system(size: 14, weight: .medium, design: .monospaced))
+                        .foregroundStyle(PortPalette.secondaryInk)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+        if report.offered == 0 {
+            Text("No space at this warehouse. Your cargo keeps its original cost.")
+                .font(.callout).foregroundStyle(PortPalette.warning)
+        } else {
+            if remaining.count > 1 || report.bidMargin < 0 {
+                HStack(spacing: 5) {
+                    if report.bidMargin < 0 {
+                        Label("\(abs(report.bidMargin).credits) below cost", systemImage: "exclamationmark.triangle")
+                            .font(.system(size: 13, weight: .semibold)).foregroundStyle(PortPalette.warning)
+                            .accessibilityIdentifier("arrival.loss")
+                    }
+                    if remaining.count > 1 {
+                        Spacer(minLength: 0)
+                        netAfterSale
+                    }
+                }
+            }
+            if report.offered < report.aboard {
+                Text("The dock can take \(report.offered) of \(report.aboard). The rest stays aboard.")
+                    .font(.callout).foregroundStyle(PortPalette.warning)
+            }
+            let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 9)) : AnyLayout(HStackLayout(spacing: 9))
+            layout {
+                Button(action: toggleHold) {
+                    if keeping { Label("Keep aboard", systemImage: "checkmark") }
+                    else { Text("Keep aboard") }
+                }
+                    .buttonStyle(StationKeyStyle(selected: keeping))
+                    .accessibilityAddTraits(keeping ? .isSelected : [])
+                    .accessibilityHint(keeping ? "Preview next loads after the sale" : "Find loads that fit without selling anything")
+                    .accessibilityIdentifier("arrival.keep")
+                Button("Sell \(report.offered) · \(report.bidTotal.credits)") { dock.send(report.sale) }
+                    .buttonStyle(StationKeyStyle(primary: !keeping && report.bidMargin >= 0))
+                    .accessibilityIdentifier("arrival.sell")
+            }
+        }
+    }
+
+    private var netAfterSale: some View {
+        HStack(spacing: 6) {
+            Text("Net if sold").font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
+            Text(report.netAfterSale.netText).font(.system(size: 14, weight: .bold, design: .monospaced))
+                .foregroundStyle(report.netAfterSale.netColor)
+        }
+    }
+}
+
+struct TripTotals: View {
+    let proceeds: Int
+    let net: Int
+    var linked = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            amount("Proceeds", proceeds.credits)
+            amount("Costs", Int(clamping: Int128(proceeds) - Int128(net)).credits)
+            amount("Trip net", net.netText, tone: net.netColor)
+            if linked { Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass) }
+        }
+        .padding(.vertical, 10).padding(.horizontal, 12)
+        .background(PortPalette.instrument, in: ClippedPlate(cut: 6))
+        .overlay { ClippedPlate(cut: 6).stroke(PortPalette.seam) }
+        .contentShape(Rectangle()).accessibilityElement(children: .combine)
+    }
+
+    private func amount(_ label: String, _ value: String, tone: Color = PortPalette.ink) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            InstrumentLabel(label)
+            Text(value).font(.system(size: 17, weight: .bold, design: .monospaced)).foregroundStyle(tone)
+        }
+        .lineLimit(1).minimumScaleFactor(0.6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

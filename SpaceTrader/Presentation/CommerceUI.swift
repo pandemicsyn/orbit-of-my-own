@@ -98,7 +98,7 @@ struct Dock {
     @discardableResult
     func send(_ command: GameCommand) -> Bool {
         var arrivalItem: CommodityID?
-        if case .sellArrivalCargo = command, let sales = try? state.arrivalBids(catalog: catalog), sales.count == 1 {
+        if case .sellArrivalCargo = command, let sales = desk.arrival?.bids, sales.count == 1 {
             arrivalItem = sales.first?.basis.commodity
         }
         let result = store.send(command)

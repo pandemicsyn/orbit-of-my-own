@@ -6,6 +6,7 @@ import SwiftUI
 private enum GamePanel {
     case wire(WireRequest)
     case captain(Dock?)
+    case accounts
 }
 
 struct ContentView: View {
@@ -39,6 +40,10 @@ struct ContentView: View {
             }
             game
         }
+        .environment(\.openAccounts, AccountsOpener {
+            if case .accounts = panel { closePanel() }
+            else { console(STOpen); panel = .accounts }
+        })
         .environment(\.openOrders, OrdersOpener { request in
             console(STOpen)
             presentOrders(request)
@@ -164,6 +169,9 @@ struct ContentView: View {
                     CaptainLog(store: store, record: record, registry: registry, dock: dock, close: closePanel)
                         .transition(surfaceTransition)
                 }
+            case .accounts:
+                AccountsDashboard(store: store, close: closePanel)
+                    .transition(surfaceTransition)
             case .wire(let wire):
                 WireView(store: store, request: wire, close: closePanel).transition(surfaceTransition)
             case nil: EmptyView()

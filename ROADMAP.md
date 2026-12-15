@@ -36,6 +36,8 @@ Two paid deliveries to the same port earn 5% more base pay on regular jobs bound
 
 **Playable.** The [offline clock](Packages/SpaceTraderKit/Sources/GamePersistence/OfflineReconciler.swift) follows real time while docked. Flights and approved orders run at one game day per real second. A signed captain can finish a flight or a booked Starliner itinerary while away. The simulation stops at the destination, including any prepaid connections along the way. The receipt shows payment, unsold cargo and the next loads. A docked absence still advances up to 365 game days.
 
+**Arrival and accounts.** Port control hails the captain at landing. **Ledger → Arrival** shows the delivery margin, payment, costs and trip net. Compare the next loads with spare cargo aboard or preview a sale at the actual warehouse bid. **Receipt** keeps the itemized bill. Click the balance or press ⌘L to [compare the last eight runs](CORE_LOOP_SPEC.md#arrival-and-accounts) by profit or by flight day. The register shows the value of parked ships and the cost of the cargo on each one.
+
 **Mac menu bar.** Click the [orbit beside the clock](MENU_BAR.md) to see your ship, fuel, hold, balance and current flight. Close the window to keep the dashboard available. You can reopen the game, check Orders, pause, change flight speed or quit there. Launch at login is optional.
 
 **Verified.** A simulated overnight absence on the opening Economy flight produces the same receipt, ledger, board, correspondence and market state as arriving in the foreground. A connecting ticket reaches Venus with the original ship parked and one fare charged. Reloading the new checkpoint leaves both results unchanged.

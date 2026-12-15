@@ -4,34 +4,34 @@ import SwiftUI
 
 struct VoyageLedgerView: View {
     let dock: Dock
-    private enum Page: String { case arrival = "Arrival", loads = "Loads", cash = "Cash flow", history = "History" }
+    private enum Page: String { case arrival = "Arrival", receipt = "Receipt", loads = "Loads", history = "History" }
     @State private var history: JourneyID?
     @Environment(\.openCaptain) private var openCaptain
     @Environment(\.openWire) private var openWire
     @State private var page: Page = .arrival
 
     private var ledger: VoyageLedger { dock.state.ledger }
-    private var bids: [CargoSale] { (try? dock.state.arrivalBids(catalog: dock.catalog)) ?? [] }
+    @State private var keepExtras: Bool?
+    private var keeping: Bool { keepExtras ?? (dock.desk.arrival?.defaultKeepAboard == true) }
 
     private var pages: [Page] {
-        var choices: [Page] = [.arrival]
+        var choices: [Page] = [.arrival, .receipt]
         if dock.compact { choices.append(.loads) }
-        choices.append(.cash)
         if ledger.voyages.count > 1 || !dock.state.beltReceipts.isEmpty { choices.append(.history) }
         return choices
     }
 
     var body: some View {
         Workbench(compact: dock.compact) {
-            if let receipt = dock.state.dockedReceipt {
+            if let report = dock.desk.arrival {
                 VStack(spacing: 0) {
                     Selector(choices: pages, selection: $page) { $0.rawValue }
                         .padding(.horizontal, 12).padding(.top, 9)
                     WorkPane {
                         switch page {
-                        case .arrival: statement(receipt)
-                        case .loads: nextLeg(receipt)
-                        case .cash: cashFlow
+                        case .arrival: arrival(report)
+                        case .loads: nextLeg(report)
+                        case .receipt: statement(report)
                         case .history: previous
                         }
                     }.id(page)
@@ -47,9 +47,9 @@ struct VoyageLedgerView: View {
             }
         } detail: {
             WorkPane {
-                if let receipt = dock.state.dockedReceipt {
+                if let report = dock.desk.arrival {
                     VStack(spacing: 0) {
-                        nextLeg(receipt)
+                        nextLeg(report)
                         if dock.layout.extended {
                             DockRule()
                             HoldList(dock: dock)
@@ -59,6 +59,11 @@ struct VoyageLedgerView: View {
                     firstVoyage
                 }
             }
+        }
+        .onChange(of: dock.desk.arrival?.id) {
+            page = .arrival
+            history = nil
+            keepExtras = nil
         }
         .onChange(of: dock.compact) { _, compact in
             if !compact && page == .loads { page = .arrival }
@@ -110,33 +115,20 @@ struct VoyageLedgerView: View {
         "\(dock.catalog.portName(receipt.journey.origin)) → \(dock.catalog.portName(receipt.journey.destination))"
     }
 
-    private func statement(_ receipt: VoyageReceipt) -> some View {
-        let orders = bids
-        let count = orders.reduce(0) { $0 + $1.basis.quantity }
-        let amount = orders.reduce(0) { $0 + $1.proceeds }
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(routeName(receipt)).font(.system(size: 20, weight: .bold))
-                    Text(GameTimeText.stamp(receipt.journey.arrivesAt))
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
-                        .foregroundStyle(PortPalette.secondaryInk)
-                }
-                Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: 3) {
-                    InstrumentLabel("Realized net")
-                    Text(receipt.realizedNet.netText).font(.system(size: 20, weight: .bold, design: .monospaced))
-                        .foregroundStyle(receipt.realizedNet.netColor)
-                }
+    private func arrival(_ report: ArrivalReport) -> some View {
+        let receipt = report.receipt
+        return VStack(alignment: .leading, spacing: 12) {
+            ArrivalBrief(dock: dock, report: report, keeping: keeping) {
+                let retain = !keeping
+                keepExtras = retain
+                if retain && dock.compact { page = .loads }
+            } showReceipt: {
+                page = .receipt
             }
-            if let inspection = receipt.inspection {
-                AccountLine(inspection.name + " · " + inspection.registration,
-                            "\(inspection.condition)% hull  ·  \(inspection.wear) wear")
+            if dock.compact {
+                Button("Compare next loads") { page = .loads }.buttonStyle(StationKeyStyle())
             }
-            if let port = dock.catalog.stations[receipt.journey.destination]?.interior {
-                Label(port.arrivalCall, systemImage: "waveform")
-                    .font(.callout).foregroundStyle(PortPalette.instrumentBlue)
-            }
+            DockRule()
             if let cabin = receipt.manifest.passengers?.booking {
                 Label(cabin.seatLabel + " disembarked", systemImage: "person.2.fill")
                     .font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
@@ -224,27 +216,6 @@ struct VoyageLedgerView: View {
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("wire.arrival")
             }
-            if !receipt.remaining.isEmpty {
-                DockRule()
-                SectionLabel("Still aboard", detail: "\(receipt.carriedBasis.credits) carried cost")
-                ForEach(receipt.remaining.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { good in
-                    let sale = orders.first { $0.basis.commodity == good }
-                    AccountLine("\(receipt.remaining[good, default: 0]) × \(dock.catalog.good(good))",
-                                sale.map { "Bid \($0.proceeds.credits) for \($0.basis.quantity)" } ?? "Warehouse full")
-                }
-                if count > 0 {
-                    let cost = orders.reduce(0) { $0 + $1.basis.cost }
-                    let net = receipt.realizedNet + amount - cost
-                    AccountLine("Net after sale", net.netText, color: net.netColor)
-                    Button("Sell \(count.itemCount) · \(amount.credits)") {
-                        dock.send(.sellArrivalCargo(journey: receipt.id))
-                    }.buttonStyle(StationKeyStyle(primary: true, height: 46))
-                }
-                if count < receipt.remaining.values.reduce(0, +) {
-                    Text("Warehouse space is limited. Unsold units keep their original cost.")
-                        .font(.caption).foregroundStyle(PortPalette.warning)
-                }
-            }
             if ledger.serviceTrips >= UtilityFitting.requiredJobs, ledger.fittings.isEmpty {
                 Button("Utility slot unlocked · Visit outfitter") { dock.service(.outfit) }
                     .buttonStyle(StationKeyStyle())
@@ -258,10 +229,54 @@ struct VoyageLedgerView: View {
                                 color: PortPalette.brass)
                 }
             }
-            if dock.compact && orders.isEmpty {
-                Button("Compare next loads") { page = .loads }.buttonStyle(StationKeyStyle())
+        }.padding(.horizontal, 16).padding(.vertical, 13)
+    }
+
+    private func statement(_ report: ArrivalReport) -> some View {
+        let receipt = report.receipt
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(routeName(receipt)).font(.system(size: 20, weight: .bold))
+                    Text(GameTimeText.stamp(receipt.journey.arrivesAt))
+                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .foregroundStyle(PortPalette.secondaryInk)
+                }
+                Spacer(minLength: 4)
+                VStack(alignment: .trailing, spacing: 3) {
+                    InstrumentLabel("Realized net")
+                    Text(receipt.realizedNet.netText).font(.system(size: 20, weight: .bold, design: .monospaced))
+                        .foregroundStyle(receipt.realizedNet.netColor)
+                }
+            }
+            if let inspection = receipt.inspection {
+                AccountLine(inspection.name + " · " + inspection.registration,
+                            "\(inspection.condition)% hull  ·  \(inspection.wear) wear")
+            }
+            if let port = dock.catalog.stations[receipt.journey.destination]?.interior {
+                Label(port.arrivalCall, systemImage: "waveform")
+                    .font(.callout).foregroundStyle(PortPalette.instrumentBlue)
+            }
+            AccountLine("Flight time", GameTimeText.interval(report.duration))
+            if let deadline = report.dueAt {
+                let margin = DeliveryMargin(arriving: receipt.journey.arrivesAt, by: deadline)
+                AccountLine("Due " + GameTimeText.stamp(deadline), margin.label, color: margin.color)
             }
             breakdown(receipt)
+            if !receipt.remaining.isEmpty {
+                DockRule()
+                SectionLabel("Still aboard", detail: "\(receipt.carriedBasis.credits) carried cost")
+                ForEach(receipt.remaining.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { good in
+                    let sale = report.bids.first { $0.basis.commodity == good }
+                    AccountLine("\(receipt.remaining[good, default: 0]) × \(dock.catalog.good(good))",
+                                sale.map { "Bid \($0.proceeds.credits) for \($0.basis.quantity)" } ?? "Warehouse full")
+                }
+                Button("Review cargo") { page = .arrival }
+                    .buttonStyle(StationKeyStyle())
+            }
+            DockRule()
+            cashFlow
+                .padding(.horizontal, -16)
         }.padding(16)
     }
 
@@ -325,40 +340,35 @@ struct VoyageLedgerView: View {
         return "The spot bid changed between the projected arrival and sale as local stock changed."
     }
 
-    private func nextLeg(_ receipt: VoyageReceipt) -> some View {
-        let afterSale = !bids.isEmpty
-        let plans = afterSale ? dock.desk.afterSelling(receipt.id) {
-            dock.store.preview(.sellArrivalCargo(journey: receipt.id))
+    private func nextLeg(_ report: ArrivalReport) -> some View {
+        let afterSale = !report.bids.isEmpty && !keeping
+        let plans = afterSale ? dock.desk.afterSelling(report.id) {
+            dock.store.preview(report.sale)
         } : dock.desk.recommendations
-        return NextLoads(dock: dock, plans: plans, afterSale: afterSale)
+        return NextLoads(dock: dock, plans: plans, afterSale: afterSale, keeping: keeping && report.aboard > 0)
     }
 
     private var cashFlow: some View {
-        CaptainCashFlow(ledger: ledger, balance: dock.state.player.credits)
+        CaptainCashFlow(store: dock.store)
     }
 }
 
 struct CaptainCashFlow: View {
-    let ledger: VoyageLedger
-    let balance: Int
+    @Environment(\.openAccounts) private var accounts
+    let store: GameStore
 
     var body: some View {
-        let cash = ledger.cash
-        return VStack(alignment: .leading, spacing: 9) {
-            SectionLabel("Cash flow", detail: ledger.paidTrips == 1 ? "1 paid trip" : "\(ledger.paidTrips) paid trips")
-            AccountLine("Spot proceeds", cash.spotSales.credits)
-            AccountLine("Delivery pay", (cash.deliveries - ledger.passengerIncome).credits)
-            AccountLine("Cabin fares · \(ledger.passengersCarried) carried", ledger.passengerIncome.credits)
-            AccountLine("Stock purchases", (-cash.stockBought).credits)
-            AccountLine("Pump purchases", (-cash.propellant).credits)
-            AccountLine("Equipment", (-cash.fittings).credits)
-            AccountLine("Ship service", (-cash.service).credits)
-            AccountLine("Ship purchases", (-cash.shipsBought).credits)
-            AccountLine("Trade-in credit", cash.tradeIns.credits)
-            AccountLine("Starliner fares", (-cash.fares).credits)
-            DockRule()
-            AccountLine("Change in wallet", cash.change.netText, color: cash.change.netColor)
-            AccountLine("Current balance", balance.credits)
+        let book = store.forecasts.accounts
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Career cash flow", detail: book.paidTrips == 1 ? "1 paid trip" : "\(book.paidTrips) paid trips")
+            AccountLine("Received", book.inflow.credits)
+            AccountLine("Paid", book.outflow.credits)
+            AccountLine("Change in wallet", book.cash.change.netText, color: book.cash.change.netColor)
+            AccountLine("Current balance", book.balance.credits)
+            Button { accounts.open() } label: {
+                Label("Compare trips and assets", systemImage: "chart.bar.xaxis")
+            }
+            .buttonStyle(StationKeyStyle()).accessibilityIdentifier("ledger.accounts")
         }.padding(16)
     }
 }
@@ -367,12 +377,13 @@ struct NextLoads: View {
     let dock: Dock
     let plans: [LoadPlan]
     let afterSale: Bool
+    var keeping = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            SectionLabel("Next loads", detail: afterSale ? "After cargo sale" : "Fuel budgeted")
+            SectionLabel("Next loads", detail: afterSale ? "After cargo sale" : keeping ? "Keeping cargo" : "Fuel budgeted")
             if afterSale {
-                Text("Sell the cargo quoted on your receipt to use these estimates.")
+                Text("Preview only. Sell the quoted cargo or choose Keep aboard to plan your next flight.")
                     .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
             }
             if plans.isEmpty {

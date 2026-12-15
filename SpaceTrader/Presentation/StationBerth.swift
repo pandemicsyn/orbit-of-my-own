@@ -322,6 +322,9 @@ struct StationRadio: View {
     @ViewBuilder private var transmission: some View {
         if let run = dock.state.orders.active {
             PendingDispatch(dock: dock, run: run)
+        } else if let landing = dock.store.arrivalSummary, landing.station == dock.port,
+                  let report = dock.desk.arrival, report.receipt.journey.arrivesAt == landing.arrivedAt {
+            ArrivalHail(dock: dock, report: report, condensed: condensed)
         } else {
             switch dock.assistance {
             case .window(let flight, let cost):

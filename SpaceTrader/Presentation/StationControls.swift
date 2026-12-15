@@ -285,6 +285,7 @@ struct ResourceGauge: View {
 }
 
 struct StationInstruments: View {
+    @Environment(\.openAccounts) private var accounts
     let dock: Dock
     let layout: StationLayout
     let service: (ShipService) -> Void
@@ -309,7 +310,7 @@ struct StationInstruments: View {
                 .accessibilityHint("Open outfitting")
                 seam
             }
-            Button { dock.show(.ledger) } label: {
+            Button { accounts.open() } label: {
                 HStack(spacing: 9) {
                     if !density {
                         Image(systemName: "creditcard.fill").font(.title3).foregroundStyle(PortPalette.brass)
@@ -325,7 +326,9 @@ struct StationInstruments: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }
-            .accessibilityHint("Open ledger")
+            .accessibilityHint("Open financial dashboard")
+            .accessibilityIdentifier("balance.open")
+            .help("Open accounts")
             seam
             meter("Hold", symbol: "shippingbox.fill", value: hold, limit: dock.ship.cargoCapacity,
                   color: hold >= dock.ship.cargoCapacity ? PortPalette.brass : PortPalette.good, page: .cargo)

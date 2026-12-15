@@ -387,10 +387,12 @@ struct BeltStatement: View {
     var body: some View {
         let run = receipt.shift
         VStack(alignment: .leading, spacing: 8) {
-            AccountLine("\(receipt.vessel) · \(GameTimeText.day(run.arrival))", run.proceeds.credits, color: PortPalette.good)
-            AccountLine("Stores + fuel", (run.food.cost + run.machinery.cost + run.fuelValue).credits)
-            AccountLine(run.keptOre > 0 ? "\(run.keptOre) Iron Ore kept · Net" : "Ore sold · Net",
-                        run.net.netText, color: run.net.netColor)
+            AccountLine("\(receipt.vessel) · \(GameTimeText.day(run.arrival))",
+                        GameTimeText.interval(run.arrival.elapsedSeconds - run.departure.elapsedSeconds))
+            TripTotals(proceeds: run.proceeds, net: run.net)
+            Label(run.keptOre > 0 ? "\(run.keptOre) Iron Ore kept aboard" : "Ore sold at the cutter",
+                  systemImage: "shippingbox.fill")
+                .font(.callout).foregroundStyle(PortPalette.keyLight)
         }
     }
 }

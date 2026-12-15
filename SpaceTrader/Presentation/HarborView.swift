@@ -74,6 +74,7 @@ struct HarborView: View {
     @Bindable var navigation: GameNavigation
     let plan: (PlannerIntent) -> Void
     private var desk: HarborDesk { navigation.harborDesk }
+    @Environment(\.openAccounts) private var accounts
     @State private var problem: String?
     @Environment(\.dynamicTypeSize) private var textSize
     #if os(iOS)
@@ -166,13 +167,16 @@ struct HarborView: View {
             Spacer(minLength: 0)
             CaptainKey(record: h.state.captain)
             WireButton(state: h.state, harbor: h, small: h.narrow)
-            ViewThatFits(in: .horizontal) {
-                Text(h.player.credits.credits)
-                Text(h.player.credits, format: .number.notation(.compactName))
+            Button { accounts.open() } label: {
+                ViewThatFits(in: .horizontal) {
+                    Text(h.player.credits.credits)
+                    Text(h.player.credits, format: .number.notation(.compactName))
+                }.frame(minHeight: 44).contentShape(Rectangle())
             }
+            .buttonStyle(.plain).help("Open accounts")
             .font(.system(size: h.narrow ? 15 : 20, weight: .bold, design: .monospaced))
             .foregroundStyle(PortPalette.brass)
-            .accessibilityLabel("Balance \(h.player.credits.credits)")
+            .accessibilityLabel("Balance \(h.player.credits.credits)").accessibilityHint("Open accounts")
         }
         .lineLimit(1).minimumScaleFactor(0.67)
         .padding(.horizontal, h.inset)
@@ -475,6 +479,10 @@ private struct HangarView: View {
                harbor.state.currentTime.elapsedSeconds - arrived.closedAt.elapsedSeconds < 90 * CoreLoopCommandHandler.gameDaySeconds {
                 Label("Arrived from \(catalog.portName(arrived.ticket.origin))", systemImage: "ticket.fill")
                     .font(.headline).foregroundStyle(PortPalette.good)
+                let ticket = arrived.ticket
+                let elapsed = ticket.arrival.elapsedSeconds - ticket.departure.elapsedSeconds
+                let service = ticket.legs.count == 1 ? "Direct" : "\(ticket.legs.count) legs"
+                AccountLine("\(service) · \(GameTimeText.interval(elapsed))", "\(ticket.charge.credits) paid")
                 if let port = catalog.stations[harbor.port]?.interior {
                     Label(port.arrivalCall, systemImage: "waveform")
                         .font(.callout).foregroundStyle(PortPalette.instrumentBlue)
@@ -645,7 +653,7 @@ private struct HarborReports: View {
 
     private var accounts: some View {
         VStack(alignment: .leading, spacing: 0) {
-            CaptainCashFlow(ledger: ledger, balance: harbor.player.credits)
+            CaptainCashFlow(store: harbor.store)
             HarborLabel(title: "Starliner tickets", detail: "Last 12")
             if ledger.tickets.isEmpty {
                 Text("No passenger trips yet.").font(.callout).foregroundStyle(PortPalette.secondaryInk).padding(16)

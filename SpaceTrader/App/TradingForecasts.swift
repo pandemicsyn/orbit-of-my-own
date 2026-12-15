@@ -15,6 +15,8 @@ final class TradingForecasts {
         self.planner = planner
     }
 
+    private(set) lazy var arrival = ArrivalReport(state: state, catalog: catalog)
+    private(set) lazy var accounts = CaptainAccounts(state: state, catalog: catalog)
     private lazy var freight = FreightDesk(state: state, catalog: catalog, planner: planner)
     private(set) lazy var assistance = planner.departureAssistance(for: state, catalog: catalog)
     private(set) lazy var passengers = PassengerDesk(state: state, catalog: catalog, planner: planner)

@@ -15,7 +15,14 @@ On a Pipit or Petrel, open [Cabin](SHIPS_AND_STARLINERS.md#run-a-passenger-servi
 to earn a fare from your first flight. Compare leaving now with waiting for the next shift.
 After [25 paid trips](SHIPS_AND_STARLINERS.md#the-first-upgrade), compare a new or used
 ship with a refit. The [ship progression guide](SHIP_PROGRESSION.md) covers costs and earning paths.
-On Mac, close the game window and follow the flight from the [menu bar](MENU_BAR.md).
+
+At arrival, check the warehouse bid against the cost of the goods you still carry.
+Choose **Keep aboard** to see which jobs fit alongside them. Select your balance
+or press **⌘L** to [compare runs](CORE_LOOP_SPEC.md#arrival-and-accounts) by profit or by flight day.
+
+The game saves as you play. Use **Save now** (⌘S) to take an extra checkpoint
+or **Pause** (⌘P) to freeze time, even while away. On Mac, close the game
+window and follow the flight from the [menu bar](MENU_BAR.md).
 
 ## Play from source
 

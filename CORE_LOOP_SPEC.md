@@ -101,6 +101,25 @@ The board posts on arrival and every 90 docked days. Signing and departure are a
 
 Settle at the exact intercept after production and before posting new demand. The best eligible bonus is inclusive. A missed deadline leaves the goods aboard for a spot sale. Sales use the oldest cost lots first. The receipt charges the fuel burned at origin replacement cost once and keeps unsold basis with the cargo. Actual fuel purchases appear in the cash ledger.
 
+### Arrival and accounts
+
+[ArrivalReport](Packages/SpaceTraderKit/Sources/GameCore/ArrivalReport.swift) follows the last voyage of the ship aboard at this dock. A fresh arrival gets one hail from the authority. Reviewing a parked hull or returning to the tab only retrieves its receipt. A running order keeps the dispatch channel. On a Starliner the captain receives a ticket receipt and remains on foot. At a cutter the shift statement records ore kept or sold.
+
+- **Keep aboard** compares new work against the current hold. It neither moves goods nor creates an order. The comparison starts here for retained loads, full warehouses and bids below lot cost. After-sale recommendations use a simulated copy until the captain accepts the warehouse bid.
+- **Sell** submits the journey and the quoted quantities, cost lots and proceeds together. A change to any bid rejects the sale before clearing the first item. When the dock has room for only part of the load, the rest keeps its cost. Later purchases cannot slip into this sale.
+- **Receipt** records the original deadline, estimate and ship inspection. Later spot sales update the realized net on that voyage. An order's completion report retains the result at the time the order ended.
+
+[Accounts](Packages/SpaceTraderKit/Sources/GameCore/CaptainAccounts.swift) derives these figures from the current save. It holds no independent transaction history.
+
+| Display | Calculation |
+| --- | --- |
+| Wallet change | Sales, deliveries including fares and shifts, and trade-ins less all purchases, service, equipment and tickets. Pending order caps are a separate estimate. |
+| Total assets | Current wallet plus condition-adjusted hull trade-in values and original cost of lots on all owned ships. Excludes equipment, tank contents and anticipated payments. |
+| Trip net | Proceeds less cleared cargo cost, fuel burned and fees. A shift deducts its consumed supplies and round-trip fuel. Kept ore has zero purchase cost. |
+| Per day | Trip net divided by elapsed flight days, including cutter work. The route planner also counts the wait before launch when comparing future opportunities. |
+
+Merge the eight most recent voyage and shift receipts by arrival time, then show the last eight in chronological order. Omit commercial tickets, which are personal transport expenses. The register uses each ship’s career record. Trade-ins can leave a past voyage in the chart after its ship leaves the register.
+
 ### Public cabin service
 
 [Passenger routes](Packages/SpaceTraderKit/Sources/GameContent/PassengerRoutes.swift) use the port, world seed, current shift and live events to post groups. Each has a contact, purpose, seat and luggage requirements, check-in window, fare and early bonus. A quiet gate can open with a relief crew due on the next shift. A port's only local connection always has an immediate posting. The ship and wallet affect feasibility, never the posted price.

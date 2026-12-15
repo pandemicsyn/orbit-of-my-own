@@ -22,6 +22,7 @@ extension EnvironmentValues {
 struct OrderControls: View {
     let store: GameStore
     @Environment(\.openOrders) private var open
+    @Environment(\.openAccounts) private var accounts
     @Environment(\.consoleSound) private var console
     private var state: GameState { store.state }
     private var orders: CaptainOrders { state.orders }
@@ -78,6 +79,19 @@ struct OrderControls: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("orders.status")
                     }
+                }
+                if proxy.size.width >= 490 {
+                    Button { accounts.open() } label: {
+                        Image(systemName: "chart.bar.xaxis")
+                            .foregroundStyle(PortPalette.instrumentBlue)
+                            .font(.system(size: 17, weight: .semibold))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Accounts")
+                    .accessibilityIdentifier("accounts.open")
+                    .keyboardShortcut("l", modifiers: .command)
+                    .help("Accounts · ⌘L")
                 }
                 if store.canSave {
                     SaveKey(store: store, compact: compact)

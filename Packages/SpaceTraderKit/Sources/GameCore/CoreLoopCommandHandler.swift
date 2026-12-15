@@ -70,8 +70,8 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 return try next.clear(.buy, item, quantity, at: station, ship: ship, catalog: catalog).receipt
             case .sell(let item, let quantity, let station, let ship):
                 return try next.clear(.sell, item, quantity, at: station, ship: ship, catalog: catalog).receipt
-            case .sellArrivalCargo(let id):
-                return try next.sellRemainder(of: id, catalog: catalog)
+            case .sellArrivalCargo(let id, let bids):
+                return try next.sellRemainder(of: id, accepting: bids, catalog: catalog)
             case .surrender(let item, let quantity, let station, let ship):
                 return try next.surrender(item, quantity: quantity, at: station, ship: ship, catalog: catalog)
             case .refuel(let units, let station, let ship):

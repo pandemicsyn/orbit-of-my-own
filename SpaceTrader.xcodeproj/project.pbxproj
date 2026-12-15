@@ -43,6 +43,8 @@
 		C00000000000000000000262 /* ShipWorkshop.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000162 /* ShipWorkshop.swift */; };
 		C00000000000000000000261 /* ShipFinish.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000161 /* ShipFinish.swift */; };
 		C000000000000000000002EA /* ShipPlans.swift in Sources */ = {isa = PBXBuildFile; fileRef = C000000000000000000001EA /* ShipPlans.swift */; };
+		3A9018CD56EF24E173957AE9 /* ArrivalBrief.swift in Sources */ = {isa = PBXBuildFile; fileRef = C14E351DB959EFA30A3BE8C8 /* ArrivalBrief.swift */; };
+		3AAABDFD5274348C25914E79 /* AccountsDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 718D7BB7D3DA966C15698C86 /* AccountsDashboard.swift */; };
 		277D7B51966C3BFB9D4B26E0 /* GameNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD5D7BC771B0AE72407B0FF2 /* GameNavigation.swift */; };
 		C000000000000000000002EB /* ShipPlanDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = C000000000000000000001EB /* ShipPlanDrawing.swift */; };
 		B00000000000000000000229 /* ShipDealerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000129 /* ShipDealerView.swift */; };
@@ -136,6 +138,8 @@
 		C00000000000000000000162 /* ShipWorkshop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShipWorkshop.swift; sourceTree = "<group>"; };
 		C00000000000000000000161 /* ShipFinish.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShipFinish.swift; sourceTree = "<group>"; };
 		C000000000000000000001EA /* ShipPlans.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShipPlans.swift; sourceTree = "<group>"; };
+		C14E351DB959EFA30A3BE8C8 /* ArrivalBrief.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrivalBrief.swift; sourceTree = "<group>"; };
+		718D7BB7D3DA966C15698C86 /* AccountsDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsDashboard.swift; sourceTree = "<group>"; };
 		DD5D7BC771B0AE72407B0FF2 /* GameNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameNavigation.swift; sourceTree = "<group>"; };
 		C000000000000000000001EB /* ShipPlanDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShipPlanDrawing.swift; sourceTree = "<group>"; };
 		B00000000000000000000129 /* ShipDealerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShipDealerView.swift; sourceTree = "<group>"; };
@@ -283,6 +287,8 @@
 				C00000000000000000000162 /* ShipWorkshop.swift */,
 				C00000000000000000000161 /* ShipFinish.swift */,
 				C000000000000000000001EA /* ShipPlans.swift */,
+				C14E351DB959EFA30A3BE8C8 /* ArrivalBrief.swift */,
+				718D7BB7D3DA966C15698C86 /* AccountsDashboard.swift */,
 				DD5D7BC771B0AE72407B0FF2 /* GameNavigation.swift */,
 				C000000000000000000001EB /* ShipPlanDrawing.swift */,
 				B00000000000000000000129 /* ShipDealerView.swift */,
@@ -487,6 +493,8 @@
 				C00000000000000000000262 /* ShipWorkshop.swift in Sources */,
 				C00000000000000000000261 /* ShipFinish.swift in Sources */,
 				C000000000000000000002EA /* ShipPlans.swift in Sources */,
+				3A9018CD56EF24E173957AE9 /* ArrivalBrief.swift in Sources */,
+				3AAABDFD5274348C25914E79 /* AccountsDashboard.swift in Sources */,
 				277D7B51966C3BFB9D4B26E0 /* GameNavigation.swift in Sources */,
 				C000000000000000000002EB /* ShipPlanDrawing.swift in Sources */,
 				B00000000000000000000229 /* ShipDealerView.swift in Sources */,

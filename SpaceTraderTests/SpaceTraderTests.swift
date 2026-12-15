@@ -125,6 +125,50 @@ struct SpaceTraderTests {
     }
 
     @Test @MainActor
+    func arrivalComparisonsAreReadOnlyAndASaleUpdatesTheSameRunOnce() throws {
+        let clock = FixedClock(now: 50)
+        let repo = MemoryRepository(loadResult: .missing)
+        let game = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: clock)
+        let nav = GameNavigation()
+        nav.reconcile(NavigationContext(game))
+        #expect(game.send(.depart(destination: mars, burnProfile: .standard, ship: shipID)).wasAccepted)
+        nav.reconcile(NavigationContext(game))
+        let flight = try #require(game.state.activeJourney)
+        #expect(game.forecasts.arrival == nil)
+        #expect(game.send(.advanceTime(to: flight.arrivesAt)).wasAccepted)
+        nav.reconcile(NavigationContext(game))
+        #expect(nav.tab == .ledger)
+        let before = game.state
+        let desk = game.forecasts
+        let report = try #require(desk.arrival)
+        #expect(report.id == flight.id)
+        #expect(report.offered > 0)
+        #expect(report.bidMargin < 0)
+        #expect(report.defaultKeepAboard)
+        #expect(report.dueAt == nil)
+        let paid = game.preview(report.sale)
+        #expect(paid.result.wasAccepted)
+        let after = desk.afterSelling(report.id) { paid }
+        let retained = desk.recommendations
+        #expect(after == FreightDesk(state: paid.state, catalog: game.catalog, planner: game.transferPlanner).recommendations)
+        #expect(retained == FreightDesk(state: before, catalog: game.catalog, planner: game.transferPlanner).recommendations)
+        #expect(desk.accounts.recent.last?.net == report.receipt.realizedNet)
+        #expect(before == game.state)
+        game.dismissArrivalSummary()
+        #expect(!nav.reconcile(NavigationContext(game)))
+        #expect(game.forecasts.arrival == report)
+        #expect(game.send(report.sale).wasAccepted)
+        #expect(game.forecasts.arrival?.aboard == report.aboard - report.offered)
+        #expect(game.forecasts.accounts.balance == desk.accounts.balance + report.bidTotal)
+        #expect(game.forecasts.accounts.recent.count == 1)
+        #expect(game.forecasts.accounts.recent.last?.net == report.netAfterSale)
+        #expect(game.forecasts.recommendations == after)
+        #expect(repo.savedEnvelope?.state == paid.state)
+        #expect(!game.send(report.sale).wasAccepted)
+        #expect(game.state == paid.state)
+    }
+
+    @Test @MainActor
     func speedChangesAccountForPartialTicksAndClampTheLastFrame() throws {
         var uptime = 12.0
         let store = GameStore(

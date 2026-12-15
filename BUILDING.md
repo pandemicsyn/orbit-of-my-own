@@ -96,6 +96,13 @@ For silent native checks, append `SILENT_PREVIEW` to `SWIFT_ACTIVE_COMPILATION_C
 2. Preview a flight, change the burn and scrub. Only the burn should change its arrival margin. Select Spot and check that the mission times disappear.
 3. With the same order still open on day 80, check that Economy shows a negative margin and Express still has time to spare. Compare a later launch. A window after the signing cutoff must show that the job has closed.
 
+## Arrival and accounts checks
+
+1. Sign the default Ceres license. Sell the spare machinery, buy the posted Relief engineer quantity of water and depart on Economy. At Mars check the control transmission, the actual deadline margin and the passenger fare. Two spare water should remain. Record the wallet balance and the trip net.
+2. Choose **Keep aboard** and compare the loads. The wallet and cargo must stay put. Check the itemized **Receipt**, return to **Arrival** and accept the bid. The wallet increases by the full bid. The existing trip gains the bid less the cost of the two units. Open the balance or press ⌘L and verify one chart column.
+3. Compare **Trip net** and **Per day** after a short Belt shift and a long flight. Inspect the costs by selecting a column. Park a ship with cargo and take a Starliner. Expect the fare under expenses, the ship in the register and no new work receipt for the ticket.
+4. Save with ⌘S or **Save now**, pause, quit and resume from the same test repository. Check the paid trip counter, inventory, order caps, recent results and wallet against the previous session. Reopening a receipt should leave payments unchanged.
+
 ## Scheduled trading checks
 
 Use a separate save. **Pause** (⌘P) persists through a quit. Opening **Orders** (⌘O) holds a live quote only while the app is in the foreground. Close the desk and resume before testing an overnight run.
