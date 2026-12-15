@@ -105,7 +105,7 @@ struct ShipRefit: View {
             let height = wide ? min(225, max(174, harbor.height * 0.26)) : min(162, max(120, harbor.height * 0.20))
             let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             layout {
-                InspectionBay(ship: preview, hull: hull, detail: previewTitle, height: height)
+                InspectionBay(ship: preview, hull: hull, detail: previewTitle, height: height, site: previewSite)
                 if wide {
                     Rectangle().fill(PortPalette.seam).frame(width: 1, height: height)
                     comparison(summary: true)
@@ -138,6 +138,14 @@ struct ShipRefit: View {
         return LoadComparison(harbor: harbor, hull: hull, origin: port, before: original, after: preview, route: $route,
                               left: original == ship ? "Current" : "Without", right: original == ship ? "Preview" : "Fitted",
                               inspect: summary ? { showTrial = true } : nil, compact: !wide)
+    }
+
+    private var previewSite: ShipDesign.Hardpoint? {
+        switch rack {
+        case .builder: (part ?? ship.system).flatMap { hull.design.placement(for: $0) }
+        case .utility: hull.design.utilityMount
+        case .service: nil
+        }
     }
 
     private var previewTitle: String {

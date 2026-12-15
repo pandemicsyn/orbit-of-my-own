@@ -1,0 +1,4 @@
+interface:
+  display_name: "Space Trader Ship Designer"
+  short_description: "Design ship classes, silhouettes and upgrade hardpoints"
+  default_prompt: "Use $design-space-trader-ship to design a spacecraft for An Orbit of My Own and lay out its upgrade hardpoints."

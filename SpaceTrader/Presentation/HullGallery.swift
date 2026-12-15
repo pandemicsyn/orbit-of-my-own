@@ -16,6 +16,11 @@ struct HullSample: Identifiable {
             .configured(system: part).configured(with: utility)
     }
 
+    var builderSite: ShipDesign.Hardpoint? {
+        guard let part else { return model.design.systemMount }
+        return model.design.placement(for: part)
+    }
+
     static func samples(for model: ShipHullDefinition) -> [HullSample] {
         let stock = HullSample(model: model, part: nil, utility: nil, paint: .factory)
         return [stock] + model.systems.enumerated().map { index, part in
@@ -88,9 +93,12 @@ struct HullGalleryRow: View {
                             ShipPortrait(finish: finish)
                                 .overlay {
                                     if guides {
-                                        guide(sample.part.map { model.design.placement(for: $0) } ?? model.design.mount,
-                                              color: PortPalette.brass)
-                                        guide(model.design.utilityMount, color: PortPalette.instrumentBlue)
+                                        if let site = sample.builderSite {
+                                            HardpointGuide(site: site, color: PortPalette.brass)
+                                        }
+                                        if let site = model.design.utilityMount {
+                                            HardpointGuide(site: site, color: PortPalette.instrumentBlue)
+                                        }
                                     }
                                 }
                                 .frame(width: 232, height: 108)
@@ -113,24 +121,6 @@ struct HullGalleryRow: View {
         }
         .background(LinearGradient(colors: [model.builder.livery.opacity(0.07), .clear],
                                    startPoint: .leading, endPoint: .center))
-    }
-
-    /// Applied before the frame, so coordinates follow the scaled sprite
-    /// including its transparent margin, even for unusually tall hulls.
-    private func guide(_ mount: ShipDesign.Mount, color: Color) -> some View {
-        Canvas { context, size in
-            let center = CGPoint(x: size.width * mount.x, y: size.height * mount.y)
-            let half = size.width * mount.width / 2
-            var path = Path()
-            path.move(to: CGPoint(x: center.x - half, y: center.y))
-            path.addLine(to: CGPoint(x: center.x + half, y: center.y))
-            for x in [center.x - half, center.x, center.x + half] {
-                path.move(to: CGPoint(x: x, y: center.y - 5))
-                path.addLine(to: CGPoint(x: x, y: center.y + 5))
-            }
-            context.stroke(path, with: .color(.black), lineWidth: 3)
-            context.stroke(path, with: .color(color), lineWidth: 1.5)
-        }.allowsHitTesting(false)
     }
 }
 #endif

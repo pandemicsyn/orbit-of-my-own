@@ -91,6 +91,7 @@ public enum AssetManifest {
     public static let passengerPortraits = PassengerProfile.all.map(\.art)
     public static let captainPortraits = CaptainPortrait.allCases.map { $0.art }
 
+    public static let installedEquipment = AssetID(rawValue: "ship.installed-equipment")
     public static let shipSystems = ShipSystem.allCases.map { AssetID(rawValue: $0.asset) }
     public static let bulletins = WorldEventKind.allCases.map { AssetID(rawValue: $0.art) }
 
@@ -105,6 +106,7 @@ public enum AssetManifest {
 
     public static let all: [AssetID] = [
         starlinerDocked,
+        installedEquipment,
         freightRack,
         auxiliaryTank,
         lanternCutter, lanternBoss, lanternClaim,

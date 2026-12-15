@@ -114,7 +114,7 @@ The current catalog has thirteen ships. These are design proposals. Build a payi
 | **Heavy freighter** · large | Meridian at Mars | 140–180 | 0 | A larger enclosed hold for several buyers, slower than a Caravel. Take mixed industrial and perishable loads that a dedicated ore carrier cannot fit. |
 | **Deep-range packet** · epic | Kite at a future outer port | 20–28 | 2 | Sparse high-value documents and private charters over very long distances. A different route to the top tier for captains who enjoy short, frequent decisions. |
 
-Keep the builders recognizable. Kite uses swept, compact hulls. Pelagic carries rounded pressure cabins and visible life support. Meridian has enclosed freight decks. Caldera keeps its exposed frames, cargo pods and ore bins. Assign a dealer where a captain can afford a first load and fly a working return. Leave room for unequal catalogs.
+Keep the builders recognizable. Kite uses swept, compact hulls. Pelagic uses ivory pressure hulls, sea-green collars and dark drive assemblies. Meridian has enclosed freight decks. Caldera keeps its exposed frames, cargo pods and ore bins. Assign a dealer where a captain can afford a first load and fly a working return. Leave room for unequal catalogs.
 
 ### Large upgrades
 

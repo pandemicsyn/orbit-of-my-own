@@ -191,15 +191,46 @@ struct GameContentTests {
             #expect(berth.width > 0 && (1...809).contains(berth.bottom))
             #expect([berth.hatchX, berth.hatchY, berth.socketX, berth.socketY].allSatisfy { (0...1).contains($0) })
             #expect(design.pads.count >= 2 && Set(design.pads.map(\.x)).count == design.pads.count)
-            let mounts = design.pads + [design.utilityMount] + model.systems.map { design.placement(for: $0) }
-            for mount in mounts {
-                #expect((0...1).contains(mount.y) && mount.width > 0)
-                #expect(mount.x >= mount.width / 2 && mount.x + mount.width / 2 <= 1)
+            for pad in design.pads {
+                #expect((0...1).contains(pad.y) && pad.width > 0)
+                #expect(pad.x >= pad.width / 2 && pad.x + pad.width / 2 <= 1)
             }
             for part in model.systems {
                 #expect(part.spec.price > 0 && part.spec.builder == model.builder)
                 #expect(assets.contains(AssetID(rawValue: part.asset)))
                 #expect(Set(model.dealers).isSubset(of: catalog.suppliers(of: part)))
+            }
+        }
+    }
+
+    @Test func upgradeBaysStayOnSeparateSurfacesAndClearOfDockEquipment() throws {
+        let catalog = GameContent.coreLoop.catalog
+        #expect(AssetManifest.all.contains(AssetManifest.installedEquipment))
+        func bounds(_ slot: ShipDesign.Hardpoint) -> (x: ClosedRange<Double>, y: ClosedRange<Double>) {
+            let dx = (slot.width + abs(slot.lean)) / 2
+            let dy = (slot.height + abs(slot.drop)) / 2
+            return ((slot.x - dx)...(slot.x + dx), (slot.y - dy)...(slot.y + dy))
+        }
+        for hull in catalog.hulls.values {
+            let design = hull.design
+            let utility = try #require(design.utilityMount, "\(hull.displayName) needs a utility hardpoint")
+            var sites = Set([utility])
+            for part in hull.systems {
+                let site = try #require(design.placement(for: part), "\(hull.displayName) needs a site for \(part.spec.name)")
+                let systemBay = bounds(site)
+                let utilityBay = bounds(utility)
+                #expect(!systemBay.x.overlaps(utilityBay.x) || !systemBay.y.overlaps(utilityBay.y), "\(hull.displayName) · \(part.spec.name)")
+                sites.insert(site)
+            }
+            for site in sites {
+                let note = "\(hull.displayName) · \(site.name)"
+                #expect(!site.name.isEmpty)
+                #expect(site.width > 0 && site.height > 0 && site.width * site.height > site.drop * site.lean, "\(note)")
+                #expect(site.corners.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) }, "\(note)")
+                let footprint = bounds(site)
+                let berth = design.berth
+                #expect(!footprint.x.contains(berth.socketX) || !footprint.y.contains(berth.socketY), "\(note) blocks the fuel line")
+                #expect(!footprint.x.contains(berth.hatchX) || !footprint.y.contains(berth.hatchY), "\(note) blocks the crane")
             }
         }
     }

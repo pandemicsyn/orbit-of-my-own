@@ -81,7 +81,7 @@ Specialist jobs check the ship’s [certifications](ADDING_SHIPS.md#qualify-a-ne
 Select a local ship in **Hangar**. You can paint, service or change the builder system of a parked ship while you’re at its station. Board it to change a utility fitting. Finish or cancel active orders before changing the ship.
 
 - **Livery** lets you preview seven paints or restore the factory finish. Enter a name of 1–22 characters and press **Apply**. Paint and registration changes are free. The registration number stays with the hull.
-- **Refit** previews the selected part on your actual ship. Open **Route check** to choose a destination, commodity and burn. Both columns leave at the same time with full tanks and as much of that commodity as each can carry. Compare cargo cost, reserve, flight time, wear, net and net per day. The comparison leaves your cargo, fuel and wallet alone.
+- **Refit** previews the selected part on your actual ship. Select the location beside the viewfinder to outline the installation on the hull. Select it again to hide the outline. Open **Route check** to choose a destination, commodity and burn. Both columns leave at the same time with full tanks and as much of that commodity as each can carry. Compare cargo cost, reserve, flight time, wear, net and net per day. The comparison leaves your cargo, fuel and wallet alone.
 - **Log** separates a previous operator’s work from your voyages, hold units hauled, revenue and voyage net. Cargo sold after arrival updates the ship that carried it. Purchases, hardware and service are separate from voyage net. The most recent twelve registry and service entries stay with the hull.
 
 ### Builder systems

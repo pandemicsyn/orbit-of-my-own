@@ -1,0 +1,72 @@
+# Civilian ship design
+
+**Class explains how the ship makes money. The builder explains how it is put together.** Tier sets purchase and rigging costs. The same class can appear at several yards or price points. A fast packet and a small hauler can cost about the same and earn their keep in different ways.
+
+## Builder signatures
+
+Look at a silhouette and a shared graphite repaint before choosing factory colors. Different builders solving the same problem should use different structures. A new sibling should inherit recognizable parts without copying its whole parent.
+
+### Kite Packet Works
+
+- **Construction.** A light central spar, taut skin over a small pressure cabin, exposed couplings and separated drive pods. Show open air between the spars. A swept radiator or forked tail carries the silhouette. Push the pilot forward.
+- **Finish.** Warm ceramic on graphite, a vermilion stripe that follows a seam, smoked amber glazing and minimal copper at hot joints. Keep the glass proportional to the crew.
+- **Mounts.** Dart replaces hardware on a nacelle. Longwing feeds from a reinforced wing root or service fairing. Use a short belly locker for utility. Leave the radiator blades and the fork open.
+- **Study** `ship.pipit.docked` for the fork and `ship.swift.docked` for the long, low priority courier. A Kite clipper could lengthen the pressurized spine between two outboard heat sinks. Keep the payload close to the axis.
+
+### Meridian Freight
+
+- **Construction.** A continuous load deck, closed rectangular lockers or containers, bolted corner rails and a separate protected bridge. Repeat the lock pattern as payload grows. Use a compact block of drives at the stern.
+- **Finish.** Cold blue steel, chipped cobalt freight panels, warm gray bridge plating, yellow lift marks and dark inset glass. Keep a quiet, solid silhouette when the cargo doors are shut.
+- **Mounts.** Put Stacker between the structural posts of a cargo frame, Relay inside the aft drive casing and utility in a different locker. Keep latch travel and the roof hatch clear.
+- **Study** `ship.cicada.landed`, `ship.mule.docked` and `ship.caravel.docked`. The progression is from exterior lockers to one deck of paired frames to a two-deck grid. On a larger vessel, add another load path and reduce the relative bridge size. Avoid a long truck cab or a row of bus windows.
+
+### Caldera Heavy Industries
+
+- **Construction.** A rigid working frame carries the payload. Expose trusses, hoist housings, hard stops and deep keels. Set a small, high observation cab to one side. An empty hold should reveal how loading works.
+- **Finish.** Oxidized iron, burnt orange structure, ochre lifting points, soot near heavy drives. Safety stripes mark working edges. Leave broad panels quiet.
+- **Mounts.** Forge and Saddle connect to a drive cradle or a reinforced service bay with room for heat exchange or transfer. Locate the utility behind a different load-bearing panel. Protect hoist travel, the empty sling and every moving bin rim.
+- **Study** `ship.yoke.docked` empty, `ship.gantry.docked` with suspended skips and both `ship.massif.landed` and `ship.massif.docked`. Weight comes from repeating structural spans around a constant-size crew space.
+
+### Pelagic Orbital
+
+- **Construction.** Insulated pressure sections supported by graphite machinery and heavy collars. Rounded tanks and torus habitats serve a physical purpose. Passenger vessels have faceted cabin shells, inset window galleries and service doors. Leave a clean gap between split drives.
+- **Finish.** Weathered ivory, muted sea green around pressure joints, deep blue-black glass and a few warm cabin lights. Recess plumbing behind structure. Avoid brass handwheels, oversized portholes, bubble canopies and polished bathyscaphe shapes on commercial ships.
+- **Mounts.** Rime replaces a radiator or chiller face. Hadal locks pressure cells into the same engineering bay. Place auxiliary tanks or a freight drawer inside a separate solid boom, keel or trunk. Keep the transfer door, docking collar and windows usable.
+- **Study** `ship.tern.docked` and `ship.manta.docked` for passenger service, `ship.sounding.docked` for tank supports, `ship.skiff.docked` for insulation and `ship.petrel.docked` for the open ring. A Pelagic clipper might use a long insulated gallery with an aft refrigeration plant and separated feed booms.
+
+## Class and scale
+
+Use these as starting proportions for new art. Width is the untrimmed **dock scene width** on a 1,942 × 809 stage. Hold is the game's cargo space before upgrades. Seats count paying passengers, excluding crew. Check the live catalog before changing numbers. These bands guide concept work and impose no new unlocks or stat caps.
+
+| Class | Width | Typical payload | Visible shape, work and hardpoint constraints |
+| --- | ---: | --- | --- |
+| Fast packet or priority courier | 590–820 | 12–20 hold, 1–2 seats | Drive-dominant stern, short pressure cabin, one mail locker. Frequent quick turns. Leave room at a pod root and a separate belly hatch. |
+| Clipper, proposed | 780–940 | 22–38 hold, 1–2 seats | Long spine, substantial heat rejection, a small midship express hold and deep reserves. More endurance than a packet. Keep feed lines out of the express lock. |
+| Touring cruiser | 680–780 | 16–24 hold, 1 seat | Private pressure volume or ring, light connecting spine, separate tender cabin. Protect the open center and the rotation joint. |
+| Starline shuttle | 600–730 | 3–6 hold, 2–4 seats | Short transfer cabin, obvious side airlock and little baggage space. Quick local work. Use the lower engine bay and a separate low locker. Tern is 655. |
+| Starline jumper | 840–980 | 4–8 hold, 4–8 seats | Sustained fast travel. Show long drive machinery, a docking collar and a divided gallery. Put both sites on solid service faces clear of the pressure cabin. Manta is 913. |
+| Light or small freighter | 700–830 | 24–48 hold | One reinforced deck or two removable lockers. Preserve a clear path from lift to door. |
+| Medium freighter | 850–965 | 64–88 hold | A second deck or paired longer bays. Readable container locks set scale. Place both upgrades within their own post boundaries. |
+| Large freighter | 950–1,100 | 90–150 hold | Deep load frame with a separate bridge, distributed handling gear and strong aft drives. More profit per loaded run, slower turns. Keep the loading envelope free. |
+| Heavy lift or sling carrier | 825–1,020 | 60–125 hold, often reserved | Negative space is working volume. Locate everything on the fixed frame and check cargo at both ends of its travel. |
+| Mega ore hauler | 1,120–1,300 | 180–300 hold | Tiny elevated bridge, multiple open bins, long reinforced keel, clusters of engines. Slow bulk service. Put fittings below the bin pivots. Massif has 240 hold, including 216 dedicated units. |
+| Cold-chain packet or tanker | 740–1,060 | 24–80 hold, specialty bays possible | Refrigeration housing for food or collared spheres around a long service spine for cells. Leave the pressure vessels and fuel socket clear. |
+
+The public **Starliner** that carries captains is a scheduled service. The player-operated Starline Shuttle and Starline Jumper sell seats. Keep their scale and names distinct.
+
+A larger hull earns its size through another payload section, handling system or longer drive train. Keep airlocks, maintenance access, guard rails and cockpit mullions close to human scale. The visual progression should survive a paint change. Preserve the sprite's untrimmed margin when computing width. Check `BerthFraming` for the narrow-view cap of 69% of the visible span and height cap of 550. A tall hull needs a preview at its final width to catch squash.
+
+## Art direction and generation
+
+Inspect the working Cicada for the original industrial pixel detail and a second reference from the chosen builder. Use the art already in the project. Resolve each name above via `SpaceTrader/Assets.xcassets/<asset>.imageset/Contents.json`. The prompt history in `ArtSource/SHIPS.md` documents individual images. Use the current brief for new work.
+
+- Keep a shallow orthographic three-quarter side view from a little above. Stern left, bow slightly down and right, long axis almost level. Retain enough roof for a loading hatch. Use one connected ship, fully visible on true alpha, with modest clear margins.
+- Paint broad value groups and fine stepped metal edges. Use a pale upper-left key, navy contact shadows and localized reflections. Concentrate grime and scuffs at working edges, airlocks and serviced panels. Legible shape comes first, panel seams second, fasteners last.
+- Use inset glazing, small running lights and a restrained manufacturer stripe. Avoid thick ink outlines, cute facial proportions, giant passenger windows, neon coolant everywhere, ornamental fittings and airbrushed toy gloss. Preserve genuine industrial curves and asymmetric construction.
+- For a standard ship leave the ground, cast shadow, landing feet, passengers, UI, lettering, exhaust and optional upgrades out of the base sprite. The game supplies the dock and fitted faces. A custom landed rig may need a second registered view.
+
+**Reusable prompt core**
+
+> Single original working civilian spacecraft for An Orbit of My Own. Match the first reference for game camera, human scale and fine industrial pixel painting. Borrow construction and worn materials from the second. [Class, work, silhouette and builder cues.] [Human-scale feature and two distinct fixed support panels, both closed, including their locations.] [Protected opening or loading path.] Orthographic shallow side three-quarter from above, engines left, bow barely lower and pointing right. Pale upper-left light, deep blue-gray recesses, selective wear. Complete connected hull isolated on a transparent wide canvas with clear edges. No surrounding scene, floor, ground shadow, lettering, landing gear, decorative machinery or oversized glazing.
+
+Check the image in factory paint, a common custom paint and the actual port. At 120 px, identify the class from the load shape and the builder from the structure. At full size, point to how a person boards, how the cargo moves and which panels come off for service. If any of those answers rely on the paint alone, revisit the structure.

@@ -311,6 +311,90 @@ extension CeresTests {
         }
     }
 
+    /// Test both sides of the renderer. The stock sprite must physically
+    /// support each patch, and each installed part must change that patch.
+    @Test func fittedHardwareHasSolidSupportOnEveryHull() throws {
+        let scenario = GameContent.coreLoop
+        let id = try #require(scenario.initialState.player.activeShip)
+        for model in scenario.catalog.hulls.values {
+            let bare = model.stockShip(id: id, serial: 1)
+            let utility = try #require(model.design.utilityMount)
+            var assets = Set([model.thumbnail()])
+            if model.design.mapIcon == nil { assets.insert(model.asset) }
+            for asset in assets {
+                let source = try #require(ShipPainter.source(asset))
+                let stock = try HullPixels(source)
+                func check(_ ship: ShipState, _ sites: [ShipDesign.Hardpoint]) throws {
+                    let finish = ShipFinish(asset: asset, design: model.design, ship: ship)
+                    let fitted = try HullPixels(#require(ShipPainter.image(finish)))
+                    try #require(fitted.width == stock.width && fitted.height == stock.height)
+                    let parts = [ship.system?.spec.name, ship.fitting?.title].compactMap { $0 }.joined(separator: " + ")
+                    for bay in sites {
+                        let note = "\(asset) · \(bay.name) · \(parts)"
+                        let sample = stock.compare(fitted, at: bay)
+                        #expect(sample.unsupported == 0, "\(note) crosses open space")
+                        #expect(sample.changed > sample.total / 3, "\(note) is not visible")
+                        #expect(sample.spill == 0, "\(note) spills outside the guide")
+                    }
+                }
+                for item in UtilityFitting.allCases {
+                    try check(bare.configured(with: item), [utility])
+                }
+                for part in model.systems {
+                    let site = try #require(model.design.placement(for: part))
+                    let ship = bare.configured(system: part)
+                    try check(ship, [site])
+                    for item in UtilityFitting.allCases {
+                        try check(ship.configured(with: item), [site, utility])
+                    }
+                }
+            }
+        }
+    }
+
+    private struct HullPixels {
+        let width, height: Int
+        let bytes: [UInt8]
+
+        init(_ image: CGImage) throws {
+            width = image.width
+            height = image.height
+            let format = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+            let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                                 bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                                 bitmapInfo: format))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+            bytes = Array(UnsafeBufferPointer(start: pixels, count: width * height * 4))
+        }
+
+        func compare(_ next: Self, at site: ShipDesign.Hardpoint) -> (unsupported: Int, changed: Int, total: Int, spill: Int) {
+            var gaps = 0, changed = 0, spill = 0
+            let w = max(1, Int(ceil(Double(width) * site.width)))
+            let h = max(1, Int(ceil(Double(height) * site.height)))
+            // Sample a perimeter three source pixels outside the guide to
+            // allow for the antialiased edge, even on a sloped panel.
+            for row in -3...(h + 3) {
+                for col in -3...(w + 3) {
+                    let inside = (0...w).contains(col) && (0...h).contains(row)
+                    guard inside || row == -3 || col == -3 || row == h + 3 || col == w + 3 else { continue }
+                    let p = site.point(Double(col) / Double(w), Double(row) / Double(h))
+                    let x = Int(p.x * Double(width)), y = Int(p.y * Double(height))
+                    guard (0..<width).contains(x), (0..<height).contains(y) else {
+                        if inside { gaps += 1 }
+                        continue
+                    }
+                    let i = (y * width + x) * 4
+                    if inside && bytes[i + 3] < 240 { gaps += 1 }
+                    if (i...i+2).contains(where: { abs(Int(bytes[$0]) - Int(next.bytes[$0])) > 12 }) {
+                        if inside { changed += 1 } else { spill += 1 }
+                    }
+                }
+            }
+            return (gaps, changed, (w + 1) * (h + 1), spill)
+        }
+    }
+
     @Test func paintAndRefitsRefreshTheLiveDockWithoutChangingItsRigOrCargo() throws {
         let game = game()
         let before = try view(game)

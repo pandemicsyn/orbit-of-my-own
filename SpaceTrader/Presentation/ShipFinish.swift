@@ -42,6 +42,24 @@ struct ShipPortrait: View {
     }
 }
 
+/// Attach directly to the scaled portrait, before padding or a fixed frame.
+struct HardpointGuide: View {
+    let site: ShipDesign.Hardpoint
+    let color: Color
+
+    var body: some View {
+        Canvas { context, size in
+            var path = Path()
+            path.addLines(site.corners.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) })
+            path.closeSubpath()
+            context.stroke(path, with: .color(.black), lineWidth: 3)
+            context.stroke(path, with: .color(color), lineWidth: 1.5)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 extension ShipLivery {
     fileprivate var pigment: SIMD3<Float> {
         let rgb: SIMD3<Float> = switch self {
@@ -83,7 +101,7 @@ enum ShipPainter {
     private static let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
     private static let dimension = 24
 
-    private static func source(_ name: String) -> CGImage? {
+    static func source(_ name: String) -> CGImage? {
         #if os(macOS)
         NSImage(named: name)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
         #else
@@ -95,7 +113,6 @@ enum ShipPainter {
     /// the chosen finish changes, never inside the SpriteKit render loop.
     static func image(_ finish: ShipFinish) -> CGImage? {
         guard finish.paint != .factory || finish.system != nil || finish.fitting != nil else { return nil }
-        let mount = finish.system.map { finish.design.placement(for: $0) }
         let key = Key(finish)
         if let cached = cache.object(forKey: key) { return cached }
         guard let original = source(finish.asset) else { return nil }
@@ -113,28 +130,67 @@ enum ShipPainter {
             }
             output = context.createCGImage(grade, from: input.extent, format: .RGBA8, colorSpace: space) ?? original
         }
-        if let part = finish.system, let mount, let module = source(part.asset) {
-            output = mounted(module, on: output, at: mount)
-        }
-        if let fitting = finish.fitting, let module = source(fitting.rawValue) {
-            output = mounted(module, on: output, at: finish.design.utilityMount)
-        }
+        output = installed(finish, on: output)
         cache.setObject(output, forKey: key, cost: output.height * output.bytesPerRow)
         return output
     }
 
-    private static func mounted(_ module: CGImage, on hull: CGImage, at mount: ShipDesign.Mount) -> CGImage {
-        guard let canvas = CGContext(data: nil, width: hull.width, height: hull.height, bitsPerComponent: 8,
+    // Inventory icons show complete loose parts. A fitted ship exposes only
+    // the working face inside the service aperture, flush with the panel.
+    private enum Face {
+        case system(ShipSystem)
+        case utility(UtilityFitting)
+
+        var rect: CGRect {
+            let cell: (column: Int, row: Int) = switch self {
+            case .system(.dart):          (0, 0)
+            case .system(.longwing):      (1, 0)
+            case .system(.stacker):       (0, 1)
+            case .system(.relay):         (1, 1)
+            case .system(.forge):         (0, 2)
+            case .system(.saddle):        (1, 2)
+            case .system(.rime):          (0, 3)
+            case .system(.hadal):         (1, 3)
+            case .utility(.freightRack):  (0, 4)
+            case .utility(.auxiliaryTank): (1, 4)
+            }
+            // The two columns and five rows in the 1122 × 1402 painted sheet.
+            return CGRect(x: 22 + cell.column * 556, y: 53 + cell.row * 263, width: 522, height: 230)
+        }
+    }
+
+    private static let faces = source(AssetManifest.installedEquipment.rawValue)
+
+    private static func installed(_ finish: ShipFinish, on hull: CGImage) -> CGImage {
+        var slots: [(Face, ShipDesign.Hardpoint)] = []
+        if let part = finish.system, let site = finish.design.placement(for: part) {
+            slots.append((.system(part), site))
+        }
+        if let fitting = finish.fitting, let site = finish.design.utilityMount {
+            slots.append((.utility(fitting), site))
+        }
+        guard !slots.isEmpty, let faces,
+              let canvas = CGContext(data: nil, width: hull.width, height: hull.height, bitsPerComponent: 8,
                                      bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return hull }
         let w = CGFloat(hull.width), h = CGFloat(hull.height)
-        let width = w * mount.width, height = width * CGFloat(module.height) / CGFloat(module.width)
         canvas.draw(hull, in: CGRect(x: 0, y: 0, width: w, height: h))
         canvas.interpolationQuality = .high
-        canvas.setShadow(offset: CGSize(width: width * 0.015, height: -width * 0.04),
-                         blur: width * 0.035, color: CGColor(gray: 0, alpha: 0.85))
-        canvas.draw(module, in: CGRect(x: w * mount.x - width / 2, y: h * (1 - mount.y) - height / 2,
-                                       width: width, height: height))
+        canvas.setBlendMode(.sourceAtop)
+        for (face, site) in slots {
+            guard let inset = faces.cropping(to: face.rect) else { continue }
+            // The catalog and workshop guide are top-down. Core Graphics
+            // draws from the lower left, so reverse vertical coordinates once.
+            let base = site.point(0, 1)
+            let right = site.point(1, 1) - base
+            let up = site.point(0, 0) - base
+            canvas.saveGState()
+            canvas.concatenate(CGAffineTransform(a: w * right.x, b: -h * right.y,
+                                                 c: w * up.x, d: -h * up.y,
+                                                 tx: w * base.x, ty: h * (1 - base.y)))
+            canvas.draw(inset, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            canvas.restoreGState()
+        }
         return canvas.makeImage() ?? hull
     }
 

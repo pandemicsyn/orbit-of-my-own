@@ -333,6 +333,8 @@ struct InspectionBay: View {
     var paint: ShipLivery?
     let detail: String
     let height: CGFloat
+    var site: ShipDesign.Hardpoint?
+    @State private var showSite = false
 
     var body: some View {
         ZStack {
@@ -363,6 +365,11 @@ struct InspectionBay: View {
                 context.stroke(marks, with: .color(PortPalette.instrumentBlue.opacity(0.62)), lineWidth: 1)
             }
             ShipPortrait(finish: ShipFinish(hull, ship: ship, paint: paint))
+                .overlay {
+                    if showSite, let site {
+                        HardpointGuide(site: site, color: PortPalette.brass)
+                    }
+                }
                 .padding(.horizontal, 40).padding(.top, 31).padding(.bottom, 13)
                 .shadow(color: .black.opacity(0.85), radius: 6, y: 7)
             VStack {
@@ -376,6 +383,21 @@ struct InspectionBay: View {
                 HStack {
                     InstrumentLabel(ship.registration)
                     Spacer()
+                    if let site {
+                        Button { showSite.toggle() } label: {
+                            Label(site.name, systemImage: showSite ? "scope" : "viewfinder")
+                                .font(.caption.bold())
+                                .foregroundStyle(showSite ? PortPalette.brass : PortPalette.instrumentBlue)
+                                .padding(.vertical, 12)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.vertical, -12)
+                        .help(showSite ? "Hide the hardpoint outline" : "Show the hardpoint on the ship")
+                        .accessibilityLabel("Locate \(site.name)")
+                        .accessibilityValue(showSite ? "Highlighted" : "Hidden")
+                        .accessibilityIdentifier("refit.hardpoint")
+                    }
                 }
             }.padding(.horizontal, 15).padding(.vertical, 10).lineLimit(1).minimumScaleFactor(0.7)
         }

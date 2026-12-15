@@ -1,6 +1,6 @@
 /// Visual and audio metadata for one catalog entry. Coordinates use the
-/// untrimmed source sprite, measured from the top left. A new freighter
-/// needs just its side-view asset unless it has custom geometry or art.
+/// untrimmed source sprite, measured from the top left. Locate the fittings
+/// and dock contacts on the actual hull before registering a model.
 public struct ShipDesign: Codable, Hashable, Sendable {
     public enum Plating: String, Codable, Sendable {
         case alloy, cobalt, ceramic, enamel, industrial
@@ -12,7 +12,35 @@ public struct ShipDesign: Codable, Hashable, Sendable {
         case builder, courier, coldChain, medium, carrier, lightFreight, twoSeat, touring, openFrame, shuttle, jumper
     }
 
-    public struct Mount: Codable, Hashable, Sendable {
+    /// A parallelogram on one solid hull surface. All dimensions use the
+    /// full source sprite, including transparent margins. Drop is the change
+    /// in y from left to right. Lean is the change in x from top to bottom.
+    public struct Hardpoint: Codable, Hashable, Sendable {
+        public let name: String
+        public let x, y, width, height, drop, lean: Double
+
+        public init(_ name: String, _ x: Double, _ y: Double, _ width: Double, _ height: Double,
+                    drop: Double = 0, lean: Double = 0) {
+            self.name = name
+            self.x = x
+            self.y = y
+            self.width = width
+            self.height = height
+            self.drop = drop
+            self.lean = lean
+        }
+
+        /// Top-left origin for the painter, guide overlay and asset checks.
+        public func point(_ u: Double, _ v: Double) -> SIMD2<Double> {
+            SIMD2(x, y) + SIMD2(width, drop) * (u - 0.5) + SIMD2(lean, height) * (v - 0.5)
+        }
+
+        public var corners: [SIMD2<Double>] {
+            [point(0, 0), point(1, 0), point(1, 1), point(0, 1)]
+        }
+    }
+
+    public struct Pad: Codable, Hashable, Sendable {
         public let x: Double
         public let y: Double
         public let width: Double
@@ -39,15 +67,17 @@ public struct ShipDesign: Codable, Hashable, Sendable {
 
     public let berth: Berth
     public let plating: Plating
-    public let mount: Mount
-    public let driveMount: Mount?
-    public let utilityMount: Mount
+    // Unspecified hardpoints remain internal. Never stamp a part on an
+    // arbitrary surface or use a cargo socket for a drive.
+    public let systemMount: Hardpoint?
+    public let driveMount: Hardpoint?
+    public let utilityMount: Hardpoint?
     /// Landing feet use independent attachment points for ring habitats,
     /// split drive pods and open frames. The common four-point stance is
     /// deliberately just a convenience for a level cargo deck.
-    public let pads: [Mount]
+    public let pads: [Pad]
 
-    public static func stance(_ aft: Double, _ near: Double, _ front: Double, _ bow: Double) -> [Mount] {
+    public static func stance(_ aft: Double, _ near: Double, _ front: Double, _ bow: Double) -> [Pad] {
         [.init(0.20, aft, 0.13), .init(0.35, near, 0.13), .init(0.60, front, 0.13), .init(0.75, bow, 0.13)]
     }
 
@@ -57,15 +87,15 @@ public struct ShipDesign: Codable, Hashable, Sendable {
     public let cabin: Cabin
 
     public init(
-        plating: Plating = .alloy, mount: Mount = .init(0.38, 0.56, 0.23),
-        driveMount: Mount? = nil, utilityMount: Mount = .init(0.65, 0.60, 0.18),
-        pads: [Mount] = ShipDesign.stance(0.7, 0.74, 0.8, 0.81),
+        plating: Plating = .alloy, systemMount: Hardpoint? = nil,
+        driveMount: Hardpoint? = nil, utilityMount: Hardpoint? = nil,
+        pads: [Pad] = ShipDesign.stance(0.7, 0.74, 0.8, 0.81),
         berth: Berth = .init(1_108, 683, hatch: (0.5, 0.25), socket: (0.76, 0.58)),
         rig: DockRig = .standard, landed: String? = nil, mapIcon: String? = nil, cabin: Cabin = .builder
     ) {
         self.berth = berth
         self.plating = plating
-        self.mount = mount
+        self.systemMount = systemMount
         self.driveMount = driveMount
         self.utilityMount = utilityMount
         self.pads = pads
@@ -75,7 +105,7 @@ public struct ShipDesign: Codable, Hashable, Sendable {
         self.cabin = cabin
     }
 
-    public func placement(for part: ShipSystem) -> Mount {
-        part.spec.isDrive ? driveMount ?? mount : mount
+    public func placement(for part: ShipSystem) -> Hardpoint? {
+        part.spec.isDrive ? driveMount : systemMount
     }
 }

@@ -1,6 +1,6 @@
 # Builder equipment
 
-Eight original transparent cutouts created with the built-in imagegen tool on 14 December 2026. The single-resolution PNGs in the asset catalog are the originals. Each is used in the workshop and as a mounted part on the ship. The installed part retains the manufacturer's paint.
+Eight original transparent cutouts created with the built-in imagegen tool on 14 December 2026. The single-resolution PNGs in the asset catalog are the originals. These workshop icons illustrate the loose units. Each [installed face](#installed-equipment) shows the portion a mechanic can access on a fitted ship.
 
 ## Common prompt
 
@@ -41,3 +41,30 @@ Pelagic Orbital Rime cryogenic circulation chiller. An elegant arctic teal and w
 ### [system.hadal](../SpaceTrader/Assets.xcassets/system.hadal.imageset/system_hadal.png) · 1672x941
 
 Pelagic Orbital Hadal long range fuel module. A low aquamarine structural sled with a trio of connected large ceramic white spherical fuel cells with teal equator bands. Little brass valve taps, a turquoise plumbing manifold above and icy blue running lights. Finely machined and clean.
+
+## Installed equipment
+
+The [ship.installed-equipment sheet](../SpaceTrader/Assets.xcassets/ship.installed-equipment.imageset/ship_installed_equipment.png) supplies ten recessed faces for the two slots. Built-in ImageGen, 2026-12-15. The [Tern](../SpaceTrader/Assets.xcassets/ship.tern.docked.imageset/ship_tern_docked_v2.png) was the material and wear reference. The original opaque 1,122 × 1,402 PNG ships without preprocessing.
+
+| Row | Left | Right |
+| --- | --- | --- |
+| 1 | Dart drive | Longwing range tanks |
+| 2 | Stacker braces | Relay drive |
+| 3 | Forge heat exchanger | Saddle cargo pods |
+| 4 | Rime chiller | Hadal cells |
+| 5 | Freight rack | Auxiliary tank |
+
+[ShipPainter](../SpaceTrader/Presentation/ShipFinish.swift) crops each working face from the sheet and sets it into an angled [hardpoint](../.agents/skills/design-space-trader-ship/references/hardpoints.md) after painting. A new system needs a known crop and a workshop icon. The cargo frame, radiator or other backing surface belongs to the hull. Size the aperture to that structure. Invisible edges and empty silhouettes must remain transparent.
+
+### Installed face prompt
+
+```text
+Use case: style-transfer. Make an original 2D game texture atlas of TEN different flush mechanical recesses built into commercial spacecraft plating. The reference is ONLY to match the restrained, beautifully pixel-painted worn construction and small scale of the metal work in the ship's engine bay. DO NOT DRAW A SHIP. This is a precise texture sheet for a video game artist, two columns by five rows, each mechanical window two times wider than tall. Uniform isolated near-black flat backdrop, no writing anywhere, NO TEXT, NO SYMBOLS, no labels, no dividers, no UI. Each detail is seen exactly square-on, dead level from the SIDE, orthographic FLAT frontal projection, perfect rectangles all identical 2:1 proportions aligned with the canvas. Zero perspective, no tilt, no keystone, no top view. Each object is a recessed part inside a dark metal rectangular aperture with fine steel rails top and bottom, locking lugs and industrial fasteners. Nothing projects outside its edges. Tiny bevel catching a light, shadows within the cavity. No decorative frames, chunky borders or icons. Ten razor-sharp complete even-sized apertures with a little plain BLACK space between them in a rigid 2 by 5 grid. All parts fill their aperture. Muted twilight charcoal, oxidized steel, scratched ivory edges, pinprick amber maintenance lamps, restrained small colored accents as specified. Carefully placed fine pixel clusters as in serious trading sim background detail. Light from upper left.
+Precisely THESE FIVE ROWS IN ORDER, each with a LEFT aperture and a RIGHT aperture:
+Row 1 left: small ship ion drive, a bank of four tall graphite cooling blades with thin ice-blue slits in between, a single red safety latch on the right. Row 1 right: two long horizontal bone-white pressure bottles tucked in their cradle, strapped with vermilion bands and little copper lines.
+Row 2 left: cargo frame with strong yellow diagonal crossed braces over indigo ribbed container walls. Row 2 right: a hybrid reactor with strong navy uprights and TWO dark square grilles with thin glowing blue horizontal slits, pale yellow warning stripe.
+Row 3 left: bank of copper U-shaped heat exchanger pipes recessed over iron heatsinks. Row 3 right: two rust-orange ribbed ore loaders with heavy dark vertical industrial braces and two yellow latches.
+Row 4 left: cryogenic chiller with a double horizontal run of dimly luminous ice-teal coils behind GRAPHITE VERTICAL radiator slats, sea green couplers at ends. Row 4 right: three pale ivory small pressurized cells held by sea-green clips, inside dark understructure.
+Row 5 left: recessed freight rack, warm orange low rectangular cargo cases behind dark bolted parallel retaining rails and little ivory locks. Row 5 right: a recessed propellant pod, two long horizontal metal cylinders with dark teal straps and copper fittings recessed into a charcoal trough.
+Make all five rows, NO additional objects, captions, outlines, title or numbers. Clear functional scale, visible dark gutters between all ten. Portrait canvas aspect ratio 4:5.
+```

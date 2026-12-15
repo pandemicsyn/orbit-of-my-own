@@ -413,28 +413,28 @@
     {
       "id": "ship.tern.docked",
       "category": "ship",
-      "canvas": "1585x992",
+      "canvas": "1981x793",
       "region": "shared",
-      "file": "SpaceTrader/Assets.xcassets/ship.tern.docked.imageset/ship_tern_docked.png",
-      "source": "SpaceTrader/Assets.xcassets/ship.tern.docked.imageset/ship_tern_docked.png",
+      "file": "SpaceTrader/Assets.xcassets/ship.tern.docked.imageset/ship_tern_docked_v2.png",
+      "source": "SpaceTrader/Assets.xcassets/ship.tern.docked.imageset/ship_tern_docked_v2.png",
       "alphaUsage": "transparent-cutout",
       "status": "in-game",
       "generationDate": "2026-12-15",
       "promptNotes": "ArtSource/SHIPS.md",
-      "review": "Factory paint, workshop fittings and station placement"
+      "review": "Transfer shuttle with a side airlock and recessed cabin glazing."
     },
     {
       "id": "ship.manta.docked",
       "category": "ship",
-      "canvas": "1774x887",
+      "canvas": "2172x724",
       "region": "shared",
-      "file": "SpaceTrader/Assets.xcassets/ship.manta.docked.imageset/ship_manta_docked.png",
-      "source": "SpaceTrader/Assets.xcassets/ship.manta.docked.imageset/ship_manta_docked.png",
+      "file": "SpaceTrader/Assets.xcassets/ship.manta.docked.imageset/ship_manta_docked_v2.png",
+      "source": "SpaceTrader/Assets.xcassets/ship.manta.docked.imageset/ship_manta_docked_v2.png",
       "alphaUsage": "transparent-cutout",
       "status": "in-game",
       "generationDate": "2026-12-15",
       "promptNotes": "ArtSource/SHIPS.md",
-      "review": "Factory paint, workshop fittings and station placement"
+      "review": "Long-range pressure hull with twin drive booms and a dorsal docking collar."
     },
     {
       "id": "ship.yoke.docked",
@@ -1369,6 +1369,19 @@
       "generationDate": "2026-12-14",
       "promptNotes": "ArtSource/SHIP_SYSTEMS.md",
       "review": "Transparent edges and corner pixels checked at source resolution"
+    },
+    {
+      "id": "ship.installed-equipment",
+      "category": "fitting",
+      "canvas": "1122x1402",
+      "region": "shared",
+      "file": "SpaceTrader/Assets.xcassets/ship.installed-equipment.imageset/ship_installed_equipment.png",
+      "source": "SpaceTrader/Assets.xcassets/ship.installed-equipment.imageset/ship_installed_equipment.png",
+      "alphaUsage": "opaque",
+      "status": "in-game",
+      "generationDate": "2026-12-15",
+      "promptNotes": "ArtSource/SHIP_SYSTEMS.md",
+      "review": "Two columns of five recessed equipment faces for installation on structural hardpoints."
     },
     {
       "id": "system.rime",
