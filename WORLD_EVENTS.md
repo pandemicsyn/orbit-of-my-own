@@ -48,6 +48,8 @@ A paid delivery into Ceres, including **Belt Three spares**, brings an invitatio
 
 ## Guarantees and timing
 
+The [Wire Library](ORBIT_CONTENT.md) accepts local story packs. An imported story can join a supported slot after the three opening reports. Disabling it stops future editions. The game preserves the exact text, effects and illustrations behind earlier reports.
+
 The exchange protects signed payouts, reserved space, accepted trajectories, tank prices and paid passenger itineraries. Propellant Cells in the cargo hold trade separately from the pump. A Starliner transports the captain and leaves every hull in its berth. Compare arrival against the delivery cutoff and check for a local ship before paying.
 
 A funded job needs stock, receiving space and a feasible loaded intercept on at least one stock ship. The buyer allows 15 days for loading and a further 15 days of arrival margin when checking a route. A buyer can increase base funding by up to half to cover an expensive burn. A ship already carrying freight may have less range. A remote quote never reserves stock. The buyer pays the highest applicable bonus once, then closes that order. Funded jobs outlive normal 90-day board refreshes.
@@ -62,4 +64,4 @@ At the same timestamp, the markets complete their interval, the courier settles 
 
 The [build guide](BUILDING.md) includes the full test commands. The [event survey](Packages/SpaceTraderKit/Sources/EconomyReport/EventSurvey.swift) follows four seeded calendars for 96 announcements apiece. It flies the funded orders in independent copies, then compares all thirteen stock hulls at each port during forecast, disruption and recovery. Read the [economy notes](ECONOMY_PLAN.md#verification-and-balance) for the sample conditions and limitations.
 
-The [story catalog](Packages/SpaceTraderKit/Sources/GameContent/WorldStories.swift) contains durations, affected goods, routes and resolution text. The [art notes](ArtSource/EVENTS.md) link the original illustrations.
+The [story catalog](Packages/SpaceTraderKit/Sources/GameContent/WorldStories.swift) and [Salvage dividend pack](Packages/SpaceTraderKit/Sources/GameContent/Resources/SalvageDividend.json) contain durations, affected goods, routes and resolution text. The [art notes](ArtSource/EVENTS.md) link the original illustrations.

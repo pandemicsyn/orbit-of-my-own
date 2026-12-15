@@ -69,7 +69,8 @@ extension WorldEventKind {
 extension WorldEvent {
     /// Keep the original filing on a receipt, even after the headline changes.
     func title(at time: GameTime) -> String {
-        switch (kind, phase(at: time)) {
+        if source?.isBundled == false { return headline }
+        return switch (kind, phase(at: time)) {
         case (.conveyor, .active): "Ceres ice line halted"
         case (.conveyor, .recovery), (.conveyor, .closed): "Ceres ice line reopens"
         case (.storm, .active): "Solar flare confirmed"
@@ -161,7 +162,7 @@ struct WireButton: View {
             HStack(spacing: 6) {
                 if let event = localReport {
                     let grade = event.intensity?.split(separator: " ").first.map { " " + $0 } ?? ""
-                    Text(event.kind.shortName.uppercased() + grade)
+                    Text((event.source?.isBundled == false ? "REPORT" : event.kind.shortName.uppercased()) + grade)
                         .foregroundStyle(event.tone(at: state.currentTime))
                     Rectangle().fill(PortPalette.seam).frame(width: 1, height: 15)
                 }
@@ -231,6 +232,7 @@ struct WireDispatch: View {
 /// confirmation. Orders shown here never reserve a place on the freight board.
 struct WireAdvisory: View {
     let state: GameState
+    let catalog: GameCatalog
     let destination: StationID
     let arrival: GameTime
     var offer: FreightOffer?
@@ -268,7 +270,7 @@ struct WireAdvisory: View {
         if let event = selected {
             Button { openWire(event) } label: {
                 HStack(spacing: 9) {
-                    Image(event.kind.art).resizable().interpolation(.none).scaledToFill()
+                    catalog.wireImage(event.kind, source: event.source).resizable().interpolation(.none).scaledToFill()
                         .frame(width: 51, height: 42).clipShape(ClippedPlate(cut: 4))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(event.title(at: state.currentTime)).font(.callout.bold()).foregroundStyle(PortPalette.keyLight)

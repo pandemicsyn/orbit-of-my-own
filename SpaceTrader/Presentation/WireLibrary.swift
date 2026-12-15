@@ -1,0 +1,165 @@
+import GameCore
+import ImageIO
+import SwiftUI
+import UniformTypeIdentifiers
+
+extension GameCatalog {
+    func wireImage(_ kind: WorldEventKind, source: StoryReference?) -> Image {
+        if let data = illustration(for: source),
+           let image = CGImageSourceCreateWithData(data as CFData, nil),
+           let frame = CGImageSourceCreateImageAtIndex(image, 0, nil) {
+            return Image(decorative: frame, scale: 1)
+        }
+        return Image(kind.art)
+    }
+}
+
+/// The picker grants access only for this read. Keep the exact bytes reviewed
+/// by the player, so replacing a file between preview and install has no effect.
+private struct PackReview {
+    let data: Data
+    let pin: ContentPin
+    let stories: [WorldStory]
+    let previous: Int?
+
+    init(_ url: URL, catalog: GameCatalog) throws {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let attributes = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard attributes.isRegularFile == true, let size = attributes.fileSize, size <= ContentPin.maximumBytes else {
+            throw ContentError("File", "Choose a JSON file up to 1 MiB.")
+        }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        data = try handle.read(upToCount: ContentPin.maximumBytes + 1) ?? Data()
+        let candidate = try catalog.installingContent(data)
+        guard let pin = candidate.currentPacks.first(where: { !catalog.currentPacks.contains($0) }) else {
+            throw ContentError("Pack", "Already installed.")
+        }
+        self.pin = pin
+        previous = catalog.currentPacks.first(where: { $0.id == pin.id })?.revision
+        stories = candidate.stories.filter { $0.source?.namespace == pin.id }
+    }
+}
+
+struct WireLibrary: View {
+    let store: GameStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var picking = false
+    @State private var review: PackReview?
+    @State private var failure: String?
+    @State private var receipt: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "books.vertical.fill").foregroundStyle(PortPalette.brass)
+                Text("WIRE LIBRARY").font(.system(size: 18, weight: .bold).width(.condensed)).tracking(1)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").frame(width: 38, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close library")
+            }
+            .padding(.horizontal, 18).padding(.vertical, 6).background(PortPalette.instrument)
+            DockRule()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let review {
+                        preview(review)
+                    } else {
+                        InstrumentLabel("This career  /  Story packs", tone: PortPalette.brass)
+                        Text("Enabled stories can appear in future editions. Published reports finish even if you disable a pack.")
+                            .font(.callout).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                        ForEach(store.catalog.currentPacks) { pin in
+                            DockRule()
+                            HStack {
+                                label(pin)
+                                Spacer()
+                                if pin.isBundled {
+                                    InstrumentLabel("Built in", tone: PortPalette.instrumentBlue)
+                                } else {
+                                    Toggle("Enable " + pin.title, isOn: Binding(
+                                        get: { pin.enabled }, set: { change(pin.id, enabled: $0) }
+                                    )).labelsHidden().toggleStyle(.switch).tint(PortPalette.good)
+                                }
+                            }
+                        }
+                    }
+                    if let receipt { Label(receipt, systemImage: "checkmark.circle").foregroundStyle(PortPalette.good) }
+                    if let failure { Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(PortPalette.warning) }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+            }
+            DockRule()
+            HStack(spacing: 12) {
+                if let review {
+                    Button("Cancel") { self.review = nil; failure = nil }.buttonStyle(StationKeyStyle())
+                    Button(review.previous == nil ? "Install pack" : "Install update") {
+                        do {
+                            try store.installContent(review.data)
+                            self.review = nil
+                            failure = nil
+                            receipt = "\(review.pin.title) saved with this career."
+                        } catch { failure = error.localizedDescription }
+                    }.buttonStyle(StationKeyStyle(primary: true))
+                } else {
+                    Button { picking = true } label: {
+                        Label("Import story pack…", systemImage: "square.and.arrow.down")
+                    }
+                    .buttonStyle(StationKeyStyle(primary: true))
+                    .disabled(!store.canSave)
+                    .accessibilityIdentifier("wire.import")
+                }
+            }.padding(16).background(PortPalette.instrument)
+        }
+        .foregroundStyle(PortPalette.ink).background(PortPalette.deepSteel)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { selection in
+            receipt = nil
+            failure = nil
+            do { review = try PackReview(selection.get(), catalog: store.catalog) }
+            catch { failure = error.localizedDescription }
+        }
+        #if os(macOS)
+        .frame(width: 500, height: 480)
+        #endif
+    }
+
+    private func label(_ pin: ContentPin) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(pin.title).font(.headline)
+            Text("\(pin.id)  ·  Rev \(pin.revision)").font(.caption.monospaced()).foregroundStyle(PortPalette.secondaryInk)
+            Text(pin.headlines.count == 1 ? pin.headlines[0] : "\(pin.headlines.count) stories")
+                .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+        }
+    }
+
+    private func preview(_ review: PackReview) -> some View {
+        Group {
+            InstrumentLabel("Review incoming pack", tone: PortPalette.brass)
+            label(review.pin)
+            if let previous = review.previous {
+                Text("Replaces revision \(previous) for future stories. Existing reports keep their original terms.")
+                    .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            }
+            ForEach(review.stories, id: \.source) { story in
+                DockRule()
+                Text(story.title).font(.headline)
+                Text(story.report).font(.callout).fixedSize(horizontal: false, vertical: true)
+                ForEach(story.impacts.indices, id: \.self) { index in
+                    let item = story.impacts[index]
+                    let flow = Double(item.supply - item.demand) / 1_000
+                    let rate = flow.formatted(.number.sign(strategy: .always()).precision(.fractionLength(0...3)))
+                    let batch = item.batch == 0 ? "" : "  ·  \(item.batch.formatted(.number.sign(strategy: .always()))) total"
+                    Text("\(store.catalog.portName(item.station))  /  \(store.catalog.good(item.commodity))  ·  \(rate)/day\(batch)")
+                        .font(.caption.monospaced()).foregroundStyle(PortPalette.instrumentBlue)
+                }
+            }
+        }
+    }
+
+    private func change(_ namespace: String, enabled: Bool) {
+        receipt = nil
+        failure = nil
+        do { try store.setContent(namespace, enabled: enabled) }
+        catch { failure = error.localizedDescription }
+    }
+}

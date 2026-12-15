@@ -140,7 +140,9 @@ struct BerthState: Equatable {
         leftStock = stock(stores.left)
         rightStock = stock(stores.right)
         let reports = state.weather(at: station.id)
-        events = Set(reports.map(\.kind))
+        // Imported stories borrow a calendar slot. They don't inherit the
+        // coolant shutdown or race lighting specific to a built-in report.
+        events = Set(reports.filter { $0.source?.isBundled != false }.map(\.kind))
         let draw = reports.first { $0.kind == .storm }?.impacts.first { $0.station == station.id }?.demand ?? 0
         // A single scale across the system. An extreme flare calls for
         // about 700 milliunits/day at Mercury, 174 at Ceres and 99 at Callisto.

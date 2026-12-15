@@ -138,14 +138,6 @@ extension ShippingNetwork {
                 orders: [.init("Relay first leg", id: "wire.relay-first-leg", mercury, venus, mail, 7, pay: 2_280, bonus: 420),
                          .init("Relay handoff", id: "wire.relay-handoff", venus, earth, mail, 10, pay: 1_910, bonus: 490),
                          .init("Relay sprint", id: "wire.relay-sprint", earth, mars, mail, 12, pay: 2_080, bonus: 560)]
-            ),
-            WorldStory(
-                .scrap, .system, "Salvage dividend",
-                "All six exchanges have agreed to grade retired hulls as iron ore. Breakers will sell their first cut in the outer ports. Expect cheaper ore as the scrap reaches the inner yards.",
-                update: "The salvage crews have opened the first hulls. Iron is reaching the outer exchanges first and moving inward. Check the local release date before loading ore.",
-                resolution: "The last retired hull has cleared the breakers. Ore buyers are looking to the mines again.",
-                lead: 300, duration: 710, recovery: 180,
-                impacts: ports.reversed().enumerated().map { .init($1, ore, supply: 260, batch: 140, delay: $0 * 74) }
             )
         ]
     }

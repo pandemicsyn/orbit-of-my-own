@@ -120,7 +120,7 @@ private struct TicketDesk: View {
                         }
                         AccountLine("At \(destination)", available.isEmpty ? "No ship · Arrive on foot" :
                                         available.map(\.displayName).joined(separator: ", "))
-                        WireAdvisory(state: harbor.state, destination: ticket.destination, arrival: ticket.arrival, passenger: true)
+                        WireAdvisory(state: harbor.state, catalog: harbor.catalog, destination: ticket.destination, arrival: ticket.arrival, passenger: true)
                         if ticket.affordable && !available.isEmpty {
                             DisclosureGroup("Forecast work at arrival") {
                                 ForEach(available, id: \.id) { ship in

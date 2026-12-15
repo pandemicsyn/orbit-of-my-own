@@ -94,7 +94,7 @@ struct PassengerTransitView: View {
                     .buttonStyle(StationKeyStyle()).accessibilityIdentifier("starliner.cancel")
                 }
                 DockRule()
-                WireAdvisory(state: store.state, destination: ticket.destination, arrival: ticket.arrival, passenger: true)
+                WireAdvisory(state: store.state, catalog: store.catalog, destination: ticket.destination, arrival: ticket.arrival, passenger: true)
                 AccountLine("Arrive \(catalog.portName(ticket.destination))", GameTimeText.stamp(ticket.arrival), color: PortPalette.brass)
                 if let id = ticket.parkedShip, let ship = store.state.player.ownedShips[id] {
                     AccountLine("Parked at \(catalog.portName(ticket.origin))", ship.displayName)

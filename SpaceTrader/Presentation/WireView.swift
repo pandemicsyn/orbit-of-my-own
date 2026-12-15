@@ -39,7 +39,12 @@ private struct Edition: Identifiable {
     let title, subtitle: String
     var story: WorldStory?
     var event: WorldEvent?
-    var id: String { event?.id ?? kind.rawValue }
+    var source: StoryReference? { event?.source ?? story?.source }
+    var id: String {
+        if let event { return event.id }
+        if let source, !source.isBundled { return "\(source.namespace)/\(source.story)" }
+        return kind.rawValue
+    }
 }
 
 struct WireView: View {
@@ -48,6 +53,7 @@ struct WireView: View {
     let close: () -> Void
     @State private var channel: WireChannel
     @State private var selected: String?
+    @State private var showingLibrary = false
     @Environment(\.dynamicTypeSize) private var textSize
     private var state: GameState { store.state }
 
@@ -67,10 +73,14 @@ struct WireView: View {
         if channel == .guide {
             let kinds: [WorldEventKind] = [.storm, .strike, .printer, .dust, .conveyor, .lift, .relay, .foundry,
                                            .festival, .ice, .orchard, .yard, .convoy, .migration, .scrap, .heat]
-            return kinds.compactMap { kind in
-                guard let story = store.catalog.stories.first(where: { $0.kind == kind }) else { return nil }
+            let stories = store.catalog.stories
+            let guides: [Edition] = kinds.compactMap { kind in
+                guard let story = stories.first(where: { $0.kind == kind && $0.source?.isBundled != false }) else { return nil }
                 return Edition(kind: kind, title: kind.guideTitle,
                                subtitle: kind.isBreakthrough ? "Breakthrough" : story.scope.rawValue, story: story)
+            }
+            return guides + stories.filter { $0.source?.isBundled == false }.map {
+                Edition(kind: $0.kind, title: $0.title, subtitle: "Pack  ·  " + $0.scope.rawValue, story: $0)
             }
         }
         let news = (state.world?.history ?? []).filter { (channel == .live) == ($0.endsAt > state.currentTime) }
@@ -130,6 +140,7 @@ struct WireView: View {
         .foregroundStyle(PortPalette.ink)
         .tint(PortPalette.brass)
         .accessibilityAction(.escape, close)
+        .sheet(isPresented: $showingLibrary) { WireLibrary(store: store) }
         .selectionSound(selected)
         .sensoryFeedback(.selection, trigger: selected)
     }
@@ -148,9 +159,18 @@ struct WireView: View {
                     channels.frame(maxWidth: short ? 310 : 419)
                     Spacer(minLength: 0)
                 }
-                Text(GameTimeText.day(state.currentTime).uppercased())
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .foregroundStyle(PortPalette.secondaryInk)
+                if !short {
+                    Text(GameTimeText.day(state.currentTime).uppercased())
+                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .foregroundStyle(PortPalette.secondaryInk)
+                }
+                Button { showingLibrary = true } label: {
+                    Image(systemName: "books.vertical").font(.system(size: 17, weight: .semibold))
+                        .frame(width: 32, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(PortPalette.keyLight)
+                .accessibilityLabel("Wire library").accessibilityIdentifier("wire.library")
+                .help("Wire library · Import and manage story packs")
                 Button(action: close) {
                     Image(systemName: "xmark").font(.system(size: 15, weight: .bold))
                         .frame(width: 36, height: 44).contentShape(Rectangle())
@@ -233,7 +253,7 @@ struct WireView: View {
             selected = row.id
         } label: {
             HStack(spacing: roomy ? 12 : 8) {
-                Image(row.kind.art).resizable().interpolation(.none).scaledToFill()
+                store.catalog.wireImage(row.kind, source: row.source).resizable().interpolation(.none).scaledToFill()
                     .frame(width: roomy ? 81 : 49, height: roomy ? 58 : 46)
                     .clipShape(ClippedPlate(cut: 4))
                     .overlay { ClippedPlate(cut: 4).stroke(active ? PortPalette.brass : PortPalette.seam) }
@@ -274,7 +294,8 @@ struct WireView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(PortPalette.instrument)
                 }
-                WireCover(kind: row.kind, caption: coverCaption(row), title: row.title, wide: wide, short: short)
+                WireCover(image: store.catalog.wireImage(row.kind, source: row.source),
+                          caption: coverCaption(row), title: row.title, wide: wide, short: short)
                 if let event = row.event {
                     WireReport(store: store, event: event, request: request, wide: wide, close: close)
                 } else if let story = row.story {
@@ -310,7 +331,7 @@ struct WireView: View {
 }
 
 private struct WireCover: View {
-    let kind: WorldEventKind
+    let image: Image
     let caption, title: String
     let wide: Bool
     let short: Bool
@@ -321,7 +342,7 @@ private struct WireCover: View {
             .frame(maxWidth: .infinity)
             .background {
                 GeometryReader { proxy in
-                    Image(kind.art).resizable().interpolation(.none).scaledToFill()
+                    image.resizable().interpolation(.none).scaledToFill()
                         .frame(width: proxy.size.width, height: proxy.size.height).clipped()
                 }
             }

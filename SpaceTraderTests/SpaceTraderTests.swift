@@ -789,7 +789,7 @@ struct SpaceTraderTests {
         #expect(archived.count == 1)
         let copy = try #require(archived.first)
         #expect(try Data(contentsOf: copy) == original)
-        #expect(try repository.load() == .loaded(SaveEnvelope(savedAtUnixSeconds: 1_000, state: store.state)))
+        #expect(try repository.load() == .loaded(SaveEnvelope(savedAtUnixSeconds: 1_000, state: store.state, catalog: store.catalog)))
     }
 
     @Test @MainActor
@@ -1235,6 +1235,49 @@ private final class MemoryRepository: GameSaveRepository, @unchecked Sendable {
 }
 
 private enum TestPersistenceError: Error { case failed }
+
+@MainActor
+struct OrbitLibraryTests {
+    private let content = Data("""
+        {"schemaVersion":1,"namespace":"union.line","revision":1,"title":"Foundry news","stories":[{
+            "id":"new-shift","headline":"New shift","slot":"heat","scope":"Station",
+            "report":"Hiring furnace operators.","update":"The new line is open.","resolution":"Work complete.",
+            "leadDays":20,"durationDays":140,"recoveryDays":50,
+            "impacts":[{"station":"station.mars-arcadia-exchange","commodity":"commodity.ore","demandMilliPerDay":125}]
+        }]}
+        """.utf8)
+
+    @Test func importAndDisableCommitOnlyAfterSuccessfulPersistence() throws {
+        let repository = MemoryRepository(loadResult: .missing)
+        let clock = FixedClock(now: 100)
+        let store = GameStore(scenario: GameContent.coreLoop, repository: repository, clock: clock)
+        let baseline = store.catalog
+        let forecasts = store.forecasts
+        #expect(throws: ContentError.self) { try store.installContent(Data("{}".utf8)) }
+        #expect(repository.writes == 0)
+        repository.failSaves = true
+        #expect(throws: ContentError.self) { try store.installContent(content) }
+        #expect(store.catalog == baseline)
+        #expect(store.forecasts === forecasts)
+        repository.failSaves = false
+        try store.installContent(content)
+        #expect(store.forecasts !== forecasts)
+        #expect(store.catalog.stories.count == baseline.stories.count + 1)
+        #expect(repository.writes == 1)
+        #expect(repository.savedEnvelope?.contentPacks == store.catalog.contentPacks)
+        repository.loadResult = .loaded(try #require(repository.savedEnvelope))
+        let restored = GameStore(scenario: GameContent.coreLoop, repository: repository, clock: clock)
+        #expect(restored.catalog == store.catalog)
+        repository.failSaves = true
+        #expect(throws: ContentError.self) { try restored.setContent("union.line", enabled: false) }
+        #expect(restored.catalog == store.catalog)
+        repository.failSaves = false
+        try restored.setContent("union.line", enabled: false)
+        #expect(restored.catalog.stories == baseline.stories)
+        #expect(repository.savedEnvelope?.contentPacks == restored.catalog.contentPacks)
+        #expect(restored.state == store.state)
+    }
+}
 
 extension SpaceTraderTests {
     @MainActor

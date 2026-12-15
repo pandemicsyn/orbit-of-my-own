@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "namespace": "arcadia.works",
+  "revision": 1,
+  "title": "Arcadia workshops",
+  "stories": [
+    {
+      "id": "late-shift",
+      "headline": "Arcadia adds a night shift",
+      "slot": "heat",
+      "scope": "Station",
+      "leadDays": 60,
+      "durationDays": 180,
+      "recoveryDays": 40,
+      "report": "The foundry has advertised for a third crew.",
+      "update": "The electric furnaces are running around the clock.",
+      "resolution": "The foundry has filled its order book.",
+      "impacts": [
+        {
+          "station": "station.mars-arcadia-exchange",
+          "commodity": "commodity.ore",
+          "demandMilliPerDay": 140
+        }
+      ]
+    }
+  ]
+}

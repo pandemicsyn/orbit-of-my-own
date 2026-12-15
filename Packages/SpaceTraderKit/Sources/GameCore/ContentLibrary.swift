@@ -1,0 +1,117 @@
+import Foundation
+
+public extension GameCatalog {
+    /// Superseded revisions stay in the save for previously published news.
+    /// Only the most recent revision can appear in the active calendar.
+    var currentPacks: [ContentPin] {
+        contentPacks.filter { pin in !contentPacks.contains { $0.id == pin.id && $0.revision > pin.revision } }
+    }
+
+    func illustration(for reference: StoryReference?) -> Data? {
+        guard let reference,
+              let pack = contentPacks.first(where: { $0.id == reference.namespace && $0.revision == reference.revision }),
+              let id = pack.document.stories.first(where: { $0.id == reference.story })?.artwork else { return nil }
+        return pack.document.assets?.first(where: { $0.id == id })?.png
+    }
+
+    func installingContent(_ data: Data) throws -> Self {
+        let pin = try ContentPin(data)
+        guard !pin.isBundled else { throw ContentError("namespace", "The orbit namespace belongs to the game.") }
+        return try adding(pin)
+    }
+
+    func settingContent(_ namespace: String, enabled: Bool) throws -> Self {
+        var pins = contentPacks
+        guard let current = currentPacks.first(where: { $0.id == namespace }), !current.isBundled,
+              let index = pins.firstIndex(of: current) else { throw ContentError("namespace", "Unknown or built-in pack.") }
+        pins[index].enabled = enabled
+        return try resolving(pins)
+    }
+}
+
+extension GameCatalog {
+    package func installingBundledPack(_ data: Data) throws -> Self {
+        let pin = try ContentPin(data)
+        guard pin.isBundled else { throw ContentError("namespace", "Missing built-in namespace.") }
+        return try adding(pin)
+    }
+
+    private func adding(_ pin: ContentPin) throws -> Self {
+        var pins = contentPacks
+        if let previous = currentPacks.first(where: { $0.id == pin.id }) {
+            guard pin.revision > previous.revision else {
+                throw ContentError("revision", "\(pin.id) already has revision \(previous.revision). Increase the revision to update it.")
+            }
+            for index in pins.indices where pins[index].id == pin.id { pins[index].enabled = false }
+        }
+        pins.append(pin)
+        return try resolving(pins)
+    }
+
+    /// Rebuild on a copy. Validate even disabled definitions so a damaged save
+    /// cannot hide an invalid dependency or illustration until it is used.
+    package func resolving(_ pins: [ContentPin]) throws -> Self {
+        guard pins.count <= 32 else { throw ContentError("Pack library", "A career can pin up to 32 revisions.") }
+        var latest = [String: ContentPin]()
+        var editions = Set<String>()
+        var size = 0
+        var compiled: [WorldStory] = []
+        let ordered = pins.sorted { ($0.id, $0.revision) < ($1.id, $1.revision) }
+        for required in contentPacks where required.isBundled && !ordered.contains(where: { $0.id == required.id }) {
+            throw ContentError(required.id, "Missing built-in pack.")
+        }
+        for pin in ordered {
+            let bytes = try pin.encoded()
+            size += bytes.count
+            guard bytes.count <= ContentPin.maximumBytes, size <= 4 * ContentPin.maximumBytes else {
+                throw ContentError(pin.id, "The pack library exceeds its storage allowance.")
+            }
+            guard pin.checksum == ContentPin.digest(bytes) else { throw ContentError(pin.id, "Damaged pack checksum.") }
+            guard editions.insert("\(pin.id)@\(pin.revision)").inserted else {
+                throw ContentError(pin.id, "Duplicate revision.")
+            }
+            guard latest[pin.id]?.enabled != true else { throw ContentError(pin.id, "An older revision is still enabled.") }
+            guard !pin.isBundled || (pin.id == "orbit.salvage" && pin.enabled) else {
+                throw ContentError(pin.id, "Invalid built-in pack.")
+            }
+            latest[pin.id] = pin
+            let stories = try pin.document.compile(in: self)
+            if pin.enabled { compiled.append(contentsOf: stories) }
+        }
+
+        var visiting = Set<String>(), done = Set<String>()
+        func visit(_ pin: ContentPin) throws {
+            if done.contains(pin.id) { return }
+            guard visiting.insert(pin.id).inserted else { throw ContentError(pin.id + ".requires", "Circular dependency.") }
+            var dependencies = Set<String>()
+            for dep in pin.document.requires ?? [] {
+                let path = pin.id + ".requires"
+                guard dependencies.insert(dep.namespace).inserted else { throw ContentError(path, "Duplicate dependency.") }
+                guard let required = latest[dep.namespace], dep.minimumRevision > 0,
+                      required.revision >= dep.minimumRevision else {
+                    throw ContentError(path, "Requires \(dep.namespace) revision \(dep.minimumRevision) or later.")
+                }
+                guard !pin.enabled || required.enabled else { throw ContentError(path, "Enable \(dep.namespace) first.") }
+                try visit(required)
+            }
+            visiting.remove(pin.id)
+            done.insert(pin.id)
+        }
+        for key in latest.keys.sorted() {
+            if let pin = latest[key] { try visit(pin) }
+        }
+        var copy = self
+        copy.contentPacks = ordered
+        copy.stories.removeAll { $0.source != nil }
+        copy.stories += compiled
+        return copy
+    }
+
+    func definition(for reference: StoryReference) throws -> WorldStory {
+        guard let pin = contentPacks.first(where: { $0.id == reference.namespace && $0.revision == reference.revision }),
+              let story = pin.document.stories.first(where: { $0.id == reference.story }) else {
+            throw ContentError("Wire", "A published story is missing from its pack.")
+        }
+        return try story.compile(in: self, field: reference.story, reference: reference)
+    }
+}

@@ -20,6 +20,20 @@ extension GameState {
         var totalBudget: Int128 = 0
         var totalDays: Int128 = 0
         for event in world.history {
+            if let source = event.source {
+                let definition = try catalog.definition(for: source)
+                let impacts = event.impacts.map { item in
+                    MarketImpact(item.station, item.commodity, supply: item.supply, demand: item.demand,
+                                 batch: item.batch, delay: item.delay)
+                }
+                guard definition.kind == event.kind, definition.scope == event.scope,
+                      definition.title == event.headline, definition.report == event.report,
+                      definition.update == event.update, definition.resolution == event.resolution,
+                      definition.impacts == impacts, event.orders.isEmpty, event.repairDays.isEmpty,
+                      event.startsAt == event.announcedAt.addingDays(definition.lead),
+                      (90...110).contains(where: { event.startsAt.addingDays(definition.duration * $0 / 100) == event.recoversAt }),
+                      event.endsAt == event.recoversAt.addingDays(definition.recovery) else { throw invalid }
+            }
             guard event.announcedAt >= world.epoch, event.announcedAt <= currentTime,
                   event.id == "wire.\(event.kind.rawValue).\(event.announcedAt.elapsedSeconds)",
                   event.announcedAt < event.startsAt, event.startsAt <= event.recoversAt, event.recoversAt < event.endsAt,

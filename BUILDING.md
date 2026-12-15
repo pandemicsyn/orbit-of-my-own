@@ -48,6 +48,8 @@ SPACE_TRADER_ECONOMY_SWEEP=1 SPACE_TRADER_ORBIT_SWEEP=1 swift test -c release --
 
 The app writes `SpaceTrader/captain-v5.json` in Application Support after the first signature. Older save files stay in place. An unsigned draft has no saved balance or running clock.
 
+The optional `contentPacks` field pins each career’s [Wire library](ORBIT_CONTENT.md). An existing v5 save acquires the bundled definitions on its next successful checkpoint. Restore validates all pinned revisions before advancing offline time.
+
 If the current file cannot be restored, the license office shows a warning. Signing a new captain first copies the rejected file beside it as `captain-v5.recovery-<UUID>.json`. A failed copy leaves the original intact and blocks writes until the copy succeeds. These files may contain the captain’s name and callsign. Use a disposable test repository when checking recovery.
 
 ## Isolated native tests

@@ -205,7 +205,7 @@ struct VoyageLedgerView: View {
                 ?? dock.dispatch?.event ?? dock.state.news(at: dock.port).first {
                 Button { openWire(event, dock: dock) } label: {
                     HStack(spacing: 10) {
-                        Image(event.kind.art).resizable().interpolation(.none).scaledToFill()
+                        dock.catalog.wireImage(event.kind, source: event.source).resizable().interpolation(.none).scaledToFill()
                             .frame(width: 62, height: 42).clipShape(ClippedPlate(cut: 4))
                         VStack(alignment: .leading, spacing: 3) {
                             InstrumentLabel("System Wire", tone: PortPalette.keyLight)

@@ -1,6 +1,6 @@
 # Orbit Evolution Roadmap
 
-**Proposed · December 2026.** A captain returning to Ceres after fifty years should recognize the station, discover a few new trades and be able to find out what happened. Some of it should be their fault.
+**In progress · December 2026.** A captain returning to Ceres after fifty years should recognize the station, discover a few new trades and be able to find out what happened. Some of it should be their fault.
 
 This is the companion to the [game roadmap](ROADMAP.md). It covers how the universe changes over a career and how a player, a designer or an outside agent can give it new material. The game runs the economy and keeps the history, even if the author never connects again.
 
@@ -37,14 +37,14 @@ Stages 1–3 deliver the first playable surprise. Stages 4–6 give the universe
 
 ### 1. Load one event as data
 
-**First change.** Express [Salvage dividend](Packages/SpaceTraderKit/Sources/GameContent/WorldStories.swift) as a versioned JSON fixture. Run it through the same market code as the shipped story. Compare the staggered ore releases, bids, recovery and final inventories under identical seeds. Leave the rest of the catalog in Swift while the format settles.
+**Playable.** [Salvage dividend](Packages/SpaceTraderKit/Sources/GameContent/Resources/SalvageDividend.json) ships as data. Open **System Wire → Wire Library** to [try a local story pack](ORBIT_CONTENT.md). The rest of the original catalog remains in Swift.
 
 - Give each pack a namespace, revision, schema version, dependencies and asset checksums. Resolve stable IDs against the [game catalog](Packages/SpaceTraderKit/Sources/GameCore/ContentDefinitions.swift). Keep authored definitions separate from live inventory, receipts and ownership.
 - Give stories their own IDs independent of the [16 built-in event kinds](Packages/SpaceTraderKit/Sources/GameCore/WorldEvent.swift). An author can combine supported effects into a new story without recompiling. A genuinely new mechanic still needs game code.
 - Validate units, ranges, references, dependency cycles, duplicate IDs, asset sizes and supported effects before installation. Reject the whole change with a useful field error if anything fails. Content is data. It cannot run scripts.
 - Extend the [save envelope](Packages/SpaceTraderKit/Sources/GamePersistence/SaveEnvelope.swift) to pin the exact definitions and assets each universe needs. Restore them before validation and offline catch-up. Keep the previous checkpoint until an upgrade succeeds. Disabling a pack stops new work while existing obligations and history retain their definitions.
 
-**Ready when** a saved career reopens offline after the source pack disappears, a bad import leaves the career untouched and a career with no packs produces the same results as today.
+**Verified.** [Content tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/OrbitContentTests.swift) compare the original and imported ore releases across four seeds, including staggered arrivals, bids and recovery. An upgraded or disabled pack preserves published stories when reopening offline. Rejected imports and failed writes leave the previous library active.
 
 ### 2. Give the simulation a memory
 

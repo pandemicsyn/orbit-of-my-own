@@ -475,6 +475,10 @@ public enum GameContent {
         }
         // These definitions ship together. Catch conflicting content at assembly.
         do {
+            guard let source = Bundle.module.url(forResource: "SalvageDividend", withExtension: "json") else {
+                preconditionFailure("Missing SalvageDividend.json in GameContent")
+            }
+            catalog = try catalog.installingBundledPack(Data(contentsOf: source))
             try catalog.validateFreight()
             try catalog.validateStarts()
         } catch { preconditionFailure("Invalid shipping network: \(error)") }

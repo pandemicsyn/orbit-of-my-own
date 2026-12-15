@@ -90,7 +90,9 @@ final class GameStore {
         return forecasts
     }
 
-    let catalog: GameCatalog
+    private(set) var catalog: GameCatalog {
+        didSet { cachedForecasts = nil }
+    }
     let transferPlanner: GameTransferPlanner
     private(set) var lastResult: CommandResult?
     private(set) var lastEvents: [GameEvent] = []
@@ -316,7 +318,7 @@ final class GameStore {
         if let saved = backgroundedAt {
             backgroundedAt = nil
             do {
-                try reconcile(SaveEnvelope(savedAtUnixSeconds: saved, state: state))
+                try reconcile(SaveEnvelope(savedAtUnixSeconds: saved, state: state, catalog: catalog))
             } catch {
                 persistenceNotice = .resumeFailed(error.localizedDescription)
             }
@@ -401,7 +403,32 @@ final class GameStore {
     @discardableResult
     func saveCurrentState() -> Bool {
         guard canSave else { return false }
-        return persist(SaveEnvelope(savedAtUnixSeconds: backgroundedAt ?? clock.nowUnixSeconds(), state: state))
+        return persist(SaveEnvelope(savedAtUnixSeconds: backgroundedAt ?? clock.nowUnixSeconds(), state: state, catalog: catalog))
+    }
+
+    /// A failed checkpoint must leave the active library and career alone.
+    /// Rebuild from the latest catalog at commit time, even after a preview.
+    func installContent(_ data: Data) throws {
+        try commitLibrary(catalog.installingContent(data))
+    }
+
+    func setContent(_ namespace: String, enabled: Bool) throws {
+        try commitLibrary(catalog.settingContent(namespace, enabled: enabled))
+    }
+
+    private func commitLibrary(_ candidate: GameCatalog) throws {
+        guard canSave else { throw ContentError("Career", "Sign a license before installing a pack.") }
+        if isClockRunning {
+            let now = uptime()
+            let fraction = synchronize(at: now)
+            resetClock(at: now, fraction: fraction)
+        }
+        let updated = SaveEnvelope(savedAtUnixSeconds: backgroundedAt ?? clock.nowUnixSeconds(),
+                                   state: state, catalog: candidate)
+        guard persist(updated) else {
+            throw ContentError("Career", "Could not save this change. The previous library is still active.")
+        }
+        catalog = candidate
     }
 
     @discardableResult
@@ -463,6 +490,7 @@ final class GameStore {
             commandHandler: commandHandler
         )
 
+        catalog = summary.catalog
         state = summary.state
         lastEvents = summary.events
         captureArrival(from: summary.events)

@@ -55,6 +55,7 @@
 		B000000000000000000002F9 /* StationProjects.swift in Sources */ = {isa = PBXBuildFile; fileRef = B000000000000000000001F9 /* StationProjects.swift */; };
 		B00000000000000000000241 /* WireReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000141 /* WireReport.swift */; };
 		B00000000000000000000240 /* WireView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000140 /* WireView.swift */; };
+		5A897523E51B8084B7E5C101 /* WireLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */; };
 		B00000000000000000000281 /* CaptainRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000181 /* CaptainRegistry.swift */; };
 		B00000000000000000000282 /* CaptainLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000182 /* CaptainLog.swift */; };
 		C00000000000000000000283 /* OrderControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000183 /* OrderControls.swift */; };
@@ -150,6 +151,7 @@
 		B000000000000000000001F9 /* StationProjects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StationProjects.swift; sourceTree = "<group>"; };
 		B00000000000000000000141 /* WireReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireReport.swift; sourceTree = "<group>"; };
 		B00000000000000000000140 /* WireView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireView.swift; sourceTree = "<group>"; };
+		0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireLibrary.swift; sourceTree = "<group>"; };
 		B00000000000000000000181 /* CaptainRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptainRegistry.swift; sourceTree = "<group>"; };
 		B00000000000000000000182 /* CaptainLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptainLog.swift; sourceTree = "<group>"; };
 		C00000000000000000000183 /* OrderControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderControls.swift; sourceTree = "<group>"; };
@@ -299,6 +301,7 @@
 				B000000000000000000001F9 /* StationProjects.swift */,
 				B00000000000000000000141 /* WireReport.swift */,
 				B00000000000000000000140 /* WireView.swift */,
+				0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */,
 				B00000000000000000000181 /* CaptainRegistry.swift */,
 				B00000000000000000000182 /* CaptainLog.swift */,
 				C00000000000000000000183 /* OrderControls.swift */,
@@ -505,6 +508,7 @@
 				B000000000000000000002F9 /* StationProjects.swift in Sources */,
 				B00000000000000000000241 /* WireReport.swift in Sources */,
 				B00000000000000000000240 /* WireView.swift in Sources */,
+				5A897523E51B8084B7E5C101 /* WireLibrary.swift in Sources */,
 				B00000000000000000000281 /* CaptainRegistry.swift in Sources */,
 				B00000000000000000000282 /* CaptainLog.swift in Sources */,
 				C00000000000000000000283 /* OrderControls.swift in Sources */,

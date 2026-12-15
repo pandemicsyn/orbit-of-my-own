@@ -26,7 +26,7 @@ private extension WorldEvent {
         }
         let date = moved(announcedAt)
         return Self(
-            id: "wire.\(kind.rawValue).\(date.elapsedSeconds)", kind: kind, scope: scope, headline: headline,
+            id: "wire.\(kind.rawValue).\(date.elapsedSeconds)", source: source, kind: kind, scope: scope, headline: headline,
             report: report, update: update, resolution: resolution, intensity: intensity, announcedAt: date,
             startsAt: moved(startsAt), recoversAt: moved(recoversAt), endsAt: moved(endsAt), impacts: impacts
         )

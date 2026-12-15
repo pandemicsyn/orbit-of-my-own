@@ -82,6 +82,7 @@ public struct ResponseOrder: Codable, Equatable, Sendable {
 
 /// A story can have several locations. The calendar picks one eligible edition.
 public struct WorldStory: Codable, Equatable, Sendable {
+    public internal(set) var source: StoryReference?
     public let kind: WorldEventKind
     public let scope: EventScope
     public let title, report, update, resolution: String
@@ -119,6 +120,7 @@ public struct EventDelivery: Codable, Equatable, Sendable, Identifiable {
 /// never reprice a signed load, including after a save and relaunch.
 public struct WorldEvent: Codable, Equatable, Identifiable, Sendable {
     public let id: String
+    public internal(set) var source: StoryReference?
     public let kind: WorldEventKind
     public let scope: EventScope
     public let headline, report, update, resolution: String

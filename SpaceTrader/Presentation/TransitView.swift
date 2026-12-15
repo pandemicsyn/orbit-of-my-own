@@ -83,7 +83,7 @@ struct TransitView: View {
                 )
 
                 TravelSpeed(store: store)
-                WireAdvisory(state: store.state, destination: journey.destination, arrival: journey.arrivesAt, offer: journey.manifest.contract)
+                WireAdvisory(state: store.state, catalog: store.catalog, destination: journey.destination, arrival: journey.arrivesAt, offer: journey.manifest.contract)
                 Divider().overlay(PortPalette.seam)
                 manifest
                 Divider().overlay(PortPalette.seam)

@@ -70,6 +70,7 @@ public struct WorldCalendar: Codable, Equatable, Sendable {
         for kind in deck {
             let editions = catalog.stories.filter { story in
                 guard story.kind == kind, story.lead > 0, story.duration >= 45, story.recovery > 0,
+                      index >= 3 || story.source == nil,
                       !story.impacts.isEmpty, story.impacts.allSatisfy({ impact in
                           catalog.stations[impact.station]?.marketRules[impact.commodity] != nil
                       }) else { return false }
@@ -127,7 +128,7 @@ public struct WorldCalendar: Codable, Equatable, Sendable {
             return impact
         }
         var event = WorldEvent(
-            id: id, kind: story.kind, scope: story.scope, headline: story.title,
+            id: id, source: story.source, kind: story.kind, scope: story.scope, headline: story.title,
             report: story.report, update: story.update, resolution: story.resolution,
             intensity: story.kind == .storm ? flare.0 : nil,
             announcedAt: now, startsAt: start, recoversAt: recovery, endsAt: end, impacts: impacts

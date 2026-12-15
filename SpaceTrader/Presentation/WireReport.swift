@@ -9,12 +9,13 @@ struct WireGuide: View {
     let wide: Bool
 
     var body: some View {
-        let editions = catalog.stories.filter { $0.kind == story.kind }
+        let imported = story.source?.isBundled == false
+        let editions = imported ? [story] : catalog.stories.filter { $0.kind == story.kind && $0.source?.isBundled != false }
         let ports = editions.flatMap(\.impacts).map(\.station)
         let items = editions.flatMap(\.impacts).map(\.commodity)
         let goods = Set(items).sorted { catalog.good($0) < catalog.good($1) }
         VStack(alignment: .leading, spacing: 16) {
-            Text(story.kind.tip)
+            Text(imported ? story.report : story.kind.tip)
                 .font(.system(size: wide ? 17 : 16, weight: .medium))
                 .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
             DockRule()

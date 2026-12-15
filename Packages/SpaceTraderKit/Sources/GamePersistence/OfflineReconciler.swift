@@ -31,6 +31,7 @@ public struct OfflineReconciliationSummary: Equatable, Sendable {
     public var wasCapped: Bool
     public var events: [GameEvent]
     public var envelope: SaveEnvelope
+    public var catalog: GameCatalog
 
     public var state: GameState { envelope.state }
 
@@ -39,13 +40,15 @@ public struct OfflineReconciliationSummary: Equatable, Sendable {
         advancedGameSeconds: Int64,
         wasCapped: Bool,
         events: [GameEvent],
-        envelope: SaveEnvelope
+        envelope: SaveEnvelope,
+        catalog: GameCatalog
     ) {
         self.elapsedRealSeconds = elapsedRealSeconds
         self.advancedGameSeconds = advancedGameSeconds
         self.wasCapped = wasCapped
         self.events = events
         self.envelope = envelope
+        self.catalog = catalog
     }
 }
 
@@ -82,7 +85,7 @@ public struct OfflineReconciler: Sendable {
 
     public func reconcile(
         _ loadedEnvelope: SaveEnvelope,
-        catalog: GameCatalog,
+        catalog base: GameCatalog,
         commandHandler: any GameCommandHandling
     ) throws -> OfflineReconciliationSummary {
         guard (rateOverride ?? 0) >= 0, (maxOfflineGameSeconds ?? 0) >= 0 else {
@@ -90,11 +93,21 @@ public struct OfflineReconciler: Sendable {
         }
 
         let saved: GameState
+        let catalog: GameCatalog
         do {
             guard loadedEnvelope.schemaVersion == SaveEnvelope.currentSchemaVersion else {
                 throw CommandRejection(reason: .invalidState, message: "This career uses a different save format.")
             }
+            if let pins = loadedEnvelope.contentPacks {
+                catalog = try base.resolving(pins)
+            } else {
+                catalog = base
+            }
             saved = try loadedEnvelope.state.restored(in: catalog)
+        } catch let error as ContentError {
+            throw OfflineReconciliationError.commandRejected(
+                CommandRejection(reason: .invalidState, message: error.localizedDescription)
+            )
         } catch let error as CommandRejection {
             throw OfflineReconciliationError.commandRejected(error)
         }
@@ -123,8 +136,9 @@ public struct OfflineReconciler: Sendable {
                 events: [],
                 envelope: SaveEnvelope(
                     savedAtUnixSeconds: checkpointUnixSeconds,
-                    state: saved
-                )
+                    state: saved, catalog: catalog
+                ),
+                catalog: catalog
             )
         }
 
@@ -153,8 +167,9 @@ public struct OfflineReconciler: Sendable {
             events: transition.events,
             envelope: SaveEnvelope(
                 savedAtUnixSeconds: checkpointUnixSeconds,
-                state: transition.state
-            )
+                state: transition.state, catalog: catalog
+            ),
+            catalog: catalog
         )
     }
 

@@ -221,7 +221,7 @@ struct TransferPlannerView: View {
                         if preview == nil {
                             if let station {
                                 let trip = later ?? selected
-                                WireAdvisory(state: store.state, destination: station.id,
+                                WireAdvisory(state: store.state, catalog: store.catalog, destination: station.id,
                                              arrival: GameTime(elapsedSeconds: trip.arrivalElapsedSeconds),
                                              offer: offer, withinTank: trip.withinTank)
                             }
