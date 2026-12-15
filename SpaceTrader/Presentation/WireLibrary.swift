@@ -143,7 +143,7 @@ struct WireLibrary: View {
             catch { failure = error.localizedDescription }
         }
         #if os(macOS)
-        .frame(width: 500, height: 480)
+        .frame(width: 500, height: 520)
         #endif
     }
 
@@ -196,6 +196,7 @@ struct WireLibrary: View {
                         }
                     } catch { failure = error.localizedDescription }
                 }.buttonStyle(StationKeyStyle(primary: true))
+                    .disabled(!store.canSave)
             } else {
                 Button { picking = true } label: {
                     Label("Import story pack…", systemImage: "square.and.arrow.down")
@@ -211,8 +212,11 @@ struct WireLibrary: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(pin.title).font(.headline)
             Text("\(pin.id)  ·  Rev \(pin.revision)").font(.caption.monospaced()).foregroundStyle(PortPalette.secondaryInk)
-            Text(pin.headlines.count == 1 ? pin.headlines[0] : "\(pin.headlines.count) stories")
-                .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            if pin.headlines.count > 1 {
+                Text("\(pin.headlines.count) stories").font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            } else if let headline = pin.headlines.first, headline != pin.title, review == nil {
+                Text(headline).font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            }
         }
     }
 
@@ -220,6 +224,10 @@ struct WireLibrary: View {
         Group {
             InstrumentLabel("Review incoming pack", tone: PortPalette.brass)
             label(review.pin)
+            if !store.canSave {
+                Text("Temporary captains can preview packs. Install from your main career.")
+                    .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            }
             if let previous = review.previous {
                 Text("Replaces revision \(previous) for future stories. Existing reports keep their original terms.")
                     .font(.callout).foregroundStyle(PortPalette.secondaryInk)
@@ -231,11 +239,11 @@ struct WireLibrary: View {
                     review.candidate.wireImage(.yard, source: source)
                         .resizable().interpolation(.none).scaledToFit().frame(maxHeight: 160).accessibilityHidden(true)
                 }
-                CampaignReview(arc: arc, catalog: review.candidate)
+                CampaignReview(arc: arc, catalog: review.candidate, showTitle: arc.title != review.pin.title)
             }
             ForEach(review.stories, id: \.source) { story in
                 DockRule()
-                Text(story.title).font(.headline)
+                if story.title != review.pin.title { Text(story.title).font(.headline) }
                 if review.candidate.illustration(for: story.source) != nil {
                     review.candidate.wireImage(story.kind, source: story.source)
                         .resizable().scaledToFit().frame(maxHeight: 160).accessibilityHidden(true)

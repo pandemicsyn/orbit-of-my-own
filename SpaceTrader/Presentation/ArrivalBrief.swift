@@ -107,10 +107,7 @@ struct ArrivalBrief: View {
             .accessibilityIdentifier("arrival.receipt")
             .portHint(dock.store.arrivalSummary?.arrivedAt == receipt.journey.arrivesAt &&
                       dock.store.persistenceNotice == nil ? PortHint.arrival(report) : nil, automatic: .flight(receipt.id))
-            if let run = dock.state.correspondence.first(where: {
-                $0.visits.last?.openedAt == receipt.journey.arrivesAt ||
-                    $0.visits.last?.decision?.at == receipt.journey.arrivesAt
-            }) {
+            ForEach(dock.state.correspondence(for: receipt)) { run in
                 CampaignLink(run: run, catalog: dock.catalog) { openWire.campaign(run, dock: dock) }
             }
             if report.aboard > 0 {

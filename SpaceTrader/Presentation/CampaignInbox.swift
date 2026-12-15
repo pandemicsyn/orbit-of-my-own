@@ -3,6 +3,16 @@ import GameCore
 import SwiftUI
 
 extension GameState {
+    /// A delivery can settle one letter and open the next in the same
+    /// thread. Keep one link per conversation, including older job receipts.
+    func correspondence(for receipt: VoyageReceipt) -> [CampaignRun] {
+        let connected = receipt.manifest.contract.flatMap { campaign(for: $0) }
+        let arrival = receipt.journey.arrivesAt
+        return correspondence.filter { run in
+            run.id == connected?.id || run.visits.contains { $0.openedAt == arrival || $0.decision?.at == arrival }
+        }
+    }
+
     /// Show only published letters. Sort urgent work ahead of the archive.
     var correspondence: [CampaignRun] {
         campaigns.filter { !$0.visits.isEmpty }.sorted { lhs, rhs in
@@ -120,10 +130,13 @@ private extension CampaignRun.Decision {
 struct CampaignReview: View {
     let arc: Campaign
     let catalog: GameCatalog
+    let showTitle: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(arc.title, systemImage: "envelope.fill").font(.headline).foregroundStyle(PortPalette.brass)
+            if showTitle {
+                Label(arc.title, systemImage: "envelope.fill").font(.headline).foregroundStyle(PortPalette.brass)
+            }
             Text("Opens after " + introduction + ". Find letters in System Wire → Inbox.")
                 .font(.callout)
             if let first = arc.steps.first, let sender = arc.contact(first.sender) {
@@ -133,7 +146,7 @@ struct CampaignReview: View {
             if !arc.affectedSites.isEmpty {
                 Label("Permanent changes to industry", systemImage: "building.2.fill")
                     .font(.callout.bold()).foregroundStyle(PortPalette.warning)
-                Text("Work can change hands or stop, even while you’re away. Scheduled routes may be interrupted. Disabling this pack won’t undo a change or cancel an introduction that has already started.")
+                Text("A sale or closure can interrupt routes while you’re away. Disabling the pack keeps past changes and active deadlines.")
                     .font(.callout)
                 ForEach(catalog.industries.filter { arc.affectedSites.contains($0.id) }) { site in
                     Text(catalog.portName(site.station) + "  ·  " + site.name)

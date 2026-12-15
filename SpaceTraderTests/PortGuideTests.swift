@@ -111,6 +111,26 @@ struct PortGuideTests {
         #expect(restarted.current == .load)
     }
 
+    @Test func delayedFirstOfferCanReachTheActiveWindowOnlyOnce() throws {
+        let store = game()
+        try sign(store)
+        let guide = store.guide
+        #expect(guide.current == nil)
+        guide.offer(.spare, from: source, automatic: .dispatch)
+        #expect(guide.showing(.spare, from: source))
+        guide.offer(.spare, from: UUID(), automatic: .dispatch)
+        #expect(guide.showing(.spare, from: source))
+        guide.dismiss(from: source)
+        guide.offer(.spare, from: source, automatic: .dispatch)
+        #expect(guide.current == nil)
+        let sleeping = game()
+        try sign(sleeping)
+        sleeping.enterBackground()
+        sleeping.startClock()
+        sleeping.guide.offer(.spare, from: source, automatic: .dispatch)
+        #expect(sleeping.guide.current == nil)
+    }
+
     @Test func resumeNeverStartsOrReplaysAutomaticMessages() throws {
         let suite = "PortGuideTests.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))

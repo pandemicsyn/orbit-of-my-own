@@ -1956,6 +1956,8 @@ extension SpaceTraderTests {
         let store = GameStore(scenario: sample, repository: nil, clock: FixedClock(now: 0))
         #expect(!store.canSave)
         #expect(store.state == state)
+        let receipt = try #require(state.ledger.latest)
+        #expect(state.correspondence(for: receipt).map(\.id) == [run.id])
         switch visit {
         case .letter: #expect(run.active?.id == "dry-dock")
         case .bids: #expect(run.active?.offers.count == 2 && state.player.currentStation == ceres)

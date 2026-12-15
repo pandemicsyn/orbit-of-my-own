@@ -43,6 +43,7 @@ struct GuideReceiver<Content: View>: View {
     private struct Signal: Equatable {
         let topic: GuideTopic?
         let replay: Int
+        let ready: Bool
     }
 
     private var callout: GuideCallout? {
@@ -51,13 +52,15 @@ struct GuideReceiver<Content: View>: View {
     }
 
     var body: some View {
-        // A new price or countdown updates the text in place. Only reaching
-        // another action or explicitly restarting can request a transmission.
+        // A signature or sale can mount the next control before its window
+        // is active. Retry that offer on focus without dismissing an existing
+        // hint. PortGuide still rejects past deliveries and suspended trips.
+        let signal = Signal(topic: hint?.topic, replay: guide?.replay ?? 0, ready: enabled && active && phase == .active)
         content(callout)
-            .onChange(of: Signal(topic: hint?.topic, replay: guide?.replay ?? 0), initial: true) { _, signal in
+            .onChange(of: signal, initial: true) { previous, next in
                 guard let guide else { return }
-                guide.dismiss(from: id)
-                guard let topic = signal.topic, enabled, active, phase == .active else { return }
+                if previous.topic != next.topic || previous.replay != next.replay { guide.dismiss(from: id) }
+                guard next.ready, let topic = next.topic else { return }
                 guide.offer(topic, from: id, automatic: automatic)
             }
             .onDisappear { guide?.dismiss(from: id) }

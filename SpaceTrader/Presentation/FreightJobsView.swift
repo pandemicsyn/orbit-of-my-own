@@ -310,7 +310,12 @@ struct FreightJobsView: View {
                             DockRule()
                         }
                     }
-                    if let run = dock.state.correspondence.first(where: { $0.active != nil }) {
+                    // Local jobs already link to their own dispatch in the
+                    // detail pane. Keep a lead here for off-board work.
+                    if let run = dock.state.correspondence.first(where: { run in
+                        guard let offers = run.active?.offers else { return false }
+                        return !jobs.contains { offers.contains($0.offer) }
+                    }) {
                         CampaignLink(run: run, catalog: dock.catalog) { openWire.campaign(run, dock: dock) }
                             .padding(.horizontal, 16)
                         DockRule()

@@ -93,6 +93,13 @@ Use the isolated, silent build above with a fresh bundle ID for each new captain
 4. Switch hints off before signing another license. Confirm they stay off across launch. With hints enabled, suspend during flight and return after docking. Check that the offline report takes priority and no hint plays on resume.
 5. Repeat on Mac, portrait and landscape iPad, and a compact window. Check keyboard navigation, VoiceOver labels, large text and Reduce Motion. The brackets should never intercept input or pulse.
 
+## Campaign playtest
+
+1. Sign a Dockworker license in an isolated career. Under **System Wire → Wire library → Story packs**, review **The Family Business**. Check that the permanent changes warning is visible and the outcomes stay folded. Cancel once, then install. A temporary captain can preview the pack but cannot install it.
+2. Deliver **Arcadia coolant** to Mars. Open Lea’s letter from the arrival ledger and select **Review job**. Check the two Machinery for Ceres against the load, signing deadline and expected landing reserve.
+3. Sign the pump job and quit during the flight. Reopen after its expected arrival. Look for one payment, one link in the arrival receipt, the new bid deadline and no repeated hint. Quit and reopen again. The balance and the bid deadline should be unchanged.
+4. Compare the competing offers. Choose the second and verify the job board selected the two Mail Pods. Buy any required fuel, pause mid-flight and confirm the deadline margin stays fixed. Resume and check that the receipt, Wire and Mars market agree on the winning owner. Both bids should leave the board.
+
 ## North Cut checks
 
 1. From a new Dockworker career, fly **Arcadia coolant** to Mars and bring **Belt Three spares** back. Look for Vale’s invitation in the log and **Wire → Projects**. Choose a paying job to the next pickup or plan a direct flight.
