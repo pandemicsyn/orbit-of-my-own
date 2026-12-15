@@ -19,6 +19,10 @@ Open **Sound mix** from the speaker on the license or the clock strip, or press 
 
 Levels persist on this device independently of the captain's save. No sound changes the outcome of a trade. Arrival messages remain readable in the flight statement or the Starliner concourse. Each port sends a distinct radio data burst paired with written dialogue.
 
+## Adding content
+
+A ship can inherit a maker’s cabin sound or select another preset in its design. See [Audio for authored ships and missions](CONTENT.md) for the current IDs, the proposed JSON exchange and examples of sounds that would need new work.
+
 ## Listening copies
 
 Run from the repository root using Xcode's command-line tools. The app synthesizes its own audio and does not load these review files. All sounds are original, with no external recordings, model service or additional runtime.

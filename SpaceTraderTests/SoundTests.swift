@@ -334,8 +334,8 @@ struct SoundTests {
         }
         #expect(ports.count == 6 && calls.count == 6 && texts.count == 6)
         #expect(Set(Shipbuilder.allCases.map { $0.cabin.rawValue }).count == 4)
-        // The original eight cabins stay distinct. New models can inherit
-        // a builder's existing cabin without needing another audio program.
+        // Every current hull has its own sound. Future variants can
+        // deliberately share one by naming the same profile.
         let cabins = game.catalog.hulls.values.map { $0.cabin.rawValue }
         #expect(Set(cabins).count == game.catalog.hulls.count)
         for hull in game.catalog.hulls.values where hull.design.cabin == .builder {

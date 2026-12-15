@@ -90,7 +90,7 @@ constexpr Environment spaces[STSpaceCount] = {
     { 46.25f, 1.06f, 1.16f, .93f,  .65f,     0 }, // Caravel, heavier than Mule
     { 43.65f, 1.11f, 1.19f, .94f,  .62f,     0 }, // Gantry, industrial carrier
     { 61.74f,  .91f, 1.04f, .95f,  .70f,     0 }, // Pipit, close coupled twins
-    { 51.91f,  .70f, 1.09f, 1.02f, .62f,     0 }, // Petrel, insulated cabin ring
+    { 51.91f,  .70f, 1.09f, 1.02f, .62f,     0 }, // Petrel, insulated observation lounge
     { 38.89f, 1.05f, 1.20f, .87f,  .60f,     0 }, // Yoke, suspended frame
     { 58.27f,  .74f, 1.09f,  .96f,  .61f,     0 }, // Tern, compact passenger cabin
     { 43.65f,  .77f, 1.14f, 1.01f,  .57f,     0 }, // Manta, insulated observation deck

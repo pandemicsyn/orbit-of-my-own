@@ -72,7 +72,7 @@ Use the [fleet sources](ArtSource/Studies/Fleet/README.md#exporting-for-the-game
 | `plan.pads` | Each head engages the hull at a fixed point. The dock extends a ram to the floor. Verify both the stock hull and the deepest rack. |
 | `berth` | Width and bottom in dock scene coordinates. The crane follows the normalized hatch point and the pump follows the normalized socket. |
 | `rig`, `landed`, `mapIcon` | The standard rig handles most hulls. `.packetHatch` animates the Cicada roof, `.oreBins` fills the Massif bins, and `.liftFrame` shows loads in the Yoke’s open bay. A separate landed view or map sprite is optional. |
-| `cabin` | Defaults to the maker’s sound. `.twoSeat`, `.touring` and `.openFrame` are the Pipit, Petrel and Yoke. `.lightFreight` preserves the original Cicada mix. |
+| `cabin` | Defaults to the maker’s sound. Choose an [existing cabin profile](ArtSource/Audio/CONTENT.md#how-the-game-sounds-today) for a different mix. `.twoSeat`, `.touring` and `.openFrame` are the Pipit, Petrel and Yoke. `.lightFreight` preserves the original Cicada mix. |
 
 ## 3. Fly it
 

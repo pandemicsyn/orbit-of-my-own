@@ -53,6 +53,10 @@ Two paid deliveries to the same port earn 5% more base pay on regular jobs bound
 
 The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ScheduledTradingTests.swift) compare a three-leg overnight run with foreground ticks, cross a solar flare while away and exercise missed windows, price changes, unaffordable fuel, failed arrival sales and cancellation after signing.
 
+### Flight deck
+
+**Planned.** Try the [Pipit from Ceres to Mars](FLIGHT_DECK.md) first. Follow the captain from release through cruise to approach, with a visible ETA, delivery margin and occupied passenger seat. Toggle the chart without leaving the instruments. Compare a real crossing and an overnight return against the current flight view before adding the other bridges.
+
 ### Sound and arrival calls
 
 **Playable.** Open [Sound mix](ArtSource/Audio/README.md) from the speaker on the license or clock strip, or press **⌘,**. Move the cabin balance toward Engine for more drive hum and low brown noise, or toward Airflow for more fan and ventilation. The thirteen ships and the Starliner each have their own cabin sound. The sound moves in real time, even at ×100.
@@ -60,6 +64,8 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 - The six stations have distinct ambience and short radio signatures. Crane pickups, ore pours, pumps, trains and workshop sounds follow the visible work. A passenger hears the terminal while waiting and the liner after boarding.
 - Keys give a short digital tick. Trades, refusals, departures, docking, price alerts, mail and stopped orders have distinct cues. Arrival text appears in the voyage statement or the Starliner concourse. An offline return plays at most one summary.
 - Adjust ambience, interface, alerts and music independently. Music starts off. **Idle bleeps** controls the occasional soft console sounds during cruise. **Quiet mode** leaves the continuous ambience. **Mute all** preserves the mix and silences every channel. Pause fades the room while leaving the controls available.
+
+**Future authored audio.** A new hull can already reuse its maker’s cabin or choose a different preset. [Audio for ships and missions](ArtSource/Audio/CONTENT.md) proposes optional fields for a future content importer and explains when a sound needs new synthesis or a recording.
 
 **Next listening check.** Compare a long cruise on physical iPad speakers and headphones, with another music app playing and after a call. Check that the pressure sound survives at low volume and that repeated alerts stay comfortable. The current radio signatures use sound and text. A voiced arrival remains an optional later pass.
 

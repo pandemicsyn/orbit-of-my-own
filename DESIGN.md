@@ -82,6 +82,10 @@ Panels may mechanically reveal or slide into working positions, but repeated tra
 - Keep cargo and service equipment in the same perspective and light as the ship. A change in warehouse stock, a real trade or a local event should explain what the player sees. Use the timetable for the liner in the upper gallery. Use the actual load for the Massif's three bins.
 - **Dock view** (Command–8) enlarges the local scene. Retain the gauges, trading and radio access. In landscape, replace the full desk with a short trading strip and fuel control. In portrait, leave the trading columns and service keys beneath the picture. Display the active local report on the Wire key while the dispatch panel is hidden.
 
+### Flight deck study
+
+The [Pipit pilot](FLIGHT_DECK.md) keeps the instruments in place as the player swaps between the windscreen and the system chart. Use the actual wheelhouse and cutaway to locate the glass, pilot and fittings. Start with a single passenger crossing. The current game uses the chart.
+
 ### Hangar and passenger service
 
 - Use the [ship silhouettes](ArtSource/SHIPS.md) and builder insignia consistently on the dock, register and showroom. List local ships first, with each distant ship’s real berth, cargo and fare to reach it. Show the captain’s location and balance on foot.
