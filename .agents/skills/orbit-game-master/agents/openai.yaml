@@ -1,0 +1,4 @@
+interface:
+  display_name: "Orbit Game Master"
+  short_description: "Design fair events and lasting stories for Orbit"
+  default_prompt: "Use $orbit-game-master to design and rehearse a freight dilemma with a meaningful refusal. Leave it unsubmitted."

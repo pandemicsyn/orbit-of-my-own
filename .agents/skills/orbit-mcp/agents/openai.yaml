@@ -1,0 +1,4 @@
+interface:
+  display_name: "Orbit MCP"
+  short_description: "Inspect Orbit, rehearse changes and request review"
+  default_prompt: "Use $orbit-mcp to compare the current Machinery markets at Mars and Ceres without changing my game."

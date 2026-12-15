@@ -42,9 +42,23 @@ letter in **Inbox** after your first freight delivery. A missed job can close a 
 while you’re away. Review **Orders → Route → If the market changes** to set limits
 on waiting or approve a specific backup load.
 
-In a source build, try [Last of the Line](ORBIT_SHIPYARDS.md) from the same shelf.
+In Mac beta.12 or later, try [Last of the Line](ORBIT_SHIPYARDS.md) from the same shelf.
 Meridian retires a freighter and introduces its successor. Check **Wire → Yards**
 for used prices and the date independent service begins.
+
+## Play with an agent on Mac
+
+[Connect the running game](ORBIT_MCP.md#connect-a-mac-agent) to an MCP client.
+To give your agent both Orbit skills, run this from its project folder.
+
+```sh
+npx skills add pandemicsyn/orbit-of-my-own --skill orbit-mcp orbit-game-master
+```
+
+[Orbit MCP](.agents/skills/orbit-mcp/SKILL.md) covers access, live data and rehearsals.
+[Orbit Game Master](.agents/skills/orbit-game-master/SKILL.md) covers pacing, meaningful
+choices and economic consequences. [Try a dry run](ORBIT_MCP.md#install-the-agent-skills)
+or request a sealed surprise. The captain controls access in the game.
 
 ## Play from source
 

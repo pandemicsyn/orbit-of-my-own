@@ -14,6 +14,31 @@ IDENTIFIER = "com.pandemicsyn.WireQA.An-Orbit-of-My-Own"
 SOCKET = pathlib.Path.home() / "Library/Containers" / IDENTIFIER / "Data/.orbit-wire"
 
 
+def rehearse_skills(call, before):
+    """Run the standalone skill examples through the real helper without submitting them."""
+    skills = ROOT / ".agents/skills"
+    foundry = json.loads((skills / "orbit-mcp/references/foundry.json").read_text())
+    assert call("validate_content", pack=foundry)["status"] == "valid"
+    test = call("simulate_scenario", pack=foundry, startInDays=0, observeDays=365)
+    strong = test["stories"][0]
+    foundry["stories"][0]["impacts"][0]["supplyMilliPerDay"] = -50
+    assert call("validate_content", pack=foundry)["status"] == "valid"
+    weak = call("simulate_scenario", pack=foundry, startInDays=0, observeDays=365,
+                baselineId=test["baselineId"])["stories"][0]
+    assert strong["viable"] and weak["viable"]
+    a, b = strong["markets"][0], weak["markets"][0]
+    assert a["baseline"] == b["baseline"]
+    assert a["beforeRecovery"]["stock"] < b["beforeRecovery"]["stock"]
+    hour = json.loads((skills / "orbit-game-master/references/blue-hour.json").read_text())
+    assert call("validate_content", pack=hour)["status"] == "valid"
+    report = call("simulate_scenario", pack=hour)["stories"][0]
+    outcomes = {branch["ending"]: branch for branch in report["branches"]}
+    assert report["viable"] and set(outcomes) == {"green", "lease", "upstairs"}
+    assert any(f["canReturn"] and f["net"] > 0 for f in outcomes["green"]["flights"])
+    assert all(not b["economy"]["portsWithoutRescue"] for b in outcomes.values())
+    assert call("get_universe") == before
+
+
 def exercise(binary):
     pack = json.loads((ROOT / "Examples/CeresInspection.json").read_text())
     samples = ROOT / "Packages/SpaceTraderKit/Sources/GameContent/Resources"
@@ -51,6 +76,7 @@ def exercise(binary):
             assert len(request("tools/list", {})["tools"]) == 5
             before = call("get_universe")
             assert before["wireOpen"] and before["access"] == "World Builder"
+            rehearse_skills(call, before)
             assert call("validate_content", pack=pack)["status"] == "valid"
             preview = call("simulate_scenario", pack=pack)["stories"][0]
             assert preview["viable"] and preview["qualifiedRoute"] != preview["alternateRoute"]
@@ -123,7 +149,7 @@ def main():
                 raise RuntimeError("The isolated test did not open its Wire connection")
             if host.wait(timeout=75):
                 raise RuntimeError("The game did not restore and publish the accepted commission")
-        print("All five tools passed. A revised campaign went through captain review. Its closure and a hidden commission survived disconnection, restore and a century of game time.")
+        print("All five tools and both skill examples passed. A revised campaign went through captain review. Its closure and a hidden commission survived disconnection, restore and a century of game time.")
 
 
 if __name__ == "__main__":

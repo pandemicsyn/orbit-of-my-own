@@ -28,6 +28,31 @@ The game includes the helper. There is no separate server install, account, list
 
 Only the running game writes saves. Turning access off cancels checks in progress. A confirmed reservation survives disconnection, quit and reload. Open **Surprises** to cancel it, including when the original client is gone.
 
+## Install the agent skills
+
+If your client reads Agent Skills, run the following in the project where you use it.
+You need Node.js with `npx` for this [Skills CLI](https://github.com/vercel-labs/skills) command.
+The game includes the MCP server. You can use either skill on its own or install both.
+
+```sh
+npx skills add pandemicsyn/orbit-of-my-own --skill orbit-mcp orbit-game-master
+```
+
+Select your agent when prompted. Add `-a codex -p` to select Codex in the current project,
+or `-a codex -g` to make the skills available across that agent's projects. Start a fresh
+agent session if needed. The installer copies guidance and examples. It grants no access
+to the game. Follow [the connection steps](#connect-a-mac-agent) for that.
+
+| Skill | Try this prompt | Expected result |
+| --- | --- | --- |
+| [Orbit MCP](.agents/skills/orbit-mcp/SKILL.md) | “Use $orbit-mcp to compare Machinery at Mars and Ceres. Read only.” | Observer can read the available quotes and explain the limits of the spread. |
+| [Orbit MCP](.agents/skills/orbit-mcp/references/rehearsal.md) | “Run the foundry example at both strengths on the same economy. Leave it unsubmitted.” | Game Master can test inventory and stockouts without filing a pack. |
+| [Orbit Game Master](.agents/skills/orbit-game-master/SKILL.md) | “Use $orbit-game-master to rehearse The blue hour. Can a new captain get home? What changes if I decline or miss the deadline? No submission.” | The agent checks all three [outcomes](.agents/skills/orbit-game-master/references/blue-hour.json) and reports the trade-offs. |
+| Orbit Game Master | “Book one surprise within 100 game years. Only tell me if it worked.” | **This books a real event.** The game chooses it privately. |
+
+Both examples work with Mac beta.12. The agent should follow the schema offered by the
+running game. A bespoke plot goes through open review and may appear in the client transcript.
+
 ## Send a spoiler-free request
 
 Pass this object as the arguments to `commission_surprise`. Choose a fresh `requestId` for each new request and keep it for retries.
@@ -57,7 +82,7 @@ An agent can write an original [Wire pack](ORBIT_CONTENT.md#write-a-pack) in the
 4. For a supplier decision, inspect `responses` for affordable stock hulls using a 1,600-credit working budget at pickup. Check net proceeds, credits per flight day and whether the ship can afford the return. The two standing examples use a 10,000-credit trading balance after the rush, sampling up to twelve departure windows 120 days apart. These benchmarks do not promise a profit for every captain or departure.
 5. With **World Builder** access, call `install_content_pack`. The reply `awaiting_captain_review` means the offer is waiting in **Agents**. Only one proposal can wait. The player can review the news, images, market changes and lasting consequences before accepting or declining. Check `get_universe` for the installed revision.
 
-Open submissions can include [campaigns](ORBIT_CAMPAIGNS.md#write-a-campaign) alongside news. The game resolves typed conditions, jobs and industrial changes. The agent has no command to edit a save, assign a price, move money, install code or add a hull. [Shipbuilders](ORBIT_EVOLUTION_ROADMAP.md#5-give-shipbuilders-a-history) are next on the roadmap.
+Open submissions can include [campaigns](ORBIT_CAMPAIGNS.md#write-a-campaign) alongside news. The game resolves typed conditions, jobs and industrial changes. The agent has no command to edit a save, assign a price, move money, install code or bypass the captain’s review of a new model.
 
 ## Propose a new model
 

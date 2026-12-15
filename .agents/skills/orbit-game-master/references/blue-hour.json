@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "namespace": "nightwatch.bluehour",
+  "revision": 1,
+  "title": "The blue hour",
+  "stories": [],
+  "campaigns": [{
+    "id": "nursery",
+    "title": "The blue hour",
+    "when": { "deliveries": 2 },
+    "contacts": [{
+      "id": "lia",
+      "name": "Lia Okeke",
+      "role": "Irrigation mechanic, High Cloud Farms"
+    }],
+    "steps": [{
+      "id": "flush",
+      "sender": "lia",
+      "message": "At dawn the leaves on deck seven turn blue. Salt in the lines. Get two units of clean water from Earth to Venus before the next planting and we can flush the beds. Pass now and I can sell a share to the canteen guild. Wait too long and we lose half the growing floor.",
+      "days": 400,
+      "jobs": [{
+        "id": "water",
+        "name": "Clean water for deck seven",
+        "sender": "lia",
+        "origin": "station.earth-luna-gateway",
+        "destination": "station.venus-aerostat-exchange",
+        "commodity": "commodity.water",
+        "quantity": 2,
+        "payment": 810,
+        "bonus": 80,
+        "delivered": {
+          "message": "I hung a clean meter on every row. For the first time in weeks the morning shift came up green. Both decks are growing again.",
+          "industry": { "site": "aerostat.farms", "status": "operating" },
+          "ending": "green"
+        }
+      }],
+      "declined": {
+        "message": "Thanks for the warning. The guild took the lease and paid for a new filter. They kept three beds out of four.",
+        "industry": { "site": "aerostat.farms", "status": "acquired", "owner": "Morning Canteen Guild" },
+        "ending": "lease"
+      },
+      "missed": {
+        "message": "We drained deck seven and moved the seedlings upstairs. The remaining crew can fill half our old orders.",
+        "industry": { "site": "aerostat.farms", "status": "reduced" },
+        "ending": "upstairs"
+      }
+    }]
+  }]
+}

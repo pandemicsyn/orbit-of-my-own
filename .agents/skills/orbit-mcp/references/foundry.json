@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "namespace": "nightwatch.foundry",
+  "revision": 1,
+  "title": "The last pour",
+  "stories": [{
+    "id": "furnace-lining",
+    "slot": "heat",
+    "scope": "Station",
+    "headline": "Helios takes one furnace offline for relining",
+    "report": "A crew found a warm patch on the casing of furnace three. The forge will work down its reserve of finished parts while the lining cools.",
+    "update": "The first courier left with a half load of castings. Repair shops are bidding for imported machinery.",
+    "resolution": "The new lining held through a full pour. Helios is shipping castings again. The backlog will take longer to clear.",
+    "leadDays": 45,
+    "durationDays": 160,
+    "recoveryDays": 35,
+    "impacts": [{
+      "station": "station.mercury-helios-forge",
+      "commodity": "commodity.machinery",
+      "supplyMilliPerDay": -100
+    }]
+  }]
+}
