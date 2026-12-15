@@ -869,6 +869,26 @@ struct SpaceTraderTests {
 
 
     @Test @MainActor
+    func stationLeadsRespectFittedCapacityAndGeneralSpaceOnTheReturnLeg() throws {
+        let catalog = GameContent.newCareer.catalog
+        let port = StationID(rawValue: "station.earth-luna-gateway")
+        for (name, system, expected) in [("swift", ShipSystem.dart, "Court bundles"),
+                                         ("caravel", .stacker, "Condenser towers"),
+                                         ("gantry", .saddle, "Drydock expansion")] {
+            let hull = try #require(catalog.hulls[.init(rawValue: "hull." + name)])
+            let stock = hull.stockShip(id: .init(rawValue: "ship.example"), serial: 1)
+            let fitted = stock.configured(system: system).configured(with: .freightRack)
+            let job = try #require(catalog.suggestedLane(for: hull, fitted: fitted, from: port, among: catalog.freightLanes))
+            #expect(job.name == expected)
+            #expect(catalog.canHaul(job, on: fitted))
+            #expect(!catalog.canHaul(job, on: stock))
+        }
+        let oreShip = try #require(catalog.hulls[.init(rawValue: "hull.massif")])
+        let backhaul = try #require(catalog.suggestedLane(for: oreShip, from: port, among: catalog.freightLanes))
+        #expect(backhaul.name == "Bin recertification")
+    }
+
+    @Test @MainActor
     func specialistShipyardAndStationFeatureMatchingFreight() throws {
         let scenario = GameContent.newCareer
         let catalog = scenario.catalog
@@ -878,7 +898,7 @@ struct SpaceTraderTests {
             ("cicada", "ceres-mining-one", "Arcadia coolant"),
             ("yoke", "mars-arcadia-exchange", "Arcadia pump skids"),
             ("yoke", "mercury-helios-forge", "Aerostat truss"),
-            ("swift", "earth-luna-gateway", "Arcadia dispatches"),
+            ("swift", "earth-luna-gateway", "Cloud post"),
             ("skiff", "venus-aerostat-exchange", "Fresh greens"),
             ("sounding", "callisto-freeport", "Outer grid supply"),
             ("massif", "ceres-mining-one", "Lunar drydocks")
@@ -893,7 +913,7 @@ struct SpaceTraderTests {
             state.board = .posted(for: state, catalog: catalog)
             let posted = state.board.offers.map(\.lane)
             #expect(catalog.suggestedLane(for: hull, from: port, among: posted) == suggested)
-            if hull.id == .pipit || hull.id == .yoke {
+            if hull.id == .pipit || hull.id == .yoke || model == "swift" {
                 let trial = try #require(state.dealerTrial(
                     hull, at: port, to: suggested.destination, loading: suggested.commodity, burn: .economy,
                     catalog: catalog, planner: GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
@@ -912,7 +932,7 @@ struct SpaceTraderTests {
     @Test @MainActor
     func countingOperatingCashAtCheckoutNeverBuysTheShip() throws {
         var scenario = GameContent.coreLoop
-        scenario.initialState.player.credits = 47_000
+        scenario.initialState.player.credits = try #require(scenario.catalog.hulls[.init(rawValue: "hull.massif")]).price + 5_000
         let repo = MemoryRepository(loadResult: .missing)
         let game = GameStore(scenario: scenario, repository: repo, clock: FixedClock(now: 1_000))
         let start = game.state

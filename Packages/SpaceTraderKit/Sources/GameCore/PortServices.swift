@@ -94,8 +94,10 @@ extension GameState {
         guard (try? catalog.checkedVolume(of: preview)) != nil else {
             throw CommandRejection(.capacityConflict, "Unload general cargo to free space for this fitting.")
         }
-        guard let port = player.currentStation else { throw CommandRejection.arithmetic }
-        let price = fitting.map { player.stored($0, at: port) > 0 ? 0 : fittingPrice } ?? 0
+        guard let port = player.currentStation, let model = catalog.hulls[ship.hull] else {
+            throw CommandRejection.arithmetic
+        }
+        let price = fitting.map { installation($0, on: ship, at: port, model: model).total } ?? 0
         guard price <= player.credits else {
             throw CommandRejection(.insufficientCredits, "Earn \(price - player.credits) more credits to purchase.")
         }
@@ -110,9 +112,10 @@ extension GameState {
         if let old = player.ownedShips[id]?.fitting { try player.store(old, at: port) }
         if let fitting {
             ledger.fittings.insert(fitting)
-            if cost == 0 { player.take(fitting, at: port) }
+            if player.stored(fitting, at: port) > 0 { player.take(fitting, at: port) }
         }
         player.ownedShips[id] = player.ownedShips[id]?.configured(with: fitting)
+        player.ownedShips[id]?.record.prepare(.utility)
         let label = fitting.map { $0 == .freightRack ? "Freight rack" : "Auxiliary tank" } ?? "Utility removed"
         player.ownedShips[id]?.record.log("\(label) · \(cost) cr", at: currentTime, station: port)
         return .refitted(fitting, totalCredits: cost)

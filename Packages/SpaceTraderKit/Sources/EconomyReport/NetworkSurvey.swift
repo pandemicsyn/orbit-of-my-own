@@ -284,9 +284,19 @@ func surveyShips() throws {
                 where lane.accepts(model) {
                 var game = visit
                 game.state.player.currentStation = lane.origin
-                game.state.player.credits = 10_000
-                let ship = game.ship
-                game.state.player.ownedShips[ship] = model.stockShip(id: ship, serial: 1)
+                game.state.player.credits = 12_000
+                // Some lots only fit once both mounts are in use. Test
+                // stock first and fit legal cargo equipment as needed.
+                var ship = model.stockShip(id: game.ship, serial: 1)
+                if !game.catalog.canHaul(lane, on: ship) {
+                    ship = ship.configured(with: .freightRack)
+                    if !game.catalog.canHaul(lane, on: ship) {
+                        ship = ship.configured(system: model.systems.max { $0.spec.hold < $1.spec.hold })
+                    }
+                    ship.fuel = ship.fuelCapacity
+                }
+                guard game.catalog.canHaul(lane, on: ship) else { continue }
+                game.state.player.ownedShips[ship.id] = ship
                 game.state.board = .posted(for: game.state, catalog: game.catalog)
                 let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner, destinations: [lane.destination])
                 if let plan = desk.jobs.first(where: { $0.offer.lane.id == lane.id })?.best, plan.affordable, plan.forecast.net > 0 {
@@ -300,65 +310,4 @@ func surveyShips() throws {
     print("Profitable contracts flown\t\(delivered.count)/\(fixture.catalog.freightLanes.count)")
     let missing = fixture.catalog.freightLanes.filter { !delivered.contains($0.id) }.map(\.name)
     if !missing.isEmpty { throw ProbeError.unservedOrders(missing) }
-}
-
-/// Follow one captain from the opening inventory, with no balance resets,
-/// free repositioning or parallel earnings. These are ordinary game commands
-/// in a disposable test scenario. No orders are placed in a player's game.
-func surveyProgression() throws {
-    var game = Playthrough()
-    let start = game.state.player.credits
-    var legs = 0
-    func milestone(_ name: String) {
-        print("\(legs) deliveries and spot runs\t\(name)\t\(game.state.player.credits) cr\tDay \(game.state.currentTime.elapsedSeconds / day)")
-    }
-    func visit(_ station: StationID) throws {
-        if game.state.player.currentStation == station { return }
-        guard let ticket = planner.starlinerOptions(for: game.state, catalog: game.catalog)[station]?.cheapest,
-              !ticket.standby else { throw ProbeError.missingContent }
-        try game.send(.book(ticket))
-        try game.send(.advanceTime(to: ticket.arrival))
-    }
-    func buy(_ name: String, at station: StationID, trade: Bool = false) throws -> ShipID {
-        try visit(station)
-        let id = ShipHullID(rawValue: "hull." + name)
-        let quote = try game.state.purchaseQuote(for: id, trading: trade ? game.ship : nil, catalog: game.catalog)
-        try game.send(.purchase(quote))
-        milestone("Aboard \(quote.ship.displayName)")
-        return quote.ship.id
-    }
-    func earn(_ target: Int) throws {
-        while game.state.player.credits < target {
-            let work = FreightDesk(state: game.state, catalog: game.catalog, planner: planner)
-            guard legs < 100, let plan = best(work.singleLoads()) else { throw ProbeError.missingContent }
-            try game.execute(plan)
-            legs += 1
-        }
-    }
-    print("Captain progression · single loads · ordinary fares · no cash injections")
-    try game.send(.sell(commodity: machinery, quantity: 1, station: ceres, ship: game.ship))
-    for id in [FreightLaneID.arcadiaCoolant, .lunarTugReserve] {
-        let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner, windows: false, profiles: [.economy])
-        guard let load = desk.jobs.first(where: { $0.offer.lane.id == id })?.best else { throw ProbeError.missingContent }
-        try game.execute(load)
-        legs += 1
-    }
-    let mule = try buy("mule", at: earth, trade: true)
-    try earn(9_500)
-    _ = try buy("swift", at: earth)
-    try earn(16_500)
-    _ = try buy("caravel", at: earth)
-    try earn(47_000)
-    _ = try buy("massif", at: ceres)
-    let yard = FreightDesk(state: game.state, catalog: game.catalog, planner: planner)
-    guard let shipment = best(yard.singleLoads().filter { ($0.offer?.quantity ?? 0) >= 216 }),
-          let berth = game.state.player.ownedShips[mule]?.berth else { throw ProbeError.missingContent }
-    try game.execute(shipment)
-    legs += 1
-    milestone(shipment.offer?.lane.name ?? "Bulk delivery")
-    try visit(berth)
-    try game.send(.board(ship: mule))
-    guard game.state.player.ownedShips.count == 4, game.state.ledger.cash.fares > 0,
-          game.state.player.credits == start + game.state.ledger.cash.change else { throw ProbeError.inconsistentForecast }
-    milestone("Back aboard the Mule · \(game.state.ledger.cash.fares) cr in fares")
 }

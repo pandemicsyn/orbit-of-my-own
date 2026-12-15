@@ -11,7 +11,7 @@ public enum Shipbuilder: String, Codable, Sendable, CaseIterable {
 /// Certifications are independent of model, manufacturer, and free space.
 /// The bay and volume checks still apply to each load.
 public enum ShipCapability: String, CaseIterable, Codable, Sendable {
-    case secureMail, refrigeration, bulkCells, passengerBerth, externalLift
+    case secureMail, refrigeration, bulkCells, passengerBerth, externalLift, oreBins
 
     public var title: String {
         switch self {
@@ -20,6 +20,7 @@ public enum ShipCapability: String, CaseIterable, Codable, Sendable {
         case .bulkCells: "Bulk cell handling"
         case .passengerBerth: "1 passenger berth"
         case .externalLift: "External lift frame"
+        case .oreBins: "Returnable ore bins"
         }
     }
 }
@@ -42,11 +43,43 @@ public struct CargoBay: Codable, Equatable, Sendable {
     }
 }
 
+/// Price band and size of the permanent work needed to equip this hull.
+/// A ship’s occupation is independent of its band. Both the Mule and Swift
+/// are small purchases, but they serve different customers.
+public enum ShipTier: String, Codable, CaseIterable, Sendable {
+    case starter = "Starter"
+    case small = "Small"
+    case medium = "Medium"
+    case large = "Large"
+    case epic = "Epic"
+
+    public var utilityRigging: Int {
+        switch self {
+        case .starter: 0
+        case .small: 800
+        case .medium: 4_800
+        case .large: 17_500
+        case .epic: 52_000
+        }
+    }
+
+    public var systemRigging: Int {
+        switch self {
+        case .starter: 0
+        case .small: 1_600
+        case .medium: 9_200
+        case .large: 34_000
+        case .epic: 115_000
+        }
+    }
+}
+
 public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
     public let id: ShipHullID
     public let displayName: String
     public let builder: Shipbuilder
     public let role: String
+    public let tier: ShipTier
     public let description: String
     public let hold: Int
     public let tank: Int
@@ -72,7 +105,7 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
 
     public init(
         id: ShipHullID, displayName: String, builder: Shipbuilder = .kite,
-        role: String = "Packet", description: String = "",
+        tier: ShipTier = .starter, role: String = "Packet", description: String = "",
         hold: Int = 24, tank: Int = 80, price: Int = 0, dealers: [StationID] = [],
         bay: CargoBay? = nil, capabilities: Set<ShipCapability> = [], burns: [BurnProfile] = BurnProfile.allCases,
         dryMass: Int = 0, driveRating: Int = 0, coastBias: Double = 0, expressCost: Double = 1,
@@ -82,6 +115,7 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
         self.id = id
         self.displayName = displayName
         self.builder = builder
+        self.tier = tier
         self.role = role
         self.description = description
         self.hold = hold
@@ -134,12 +168,23 @@ public struct ShipPurchase: Equatable, Sendable {
     let serial: Int
     public let price: Int
     public let allowance: Int
+    public let paidTripsRemaining: Int
     public let balance: Int
     public var payment: Int { price - allowance }
     public var affordable: Bool { balance >= 0 }
+    public var canPurchase: Bool { affordable && paidTripsRemaining == 0 }
 }
 
 public extension GameState {
+    static var firstPurchaseTrips: Int { 25 }
+
+    /// Captains who already own a purchased hull keep their shipyard access.
+    /// Unlicensed economic fixtures have no captain’s service record.
+    var shipyardTripsRemaining: Int {
+        guard captain != nil, ledger.cash.shipsBought == 0 else { return 0 }
+        return max(0, Self.firstPurchaseTrips - ledger.paidTrips)
+    }
+
     var dockedReceipt: VoyageReceipt? {
         guard let ship = player.boardedShip, let station = player.currentStation,
               let latest = ledger.lastVoyage(of: ship.id), latest.journey.destination == station else { return nil }
@@ -199,7 +244,7 @@ public extension GameState {
             station: port, ship: purchase, previousShip: player.activeShip, tradeIn: ship,
             stored: outgoing?.fitting, storedSystem: outgoing?.system, listing: listing,
             tradeShip: outgoing, serial: player.nextSerial,
-            price: price, allowance: credit, balance: balance
+            price: price, allowance: credit, paidTripsRemaining: shipyardTripsRemaining, balance: balance
         )
     }
 }
@@ -271,6 +316,9 @@ extension GameState {
         }
         guard current == quote else {
             throw CommandRejection(.staleQuote, "The exchange terms have changed. Review this purchase again.")
+        }
+        guard current.paidTripsRemaining == 0 else {
+            throw CommandRejection(.dealerUnavailable, "Your first purchase requires \(Self.firstPurchaseTrips) paid trips. You’ve completed \(ledger.paidTrips).")
         }
         guard current.affordable else {
             throw CommandRejection(.insufficientCredits, "Earn \(-current.balance) more credits for this purchase.")

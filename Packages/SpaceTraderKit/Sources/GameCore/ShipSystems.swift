@@ -66,6 +66,39 @@ public extension Shipbuilder {
     var systems: [ShipSystem] { ShipSystem.allCases.filter { $0.spec.builder == self } }
 }
 
+/// The parts discount and port locker only cover hardware. Mounting a
+/// locker part on a new ship still requires that hull's first installation.
+public struct InstallationCost: Equatable, Sendable {
+    public let parts: Int
+    public let rigging: Int
+    public var total: Int { parts + rigging }
+}
+
+public extension ShipHullDefinition {
+    /// A buyback can have either mount prepared even with no part installed.
+    func rigging(for ship: ShipState?) -> (system: Int, utility: Int) {
+        let systemReady = ship?.system != nil || ship?.record.isPrepared(.system) == true
+        let utilityReady = ship?.fitting != nil || ship?.record.isPrepared(.utility) == true
+        return (systemReady ? 0 : tier.systemRigging, utilityReady ? 0 : tier.utilityRigging)
+    }
+}
+
+public extension GameState {
+    func installation(_ part: ShipSystem, on ship: ShipState, at port: StationID, model: ShipHullDefinition) -> InstallationCost {
+        InstallationCost(
+            parts: player.storedSystem(part, at: port) > 0 ? 0 : systemPrice(part),
+            rigging: model.rigging(for: ship).system
+        )
+    }
+
+    func installation(_ item: UtilityFitting, on ship: ShipState, at port: StationID, model: ShipHullDefinition) -> InstallationCost {
+        InstallationCost(
+            parts: player.stored(item, at: port) > 0 ? 0 : fittingPrice,
+            rigging: model.rigging(for: ship).utility
+        )
+    }
+}
+
 public struct ShipSystemQuote: Equatable, Sendable {
     public let station: StationID
     public let ship: ShipState
@@ -114,12 +147,11 @@ extension GameState {
             guard model.systems.contains(part) else {
                 throw CommandRejection(.incompatibleHull, "This part does not fit the \(model.displayName).")
             }
-            if player.storedSystem(part, at: port) == 0 {
-                guard catalog.suppliers(of: part).contains(port) else {
-                    throw CommandRejection(.dealerUnavailable, "Visit a \(model.builder.rawValue) dealer to purchase.")
-                }
-                price = systemPrice(part)
+            let charge = installation(part, on: ship, at: port, model: model)
+            if charge.parts > 0, !catalog.suppliers(of: part).contains(port) {
+                throw CommandRejection(.dealerUnavailable, "Visit a \(model.builder.rawValue) dealer to purchase.")
             }
+            price = charge.total
         }
         let preview = ship.configured(system: part)
         guard ship.fuel <= preview.fuelCapacity else {
@@ -139,8 +171,11 @@ extension GameState {
             throw CommandRejection(.insufficientCredits, "Earn \(-quote.balance) more credits for this system.")
         }
         if let old = quote.ship.system { try player.storeSystem(old, at: quote.station) }
-        if let part = quote.part, quote.cost == 0 { player.takeSystem(part, at: quote.station) }
+        if let part = quote.part, player.storedSystem(part, at: quote.station) > 0 {
+            player.takeSystem(part, at: quote.station)
+        }
         var ship = quote.refitted
+        ship.record.prepare(.system)
         let label = quote.part.map { "\($0.spec.name) fitted" } ?? "Builder system removed"
         ship.record.log("\(label) · \(quote.cost) cr", at: currentTime, station: quote.station)
         ledger.cash.fittings = try checkedCredits(Int128(ledger.cash.fittings) + Int128(quote.cost))

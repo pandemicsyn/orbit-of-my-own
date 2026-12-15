@@ -1,6 +1,19 @@
 import GameCore
 import SwiftUI
 
+extension InstallationCost {
+    var breakdown: String {
+        guard rigging > 0 else { return "" }
+        let hardware = parts == 0 ? "From locker" : "\(parts.credits) parts"
+        return "\(hardware) · \(rigging.credits) one-time rigging for this mount."
+    }
+
+    func status(installed: Bool, stored: Int) -> String {
+        if installed { return "Fitted" }
+        return total == 0 ? "Locker × \(stored)" : total.credits
+    }
+}
+
 struct ShipRefit: View {
     let harbor: Harbor
     let ship: ShipState
@@ -146,8 +159,8 @@ struct ShipRefit: View {
             ForEach(hull.systems, id: \.self) { option in
                 let stored = harbor.player.storedSystem(option, at: port)
                 let installed = ship.system == option
-                let price = state.systemPrice(option)
-                let status = installed ? "Fitted" : (stored > 0 ? "Locker × \(stored)" : price.credits)
+                let price = state.installation(option, on: ship, at: port, model: hull)
+                let status = price.status(installed: installed, stored: stored)
                 partButton(asset: option.asset, name: option.spec.name, status: status, selected: part == option) {
                     part = option
                 }
@@ -155,6 +168,7 @@ struct ShipRefit: View {
         }
         if let part {
             let spec = part.spec
+            rigging(state.installation(part, on: ship, at: port, model: hull))
             Text("\(spec.category)   ·   \(spec.effects)").font(.callout.bold()).foregroundStyle(PortPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
             if !catalog.suppliers(of: part).contains(port), harbor.player.storedSystem(part, at: port) == 0, ship.system != part {
@@ -177,16 +191,27 @@ struct ShipRefit: View {
         HStack(spacing: 9) {
             ForEach(UtilityFitting.allCases, id: \.self) { item in
                 let stored = harbor.player.stored(item, at: port)
-                let status = item == ship.fitting ? "Fitted" : (stored > 0 ? "Locker × \(stored)" : state.fittingPrice.credits)
+                let price = state.installation(item, on: ship, at: port, model: hull)
+                let status = price.status(installed: item == ship.fitting, stored: stored)
                 partButton(asset: item.rawValue, name: item.title, status: status, selected: utility == item) {
                     utility = item
                 }
             }
         }
+        if let utility {
+            rigging(state.installation(utility, on: ship, at: port, model: hull))
+        }
         if let old = ship.fitting {
             clearButton("Store \(old.title) at \(harbor.location)", selected: utility == nil) { utility = nil }
         }
         capacityLine
+    }
+
+    @ViewBuilder private func rigging(_ price: InstallationCost) -> some View {
+        if price.rigging > 0 {
+            Text(price.breakdown).font(.callout).foregroundStyle(PortPalette.brass)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var capacityLine: some View {
@@ -257,6 +282,7 @@ struct ShipRefit: View {
 
     private func terms() throws -> Review {
         let capacities = "\(preview.cargoCapacity) hold · \(preview.fuelCapacity) tank. Fuel level stays at \(ship.fuel)."
+        func fee(_ price: InstallationCost) -> String { price.rigging > 0 ? "\n" + price.breakdown : "" }
         switch rack {
         case .service:
             let quote = try state.serviceQuote(for: ship.id, catalog: catalog)
@@ -267,7 +293,8 @@ struct ShipRefit: View {
             let removed = ship.system.map { "\n\($0.spec.name) goes into storage at \(harbor.location)." } ?? ""
             let description = part.map { $0.spec.effects + "\n" } ?? ""
             return Review(command: .install(quote), action: part.map { "Fit \($0.spec.name)" } ?? "Clear mount",
-                          price: quote.cost, detail: description + capacities + removed)
+                          price: quote.cost, detail: description + capacities + removed +
+                              (part.map { fee(state.installation($0, on: ship, at: port, model: hull)) } ?? ""))
         case .utility:
             guard harbor.player.activeShip == ship.id else {
                 throw CommandRejection(reason: .unknownShip, message: "Board this ship to change its utility fitting.")
@@ -276,7 +303,8 @@ struct ShipRefit: View {
             let removed = ship.fitting.map { "\n\($0.title) goes into storage at \(harbor.location)." } ?? ""
             return Review(command: .refit(utility, ship: ship.id),
                           action: utility.map { "Fit \($0.title.lowercased())" } ?? "Clear slot",
-                          price: cost, detail: capacities + removed)
+                          price: cost, detail: capacities + removed +
+                              (utility.map { fee(state.installation($0, on: ship, at: port, model: hull)) } ?? ""))
         }
     }
 

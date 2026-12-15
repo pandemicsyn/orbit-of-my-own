@@ -538,6 +538,7 @@ extension ScheduledTradingTests {
         let actual = try game.sleep()
         #expect(actual.state.ledger.latest == forecast.receipt)
         #expect(actual.state.ledger.completedJobs == 1)
+        #expect(actual.state.ledger.paidTrips == 1)
         #expect(actual.state.currentTime == forecast.flight.arrivesAt)
     }
 }

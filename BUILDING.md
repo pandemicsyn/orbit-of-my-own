@@ -27,7 +27,13 @@ Run the read-only [economy scenarios](ECONOMY_PLAN.md) from the repository root.
 ```sh
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --network --ships --events
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --earnings
 ```
+
+The [career report](SHIP_PROGRESSION.md) starts with an issued license and plays through real dealer visits. Add `--worlds 10` to `--progression` for all six backgrounds, five strategies and seeds 1–10. Expect a longer run. The tab-separated output includes trips since the last purchase, lifetime paid trips, days and cash after trade-in. A Wire bulletin between launch and arrival can change what a spot buyer pays.
+
+The `--earnings` survey flies 100 consecutive legs on every hull, stock and fitted, in nine worlds. It reports net per trip and per game day, counts break-even and losing trips, and fails if any run cannot continue or ends without a profit.
 
 Exercise empty-wallet recovery at every port with all three utility configurations on all eleven hulls at 122 dates. Test factory ships and worn ships at 36% with each builder option, including the empty mount. These 96,624 cases check fuel, the promised landing, one payment and one entry in the ship’s operating totals. The command also runs the full orbital checks, the 926 scheduled passenger departures through day 3,650 and the ordinary tests.
 
@@ -160,8 +166,8 @@ For the [visit tests](SpaceTraderTests/PortTests.swift), add the same `SWIFT_ACT
 
 ## Ship and passenger checks
 
-1. Start as a Dockworker and follow the [first exchange](SHIPS_AND_STARLINERS.md#the-first-upgrade). An occupied hold should block trade-in. Check the allowance, full tank, stored equipment and available cash before paying. Restore the save and check the register.
-2. Buy a second ship outright and swap commands. Leave cargo on one, buy fuel on the other and confirm both ships keep their own receipts. Check a distant model via **All models** and the dealer’s passenger shortcut.
+1. Start as a Dockworker and follow the [first exchange](SHIPS_AND_STARLINERS.md#the-first-upgrade). Check the utility slot after two signed jobs and both yards at 24 and 25 paid trips. An occupied hold should block trade-in. Check the allowance, full tank, stored equipment and available cash before paying. Restore the save and check the register.
+2. Trade a fitted starter for a Mule. Check that local parts cover the hardware and that the one-time rigging charge survives removal, relaunch and buyback. Buy a second ship outright and swap commands. Leave cargo on one, buy fuel on the other and confirm both ships keep their own receipts. Check a distant model via **All models** and the dealer’s passenger shortcut.
 3. Book Mars from Ceres. Cancel at the gate and rebook, then use ×100. Arrive on foot, inspect **Reports** and return to the parked ship. Repeat with exactly 150 cr to exercise standby.
 4. Take the through service from Mercury to Callisto. Relaunch during a connection and verify one 570 cr payment and one completed ticket. On a short landscape phone the action keys should remain accessible while the itinerary scrolls.
 5. At Earth-Luna try a Swift mail order. At Ceres compare the Massif’s capacity for machinery and Iron Ore and fly **Lunar drydocks** with 240 ore. The Massif offers Economy only.

@@ -171,15 +171,23 @@ struct ShipyardView: View {
         .alert("Purchase and install?", isPresented: Binding(
             get: { pendingPurchase != nil }, set: { if !$0 { pendingPurchase = nil } }
         ), presenting: pendingPurchase) { item in
-            Button("Buy for \(dock.state.fittingPrice.credits)") {
+            Button("Install for \(price(for: item).credits)") {
                 dock.send(.refit(item, ship: dock.ship.id))
             }
             Button("Cancel", role: .cancel) {}
         } message: { item in
             let fitted = dock.ship.configured(with: item)
-            Text("\(item.title) gives you \(fitted.cargoCapacity) hold and \(fitted.fuelCapacity) tank. You’ll have \((dock.state.player.credits - dock.state.fittingPrice).credits) left. Removed fittings stay at this port.")
+            let charge = costs(for: item)
+            Text("\(item.title) gives you \(fitted.cargoCapacity) hold and \(fitted.fuelCapacity) tank. You’ll have \((dock.state.player.credits - price(for: item)).credits) left. Removed fittings stay at this port. \(charge?.breakdown ?? "")")
         }
     }
+
+    private func costs(for item: UtilityFitting) -> InstallationCost? {
+        guard let model = dock.catalog.hulls[dock.ship.hull] else { return nil }
+        return dock.state.installation(item, on: dock.ship, at: dock.port, model: model)
+    }
+
+    private func price(for item: UtilityFitting) -> Int { costs(for: item)?.total ?? dock.state.fittingPrice }
 
     private var catalog: some View {
         let jobs = dock.state.ledger.completedJobs
@@ -209,7 +217,7 @@ struct ShipyardView: View {
                     .buttonStyle(StationKeyStyle(selected: candidate == nil))
             }
             Text(locked ? "Finish two signed deliveries to unlock the slot. Sponsored runs don’t count."
-                        : "Removed fittings stay at this port. Install stored equipment here for free.")
+                        : "Removed fittings stay here. Once a mount is rigged, refitting from this locker is free.")
                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
         }.padding(15)
     }
@@ -225,7 +233,7 @@ struct ShipyardView: View {
                     .accessibilityHidden(true)
                 Text(item.title).font(.system(size: 15, weight: .bold))
                 Text("\(fitted.cargoCapacity) hold  ·  \(fitted.fuelCapacity) tank").font(.system(size: 13))
-                Text(installed ? "Installed" : owned ? "In storage" : dock.state.fittingPrice.credits)
+                Text(installed ? "Installed" : price(for: item) == 0 ? "In storage" : price(for: item).credits)
                     .font(.system(size: 13, weight: .bold, design: .monospaced))
                     .foregroundStyle(owned ? PortPalette.good : PortPalette.brass)
             }
@@ -284,7 +292,10 @@ struct ShipyardView: View {
         let cost = Result { try dock.state.refitCost(item, ship: dock.ship.id, catalog: dock.catalog) }
         switch cost {
         case .success(let value):
-            Button(value > 0 ? "Buy & install · \(value.credits)" : item == nil ? "Remove fitting" : "Install from storage") {
+            if let item, let charge = costs(for: item), charge.rigging > 0 {
+                Text(charge.breakdown).font(.caption).foregroundStyle(PortPalette.brass)
+            }
+            Button(value > 0 ? "Install · \(value.credits)" : item == nil ? "Remove fitting" : "Install from storage") {
                 if value > 0 { pendingPurchase = item } else { dock.send(.refit(item, ship: dock.ship.id)) }
             }
             .buttonStyle(StationKeyStyle(primary: true, height: 46))

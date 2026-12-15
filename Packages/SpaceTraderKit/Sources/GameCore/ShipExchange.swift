@@ -33,6 +33,8 @@ struct ShipExchange: Codable, Equatable, Sendable {
 
     mutating func accept(_ ship: ShipState, at port: StationID, time: GameTime, owner: String) {
         var bare = ship.configured(system: nil).configured(with: nil)
+        if ship.fitting != nil { bare.record.prepare(.utility) }
+        if ship.system != nil { bare.record.prepare(.system) }
         bare.fuel = min(bare.fuel, bare.fuelCapacity)
         bare.fuelPurchasesAtPort = 0
         if !bare.record.formerOwners.contains(owner) { bare.record.formerOwners.append(owner) }
@@ -88,7 +90,10 @@ private extension ShipHullDefinition {
     /// A dealer's spread covers inspection and registration. A service
     /// costs more than the appraisal gain, ruling out repair-and-flip loops.
     func askingPrice(for ship: ShipState) -> Int {
-        tradeValue(at: ship.condition) + max(1, price / 10)
+        // Late ships have a larger spread. Even a brand-new corporate
+        // order is more expensive than the equivalent secondhand hull.
+        let spread = tier == .starter ? price / 10 : price / 5
+        return tradeValue(at: ship.condition) + max(1, spread)
     }
 
     func preowned(at station: StationID, seed: UInt64, edition: Int64) -> ShipState {

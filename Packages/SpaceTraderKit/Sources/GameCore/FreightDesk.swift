@@ -106,20 +106,12 @@ public struct FreightDesk: Sendable {
         }
     }
 
-    private func emptied(_ ship: ShipState) -> ShipState {
-        var empty = ship
-        empty.lots = []
-        return empty
-    }
-
     public var jobs: [JobPreview] {
         guard let port = state.player.currentStation, let ship = state.player.boardedShip else { return [] }
         return state.board.offers.compactMap { offer in
             let missing = max(0, offer.quantity - ship.cargo[offer.commodity, default: 0])
             guard offer.origin == port, offer.isOpen(at: state.currentTime),
-                  offer.lane.accepts(catalog.hulls[ship.hull]),
-                  let size = catalog.commodities[offer.commodity]?.cargoUnitsPerItem, size > 0,
-                  offer.quantity <= catalog.availableVolume(on: emptied(ship), for: offer.commodity) / size,
+                  catalog.canHaul(offer.lane, on: ship),
                   let market = try? state.pricing(at: port, for: offer.commodity, catalog: catalog),
                   market.listing.stock >= missing,
                   state.markets[offer.destination]?.accepts(offer.lane, commission: offer.commission, catalog: catalog) == true
@@ -204,6 +196,17 @@ public struct FreightDesk: Sendable {
                    plan.affordable { plans.append(plan) }
             }
         }
+        // A buyer can close while a load is in transit. A full hold
+        // rules out buying more, but we can still find another bidder
+        // for the existing lots, even when the least loss is a loss.
+        if plans.isEmpty && !ship.lots.isEmpty {
+            for flight in flights {
+                if let plan = try? state.loadPlan(for: flight, buying: [:], catalog: catalog, planner: planner),
+                   plan.affordable, !plan.forecast.manifest.forecastSales.isEmpty {
+                    plans.append(plan)
+                }
+            }
+        }
         return plans
     }
 
@@ -231,6 +234,7 @@ public struct FreightDesk: Sendable {
         if a.affordable != b.affordable { return a.affordable }
         if (a.forecast.net > 0) != (b.forecast.net > 0) { return a.forecast.net > 0 }
         if (a.waitSeconds == 0) != (b.waitSeconds == 0) { return a.waitSeconds == 0 }
+        if a.forecast.net <= 0 && a.forecast.net != b.forecast.net { return a.forecast.net > b.forecast.net }
         return a.forecast.ratePerDay > b.forecast.ratePerDay
     }
 }

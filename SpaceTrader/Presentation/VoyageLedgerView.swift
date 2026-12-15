@@ -238,6 +238,15 @@ struct VoyageLedgerView: View {
                 Button("Utility slot unlocked · Visit outfitter") { dock.service(.outfit) }
                     .buttonStyle(StationKeyStyle())
             }
+            if dock.state.captain != nil && ledger.cash.shipsBought == 0 {
+                if dock.state.shipyardTripsRemaining == 0 {
+                    Button("Shipyard unlocked · Visit hangar") { dock.show(.hangar) }
+                        .buttonStyle(StationKeyStyle()).accessibilityIdentifier("arrival.shipyard")
+                } else {
+                    AccountLine("First ship purchase", "\(ledger.paidTrips) / \(GameState.firstPurchaseTrips) paid trips",
+                                color: PortPalette.brass)
+                }
+            }
             if dock.compact && orders.isEmpty {
                 Button("Compare next loads") { page = .loads }.buttonStyle(StationKeyStyle())
             }
@@ -324,7 +333,7 @@ struct CaptainCashFlow: View {
     var body: some View {
         let cash = ledger.cash
         return VStack(alignment: .leading, spacing: 9) {
-            SectionLabel("Cash flow", detail: "All ports")
+            SectionLabel("Cash flow", detail: ledger.paidTrips == 1 ? "1 paid trip" : "\(ledger.paidTrips) paid trips")
             AccountLine("Spot proceeds", cash.spotSales.credits)
             AccountLine("Delivery pay & cabin fares", cash.deliveries.credits)
             AccountLine("Stock purchases", (-cash.stockBought).credits)
@@ -384,6 +393,8 @@ struct NextLoads: View {
             if let purchase = plan.purchases.first {
                 Text("Load \(purchase.quantity) × \(dock.catalog.good(purchase.commodity)) · \(plan.cost.credits)")
                     .font(.callout)
+            } else if plan.offer == nil {
+                Text("Find a buyer for cargo aboard").font(.callout)
             }
             Text("\(plan.offer?.lane.name ?? "Spot") · \(plan.forecast.quote.burnProfile.rawValue.capitalized) · \(plan.forecast.ratePerDay.rateText)")
                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)

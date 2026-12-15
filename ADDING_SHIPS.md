@@ -9,13 +9,15 @@ Add an entry to `ShippingNetwork.models` in [ShippingNetwork.swift](Packages/Spa
 ```swift
 ShipHullDefinition(
     id: .init(rawValue: "hull.sparrow"), displayName: "Sparrow", builder: .meridian,
-    role: "Belt shuttle", description: "Eight machinery crates in a compact hull.",
-    hold: 32, tank: 102, price: 6_100, dealers: [ceres],
+    tier: .small, role: "Belt shuttle", description: "Eight machinery crates in a compact hull.",
+    hold: 32, tank: 102, price: 21_000, dealers: [ceres],
     dryMass: 98, driveRating: 115
 )
 ```
 
 - Pick a stable, unique `hull.*` ID. Keep it when changing the display name. Use the existing station and commodity IDs in this file.
+- Choose a [price tier and occupation](SHIP_PROGRESSION.md) separately. The tier sets the cost of preparing each mount and the value of serviceable parts. The hull sets the list price. Set `tier` explicitly for anything above `.starter`.
+- Give the new role a viable way home. Check `catalog.canHaul(_:on:)` against stock, one mount and two mounts, including return freight in the general portion of a reserved hold. Measure cash after loading, fuel and service as well as estimated net per day.
 - The hold includes the reserved bay. For a 60-unit tanker with 36 dedicated units, use `hold: 60` and `bay: .init(cells, capacity: 36)`. Other freight can fill 24 units. A frame or rack adds general space.
 - Set `burns` if the ship cannot fly all three profiles. Keep Economy available for recovery work. Tune `dryMass`, `driveRating`, `coastBias` and `expressCost` against the [network tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/HullNetworkTests.swift). A negative `coastBias` gives a packet a shorter flight, zero sets the Cicada baseline and positive values slow a freighter as it fills. The mass and rating set fuel use. Test full holds across several departure dates, including the Ceres–Callisto crossing, and check a drive refit still improves the stock hull. Let the orbital solver calculate the intercept.
 - The default builder mount accepts all systems for this manufacturer. Meridian ships inherit Stacker and Relay. Set `systems: [.relay]` to restrict the mount, or `systems: []` to omit it. Utility fittings are independent. Dealers sell parts that fit at least one model they stock.
@@ -32,8 +34,9 @@ Declare the capabilities on the hull. For example, add `capabilities: [.secureMa
 | `.secureMail` | Sealed mail vault | Swift |
 | `.refrigeration` | Refrigerated hold | Skiff |
 | `.bulkCells` | Bulk cell handling | Sounding |
-| `.passengerBerth` | One guest seat or cabin | Pipit, Petrel |
+| `.passengerBerth` | One guest seat or cabin | Pipit, Petrel, Swift |
 | `.externalLift` | External machinery sling | Yoke |
+| `.oreBins` | Returnable ore bins and mine spares | Massif |
 
 A [freight lane](ADDING_FREIGHT_AND_STORIES.md) can require several capabilities. A ship needs all of them, a hold that fits the load and a feasible transfer. A bulk certification and a cargo bay are separate. A dedicated bay still reserves physical space for its cargo.
 

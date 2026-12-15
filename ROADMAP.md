@@ -2,9 +2,9 @@
 
 **December 2026.** The [Main Belt](MAIN_BELT.md) is open. A captain can fit a paid supply run between interplanetary departures, follow an ore seam through its lease and compare arrival bonuses before leaving Ceres. The [Mac menu bar](MENU_BAR.md) follows the same captain when the window is closed. An idle day in port lasts one real day.
 
-**Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [six working ports](ArtSource/PORTS.md), [six commodities, 49 standing contracts and a project export](ECONOMY_PLAN.md), [eleven hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
+**Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [six working ports](ArtSource/PORTS.md), [six commodities, 78 standing contracts and a project export](ECONOMY_PLAN.md), [eleven hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
 
-The first five passes are playable, including [ship ownership and customization](#3-ships-with-a-history) and [sound](#sound-and-arrival-calls). The [Ceres refinery](#4-permanent-projects) gives the new ships a nearby reason to trade. The next expansion could add a [permanent port at Vesta](#start-at-ceres) or put a second ship to work with [one hired captain](#6-first-hired-captain).
+The first five passes are playable, including [ship ownership and customization](#3-ships-with-a-history) and [sound](#sound-and-arrival-calls). The [Ceres refinery](#4-permanent-projects) gives the new ships a nearby reason to trade. The [class plan](SHIP_PROGRESSION.md#next-hulls) keeps courier, passenger and freight careers open as ships get more expensive. The next map expansion could add a [permanent port at Vesta](#start-at-ceres) or put a second ship to work with [one hired captain](#6-first-hired-captain).
 
 **Finishing a milestone.** After each major roadmap item passes the [relevant checks](BUILDING.md), merge the work into `main` and push to `origin`.
 
@@ -79,9 +79,15 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **Playable.** The two Independent Traders now take different ships out of Ceres. The young captain buys a two-seat Kite Pipit and starts with a working passenger bound for Mars. The ex-Navy captain takes a Pelagic Petrel to Venus with an orchard keeper. The original Cicada is a Meridian light freighter with room for twelve water. [All six backgrounds](SHIPS_AND_STARLINERS.md#first-ships) have a funded first dispatch.
 
-**Shipyard.** Browse **All models** by builder or price. All eight original ships remain available. The three additions have distinct shapes and cabin sounds. Fourteen travelers have [individual portraits](ArtSource/Passengers/PROMPTS.md) and a charter for one berth and a small consignment. The Caldera Yoke carries up to eighteen machinery crates, with two jobs that require its external lift frame. The crew loads its visible sling at the dock.
+**Shipyard.** Browse **All models** by builder or price. All eight original ships remain available. The three additions have distinct shapes and cabin sounds. Fourteen travelers have [individual portraits](ArtSource/Passengers/PROMPTS.md) and a charter for one berth and a small consignment. The Caldera Yoke carries up to eighteen machinery crates, with four jobs that require its external lift frame. The crew loads its visible sling at the dock.
 
-**Verified.** The [first ship tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) fly every charter on both passenger ships, check fare settlement through an offline arrival and exercise both kinds of cargo space on the Yoke. The [balance survey](ECONOMY_PLAN.md#verification-and-balance) checks all 49 standing contracts. Add a survey tender or a deep-range carrier once a route supports it.
+**Verified.** The [first ship tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) fly every charter on the Pipit, Petrel and Swift, check fare settlement through an offline arrival and exercise both kinds of cargo space on the Yoke. The [balance survey](ECONOMY_PLAN.md#verification-and-balance) checks all 78 standing contracts.
+
+### Trading up
+
+**Playable.** [Five price tiers](SHIPS_AND_STARLINERS.md#where-to-buy) span an issued packet to the Massif. The first purchase opens after 25 paid trips. New and used yards share that counter. Later jumps aim for another 50, 100 and 200 trips on upgraded freighters. Bigger contracts reward actual space, and the captain can still save for a larger ship without fitting every part. The flight plan shows how much time is left on a contract and its bonuses.
+
+**Next hulls.** Start with a short-range Starline Shuttle and a booking manifest, then a long-range Starline Jumper, a higher-tier courier and a larger freighter. Keep scheduled Starliner tickets for captains traveling on foot. The [class and fare plan](SHIP_PROGRESSION.md#next-hulls) lists the trade-offs and playtests before adding art.
 
 ## 6. First hired captain
 

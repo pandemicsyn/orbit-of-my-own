@@ -32,6 +32,9 @@ struct ShipDealerView: View {
                 Selector(choices: Inventory.allCases, selection: $inventory) { $0.rawValue }
                     .padding(.horizontal, 12).padding(.vertical, 10)
                     .onChange(of: inventory) { reset() }
+                if harbor.state.shipyardTripsRemaining > 0 {
+                    ShipyardProgress(state: harbor.state)
+                }
                 if inventory == .used {
                     HarborLabel(title: "Used at \(harbor.location)", detail: "\(listings.count) listed")
                     ForEach(listings) { sale in
@@ -198,6 +201,33 @@ struct ShipDealerView: View {
     }
 }
 
+private struct ShipyardProgress: View {
+    let state: GameState
+
+    var body: some View {
+        let complete = state.ledger.paidTrips
+        let required = GameState.firstPurchaseTrips
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                InstrumentLabel("First purchase", tone: PortPalette.brass)
+                Spacer()
+                Text("\(complete) / \(required) paid trips")
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+            }
+            ProgressView(value: Double(complete), total: Double(required))
+                .tint(PortPalette.brass).accessibilityHidden(true)
+            Text("Deliver a job, sell cargo you hauled or finish a Belt run. Each trip counts once toward new and used ships.")
+                .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(PortPalette.instrument)
+        .overlay(alignment: .bottom) { DockRule() }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("dealer.progress")
+    }
+}
+
 private struct DealerSheet: View {
     let harbor: Harbor
     let model: ShipHullDefinition
@@ -261,6 +291,7 @@ private struct DealerSheet: View {
                                      harbor.state.purchasePrice(for: model).credits, PortPalette.brass)
                             }
                             Text(model.description).font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                            rigging
                             if !model.capabilities.isEmpty {
                                 AccountLine("Specialist work", model.capabilities.equipmentList)
                             }
@@ -333,6 +364,15 @@ private struct DealerSheet: View {
         }
     }
 
+    @ViewBuilder private var rigging: some View {
+        if model.tier != .starter {
+            let charges = model.rigging(for: listing?.ship)
+            let builder = charges.system == 0 ? "ready" : charges.system.credits
+            let utility = charges.utility == 0 ? "ready" : charges.utility.credits
+            AccountLine("Rigging · parts extra", "Builder \(builder) · Utility \(utility)")
+        }
+    }
+
     @ViewBuilder private func usedDetails(_ sale: UsedShip) -> some View {
         let ship = sale.ship
         let service = model.serviceCost(at: ship.condition)
@@ -351,6 +391,7 @@ private struct DealerSheet: View {
         }
         AccountLine("Optional overhaul", service.credits)
         AccountLine("Full tank top-up", topUp.credits)
+        rigging
         if let expiry = sale.expires { AccountLine("Listing ends", GameTimeText.day(expiry)) }
         if !model.dealers.contains(dealer) {
             AccountLine("New ships at", model.dealers.map(catalog.portName).joined(separator: " / "))
@@ -396,14 +437,20 @@ private struct DealerSheet: View {
                 confirmation = Review(terms: quote, details: confirmationText(quote))
             } label: {
                 HStack {
-                    Text(tradeIn ? "Review exchange" : "Buy \(name)").lineLimit(1).minimumScaleFactor(0.72)
+                    if quote.paidTripsRemaining > 0 {
+                        let left = quote.paidTripsRemaining
+                        Label(left == 1 ? "1 more paid trip" : "\(left) more paid trips", systemImage: "lock.fill")
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                    } else {
+                        Text(tradeIn ? "Review exchange" : "Buy \(name)").lineLimit(1).minimumScaleFactor(0.72)
+                    }
                     Spacer()
                     Text(quote.payment < 0 ? "+\((-quote.payment).credits)" : quote.payment.credits)
                         .font(.system(.callout, design: .monospaced, weight: .bold))
                 }.padding(.horizontal, 6)
             }
             .buttonStyle(StationKeyStyle(primary: true, height: 46))
-            .disabled(!quote.affordable)
+            .disabled(!quote.canPurchase)
             .accessibilityIdentifier("dealer.review")
         }
     }
@@ -438,7 +485,7 @@ private struct DealerSheet: View {
                 let route = catalog.portName(plan.destination)
                 let extra = plan.forecast.topUpCost
                 let topUp = extra > 0 ? " including a \(extra.credits) top-up" : " from the included tank"
-                lines.append("\nSample run to \(route) · \(order.quantity) × \(item) for \(plan.cost.credits), \(fuel) fuel\(topUp). Estimated net \(plan.forecast.net.netText).")
+                lines.append("\nSample run to \(route) · \(order.quantity) × \(item) for \(plan.cost.credits), \(fuel) fuel\(topUp). Estimated net \(plan.forecast.net.netText) · \(plan.forecast.ratePerDay.rateText).")
             } else {
                 lines.append("\nNo profitable load found for this balance. Consider keeping more cash for cargo.")
             }
@@ -462,7 +509,7 @@ private struct FlightTrialView: View {
     var body: some View {
         let lane = catalog.suggestedLane(for: hull, from: dealer, among: catalog.freightLanes)
         let destination = target ?? lane?.destination ?? ports.first
-        let item = goods ?? hull.bay?.commodity ?? lane?.commodity
+        let item = goods ?? lane?.commodity ?? hull.bay?.commodity
         VStack(alignment: .leading, spacing: 11) {
             SectionLabel("Route check", detail: "From \(catalog.portName(dealer))")
             if let destination, let item {

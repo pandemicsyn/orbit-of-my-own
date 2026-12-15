@@ -46,6 +46,16 @@ extension GameCatalog {
         return volume
     }
 
+    /// Can this configuration take this job after unloading? Inventory,
+    /// cash, distance and deadlines are checked against the live market.
+    public func canHaul(_ lane: FreightLane, on ship: ShipState) -> Bool {
+        guard lane.accepts(hulls[ship.hull]), lane.quantity > 0,
+              let size = commodities[lane.commodity]?.cargoUnitsPerItem, size > 0 else { return false }
+        var empty = ship
+        empty.lots = []
+        return lane.quantity <= availableVolume(on: empty, for: lane.commodity) / size
+    }
+
     /// Passing nil asks for general space (including space for a sealed crate).
     public func availableVolume(on ship: ShipState, for item: CommodityID? = nil) -> Int {
         guard let used = try? checkedVolume(of: ship) else { return 0 }
@@ -139,6 +149,14 @@ public struct CashFlow: Codable, Equatable, Sendable {
 public struct VoyageLedger: Codable, Equatable, Sendable {
     public internal(set) var cash = CashFlow()
     public internal(set) var completedJobs = 0
+    // Older ledgers already retain the lifetime number of signed jobs.
+    // Keep other paid trips independently of the rotating receipt history.
+    private var otherPaidTrips: Int?
+    public var paidTrips: Int { Int(clamping: Int128(completedJobs) + Int128(otherPaidTrips ?? 0)) }
+
+    mutating func recordOtherPaidTrip() throws {
+        otherPaidTrips = try checkedCredits(Int128(otherPaidTrips ?? 0) + 1)
+    }
     public internal(set) var fittings: Set<UtilityFitting> = []
     public internal(set) var voyages: [VoyageReceipt] = []
     public internal(set) var tickets: [TicketReceipt] = []

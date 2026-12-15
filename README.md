@@ -11,6 +11,8 @@ iPhone and iPad.
 Choose **Under My Own Name** to pilot a Pipit or **Dockworker** for a Cicada.
 At Ceres, open [Belt](MAIN_BELT.md) for a local supply run or take a
 [delivery to Mars](ECONOMY_PLAN.md#play-the-first-two-deliveries).
+After [25 paid trips](SHIPS_AND_STARLINERS.md#the-first-upgrade), compare a new or used
+ship with a refit. The [ship progression guide](SHIP_PROGRESSION.md) covers costs and earning paths.
 On Mac, close the game window and follow the flight from the [menu bar](MENU_BAR.md).
 
 ## Play from source

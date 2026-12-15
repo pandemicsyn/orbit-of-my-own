@@ -14,7 +14,7 @@ struct CeresTests {
 
     private func game() -> GameStore {
         var scenario = GameContent.coreLoop
-        scenario.initialState.player.credits = 64_300
+        scenario.initialState.player.credits = (scenario.catalog.hulls[.init(rawValue: "hull.massif")]?.price ?? 0) + 22_300
         scenario.initialState.worldSeed = 11
         return GameStore(scenario: scenario, repository: nil, clock: SystemUnixWallClock(), gameSecondsPerRealSecond: 0)
     }

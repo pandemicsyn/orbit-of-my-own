@@ -142,7 +142,7 @@ struct StartingShipTests {
         }
     }
 
-    @Test(arguments: [ShipHullID.pipit, .petrel])
+    @Test(arguments: [ShipHullID.pipit, .petrel, .init(rawValue: "hull.swift")])
     func cabinWorkFromEveryPortPaysForItsFreightAndFuel(_ hullID: ShipHullID) throws {
         let scenario = GameContent.coreLoop
         let hull = try #require(scenario.catalog.hulls[hullID])
@@ -155,10 +155,19 @@ struct StartingShipTests {
             game.state = scenario.initialState
             game.state.player.currentStation = lane.origin
             game.state.player.credits = 10_000
-            game.state.player.ownedShips[game.ship] = hull.stockShip(id: game.ship, serial: 1)
+            let stock = hull.stockShip(id: game.ship, serial: 1)
+            game.state.player.ownedShips[game.ship] = stock
+            if !scenario.catalog.canHaul(lane, on: stock) {
+                // Some passengers travel with more cargo than the little
+                // courier can hold. The rack adds space, never a berth.
+                #expect(hull.displayName == "Swift")
+                var fitted = stock.configured(with: .freightRack).configured(system: .longwing)
+                fitted.fuel = fitted.fuelCapacity
+                game.state.player.ownedShips[game.ship] = fitted
+            }
             // At the opening geometry the cruiser can go straight to Venus.
             // The smaller packet can do it with a full hold two issues later.
-            if hullID == .pipit && lane.id == .gardenPassage {
+            if hullID != .petrel && lane.id == .gardenPassage {
                 let elapsed = game.now.elapsedSeconds + 180 * CoreLoopCommandHandler.gameDaySeconds
                 try game.send(.advanceTime(to: GameTime(elapsedSeconds: elapsed)))
             }
@@ -188,7 +197,7 @@ struct StartingShipTests {
         game.state = GameContent.coreLoop.initialState
         game.catalog = GameContent.coreLoop.catalog
         game.state.player.currentStation = mars
-        game.state.player.credits = 25_000
+        game.state.player.credits = try #require(game.catalog.hulls[.yoke]).price + 12_000
         game.state.board = .posted(for: game.state, catalog: game.catalog)
         let terms = try game.state.purchaseQuote(for: .yoke, catalog: game.catalog)
         try game.send(.purchase(terms))

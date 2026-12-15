@@ -132,6 +132,11 @@ extension GameState {
         try ledger.voyages[index].record(CargoSale(
             basis: basis, proceeds: proceeds, kind: order == nil ? .surrender : .spot
         ))
+        // The first paid sale of inbound cargo earns one trip. A signed job
+        // was counted at docking, even if it brought spare lots for resale.
+        if proceeds > 0, arrival.proceeds == 0, !arrival.manifest.sponsored {
+            try ledger.recordOtherPaidTrip()
+        }
         try ship.record.captain.add(proceeds: proceeds, profit: proceeds - basis.cost)
     }
 

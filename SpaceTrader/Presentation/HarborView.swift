@@ -349,6 +349,26 @@ struct BuilderMark: View {
     }
 }
 
+private struct HullTierMark: View {
+    let tier: ShipTier
+
+    var body: some View {
+        HStack(spacing: 5) {
+            let rank = ShipTier.allCases.firstIndex(of: tier) ?? 0
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(ShipTier.allCases.indices, id: \.self) { index in
+                    Rectangle()
+                        .fill(PortPalette.brass.opacity(index <= rank ? 1 : 0.22))
+                        .frame(width: 4, height: CGFloat(5 + 2 * index))
+                }
+            }
+            InstrumentLabel(tier.rawValue, tone: PortPalette.brass)
+        }
+        .fixedSize().accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(tier.rawValue) tier")
+    }
+}
+
 struct ShipPlate: View {
     let hull: ShipHullDefinition
     let name: String
@@ -359,6 +379,8 @@ struct ShipPlate: View {
                 BuilderMark(builder: hull.builder).frame(width: 23, height: 16)
                 InstrumentLabel(hull.builder.rawValue, tone: hull.builder.livery)
                     .lineLimit(1).minimumScaleFactor(0.77)
+                Spacer(minLength: 2)
+                HullTierMark(tier: hull.tier)
             }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -625,7 +647,7 @@ private struct HarborReports: View {
                 }.padding(16)
                 DockRule()
             }
-            HarborLabel(title: "Freight voyages", detail: "\(ledger.completedJobs) jobs done")
+            HarborLabel(title: "Voyages", detail: "\(ledger.paidTrips) paid · \(ledger.completedJobs) signed")
             if ledger.voyages.isEmpty {
                 Text("No completed voyages yet.").font(.callout).foregroundStyle(PortPalette.secondaryInk).padding(16)
             }

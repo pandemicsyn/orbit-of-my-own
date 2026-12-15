@@ -99,6 +99,7 @@ extension GameState {
         if time > currentTime { try advanceMarkets(to: time, catalog: catalog) }
         guard time == run.arrival else { return nil }
         let receipt = BeltReceipt(shift: run, vessel: ship.displayName)
+        try ledger.recordOtherPaidTrip()
         player.credits = try checkedCredits(Int128(player.credits) + Int128(run.proceeds))
         ledger.cash.deliveries = try checkedCredits(Int128(ledger.cash.deliveries) + Int128(run.fee))
         ledger.cash.spotSales = try checkedCredits(Int128(ledger.cash.spotSales) + Int128(run.proceeds - run.fee))

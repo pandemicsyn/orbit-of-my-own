@@ -39,8 +39,8 @@ public extension CaptainOrigin {
         switch self {
         case .beltRat: "10% more base pay on regular freight out of Ceres"
         case .courier: "15% more base pay on regular mail contracts"
-        case .dockworker: "20% off utility fittings at every port"
-        case .corporate: "5% off Meridian ships at every dealer"
+        case .dockworker: "20% off builder and utility parts"
+        case .corporate: "5% off new Meridian ships"
         case .offWatch: "+400 cr from your service savings"
         case .ownName: "+400 cr from your dock wages"
         }

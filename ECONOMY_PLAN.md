@@ -1,6 +1,6 @@
 # Making a living with freight
 
-Six working ports trade six commodities. The 49 standing contracts include fourteen passenger charters and two external lift jobs. [North Cut](#north-cut-refinery) adds an export after construction. [System Wire](WORLD_EVENTS.md) adds temporary orders when stock and transfer windows permit. One captain can own and park [eleven types of ship](SHIPS_AND_STARLINERS.md) and travel between them by Starliner.
+Six working ports trade six commodities. The 78 standing contracts include fourteen passenger charters and four external lift jobs. [North Cut](#north-cut-refinery) adds an export after construction. [System Wire](WORLD_EVENTS.md) adds temporary orders when stock and transfer windows permit. One captain can own and park [eleven types of ship](SHIPS_AND_STARLINERS.md) and travel between them by Starliner.
 
 ## Starting wallets
 
@@ -125,6 +125,8 @@ Each ship has a [builder mount](SHIPS_AND_STARLINERS.md#builder-systems). Two pa
 
 ### Owning a working ship
 
+A captain can buy a first ship after **25 paid trips**. A spot run counts on the first paid sale of inbound cargo. A signed delivery or Belt shift counts on arrival. An extra sale on that same trip cannot earn another. The counter persists after old receipts rotate out. The [full career plan](SHIP_PROGRESSION.md) compares factory, partly fitted, fully fitted and used purchases.
+
 A locally purchased used hull can put a captain in a larger hold sooner. Compare the delivered fuel and condition to the cost of filling and servicing it. [Wear](SHIPS_AND_STARLINERS.md#wear-and-service) affects trade value and fuel rate. Hardware goes to local storage on trade. Service and parts are cash expenses separate from voyage net.
 
 A [seeded route test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipOwnershipTests.swift) compares full loads of machinery from Mars to Ceres on day 12. On Economy the Mule earns 12.38 cr per day against 11.23 for a Relay-equipped Cicada. On Standard the Cicada earns 13.52 against the Mule’s 13.11. The Mule moves ten crates to the Cicada’s six and earns more per trip in both cases. Different dates, freight and local conditions can change that choice.
@@ -157,20 +159,18 @@ A separate twelve-leg run carries the wallet, inventory and fuel forward. It sta
 
 ### Buying and returning to ships
 
-The dealer survey uses a full tank and 10,000 cr of operating cash after purchase at 41 dates per model and yard. Each of the 779 visits found a profitable load. A separate check posted, flew and settled each of the 49 contracts profitably at least once. A [charter test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) also flies every passenger on both the Pipit and the Petrel.
+The dealer survey uses a full tank and 10,000 cr after purchase at 41 dates per model and yard. Every one of the 779 visits found a profitable load. A second check at the pickup ports allows 12,000 cr and equips cargo gear where the full shipment needs it. It posts, flies and settles all 78 standing contracts profitably at least once. The [cabin tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) also exercise all fourteen charters on each passenger model, including an outfitted Swift.
 
-The career run starts with the opening wallet and inventory. After the first two Economy deliveries it trades the empty Cicada at Earth-Luna. It then picks single loads by net per elapsed day and pays ordinary Starliner fares to reach dealers and parked ships. It keeps each later purchase and lets the ships wear without paying for an overhaul. The table records the balance immediately after each action.
+The [career report](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.swift) starts a Dockworker in world 31. It buys parts, refuels, pays for service, visits local dealers, trades in the empty hull and keeps cash for the next load. These are lifetime paid trips at each purchase. The figures in the final column are credits immediately after purchase on the two-mount path.
 
-| Action | Freight legs flown | Balance |
-| --- | ---: | ---: |
-| Trade in the Cicada for a Mule | 2 | 985 cr |
-| Buy a Swift at Earth-Luna | 7 | 2,119 cr |
-| Buy a Caravel | 17 | 3,738 cr |
-| Buy a Massif | 43 | 5,571 cr |
-| Deliver Lunar drydocks | 44 | 21,182 cr |
-| Return by Starliner and board the Mule | 44 | 21,062 cr |
+| Purchase | Stock | Builder only | Both mounts | Cash left |
+| --- | ---: | ---: | ---: | ---: |
+| Mule | 29 | 25 | 25 | 12,521 cr |
+| Caravel | 121 | 100 | 73 | 11,193 cr |
+| Gantry | 275 | 238 | 173 | 13,186 cr |
+| Massif | 644 | 545 | 377 | 39,974 cr |
 
-This run spent 470 cr on fares in total. Its final balance equals the opening wallet plus cumulative cash flow, with four ships still owned. Timing and player choices change these results.
+Compare this example with the [multi-world medians and class plan](SHIP_PROGRESSION.md). The Swift can reach a new Caravel in less elapsed time even when it takes many more paid trips. Standby, liner travel and buying a hull do not create paid trips. A separate [career test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/MerchantCareerTests.swift) keeps a packet, pays to return to it by Starliner and completes a private charter.
 
 The [verification instructions](BUILDING.md) cover orbital sweeps and 96,624 empty-wallet recovery cases across eleven hulls, including worn ships with both mounts in use. Tests also exercise order sizes across all 36 listings, inclusive deadlines, mixed old and new lots, overflow, partial sales, gate refunds, through tickets, stored parts, save restoration and speed changes.
 
@@ -180,7 +180,7 @@ The [event survey](Packages/SpaceTraderKit/Sources/EconomyReport/EventSurvey.swi
 
 Each breakthrough uses the first listed port’s actual bids at local onset and 45 days later. Median changes were −54% for turbine printing, +136% for lattice casting and −57% for orbital orchards. The flare sample includes 11 minor, 7 strong, 16 severe and 14 extreme alerts.
 
-For the first occurrence of each story the survey compares every stock hull at all six ports during forecast, disruption and recovery. These 3,168 visits use ordinary flight and freight estimates, including upcoming windows. Some hull and date combinations lack a profitable single load. All 3,168 separate empty-tank and zero-credit visits retained a sponsored departure. The Pipit, Swift, Skiff, Yoke, Gantry and Massif each led the net-per-day comparison in at least one market.
+For the first occurrence of each story the survey compares every stock hull at all six ports during forecast, disruption and recovery. These 3,168 visits use ordinary flight and freight estimates, including upcoming windows. Some hull and date combinations lack a profitable single load. All 3,168 separate empty-tank and zero-credit visits retained a sponsored departure. The Pipit, Swift, Skiff, Yoke, Caravel, Sounding, Gantry and Massif each led the net-per-day comparison in at least one market.
 
 ## Art
 

@@ -34,11 +34,11 @@ struct LoadComparison: View {
     }
 
     var body: some View {
-        let lane = catalog.suggestedLane(for: hull, from: origin, among: catalog.freightLanes)
+        let lane = catalog.suggestedLane(for: hull, fitted: after, from: origin, among: catalog.freightLanes)
         let selectedBurn = route.burn.flatMap { burns.contains($0) ? $0 : nil }
         let target = route.target.flatMap { ports.contains($0) ? $0 : nil }
         if let destination = target ?? lane?.destination ?? ports.first,
-           let item = route.goods ?? hull.bay?.commodity ?? lane?.commodity ?? commodities.first?.id,
+           let item = route.goods ?? lane?.commodity ?? hull.bay?.commodity ?? commodities.first?.id,
            let profile = selectedBurn ?? burns.first {
             let original = trial(before, to: destination, loading: item, profile: profile)
             let proposed = trial(after, to: destination, loading: item, profile: profile)

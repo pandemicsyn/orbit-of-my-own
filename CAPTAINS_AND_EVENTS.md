@@ -21,7 +21,7 @@ The clock waits for **Sign license**. The ship, benefit and opening balance upda
 | Belt Rat | Cicada | 10% extra base freight pay leaving Ceres | 1,600 cr |
 | Former Courier | Pipit | 15% extra base freight pay on regular Mail Pod contracts | 1,600 cr |
 | Dockworker | Cicada | 20% off new systems and utility fittings | 1,600 cr |
-| Corporate Expat | Cicada | 5% off Meridian hulls, including a Mule for 4,750 cr | 1,600 cr |
+| Corporate Expat | Cicada | 5% off new Meridian hulls, including a Mule for 20,425 cr | 1,600 cr |
 | Independent Trader · Under My Own Name | Pipit | 400 cr saved from dock wages | 2,000 cr |
 | Independent Trader · Off Watch | Petrel | 400 cr saved during naval service | 2,000 cr |
 
@@ -96,9 +96,9 @@ Give each hull a job where it earns its keep. Every yard shows usable volume, ta
 
 See the [complete dealer table](SHIPS_AND_STARLINERS.md#where-to-buy) for roles, capacities and prices. A captain can compare models across the system and set a destination from a remote listing. Purchase, trade and boarding take place at the yard. Every port pumps fuel and offers recovery.
 
-**First purchase.** The trade allowance is 70% of the stock hull price at 90% condition or better. See the [ship guide](SHIPS_AND_STARLINERS.md#wear-and-service) for wear, used stock and service terms. With 3,368 cr after a sample pair of deliveries and a full refuel on Mars, a 2,100 cr Cicada allowance toward a 5,000 cr Mule leaves 468 cr. The dealer shows the included fuel and a sample load that fits the remaining wallet, or a warning when it cannot find a profitable one. Save another 1,632 cr to buy the Mule outright and retain the Cicada, plus money to operate. A third option spends 2,400 cr on the existing freight rack, giving 32 hold but reducing the tank to 68. Playtest for a real choice among all three.
+**First purchase.** The shipyard opens for purchases after 25 paid trips. The [ship guide](SHIPS_AND_STARLINERS.md#the-first-upgrade) covers exchange terms, rigging and the cost of a used hull. A captain can spend early profits on a better hold, set aside cash for the next load or save the full price to keep the starter. The actual [career test](SHIP_PROGRESSION.md) includes the trip to the dealer.
 
-**Balance with the freight network.** The Cicada and Mule share general work. The Swift carries priority mail and the Skiff takes timed refrigerated orders. The Sounding has cell contracts of 56 and 60 units at Callisto. Industrial orders, ore production and refinery demand support the larger holds. Big hulls need deep buyers, long contracts and smaller loads for the return trip. Use the existing per-unit scarcity curve, so unloading a hundred units into a thin market moves the bid.
+**Balance with the freight network.** The Cicada and Mule share general work. The Swift carries priority mail or one passenger and the Skiff takes timed refrigerated orders. The Sounding has cell contracts of 56, 60 and 68 units at Callisto. Industrial orders, ore production and refinery demand support the larger holds. Big hulls need deep buyers, long contracts and smaller loads for the return trip. Use the existing per-unit scarcity curve, so unloading a hundred units into a thin market moves the bid.
 
 **Flight model.** Give each hull an empty mass, rated payload, drive efficiency, allowed burns and transfer-time range. Model the extra fuel consumed by loaded mass. Search the allowed departure and arrival times with the orbital solver. Calculate the intercept and fuel together. Scaling a completed quote's ETA would put the ship and moving destination at different positions. Keep an affordable path out of every dealer port for its stock hulls.
 

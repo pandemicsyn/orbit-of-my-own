@@ -64,6 +64,18 @@ private struct LicensedRun {
         Issue.record("No reachable \(name) in \(refreshes) postings")
     }
 
+    /// Earn the ship through real passenger work so the license, ledger,
+    /// standing, cash and the unfinished private commissions agree.
+    mutating func shuttle(to port: StationID, cash: Int) throws {
+        for _ in 0..<80 {
+            if state.shipyardTripsRemaining == 0 && state.player.credits >= cash && state.player.currentStation == port { return }
+            let job = state.player.currentStation == rules.earth ? "First rehearsal" : "Tug handover"
+            try waitForJob(job)
+            try deliver(name: job, burns: BurnProfile.allCases)
+        }
+        Issue.record("Could not fund the exchange at \(port)")
+    }
+
     mutating func depart(name: String, burns: [BurnProfile] = [.economy]) throws -> ActiveJourney {
         let desk = FreightDesk(state: state, catalog: book, planner: planner, windows: false, profiles: burns)
         let job = try #require(desk.jobs.first { $0.offer.lane.name == name },
@@ -213,9 +225,10 @@ extension MerchantCareerTests {
         try dealer.open()
         try dealer.deliver(name: "Lunar tug reserve")
         let terms = try dealer.state.purchaseQuote(for: .init(rawValue: "hull.mule"), trading: dealer.ship, catalog: book)
-        #expect(terms.price == 4_750)
-        try dealer.send(.purchase(terms))
-        #expect(dealer.state.player.credits == terms.balance)
+        let retail = try #require(book.hulls[terms.ship.hull]).price
+        #expect(terms.price == retail - retail / 20)
+        #expect(terms.paidTripsRemaining == 23 && !terms.canPurchase)
+        #expect(throws: CommandRejection.self) { try dealer.send(.purchase(terms)) }
         try dealer.reload()
 
         var crew = try LicensedRun(.dockworker)
@@ -231,8 +244,9 @@ extension MerchantCareerTests {
         try courier.open()
         try courier.deliver(name: "Tug handover")
         let mail = try #require(courier.state.board.offers.first { $0.lane.name == "Arcadia dispatches" })
-        #expect(mail.rateBonus == 390)
-        #expect(mail.lane.payment == 2_990)
+        let base = try #require(book.freightLanes.first { $0.id == mail.lane.id }).payment
+        #expect(mail.rateBonus == base * 15 / 100)
+        #expect(mail.lane.payment == base + mail.rateBonus)
     }
 
     @Test func privatePostingExpiresButTheIntroductionSurvives() throws {
@@ -383,11 +397,59 @@ extension MerchantCareerTests {
 }
 
 extension MerchantCareerTests {
+    @Test func paidTripsOpenNewAndUsedPurchasesOnTheTwentyFifthArrival() throws {
+        var run = try LicensedRun()
+        // Selling the starting spare at its loading port is not a trip.
+        try run.send(.sell(commodity: machine, quantity: 1, station: rules.ceres, ship: run.ship))
+        #expect(run.state.shipyardTripsRemaining == 25)
+        try run.deliver(name: "Relief engineer")
+        for _ in 1..<24 {
+            let job = run.state.player.currentStation == marsPort ? "Tug handover" : "First rehearsal"
+            try run.waitForJob(job)
+            try run.deliver(name: job, burns: BurnProfile.allCases)
+        }
+        try run.reload()
+        #expect(run.state.ledger.paidTrips == 24 && run.state.shipyardTripsRemaining == 1)
+        let listed = try #require(run.state.usedShips(at: rules.earth, catalog: book).first { $0.ship.hull == .pipit })
+        let fresh = try run.state.purchaseQuote(for: .pipit, catalog: book)
+        let used = try run.state.purchaseQuote(listing: listed.id, trading: run.ship, catalog: book)
+        for quote in [fresh, used] {
+            #expect(quote.affordable && !quote.canPurchase && quote.paidTripsRemaining == 1)
+            let denied = handler.transition(for: .purchase(quote), from: run.state, catalog: book)
+            guard case .rejected(let error) = denied.result else {
+                Issue.record("The dealer accepted a purchase one trip too early")
+                return
+            }
+            #expect(error.reason == .dealerUnavailable)
+            #expect(denied.state == run.state && denied.events.isEmpty)
+        }
+
+        try run.waitForJob("First rehearsal")
+        let flight = try run.depart(name: "First rehearsal", burns: BurnProfile.allCases)
+        #expect(run.state.shipyardTripsRemaining == 1)
+        try run.reload(seconds: flight.arrivesAt.elapsedSeconds - run.state.currentTime.elapsedSeconds)
+        #expect(run.state.ledger.paidTrips == 25 && run.state.shipyardTripsRemaining == 0)
+        let brandNew = try run.state.purchaseQuote(for: .cicada, trading: run.ship, catalog: book)
+        let sale = try #require(run.state.usedShips(at: marsPort, catalog: book).first { $0.ship.hull == .cicada })
+        let secondhand = try run.state.purchaseQuote(listing: sale.id, catalog: book)
+        for quote in [brandNew, secondhand] {
+            #expect(quote.canPurchase && quote.paidTripsRemaining == 0)
+            var buyer = run
+            try buyer.send(.purchase(quote))
+            try buyer.reload()
+            #expect(buyer.state.player.activeShip == quote.ship.id)
+            #expect(buyer.state.ledger.paidTrips == 25 && buyer.state.shipyardTripsRemaining == 0)
+            #expect(buyer.state.player.credits == quote.balance)
+        }
+    }
+
     @Test func waterAllocationFollowsItsCaptainIntoALargerHold() throws {
         var run = try LicensedRun()
         try run.open()
         try run.deliver(name: "Belt Three spares", burns: BurnProfile.allCases)
         try run.deliver(name: "Vale’s packet run", burns: BurnProfile.allCases)
+        let price = try #require(book.hulls[.init(rawValue: "hull.mule")]).price
+        try run.shuttle(to: marsPort, cash: price + 3_000)
         let exchange = try run.state.purchaseQuote(for: .init(rawValue: "hull.mule"), trading: run.ship, catalog: book)
         try run.send(.purchase(exchange))
         try run.waitForJob("Mine overhaul")
@@ -409,6 +471,8 @@ extension MerchantCareerTests {
         try run.deliver(name: "Vale’s packet run", burns: BurnProfile.allCases)
         try run.waitForJob("Tug handover")
         try run.deliver(name: "Tug handover", burns: BurnProfile.allCases)
+        let price = try #require(book.hulls[.init(rawValue: "hull.mule")]).price
+        try run.shuttle(to: rules.earth, cash: price + 3_000)
         let terms = try run.state.purchaseQuote(for: .init(rawValue: "hull.mule"), catalog: book)
         #expect(terms.balance >= 0)
         try run.send(.purchase(terms))

@@ -48,6 +48,18 @@ public struct ShipRecord: Codable, Equatable, Sendable {
     public internal(set) var previous = ShipTotals()
     public internal(set) var formerOwners: [String] = []
     public internal(set) var survey: String?
+    /// The hardpoints stay with the serial, even when the hardware goes
+    /// into a locker or the stripped ship changes hands.
+    enum Mount: String, Codable, Sendable { case utility, system }
+    private var prepared: Set<Mount>?
+
+    func isPrepared(_ mount: Mount) -> Bool { prepared?.contains(mount) == true }
+
+    mutating func prepare(_ mount: Mount) {
+        if prepared == nil { prepared = [] }
+        prepared?.insert(mount)
+    }
+
     public internal(set) var serviceSpend = 0
     public internal(set) var entries: [Entry] = []
 
@@ -127,14 +139,27 @@ public extension ShipState {
 }
 
 public extension ShipHullDefinition {
+    /// Only serviceable parts wear out. Pricing repairs against the full
+    /// hull would spend hundreds of voyages' income on an ore carrier.
+    private var serviceBase: Int {
+        let parts: Int = switch tier {
+        case .starter: 3_000
+        case .small: 4_500
+        case .medium: 6_500
+        case .large: 10_000
+        case .epic: 15_000
+        }
+        return min(price, parts)
+    }
+
     func tradeValue(at condition: Int) -> Int {
         let loss = ShipWear.pointsBelowReserve(condition) * 4
-        return Int(clamping: Int128(price) * Int128(700 - loss) / 1_000)
+        return Int(clamping: (Int128(price) * 700 - Int128(serviceBase) * Int128(loss)) / 1_000)
     }
 
     func serviceCost(at condition: Int) -> Int {
         let missing = 100 - min(100, max(condition, 0))
-        return missing == 0 ? 0 : Int(clamping: 25 + (Int128(price) * Int128(missing) + 199) / 200)
+        return missing == 0 ? 0 : Int(clamping: 25 + (Int128(serviceBase) * Int128(missing) + 199) / 200)
     }
 }
 

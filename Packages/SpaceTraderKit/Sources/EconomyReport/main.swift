@@ -140,6 +140,14 @@ func report() throws {
 }
 
 do {
+    if CommandLine.arguments.contains("--earnings") {
+        try surveyEarnings()
+        exit(0)
+    }
+    if CommandLine.arguments.contains("--progression") {
+        try surveyProgression()
+        exit(0)
+    }
     try report()
     try sequentialRun()
     if CommandLine.arguments.contains("--events") { try surveyEvents() }

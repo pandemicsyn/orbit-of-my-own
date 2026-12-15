@@ -105,13 +105,14 @@ struct CaptainTests {
     @Test func localDealerTradeAndDuplicateProtection() throws {
         var run = Captain()
         run.state.player.currentStation = mars
-        run.state.player.credits = 3_374
+        let mule = try #require(catalog.hulls[model("mule")])
+        run.state.player.credits = mule.price - 2_100 + 474
         #expect(throws: CommandRejection.self) { try run.quote("swift") }
         #expect(throws: CommandRejection.self) { try run.quote("mule", trade: packet) }
         run.reject(.purchase(try run.quote("mule")), .insufficientCredits)
         run.state.player.ownedShips[packet]?.lots = []
         let trade = try run.quote("mule", trade: packet)
-        #expect(trade.allowance == 2_100 && trade.payment == 2_900 && trade.balance == 474)
+        #expect(trade.allowance == 2_100 && trade.payment == mule.price - 2_100 && trade.balance == 474)
         try run.send(.purchase(trade))
         try run.reload()
         #expect(run.state.player.ownedShips.count == 1)
@@ -119,7 +120,7 @@ struct CaptainTests {
         #expect(run.state.player.activeShip == trade.ship.id)
         #expect(run.state.player.boardedShip?.fuel == 88)
         #expect(run.state.player.credits == 474)
-        #expect(run.state.ledger.cash.change == -2_900)
+        #expect(run.state.ledger.cash.change == -trade.payment)
         run.reject(.purchase(trade))
         run.reject(.board(ship: packet))
         run.state.player.credits = 100_000
@@ -136,40 +137,41 @@ struct CaptainTests {
 
     @Test func tradingDownPaysTheDifferenceOnceAndNeverDuplicatesFuel() throws {
         var run = Captain()
-        run.state.player.credits = 42_000
+        let massif = try #require(catalog.hulls[model("massif")])
+        run.state.player.credits = massif.price
         let first = try run.quote("massif")
         try run.send(.purchase(first))
         #expect(run.state.player.credits == 0)
         let small = try run.quote("cicada", trade: first.ship.id)
-        #expect(small.payment == -26_400)
+        let surplus = massif.tradeValue - small.price
+        #expect(surplus > 0 && small.payment == -surplus)
         try run.send(.purchase(small))
         try run.reload()
-        #expect(run.state.player.credits == 26_400)
+        #expect(run.state.player.credits == surplus)
         #expect(run.state.player.ownedShips.count == 2)
         #expect(run.state.player.ownedShips[first.ship.id] == nil)
         #expect(run.state.player.boardedShip?.fuel == 80)
         #expect(run.state.player.ownedShips[packet]?.fuel == 68)
-        #expect(run.state.ledger.cash.change == -15_600)
+        #expect(run.state.ledger.cash.change == surplus - massif.price)
         run.reject(.purchase(small))
-        #expect(run.state.player.credits == 26_400)
+        #expect(run.state.player.credits == surplus)
     }
 
     @Test(arguments: [false, true])
-    func twoSignedDeliveriesFundAnExchangeAndLeaveWorkingCapital(fillTank: Bool) throws {
+    func twoSignedDeliveriesFundARefitButCannotBuyASmallFreighter(fillTank: Bool) throws {
         var run = Captain()
         try run.deliverOpeningPair(fillTank: fillTank)
         let deal = try run.quote("mule", trade: packet)
         #expect(run.state.player.credits == (fillTank ? 3_368 : 3_885))
-        #expect(deal.balance == (fillTank ? 468 : 985))
-        #expect(try !run.quote("mule").affordable)
-        try run.send(.purchase(deal))
-        let next = FreightDesk(state: run.state, catalog: catalog, planner: planner)
-        #expect(next.recommendations.contains { $0.forecast.net > 0 })
+        #expect(!deal.affordable)
+        run.reject(.purchase(deal), .insufficientCredits)
+        let cost = try run.state.refitCost(.auxiliaryTank, ship: packet, catalog: catalog)
+        #expect(cost > 0 && cost < run.state.player.credits)
     }
 
     @Test func personalShipsKeepFuelLotsAndArrivalSalesAcrossOtherVoyages() throws {
         var run = Captain()
-        run.state.player.credits = 20_000
+        run.state.player.credits = 40_000
         try run.send(.depart(destination: mars, burnProfile: .economy, ship: packet))
         try run.arrive()
         let first = try #require(run.state.dockedReceipt)
@@ -197,12 +199,12 @@ struct CaptainTests {
         #expect(run.state.ledger.latest == second)
         #expect(run.state.player.boardedShip?.lots.isEmpty == true)
         #expect(run.state.player.boardedShip?.fuelPurchasesAtPort == 33)
-        #expect(run.state.ledger.cash.change == run.state.player.credits - 20_000)
+        #expect(run.state.ledger.cash.change == run.state.player.credits - 40_000)
     }
 
     @Test func futureWorkUsesTheFareAndTheActualParkedHold() throws {
         var run = Captain()
-        run.state.player.credits = 12_000
+        run.state.player.credits = 40_000
         // Keep the opening machinery and water aboard while visiting Mars.
         try run.sail(mars)
         let newShip = try run.quote("mule")
@@ -339,6 +341,7 @@ struct StarlinerTests {
         #expect(run.state.player.location(of: packet) == ceres)
         #expect(run.state.player.credits == 1_450)
         #expect(run.state.ledger.cash.fares == 150)
+        #expect(run.state.ledger.paidTrips == 0)
         #expect(run.sailings.isEmpty)
         try run.send(.advanceTime(to: ticket.departure))
         run.reject(.cancelPassage(ticket: ticket.id), .alreadyDeparted)
@@ -359,7 +362,7 @@ struct StarlinerTests {
         #expect(run.state.board.postedAt == ticket.arrival)
         run.reject(.cancelPassage(ticket: ticket.id))
         run.reject(.board(ship: packet))
-        run.state.player.credits = 5_100
+        run.state.player.credits = try #require(catalog.hulls[model("mule")]).price + 100
         let mule = try run.quote("mule")
         try run.send(.purchase(mule))
         #expect(run.state.player.activeShip == mule.ship.id)
@@ -505,6 +508,91 @@ struct StarlinerTests {
 }
 
 struct HullTests {
+    @Test func fullHoldAfterABuyerClosesCanFindAnotherBidWithoutANewPurchase() throws {
+        var run = Captain()
+        let hull = try #require(catalog.hulls[model("gantry")])
+        run.state.player.currentStation = venus
+        run.state.player.credits = 50_000
+        var ship = hull.stockShip(id: packet, serial: 1)
+        ship.lots = [CargoLot(commodity: machinery, quantity: 24, unitCost: 550)]
+        ship.fuel = 0
+        run.state.player.ownedShips[packet] = ship
+        run.state.board = .posted(for: run.state, catalog: catalog)
+        #expect(catalog.availableVolume(on: ship) == 0)
+        let desk = FreightDesk(state: run.state, catalog: catalog, planner: planner)
+        let bid = try #require(desk.recommendations.first)
+        #expect(bid.purchases.isEmpty && bid.offer == nil && bid.forecast.net < 0)
+        #expect(bid.forecast.unsold == 0 && bid.forecast.fuelToBuy > 0)
+        #expect(bid.forecast.net == desk.singleLoads().filter { $0.waitSeconds == 0 }.map(\.forecast.net).max())
+        try run.send(.refuel(units: bid.forecast.fuelToBuy, station: venus, ship: packet))
+        try run.send(.depart(destination: bid.destination, burnProfile: bid.forecast.quote.burnProfile, ship: packet))
+        try run.arrive()
+        let flight = try #require(run.state.ledger.latest)
+        try run.send(.sellArrivalCargo(journey: flight.id))
+        #expect(run.state.ledger.latest?.realizedNet == bid.forecast.net)
+        #expect(run.state.player.boardedShip?.lots.isEmpty == true)
+        #expect(run.state.ledger.paidTrips == 1)
+    }
+
+    @Test func anIntermediateLotFitsEitherCargoUpgrade() throws {
+        let examples: [(String, ShipSystem, FreightLaneID, FreightLaneID)] = [
+            ("mule", .stacker, "drill-batteries", "rail-stock"),
+            ("caravel", .stacker, "festival-kitchens", "shipyard-power"),
+            ("gantry", .saddle, "cloud-compressors", "aquifer-recharge")
+        ]
+        for (name, frame, outbound, inbound) in examples {
+            let hull = try #require(catalog.hulls[model(name)])
+            let ship = hull.stockShip(id: packet, serial: 1)
+            let there = try #require(catalog.freightLanes.first { $0.id == outbound })
+            let back = try #require(catalog.freightLanes.first { $0.id == inbound })
+            #expect(there.origin == back.destination && there.destination == back.origin)
+            for lane in [there, back] {
+                #expect(!catalog.canHaul(lane, on: ship))
+                #expect(catalog.canHaul(lane, on: ship.configured(with: .freightRack)))
+                #expect(catalog.canHaul(lane, on: ship.configured(system: frame)))
+            }
+        }
+    }
+
+    @Test func fullFreightKitsWinContractsByVolume() throws {
+        let examples: [(String, ShipTier, ShipSystem, Int, FreightLaneID)] = [
+            ("mule", .small, .stacker, 60, "tunnel-pumps"),
+            ("caravel", .medium, .stacker, 96, "condenser-towers"),
+            ("yoke", .medium, .saddle, 100, "lift.excavators"),
+            ("gantry", .large, .saddle, 124, "bore-train"),
+            ("massif", .epic, .saddle, 268, "pit-expansion")
+        ]
+        for (name, tier, frame, capacity, id) in examples {
+            let hull = try #require(catalog.hulls[model(name)])
+            let job = try #require(catalog.freightLanes.first { $0.id == id })
+            let stock = hull.stockShip(id: packet, serial: 1)
+            #expect(hull.tier == tier && hull.systems.contains(frame))
+            #expect(!catalog.canHaul(job, on: stock))
+            #expect(!catalog.canHaul(job, on: stock.configured(with: .freightRack)))
+            #expect(!catalog.canHaul(job, on: stock.configured(system: frame)))
+            let fitted = stock.configured(system: frame).configured(with: .freightRack)
+            #expect(fitted.cargoCapacity == capacity)
+            #expect(catalog.canHaul(job, on: fitted))
+        }
+    }
+
+    @Test func everyPriceBandHasStockAndServiceDoesNotSwallowTheHullPrice() throws {
+        var lastPrice = 0, lastRigging = -1
+        for tier in ShipTier.allCases {
+            let stock = catalog.hullsByPrice.filter { $0.tier == tier }
+            let cheapest = try #require(stock.first)
+            #expect(cheapest.price > lastPrice)
+            #expect(tier.systemRigging + tier.utilityRigging > lastRigging)
+            for hull in stock {
+                let overhaul = hull.serviceCost(at: ShipWear.floor)
+                #expect(overhaul > 0 && overhaul <= 5_000)
+                #expect(hull.tradeValue(at: ShipWear.floor) + overhaul > hull.tradeValue)
+            }
+            lastPrice = try #require(stock.last).price
+            lastRigging = tier.systemRigging + tier.utilityRigging
+        }
+    }
+
     @Test func everyDealerStocksAReachableShipAndEachModelHasWork() throws {
         let launchModels = ["cicada", "pipit", "petrel", "yoke", "mule", "swift", "skiff", "caravel", "gantry", "sounding", "massif"]
         #expect(Set(launchModels.map(model)).isSubset(of: catalog.hulls.keys))
@@ -516,7 +604,7 @@ struct HullTests {
             #expect(AssetManifest.all.contains(AssetID(rawValue: hull.asset)))
             for dealer in hull.dealers {
                 var run = Captain()
-                run.state.player.credits = 100_000
+                run.state.player.credits = hull.price + 20_000
                 run.state.player.currentStation = dealer
                 run.state.board = .posted(for: run.state, catalog: catalog)
                 let sale = try run.state.purchaseQuote(for: hull.id, catalog: catalog)
@@ -547,7 +635,7 @@ struct HullTests {
     @Test func bulkWarehousesAndGeneralHoldAreIndependent() throws {
         for (name, port, commodity, capacity) in [("massif", ceres, ore, 216), ("sounding", callisto, cells, 36)] {
             var run = Captain()
-            run.state.player.credits = 100_000
+            run.state.player.credits = try #require(catalog.hulls[model(name)]).price + 20_000
             run.state.player.currentStation = port
             let terms = try run.quote(name)
             try run.send(.purchase(terms))
@@ -569,10 +657,38 @@ struct HullTests {
         }
     }
 
+    @Test func preparedMountsStayWithTheSerialAcrossBuyback() throws {
+        var run = Captain()
+        try run.deliverOpeningPair()
+        run.state.player.credits = 100_000
+        let sale = try run.quote("mule")
+        try run.send(.purchase(sale))
+        let id = sale.ship.id
+        let frame = try run.state.systemQuote(.stacker, for: id, catalog: catalog)
+        #expect(frame.cost == ShipSystem.stacker.spec.price + ShipTier.small.systemRigging)
+        try run.send(.install(frame))
+        try run.send(.refit(.auxiliaryTank, ship: id))
+        let swap = try run.quote("swift", trade: id)
+        try run.send(.purchase(swap))
+        try run.reload()
+        let buyback = try run.state.purchaseQuote(listing: id, trading: swap.ship.id, catalog: catalog)
+        try run.send(.purchase(buyback))
+        #expect(run.state.player.boardedShip?.installedModules.isEmpty == true)
+        let reinstall = try run.state.systemQuote(.stacker, for: id, catalog: catalog)
+        #expect(reinstall.cost == 0)
+        #expect(try run.state.refitCost(.auxiliaryTank, ship: id, catalog: catalog) == 0)
+        let spent = run.state.ledger.cash.fittings
+        try run.send(.install(reinstall))
+        try run.send(.refit(.auxiliaryTank, ship: id))
+        #expect(run.state.ledger.cash.fittings == spent)
+        #expect(run.state.player.stored(.auxiliaryTank, at: earth) == 0)
+        #expect(run.state.player.storedSystem(.stacker, at: earth) == 0)
+    }
+
     @Test func fittingsStayLocalAndCannotBeClonedByTradeOrBoarding() throws {
         var run = Captain()
         try run.deliverOpeningPair()
-        run.state.player.credits = 40_000
+        run.state.player.credits = 100_000
         try run.send(.refit(.auxiliaryTank, ship: packet))
         let system = try run.state.systemQuote(.stacker, for: packet, catalog: catalog)
         try run.send(.install(system))
@@ -587,21 +703,30 @@ struct HullTests {
         let parked = try #require(run.state.usedShips(at: earth, catalog: catalog).first { $0.id == packet })
         #expect(parked.ship.installedModules.isEmpty && parked.ship.fuelCapacity == 80 && parked.ship.cargoCapacity == 24)
         let id = purchase.ship.id
-        #expect(try run.state.refitCost(.auxiliaryTank, ship: id, catalog: catalog) == 0)
+        #expect(try run.state.refitCost(.auxiliaryTank, ship: id, catalog: catalog) == ShipTier.small.utilityRigging)
+        let stacker = try run.state.systemQuote(.stacker, for: id, catalog: catalog)
+        #expect(stacker.cost == ShipTier.small.systemRigging)
+        try run.send(.install(stacker))
+        #expect(run.state.player.storedSystem(.stacker, at: earth) == 0)
+        try run.send(.install(run.state.systemQuote(nil, for: id, catalog: catalog)))
+        try run.reload()
+        #expect(try run.state.systemQuote(.stacker, for: id, catalog: catalog).cost == 0)
         try run.send(.refit(.auxiliaryTank, ship: id))
         #expect(run.state.player.boardedShip?.cargoCapacity == 36)
         #expect(run.state.player.boardedShip?.fuelCapacity == 106)
         #expect(run.state.player.stored(.auxiliaryTank, at: earth) == 0)
         let another = try run.quote("swift")
         try run.send(.purchase(another))
-        #expect(try run.state.refitCost(.auxiliaryTank, ship: another.ship.id, catalog: catalog) == 2_400)
+        #expect(try run.state.refitCost(.auxiliaryTank, ship: another.ship.id, catalog: catalog) == UtilityFitting.price + ShipTier.small.utilityRigging)
         try run.send(.board(ship: id))
         try run.send(.refit(nil, ship: id))
+        try run.reload()
+        #expect(try run.state.refitCost(.auxiliaryTank, ship: id, catalog: catalog) == 0)
         try run.sail(mars)
         let replacement = try run.quote("mule")
         try run.send(.purchase(replacement))
         try run.reload()
-        #expect(try run.state.refitCost(.auxiliaryTank, ship: replacement.ship.id, catalog: catalog) == 2_400)
+        #expect(try run.state.refitCost(.auxiliaryTank, ship: replacement.ship.id, catalog: catalog) == UtilityFitting.price + ShipTier.small.utilityRigging)
         #expect(run.state.player.stored(.auxiliaryTank, at: earth) == 1)
     }
 
@@ -613,7 +738,7 @@ struct HullTests {
             let to = port == mars ? earth : mars
             let cargo = hull.bay?.commodity ?? ore
             var run = Captain()
-            run.state.player.credits = 200_000
+            run.state.player.credits = hull.price + 100_000
             run.state.player.currentStation = port
             run.state.board = .posted(for: run.state, catalog: catalog)
             let before = run.state

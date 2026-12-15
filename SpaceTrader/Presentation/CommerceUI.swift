@@ -77,7 +77,7 @@ struct Dock {
     var featuredOrder: FreightOffer? {
         if let dispatch = state.firstDispatch(in: catalog) { return dispatch }
         guard let hull = catalog.hulls[ship.hull],
-              let lane = catalog.suggestedLane(for: hull, from: port, among: state.board.offers.map(\.lane)) else { return nil }
+              let lane = catalog.suggestedLane(for: hull, fitted: ship, from: port, among: state.board.offers.map(\.lane)) else { return nil }
         return state.board.offers.first { $0.lane.id == lane.id }
     }
     var featuredCargo: CommodityID { featuredOrder?.commodity ?? CommodityID(rawValue: "commodity.water") }
@@ -97,16 +97,18 @@ struct Dock {
 extension GameCatalog {
     /// Demonstrate the ship's opening job at its home port. Then prefer
     /// specialist work and larger loads. Flights and prices are checked separately.
-    func suggestedLane(for hull: ShipHullDefinition, from port: StationID, among lanes: [FreightLane]) -> FreightLane? {
+    func suggestedLane(
+        for hull: ShipHullDefinition, fitted: ShipState? = nil, from port: StationID, among lanes: [FreightLane]
+    ) -> FreightLane? {
+        let ship = fitted ?? hull.stockShip(id: .init(rawValue: "ship.trial"), serial: 1)
         func volume(_ lane: FreightLane) -> Int {
             lane.quantity * (commodities[lane.commodity]?.cargoUnitsPerItem ?? 0)
         }
-        let suitable = lanes.filter {
-            $0.origin == port && $0.accepts(hull) &&
-            (hull.bay == nil || hull.bay?.commodity == $0.commodity) && (1...hull.hold).contains(volume($0))
+        let suitable = lanes.filter { $0.origin == port && canHaul($0, on: ship) }
+        if fitted == nil {
+            let opening = Set(starts.values.filter { $0.hull == hull.id }.map(\.dispatch))
+            if let lead = suitable.first(where: { opening.contains($0.id) }) { return lead }
         }
-        let opening = Set(starts.values.filter { $0.hull == hull.id }.map(\.dispatch))
-        if let lead = suitable.first(where: { opening.contains($0.id) }) { return lead }
         return suitable.max { a, b in
             if a.isSpecialist != b.isSpecialist { return !a.isSpecialist }
             return volume(a) < volume(b)
