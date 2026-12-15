@@ -25,6 +25,10 @@ A paid delivery into Ceres, including **Belt Three spares**, brings an invitatio
 - At a berth, select a market row in a report to open the local trade ticket or plot a route. In the passenger concourse you can check a remote fare. In transit, quotes are read-only. On the orbital chart, dashed amber markers warn of forecast changes, hot markers identify major active disruptions and teal marks recovery.
 - **Archive** shows the resolution, filed and closing bids, fulfilled jobs, payment and time saved. The receiver keeps the latest 24 reports including live ones. Flight receipts are kept separately.
 
+## Dispatches that outlast the news
+
+[Captain’s mail](ORBIT_CAMPAIGNS.md) can arrive between editions. A letter can change the shifts or owner of a named industrial site. A missed job can close the works while the captain is elsewhere. The exchange links the affected cargo to its dated cause in **Wire → Inbox**. Workers may ask for passage and a shortage may open replacement freight. Published letters run on the same clock as markets, including during offline travel.
+
 ## Reports in rotation
 
 | Report | Where it happens | What changes |

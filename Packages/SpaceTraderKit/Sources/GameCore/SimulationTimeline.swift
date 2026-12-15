@@ -22,7 +22,7 @@ extension CoreLoopCommandHandler {
                 if state.orders.active == nil || state.isPaused { break }
                 // Arrival advanced the cursor. Inspect the next leg even
                 // when its departure is simultaneous with the last arrival.
-                if run.journey != nil { continue }
+                if run.journey != nil || state.orders.active?.index != run.index { continue }
             }
             guard state.currentTime < target else { break }
             guard let boundary = state.schedule.nextBoundary, boundary > state.currentTime,

@@ -109,6 +109,8 @@ public struct MarketState: Codable, Equatable, Sendable {
     public var listings: [CommodityID: MarketListing]
     public var lastUpdatedAt: GameTime
     public internal(set) var project: ProjectProgress?
+    var industrialHistory: [IndustryNotice]?
+    public var industry: IndustryNotice? { industrialHistory?.last }
 
     public init(
         station: StationID,
@@ -215,6 +217,7 @@ public struct GameState: Codable, Equatable, Sendable {
     public var board = FreightBoard()
     /// The exchange opens the wire after the first freight delivery.
     public internal(set) var world: WorldCalendar?
+    var campaignHistory: [CampaignRun]?
     var supplierHistory: [SupplyDecision]?
     var commissions: [WireCommission]?
     /// Optional scenario seed, chosen once when a new career is created.
@@ -250,6 +253,7 @@ extension GameState {
         try copy.restoreShips(catalog: catalog)
         try copy.checkLocations(catalog: catalog)
         if let flight = copy.activeJourney { try copy.checkJourney(flight, catalog: catalog) }
+        try copy.checkCampaigns(catalog: catalog)
         try copy.checkWarehouses(catalog: catalog)
         try copy.checkProjects(catalog: catalog)
         if let registry = catalog.registry {

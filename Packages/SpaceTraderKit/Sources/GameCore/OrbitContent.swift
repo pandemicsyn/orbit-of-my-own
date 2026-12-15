@@ -32,6 +32,7 @@ struct OrbitDocument: Codable, Equatable, Sendable {
     let requires: [Dependency]?
     let assets: [Artwork]?
     let stories: [Story]
+    var campaigns: [Campaign]?
 
     struct Dependency: Codable, Equatable, Sendable {
         let namespace: String
@@ -71,8 +72,13 @@ public struct ContentPin: Codable, Equatable, Sendable, Identifiable {
     public var id: String { document.namespace }
     public var revision: Int { document.revision }
     public var title: String { document.title }
-    public var headlines: [String] { document.stories.map(\.headline) }
+    public var headlines: [String] { document.stories.map(\.headline) + campaigns.map(\.title) }
+    public var campaigns: [Campaign] { document.campaigns ?? [] }
     public var isBundled: Bool { id.hasPrefix("orbit.") }
+
+    public func reference(for campaign: Campaign) -> StoryReference {
+        StoryReference(namespace: id, revision: revision, story: campaign.id)
+    }
 
     static func digest(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -149,7 +155,10 @@ extension OrbitDocument {
         try Self.identifier(namespace, field: "namespace")
         try Self.label(title, field: "title", limit: 72)
         guard (1...1_000_000).contains(revision) else { throw ContentError("revision", "Use 1–1000000.") }
-        guard (1...12).contains(stories.count) else { throw ContentError("stories", "Supply 1–12 stories.") }
+        guard (1...12).contains(stories.count + (campaigns?.count ?? 0)) else {
+            throw ContentError("stories", "Supply 1–12 stories and campaigns in total.")
+        }
+        try validateCampaigns(in: catalog)
         guard (assets?.count ?? 0) <= 12 else { throw ContentError("assets", "Use at most 12 illustrations.") }
         var artwork = Set<String>()
         for (index, asset) in (assets ?? []).enumerated() {
@@ -169,7 +178,7 @@ extension OrbitDocument {
                 throw ContentError(field + ".sha256", "The illustration checksum does not match.")
             }
         }
-        var ids = Set<String>()
+        var ids = Set((campaigns ?? []).map(\.id))
         return try stories.enumerated().map { index, story in
             let field = "stories[\(index)]"
             try Self.identifier(story.id, field: field + ".id")

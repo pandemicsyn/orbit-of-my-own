@@ -38,6 +38,21 @@ public struct SimulationSchedule: Equatable, Sendable {
         }
     }
 
+    /// A delayed callback can cover both an authorized itinerary and a
+    /// quiet berth. Spend only the unused real seconds at 1:1 after a stop.
+    public func dockRemainder(after state: GameState, elapsed: Int64, rate: Int64,
+                              limit: Int64 = .max) -> (target: GameTime, capped: Bool)? {
+        guard accelerated, !paused, decision == nil, rate > 0, elapsed > 0,
+              !state.isPaused, !state.schedule.accelerated, state.currentTime >= now,
+              state.orders.lastReport?.last.kind == .stopped else { return nil }
+        let used = state.currentTime.elapsedSeconds - now.elapsedSeconds
+        let consumed = used / rate + (used % rate == 0 ? 0 : 1)
+        guard elapsed > consumed else { return nil }
+        let seconds = min(elapsed - consumed, 365 * CoreLoopCommandHandler.gameDaySeconds, max(0, limit - used))
+        let target = GameTime(elapsedSeconds: Int64(clamping: Int128(state.currentTime.elapsedSeconds) + Int128(seconds)))
+        return (target, seconds < elapsed - consumed)
+    }
+
     /// Apply a wall-time budget in integer seconds without overflowing or
     /// spending the remainder beyond an unapproved landing. Explicit game
     /// commands can still request a later absolute date.

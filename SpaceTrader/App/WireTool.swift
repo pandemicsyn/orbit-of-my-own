@@ -11,9 +11,9 @@ enum WireTool: String, CaseIterable, Sendable {
 
     private var summary: String {
         switch self {
-        case .observe: "Read the selected career’s public markets, routes, hulls, live news and supported supplier programs."
+        case .observe: "Read public markets, ordinary routes, hulls, live news, industries and supported supplier programs."
         case .validate: "Check an open Wire pack against the active catalog. Requires Game Master access or higher."
-        case .simulate: "Test each open story separately against current markets with no future news. Compare bids and stock through recovery and test supplier deliveries on stock hulls. Requires Game Master access or higher."
+        case .simulate: "Compare each draft story and campaign against a copy of the public economy. Test every reachable choice, stockouts, starter work, return flights and disruption of approved routes. Use the returned baselineId to retest edits. No future news. Requires Game Master access or higher."
         case .propose: "Send one validated pack for in-game review. Only the captain can install it. Requires World Builder access."
         case .commission: "Request one hidden system event from the local generator. The game chooses a scenario and a date. Return only its receipt. Reuse requestId for retries. Requires Game Master access or higher."
         }
@@ -45,10 +45,38 @@ enum WireTool: String, CaseIterable, Sendable {
             "impacts": list(impact, max: 18), "supplyProgram": id, "artwork": id
         ], required: ["id", "slot", "scope", "headline", "report", "update", "resolution", "leadDays",
                       "durationDays", "recoveryDays", "impacts"])
+        let change = object([
+            "site": id, "status": ["type": "string", "enum": IndustryChange.Status.allCases.map(\.rawValue)],
+            "owner": ["type": "string", "maxLength": 64, "description": "Required for acquired."]
+        ], required: ["site", "status"])
+        let outcome = object([
+            "message": string, "industry": change,
+            "next": ["type": "string", "description": "ID of a later step. Use exactly one of next and ending."],
+            "ending": id
+        ], required: ["message"])
+        let job = object([
+            "id": id, "name": string, "sender": id, "origin": id, "destination": id, "commodity": id,
+            "quantity": int(1, 80), "payment": int(1, 25_000), "bonus": int(0, 12_500), "delivered": outcome
+        ], required: ["id", "name", "sender", "origin", "destination", "commodity", "quantity", "payment", "delivered"])
+        let step = object([
+            "id": id, "sender": id, "message": string, "delayDays": int(0, 36_500), "days": int(60, 3_650),
+            "industry": change, "jobs": list(job, max: 2), "declined": outcome, "missed": outcome
+        ], required: ["id", "sender", "message", "days", "jobs", "declined", "missed"])
+        let gate = object([
+            "deliveries": int(1, 10_000), "deliveredLane": id,
+            "origin": ["type": "string", "enum": CaptainOrigin.allCases.map(\.rawValue)],
+            "award": object(["program": id, "reason": ["type": "string", "enum": ["qualified", "declined", "expired"]]]),
+            "ending": object(["campaign": id, "result": id])
+        ], required: [])
+        let campaign = object([
+            "id": id, "title": string, "when": gate, "artwork": id,
+            "contacts": list(object(["id": id, "name": string, "role": string]), max: 8),
+            "steps": list(step, max: 8)
+        ], required: ["id", "title", "contacts", "steps"])
         let revision = int(1, 1_000_000)
         return object([
             "schemaVersion": int(1, 1), "namespace": id, "revision": revision, "title": string,
-            "stories": list(story, max: 12),
+            "stories": list(story, max: 12, min: 0), "campaigns": list(campaign, max: 4, min: 0),
             "assets": list(object(["id": id, "sha256": string, "png": string]), max: 12, min: 0),
             "requires": ["type": "array", "items": object(["namespace": id, "minimumRevision": revision])]
         ], required: ["schemaVersion", "namespace", "revision", "title", "stories"])
@@ -64,7 +92,12 @@ enum WireTool: String, CaseIterable, Sendable {
                 "scope": ["type": "string", "enum": ["system"]], "withinGameYears": Self.int(1, 100),
                 "count": Self.int(1, 1), "lastingOutcomes": ["type": "string", "enum": ["approved-only"]]
             ])
-        case .validate, .simulate, .propose: input = Self.object(["pack": Self.pack])
+        case .validate, .propose: input = Self.object(["pack": Self.pack])
+        case .simulate:
+            input = Self.object([
+                "pack": Self.pack, "startInDays": Self.int(0, 3_650), "observeDays": Self.int(30, 730),
+                "baselineId": ["type": "string", "description": "Reuse the last starting snapshot for this access grant."]
+            ], required: ["pack"])
         }
         return ["name": rawValue, "description": summary, "inputSchema": input,
                 "annotations": ["readOnlyHint": self != .commission && self != .propose,
@@ -78,6 +111,7 @@ enum OrbitToolRequest: Sendable {
     case observe
     case commission(id: String, years: Int)
     case pack(WireTool, Data)
+    case simulate(Data, baseline: String?, offset: Int, days: Int)
 
     init(_ data: Data, access: AgentAccess) throws {
         let invalid = ContentError("Request", "Check the tool name and arguments against tools/list.")
@@ -101,7 +135,19 @@ enum OrbitToolRequest: Sendable {
                   terms.scope == "system", terms.count == 1, terms.lastingOutcomes == "approved-only",
                   (1...100).contains(terms.withinGameYears) else { throw invalid }
             self = .commission(id: terms.requestId, years: terms.withinGameYears)
-        case .validate, .simulate, .propose:
+        case .simulate:
+            struct Options: Decodable {
+                let baselineId: String?
+                let startInDays, observeDays: Int?
+            }
+            guard let pack = args["pack"] as? OrbitMCP.Object,
+                  Set(args.keys).isSubset(of: ["pack", "baselineId", "startInDays", "observeDays"]),
+                  !args.values.contains(where: { $0 is NSNull }),
+                  let options = try? JSONDecoder().decode(Options.self, from: OrbitMCP.encode(args)),
+                  (0...3_650).contains(options.startInDays ?? 0), (30...730).contains(options.observeDays ?? 365) else { throw invalid }
+            self = .simulate(OrbitMCP.encode(pack), baseline: options.baselineId, offset: options.startInDays ?? 0,
+                             days: options.observeDays ?? 365)
+        case .validate, .propose:
             guard args.count == 1, let pack = args["pack"] as? OrbitMCP.Object else { throw invalid }
             self = .pack(tool, OrbitMCP.encode(pack))
         }

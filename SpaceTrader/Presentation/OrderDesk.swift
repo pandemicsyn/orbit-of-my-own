@@ -202,8 +202,9 @@ struct OrderDesk: View {
                     AccountLine("Expires", GameTimeText.stamp(order.through))
                     Text("Buy the full quantity as soon as both limits are met, then pause.").orderHint()
                 case .route(let legs):
-                    ForEach(Array(legs.enumerated()), id: \.offset) { index, leg in
+                    ForEach(Array(legs.enumerated()), id: \.offset) { index, approved in
                         let live = active.index == index
+                        let leg = live ? (active.leg ?? approved) : approved
                         VStack(alignment: .leading, spacing: 6) {
                             InstrumentLabel("Leg \(index + 1) · \(index < active.index ? "Complete" : live && active.journey != nil ? "In flight" : live ? "Waiting" : "Queued")",
                                             tone: live ? PortPalette.keyLight : PortPalette.secondaryInk)
@@ -212,6 +213,13 @@ struct OrderDesk: View {
                                 Text("\(catalog.portName(leg.origin)) → \(catalog.portName(leg.destination))").font(.headline)
                             }
                             Text("\(GameTimeText.stamp(leg.departure)) · \(leg.burn.rawValue.capitalized)").orderHint()
+                            if live, active.usedAlternate == true {
+                                Text("Using approved alternate").orderHint()
+                            } else if live, let next = active.retrySale ?? active.retryDeparture, active.journey == nil {
+                                Text("\(active.retrySale == nil ? "Departure retry" : "Sale retry") · \(GameTimeText.stamp(next))").orderHint()
+                            } else {
+                                Text(approved.policyName).orderHint()
+                            }
                             if let cabin = leg.cabin {
                                 Text(cabin.seatLabel + " · " + cabin.baggageLabel).font(.callout.bold())
                                 CabinList(booking: cabin)
@@ -238,7 +246,10 @@ struct OrderDesk: View {
                     Text(last.kind == .stopped ? "Orders stopped" : last.kind == .arrived ? "Route complete" : "Last order")
                         .font(.system(size: 26, weight: .heavy).width(.condensed))
                         .foregroundStyle(last.kind == .stopped ? PortPalette.warning : PortPalette.ink)
-                    if last.kind == .stopped { Text(last.message).font(.callout) }
+                    if last.kind == .stopped {
+                        Text(last.message).font(.callout)
+                        if !state.isPaused { Text("Ship held at the berth. Dock time continues outside Orders.").orderHint() }
+                    }
                     if let report = state.orders.lastReport {
                         if let net = report.net {
                             AccountLine("Legs flown", "\(report.legs) · \(GameTimeText.interval(report.duration))")
@@ -329,6 +340,7 @@ struct OrderDesk: View {
 private extension OrderEntry.Kind {
     var symbol: String {
         switch self {
+        case .waiting: "clock.arrow.circlepath"
         case .approved: "signature"
         case .departed: "arrow.up.right.circle.fill"
         case .arrived: "flag.checkered"

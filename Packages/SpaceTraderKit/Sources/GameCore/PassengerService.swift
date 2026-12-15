@@ -172,7 +172,8 @@ public extension GameState {
                 default: return false
                 }
             }
-            let rush = event != nil
+            let news = displacedCrew(at: origin, catalog: catalog) ?? event?.headline
+            let rush = news != nil
             let long = route.service == .longRange
             let seed = rotation &+ (UInt64(index) &* 17)
             let offset = Int(rotation % UInt64(network.contacts.count)) + index * PassengerOffer.partiesPerFlight
@@ -203,7 +204,7 @@ public extension GameState {
             guard !parties.isEmpty else { return nil }
             return PassengerOffer(route: route, postedAt: start, nextShift: shift, closesAt: shift.addingDays(1),
                                   priorityBy: start.addingDays(route.priorityDays), dueAt: start.addingDays(route.journeyDays),
-                                  parties: parties, news: event?.headline)
+                                  parties: parties, news: news)
         }
     }
 

@@ -171,7 +171,8 @@ extension MarketState {
                                        reservation: reservation, events: events, sample: sample)
         }
         for (id, listing) in listings where id != line?.input && id != line?.output {
-            guard let rule = definition.marketRules[id] else { throw CommandRejection.arithmetic }
+            guard let original = definition.marketRules[id] else { throw CommandRejection.arithmetic }
+            let rule = baseRule(original, for: id, in: catalog)
             let reserved = reservedSpace(for: id, reservation: reservation, catalog: catalog)
             if days > 0 && (!events.isEmpty || sample != nil) {
                 copy.listings[id] = try advanceListing(listing, item: id, rule: rule, reserved: reserved,

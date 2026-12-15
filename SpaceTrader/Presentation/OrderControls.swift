@@ -195,6 +195,10 @@ struct OrderControls: View {
                     if compact { return "\(port) · \(GameTimeText.day(arrival))" }
                     return "\(label) · ETA \(GameTimeText.stamp(arrival))"
                 }
+                if let retry = run.retrySale {
+                    let wait = GameTimeText.interval(max(0, retry.elapsedSeconds - date.elapsedSeconds))
+                    return "\(prefix)Holding cargo · Recheck in \(wait)"
+                }
                 let left = GameTimeText.interval(leg.departure.elapsedSeconds - date.elapsedSeconds)
                 if compact { return "\(port) · \(left)" }
                 return "\(label) · Depart in \(left)"

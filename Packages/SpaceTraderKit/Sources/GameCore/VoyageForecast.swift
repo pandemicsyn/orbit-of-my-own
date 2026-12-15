@@ -94,11 +94,15 @@ public extension GameState {
         var sales: [CargoSale] = []
         // A passenger-only flight leaves the destination warehouse untouched.
         if !keepCargo || offer != nil {
-            var warehouse = try target.advanced(to: departure, catalog: catalog, events: liveEvents)
+            let changes = announcedChanges(through: arrival, excluding: offer, catalog: catalog)
+            var warehouse = try target.projected(to: departure, changes: changes, catalog: catalog, events: liveEvents)
             if let offer {
                 do {
                     var projected = self
                     projected.markets[destination] = warehouse
+                    if !changes.isEmpty, let pickup = markets[origin] {
+                        projected.markets[origin] = try pickup.projected(to: departure, changes: changes, catalog: catalog, events: liveEvents)
+                    }
                     guard offer.destination == destination else {
                         throw CommandRejection(.offerUnavailable, "This job is bound for another port.")
                     }
@@ -111,7 +115,13 @@ public extension GameState {
                     issue = error
                 }
             }
-            warehouse = try warehouse.advanced(to: arrival, catalog: catalog, reservation: contract, events: liveEvents)
+            let pending = contract == nil && offer != nil
+                ? announcedChanges(through: arrival, excluding: nil, catalog: catalog) : changes
+            if contract == nil && offer != nil && changes != pending {
+                warehouse = try target.projected(to: departure, changes: pending, catalog: catalog, events: liveEvents)
+            }
+            warehouse = try warehouse.projected(to: arrival, changes: pending, catalog: catalog,
+                                                reservation: contract, events: liveEvents)
             if let delivery = try warehouse.deliver(contract, from: &ship, catalog: catalog) { sales.append(delivery) }
             if !keepCargo { sales += try warehouse.spotSales(from: ship, upTo: ship.cargo, catalog: catalog) }
         }

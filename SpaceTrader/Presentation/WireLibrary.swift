@@ -1,4 +1,5 @@
 import GameCore
+import GameContent
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
@@ -57,6 +58,7 @@ struct WireLibrary: View {
     }
 
     let store: GameStore
+    var readCampaign: ((String) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var picking = false
     @State private var review: PackReview?
@@ -94,8 +96,11 @@ struct WireLibrary: View {
                         CommissionDesk(store: store)
                     } else if page == .packs {
                         InstrumentLabel("This career  /  Story packs", tone: PortPalette.brass)
-                        Text("Enabled stories can appear in future editions. Published reports finish even if you disable a pack.")
+                        Text("Switch packs on for future news and introductions. Published stories, ongoing jobs and their effects stay in this career.")
                             .font(.callout).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                        if !store.catalog.currentPacks.contains(where: { $0.id == "arcadia.family" }) {
+                            familyBusiness
+                        }
                         ForEach(store.catalog.currentPacks) { pin in
                             DockRule()
                             HStack {
@@ -142,6 +147,30 @@ struct WireLibrary: View {
         #endif
     }
 
+    private var familyBusiness: some View {
+        Button {
+            receipt = nil
+            failure = nil
+            do { review = try PackReview(data: GameContent.familyBusiness(), catalog: store.catalog) }
+            catch { failure = error.localizedDescription }
+        } label: {
+            HStack(spacing: 12) {
+                Image(WorldEventKind.foundry.art).resizable().interpolation(.none).scaledToFill()
+                    .frame(width: 86, height: 86).clipShape(ClippedPlate()).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    InstrumentLabel("Optional story", tone: PortPalette.brass)
+                    Text("The Family Business").font(.headline)
+                    Text("A stranded sister, a rival bid and the last shift at Arcadia. Review story…")
+                        .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }.multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").foregroundStyle(PortPalette.brass)
+            }.padding(10).background(PortPalette.instrument, in: ClippedPlate())
+                .overlay { ClippedPlate().stroke(PortPalette.seam) }.contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityIdentifier("wire.family")
+    }
+
     private var actions: some View {
         HStack(spacing: 12) {
             if let review {
@@ -160,6 +189,11 @@ struct WireLibrary: View {
                         self.review = nil
                         failure = nil
                         receipt = "\(review.pin.title) saved with this career."
+                        if let run = store.state.correspondence.first(where: {
+                            $0.source.namespace == review.pin.id && $0.source.revision == review.pin.revision
+                        }) {
+                            readCampaign?(run.id)
+                        }
                     } catch { failure = error.localizedDescription }
                 }.buttonStyle(StationKeyStyle(primary: true))
             } else {
@@ -189,6 +223,15 @@ struct WireLibrary: View {
             if let previous = review.previous {
                 Text("Replaces revision \(previous) for future stories. Existing reports keep their original terms.")
                     .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            }
+            ForEach(review.pin.campaigns) { arc in
+                DockRule()
+                let source = review.pin.reference(for: arc)
+                if review.candidate.illustration(for: source) != nil {
+                    review.candidate.wireImage(.yard, source: source)
+                        .resizable().interpolation(.none).scaledToFit().frame(maxHeight: 160).accessibilityHidden(true)
+                }
+                CampaignReview(arc: arc, catalog: review.candidate)
             }
             ForEach(review.stories, id: \.source) { story in
                 DockRule()

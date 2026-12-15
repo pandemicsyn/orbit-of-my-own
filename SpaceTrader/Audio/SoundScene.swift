@@ -129,7 +129,8 @@ struct SoundScene: Equatable {
         case .parked, .boarded: return [STSelect]
         case .postcardSent: return [STTransmit]
         case .timeAdvanced:
-            if next.captain?.log.count != old.captain?.log.count { return [STMessage] }
+            if next.captain?.log.count != old.captain?.log.count ||
+                (next.campaigns != old.campaigns && next.correspondence != old.correspondence) { return [STMessage] }
             if let news = next.world?.history.first, news.id != old.world?.history.first?.id {
                 let destination = next.activeJourney?.destination ?? next.passage?.leg.destination ?? next.player.currentStation
                 if news.scope == .system || news.impacts.contains(where: { $0.station == destination }) {
@@ -144,7 +145,7 @@ struct SoundScene: Equatable {
 
     static func needsSummary(from old: GameState, to next: GameState, events: [GameEvent]) -> Bool {
         !events.isEmpty || old.orders.latest?.id != next.orders.latest?.id ||
-        old.captain?.log.count != next.captain?.log.count ||
+        old.captain?.log.count != next.captain?.log.count || (old.campaigns != next.campaigns && old.correspondence != next.correspondence) ||
         old.world?.history.first?.id != next.world?.history.first?.id ||
         old.activeJourney?.id != next.activeJourney?.id || old.passage?.legIndex != next.passage?.legIndex
     }

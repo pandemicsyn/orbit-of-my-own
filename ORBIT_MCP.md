@@ -1,6 +1,6 @@
-# Commission a surprise in Orbit
+# Agent access, story packs and surprise events in Orbit
 
-The System Wire can schedule one private event for this career. A rush changes prices for a while. Your response decides which of two suppliers gets a lasting freight route. You can play without an agent, or let a local agent request an event on your Mac.
+The System Wire accepts [branching jobs](ORBIT_CAMPAIGNS.md), changes to industrial sites and private event requests for this career. A rush changes prices for a while. Your response decides which of two suppliers gets a lasting freight route. You can play without an agent, or let a local agent request an event on your Mac.
 
 ## Try it in the game
 
@@ -22,7 +22,7 @@ The game includes the helper. There is no separate server install, account, list
 
 | Grant | Available tools | What can change |
 | --- | --- | --- |
-| Observer | `get_universe` | A read shows public market prices, routes, ships, installed pack revisions, live headlines and supported licenses. It excludes the wallet, personal details, seed and unpublished schedule. |
+| Observer | `get_universe` | A read shows public market prices, routes, withdrawn work, ships, industrial sites, installed pack revisions, live headlines and supported licenses. It excludes the wallet, personal details, seed and unpublished schedule. |
 | Game Master | Observer plus `validate_content`, `simulate_scenario` and `commission_surprise` | Validation and simulation use copies. An accepted surprise writes one reservation with an approved supplier choice. |
 | World Builder | Game Master plus `install_content_pack` | A valid submission waits for **Review pack → Install pack** in the game. Switching access or quitting discards pending submissions. |
 
@@ -57,7 +57,23 @@ An agent can write an original [Wire pack](ORBIT_CONTENT.md#write-a-pack) in the
 4. For a supplier decision, inspect `responses` for affordable stock hulls using a 1,600-credit working budget at pickup. Check net proceeds, credits per flight day and whether the ship can afford the return. The two standing examples use a 10,000-credit trading balance after the rush, sampling up to twelve departure windows 120 days apart. These benchmarks do not promise a profit for every captain or departure.
 5. With **World Builder** access, call `install_content_pack`. The reply `awaiting_captain_review` means the offer is waiting in **Agents**. Only one proposal can wait. The player can review the news, images, market changes and lasting consequences before accepting or declining. Check `get_universe` for the installed revision.
 
-The first version accepts story definitions and bounded stock changes. It has no tool for editing a save, assigning a price, transferring credits, installing executable code, adding a hull or creating a branching mission. See the [next stages](ORBIT_EVOLUTION_ROADMAP.md#4-let-people-remember).
+Open submissions can include [campaigns](ORBIT_CAMPAIGNS.md#write-a-campaign) alongside news. The game resolves typed conditions, jobs and industrial changes. The agent has no command to edit a save, assign a price, move money, install code or add a hull. [Shipbuilders](ORBIT_EVOLUTION_ROADMAP.md#5-give-shipbuilders-a-history) are next on the roadmap.
+
+## Rehearse a draft
+
+Try asking an agent with Game Master access to run the following exercise.
+
+> Draft a competing buyer for a Martian factory. Test an acquisition, an emergency delivery and a shutdown. Tell me which freight disappears and whether the starter ship can still make a living. Revise the payment and repeat the comparison on the same economy. Leave the draft uninstalled.
+
+1. Look up `industries` in `get_universe`. The input and output rates give full-shift capacity in thousandths per day. Compare them with `currentInputMilliPerDay` and `currentOutputMilliPerDay` to see the current shift. An unchanged business uses the usual port rates. Status, owner and `capacityPercent` describe the current agreement. After the first change, `changedAt` gives the time of the last notice in game seconds. Use the returned site ID and existing commodities. Inspect the [working example](Packages/SpaceTraderKit/Sources/GameContent/Resources/FamilyBusiness.json).
+2. Call `simulate_scenario` with the pack object in `pack`. Optional `startInDays` ranges from 0 to 3,650. Optional `observeDays` ranges from 30 to 730 and defaults to 365. Each story runs independently after the current crossing, if any. Market observations cover the event plus the requested period after closing, or that period after a campaign ending.
+3. Keep the returned `baselineId`. Include it with the revised pack and matching time options to reuse the same starting conditions. Omitting it begins a new comparison. Only the most recent successful sample is retained in memory. A changed catalog, permission change or relaunch invalidates it. The ID cannot apply an old result to the captain’s save.
+4. Read `stories[].branches` for every reachable job, refusal and missed deadline. A trial assumes introduction conditions have been met and uses one reachable entry to each step. Each delivery uses a fresh stock ship at the pickup port with 1,600 cr for a starter or 10,000 cr for later hulls. The first viable delivery advances the simulated world. These trials measure access to each job, without assuming the captain owns that ship or can reposition in time.
+5. Inspect `economy` on an event or terminal branch. It reports baseline and changed stock, bid range, extra stockout days, and recovery to within 5% of the warehouse target relative to the control. Recovery is measured after a temporary report ends. Missing recovery means that threshold was never met in the observation window or does not apply to a permanent outcome. Compare `lostPostings`, `newPostings` and `starterWork` at the end. The latter is one example per affected port. A missing opportunity is a warning. `portsWithoutRescue` flags stranded starter hulls.
+6. Inspect `spotCheck` for the largest inventory difference relative to the target. The test pairs an affected port with the cheapest control supplier and sends each stock hull on the same economy burn in both worlds, up to 24 units. The test uses the same quantity, date and budget per hull. Missing runs indicate an infeasible purchase, crossing or full sale. Compare net, outlay, net per flight day and whether a return flight is affordable. This tests one load at a point of stress. A captain can often find a better trade elsewhere.
+7. If a route is active, `orders` replays it with and without the proposed change from the current clock plus the start offset. It reports stops, waits, substitutions and legs completed. The `interrupted` flag identifies a stop that only happened with the draft in place. The simulation assumes the captain ignores new requests. It excludes the approved destinations, amounts, passenger details and private calendar. A campaign can intentionally interrupt a route while still being viable.
+
+A rehearsal advances copies using published information and the submitted draft. It omits unpublished bulletins and tests one campaign at a time. Review warnings even when `viable` is true. For a large report, split the submission into smaller groups. After editing, revalidate against the current career and use **World Builder** to request review. An installed campaign continues locally after the client disconnects.
 
 ## Verify the connection
 

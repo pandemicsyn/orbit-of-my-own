@@ -34,7 +34,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "EconomyReport",
-            dependencies: ["GameCore", "GameContent", "OrbitalMechanics"]
+            dependencies: ["GameCore", "GameContent", "GamePersistence", "OrbitalMechanics"]
         ),
         .testTarget(
             name: "OrbitalMechanicsTests",

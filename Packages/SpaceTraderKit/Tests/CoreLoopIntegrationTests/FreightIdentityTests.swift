@@ -113,13 +113,14 @@ struct FreightIdentityTests {
         let index = try #require(game.catalog.freightLanes.firstIndex { $0.id == .lunarTugReserve })
         game.catalog.freightLanes[index].payment += 1
         game.state = try game.sleep().state
-        #expect(game.state.isPaused && game.state.orders.active == nil)
+        #expect(!game.state.isPaused && game.state.orders.active == nil)
         #expect(game.state.orders.latest?.kind == .stopped)
         #expect(game.state.orders.revision?.leg == second)
         #expect(game.state.ledger.completedJobs == 1)
         #expect(game.state.player == arrival.player)
-        #expect(game.state.currentTime == arrival.currentTime)
-        #expect(try game.sleep().state == game.state)
+        #expect(game.state.orders.latest?.date == arrival.currentTime)
+        #expect(game.state.currentTime > arrival.currentTime)
+        #expect(try game.sleep().state.player == game.state.player)
     }
 
     @Test func pausedManifestAndWarehouseAreCheckedBeforeResume() throws {
@@ -164,12 +165,12 @@ struct FreightIdentityTests {
         #expect(try game.sleep().state.ledger.completedJobs == 1)
         game.catalog.freightLanes[i].payment += 1
         let stopped = try game.sleep().state
-        #expect(stopped.isPaused && stopped.orders.active == nil)
-        #expect(stopped.currentTime == game.now)
+        #expect(!stopped.isPaused && stopped.orders.active == nil)
+        #expect(stopped.currentTime.elapsedSeconds == game.now.elapsedSeconds + 28_800)
         #expect(stopped.orders.latest?.kind == .stopped)
         #expect(stopped.orders.revision?.leg == leg)
         #expect(stopped.player == game.state.player)
         game.state = stopped
-        #expect(try game.sleep().state == stopped)
+        #expect(try game.sleep().state.orders == stopped.orders)
     }
 }

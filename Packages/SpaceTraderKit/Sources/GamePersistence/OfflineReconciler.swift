@@ -52,7 +52,7 @@ public struct OfflineReconciliationSummary: Equatable, Sendable {
     }
 }
 
-/// Converts elapsed wall time into one authoritative GameCore command.
+/// Spend elapsed time at the authorized rate, then at dock speed if interrupted.
 ///
 /// Arithmetic saturates before the authored cap is applied, and the GameState
 /// is never edited directly. A rejected transition throws while leaving the
@@ -158,16 +158,27 @@ public struct OfflineReconciler: Sendable {
             throw OfflineReconciliationError.invalidConfiguration
         }
 
+        var final = transition.state
+        var capped = wasCapped && !final.isPaused
+        if let remainder = schedule.dockRemainder(after: final, elapsed: elapsedRealSeconds, rate: gameSecondsPerRealSecond,
+                                                  limit: maxOfflineGameSeconds ?? .max) {
+            capped = remainder.capped
+            if remainder.target > final.currentTime {
+                let idle = commandHandler.transition(for: .advanceTime(to: remainder.target), from: final, catalog: catalog)
+                if case .rejected(let issue) = idle.result { throw OfflineReconciliationError.commandRejected(issue) }
+                final = idle.state
+            }
+        }
         return OfflineReconciliationSummary(
             elapsedRealSeconds: elapsedRealSeconds,
             advancedGameSeconds: Self.saturatingPositiveDifference(
-                later: transition.state.currentTime.elapsedSeconds, earlier: schedule.now.elapsedSeconds
+                later: final.currentTime.elapsedSeconds, earlier: schedule.now.elapsedSeconds
             ),
-            wasCapped: wasCapped && !transition.state.isPaused,
+            wasCapped: capped,
             events: transition.events,
             envelope: SaveEnvelope(
                 savedAtUnixSeconds: checkpointUnixSeconds,
-                state: transition.state, catalog: catalog
+                state: final, catalog: catalog
             ),
             catalog: catalog
         )

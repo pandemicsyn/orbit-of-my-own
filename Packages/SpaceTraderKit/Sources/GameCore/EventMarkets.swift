@@ -99,12 +99,25 @@ public extension GameState {
         at station: StationID, for commodity: CommodityID, on date: GameTime, catalog: GameCatalog
     ) throws -> MarketPricing {
         guard date >= currentTime, let market = markets[station] else { throw CommandRejection.arithmetic }
+        // A signed campaign delivery may change ownership at another
+        // station. Settle it on a public copy before quoting the later day.
+        if let flight = activeJourney, flight.arrivesAt <= date,
+           let order = flight.manifest.contract, campaign(for: order) != nil {
+            var known = catalog, copy = self
+            known.stories = []
+            known.rehearsingCampaign = nil
+            copy.orders = CaptainOrders()
+            _ = try copy.advanceTravel(to: date, catalog: known)
+            return try copy.pricing(at: station, for: commodity, catalog: known)
+        }
+        let changes = announcedChanges(through: date, excluding: activeJourney?.manifest.contract, catalog: catalog)
         var forecast = market
         var events = liveEvents
         if let flight = activeJourney, flight.arrivesAt <= date, let order = flight.manifest.contract {
             // A delivery can reopen a regional route for other ports too.
             // Advance to the intercept before moving the recovery boundary.
-            forecast = try market.advanced(to: flight.arrivesAt, catalog: catalog, reservation: order, events: events)
+            forecast = try market.projected(to: flight.arrivesAt, changes: changes, catalog: catalog,
+                                            reservation: order, events: events)
             if flight.destination == station {
                 guard var ship = player.ownedShips[flight.ship] else { throw CommandRejection.arithmetic }
                 _ = try forecast.deliver(order, from: &ship, catalog: catalog)
@@ -114,8 +127,8 @@ public extension GameState {
                 _ = try events[index].deliver(order, at: flight.arrivesAt)
             }
         }
-        forecast = try forecast.advanced(
-            to: date, catalog: catalog,
+        forecast = try forecast.projected(
+            to: date, changes: changes, catalog: catalog,
             reservation: activeJourney.flatMap { date < $0.arrivesAt ? $0.manifest.contract : nil },
             events: events
         )

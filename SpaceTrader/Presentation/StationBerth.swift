@@ -373,6 +373,10 @@ struct StationRadio: View {
             case nil:
                 if dock.cabinOpen {
                     CabinDispatch(dock: dock, booking: dock.cabinSelection, condensed: condensed)
+                } else if let letter = dock.state.correspondence.first(where: {
+                    $0.active?.offers.contains(where: { $0.origin == dock.port }) == true
+                }) {
+                    CampaignLink(run: letter, catalog: dock.catalog) { openWire.campaign(letter, dock: dock) }
                 } else if let news = dock.store.projectNews, news.site.station == dock.port,
                    dock.state.ledger.latest?.journey.arrivesAt == news.issued {
                     VStack(alignment: .leading, spacing: 6) {

@@ -135,7 +135,7 @@ struct StartingShipTests {
         for change in [revised(guest.name, guest.fare + 1), revised("New passenger", guest.fare)] {
             game.catalog.freightLanes[i].passenger = change
             let stopped = try game.sleep().state
-            #expect(stopped.isPaused && stopped.orders.active == nil)
+            #expect(!stopped.isPaused && stopped.orders.active == nil)
             #expect(stopped.orders.latest?.kind == .stopped)
             #expect(stopped.orders.revision?.leg == leg)
             #expect(stopped.player == game.state.player)

@@ -64,7 +64,7 @@ struct FlightOrderDesk: View {
                         Text("\(GameTimeText.day(flight.departedAt)) → \(GameTimeText.day(flight.arrivesAt))  ·  \(draft.leg.maximumSpend.credits) cap")
                             .orderHint()
                         if !current {
-                            Text("\(draft.leg.fuelReserve) reserve · \(draft.leg.minimumSpotProceeds.map { "Sell extras ≥ \($0.credits)" } ?? "Keep extras")").orderHint()
+                            Text("\(draft.leg.policyName) · \(draft.leg.fuelReserve) reserve · \(draft.leg.minimumSpotProceeds.map { "Sell extras ≥ \($0.credits)" } ?? "Keep extras")").orderHint()
                         }
                     }
                 }
@@ -109,6 +109,7 @@ struct FlightOrderDesk: View {
                 AccountLine(cabin.seatLabel + " · " + cabin.baggageLabel,
                             (forecast?.receipt.passengerFare ?? cabin.fare).credits, color: PortPalette.good)
             } else if let offer = leg.offer {
+                CampaignTerms(offer: offer, state: step.start, catalog: catalog)
                 if let passenger = offer.lane.passenger {
                     Label("\(passenger.name) · \(passenger.fare.credits) fare included", systemImage: "person.fill")
                         .font(.callout).foregroundStyle(PortPalette.keyLight)
@@ -170,6 +171,69 @@ struct FlightOrderDesk: View {
             }
             DockRule()
             limits
+            DockRule()
+            responses
+        }
+    }
+
+    private var responses: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            InstrumentLabel("If the market changes", tone: PortPalette.keyLight)
+            OrderMenu(text: leg.policyName, key: "orders.response") {
+                Button("Conservative · Stop and report") { route.current.setResponse(nil) }
+                Button("Flexible · Wait and recheck") { route.current.setResponse(.flexible(days: 30)) }
+                if !step.alternatives.isEmpty {
+                    Section("Adaptive · Approve a backup") {
+                        ForEach(step.alternatives, id: \.load.destination) { quote in
+                            let load = quote.load
+                            Button("\(load.purchase.quantity) × \(catalog.good(load.purchase.item)) → \(catalog.portName(load.destination)) · \(quote.net.netText) est. net") {
+                                route.current.setResponse(.adaptive(load))
+                            }
+                        }
+                    }
+                }
+            }
+            switch leg.response {
+            case nil:
+                Text("Stop the route at the berth. Keep unsold cargo aboard. The dock clock continues.").orderHint()
+                if step.alternatives.isEmpty {
+                    Text("Adaptive needs an empty hold, no passengers and a profitable backup that fits this burn and reserve.").orderHint()
+                }
+            case .flexible(let days):
+                OrderNumber(title: "Maximum wait", detail: "Days per wait · original cutoffs still apply",
+                            value: days, bounds: 1...30, key: "orders.waitDays") { route.current.setResponse(.flexible(days: $0)) }
+                Text("Retry daily before departure or while holding cargo for a better bid. A withdrawn posting stops the route. Later legs keep their original dates.").orderHint()
+            case .adaptive(let backup):
+                backupControls(backup)
+            }
+        }
+    }
+
+    private func backupControls(_ load: AlternateLoad) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                CommodityIcon(id: load.purchase.item, size: 30)
+                Text("\(load.purchase.quantity) × \(catalog.good(load.purchase.item)) → \(catalog.portName(load.destination))")
+                    .font(.callout.bold())
+            }
+            if let alternate = step.alternateProjection {
+                AccountLine("Backup spend", alternate.spend.credits)
+                AccountLine("Backup net", alternate.net.netText, color: alternate.net.netColor)
+                AccountLine("Backup arrival", GameTimeText.stamp(alternate.flight.arrivesAt))
+            }
+            OrderNumber(title: "Unit ceiling", detail: "Backup purchase", value: load.purchase.unitCeiling,
+                        bounds: 1...999_999, key: "orders.alternateUnit") { value in
+                route.current.editBackup { $0.purchase.unitCeiling = value }
+            }
+            OrderNumber(title: "Minimum sale", detail: "Backup load", value: load.minimumProceeds,
+                        step: 10, key: "orders.alternateSale") { value in
+                route.current.editBackup { $0.minimumProceeds = value }
+            }
+            OrderNumber(title: "Minimum net", detail: "After cargo and fuel", value: load.minimumNet,
+                        step: 10, key: "orders.alternateNet") { value in
+                route.current.editBackup { $0.minimumNet = value }
+            }
+            Text("Only if departure fails. Same burn, spending cap and fuel reserve. A different destination must be the last leg. If the bid falls short at arrival, keep the load.").orderHint()
         }
     }
 
@@ -300,7 +364,7 @@ struct FlightOrderDesk: View {
             if !narrow {
                 Text(pending ? "Outside limits. Review the flagged terms."
                      : paused ? "Queued until you resume. Pauses at the last port."
-                        : "Includes waiting time. Pauses at the last port or on a failed check.")
+                        : "Pauses on completion. A stopped route returns to dock time.")
                     .orderHint().frame(maxWidth: 320, alignment: .leading)
             }
             Button {

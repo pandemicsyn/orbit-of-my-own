@@ -20,6 +20,10 @@ For flight or drive tuning, sample all 30 directed routes at 309 dates. The base
 SPACE_TRADER_ORBIT_SWEEP=1 swift test -c release --package-path Packages/SpaceTraderKit --filter 'TransferNetworkTests|HullNetworkTests'
 ```
 
+## Campaign and order checks
+
+Run [The Family Business survey](ORBIT_CAMPAIGNS.md#reproduce-the-checks) for matched careers, passenger demand, net per flight day and the first upgrade. To verify the actual agent connection, run `python3 script/check_orbit_mcp.py` on a Mac. The isolated host tests identical retries, a revised payment, review-only proposals and sealed commissions.
+
 ## Economy report
 
 Run the read-only [economy scenarios](ECONOMY_PLAN.md) from the repository root. The short report checks starter trades, timed bonuses, return options, immediate resale, idle markets and twelve sequential legs. The network run adds 732 visits, including waits, mixed loads and a replay of selected plans. Add `--ships` to fly all six signed starts, exercise the dealer catalog, replay every freight contract and run the [single-captain career](SHIPS_AND_STARLINERS.md) from the initial wallet. Add `--events` to sample 384 [System Wire](WORLD_EVENTS.md) announcements, replay funded work 15 days after issue, measure breakthrough bids, and check 3,744 ship, market and event combinations. The independent dealer survey starts with 10,000 cr after buying. The career uses ordinary trade proceeds and paid tickets.
@@ -131,7 +135,7 @@ Use a separate save. **Pause** (⌘P) persists through a quit. Opening **Orders*
 The [scheduled trading suite](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ScheduledTradingTests.swift) also checks a three-leg overnight replay, including the same trades and news as manual clock steps, reserve failures, expiry and a transient market alert. The native tests cover the app clock, separate review windows, changing a quote, pause and warm resume.
 
 ```sh
-swift test --package-path Packages/SpaceTraderKit --filter ScheduledTradingTests
+swift test --package-path Packages/SpaceTraderKit --filter 'ScheduledTradingTests|RouteResponseTests|CampaignTests'
 ```
 
 ## Sound checks
@@ -173,6 +177,8 @@ The [six working docks](ArtSource/PORTS.md) and [ship fittings](ArtSource/CERES.
 ### Optional Dock Tour for Mac
 
 The Mac preview includes **Window → Try Another Captain** (⇧⌘K). Use **New draft** to try a different portrait, origin or first trip. The temporary window has no save repository. The main game keeps running independently.
+
+In that window, **The Family Business** offers six temporary visits. Pick **Competing bids at Ceres**, then open **System Wire → Inbox** and compare the two offers. Deliver one and confirm the other disappears. Repeat from the menu to try the other path. Pick **Missed deadline and closure** to inspect the withdrawal notice on the Mars freight board and the ore and machinery listings. The samples use the real importer, loading, orders, flights, deadlines and settlement.
 
 The preview also adds **Window → Dock Tour** (⌘9). Choose a station, ship and shift. Use **Workshop** to start a temporary visit with any paint, compatible builder system, utility fitting and condition preset. **Factory setup** clears these choices. **Workshop → Compare hulls** opens a [gallery](SpaceTrader/Presentation/HullGallery.swift) with optional mount guides. Click a sample to load that configuration at the current dock. The gallery and workshop follow the [catalog](ADDING_SHIPS.md). The [native art tests](SpaceTraderTests/ShipArtTests.swift) verify every attachment on the stock and fitted drawings, check every combination against the compiled atlas and confirm that exterior paint leaves the pressure section intact. Use **Refit** to locate the named bay and check it by eye against windows, doors and the moving rig. Restart restores the sample captain, including a fresh 25,000 cr balance, an empty hold and space for 12 units of fuel. Each visit runs the game in memory. Event samples use a seeded calendar and first fly the opening contract to unlock the Wire. The preview's main window keeps its own save under a separate bundle identifier.
 

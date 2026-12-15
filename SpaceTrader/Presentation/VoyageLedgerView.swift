@@ -156,6 +156,9 @@ struct VoyageLedgerView: View {
                 Text("Sealed crate delivered · \(receipt.deliveryPayment.credits) paid.")
                     .font(.callout.bold()).foregroundStyle(PortPalette.good)
             }
+            if let order = receipt.manifest.contract, let run = dock.state.campaign(for: order) {
+                CampaignLink(run: run, catalog: dock.catalog) { openWire.campaign(run, dock: dock) }
+            }
             if !receipt.late, receipt.deliveryPayment > 0,
                let brief = dock.store.projects.first(where: {
                    $0.site.station == receipt.journey.destination &&

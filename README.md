@@ -10,7 +10,7 @@ iPhone and iPad.
 [Download a Mac prerelease](https://github.com/pandemicsyn/orbit-of-my-own/releases).
 Choose **Under My Own Name** to pilot a Pipit or **Dockworker** for a Cicada.
 
-In a source build, leave **Port control hints** on for a guided first run. Each hint appears once
+Leave **Port control hints** on for a guided first run. Each hint appears once
 beside the relevant controls. Use **×** to dismiss it or **Skip guide** to
 silence the rest. Open **?** beside Sound (**⌘/** on a keyboard) to read the
 flight guide, switch hints back on or **Restart hints** from your current
@@ -31,10 +31,16 @@ The game saves as you play. Use **Save now** (⌘S) to take an extra checkpoint
 or **Pause** (⌘P) to freeze time, even while away. On Mac, close the game
 window and follow the flight from the [menu bar](MENU_BAR.md).
 
-In a source build, finish a delivery and open **System Wire → books → Surprises**
+Finish a delivery and open **System Wire → books → Surprises**
 to [commission a hidden event](ORBIT_MCP.md). Your response can establish a
 freight route for the rest of the career. You can also [import stories](ORBIT_CONTENT.md)
 or connect a local Mac agent.
+
+In a source build, choose **System Wire → books → Story packs → The Family Business**
+to try [branching freight and industry changes](ORBIT_CAMPAIGNS.md). Read Lea’s
+letter in **Inbox** after your first freight delivery. A missed job can close a buyer
+while you’re away. Review **Orders → Route → If the market changes** to set limits
+on waiting or approve a specific backup load.
 
 ## Play from source
 

@@ -1,6 +1,6 @@
 # Orbit Evolution Roadmap
 
-**First playable milestone · December 2026.** [Commission a surprise](ORBIT_MCP.md) in Wire Library or through a local Mac agent. A captain returning to Ceres after fifty years can find a new trade and see exactly which delivery made it possible.
+**Stages 1–4 playable · December 2026.** [Commission a surprise](ORBIT_MCP.md) or try [The Family Business](ORBIT_CAMPAIGNS.md) in the Wire Library. A captain returning to Mars can find a different employer, displaced crews or a shortage left by a company that shut its doors. Stage 5 turns to shipbuilders, secondhand supply and service agreements.
 
 This is the companion to the [game roadmap](ROADMAP.md). It covers how the universe changes over a career and how a player, a designer or an outside agent can give it new material. The game runs the economy and keeps the history, even if the author never connects again.
 
@@ -33,7 +33,7 @@ The rush ends, bids settle and emergency bonuses disappear. **Exactly one new st
 
 ## Build order
 
-Stages 1–3 deliver the first playable surprise. Stages 4–6 give the universe more ways to change on its own. Stage 7 lets players invite an agent back regularly.
+Stages 1–3 deliver the first playable surprise. Stage 4 adds branching work and consequences for industry. Stages 5–6 extend that history to builders and settlements. Stage 7 lets players invite an agent back regularly.
 
 ### 1. Load one event as data
 
@@ -94,11 +94,30 @@ Start with bounded stock changes, supply and demand rates, funded response order
 
 **Verified.** The [external client check](script/check_orbit_mcp.py) commissions twice with the same request ID and disconnects. The game reloads the career and announces one event. [Simulation tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/WireCommissionTests.swift) cover a paused clock, large and small steps, signed flights, offline catch-up, unrevealed forecasts and paying freight in both futures.
 
-### 4. Let people remember
+### 4. Let people remember and businesses fail
 
-Open [customers and commissions](ADDING_FREIGHT_AND_STORIES.md) to packs. Add recurring characters, introductions, deadlines, competing offers and follow-ups that can read past decisions. A dispatcher can remember who secured the Ceres contract or offer work for the losing yard years later.
+**Playable.** Choose **System Wire → books → Story packs → The Family Business**, or [write a campaign](ORBIT_CAMPAIGNS.md#write-a-campaign) and [test it through MCP](ORBIT_MCP.md#rehearse-a-draft). Each captain decides which packs may join their universe. Once a story starts, a trader who never opens a letter can still lose a buyer, carry displaced workers or find a new market.
 
-**Ready when** an agent can add a branching three-job story without rebuilding the app. Completing, declining and missing a job all lead somewhere credible. Mutually exclusive offers cannot both pay.
+#### The Family Business
+
+A failed pump leaves a family boat stranded. The captain can bring spares, pass on the request or miss the repair window. Later the crew must decide who gets the haulage rights at a struggling Martian foundry. A competing firm offers work on its own terms. The people involved remember who came through. Years later the result should be visible both in their correspondence and in the prices on the exchange.
+
+- Let a pack introduce contacts and a finite sequence of jobs. Open follow-ups from prior work, a supplier decision or the ending of an earlier story. Pin the exact edition when an introduction is issued. A new edition cannot restart a finished story.
+- Use actual freight, loading, fuel, warehouse reservations and signed deadlines. A delivery, an explicit refusal and silence can lead to different futures. An on-time intercept at the cutoff counts. One contract settles a competition and closes its rivals. A message alone never pays out.
+- Move an existing industry between full production, reduced shifts, closure and new ownership. Account for input stocks, output space and signed cargo. Reprice on the exchange, retire affected unsigned postings and reflect displaced workers at passenger gates. A later change can supersede the current agreement. Keep the dated causes.
+- Put correspondence, next actions, expiry, intervening events and the business that now holds the contract in the Wire. Connect it to freight planning, arrival receipts and market explanations. Apply the same deadlines offline, in the menu bar and with the window open. An explicit pause freezes everything.
+
+#### When an order breaks
+
+A captain approves a plan and its limits. **Conservative** stops the order for review. **Flexible** checks again for up to 30 days within the agreed window. **Adaptive** can use an explicitly approved alternative load or destination subject to the captain's profitability and spending limits. Never substitute a signed contract or a passenger booking. Keep unsold cargo aboard. Show the cause and the action taken on return. A suspended route returns to ordinary dock time. Only a deliberate clock pause freezes an interrupted trip's surroundings.
+
+#### Rehearse an economy change
+
+Extend the local MCP simulation so an author can test, revise and retest a draft on the same starting conditions before proposing it. Compare with an unchanged career, including the do-nothing branch. Report affected industries, prices, shortages, replacement work, return fuel, starter opportunities, earnings by hull and interrupted orders. A disruption can be intentional. Distinguish that from an impossible job, double payment or an unrecoverable career. Keep private commissions and the player's personal data out of test results. Accepted stories run locally with the agent disconnected.
+
+**Verified.** [The sample pack](Packages/SpaceTraderKit/Sources/GameContent/Resources/FamilyBusiness.json) uses the same importer as outside proposals. [Campaign tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/CampaignTests.swift) fly both bids, settle at the cutoff, restore through a 40,000-day jump and compare a real closure in one offline step and five live steps. [Order tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/RouteResponseTests.swift) cover approved substitutions, retries, cargo retention and single payment. The [external MCP check](script/check_orbit_mcp.py) repeats a comparison, cuts one payment and checks the change in net earnings. The test captain accepts that revision, disconnects and restores the career. A century later the unanswered request has closed the works and the original surprise has appeared once.
+
+**Balance sample.** The [career survey](ORBIT_CAMPAIGNS.md#reproduce-the-checks) ran three seeds with an unchanged market, a closure, two buyouts and a cooperative. All 15 captains bought a Mule after 25–26 paid trips with at least 7,980 cr left. At the repair deadline a closure cut Mars postings from 21 to 12, raised ore stock from 112 to 180 and reduced machinery stock from 125 to 102. Crew seats rose in all three worlds. This checks the first purchase for the dockworker freight strategy. Other careers and later tiers remain separate surveys.
 
 ### 5. Give shipbuilders a history
 
@@ -112,7 +131,7 @@ Model launches, retirement, secondhand supply and service agreements. A bankrupt
 
 Give stations measured reasons to change. Sustained deliveries and unmet demand can fund a workshop. A workshop hires residents, draws passenger traffic and changes imports. A competing technology can shrink that market. Require evidence over time, construction inputs and a recovery path before a major transition.
 
-Start with two competing industries at existing ports. For example, if Ceres imports enough machinery for several years, a local firm could finance a parts plant. Its new orders favor ore haulers while the old machinery run loses volume. A packet captain can still make money flying technicians to the site. Track actual inputs and output, give traders advance notice and require a sustained downturn before a closure.
+Build on the five named sites from Stage 4. Start with two competing industries at existing ports. For example, if Ceres imports enough machinery for several years, a local firm could finance a parts plant. Its new orders favor ore haulers while the old machinery run loses volume. A packet captain can still make money flying technicians to the site. Use the existing input and output accounting. Give traders advance notice and require a sustained downturn before a market-driven closure.
 
 Then support new commodities, production recipes and [destinations](ROADMAP.md#before-opening-a-permanent-port). Test transport links, orbital reachability, starter income and fuel access before opening any port.
 

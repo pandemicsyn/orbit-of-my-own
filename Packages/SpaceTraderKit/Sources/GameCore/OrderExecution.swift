@@ -19,6 +19,14 @@ extension CoreLoopCommandHandler {
         case .route(let legs):
             var forecast = state
             for leg in legs {
+                if let alternate = leg.alternative {
+                    guard forecast.player.boardedShip?.cargo.isEmpty == true else {
+                        throw CommandRejection(.invalidState, "Adaptive departures require an empty hold before loading.")
+                    }
+                    // The captain may set tighter limits than today's quote.
+                    // The alternative must still be physically possible.
+                    _ = try project(alternate, from: forecast, catalog: catalog)
+                }
                 forecast = try project(leg, from: forecast, catalog: catalog).arrival
             }
             guard forecast.currentTime <= state.currentTime.addingDays(TradeInstruction.maximumRouteDays) else {
@@ -52,56 +60,131 @@ extension CoreLoopCommandHandler {
                       state.currentTime == flight.arrivesAt, state.ledger.latest?.id == id else {
                     throw CommandRejection(.invalidState, "The scheduled flight has no matching receipt.")
                 }
-                let paid = state.ledger.latest?.deliveryPayment ?? 0
-                let guest = flight.manifest.passengers.map {
-                    " \($0.booking.seats) disembarked · \($0.payout) cr in fares."
-                } ?? flight.manifest.passenger.map { " \($0.name) disembarked." } ?? ""
-                var arrival = state
-                do {
-                    try sellExtras(leg, ship: run.ship, in: &arrival, catalog: catalog, enforceLimits: true)
-                } catch {
-                    let issue = (error as? CommandRejection) ?? .arithmetic
-                    state.orders.stop(at: state.currentTime, "\(label) · \(port).\(guest) \(issue.message) Spot cargo kept aboard.",
-                                      credits: paid, realizedNet: state.ledger.latest?.realizedNet)
-                    return
+                try finishLeg(run, leg: leg, label: label, port: port, firstArrival: true, in: &state, catalog: catalog)
+            } else if let check = run.retrySale {
+                guard state.currentTime >= check else { return }
+                try finishLeg(run, leg: leg, label: label, port: port, firstArrival: false, in: &state, catalog: catalog)
+            } else if state.currentTime >= leg.departure {
+                launch(run, leg: leg, label: label, in: &state, catalog: catalog)
+            }
+        }
+    }
+
+    /// Try the primary and any explicit substitute from the same untouched
+    /// berth. Only a successful flight takes ownership of the proposed spend.
+    private func launch(_ run: OrderRun, leg: ScheduledLeg, label: String,
+                        in state: inout GameState, catalog: GameCatalog) {
+        var reason = ""
+        for choice in [leg, leg.alternative].compactMap({ $0 }) {
+            let alternate = choice != leg
+            var trial = state
+            do {
+                if alternate, trial.player.boardedShip?.cargo.isEmpty != true {
+                    throw CommandRejection(.invalidState, "The alternate load needs an empty hold.")
                 }
-                let revenue = paid + (arrival.player.credits - state.player.credits)
-                state = arrival
-                state.checkWatches(catalog: catalog)
-                let finished = run.index + 1 == legs.count
-                let summary = finished ? "Route complete." : "Docked."
-                state.orders.record(.arrived, at: state.currentTime, "\(label) · \(port).\(guest) \(summary)",
-                                    credits: revenue, realizedNet: state.ledger.latest?.realizedNet)
-                if finished {
-                    state.orders.active = nil
-                    state.orders.paused = true
-                } else {
-                    state.orders.active?.index += 1
-                    state.orders.active?.journey = nil
-                    state.stopForChangedTerms(catalog: catalog)
+                try dispatch(choice, ship: run.ship, in: &trial, catalog: catalog, enforceLimits: true)
+                guard let flight = trial.activeJourney,
+                      flight.arrivesAt <= run.issued.addingDays(TradeInstruction.maximumRouteDays) else {
+                    throw CommandRejection(.deadlineMissed, "The flight is beyond the approved horizon.")
                 }
-            } else {
-                guard state.currentTime >= leg.departure else { return }
-                var departure = state
-                do {
-                    try dispatch(leg, ship: run.ship, in: &departure, catalog: catalog, enforceLimits: true)
-                    guard let flight = departure.activeJourney,
-                          flight.arrivesAt <= run.issued.addingDays(TradeInstruction.maximumRouteDays) else {
-                        throw CommandRejection(.deadlineMissed, "The flight is beyond the approved horizon.")
+                var note = ""
+                if alternate, case .adaptive(let load) = leg.response {
+                    guard flight.manifest.forecastNet >= load.minimumNet else {
+                        throw CommandRejection(.staleQuote, "Alternate net below \(load.minimumNet) cr.")
                     }
-                    departure.orders.active?.journey = flight.id
-                    let cost = departure.player.credits - state.player.credits
-                    departure.checkWatches(catalog: catalog)
-                    let guests = leg.cabin.map { " \($0.seats) aboard." } ?? ""
-                    departure.orders.record(.departed, at: state.currentTime,
-                                            "\(label) · Underway to \(port).\(guests) \(flight.fuelCommitted) fuel committed.", credits: cost)
-                    state = departure
-                } catch {
-                    let issue = (error as? CommandRejection) ?? .arithmetic
-                    state.orders.stop(at: state.currentTime, "\(label) · \(issue.message) No departure charge.")
+                    trial.orders.active?.usedAlternate = true
+                    let cargo = catalog.commodities[load.purchase.item]?.displayName ?? load.purchase.item.rawValue
+                    note = "\(reason) Using approved alternate · \(load.purchase.quantity) × \(cargo). "
+                }
+                trial.orders.active?.journey = flight.id
+                let cost = trial.player.credits - state.player.credits
+                trial.checkWatches(catalog: catalog)
+                let guests = choice.cabin.map { " \($0.seats) aboard." } ?? ""
+                let destination = catalog.stations[choice.destination]?.displayName ?? choice.destination.rawValue
+                trial.orders.record(.departed, at: state.currentTime,
+                                    "\(label) · \(note)Underway to \(destination).\(guests) \(flight.fuelCommitted) fuel committed.",
+                                    credits: cost)
+                state = trial
+                return
+            } catch {
+                let issue = (error as? CommandRejection) ?? .arithmetic
+                reason += (alternate ? " Alternate · " : "") + issue.message
+                if issue.reason == .invalidState && !alternate { break }
+                if issue.reason != .offerUnavailable && issue.reason != .deadlineMissed &&
+                    issue.reason != .invalidState && waitForTerms(run, leg: leg, sale: false, reason: reason, in: &state) {
+                    return
                 }
             }
         }
+        state.orders.stop(at: state.currentTime, "\(label) · \(reason) No departure charge.")
+    }
+
+    /// The signed job is already paid on arrival. Waiting for a spot buyer
+    /// never settles the flight again or authorizes a partial liquidation.
+    private func finishLeg(_ run: OrderRun, leg: ScheduledLeg, label: String, port: String,
+                           firstArrival: Bool, in state: inout GameState, catalog: GameCatalog) throws {
+        guard let receipt = state.ledger.latest, case .route(let legs) = run.instruction else {
+            throw CommandRejection.arithmetic
+        }
+        let paid = firstArrival ? receipt.deliveryPayment : 0
+        let guest = firstArrival ? receipt.manifest.passengers.map {
+            " \($0.booking.seats) disembarked · \($0.payout) cr in fares."
+        } ?? receipt.manifest.passenger.map { " \($0.name) disembarked." } ?? "" : ""
+        var arrival = state
+        do {
+            try sellExtras(leg, ship: run.ship, in: &arrival, catalog: catalog, enforceLimits: true)
+            if run.usedAlternate == true, case .adaptive(let load) = run.original?.response,
+               (arrival.ledger.latest?.realizedNet ?? Int.min) < load.minimumNet {
+                throw CommandRejection(.staleQuote, "The alternate would net less than \(load.minimumNet) cr.")
+            }
+        } catch {
+            let issue = (error as? CommandRejection) ?? .arithmetic
+            if issue.reason != .invalidState,
+               waitForTerms(run, leg: leg, sale: true, reason: issue.message, credits: paid, in: &state) { return }
+            state.orders.stop(at: state.currentTime, "\(label) · \(port).\(guest) \(issue.message) Spot cargo kept aboard.",
+                              credits: paid, realizedNet: receipt.realizedNet)
+            return
+        }
+        let revenue = paid + (arrival.player.credits - state.player.credits)
+        state = arrival
+        state.checkWatches(catalog: catalog)
+        let finished = run.index + 1 == legs.count
+        let summary = finished ? "Route complete." : "Docked."
+        state.orders.record(.arrived, at: state.currentTime, "\(label) · \(port).\(guest) \(summary)",
+                            credits: revenue, realizedNet: state.ledger.latest?.realizedNet)
+        if finished {
+            state.orders.active = nil
+            state.orders.paused = true
+        } else {
+            state.orders.active?.moveToNextLeg()
+            if legs[run.index + 1].departure < state.currentTime {
+                state.orders.stop(at: state.currentTime, "Leg \(run.index + 2)/\(legs.count) · Departure passed while waiting. No charge.")
+            } else {
+                state.stopForChangedTerms(catalog: catalog)
+            }
+        }
+    }
+
+    private func waitForTerms(_ run: OrderRun, leg: ScheduledLeg, sale: Bool, reason: String,
+                              credits: Int = 0, in state: inout GameState) -> Bool {
+        guard case .flexible(let days) = leg.response, let original = run.original else { return false }
+        let end: GameTime
+        if sale {
+            guard let landing = state.ledger.latest?.journey.arrivesAt else { return false }
+            end = landing.addingDays(days)
+        } else {
+            end = min(original.departure.addingDays(days), original.latestDeparture)
+        }
+        let cutoff = min(end, run.issued.addingDays(TradeInstruction.maximumRouteDays))
+        guard state.currentTime < cutoff else { return false }
+        let retry = min(cutoff, state.currentTime.addingDays(1))
+        state.orders.active?.journey = nil
+        if sale { state.orders.active?.retrySale = retry } else { state.orders.active?.retryDeparture = retry }
+        if (sale ? run.retrySale : run.retryDeparture) == nil {
+            let action = sale ? "Holding cargo" : "Holding departure"
+            state.orders.record(.waiting, at: state.currentTime, "Leg \(run.index + 1) · \(reason) \(action) for up to \(days) days.", credits: credits)
+        }
+        return true
     }
 
     /// Keep waiting on the market, but never split a purchase or silently

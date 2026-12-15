@@ -2,7 +2,7 @@
 
 The [Orbit Evolution Roadmap](ORBIT_EVOLUTION_ROADMAP.md) starts with portable events for the System Wire. The game includes [Salvage dividend](Packages/SpaceTraderKit/Sources/GameContent/Resources/SalvageDividend.json). It loads through the same decoder, catalog checks and market simulation as a player’s pack.
 
-To schedule a hidden event or send a pack through a Mac agent, see [Commission a surprise](ORBIT_MCP.md).
+For contacts, competing jobs, delayed letters and permanent changes at an industrial site, read [Captain’s mail](ORBIT_CAMPAIGNS.md). To schedule a hidden event or test a draft through a Mac agent, see [the MCP guide](ORBIT_MCP.md).
 
 ## Try a local story
 
@@ -31,7 +31,8 @@ Use a UTF-8 JSON file up to 1 MiB. Start with the [example](Examples/ArcadiaNigh
 | `namespace` | A permanent identifier, e.g. `arcadia.works`. The game reserves the `orbit.` prefix. |
 | `revision` | An integer from 1 to 1,000,000. An update must be newer than the installed revision. |
 | `title` | A single line up to 72 characters. |
-| `stories` | One to twelve stories. Give each a unique `id` within the pack. |
+| `stories` | Rotating stories. Use an empty array for a campaign-only pack. Stories and campaigns share 1–12 slots and unique IDs. |
+| `campaigns` | Up to four [branching campaigns](ORBIT_CAMPAIGNS.md#write-a-campaign) and 16 steps in total. |
 | `requires` | Optional list of objects with `namespace` and `minimumRevision`. Install dependencies first. A pack cannot depend on itself, directly or through other packs. |
 | `assets` | Up to twelve optional illustrations. Each has an `id`, lowercase hex `sha256` of the image bytes and base64 `png`. Use a still image up to 512 KiB and 2048 pixels per side. |
 

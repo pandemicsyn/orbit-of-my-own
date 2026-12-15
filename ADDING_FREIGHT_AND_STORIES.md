@@ -1,6 +1,6 @@
 # Adding freight and recurring customers
 
-For an ordinary job, edit the shipping catalog. For a recurring customer, add an introduction, commission and follow-up message in the content package. The simulator handles board eligibility, settlement, correspondence and restoration.
+For a portable sequence with competing bids, named contacts and consequences, start with [a JSON campaign](ORBIT_CAMPAIGNS.md#write-a-campaign). For an ordinary job, edit the shipping catalog. For a recurring customer, add an introduction, commission and follow-up message in the content package. The simulator handles board eligibility, settlement, correspondence and restoration.
 
 ## 1. Give each load a permanent ID
 

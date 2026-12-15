@@ -1,11 +1,13 @@
 /// A conversion rate in thousandths of a traded unit per absolute midnight.
-/// Each input milliunit yields an integer number of output milliunits.
+/// Recipes use integer batches to preserve fractional inventories exactly.
 public struct ProductionLine: Codable, Equatable, Sendable {
     public let input, output: CommodityID
     public let inputMilliPerDay: Int
     public let outputPerInput: Int
+    let inputPerBatch: Int
 
-    package init(input: CommodityID, output: CommodityID, inputMilliPerDay: Int, outputPerInput: Int) {
+    package init(input: CommodityID, output: CommodityID, inputMilliPerDay: Int, outputPerInput: Int, inputPerBatch: Int = 1) {
+        self.inputPerBatch = inputPerBatch
         self.input = input
         self.output = output
         self.inputMilliPerDay = inputMilliPerDay
@@ -29,11 +31,12 @@ public struct ProductionLine: Codable, Equatable, Sendable {
         let afterDemand = demand.next(product.stockMilli)
         let available = min(source.stockMilli, afterSupply)
         let space = (demand.limit - max(product.stockMilli, afterDemand)) / outputPerInput
-        let consumed = min(inputMilliPerDay, available, space)
-        let made = consumed * outputPerInput
+        let batches = min(inputMilliPerDay / inputPerBatch, available / inputPerBatch, space)
+        let consumed = batches * inputPerBatch
+        let made = batches * outputPerInput
         source.stockMilli = afterSupply - consumed
         product.stockMilli = afterDemand + made
-        let status: Flow.Status = consumed == inputMilliPerDay ? .running : available < space ? .needsInput : .storageLimited
+        let status: Flow.Status = consumed == inputMilliPerDay ? .running : available / inputPerBatch < space ? .needsInput : .storageLimited
         return Flow(inputMilli: consumed, outputMilli: made, status: status)
     }
 }
@@ -55,8 +58,8 @@ private struct ProductionPeriod {
         self.line = line
         self.source = source
         self.product = product
-        input = MarketTimeline(at: port, item: line.input, rule: sourceRule, events: events)
-        output = MarketTimeline(at: port, item: line.output, rule: productRule, events: events)
+        input = MarketTimeline(at: port, item: line.input, rule: market.baseRule(sourceRule, for: line.input, in: catalog), events: events)
+        output = MarketTimeline(at: port, item: line.output, rule: market.baseRule(productRule, for: line.output, in: catalog), events: events)
         reservedInput = market.reservedSpace(for: line.input, reservation: reservation, catalog: catalog)
         reservedOutput = market.reservedSpace(for: line.output, reservation: reservation, catalog: catalog)
     }
@@ -118,7 +121,7 @@ extension MarketState {
         guard let listing = listings[item], let rule = catalog.stations[station]?.marketRules[item] else {
             throw CommandRejection(.unknownCommodity, "This station does not trade this cargo.")
         }
-        var effective = rule.adjusted(at: station, for: item, on: date, events: events)
+        var effective = baseRule(rule, for: item, in: catalog).adjusted(at: station, for: item, on: date, events: events)
         if let line = operatingLine(in: catalog), item == line.input || item == line.output,
            let flow = try production(at: date, catalog: catalog, events: events, reservation: reservation) {
             if item == line.input {

@@ -142,7 +142,7 @@ enum GuideTopic: String, CaseIterable {
         case .refit:
             "In Hangar → Refit, preview a part and check a loaded route before paying. A rack trades tank space for cargo. A tank does the reverse. Utility unlocks after \(UtilityFitting.requiredJobs) deliveries or passenger flights. Buying your first ship takes \(GameState.firstPurchaseTrips) paid trips."
         case .route:
-            "Orders → Route queues up to \(TradeInstruction.maximumLegs) legs. Each cap covers cargo and fuel, including your reserve at landing. Check the departure time and minimum sale proceeds. Approved orders can spend immediately or while you’re away. A failed check pauses the route and leaves a report in Log."
+            "Orders → Route queues up to \(TradeInstruction.maximumLegs) legs. Each cap covers cargo and fuel, including your reserve at landing. Check the departure time and minimum sale proceeds. Approved orders can spend immediately or while you’re away. Choose whether to stop, wait or try an approved alternate. After an interruption the ship stays docked and the world clock continues."
         case .limit:
             "An alert only reports a price. An approved limit buy can spend while you’re away. Every unit must fit the ceiling and the whole order must fit the cap. A fill or expiry pauses time."
         }

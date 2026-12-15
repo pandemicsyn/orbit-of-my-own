@@ -34,6 +34,10 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 return .supplyUpdated
             case .declineSupply(let id):
                 try next.declineSupply(id)
+                try next.beginCampaigns(catalog: catalog)
+                return .supplyUpdated
+            case .declineCampaign(let id, let step):
+                try next.declineCampaign(id, step: step, catalog: catalog)
                 return .supplyUpdated
             case .setPaused(let paused):
                 next.orders.paused = paused
@@ -133,8 +137,8 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
         }
         if transition.result.wasAccepted {
             if let revision = transition.state.orders.revision,
-               !transition.state.isPaused || transition.state.isTravelling ||
-                (try? revision.check(in: transition.state, catalog: catalog)) == nil {
+               transition.state.isTravelling ||
+                (try? revision.check(in: transition.state, catalog: catalog, revision: true)) == nil {
                 transition.state.orders.revision = nil
             }
             transition.state.checkWatches(catalog: catalog)

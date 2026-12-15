@@ -222,7 +222,7 @@ extension PassengerTests {
         try run.send(.schedule(.route([leg]), ship: run.ship))
         run.bulletin(.strike, at: callisto, startsIn: 1)
         try run.send(.advanceTime(to: leg.departure))
-        #expect(run.state.orders.active == nil && run.state.isPaused)
+        #expect(run.state.orders.active == nil && !run.state.isPaused)
         #expect(run.state.orders.revision?.leg == leg)
         #expect(run.state.orders.latest?.kind == .stopped)
         #expect(run.state.activeJourney == nil && run.state.player == before)

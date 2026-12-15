@@ -6,6 +6,7 @@ struct WireRequest {
     var id: String?
     var projectID: String?
     var awardID: String?
+    var campaignID: String?
     var dock: Dock?
     var passage: (@MainActor (StationID) -> Void)?
 }
@@ -15,6 +16,10 @@ struct WireOpener: Sendable {
 
     @MainActor func project(_ site: StationProject, dock: Dock?) {
         present(WireRequest(projectID: site.id, dock: dock))
+    }
+
+    @MainActor func campaign(_ run: CampaignRun, dock: Dock?) {
+        present(WireRequest(campaignID: run.id, dock: dock))
     }
 
     @MainActor func award(_ entry: SupplyDecision, dock: Dock?) {
@@ -34,6 +39,7 @@ extension EnvironmentValues {
 
 private enum WireChannel: String, CaseIterable {
     case live = "Live"
+    case inbox = "Inbox"
     case projects = "Projects"
     case awards = "Awards"
     case log = "Archive"
@@ -70,12 +76,13 @@ struct WireView: View {
         let choice = store.state.world?.history.first(where: { $0.id == request.id })
         let closed = choice.map { $0.endsAt <= store.state.currentTime } ?? false
         let initial: WireChannel = closed ? .log : store.state.world == nil ? .guide : .live
-        _channel = State(initialValue: request.awardID != nil ? .awards : request.projectID == nil ? initial : .projects)
-        _selected = State(initialValue: request.awardID ?? request.projectID ?? request.id)
+        let focus: WireChannel = request.awardID != nil ? .awards : request.projectID == nil ? initial : .projects
+        _channel = State(initialValue: request.campaignID == nil ? focus : .inbox)
+        _selected = State(initialValue: request.campaignID ?? request.awardID ?? request.projectID ?? request.id)
     }
 
     private var editions: [Edition] {
-        if channel == .projects || channel == .awards { return [] }
+        if channel == .projects || channel == .awards || channel == .inbox { return [] }
         if channel == .guide {
             let kinds: [WorldEventKind] = [.storm, .strike, .printer, .dust, .conveyor, .lift, .relay, .foundry,
                                            .festival, .ice, .orchard, .yard, .convoy, .migration, .scrap, .heat]
@@ -107,7 +114,15 @@ struct WireView: View {
             let current = rows.first(where: { $0.id == selected }) ?? rows.first
             VStack(spacing: 0) {
                 masthead(wide: wide, short: short)
-                if channel == .live, let entry = state.supplyDecisions.first(where: { $0.award == nil }) {
+                if channel == .live, let run = state.correspondence.first, run.active != nil {
+                    CampaignLink(run: run, catalog: store.catalog) {
+                        selected = run.id
+                        channel = .inbox
+                    }
+                    .padding(.horizontal, wide ? 22 : 14)
+                    .background(PortPalette.instrument)
+                    DockRule()
+                } else if channel == .live, let entry = state.supplyDecisions.first(where: { $0.award == nil }) {
                     SupplyLink(entry: entry) {
                         selected = entry.id
                         channel = .awards
@@ -124,7 +139,9 @@ struct WireView: View {
                     .background(PortPalette.instrument)
                     DockRule()
                 }
-                if channel == .awards {
+                if channel == .inbox {
+                    CampaignInbox(store: store, request: request, selected: $selected, wide: wide, close: close)
+                } else if channel == .awards {
                     SupplyRegister(store: store, request: request, selected: $selected, close: close)
                 } else if channel == .projects {
                     StationProjects(store: store, request: request, selected: $selected,
@@ -156,7 +173,13 @@ struct WireView: View {
         .foregroundStyle(PortPalette.ink)
         .tint(PortPalette.brass)
         .accessibilityAction(.escape, close)
-        .sheet(isPresented: $showingLibrary) { WireLibrary(store: store) }
+        .sheet(isPresented: $showingLibrary) {
+            WireLibrary(store: store) { id in
+                selected = id
+                channel = .inbox
+                showingLibrary = false
+            }
+        }
         .selectionSound(selected)
         .sensoryFeedback(.selection, trigger: selected)
     }
@@ -172,7 +195,7 @@ struct WireView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if wide {
-                    channels.frame(maxWidth: short ? 310 : 419)
+                    channels.frame(maxWidth: short ? 345 : 510)
                     Spacer(minLength: 0)
                 }
                 if !short {
@@ -220,6 +243,7 @@ struct WireView: View {
     private var channels: some View {
         HStack(spacing: 4) {
             let available = WireChannel.allCases.filter {
+                ($0 != .inbox || !state.correspondence.isEmpty) &&
                 ($0 != .projects || !store.catalog.projects.isEmpty) && ($0 != .awards || !state.supplyDecisions.isEmpty)
             }
             ForEach(available, id: \.self) { item in
@@ -229,7 +253,9 @@ struct WireView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Text(item.rawValue)
-                        if item == .live {
+                        if item == .inbox && state.campaigns.contains(where: { $0.active != nil }) {
+                            Circle().fill(PortPalette.brass).frame(width: 6, height: 6)
+                        } else if item == .live {
                             Text("\(state.liveEvents.count)")
                                 .foregroundStyle(active ? PortPalette.brass : PortPalette.secondaryInk)
                                 .monospacedDigit()

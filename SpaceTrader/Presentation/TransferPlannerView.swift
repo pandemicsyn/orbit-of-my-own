@@ -514,6 +514,7 @@ struct TransferPlannerView: View {
                         if !jobs.contains(offer) {
                             caution("The selected job is no longer open. Choose current terms before departure.")
                         } else {
+                            CampaignTerms(offer: offer, state: store.state, catalog: store.catalog)
                             FreightPostingLine(offer: offer)
                             AccountLine("Deliver by", GameTimeText.deadline(offer.dueAt))
                             let timing = MissionTiming(offer, flight: flight)

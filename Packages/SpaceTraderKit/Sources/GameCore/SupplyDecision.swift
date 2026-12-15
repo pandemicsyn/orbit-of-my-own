@@ -121,7 +121,7 @@ public extension GameState {
 
 extension GameState {
     var openResponses: [FreightOffer] {
-        liveEvents.flatMap(\.openOrders) + supplyDecisions.compactMap { $0.award == nil ? $0.offer : nil }
+        campaignOffers + liveEvents.flatMap(\.openOrders) + supplyDecisions.compactMap { $0.award == nil ? $0.offer : nil }
     }
 
     mutating func registerSupplierCall(_ event: WorldEvent, catalog: GameCatalog) {

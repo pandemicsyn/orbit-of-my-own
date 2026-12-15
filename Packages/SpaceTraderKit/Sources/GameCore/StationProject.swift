@@ -84,7 +84,7 @@ public struct ProjectProgress: Codable, Equatable, Sendable {
 
 extension GameCatalog {
     var standingLanes: [FreightLane] {
-        freightLanes + projects.values.sorted { $0.id < $1.id }.map(\.export) +
+        freightLanes + industries.map(\.replacement) + projects.values.sorted { $0.id < $1.id }.map(\.export) +
             supplyPrograms.flatMap { [$0.successful, $0.alternate] }
     }
 
@@ -115,6 +115,12 @@ extension MarketState {
     }
 
     func operatingLine(in catalog: GameCatalog) -> ProductionLine? {
+        if let plant = industrySite(in: catalog), let status = industry?.change.status {
+            let rate = plant.batchesMilliPerDay * status.percent / 100
+            guard rate > 0 else { return nil }
+            return ProductionLine(input: plant.input, output: plant.output, inputMilliPerDay: rate * plant.unitsIn,
+                                  outputPerInput: plant.unitsOut, inputPerBatch: plant.unitsIn)
+        }
         guard let site = catalog.projects[station], project?.isComplete(site) == true else { return nil }
         return site.production
     }

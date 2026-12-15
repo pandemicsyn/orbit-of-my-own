@@ -1296,6 +1296,121 @@ extension SpaceTraderTests {
     }
 
     @Test @MainActor
+    func routeDeskOffersAnExplicitAlternativeAndSharesTheCaptainsLimits() throws {
+        let store = try firstWire()
+        let original = store.state
+        var draft = try #require(RouteDraft(state: original, catalog: store.catalog, planner: store.transferPlanner))
+        #expect(draft.leg.policyName == "Conservative")
+        let options = draft.alternatives
+        try #require(!options.isEmpty)
+        for quote in options {
+            draft.setResponse(.adaptive(quote.load))
+            #expect(draft.issue == nil)
+            #expect(draft.alternateProjection?.net == quote.net)
+            #expect(draft.leg.maximumSpend >= (draft.alternateProjection?.spend ?? 0))
+        }
+        let backup = try #require(options.last?.load)
+        let projection = try #require(draft.alternateProjection)
+        let alternate = try #require(draft.leg.alternative)
+        #expect(alternate.destination == backup.destination)
+        #expect(alternate.purchases.first?.unitCeiling == projection.purchases.first?.lastUnitPrice)
+        #expect(alternate.minimumSpotProceeds == projection.spotProceeds)
+        #expect(alternate.maximumSpend == draft.leg.maximumSpend)
+        #expect(alternate.fuelReserve == draft.leg.fuelReserve)
+        draft.setSpend(0)
+        #expect(draft.leg.alternative?.maximumSpend == 0)
+        #expect(draft.limitWarning != nil)
+        draft.setResponse(.flexible(days: 4))
+        #expect(draft.alternateProjection == nil)
+        #expect(draft.leg.alternative == nil)
+        #expect(store.state == original)
+    }
+
+    @Test @MainActor
+    func inboxSurvivesInstallationReviewBidsAndAColdRelaunch() throws {
+        let initial = try firstWire()
+        let clock = FixedClock(now: 200)
+        let repository = MemoryRepository(loadResult: .loaded(.init(savedAtUnixSeconds: clock.now, state: initial.state)))
+        let store = GameStore(scenario: GameContent.coreLoop, repository: repository, clock: clock)
+        let pack = try GameContent.familyBusiness()
+        let old = store.state
+        repository.failSaves = true
+        #expect(throws: ContentError.self) { try store.installContent(pack) }
+        #expect(store.state == old)
+        #expect(store.state.correspondence.isEmpty)
+        repository.failSaves = false
+        try store.installContent(pack)
+        let run = try #require(store.state.correspondence.first)
+        let arc = try #require(store.catalog.campaign(run.source))
+        try store.setContent("arcadia.family", enabled: false)
+        #expect(store.state.correspondence == [run])
+        for phase in ["opening", "bids", "closed"] {
+            if phase == "bids" {
+                let offer = try #require(run.active?.offers.first)
+                let job = try #require(store.forecasts.jobs(to: offer.destination).first { $0.offer.id == offer.id })
+                let plan = try #require(job.best)
+                #expect(store.send(.schedule(.route([ScheduledLeg(plan: plan)]), ship: shipID)).wasAccepted)
+                let arrival = try #require(store.state.activeJourney?.arrivesAt)
+                #expect(store.send(.advanceTime(to: arrival)).wasAccepted)
+                #expect(store.state.campaignOffers.count == 2)
+            } else if phase == "closed" {
+                #expect(store.send(.declineCampaign(run.id, step: "bids")).wasAccepted)
+                #expect(store.state.campaignOffers.isEmpty)
+                #expect(store.state.correspondence.first?.ending(in: store.catalog) == "half-pay")
+            }
+            repository.loadResult = .loaded(try #require(repository.savedEnvelope))
+            let restored = GameStore(scenario: GameContent.coreLoop, repository: repository, clock: clock)
+            #expect(restored.state == store.state)
+            let current = try #require(restored.state.correspondence.first)
+            let station = try #require(restored.state.player.currentStation.flatMap { restored.catalog.stations[$0] })
+            let layout = StationLayout(size: CGSize(width: 1140, height: 704), sizeClass: .regular,
+                                       folded: false, largeText: false)
+            let dock = Dock(store: restored, station: station, ship: try #require(restored.state.player.boardedShip),
+                            layout: layout, assistance: nil, show: { _ in }, service: { _ in }, reviewJob: { _ in },
+                            trade: { _ in }, plan: { _ in }, feedback: { _ in })
+            let request = WireRequest(campaignID: current.id, dock: dock)
+            for width in [360, 600, 780] {
+                let screen = CampaignThread(store: restored, request: request, run: current, arc: arc, close: {})
+                    .padding(20).frame(width: CGFloat(width))
+                    .foregroundStyle(PortPalette.ink).background(PortPalette.deepSteel)
+                    .environment(\.colorScheme, .dark)
+                let image = try #require(ImageRenderer(content: screen).cgImage)
+                #expect(image.width == width && image.height > 280)
+            }
+        }
+    }
+
+    @Test @MainActor
+    func unansweredMailUsesTheSameCutoffOnATapOrBackgroundReturn() throws {
+        let initial = try firstWire()
+        let clock = FixedClock(now: 200)
+        var uptime: TimeInterval = 12
+        let repo = MemoryRepository(loadResult: .loaded(.init(savedAtUnixSeconds: clock.now, state: initial.state)))
+        let game = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: clock, uptime: { uptime })
+        let pack = String(decoding: try GameContent.familyBusiness(), as: UTF8.self)
+            .replacingOccurrences(of: #""days": 540"#, with: #""days": 60"#)
+        try game.installContent(Data(pack.utf8))
+        let letter = try #require(game.state.correspondence.first)
+        let visit = try #require(letter.active)
+        let installed = try #require(repo.savedEnvelope)
+        game.startClock()
+        uptime += 60 * 86_400
+        #expect(!game.send(.declineCampaign(letter.id, step: visit.id)).wasAccepted)
+        #expect(game.state.currentTime == visit.deadline)
+        #expect(game.state.campaigns.first?.ending(in: game.catalog) == "breakers")
+        let offline = MemoryRepository(loadResult: .loaded(installed))
+        let later = FixedClock(now: clock.now + 60 * 86_400)
+        let other = GameStore(scenario: GameContent.coreLoop, repository: offline, clock: later)
+        #expect(other.state == game.state)
+        guard case .offlineProgress(_, _, let recap) = other.persistenceNotice else {
+            Issue.record("A closure must appear in the return summary.")
+            return
+        }
+        #expect(recap?.contains("Arcadia Machine Works") == true)
+        #expect(recap?.contains("Inbox") == true)
+    }
+
+    @Test @MainActor
     func supplierRegisterWorksBeforeAndAfterAwardAndSurvivesALaunch() throws {
         let prior = try firstWire()
         let clock = FixedClock(now: 200)
@@ -1693,7 +1808,7 @@ extension SpaceTraderTests {
         scenario.catalog.freightLanes[index].payment += 1
         let store = GameStore(scenario: scenario, repository: repository, clock: FixedClock(now: 100))
         let before = store.state
-        #expect(before.orders.active == nil && before.isPaused)
+        #expect(before.orders.active == nil && !before.isPaused)
         #expect(before.orders.revision?.leg == approved)
         #expect(before.player == prior.state.player)
         #expect(!store.preview(.schedule(.route([approved]), ship: shipID)).result.wasAccepted)
@@ -1707,7 +1822,7 @@ extension SpaceTraderTests {
         #expect(store.state == before)
         #expect(store.send(.schedule(.route([editor.leg]), ship: shipID)).wasAccepted)
         #expect(store.state.orders.active?.leg == editor.leg)
-        #expect(store.state.activeJourney == nil)
+        #expect(store.state.activeJourney?.manifest.contract == editor.leg.offer)
     }
 
     @Test(arguments: CaptainOrigin.allCases)
@@ -1831,6 +1946,28 @@ extension SpaceTraderTests {
 
 #if DEBUG || DOCK_TOUR
 extension SpaceTraderTests {
+    @Test(arguments: FamilyVisit.allCases) @MainActor
+    func temporaryCaptainsReachTheChosenLetterOrIndustrialOutcome(_ visit: FamilyVisit) throws {
+        let sample = try #require(visit.scenario())
+        let state = sample.initialState
+        let run = try #require(state.campaigns.first)
+        #expect(state.captain != nil)
+        #expect(!state.isTravelling && !state.isPaused)
+        let store = GameStore(scenario: sample, repository: nil, clock: FixedClock(now: 0))
+        #expect(!store.canSave)
+        #expect(store.state == state)
+        switch visit {
+        case .letter: #expect(run.active?.id == "dry-dock")
+        case .bids: #expect(run.active?.offers.count == 2 && state.player.currentStation == ceres)
+        case .hearing: #expect(run.active?.offers.count == 1 && run.visits.count == 3)
+        case .acquired: #expect(run.ending(in: sample.catalog) == "sold")
+        case .cooperative: #expect(run.ending(in: sample.catalog) == "cooperative")
+        case .closed:
+            #expect(run.ending(in: sample.catalog) == "breakers")
+            #expect(state.markets[mars]?.industry?.change.status == .closed)
+        }
+    }
+
     @Test @MainActor
     func projectBulletinSurvivesAnOvernightDeliveryAndExpiresIndependentlyOfThePlant() throws {
         let underway = try #require(NorthCutVisit.underway.scenario())

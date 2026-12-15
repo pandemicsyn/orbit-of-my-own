@@ -201,7 +201,8 @@ final class GameStore {
         switch command {
         case .schedule(.route(let legs), _) where legs.contains(where: { $0.cabin != nil }):
             fallthrough
-        case .book, .carryPassengers, .cancelPassage, .purchase, .setPaused, .cancelOrders:
+        case .book, .carryPassengers, .cancelPassage, .purchase, .setPaused, .cancelOrders,
+             .signAndDepart, .reviewSupply, .declineSupply, .declineCampaign:
             let now = uptime()
             let fraction = synchronize(at: now)
             resetClock(at: now, fraction: fraction)
@@ -258,6 +259,7 @@ final class GameStore {
     // recovery. Capture each crossing once, even when a tick clears several.
     private func reachedMilestone(_ transition: CommandTransition) -> Bool {
         let next = transition.state
+        if next.campaigns != state.campaigns { return true }
         if next.supplyDecisions != state.supplyDecisions || next.commissionReceipts != state.commissionReceipts { return true }
         if !transition.events.isEmpty || state.orders.latest?.id != next.orders.latest?.id ||
             state.orders.active != next.orders.active || state.isPaused != next.isPaused ||
@@ -278,10 +280,16 @@ final class GameStore {
         guard !needsLicense, !state.isPaused, orderReviews.isEmpty,
               realSeconds > 0, gameSecondsPerRealSecond > 0 else { return nil }
         let rate = Int64(clamping: Int128(gameSecondsPerRealSecond) * Int128(clockSpeed.rawValue))
-        let target = state.schedule.target(realSeconds: realSeconds, rate: rate).time
+        let start = state.schedule
+        let target = start.target(realSeconds: realSeconds, rate: rate).time
         guard target > state.currentTime else { return nil }
         let result = apply(.advanceTime(to: target), checkpoint: .clock)
-        if result.wasAccepted { resetClock(at: uptime()) }
+        if result.wasAccepted {
+            if let rest = start.dockRemainder(after: state, elapsed: realSeconds, rate: rate), rest.target > state.currentTime {
+                _ = apply(.advanceTime(to: rest.target), checkpoint: .clock)
+            }
+            resetClock(at: uptime())
+        }
         return result
     }
 
@@ -373,8 +381,18 @@ final class GameStore {
             : mapClock.seconds + max(0, now - mapClock.anchor) * mapClock.rate
         let whole = sample >= Double(Int64.max) ? Int64.max : Int64(sample)
         if whole > state.currentTime.elapsedSeconds {
+            let start = state.schedule
             let command = GameCommand.advanceTime(to: GameTime(elapsedSeconds: whole))
             guard apply(command, checkpoint: willSave ? .deferred : .clock).wasAccepted else { return 0 }
+            if start.accelerated && !state.schedule.accelerated && !state.isPaused && mapClock.rate > 0 {
+                let seconds = max(0, (sample - Double(state.currentTime.elapsedSeconds)) / mapClock.rate)
+                let whole = Int64(min(seconds, Double(365 * 86_400)))
+                if whole > 0 {
+                    let to = GameTime(elapsedSeconds: Int64(clamping: Int128(state.currentTime.elapsedSeconds) + Int128(whole)))
+                    _ = apply(.advanceTime(to: to), checkpoint: willSave ? .deferred : .clock)
+                }
+                return seconds - floor(seconds)
+            }
         }
         return state.isPaused ? 0 : sample - Double(whole)
     }
@@ -467,12 +485,15 @@ final class GameStore {
             let fraction = synchronize(at: now)
             resetClock(at: now, fraction: fraction)
         }
+        var proposed = state
+        try proposed.beginCampaigns(catalog: candidate)
         let updated = SaveEnvelope(savedAtUnixSeconds: backgroundedAt ?? clock.nowUnixSeconds(),
-                                   state: state, catalog: candidate)
+                                   state: proposed, catalog: candidate)
         guard persist(updated) else {
             throw ContentError("Career", "Could not save this change. The previous library is still active.")
         }
         catalog = candidate
+        state = proposed
     }
 
     @discardableResult
@@ -563,9 +584,25 @@ final class GameStore {
 
     /// Describe changes at reconciliation, before the next dock tick or sale.
     private func offlineRecap(since saved: GameState) -> String? {
-        if let change = state.supplyDecisions.first(where: { !saved.supplyDecisions.contains($0) }) {
-            let update = change.route.map { $0.name + " won the contract." } ?? "A supplier decision is waiting."
-            return [tradeRecap(since: saved), update + " See Wire → Awards."].compactMap { $0 }.joined(separator: " ")
+        let award = state.supplyDecisions.first { !saved.supplyDecisions.contains($0) }.map { entry in
+            (entry.route.map { $0.name + " won the contract." } ?? "A supplier decision is waiting.") + " See Wire → Awards."
+        }
+        let correspondence = state.correspondence.filter { !saved.campaigns.contains($0) }
+        let update = correspondence.first.flatMap { run -> String? in
+            guard let arc = catalog.campaign(run.source) else { return nil }
+            let site = catalog.industries.first { site in
+                guard let notice = state.markets[site.station]?.industry else { return false }
+                return notice.source == run.source && notice != saved.markets[site.station]?.industry
+            }
+            let headline: String
+            if let site, let change = state.markets[site.station]?.industry?.change {
+                headline = site.name + " · " + change.description
+            } else if let visit = run.active {
+                headline = arc.title + " · Due " + GameTimeText.day(visit.deadline)
+            } else {
+                headline = arc.title + " · Decision filed"
+            }
+            return headline + ". See Wire → Inbox."
         }
         let newItems = state.orders.entries.prefix { $0.id > (saved.orders.latest?.id ?? 0) }
         let signals = newItems.filter { $0.kind == .price }
@@ -577,9 +614,10 @@ final class GameStore {
             let cash = state.player.credits - saved.player.credits
             let change = cash == 0 ? nil : "Cash \(cash > 0 ? "+" : "")\(cash.formatted()) cr."
             let action = newItems.first(where: { $0.kind != .price })?.message ?? "Orders still active."
-            return [action, change, construction, notice].compactMap { $0 }.joined(separator: " ")
+            return [action, change, update, award, construction, notice].compactMap { $0 }.joined(separator: " ")
         }
-        let parts = [tradeRecap(since: saved), construction, notice].compactMap { $0 }
+        let parts = [tradeRecap(since: saved), update, award, construction, notice].compactMap { $0 }
+        if update != nil || award != nil { return parts.joined(separator: " ") }
         let base = parts.isEmpty ? nil : parts.joined(separator: " ")
         let history = state.world?.history ?? []
         let changed = history.filter { event in

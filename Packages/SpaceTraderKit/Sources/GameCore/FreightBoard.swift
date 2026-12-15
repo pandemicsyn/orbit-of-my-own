@@ -226,12 +226,13 @@ public struct FreightBoard: Codable, Equatable, Sendable {
                 }
             }
         }
-        var requests = catalog.freightLanes
+        var requests = catalog.freightLanes + state.industryRelief(catalog: catalog)
         requests += state.supplyDecisions.compactMap(\.route)
         if let site = catalog.projects[port], state.markets[port]?.project?.isComplete(site) == true {
             requests.append(site.export)
         }
         for lane in requests where lane.origin == port && lane.destination != port {
+            guard state.closedCustomer(for: lane, catalog: catalog) == nil else { continue }
             let premiums = catalog.registry.map { state.premiums(for: lane, registry: $0) } ?? []
             guard !state.liveEvents.contains(where: { $0.suspends(lane, at: state.currentTime) }),
                   let book = try? state.pricing(at: lane.destination, for: lane.commodity, catalog: catalog),
@@ -252,14 +253,25 @@ public struct FreightBoard: Codable, Equatable, Sendable {
 
     mutating func refreshCalls(in state: GameState) {
         offers.removeAll { $0.eventID != nil }
-        guard !state.isTravelling, let port = state.player.currentStation else { return }
+        guard let port = state.freightBoardPort else { return }
         offers += state.openResponses.filter { $0.origin == port && $0.isOpen(at: state.currentTime) }
     }
 }
 
 extension GameState {
+    /// A passenger can still cancel at the gate. A new dispatch or
+    /// withdrawal changes the origin board even before the next clock tick.
+    var freightBoardPort: StationID? {
+        if let passage, passage.refundable(at: currentTime) { return passage.ticket.origin }
+        return isTravelling ? nil : player.currentStation
+    }
+
     func checkReservation(_ offer: FreightOffer, at departure: GameTime, catalog: GameCatalog) throws {
-        guard offer.origin == player.currentStation, offer.isOpen(at: departure),
+        if let plant = closedCustomer(for: offer.lane, catalog: catalog) {
+            throw CommandRejection(.offerUnavailable, "\(plant.name) closed. This work has been withdrawn.")
+        }
+        guard !withdrawn(offer.lane, catalog: catalog),
+              offer.origin == player.currentStation, offer.isOpen(at: departure),
               board.uniqueOffer(offer.id)?.matches(offer) == true, offer.hasCurrentTerms(in: catalog), offer.quantity > 0,
               isAvailable(offer.lane.id, catalog: catalog),
               offer.eventID == nil || openResponses.contains(offer) else {

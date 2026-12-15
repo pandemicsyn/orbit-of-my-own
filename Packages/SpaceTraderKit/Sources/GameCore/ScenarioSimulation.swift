@@ -28,13 +28,21 @@ public struct ScenarioReport: Encodable, Sendable {
     public let qualifiedRoute, alternateRoute: String?
     public let standingBudget: Int
     public let qualifiedExample, alternateExample: Run?
-    public let viable: Bool
+    public internal(set) var viable: Bool
+    public var economy: EconomyComparison?
+    public var orders: OrderImpact?
+    public var branches: [CampaignTrial]?
+    public var warnings: [String]?
 }
 
 public extension GameState {
-    /// Issue each proposed story independently against today's books. Include
-    /// live shortages and signed freight but no future news or purchases.
-    func simulateContent(_ data: Data, catalog: GameCatalog) throws -> [ScenarioReport] {
+    /// Rehearse a draft on copies. The same inputs and starting snapshot
+    /// yield the same observations. No unpublished edition is consulted.
+    func simulateContent(_ data: Data, catalog: GameCatalog, startInDays: Int = 0,
+                         observeDays: Int = 365) throws -> [ScenarioReport] {
+        guard (0...3_650).contains(startInDays), (30...730).contains(observeDays) else {
+            throw ContentError("Simulation", "Start within 3650 days and sample 30–730 days.")
+        }
         let candidate = try catalog.installingContent(data)
         guard let pack = candidate.currentPacks.first(where: { !catalog.currentPacks.contains($0) }) else {
             throw ContentError("Pack", "No new revision to simulate.")
@@ -42,21 +50,56 @@ public extension GameState {
         var known = candidate
         known.stories = []
         var base = self
+        base.commissions = nil
         base.orders = CaptainOrders()
         if let arrival = bookedArrival { _ = try base.advanceTravel(to: arrival, catalog: known) }
-        base.commissions = nil
-        return try candidate.stories.filter { $0.source?.namespace == pack.id }.map { story in
+        let start = base.currentTime.addingDays(startInDays)
+        if start > base.currentTime { _ = try base.advanceTravel(to: start, catalog: known) }
+        var results = [ScenarioReport]()
+        for story in candidate.stories where story.source?.namespace == pack.id {
             try Task.checkCancellation()
             var copy = base
-            var calendar = copy.world ?? WorldCalendar(epoch: copy.currentTime, seed: 0)
-            calendar.issue(in: copy, catalog: known, reserved: story)
-            guard let event = calendar.history.first, event.source == story.source else {
-                throw ContentError("Pack", "Insufficient calendar space for a dry run.")
+            let event = try copy.issueTrial(story, catalog: known)
+            var result = try copy.report(on: event, baseline: base, catalog: known)
+            let affected = event.impacts.map { TestMarket(port: $0.station, item: $0.commodity) }
+            let days = Int((event.endsAt.elapsedSeconds - start.elapsedSeconds) / CoreLoopCommandHandler.gameDaySeconds)
+            result.economy = try copy.measure(against: base, affected: affected, days: days + observeDays,
+                                              recovery: days, catalog: known)
+            result.orders = try replayOrders(startInDays: startInDays, catalog: known) {
+                _ = try $0.issueTrial(story, catalog: known)
             }
-            copy.world = calendar
-            copy.registerSupplierCall(event, catalog: known)
-            return try copy.report(on: event, baseline: base, catalog: known)
+            result.warnings = result.economy?.warnings ?? []
+            if result.economy?.portsWithoutRescue.isEmpty == false { result.viable = false }
+            if result.orders?.interrupted == true { result.warnings?.append("An approved route stops in this scenario.") }
+            results.append(result)
         }
+        for arc in pack.campaigns {
+            try Task.checkCancellation()
+            let source = pack.reference(for: arc)
+            known.rehearsingCampaign = source
+            var result = try base.testCampaign(arc, source: source, days: observeDays, catalog: known)
+            result.orders = try replayOrders(startInDays: startInDays, catalog: known) { state in
+                if !state.campaigns.contains(where: { $0.id == source.campaignKey }) {
+                    try state.introduceCampaign(source, catalog: known)
+                }
+            }
+            if result.orders?.interrupted == true { result.warnings?.append("An approved route stops if the captain ignores this story.") }
+            results.append(result)
+        }
+        return results
+    }
+}
+
+extension GameState {
+    private mutating func issueTrial(_ story: WorldStory, catalog: GameCatalog) throws -> WorldEvent {
+        var calendar = world ?? WorldCalendar(epoch: currentTime, seed: 0)
+        calendar.issue(in: self, catalog: catalog, reserved: story)
+        guard let event = calendar.history.first, event.source == story.source else {
+            throw ContentError("Pack", "Insufficient calendar space for a dry run.")
+        }
+        world = calendar
+        registerSupplierCall(event, catalog: catalog)
+        return event
     }
 }
 
@@ -159,7 +202,7 @@ extension GameState {
     /// Use a standard working balance and a stock example of every hull at
     /// the loading port. All cargo, fuel, payouts and dates come from the same
     /// planner used by a captain. The real player may be elsewhere or broke.
-    private func trial(_ model: ShipHullDefinition, budget: Int, lane: FreightLane,
+    func trial(_ model: ShipHullDefinition, budget: Int, lane: FreightLane,
                        catalog: GameCatalog) -> (ScenarioReport.Run, GameState)? {
         let id = ShipID(rawValue: "wire.trial")
         let ship = model.stockShip(id: id, serial: 1)
@@ -176,16 +219,23 @@ extension GameState {
                                profiles: model.burns, destinations: [offer.destination])
         guard let plan = desk.jobs.first?.best, plan.affordable,
               let trip = try? planner.project(ScheduledLeg(plan: plan), from: state, catalog: catalog),
-              let landed = trip.arrival.player.boardedShip else { return nil }
+              let sample = trip.benchmark(model, planner: planner, catalog: catalog) else { return nil }
+        return (sample, trip.arrival)
+    }
+}
+
+extension LegProjection {
+    func benchmark(_ model: ShipHullDefinition, planner: GameTransferPlanner, catalog: GameCatalog) -> ScenarioReport.Run? {
+        guard let ship = arrival.player.boardedShip else { return nil }
         let canReturn = model.burns.contains { burn in
-            guard let flight = try? planner.quote(destination: offer.origin, burnProfile: burn, ship: id,
-                                                  state: trip.arrival, catalog: catalog, searchForWindow: false),
-                  flight.withinTank else { return false }
-            var berth = trip.arrival
-            let missing = flight.fuelRequired - landed.fuel
-            return missing <= 0 || (try? berth.refuel(missing, at: offer.destination, ship: id, catalog: catalog)) != nil
+            guard let back = try? planner.quote(destination: flight.origin, burnProfile: burn, ship: ship.id,
+                                                state: arrival, catalog: catalog, searchForWindow: false),
+                  back.withinTank else { return false }
+            var berth = arrival
+            let missing = back.fuelRequired - ship.fuel
+            return missing <= 0 || (try? berth.refuel(missing, at: flight.destination, ship: ship.id, catalog: catalog)) != nil
         }
-        return (.init(hull: model.id.rawValue, role: model.role, net: trip.net, outlay: trip.spend,
-                      perFlightDay: trip.ratePerDay, canReturn: canReturn), trip.arrival)
+        return .init(hull: model.id.rawValue, role: model.role, net: net, outlay: spend,
+                     perFlightDay: ratePerDay, canReturn: canReturn)
     }
 }

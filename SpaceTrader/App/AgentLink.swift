@@ -44,6 +44,12 @@ final class AgentLink {
     private(set) var proposal: Proposal?
     private(set) var checking = false
     private var generation = UUID()
+    private struct Baseline: Sendable {
+        let id: String
+        let state: GameState
+        let catalog: GameCatalog
+    }
+    @ObservationIgnored private var rehearsal: Baseline?
     @ObservationIgnored private var listener: WireListener?
     @ObservationIgnored private var cancelWork: (() -> Void)?
 
@@ -54,6 +60,7 @@ final class AgentLink {
         cancelWork = nil
         checking = false
         proposal = nil
+        rehearsal = nil
         listener = nil
         access = .off
         guard level != .off else { return }
@@ -86,11 +93,30 @@ final class AgentLink {
                 }
                 let receipt = try store.commitCommission { try $0.acceptSurprise(plan, catalog: $1) }
                 return try OrbitMCP.toolResult(OrbitMCP.object(receipt))
-            case .pack(let tool, let pack):
-                if tool == .simulate {
-                    let results = try await check(store: store) { try state.simulateContent(pack, catalog: catalog) }
-                    return try OrbitMCP.toolResult(["stories": results.map { try OrbitMCP.object($0) }])
+            case .simulate(let pack, let baseline, let offset, let days):
+                let sample: Baseline
+                if let baseline {
+                    guard let previous = rehearsal, previous.id == baseline, previous.catalog == catalog else {
+                        throw ContentError("baselineId", "The sample expired. Omit baselineId to start a new comparison.")
+                    }
+                    sample = previous
+                } else {
+                    sample = Baseline(id: UUID().uuidString, state: state, catalog: catalog)
                 }
+                let response = try await check(store: store) {
+                    let reports = try sample.state.simulateContent(pack, catalog: sample.catalog, startInDays: offset, observeDays: days)
+                    let response = try OrbitMCP.toolResult([
+                        "baselineId": sample.id, "startInDays": offset, "observeDays": days,
+                        "stories": reports.map { try OrbitMCP.object($0) }
+                    ])
+                    guard response.count <= WireSocket.limit else {
+                        throw ContentError("Simulation", "Split this draft into smaller groups of stories for testing.")
+                    }
+                    return response
+                }
+                rehearsal = sample
+                return response
+            case .pack(let tool, let pack):
                 let pin = try await check(store: store) {
                     let candidate = try catalog.installingContent(pack)
                     guard let pin = candidate.currentPacks.first(where: { !catalog.currentPacks.contains($0) }) else {
@@ -150,9 +176,10 @@ final class AgentLink {
             return ["station": station.id.rawValue, "name": station.displayName,
                     "fuelPrice": station.services.propellantUnitPrice, "market": prices]
         }
-        let routes: [Object] = (catalog.freightLanes + state.supplyDecisions.compactMap(\.route)).map {
+        let routes: [Object] = (catalog.freightLanes + state.industryRelief(catalog: catalog) + state.supplyDecisions.compactMap(\.route)).map {
             ["id": $0.id.rawValue, "origin": $0.origin.rawValue, "destination": $0.destination.rawValue,
-             "commodity": $0.commodity.rawValue, "units": $0.quantity, "basePayment": $0.payment, "days": $0.days]
+             "commodity": $0.commodity.rawValue, "units": $0.quantity, "basePayment": $0.payment, "days": $0.days,
+             "withdrawn": state.withdrawn($0, catalog: catalog)]
         }
         let hulls: [Object] = catalog.hullsByPrice.map {
             ["id": $0.id.rawValue, "model": $0.displayName, "role": $0.role, "hold": $0.hold,
@@ -162,11 +189,29 @@ final class AgentLink {
             ["id": program.id, "title": program.title, "station": program.successful.destination.rawValue,
              "commodity": program.successful.commodity.rawValue, "issued": state.supplyDecisions.contains { $0.id == program.id }]
         }
+        let industries: [Object] = catalog.industries.map { site in
+            let notice = state.markets[site.station]?.industry
+            let status = notice?.change.status ?? .operating
+            let shift = state.production(at: site.station, catalog: catalog)
+            var result: Object = [
+                "id": site.id, "name": site.name, "station": site.station.rawValue,
+                "input": site.input.rawValue, "output": site.output.rawValue,
+                "inputMilliPerDay": site.inputRate, "outputMilliPerDay": site.outputRate,
+                "status": status.rawValue, "owner": notice?.change.owner ?? site.name,
+                "capacityPercent": status.percent, "reliefLane": site.replacement.id.rawValue
+            ]
+            result["changedAt"] = notice?.at.elapsedSeconds
+            // An untouched site is part of the ordinary port rates. Once a
+            // bulletin changes it, the actual shift can run below capacity.
+            result["currentInputMilliPerDay"] = shift?.inputMilli ?? (notice == nil ? site.inputRate : 0)
+            result["currentOutputMilliPerDay"] = shift?.outputMilli ?? (notice == nil ? site.outputRate : 0)
+            return result
+        }
         let packs: [Object] = catalog.currentPacks.map { ["namespace": $0.id, "revision": $0.revision, "enabled": $0.enabled] }
         return OrbitMCP.toolResult([
             "access": access.rawValue, "gameSeconds": state.currentTime.elapsedSeconds, "paused": state.isPaused,
             "wireOpen": state.world != nil, "ports": ports, "routes": routes, "hulls": hulls, "packs": packs,
-            "news": state.liveEvents.map(\.headline), "supplyPrograms": programs, "surpriseAuthor": "local-generator"
+            "industries": industries, "news": state.liveEvents.map(\.headline), "supplyPrograms": programs, "surpriseAuthor": "local-generator"
         ])
     }
 }

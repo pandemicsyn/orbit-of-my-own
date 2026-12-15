@@ -48,8 +48,10 @@ Two paid deliveries to the same port earn 5% more base pay on regular jobs bound
 
 - **Limit buy** checks an entire purchase at the local port through an expiry of up to 365 game days. The last unit must fit the unit ceiling and the total must fit the cash cap.
 - **Alerts** lets you watch up to twelve asks and bids across all ports. Each watch fires once. In-game reports keep the first crossing even if the price recovers while away.
-- **Pause** (⌘P) freezes simulation time through backgrounding and relaunch. Reviewing orders holds the foreground clock. A completed plan or a failed check pauses at the decision and explains the outcome in **Log**. Cancelling outstanding instructions leaves any signed flight intact. Parked ships stay put.
-- **Log** separates cash movement from net earnings. A stopped departure or expired buy can be edited while paused. Review the price and approve the revised terms before resuming. Further legs need fresh approval.
+- **Pause** (⌘P) freezes simulation time through backgrounding and relaunch. Reviewing orders holds the foreground clock. Completed routes and limit buys pause for a decision. An interrupted route returns to dock time. The **Log** explains the outcome. Cancelling outstanding instructions leaves any signed flight intact. Parked ships stay put.
+- **Log** separates cash movement from net earnings. A stopped departure or expired buy can be reviewed at its port. Review the price and approve the revised terms before resuming. Further legs need fresh approval.
+
+- **Changes to trade.** [The Family Business](ORBIT_CAMPAIGNS.md) introduces corporate takeovers, industrial closures and replacement work. Choose a [response](ORBIT_CAMPAIGNS.md#orders-during-a-disruption) for each scheduled leg. The captain can authorize a limited wait or a specific backup load.
 
 [Try a round trip and a refused purchase](BUILDING.md#scheduled-trading-checks) or read about [budgets and risk](ECONOMY_PLAN.md#trading-while-away).
 

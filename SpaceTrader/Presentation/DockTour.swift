@@ -4,8 +4,46 @@ import GameCore
 import OrbitalMechanics
 import SwiftUI
 
-/// A preview is an ordinary signed career, flown with the standard wallet.
-/// No public API for manufacturing project receipts or unlocking a station.
+/// Preview milestones use ordinary commands on one temporary captain.
+/// Never fabricate a receipt or write through the main window's repository.
+private struct PreviewCareer {
+    var sample = GameContent.newCareer
+    let ship: ShipID
+    let handler = CoreLoopCommandHandler(transferQuoting: DeterministicTransferCalculator())
+    let planner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
+
+    init?() {
+        sample.initialState.worldSeed = 31
+        guard var draft = sample.catalog.registry?.draft(), let port = sample.initialState.player.currentStation,
+              let id = sample.initialState.player.activeShip else { return nil }
+        ship = id
+        draft.origin = .dockworker
+        guard send(.signLicense(draft)),
+              send(.sell(commodity: .init(rawValue: "commodity.machinery"), quantity: 1, station: port, ship: ship))
+        else { return nil }
+    }
+
+    mutating func send(_ command: GameCommand) -> Bool {
+        let result = handler.transition(for: command, from: sample.initialState, catalog: sample.catalog)
+        sample.initialState = result.state
+        return result.result.wasAccepted
+    }
+
+    mutating func fly(_ lane: FreightLaneID, stopOnLaunch: Bool = false) -> Bool {
+        for _ in 0..<15 {
+            let desk = FreightDesk(state: sample.initialState, catalog: sample.catalog, planner: planner, windows: false)
+            if let load = desk.jobs.first(where: { $0.offer.lane.id == lane })?.best, load.affordable {
+                guard send(.schedule(.route([ScheduledLeg(plan: load)]), ship: ship)),
+                      let flight = sample.initialState.activeJourney else { return false }
+                if stopOnLaunch { return true }
+                return send(.advanceTime(to: flight.arrivesAt)) && send(.setPaused(false))
+            }
+            guard send(.advanceTime(to: sample.initialState.currentTime.addingDays(90))) else { return false }
+        }
+        return false
+    }
+}
+
 enum NorthCutVisit: String, CaseIterable {
     case invitation = "Invitation"
     case frame = "Frame raised"
@@ -14,35 +52,7 @@ enum NorthCutVisit: String, CaseIterable {
     case online = "Plant online"
 
     func scenario() -> GameScenario? {
-        var sample = GameContent.newCareer
-        let catalog = sample.catalog
-        var state = sample.initialState
-        state.worldSeed = 31
-        guard var draft = catalog.registry?.draft(), let port = state.player.currentStation,
-              let ship = state.player.activeShip else { return nil }
-        draft.origin = .dockworker
-        let calculator = DeterministicTransferCalculator()
-        let handler = CoreLoopCommandHandler(transferQuoting: calculator)
-        let planner = GameTransferPlanner(transferQuoting: calculator)
-        func send(_ command: GameCommand) -> Bool {
-            let result = handler.transition(for: command, from: state, catalog: catalog)
-            state = result.state
-            return result.result.wasAccepted
-        }
-        func run(_ lane: FreightLaneID) -> Bool {
-            for _ in 0..<15 {
-                let offers = FreightDesk(state: state, catalog: catalog, planner: planner, windows: false).jobs
-                if let load = offers.first(where: { $0.offer.lane.id == lane })?.best, load.affordable {
-                    guard send(.schedule(.route([ScheduledLeg(plan: load)]), ship: ship)),
-                          let flight = state.activeJourney else { return false }
-                    if self == .underway && lane == .northCutControls { return true }
-                    return send(.advanceTime(to: flight.arrivesAt)) && send(.setPaused(false))
-                }
-                let next = state.currentTime.elapsedSeconds + 90 * CoreLoopCommandHandler.gameDaySeconds
-                guard send(.advanceTime(to: GameTime(elapsedSeconds: next))) else { return false }
-            }
-            return false
-        }
+        guard var career = PreviewCareer() else { return nil }
         let supply: [[FreightLaneID]] = [
             [.arcadiaCoolant, .beltThreeSpares], [.arcadiaCoolant, .northCutFrame],
             [.arcadiaCoolant, .northCutTanks], ["gateway-cisterns", .northCutControls]
@@ -53,11 +63,44 @@ enum NorthCutVisit: String, CaseIterable {
         case .tanks: 3
         case .underway, .online: 4
         }
-        guard send(.signLicense(draft)),
-              send(.sell(commodity: .init(rawValue: "commodity.machinery"), quantity: 1, station: port, ship: ship)),
-              supply.prefix(count).joined().allSatisfy(run) else { return nil }
-        sample.initialState = state
-        return sample
+        for lane in supply.prefix(count).joined() {
+            guard career.fly(lane, stopOnLaunch: self == .underway && lane == .northCutControls) else { return nil }
+        }
+        return career.sample
+    }
+}
+
+enum FamilyVisit: String, CaseIterable {
+    case letter = "Lea’s request at Mars"
+    case bids = "Competing bids at Ceres"
+    case hearing = "Arbitration at Mars"
+    case acquired = "Keel takes over"
+    case cooperative = "Worker buyout"
+    case closed = "Missed deadline and closure"
+
+    func scenario() -> GameScenario? {
+        guard var career = PreviewCareer(), career.fly(.arcadiaCoolant),
+              let library = try? career.sample.catalog.installingContent(GameContent.familyBusiness()) else { return nil }
+        career.sample.catalog = library
+        do { try career.sample.initialState.beginCampaigns(catalog: library) } catch { return nil }
+        guard let request = career.sample.initialState.campaigns.first?.active else { return nil }
+        if self == .closed {
+            guard career.send(.advanceTime(to: request.deadline)) else { return nil }
+        } else {
+            let jobs: [Int] = switch self {
+            case .letter, .closed: []
+            case .bids: [0]
+            case .hearing: [0, 0]
+            case .acquired: [0, 1]
+            case .cooperative: [0, 0, 0]
+            }
+            for job in jobs {
+                guard let offer = career.sample.initialState.campaignOffers.dropFirst(job).first,
+                      career.fly(offer.lane.id), career.sample.initialState.ledger.latest?.response?.id == offer.id
+                else { return nil }
+            }
+        }
+        return career.sample
     }
 }
 #endif
@@ -73,24 +116,33 @@ struct CaptainPreview: View {
         GameStore(scenario: GameContent.newCareer, repository: nil, clock: SystemUnixWallClock())
     }
 
+    private func load(_ scenario: GameScenario?) {
+        guard let scenario else { failedVisit = true; return }
+        store.stopClock()
+        store = GameStore(scenario: scenario, repository: nil, clock: SystemUnixWallClock())
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Label("Temporary captain", systemImage: "person.crop.circle")
                     .font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
                 Text("This window doesn’t save.").font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                    .lineLimit(1).layoutPriority(-1)
                 Spacer(minLength: 0)
+                Menu("The Family Business") {
+                    ForEach(FamilyVisit.allCases, id: \.self) { visit in
+                        Button(visit.rawValue) { load(visit.scenario()) }
+                    }
+                }
+                .fixedSize().accessibilityIdentifier("preview.family")
                 Menu("North Cut") {
                     ForEach(NorthCutVisit.allCases, id: \.self) { visit in
-                        Button(visit.rawValue) {
-                            guard let career = visit.scenario() else { failedVisit = true; return }
-                            store.stopClock()
-                            store = GameStore(scenario: career, repository: nil, clock: SystemUnixWallClock())
-                        }
+                        Button(visit.rawValue) { load(visit.scenario()) }
                     }
                 }
                 .fixedSize()
-                .alert("The preview captain couldn’t complete the supply run.", isPresented: $failedVisit) {
+                .alert("The temporary captain couldn’t reach that point in the story.", isPresented: $failedVisit) {
                     Button("Close", role: .cancel) {}
                 }
                 Button {

@@ -125,6 +125,9 @@ extension CoreLoopCommandHandler {
         guard state.currentTime == leg.departure, state.currentTime <= leg.latestDeparture else {
             throw CommandRejection(.deadlineMissed, "The approved departure window has passed.")
         }
+        if let offer = leg.offer, let site = state.closedCustomer(for: offer.lane, catalog: catalog) {
+            throw CommandRejection(.offerUnavailable, "\(site.name) closed. This work has been withdrawn.")
+        }
         if let offer = leg.offer, state.board.uniqueOffer(offer.id)?.matches(offer) != true || !offer.isOpen(at: state.currentTime) {
             throw CommandRejection(.offerUnavailable, "\(offer.lane.name) is no longer posted on the approved terms.")
         }

@@ -24,6 +24,14 @@ struct RouteDraft {
     private(set) var leg: ScheduledLeg
     private(set) var projection: LegProjection?
     private(set) var issue: String?
+    private(set) var alternateProjection: LegProjection?
+
+    struct BackupQuote {
+        let load: AlternateLoad
+        let net: Int
+    }
+    private let spotLoads: [ScheduledLeg]
+    private(set) var alternatives: [BackupQuote] = []
     // Quote-following defaults stop moving once the captain edits a limit.
     private enum Limit { case unit, spend, sale }
     private var pinned = Set<Limit>()
@@ -47,6 +55,11 @@ struct RouteDraft {
         let cabins = PassengerDesk(state: state, catalog: catalog, planner: planner).departures
             .flatMap { [$0.now, $0.nextShift].compactMap { $0 } }
         choices = paid + cabins + spot
+        spotLoads = ranked.compactMap { plan in
+            guard plan.offer == nil, plan.cabin == nil, plan.purchases.count == 1,
+                  plan.forecast.unsold == 0, plan.affordable else { return nil }
+            return ScheduledLeg(plan: plan)
+        }
         let service = hull.passengerSeats > 1 ? cabins.filter { $0.affordable && $0.forecast.net > 0 }
             .max { $0.forecast.ratePerDay < $1.forecast.ratePerDay } : nil
         // Match the first lead at the dock when it can still earn a profit.
@@ -92,6 +105,14 @@ struct RouteDraft {
 
     var limitWarning: String? {
         guard let projection else { return issue }
+        if case .adaptive(let backup) = leg.response {
+            guard let other = alternateProjection else { return "Review the alternate load for this burn and window." }
+            if other.spend > leg.maximumSpend { return "The alternate exceeds your spending cap." }
+            if other.net < backup.minimumNet || other.spotProceeds < backup.minimumProceeds ||
+                (other.purchases.first?.lastUnitPrice ?? 0) > backup.purchase.unitCeiling {
+                return "The alternate is outside its limits and would stop today."
+            }
+        }
         if let order = leg.purchases.first, let price = projection.purchases.first?.lastUnitPrice, price > order.unitCeiling {
             return "Last unit quoted at \(price.credits). The unit limit would stop this leg."
         }
@@ -132,6 +153,7 @@ struct RouteDraft {
     }
 
     mutating func chooseDestination(_ destination: StationID) {
+        leg.response = nil
         leg.destination = destination
         pinned.remove(.sale)
         leg.offer = nil
@@ -142,6 +164,7 @@ struct RouteDraft {
     }
 
     mutating func chooseItem(_ item: CommodityID?) {
+        leg.response = nil
         leg.offer = nil
         leg.cabin = nil
         if timing == .shift || timing == .latest { timing = .now }
@@ -185,6 +208,42 @@ struct RouteDraft {
         if !leg.purchases.isEmpty { leg.purchases[0].unitCeiling = value }
     }
 
+    /// The general load list can use a different burn for each destination.
+    /// A fallback must work with the primary leg's actual timing and reserve.
+    private func backupQuotes() -> [BackupQuote] {
+        guard ship.cargo.isEmpty, leg.cabin == nil, leg.offer?.lane.passenger == nil else { return [] }
+        var seen: Set<StationID> = []
+        var quotes: [BackupQuote] = []
+        for var candidate in spotLoads where candidate.burn == leg.burn {
+            guard let buy = candidate.purchases.first,
+                  leg.offer != nil || leg.destination != candidate.destination || leg.purchases.first?.item != buy.item,
+                  seen.insert(candidate.destination).inserted else { continue }
+            candidate.departure = leg.departure
+            candidate.latestDeparture = leg.departure
+            candidate.fuelReserve = leg.fuelReserve
+            guard let quote = try? planner.project(candidate, from: start, catalog: catalog),
+                  quote.net > 0, quote.arrival.player.boardedShip?.cargo.isEmpty == true,
+                  let purchase = quote.purchases.first else { continue }
+            let load = AlternateLoad(destination: candidate.destination,
+                                     purchase: .init(item: buy.item, quantity: buy.quantity, unitCeiling: purchase.lastUnitPrice),
+                                     minimumProceeds: quote.spotProceeds, minimumNet: 1)
+            quotes.append(BackupQuote(load: load, net: quote.net))
+        }
+        return quotes
+    }
+
+    mutating func setResponse(_ response: RouteResponse?) {
+        leg.response = response
+        recalculate()
+    }
+
+    mutating func editBackup(_ edit: (inout AlternateLoad) -> Void) {
+        if case .adaptive(var load) = leg.response {
+            edit(&load)
+            leg.response = .adaptive(load)
+        }
+    }
+
     mutating func matchQuote() {
         pinned.removeAll()
         refreshDefaults()
@@ -192,7 +251,7 @@ struct RouteDraft {
 
     private mutating func refreshDefaults() {
         guard let projection else { return }
-        if !pinned.contains(.spend) { leg.maximumSpend = projection.spend }
+        if !pinned.contains(.spend) { leg.maximumSpend = max(projection.spend, alternateProjection?.spend ?? 0) }
         if !pinned.contains(.unit), let price = projection.purchases.first?.lastUnitPrice, !leg.purchases.isEmpty {
             leg.purchases[0].unitCeiling = price
         }
@@ -201,6 +260,8 @@ struct RouteDraft {
 
     private mutating func recalculate() {
         projection = nil
+        alternateProjection = nil
+        alternatives = []
         issue = nil
         window = leg.cabin == nil ? try? planner.window(for: leg, from: start, catalog: catalog) : nil
         latest = leg.offer == nil ? nil : try? planner.latestDeparture(for: leg, from: start, catalog: catalog)
@@ -227,6 +288,9 @@ struct RouteDraft {
             leg.departure = window
         }
         leg.latestDeparture = latest ?? leg.offer?.acceptUntil ?? leg.cabin?.closesAt ?? leg.departure
+        if case .flexible(let days) = leg.response, leg.offer == nil, leg.cabin == nil {
+            leg.latestDeparture = leg.departure.addingDays(days)
+        }
         if let cabin = leg.cabin, leg.departure < cabin.readyAt {
             issue = "This group arrives on the next shift. Wait for them or choose a group ready now."
             return
@@ -239,9 +303,14 @@ struct RouteDraft {
         }
         do {
             projection = try planner.project(leg, from: start, catalog: catalog)
+            alternatives = backupQuotes()
+            if let other = leg.alternative {
+                alternateProjection = try planner.project(other, from: start, catalog: catalog)
+            }
             refreshDefaults()
         } catch {
-            issue = (error as? CommandRejection)?.message ?? "Cannot quote this load and burn together."
+            let message = (error as? CommandRejection)?.message ?? "Cannot quote this load and burn together."
+            issue = projection == nil ? message : "Backup · " + message
         }
     }
 }
@@ -256,7 +325,11 @@ struct OrderRoute {
     var budget: Int { rows.reduce(0) { $0 + $1.leg.maximumSpend } }
     var duration: Int64 { rows.reduce(0) { $0 + ($1.projection?.duration ?? 0) } }
     var rate: Double { duration > 0 ? Double(net) * Double(CoreLoopCommandHandler.gameDaySeconds) / Double(duration) : 0 }
-    var canAdd: Bool { current.projection != nil && rows.count < TradeInstruction.maximumLegs }
+    var canAdd: Bool {
+        let alternate = current.leg.alternative?.destination
+        return current.projection != nil && current.issue == nil && rows.count < TradeInstruction.maximumLegs &&
+            (alternate == nil || alternate == current.leg.destination)
+    }
 
     mutating func add() {
         guard canAdd, let projected = current.projection,

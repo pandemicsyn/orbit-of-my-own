@@ -1,6 +1,7 @@
 import Foundation
 import GameContent
 import GameCore
+import GamePersistence
 import OrbitalMechanics
 
 /// Comparable careers start with an issued ship and the same world seed.
@@ -307,5 +308,90 @@ private extension Playthrough {
             return (trade.state.currentTime, terms.allowance)
         }
         return nil
+    }
+}
+
+/// Start five copies at the same berth. Compare each outcome at the
+/// original deadline, then play the normal freight strategy to a real sale.
+func surveyFamilyBusiness() throws {
+    let data = try GameContent.familyBusiness()
+    let options = CommandLine.arguments
+    let branches = ["control", "breakers", "bridge-loan", "sold", "cooperative"]
+    print("seed\tending\tore\tmachinery\twork\tseats\tpaidTrips\tflightDays\tnetPerFlightDay\treserve")
+    for seed: UInt64 in [1, 31, 999] {
+        let (start, _) = try launchCareer(origin: .dockworker, seed: seed)
+        guard start.state.player.currentStation == mars,
+              let target = start.catalog.hulls[ShipHullID(rawValue: "hull.mule")] else { throw ProbeError.missingContent }
+        let goal = PurchaseGoal(hull: target, reserve: 3_500, track: .freight)
+        let cutoff = start.state.currentTime.addingDays(540)
+        for branch in branches {
+            var game = start
+            if branch != "control" {
+                game.catalog = try game.catalog.installingContent(data)
+                try game.state.beginCampaigns(catalog: game.catalog)
+                guard let run = game.state.campaigns.first, let step = run.active,
+                      step.deadline == cutoff else { throw ProbeError.missingContent }
+                if branch == "bridge-loan" {
+                    try game.send(.declineCampaign(run.id, step: step.id))
+                } else if branch == "sold" || branch == "cooperative" {
+                    try game.deliverLetter(0)
+                    if seed == 31, branch == "sold", let flag = options.firstIndex(of: "--sample") {
+                        guard options.indices.contains(flag + 1) else { throw ProbeError.missingContent }
+                        var sample = game
+                        try sample.send(.setPaused(true))
+                        let save = SaveEnvelope(savedAtUnixSeconds: 0, state: sample.state, catalog: sample.catalog)
+                        let bytes = try JSONEncoder().encode(save)
+                        let decoded = try JSONDecoder().decode(SaveEnvelope.self, from: bytes)
+                        guard decoded == save, try decoded.state.restored(in: sample.catalog) == sample.state else {
+                            throw ProbeError.inconsistentForecast
+                        }
+                        try bytes.write(to: URL(fileURLWithPath: options[flag + 1]), options: .withoutOverwriting)
+                    }
+                    try game.deliverLetter(branch == "sold" ? 1 : 0)
+                    if branch == "cooperative" { try game.deliverLetter(0) }
+                }
+            }
+            try game.send(.advanceTime(to: cutoff))
+            guard branch == "control" || game.state.campaigns.first?.ending(in: game.catalog) == branch else {
+                throw ProbeError.inconsistentForecast
+            }
+            let ore = try game.state.pricing(at: mars, for: .init(rawValue: "commodity.ore"), catalog: game.catalog)
+            let tools = try game.state.pricing(at: mars, for: machinery, catalog: game.catalog)
+            var visit = game.state
+            visit.player.currentStation = mars
+            let work = FreightBoard.posted(for: visit, catalog: game.catalog).offers.count
+            let seats = visit.passengerOffers(catalog: game.catalog).flatMap(\.parties).reduce(0) { $0 + $1.seats }
+            var trips = 0, net = 0
+            var flightSeconds: Int64 = 0
+            while try goal.quote(game) == nil {
+                try game.maintain(track: .freight, reserve: 1_150)
+                try game.earn(toward: goal)
+                trips += 1
+                guard let receipt = game.state.ledger.latest, trips <= 150 else { throw ProbeError.inconsistentForecast }
+                flightSeconds += receipt.journey.arrivesAt.elapsedSeconds - receipt.journey.departedAt.elapsedSeconds
+                net += receipt.realizedNet
+            }
+            guard let purchase = try goal.quote(game), purchase.canPurchase, purchase.balance >= goal.reserve,
+                  game.state.ledger.paidTrips >= GameState.firstPurchaseTrips, net > 0,
+                  flightSeconds > 0 else { throw ProbeError.inconsistentForecast }
+            try game.send(.purchase(purchase))
+            _ = try game.state.restored(in: game.catalog)
+            let days = Double(flightSeconds) / Double(day)
+            let fields = [String(seed), branch, String(ore.listing.stock), String(tools.listing.stock),
+                          String(work), String(seats), String(game.state.ledger.paidTrips),
+                          String(format: "%.1f", days), String(format: "%.2f", Double(net) / days),
+                          String(game.state.player.credits)]
+            print(fields.joined(separator: "\t"))
+        }
+    }
+}
+
+private extension Playthrough {
+    mutating func deliverLetter(_ index: Int) throws {
+        guard let offer = state.campaigns.first?.active?.offers.dropFirst(index).first,
+              let plan = FreightDesk(state: state, catalog: catalog, planner: navigation, windows: false)
+                .jobs.first(where: { $0.id == offer.id })?.best else { throw ProbeError.missingContent }
+        try execute(plan)
+        guard state.ledger.latest?.response?.id == offer.id else { throw ProbeError.inconsistentForecast }
     }
 }

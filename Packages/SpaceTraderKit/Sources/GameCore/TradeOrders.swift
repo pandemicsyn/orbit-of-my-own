@@ -28,6 +28,27 @@ public struct LimitOrder: Codable, Equatable, Sendable {
     }
 }
 
+/// A second explicitly approved spot purchase for this ship and burn.
+/// It shares the primary spending cap and reserve. A diversion never signs
+/// another customer, changes an in-flight destination or sells an old hold.
+public struct AlternateLoad: Codable, Equatable, Sendable {
+    public var destination: StationID
+    public var purchase: PurchaseLimit
+    public var minimumProceeds, minimumNet: Int
+
+    public init(destination: StationID, purchase: PurchaseLimit, minimumProceeds: Int, minimumNet: Int) {
+        self.destination = destination
+        self.purchase = purchase
+        self.minimumProceeds = minimumProceeds
+        self.minimumNet = minimumNet
+    }
+}
+
+public indirect enum RouteResponse: Codable, Equatable, Sendable {
+    case flexible(days: Int)
+    case adaptive(AlternateLoad)
+}
+
 /// One specific departure. Never substitute a renewed posting, a new burn or
 /// another hull. A nil sale floor means *keep* all non-contract cargo aboard.
 public struct ScheduledLeg: Codable, Equatable, Sendable {
@@ -42,6 +63,19 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
     public var maximumSpend: Int
     public var fuelReserve: Int
     public var minimumSpotProceeds: Int?
+    /// No additional permission means stop at the berth and report.
+    public var response: RouteResponse?
+
+    public var policyName: String {
+        switch response { case nil: "Conservative"; case .flexible: "Flexible"; case .adaptive: "Adaptive" }
+    }
+
+    public var alternative: ScheduledLeg? {
+        guard case .adaptive(let load) = response else { return nil }
+        return ScheduledLeg(origin: origin, destination: load.destination, burn: burn, departure: departure,
+                            latestDeparture: departure, purchases: [load.purchase], maximumSpend: maximumSpend,
+                            fuelReserve: fuelReserve, minimumSpotProceeds: load.minimumProceeds)
+    }
 
     public init(
         origin: StationID, destination: StationID, burn: BurnProfile, departure: GameTime,
@@ -95,22 +129,41 @@ public struct OrderRun: Codable, Equatable, Sendable {
     public internal(set) var index = 0
     public internal(set) var journey: JourneyID?
 
-    public var leg: ScheduledLeg? {
+    public internal(set) var retryDeparture: GameTime?
+    public internal(set) var usedAlternate: Bool?
+    public internal(set) var retrySale: GameTime?
+
+    public var original: ScheduledLeg? {
         guard case .route(let legs) = instruction, legs.indices.contains(index) else { return nil }
         return legs[index]
+    }
+
+    public var leg: ScheduledLeg? {
+        guard var leg = original else { return nil }
+        if usedAlternate == true { return leg.alternative }
+        if let retryDeparture { leg.departure = retryDeparture }
+        return leg
+    }
+
+    mutating func moveToNextLeg() {
+        index += 1
+        journey = nil
+        retryDeparture = nil
+        usedAlternate = nil
+        retrySale = nil
     }
 
     public var nextCheck: GameTime? {
         switch instruction {
         case .purchase(let limit): limit.through
-        case .route: journey == nil ? leg?.departure : nil
+        case .route: journey == nil ? (retrySale ?? leg?.departure) : nil
         }
     }
 }
 
 public struct OrderEntry: Codable, Equatable, Sendable, Identifiable {
     public enum Kind: String, Codable, Sendable {
-        case approved, departed, arrived, filled, stopped, cancelled, price
+        case approved, departed, arrived, filled, stopped, cancelled, price, waiting
     }
 
     public let id: Int
@@ -123,6 +176,7 @@ public struct OrderEntry: Codable, Equatable, Sendable, Identifiable {
     public let signal: PriceWatch?
     /// Net at the intercept, before any subsequent manual sales.
     public let realizedNet: Int?
+    public internal(set) var usedAlternate: Bool?
 }
 
 public struct CaptainOrders: Codable, Equatable, Sendable {
@@ -160,16 +214,19 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
     ) {
         let id = (latest?.id ?? 0) + 1
         entries.insert(OrderEntry(id: id, date: date, kind: kind, message: message,
-                                  credits: credits, signal: signal, realizedNet: realizedNet), at: 0)
+                                  credits: credits, signal: signal, realizedNet: realizedNet,
+                                  usedAlternate: kind == .departed ? active?.usedAlternate : nil), at: 0)
         if entries.count > Self.historyLimit { entries.removeLast() }
     }
 
     mutating func stop(at date: GameTime, _ message: String, credits: Int = 0, realizedNet: Int? = nil) {
-        if let active, active.journey == nil, (active.nextCheck ?? date) >= date {
+        if let active, active.journey == nil, active.retrySale == nil {
             revision = active
         }
+        // A local limit buy ends at an explicit decision point. A route
+        // interruption relinquishes the accelerated clock to the berth.
+        if case .purchase = active?.instruction { paused = true }
         active = nil
-        paused = true
         record(.stopped, at: date, message, credits: credits, realizedNet: realizedNet)
     }
 }
@@ -221,11 +278,24 @@ extension ScheduledLeg {
             throw CommandRejection(.invalidQuantity, "Check the spending cap, reserve and cargo limits.")
         }
         for buy in purchases { try buy.check(at: origin, for: ship, catalog: catalog) }
+        switch response {
+        case nil: break
+        case .flexible(let days):
+            guard (1...30).contains(days) else {
+                throw CommandRejection(.invalidState, "Allow between one and thirty days for a retry.")
+            }
+        case .adaptive(let backup):
+            guard cabin == nil, offer?.lane.passenger == nil, backup.minimumNet >= 0,
+                  let other = alternative, other.destination != destination || other.purchases != purchases || offer != nil else {
+                throw CommandRejection(.invalidState, "Choose a different spot load without passenger commitments.")
+            }
+            try other.check(for: ship, catalog: catalog)
+        }
     }
 }
 
 extension OrderRun {
-    func check(in state: GameState, catalog: GameCatalog) throws {
+    func check(in state: GameState, catalog: GameCatalog, revision: Bool = false) throws {
         guard let vessel = state.player.boardedShip, vessel.id == ship, state.passage == nil,
               issued >= .zero, issued <= state.currentTime else {
             throw CommandRejection(.unknownShip, "The captain must be aboard the assigned ship.")
@@ -233,24 +303,48 @@ extension OrderRun {
         switch instruction {
         case .purchase(let order):
             try order.buy.check(at: order.station, for: vessel, catalog: catalog)
-            guard index == 0, journey == nil, !state.isTravelling, order.station == state.player.currentStation,
+            guard index == 0, journey == nil, retrySale == nil, retryDeparture == nil, usedAlternate == nil, !state.isTravelling, order.station == state.player.currentStation,
                   order.maximumSpend > 0, order.through > issued, order.through >= state.currentTime,
                   order.through <= issued.addingDays(TradeInstruction.maximumBuyDays) else {
                 throw CommandRejection(.invalidState, "Set a local spending limit and an expiry within one year.")
             }
         case .route(let legs):
             let end = issued.addingDays(TradeInstruction.maximumRouteDays)
-            guard (1...TradeInstruction.maximumLegs).contains(legs.count), let leg, state.currentTime <= end else {
+            guard (1...TradeInstruction.maximumLegs).contains(legs.count), let leg, revision || state.currentTime <= end else {
                 throw CommandRejection(.invalidState, "Approve one to three flights at a time.")
             }
             for (i, step) in legs.enumerated() {
                 try step.check(for: vessel, catalog: catalog)
+                if let backup = step.alternative, i + 1 < legs.count, backup.destination != step.destination {
+                    throw CommandRejection(.invalidState, "Only the last leg can divert to another port.")
+                }
                 guard step.departure >= issued, step.latestDeparture <= end,
                       i == 0 || (legs[i - 1].destination == step.origin && legs[i - 1].departure < step.departure) else {
                     throw CommandRejection(.deadlineMissed, "Check the order of your ports and departure dates.")
                 }
             }
-            if let journey {
+            if let retryDeparture {
+                guard case .flexible(let days) = legs[index].response, retryDeparture > legs[index].departure,
+                      retryDeparture <= min(legs[index].latestDeparture, legs[index].departure.addingDays(days)) else {
+                    throw CommandRejection(.invalidState, "The retry is outside the approved window.")
+                }
+            }
+            if let usedAlternate {
+                guard usedAlternate, journey != nil, let backup = original?.alternative, backup == leg else {
+                    throw CommandRejection(.invalidState, "The diversion was not authorized.")
+                }
+            }
+            if let retrySale {
+                guard !revision, journey == nil, case .flexible(let days) = leg.response, leg.minimumSpotProceeds != nil,
+                      !state.isTravelling, state.player.currentStation == leg.destination,
+                      let receipt = state.ledger.latest, receipt.journey.ship == ship,
+                      receipt.journey.departedAt == leg.departure, receipt.journey.destination == leg.destination,
+                      receipt.manifest.contract == leg.offer, receipt.journey.origin == leg.origin,
+                      receipt.journey.arrivesAt <= state.currentTime, state.currentTime < retrySale,
+                      retrySale <= receipt.journey.arrivesAt.addingDays(days) else {
+                    throw CommandRejection(.invalidState, "The pending sale has no matching arrival.")
+                }
+            } else if let journey {
                 guard let flight = state.activeJourney, flight.id == journey, flight.ship == ship,
                       flight.origin == leg.origin, flight.destination == leg.destination,
                       flight.burnProfile == leg.burn, flight.departedAt == leg.departure,
@@ -263,7 +357,7 @@ extension OrderRun {
             } else {
                 let atOrigin = !state.isTravelling && state.player.currentStation == leg.origin
                 let backInTime = state.beltFlight.map { $0.hub == leg.origin && $0.arrival <= leg.departure } ?? false
-                guard atOrigin || backInTime, state.currentTime <= leg.departure else {
+                guard atOrigin || backInTime, revision || state.currentTime <= leg.departure else {
                     throw CommandRejection(.staleQuote, "That departure has passed. Review the route from your current port.")
                 }
             }
@@ -277,10 +371,10 @@ public extension GameState {
     func checkOrders(catalog: GameCatalog) throws {
         try orders.active?.check(in: self, catalog: catalog)
         if let revision = orders.revision {
-            guard isPaused, orders.active == nil, !isTravelling, revision.journey == nil else {
+            guard orders.active == nil, !isTravelling, revision.journey == nil else {
                 throw CommandRejection(.invalidState, "The stopped order does not belong to this berth.")
             }
-            try revision.check(in: self, catalog: catalog)
+            try revision.check(in: self, catalog: catalog, revision: true)
         }
         guard orders.watches.count <= CaptainOrders.maximumWatches,
               Set(orders.watches.map(\.id)).count == orders.watches.count,

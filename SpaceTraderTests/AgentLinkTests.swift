@@ -70,7 +70,17 @@ struct AgentLinkTests {
             #expect((visible != nil) == (level != .off))
             if let visible {
                 #expect(Set(visible.keys) == ["access", "gameSeconds", "paused", "wireOpen", "ports", "routes",
-                                              "hulls", "packs", "news", "supplyPrograms", "surpriseAuthor"])
+                                              "hulls", "packs", "news", "supplyPrograms", "surpriseAuthor", "industries"])
+                let sites = try #require(visible["industries"] as? [Object])
+                #expect(sites.count == store.catalog.industries.count)
+                #expect(sites.first?["owner"] is String)
+                #expect(sites.first?["reliefLane"] is String)
+                for site in sites {
+                    #expect(site["capacityPercent"] as? Int == 100)
+                    #expect(site["currentInputMilliPerDay"] as? Int == site["inputMilliPerDay"] as? Int)
+                    #expect(site["currentOutputMilliPerDay"] as? Int == site["outputMilliPerDay"] as? Int)
+                    #expect(site["changedAt"] == nil)
+                }
                 #expect((visible["ports"] as? [Object])?.count == store.catalog.stations.count)
             }
             for tool in [WireTool.validate, .simulate, .propose] {
@@ -92,6 +102,38 @@ struct AgentLinkTests {
         #expect(store.catalog.currentPacks.contains { $0.id == "aurora.docks" })
         #expect(link.proposal == nil)
         try link.change(to: .off, store: store)
+    }
+
+    @Test func campaignTrialsReuseOnlyTheCurrentGrantAndNeverInstall() async throws {
+        let store = try open(), address = path
+        let link = store.agentLink
+        try link.change(to: .builder, store: store, path: address)
+        defer { try? link.change(to: .off, store: store) }
+        let original = store.state
+        let family = try #require(JSONSerialization.jsonObject(with: GameContent.familyBusiness()) as? Object)
+        var args: Object = ["pack": family, "observeDays": 90, "startInDays": 7]
+        let first = try await send(.simulate, args, to: store)
+        let data = try #require(first["structuredContent"] as? Object)
+        let baseline = try #require(data["baselineId"] as? String)
+        let stories = try #require(data["stories"] as? [Object])
+        let branches = try #require(stories.first?["branches"] as? [Object])
+        #expect(branches.count == 10)
+        #expect(branches.contains { $0["ending"] as? String == "breakers" })
+        #expect(store.state == original)
+        #expect(link.proposal == nil)
+        store.enterBackground()
+        wall.now += 86_400
+        args["baselineId"] = baseline
+        let again = try await send(.simulate, args, to: store)
+        let repeatData = try #require(again["structuredContent"] as? Object)
+        #expect(OrbitMCP.encode(data) == OrbitMCP.encode(repeatData))
+        #expect(store.state == original)
+        let invalid = try await send(.simulate, ["pack": family, "observeDays": 731], to: store)
+        #expect(invalid["isError"] as? Bool == true)
+        try link.change(to: .director, store: store, path: address)
+        let expired = try await send(.simulate, args, to: store)
+        #expect(expired["isError"] as? Bool == true)
+        #expect(!store.catalog.currentPacks.contains { $0.id == "arcadia.family" })
     }
 
     @Test func revokedWorkAndFailedWritesLeaveNoReceipt() async throws {
@@ -240,19 +282,41 @@ struct AgentLinkTests {
         while link.proposal == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
-        try #require(link.proposal != nil)
+        let proposal = try #require(link.proposal)
         #expect(store.state.commissionReceipts.count == 1)
         #expect(store.state.commissionReceipts == log.checkpoint?.state.commissionReceipts)
-        #expect(!store.catalog.currentPacks.contains { $0.id == "ceres.inspections" })
+        #expect(!store.catalog.currentPacks.contains { $0.id == "qa.arcadia" })
+        #expect(store.state.campaigns.isEmpty)
+        // Only the captain can accept. Use the same commit path as the review sheet.
+        try store.installContent(proposal.data)
+        link.dismissProposal()
+        let job = try #require(store.state.campaignOffers.first)
+        #expect(job.lane.payment == 1_100)
+        let view = try await send(.observe, to: store)
+        let data = try #require(view["structuredContent"] as? Object)
+        let industries = try #require(data["industries"] as? [Object])
+        let works = try #require(industries.first { $0["id"] as? String == "arcadia.works" })
+        #expect(works["capacityPercent"] as? Int == 50)
+        #expect(works["changedAt"] as? Int64 == store.state.currentTime.elapsedSeconds)
+        #expect(works["currentInputMilliPerDay"] as? Int == 240)
+        #expect(works["currentOutputMilliPerDay"] as? Int == 80)
         try link.change(to: .off, store: store)
         let reopened = try open()
         #expect(reopened.agentLink.access == .off)
         #expect(reopened.state.commissionReceipts == store.state.commissionReceipts)
+        #expect(reopened.state.campaignOffers == [job])
+        #expect(reopened.state.campaigns.first?.source.namespace == "qa.arcadia")
         let nextCentury = reopened.state.currentTime.addingDays(36_500)
         #expect(reopened.send(.advanceTime(to: nextCentury)).wasAccepted)
         #expect(reopened.state.commissionReceipts.first?.status == .announced)
         #expect(reopened.state.supplyDecisions.count == 1)
         #expect(reopened.state.needsSupplyReview)
+        #expect(reopened.state.campaigns.first?.ending(in: reopened.catalog) == "breakers")
+        #expect(reopened.state.markets[job.origin]?.industry?.change.status == .closed)
+        #expect(reopened.state.campaignOffers.isEmpty)
+        let final = try open()
+        #expect(final.state.campaigns == reopened.state.campaigns)
+        #expect(final.state.markets[job.origin]?.industry == reopened.state.markets[job.origin]?.industry)
     }
     #endif
 }

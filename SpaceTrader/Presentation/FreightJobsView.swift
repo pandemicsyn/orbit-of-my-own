@@ -302,6 +302,19 @@ struct FreightJobsView: View {
                         }.buttonStyle(.plain)
                         DockRule()
                     }
+                    ForEach(withdrawals) { site in
+                        if let notice = dock.state.markets[site.station]?.industry {
+                            IndustryLink(dock: dock, notice: notice,
+                                         label: "\(site.name) closed · Regular freight withdrawn")
+                                .padding(.horizontal, 16).accessibilityIdentifier("freight.withdrawn")
+                            DockRule()
+                        }
+                    }
+                    if let run = dock.state.correspondence.first(where: { $0.active != nil }) {
+                        CampaignLink(run: run, catalog: dock.catalog) { openWire.campaign(run, dock: dock) }
+                            .padding(.horizontal, 16)
+                        DockRule()
+                    }
                     if let entry = dock.state.supplyDecisions.first(where: { $0.award == nil }) {
                         SupplyLink(entry: entry) { openWire.award(entry, dock: dock) }
                             .padding(.horizontal, 16)
@@ -400,6 +413,15 @@ struct FreightJobsView: View {
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
+    private var withdrawals: [IndustrySite] {
+        dock.catalog.industries.filter { site in
+            guard dock.state.markets[site.station]?.industry?.change.status == .closed else { return false }
+            return site.station == dock.port || dock.catalog.freightLanes.contains {
+                $0.origin == dock.port && site.buysOrSells($0)
+            }
+        }
+    }
+
     private func terms(_ job: JobPreview) -> some View {
         let offer = job.offer
         let lane = offer.lane
@@ -428,7 +450,16 @@ struct FreightJobsView: View {
                 Text("\(offer.premiumDescription) · \(offer.rateBonus.credits) included in base pay")
                     .font(.callout).foregroundStyle(PortPalette.good)
             }
-            if let entry = dock.state.supplyDecision(for: offer) {
+            if let run = dock.state.campaign(for: offer) {
+                CampaignLink(run: run, catalog: dock.catalog) { openWire.campaign(run, dock: dock) }
+                if let offers = run.active?.offers, offers.count > 1 {
+                    Text("Delivering this job closes the competing bid.").font(.callout).foregroundStyle(PortPalette.brass)
+                }
+            } else if let site = dock.catalog.industries.first(where: { $0.replacement.id == lane.id }),
+                      let notice = dock.state.markets[site.station]?.industry {
+                IndustryLink(dock: dock, notice: notice, label: "Relief shipment · \(site.name) closed")
+                    .accessibilityIdentifier("freight.relief")
+            } else if let entry = dock.state.supplyDecision(for: offer) {
                 SupplyLink(entry: entry) { openWire.award(entry, dock: dock) }
             } else if let id = offer.eventID, let event = dock.state.liveEvents.first(where: { $0.id == id }) {
                 Button { openWire(event, dock: dock) } label: {

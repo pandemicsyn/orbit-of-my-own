@@ -204,7 +204,7 @@ struct ScheduledTradingTests {
             #expect(game.state.ledger == before.ledger)
             #expect(game.state.activeJourney == nil)
             #expect(game.state.orders.active == nil)
-            #expect(game.state.isPaused)
+            #expect(!game.state.isPaused)
             #expect(game.state.orders.latest?.kind == .stopped)
             let reason = ["Fuel needs", "per unit", "cap"][mode]
             #expect(game.state.orders.latest?.message.contains(reason) == true)
@@ -273,7 +273,7 @@ struct ScheduledTradingTests {
         #expect(game.state.activeJourney != nil)
         game.catalog.stations[mars]?.marketRules[machine]?.basePrice = 1
         let stopped = try game.sleep()
-        #expect(stopped.state.isPaused)
+        #expect(!stopped.state.isPaused)
         #expect(stopped.state.orders.latest?.kind == .stopped)
         #expect(stopped.state.orders.latest?.message.contains("below") == true)
         #expect(stopped.state.orders.latest?.credits == expected.receipt.deliveryPayment)
@@ -483,14 +483,16 @@ extension ScheduledTradingTests {
         )
         try game.send(.schedule(.route([first, second]), ship: game.ship))
         let result = try game.sleep()
-        #expect(result.advancedGameSeconds == date.elapsedSeconds - game.now.elapsedSeconds)
+        let flight = date.elapsedSeconds - game.now.elapsedSeconds
+        #expect(result.advancedGameSeconds == flight + 28_800 - (flight + day - 1) / day)
+        #expect(result.state.orders.latest?.date == date)
         #expect(result.events.count == 1)
         #expect(result.state.orders.latest?.message.contains("Leg 2/2") == true)
         #expect(result.state.orders.latest?.kind == .stopped)
         #expect(result.state.ledger.completedJobs == 1)
         #expect(result.state.player.currentStation == mars)
         #expect(result.state.player.boardedShip?.cargo.isEmpty == true)
-        #expect(result.state.isPaused)
+        #expect(!result.state.isPaused)
         #expect(result.state.player.credits == game.state.player.credits + (result.state.ledger.latest?.deliveryPayment ?? 0))
         #expect(result.state.orders.active == nil)
     }
@@ -544,26 +546,29 @@ extension ScheduledTradingTests {
 }
 
 extension ScheduledTradingTests {
-    @Test func stoppedTermsSurviveReloadWithoutAuthorityAndAreDiscardedOnResumeOrDeparture() throws {
+    @Test func stoppedTermsSurviveDockTimeWithoutAuthorityUntilReapprovedOrDiscardedOnDeparture() throws {
         var game = try OrderTestRun()
         var leg = try game.first(wait: 2)
         leg.purchases[0].unitCeiling = 1
         try game.send(.schedule(.route([leg]), ship: game.ship))
         game.state = try game.sleep().state
-        #expect(game.state.isPaused)
+        #expect(!game.state.isPaused)
         #expect(game.state.orders.active == nil)
         #expect(game.state.orders.revision?.leg == leg)
-        #expect(try game.sleep().state == game.state)
+        #expect(game.now.elapsedSeconds == leg.departure.elapsedSeconds + 28_800 - 2)
+        #expect(try game.sleep().state.orders.revision == game.state.orders.revision)
         let wallet = game.state.player.credits
         var resumed = game
         try resumed.send(.setPaused(false))
         try resumed.send(.advanceTime(to: game.now.addingDays(1)))
-        #expect(resumed.state.orders.revision == nil)
+        #expect(resumed.state.orders.revision?.leg == leg)
         #expect(resumed.state.player == game.state.player)
         var rebooked = game
         try rebooked.send(.depart(destination: mars, burnProfile: .economy, ship: rebooked.ship))
         #expect(rebooked.state.orders.revision == nil)
-        #expect(rebooked.state.isPaused)
+        #expect(!rebooked.state.isPaused)
+        try game.send(.setPaused(true))
+        leg.departure = game.now
         leg.purchases[0].unitCeiling = 100
         leg.maximumSpend = 300
         try game.send(.schedule(.route([leg]), ship: game.ship))

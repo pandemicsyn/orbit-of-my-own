@@ -464,6 +464,7 @@ public enum GameContent {
         catalog.belt = network.lantern
         catalog.passengerNetwork = network.passengerNetwork
         catalog.supplyPrograms = network.supplyPrograms
+        catalog.industries = network.industries
         if registration {
             catalog.firstRegistration = ship
             catalog.starts = network.starts

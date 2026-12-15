@@ -16,6 +16,9 @@ SOCKET = pathlib.Path.home() / "Library/Containers" / IDENTIFIER / "Data/.orbit-
 
 def exercise(binary):
     pack = json.loads((ROOT / "Examples/CeresInspection.json").read_text())
+    family = json.loads((ROOT / "Packages/SpaceTraderKit/Sources/GameContent/Resources/FamilyBusiness.json").read_text())
+    # A new namespace ensures the game cannot use its bundled sample in place of this draft.
+    family["namespace"] = "qa.arcadia"
     booking = dict(requestId="commission-042", scope="system", withinGameYears=100,
                    count=1, lastingOutcomes="approved-only")
     with subprocess.Popen([binary, "--orbit-mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as client:
@@ -49,13 +52,30 @@ def exercise(binary):
             assert call("validate_content", pack=pack)["status"] == "valid"
             preview = call("simulate_scenario", pack=pack)["stories"][0]
             assert preview["viable"] and preview["qualifiedRoute"] != preview["alternateRoute"]
+            plant = next(site for site in before["industries"] if site["id"] == "arcadia.works")
+            assert plant["capacityPercent"] == 100 and "changedAt" not in plant
+            assert plant["currentOutputMilliPerDay"] == plant["outputMilliPerDay"]
+            assert call("validate_content", pack=family)["status"] == "valid"
+            study = call("simulate_scenario", pack=family, observeDays=365)
+            outcomes = study["stories"][0]["branches"]
+            assert len(outcomes) == 10
+            closure = next(choice for choice in outcomes if choice.get("ending") == "breakers")
+            assert "belt-smelter" in closure["economy"]["lostPostings"]
+            assert "relief.arcadia.works" in closure["economy"]["newPostings"]
+            assert call("simulate_scenario", pack=family, baselineId=study["baselineId"]) == study
+            # Edit one payment. The alternate must use the same initial clock and quoted ships.
+            family["campaigns"][0]["steps"][0]["jobs"][0]["payment"] -= 50
+            revised = call("simulate_scenario", pack=family, baselineId=study["baselineId"])
+            original = outcomes[0]["flights"][0]
+            adjusted = revised["stories"][0]["branches"][0]["flights"][0]
+            assert original["hull"] == adjusted["hull"] and original["net"] - adjusted["net"] == 50
             receipt = call("commission_surprise", **booking)
             assert set(receipt) == {"id", "withinGameYears", "acceptedAt", "status"}
             assert receipt["status"] == "queued" and receipt == call("commission_surprise", **booking)
             assert before == call("get_universe")
             assert preview == call("simulate_scenario", pack=pack)["stories"][0]
             # This final proposal signals to the native test that the client is done.
-            assert call("install_content_pack", pack=pack)["status"] == "awaiting_captain_review"
+            assert call("install_content_pack", pack=family)["status"] == "awaiting_captain_review"
         finally:
             client.stdin.close()
             if client.wait(timeout=5):
@@ -87,7 +107,7 @@ def main():
                 raise RuntimeError("The isolated test did not open its Wire connection")
             if host.wait(timeout=75):
                 raise RuntimeError("The game did not restore and publish the accepted commission")
-        print("All five tools passed. One surprise survived disconnection, restore and a century of game time.")
+        print("All five tools passed. A revised campaign went through captain review. Its closure and a hidden commission survived disconnection, restore and a century of game time.")
 
 
 if __name__ == "__main__":

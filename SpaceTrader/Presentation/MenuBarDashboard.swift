@@ -65,7 +65,8 @@ struct MenuBarReadout {
             location = port?.displayName ?? "At port"
             heading = state.player.boardedShip == nil ? "On foot" : "Docked"
             if let run = state.orders.active, let end = run.nextCheck {
-                countdown = Countdown(label: run.leg == nil ? "Expires" : "Departs", start: run.issued, end: end)
+                let title = run.retrySale != nil ? "Recheck bid" : run.retryDeparture != nil ? "Recheck load" : "Departs"
+                countdown = Countdown(label: run.leg == nil ? "Expires" : title, start: run.issued, end: end)
             } else {
                 countdown = nil
             }
@@ -326,6 +327,11 @@ struct MenuBarDashboard: View {
             case .purchase(let order):
                 return "Buy \(order.buy.quantity) × \(store.catalog.good(order.buy.item)) up to \(order.buy.unitCeiling.credits) each"
             case .route(let legs):
+                if run.retrySale != nil { return "Waiting for a buyer" }
+                if run.retryDeparture != nil { return "Waiting for departure terms" }
+                if run.usedAlternate == true, let other = run.leg {
+                    return "Approved backup to " + store.catalog.portName(other.destination)
+                }
                 if let leg = run.leg { return "Leg \(run.index + 1) of \(legs.count) to \(store.catalog.portName(leg.destination))" }
             }
         }

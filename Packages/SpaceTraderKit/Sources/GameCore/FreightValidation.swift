@@ -5,6 +5,7 @@ public extension GameCatalog {
     /// the assembled catalog, including lanes that are not currently posted.
     func validateFreight() throws {
         try passengerNetwork?.validate(in: self)
+        try validateIndustries()
         var ids = Set<FreightLaneID>()
         func register(_ id: FreightLaneID, from: StationID, to: StationID, item: CommodityID) throws {
             guard id.isValid, ids.insert(id).inserted else {
@@ -61,6 +62,10 @@ struct FreightRoute: Codable, Equatable, Sendable {
         guard id.isValid, origin != destination,
               catalog.stations[origin]?.marketRules[commodity] != nil,
               catalog.stations[destination]?.marketRules[commodity] != nil else { return false }
+        if let lane = catalog.campaignLane(id) {
+            return isResponse && !repaired && commission == nil && lane.origin == origin &&
+                lane.destination == destination && lane.commodity == commodity
+        }
         if isResponse {
             return commission == nil && (catalog.stories.flatMap(\.orders) + catalog.supplyPrograms.flatMap(\.calls))
                 .contains {
@@ -131,7 +136,7 @@ extension GameState {
             // for a refund. Location is checked when a job is signed.
             if saved.eventID != nil { return saved }
             guard board.postedAt == saved.postedAt else { throw invalid }
-            guard let lane = saved.definition(in: catalog) else { return nil }
+            guard let lane = saved.definition(in: catalog), !withdrawn(lane, catalog: catalog) else { return nil }
             let rates = saved.commission == nil ? catalog.registry.map { premiums(for: lane, registry: $0) } ?? [] : []
             return FreightOffer(lane: lane, time: saved.postedAt, commission: saved.commission, premiums: rates)
         }
@@ -156,7 +161,8 @@ extension GameState {
     /// Called on load and between scheduled legs. An in-flight leg always
     /// finishes on its signed terms before the next decision at a berth.
     mutating func stopForChangedTerms(catalog: GameCatalog) {
-        guard let run = orders.active, run.journey == nil, let offer = run.leg?.offer,
+        guard let run = orders.active, run.journey == nil, run.retrySale == nil, run.leg?.alternative == nil,
+              let offer = run.leg?.offer,
               !offer.hasCurrentTerms(in: catalog) else { return }
         orders.stop(at: currentTime, "\(offer.lane.name) changed or closed. Review the new terms before departing. No charge.")
     }

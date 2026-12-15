@@ -50,6 +50,7 @@ public enum GameCommand: Equatable, Sendable {
     case readOrders
     case reviewSupply
     case declineSupply(String)
+    case declineCampaign(String, step: String)
     case advanceTime(to: GameTime)
 }
 

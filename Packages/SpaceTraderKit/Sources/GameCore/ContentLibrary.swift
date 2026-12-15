@@ -10,7 +10,8 @@ public extension GameCatalog {
     func illustration(for reference: StoryReference?) -> Data? {
         guard let reference,
               let pack = contentPacks.first(where: { $0.id == reference.namespace && $0.revision == reference.revision }),
-              let id = pack.document.stories.first(where: { $0.id == reference.story })?.artwork else { return nil }
+              let id = pack.document.stories.first(where: { $0.id == reference.story })?.artwork ??
+                pack.campaigns.first(where: { $0.id == reference.story })?.artwork else { return nil }
         return pack.document.assets?.first(where: { $0.id == id })?.png
     }
 

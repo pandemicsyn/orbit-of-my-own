@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "namespace": "arcadia.family",
+  "revision": 1,
+  "title": "The Family Business",
+  "stories": [],
+  "campaigns": [
+    {
+      "id": "pump",
+      "title": "The Family Business",
+      "when": { "deliveries": 1 },
+      "contacts": [
+        { "id": "lea", "name": "Lea", "role": "Your sister · Swallow, family packet" },
+        { "id": "ivo", "name": "Ivo Serrat", "role": "Night foreman · Arcadia Machine Works" },
+        { "id": "maia", "name": "Maia Keel", "role": "Acquisitions · Keel Consolidated" }
+      ],
+      "steps": [
+        {
+          "id": "dry-dock",
+          "sender": "lea",
+          "message": "Remember the pump we used to kick before every burn? It finally quit. Swallow is stuck at Ceres and Arcadia just cut the night shift. Bring the spares from Mars so we can bid for the last ore contract. If you pass, I’ll call Keel. If nobody gets here, the works will close.",
+          "days": 540,
+          "industry": { "site": "arcadia.works", "status": "reduced" },
+          "jobs": [
+            {
+              "id": "parts", "sender": "lea", "name": "Swallow pump assembly",
+              "origin": "station.mars-arcadia-exchange", "destination": "station.ceres-mining-one",
+              "commodity": "commodity.machinery", "quantity": 2, "payment": 1150, "bonus": 180,
+              "delivered": { "message": "I put your name on the new pump in grease pencil. We have a ship again. Ivo sent the assay instructions.", "next": "bids" }
+            }
+          ],
+          "declined": {
+            "message": "Thanks for telling me in time. Keel covered the repair in exchange for first refusal on the works. They kept three shifts out of four.",
+            "industry": { "site": "arcadia.works", "status": "acquired", "owner": "Keel Consolidated" },
+            "ending": "bridge-loan"
+          },
+          "missed": {
+            "message": "We missed the tender. Swallow went to the breakers and Arcadia’s last crew is looking for passage home.",
+            "industry": { "site": "arcadia.works", "status": "closed" },
+            "ending": "breakers"
+          }
+        },
+        {
+          "id": "bids",
+          "sender": "ivo",
+          "message": "Lea says you can vouch for her boat. Bring a sample from the family claim to keep the crew’s bid alive. Keel wants you to carry their sealed purchase offer instead. The first delivery decides it. Refuse both and we stay on half shifts. Let the hearing lapse and the creditors shut us down.",
+          "days": 460,
+          "jobs": [
+            {
+              "id": "assay", "sender": "lea", "name": "Family claim assay",
+              "origin": "station.ceres-mining-one", "destination": "station.mars-arcadia-exchange",
+              "commodity": "commodity.ore", "quantity": 8, "payment": 780, "bonus": 145,
+              "delivered": { "message": "The ore passed. The crew can buy the works if we get one set of tools to the arbitration office.", "next": "charter" }
+            },
+            {
+              "id": "keel", "sender": "maia", "name": "Keel purchase offer",
+              "origin": "station.ceres-mining-one", "destination": "station.mars-arcadia-exchange",
+              "commodity": "commodity.mail", "quantity": 2, "payment": 970, "bonus": 190,
+              "delivered": {
+                "message": "The deed is registered in our name. Three shifts return tomorrow. Your sister declined our offer for Swallow.",
+                "industry": { "site": "arcadia.works", "status": "acquired", "owner": "Keel Consolidated" },
+                "ending": "sold"
+              }
+            }
+          ],
+          "declined": { "message": "Both bids were withdrawn. We agreed to share the hours until another buyer comes along.", "ending": "half-pay" },
+          "missed": {
+            "message": "The receiver took the keys. Ore dispatches have stopped and crews are leaving Mars.",
+            "industry": { "site": "arcadia.works", "status": "closed" },
+            "ending": "foreclosed"
+          }
+        },
+        {
+          "id": "charter",
+          "sender": "lea",
+          "message": "The arbitration office wants a working sample from the line. Take our first two cutting heads to Earth-Luna and we can reopen at full capacity. Decline and Keel takes over. If the permit expires, the furnaces go cold.",
+          "days": 540,
+          "jobs": [
+            {
+              "id": "tools", "sender": "ivo", "name": "Cooperative certification",
+              "origin": "station.mars-arcadia-exchange", "destination": "station.earth-luna-gateway",
+              "commodity": "commodity.machinery", "quantity": 2, "payment": 1280, "bonus": 200,
+              "delivered": {
+                "message": "The first full shift just clocked in. We kept the old brass nameplate. Underneath it we added the registration of every boat that made this possible, including yours.",
+                "industry": { "site": "arcadia.works", "status": "operating", "owner": "Arcadia Workers’ Cooperative" },
+                "ending": "cooperative"
+              }
+            }
+          ],
+          "declined": {
+            "message": "Keel exercised its option before the hearing. I still have Swallow. Call me when you pass Ceres.",
+            "industry": { "site": "arcadia.works", "status": "acquired", "owner": "Keel Consolidated" },
+            "ending": "option"
+          },
+          "missed": {
+            "message": "The permit expired. There were two hundred people at the last shift change. We left the lights on for them.",
+            "industry": { "site": "arcadia.works", "status": "closed" },
+            "ending": "dark"
+          }
+        }
+      ]
+    }
+  ]
+}

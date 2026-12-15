@@ -9,10 +9,13 @@ extension GameState {
             throw CommandRejection(.invalidState, "Missing ship or destination at arrival.")
         }
         let arrival = try VesselArrival(journey, vessel: ship, market: market, catalog: catalog)
+        markets[journey.destination] = arrival.market
         var receipt = arrival.receipt
         if let order = arrival.delivered {
             if let result = try qualifySupplier(order, journey: journey.id) {
                 receipt.response = result
+            } else if order.eventID?.hasPrefix("campaign.") == true {
+                receipt.response = try completeCampaignJob(order, journey: journey.id, catalog: catalog)
             } else if let id = order.eventID {
                 guard let index = world?.history.firstIndex(where: { $0.id == id }) else {
                     throw CommandRejection(.invalidState, "The response fund is missing from the wire.")
@@ -36,7 +39,6 @@ extension GameState {
         }.map(\.headline) ?? []
         if !relevant.isEmpty { receipt.marketNews = relevant }
         ledger.add(receipt, owned: Set(player.ownedShips.keys))
-        markets[journey.destination] = arrival.market
         player.ownedShips[ship.id] = arrival.vessel
         player.currentStation = journey.destination
         if let registry = catalog.registry { captain?.visit(journey.destination, at: currentTime, registry: registry) }
@@ -45,6 +47,7 @@ extension GameState {
             world = WorldCalendar(epoch: currentTime, seed: worldSeed ?? UInt64(currentTime.elapsedSeconds))
         }
         try publish(catalog: catalog)
+        if !catalog.stories.isEmpty { try beginCampaigns(catalog: catalog) }
         board = .posted(for: self, catalog: catalog)
     }
 }

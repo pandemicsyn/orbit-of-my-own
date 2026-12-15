@@ -217,6 +217,11 @@ struct MarketView: View {
                 .foregroundStyle(PortPalette.keyLight).frame(minHeight: 35).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityIdentifier("wire.exchange")
         }
+        if let market = dock.state.markets[dock.port], let site = market.industrySite(in: dock.catalog),
+           item.id == site.input || item.id == site.output, let notice = market.industry {
+            IndustryLink(dock: dock, notice: notice, label: site.name + " · " + notice.change.description)
+                .accessibilityIdentifier("exchange.industry")
+        }
         let pressure = Double(abs(book.pressureMilliPerDay)) / 1_000
         let pressureValue = pressure.formatted(.number.precision(.fractionLength(2...3)))
         let marketFlow = Text("\(book.pressureMilliPerDay < 0 ? "Demand" : "Supply") \(pressureValue)/day  ·  Warehouse accepts \(book.warehouseRoom) more")

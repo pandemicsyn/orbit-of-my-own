@@ -1,10 +1,20 @@
 import Foundation
 
 extension GameState {
+    private mutating func advanceStock(to time: GameTime, catalog: GameCatalog) throws {
+        if !catalog.stories.isEmpty { try beginCampaigns(catalog: catalog) }
+        while let boundary = nextCampaignBoundary(catalog: catalog), boundary <= time {
+            try advanceReadings(to: boundary, catalog: catalog)
+            expireSupply()
+            try updateCampaigns(catalog: catalog)
+        }
+        try advanceReadings(to: time, catalog: catalog)
+    }
+
     /// Sample the actual exchange at each close and at five-day intervals
     /// during a breakthrough's first run. A large wait takes the same dated
     /// readings as single ticks. A full warehouse records a missing bid.
-    private mutating func advanceStock(to time: GameTime, catalog: GameCatalog) throws {
+    private mutating func advanceReadings(to time: GameTime, catalog: GameCatalog) throws {
         while currentTime < time, let stamp = nextReading, stamp <= time {
             try integrateStock(to: stamp, catalog: catalog)
             guard var calendar = world else { break }
@@ -64,7 +74,7 @@ extension GameState {
                 if stamp == activeJourney?.arrivesAt { break }
                 try advanceStock(to: stamp, catalog: catalog)
                 expireSupply()
-                if !isTravelling, pendingCommission == nil,
+                if !isTravelling, pendingCommission == nil, nextCampaignBoundary(catalog: catalog) == nil,
                    let calendar = world, calendar.index.isMultiple(of: WorldCalendar.cycle),
                    time.elapsedSeconds - stamp.elapsedSeconds > 2 * WorldCalendar.cycleSeconds {
                     skipRepeatedCycles(through: time, calendar: calendar, checkpoints: &checkpoints)
