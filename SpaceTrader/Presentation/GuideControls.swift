@@ -1,0 +1,318 @@
+import GameCore
+import SwiftUI
+
+extension EnvironmentValues {
+    @Entry var portGuide: PortGuide?
+}
+
+extension View {
+    /// Keep the hint in the same scrolling surface as its control. The
+    /// brackets cannot intercept a tap, and no hint ever takes focus.
+    func portHint(_ hint: PortHint?, automatic: GuideTrigger? = nil) -> some View {
+        GuideReceiver(hint: hint, automatic: automatic) { callout in
+            VStack(alignment: .leading, spacing: 8) {
+                callout
+                guideTarget(callout != nil)
+            }
+        }
+    }
+
+    func guideTarget(_ visible: Bool) -> some View {
+        overlay {
+            if visible {
+                GuideBrackets()
+                    .stroke(PortPalette.instrumentBlue, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .padding(-3)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+struct GuideReceiver<Content: View>: View {
+    @Environment(\.portGuide) private var guide
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.appearsActive) private var active
+    @Environment(\.scenePhase) private var phase
+    @State private var id = UUID()
+    let hint: PortHint?
+    let automatic: GuideTrigger?
+    @ViewBuilder let content: (GuideCallout?) -> Content
+
+    private struct Signal: Equatable {
+        let topic: GuideTopic?
+        let replay: Int
+    }
+
+    private var callout: GuideCallout? {
+        guard let hint, let guide, guide.showing(hint.topic, from: id) else { return nil }
+        return GuideCallout(hint: hint, guide: guide, source: id)
+    }
+
+    var body: some View {
+        // A new price or countdown updates the text in place. Only reaching
+        // another action or explicitly restarting can request a transmission.
+        content(callout)
+            .onChange(of: Signal(topic: hint?.topic, replay: guide?.replay ?? 0), initial: true) { _, signal in
+                guard let guide else { return }
+                guide.dismiss(from: id)
+                guard let topic = signal.topic, enabled, active, phase == .active else { return }
+                guide.offer(topic, from: id, automatic: automatic)
+            }
+            .onDisappear { guide?.dismiss(from: id) }
+    }
+}
+
+private struct GuideBrackets: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let length = min(13, rect.height / 3)
+        for x in [rect.minX, rect.maxX] {
+            for y in [rect.minY, rect.maxY] {
+                let dx: CGFloat = x == rect.minX ? 1 : -1
+                let dy: CGFloat = y == rect.minY ? 1 : -1
+                path.move(to: CGPoint(x: x + dx * length, y: y))
+                path.addLine(to: CGPoint(x: x + dx * 5, y: y))
+                path.addLine(to: CGPoint(x: x, y: y + dy * 5))
+                path.addLine(to: CGPoint(x: x, y: y + dy * length))
+            }
+        }
+        return path
+    }
+}
+
+struct GuideCallout: View {
+    @Environment(\.consoleSound) private var console
+    @ScaledMetric(relativeTo: .body) private var messageSize = 14.0
+    let hint: PortHint
+    let guide: PortGuide
+    let source: UUID
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5) {
+                Image(systemName: "waveform").foregroundStyle(PortPalette.instrumentBlue)
+                    .font(.system(size: 15, weight: .semibold))
+                    .accessibilityHidden(true)
+                ViewThatFits(in: .horizontal) {
+                    InstrumentLabel("Port control · \(hint.topic.title)", tone: PortPalette.instrumentBlue).fixedSize()
+                    InstrumentLabel(hint.topic == .spare ? "Port control" : hint.topic.title,
+                                    tone: PortPalette.instrumentBlue).fixedSize()
+                    InstrumentLabel("Guide", tone: PortPalette.instrumentBlue).minimumScaleFactor(0.8)
+                }
+                .accessibilityLabel("Port control · \(hint.topic.title)")
+                .accessibilityAddTraits(.isHeader)
+                .accessibilitySortPriority(2)
+                Spacer(minLength: 0)
+                Button {
+                    console()
+                    guide.setEnabled(false)
+                } label: {
+                    Text("Skip guide").font(.system(size: 13, weight: .semibold))
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .foregroundStyle(PortPalette.secondaryInk)
+                .fixedSize()
+                .accessibilityHint("Switch off hints. You can restart them in the flight guide.")
+                .accessibilityIdentifier("guide.skip")
+                .help("Switch off all hints")
+                Button {
+                    console()
+                    guide.dismiss(from: source)
+                } label: {
+                    Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Dismiss hint")
+                .accessibilityIdentifier("guide.dismiss")
+                .help("Dismiss this hint")
+            }
+            .buttonStyle(.plain)
+            .lineLimit(1)
+            Text(hint.text)
+                .font(.system(size: messageSize, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.trailing, 12).padding(.bottom, 11)
+                .accessibilitySortPriority(1)
+                .accessibilityIdentifier("guide.\(hint.topic.rawValue)")
+        }
+        .padding(.leading, 12)
+        .foregroundStyle(PortPalette.ink)
+        .background(LinearGradient(colors: [PortPalette.selected, PortPalette.instrument],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing), in: ClippedPlate())
+        .overlay { ClippedPlate().stroke(PortPalette.instrumentBlue.opacity(0.55)).allowsHitTesting(false) }
+        .transition(.identity)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape) { guide.dismiss(from: source) }
+    }
+}
+
+struct GuideKey: View {
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            Image(systemName: "questionmark.circle")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(PortPalette.instrumentBlue)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Flight guide")
+        .accessibilityIdentifier("guide.open")
+        .help("Flight guide · ⌘/")
+        .keyboardShortcut("/", modifiers: .command)
+    }
+}
+
+/// Reading a chapter doesn't acknowledge any live transmissions.
+struct GuidePanel: View {
+    private enum Chapter: String, CaseIterable {
+        case cargo = "Cargo"
+        case flight = "Flight"
+        case port = "At port"
+        case orders = "Orders"
+
+        var topics: [GuideTopic] {
+            switch self {
+            case .cargo: [.spare, .load, .margin]
+            case .flight: [.plan, .reserve, .time]
+            case .port: [.arrival, .refit]
+            case .orders: [.route, .limit]
+            }
+        }
+    }
+
+    let store: GameStore
+    let close: () -> Void
+    @State private var chapter: Chapter
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var bodySize = 16.0
+    private var guide: PortGuide { store.guide }
+    private var station: StationDefinition? {
+        let port = store.state.player.currentStation ?? store.state.activeJourney?.origin
+        return port.flatMap { store.catalog.stations[$0] }
+    }
+
+    init(store: GameStore, close: @escaping () -> Void) {
+        self.store = store
+        self.close = close
+        let topic = store.guide.current ?? .spare
+        _chapter = State(initialValue: Chapter.allCases.first { $0.topics.contains(topic) } ?? .cargo)
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let compact = proxy.size.width < 620 || proxy.size.height < 460
+            let inset: CGFloat = compact ? 12 : 22
+            let margin: CGFloat = compact ? 16 : 48
+            let maxHeight: CGFloat = typeSize.isAccessibilitySize ? .infinity : compact ? 700 : 566
+            let height = max(0, min(maxHeight, proxy.size.height - margin))
+            VStack(spacing: 0) {
+                masthead(short: height < 400, inset: inset)
+                DockRule()
+                Selector(choices: Chapter.allCases, selection: $chapter) { $0.rawValue }
+                    .padding(.horizontal, inset).padding(.top, height < 400 ? 4 : 12)
+                WorkPane {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(chapter.topics, id: \.self) { topic in
+                            if chapter.topics.first != topic { DockRule() }
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Image(systemName: topic.symbol)
+                                    .font(.system(size: 18, weight: .medium))
+                                    .frame(width: 26).foregroundStyle(PortPalette.instrumentBlue)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(topic.title)
+                                        .font(.system(size: bodySize + 2, weight: .bold))
+                                        .foregroundStyle(PortPalette.keyLight)
+                                        .accessibilityAddTraits(.isHeader)
+                                    Text(topic.briefing)
+                                        .font(.system(size: bodySize))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                    }
+                    .padding(inset)
+                }
+                .id(chapter)
+                DockRule()
+                HStack(spacing: 14) {
+                    Toggle("Hints", isOn: Binding(get: { guide.enabled }, set: guide.setEnabled))
+                        .toggleStyle(.switch)
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(minHeight: 44)
+                        .accessibilityLabel("Port control hints")
+                        .accessibilityHint("Keeps your place when you switch hints off.")
+                        .accessibilityIdentifier("guide.enabled")
+                    Spacer(minLength: 0)
+                    Button("Restart hints") {
+                        let journey = store.state.activeJourney?.id ?? store.state.dockedReceipt?.id
+                        guide.restart(at: journey.map(GuideTrigger.flight) ?? .dispatch)
+                        close()
+                    }
+                    .buttonStyle(StationKeyStyle(primary: true))
+                    .frame(maxWidth: 204)
+                    .accessibilityHint("Turn hints on and show each one again as you use its controls.")
+                    .accessibilityIdentifier("guide.restart")
+                }
+                .padding(.horizontal, inset).padding(.vertical, height < 400 ? 4 : 12)
+                .background(PortPalette.deepSteel)
+            }
+            .frame(width: max(0, min(736, proxy.size.width - margin)), height: height)
+            .clipShape(ClippedPlate(cut: 14))
+            .background(RegistryPlate())
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .foregroundStyle(PortPalette.ink)
+        .background { Color.black.opacity(0.72).ignoresSafeArea().onTapGesture(perform: close) }
+        .accessibilityAction(.escape, close)
+    }
+
+    private func masthead(short: Bool, inset: CGFloat) -> some View {
+        HStack(spacing: 12) {
+            if !short {
+                if let image = station?.visualIdentity.authorityPortraitAssetName {
+                    Image(image).resizable().interpolation(.none).scaledToFill()
+                        .frame(width: 56, height: 56).clipShape(ClippedPlate())
+                        .overlay { ClippedPlate().stroke(PortPalette.emptyMeter) }
+                        .accessibilityHidden(true)
+                } else {
+                    RegistrySeal().frame(width: 48, height: 48).accessibilityHidden(true)
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                if !short {
+                    let port = station.map { store.catalog.portName($0.id) }
+                    InstrumentLabel(port.map { "\($0) · Port control" } ?? "Port control", tone: PortPalette.instrumentBlue)
+                        .lineLimit(1).minimumScaleFactor(0.78)
+                }
+                Text("Flight guide")
+                    .font(.system(size: 26, weight: .heavy).width(.condensed))
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: 0)
+            Button(action: close) {
+                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel("Close flight guide")
+            .accessibilityIdentifier("guide.close")
+        }
+        .padding(.horizontal, inset).padding(.vertical, short ? 0 : 14)
+        .background {
+            if let image = station?.visualIdentity.backgroundAssetName {
+                GeometryReader { proxy in
+                    Image(image).resizable().scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height).clipped()
+                        .overlay(LinearGradient(colors: [PortPalette.deepSteel, PortPalette.deepSteel.opacity(0.85),
+                                                          PortPalette.deepSteel.opacity(0.35), PortPalette.deepSteel],
+                                                startPoint: .leading, endPoint: .trailing))
+                }
+            }
+        }
+    }
+}

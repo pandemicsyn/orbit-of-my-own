@@ -9,6 +9,13 @@ iPhone and iPad.
 
 [Download a Mac prerelease](https://github.com/pandemicsyn/orbit-of-my-own/releases).
 Choose **Under My Own Name** to pilot a Pipit or **Dockworker** for a Cicada.
+
+In a source build, leave **Port control hints** on for a guided first run. Each hint appears once
+beside the relevant controls. Use **×** to dismiss it or **Skip guide** to
+silence the rest. Open **?** beside Sound (**⌘/** on a keyboard) to read the
+flight guide, switch hints back on or **Restart hints** from your current
+situation. You still choose what to buy, sell, fly or schedule.
+
 At Ceres, open [Belt](MAIN_BELT.md) for a local supply run or take a
 [delivery to Mars](ECONOMY_PLAN.md#play-the-first-two-deliveries).
 On a Pipit or Petrel, open [Cabin](SHIPS_AND_STARLINERS.md#run-a-passenger-service)

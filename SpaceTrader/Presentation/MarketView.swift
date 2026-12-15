@@ -10,7 +10,10 @@ struct MarketView: View {
     @Environment(\.openOrders) private var openOrders
 
     // A short window can scroll the quote and dispatch without hiding the order key.
-    private var pinOrder: Bool { !dock.compact && dock.layout.workHeight < 310 }
+    private var pinOrder: Bool {
+        let height = dock.layout.workHeight
+        return !dock.compact && (height < 310 || (height < 480 && dock.store.guide.current == .margin))
+    }
 
     private var goods: [CommodityDefinition] {
         let featured = dock.featuredCargo
@@ -214,9 +217,12 @@ struct MarketView: View {
         }
         let pressure = Double(abs(book.pressureMilliPerDay)) / 1_000
         let pressureValue = pressure.formatted(.number.precision(.fractionLength(2...3)))
-        Text("\(book.pressureMilliPerDay < 0 ? "Demand" : "Supply") \(pressureValue)/day  ·  Warehouse accepts \(book.warehouseRoom) more")
+        let marketFlow = Text("\(book.pressureMilliPerDay < 0 ? "Demand" : "Supply") \(pressureValue)/day  ·  Warehouse accepts \(book.warehouseRoom) more")
             .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
             .fixedSize(horizontal: false, vertical: true)
+        // Leave the projected balance and hold in view above the pinned key.
+        let flowBelow = pinOrder && dock.store.guide.current == .margin
+        if !flowBelow { marketFlow }
         if let brief = dock.localProject, brief.site.station == dock.port,
            let rate = brief.contribution(to: item.id) {
             Button { openWire.project(brief.site, dock: dock) } label: {
@@ -271,6 +277,7 @@ struct MarketView: View {
                 }
             }
         }
+        if flowBelow { marketFlow }
         HStack(spacing: 18) {
             Button { openOrders(.alert(ticket)) } label: {
                 Label("Price alert", systemImage: "bell.badge").frame(minHeight: 40)
@@ -300,6 +307,7 @@ struct MarketView: View {
             Spacer(minLength: 0)
             projection("Cash after", after.credits)
         }.padding(.vertical, 3)
+        .portHint(ticket.reviewing ? .margin(order, ship: dock.ship) : nil)
         if ticket.side == .sell, let basis = try? dock.ship.basis(of: item.id, quantity: order.quantity) {
             AccountLine("Lot cost \(basis.cost.credits)", (order.total - basis.cost).netText, color: (order.total - basis.cost).netColor)
         }

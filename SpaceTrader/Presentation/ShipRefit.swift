@@ -137,6 +137,7 @@ struct ShipRefit: View {
             VStack(alignment: .leading, spacing: 12) {
                 Selector(choices: hull.systems.isEmpty ? [.utility, .service] : Rack.allCases,
                          selection: $rack) { $0.rawValue }
+                    .portHint(locked || rack == .service ? nil : .refit(serviceTrips: state.ledger.serviceTrips))
                 switch rack {
                 case .builder: parts
                 case .utility: utilities

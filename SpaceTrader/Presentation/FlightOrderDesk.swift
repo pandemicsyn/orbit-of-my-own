@@ -140,6 +140,7 @@ struct FlightOrderDesk: View {
             Selector(choices: step.availableTimings, selection: Binding(
                 get: { step.timing }, set: { route.current.setTiming($0) }
             )) { $0.rawValue }
+            .portHint(.route(leg, paused: paused))
             if step.timing == .delay {
                 OrderNumber(title: "Days at port", detail: "From \(GameTimeText.day(step.start.currentTime))",
                             value: step.delay, bounds: 1...3_650, key: "orders.delay") { route.current.setDelay($0) }

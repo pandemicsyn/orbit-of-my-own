@@ -1,0 +1,233 @@
+import Foundation
+import GameCore
+import Observation
+import OrbitalMechanics
+
+/// These surfaces can appear without the captain touching a control. Only a
+/// live signature, trade or manual departure can start their transmissions.
+enum GuideTrigger: Equatable {
+    case dispatch
+    case flight(JourneyID)
+}
+
+/// Presentation preferences belong to this installation. A captain restored
+/// without a guide record never opted in. Only signing a new license opts in
+/// by default. Temporary captains have no defaults suite.
+@MainActor @Observable
+final class PortGuide {
+    private static let key = "spaceTrader.portGuide.v1"
+    private let defaults: UserDefaults?
+    private var preference: Bool?
+    private var seen: Set<String>
+    private var source: UUID?
+    private(set) var current: GuideTopic?
+    private(set) var replay = 0
+    @ObservationIgnored private var live: GuideTrigger?
+
+    init(defaults: UserDefaults? = nil) {
+        self.defaults = defaults
+        let record = defaults?.dictionary(forKey: Self.key)
+        preference = record?["enabled"] as? Bool
+        seen = Set(record?["seen"] as? [String] ?? [])
+    }
+
+    var enabled: Bool { preference == true }
+    var offerOnSigning: Bool { preference ?? true }
+
+    func setEnabled(_ enabled: Bool) {
+        preference = enabled
+        current = nil
+        save()
+    }
+
+    func restart(at trigger: GuideTrigger = .dispatch) {
+        seen.removeAll()
+        live = trigger
+        setEnabled(true)
+        replay += 1
+    }
+
+    /// Clock ticks and offline reconciliation never start a conversation.
+    func playerActed(_ result: CommandResult) {
+        guard case .accepted(let receipt) = result else { return }
+        switch receipt {
+        case .licenseSigned:
+            if preference == nil { setEnabled(true) }
+            live = .dispatch
+        case .bought, .sold:
+            live = .dispatch
+        case .departed(let journey, _, _, _, _):
+            live = .flight(journey)
+        default: break
+        }
+    }
+
+    func suspend() {
+        live = nil
+        current = nil
+    }
+
+    /// Record delivery, not just dismissal. Revisiting a desk, opening a
+    /// second window or relaunching must not repeat an ignored transmission.
+    func offer(_ topic: GuideTopic, from id: UUID, automatic: GuideTrigger? = nil) {
+        guard enabled, automatic == nil || automatic == live, seen.insert(topic.rawValue).inserted else { return }
+        current = topic
+        source = id
+        save()
+    }
+
+    func dismiss(from id: UUID) {
+        if source == id { current = nil }
+    }
+
+    func showing(_ topic: GuideTopic, from id: UUID) -> Bool {
+        current == topic && source == id
+    }
+
+    private func save() {
+        defaults?.set(["enabled": enabled, "seen": seen.sorted()], forKey: Self.key)
+    }
+}
+
+/// Stable topic IDs also index the always-available captain's handbook.
+enum GuideTopic: String, CaseIterable {
+    case spare, load, plan, margin, reserve, time, arrival, refit, route, limit
+
+    var title: String {
+        switch self {
+        case .spare: "Make room"
+        case .load: "Load the job"
+        case .plan: "Check the contract"
+        case .margin: "Trading margin"
+        case .reserve: "Fuel reserve"
+        case .time: "Flight time"
+        case .arrival: "Read the receipt"
+        case .refit: "Refit the ship"
+        case .route: "Schedule a route"
+        case .limit: "Set a limit buy"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .spare: "shippingbox"
+        case .load: "shippingbox.and.arrow.backward"
+        case .plan: "doc.text"
+        case .margin: "chart.line.uptrend.xyaxis"
+        case .reserve: "fuelpump"
+        case .time: "forward"
+        case .arrival: "receipt"
+        case .refit: "wrench.and.screwdriver"
+        case .route: "calendar.badge.clock"
+        case .limit: "bell.badge"
+        }
+    }
+
+    var briefing: String {
+        switch self {
+        case .spare:
+            "At Ceres, port control offers work for your ship. Selling the spare machine frees hold space. You can keep it and review other work in Jobs."
+        case .load:
+            "Load buys the missing goods immediately. The job stays unsigned until departure. Extra cargo travels at your risk and may fetch a different price when you land."
+        case .plan:
+            "Compare burns before you sign. Check the signing cutoff and the time left at arrival. A faster burn can earn a bonus, but it also burns more fuel. Sign & depart commits the flight."
+        case .margin:
+            "Compare the buyer’s bid with what you paid for the lot. Prices change with each unit. Open Buyers to estimate net for the whole hold after cargo costs and fuel. Spot bids can move in flight."
+        case .reserve:
+            "Reserve is the fuel left at landing. A minimum top-up leaves the tank empty. Use Fuel at the dock to buy extra for the next leg. Propellant Cells are cargo and won’t refill your tank."
+        case .time:
+            "Change speed in flight to reach the next port sooner. Away from the game, travel runs at ×1. Pause freezes the clock even while you’re away."
+        case .arrival:
+            "Ledger → Arrival shows what cleared. Trip net deducts the cost of cleared goods, fuel burned and fees. Keep aboard lets you compare onward loads without selling. Receipt lists the charges."
+        case .refit:
+            "In Hangar → Refit, preview a part and check a loaded route before paying. A rack trades tank space for cargo. A tank does the reverse. Utility unlocks after \(UtilityFitting.requiredJobs) deliveries or passenger flights. Buying your first ship takes \(GameState.firstPurchaseTrips) paid trips."
+        case .route:
+            "Orders → Route queues up to \(TradeInstruction.maximumLegs) legs. Each cap covers cargo and fuel, including your reserve at landing. Check the departure time and minimum sale proceeds. Approved orders can spend immediately or while you’re away. A failed check pauses the route and leaves a report in Log."
+        case .limit:
+            "An alert only reports a price. An approved limit buy can spend while you’re away. Every unit must fit the ceiling and the whole order must fit the cap. A fill or expiry pauses time."
+        }
+    }
+}
+
+/// A hint reads the quote already on screen. It never holds a command,
+/// writes a ticket, advances the clock or calculates an independent forecast.
+struct PortHint: Equatable {
+    let topic: GuideTopic
+    let text: String
+
+    init(_ topic: GuideTopic, _ text: String) {
+        self.topic = topic
+        self.text = text
+    }
+
+    static func cargo(_ job: JobPreview, catalog: GameCatalog) -> Self? {
+        guard job.loadingIssue == nil, let plan = job.best else { return nil }
+        if let order = job.purchase {
+            let aboard = job.offer.quantity - order.quantity
+            let cargo = catalog.good(order.commodity).lowercased()
+            return Self(.load, "\(aboard) \(cargo) aboard. Load buys the missing \(order.quantity) for \(order.total.credits). Extras need a spot buyer.")
+        }
+        let destination = catalog.portName(plan.destination)
+        return Self(.plan, "Cargo ready for \(destination). Compare burns for free. You sign the job when you depart.")
+    }
+
+    static func margin(_ order: OrderQuote, ship: ShipState) -> Self {
+        if order.side == .sell {
+            guard let basis = try? ship.basis(of: order.commodity, quantity: order.quantity) else {
+                return Self(.margin, "Compare the \(order.total.credits) bid with what you paid for this lot. Allow for fuel before counting your profit.")
+            }
+            return Self(.margin, "That lot cost \(basis.cost.credits). A sale at \(order.total.credits) gives \((order.total - basis.cost).netText) before fuel. The oldest goods sell first.")
+        }
+        return Self(.margin, "This load costs \(order.total.credits). Your margin is the sale price less that cost. Allow for fuel too. Check Buyers for estimates.")
+    }
+
+    static func reserve(_ quote: TransferQuote, fuel: Int) -> Self? {
+        let burn = quote.burnProfile.rawValue.capitalized
+        switch quote.feasibility {
+        case .invalidRequest:
+            return nil
+        case .exceedsTankCapacity:
+            return Self(.reserve, "\(burn) needs \(quote.fuelRequired) fuel, more than a full tank. Try another burn or a later window.")
+        case .insufficientCurrentFuel:
+            return Self(.reserve, "\(burn) needs \(quote.fuelRequired - fuel) more fuel. A minimum top-up leaves zero reserve. Buy extra at the port pump for the next leg.")
+        case .feasible:
+            return Self(.reserve, "\(burn) uses \(quote.fuelRequired) fuel. You’ll land with \(quote.projectedArrivalFuel) in reserve. Keep cash for the next fill.")
+        }
+    }
+
+    static func arrival(_ report: ArrivalReport) -> Self {
+        if report.offered > 0 {
+            return Self(.arrival, "Taking this bid would bring trip net to \(report.netAfterSale.netText). Choose Keep aboard to compare loads without selling.")
+        }
+        return Self(.arrival, "Trip net is \(report.receipt.realizedNet.netText) after the cost of cleared goods, fuel and fees. Open the receipt for details.")
+    }
+
+    static func route(_ leg: ScheduledLeg, paused: Bool) -> Self {
+        let cap = leg.maximumSpend == 0
+            ? "This leg can’t buy cargo or fuel."
+            : "This leg can spend up to \(leg.maximumSpend.credits) on cargo and fuel."
+        let timing = paused
+            ? "Queue waits for Resume. Orders can run while you’re away."
+            : "Check departure. Approved orders can run immediately or while you’re away."
+        return Self(.route, "\(cap) \(timing)")
+    }
+
+    static func limit(ceiling: Int, cap: Int, paused: Bool, fillNow: Bool) -> Self {
+        let timing = if paused {
+            "Queue waits for Resume, then can buy while you’re away."
+        } else if fillNow {
+            "Approval buys immediately and pauses time."
+        } else {
+            "An approved buy can fill while you’re away."
+        }
+        return Self(.limit, "Alerts only report prices. \(timing) Limits are \(ceiling.credits) per item and \(cap.credits) in total.")
+    }
+
+    static func refit(serviceTrips: Int) -> Self {
+        let left = UtilityFitting.requiredJobs - serviceTrips
+        let access = left > 0
+            ? "Utility unlocks after \(left) more \(left == 1 ? "delivery or passenger flight" : "deliveries or passenger flights")."
+            : "A rack trades tank space for cargo. A tank does the reverse."
+        return Self(.refit, "\(access) Preview a part and use Route check to compare loaded range before paying.")
+    }
+}

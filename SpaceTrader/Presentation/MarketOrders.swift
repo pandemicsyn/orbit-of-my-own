@@ -114,6 +114,7 @@ struct LimitPurchaseDesk: View {
                     ceiling = next
                     if !capPinned { cap = min(999_999, ceiling * count) }
                 }
+                .portHint(.limit(ceiling: ceiling, cap: cap, paused: state.isPaused, fillNow: fillNow))
                 OrderNumber(title: "Maximum spend", detail: "Total credits", value: cap, bounds: 1...999_999,
                             step: 5, key: "limit.cap") { new in
                     cap = new

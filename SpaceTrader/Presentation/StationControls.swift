@@ -20,6 +20,12 @@ struct StationLayout: Equatable {
     // Leave a 44-point touch target beside transient dispatch messages.
     var roomForCaptain: Bool { !folded && berthWidth - radioWidth >= 360 }
     var pictureHeight: CGFloat { berthHeight - radioHeight }
+    // A three-line transmission, charter terms and load keys take about
+    // 248 points stacked. A portrait strip puts them side by side.
+    var pinDispatchKeys: Bool {
+        guard !compact else { return false }
+        return sideBySide ? radioHeight < 248 : radioWidth > 0 && berthHeight < 248
+    }
     let folded: Bool
     let columnWidth: CGFloat
     let workHeight: CGFloat

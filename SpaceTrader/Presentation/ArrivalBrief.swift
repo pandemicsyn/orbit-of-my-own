@@ -104,6 +104,8 @@ struct ArrivalBrief: View {
             .buttonStyle(.plain)
             .accessibilityHint("Open itemized receipt")
             .accessibilityIdentifier("arrival.receipt")
+            .portHint(dock.store.arrivalSummary?.arrivedAt == receipt.journey.arrivesAt &&
+                      dock.store.persistenceNotice == nil ? PortHint.arrival(report) : nil, automatic: .flight(receipt.id))
             if report.aboard > 0 {
                 cargo
             }

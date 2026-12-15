@@ -7,6 +7,7 @@ private enum GamePanel {
     case wire(WireRequest)
     case captain(Dock?)
     case accounts
+    case guide
 }
 
 struct ContentView: View {
@@ -36,7 +37,11 @@ struct ContentView: View {
             if !store.needsLicense {
                 // A paused clock cannot invalidate stale iPad accessibility
                 // targets after the mixer closes. Refresh just this strip.
-                OrderControls(store: store).id(showingSound)
+                OrderControls(store: store) {
+                    if case .guide = panel { closePanel() }
+                    else { console(STOpen); panel = .guide }
+                }
+                .id(showingSound)
             }
             game
         }
@@ -68,6 +73,7 @@ struct ContentView: View {
             }
         }
         .environment(\.consoleSound, console)
+        .environment(\.portGuide, store.guide)
         .preferredColorScheme(.dark)
         #if os(macOS)
         .background {
@@ -175,6 +181,9 @@ struct ContentView: View {
                 }
             case .accounts:
                 AccountsDashboard(store: store, close: closePanel)
+                    .transition(surfaceTransition)
+            case .guide:
+                GuidePanel(store: store, close: closePanel)
                     .transition(surfaceTransition)
             case .wire(let wire):
                 WireView(store: store, request: wire, close: closePanel).transition(surfaceTransition)
