@@ -4,9 +4,13 @@ Use [Adding a ship](../ADDING_SHIPS.md) to register a new sprite, place the [bui
 
 Created with OpenAI’s built-in ImageGen on 2026-12-13. The game uses the original transparent PNGs. Each prompt combines the corresponding shared direction with the subject directly below the linked file.
 
+## Proportions and refits
+
+Start new concept work with the [habitable ship brief](../.agents/skills/design-space-trader-ship/references/design-language.md#design-from-the-inside-out). Set the crew and trip length, then place berths, mess, washroom, access and life support behind the cockpit before drawing cargo or drives. Study the Manta for pressure sections and the Massif for structural scale. The [Tern study](Studies/Tern/README.md) shows how an exposed load can change the outline while the living spaces remain fixed.
+
 ## Recognizing a builder
 
-Use the [Cicada](#ships) as the scale and rendering reference for new hulls. Use a second ship from the same builder for materials and construction. Give the eye a human scale cue such as an airlock sill, a run of inset cabin windows or a service hatch. Size the bridge, lights and fittings around that cue. Keep reflections local and wear concentrated along working edges.
+Use the [Cicada](#ships) as a reference for pixel detailing. Follow the Manta and Massif for inhabited proportions and mass. Use a ship from the same builder for materials and construction. Give the eye a human scale cue such as an airlock sill, a run of inset cabin windows or a service hatch. Size the bridge, lights and fittings around that cue. Keep reflections local and wear concentrated along working edges.
 
 Check the silhouette at 120 pixels and in a live berth. In factory paint and a common livery, the pressure hull, drive layout and gaps between them should identify the builder. Keep large bubble canopies, oversized portholes and decorative plumbing off working passenger ships.
 

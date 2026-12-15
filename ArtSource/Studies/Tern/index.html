@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en" class="standalone">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tern · Pelagic Orbital refit study</title>
+  <link rel="stylesheet" href="study.css">
+</head>
+<body>
+<div hidden aria-hidden="true">
+<img data-art="stock" src="Art/stock.png" alt="">
+<img data-art="freight" src="Art/freight.png" alt="">
+<img data-art="fuel" src="Art/fuel.png" alt="">
+<img data-art="rime" src="Art/rime.png" alt="">
+<img data-art="hadal" src="Art/hadal.png" alt="">
+<img data-art="deck" src="Art/deck.png" alt="">
+</div>
+<main>
+  <header>
+    <div class="builder">
+      <svg viewBox="0 0 24 16" fill="currentColor" aria-hidden="true">
+        <path d="M0 3C10 -5 14 10 24 2V6C14 14 10 -1 0 7Z M0 10C10 2 14 17 24 9V13C14 21 10 6 0 14Z"/>
+      </svg>
+      <div><small>Pelagic Orbital</small><h1>Tern <span>Starline Shuttle</span></h1></div>
+    </div>
+    <nav aria-label="View">
+      <button data-view="hull" aria-pressed="true">Exterior</button>
+      <button data-view="deck" aria-pressed="false">Cutaway</button>
+      <button data-view="grid" aria-pressed="false">
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1 1h4v4H1zm5 0h4v4H6zm5 0h4v4h-4zM1 6h4v4H1zm5 0h4v4H6zm5 0h4v4h-4zM1 11h4v4H1zm5 0h4v4H6zm5 0h4v4h-4z"/></svg>All 9
+      </button>
+    </nav>
+  </header>
+  <p id="error" role="alert" hidden></p>
+  <div id="layout">
+    <div id="viewer">
+      <section id="stage" aria-label="Ship inspection">
+        <div class="plate">
+          <small id="caption"></small>
+          <span>1 captain <i></i> 4 passengers</span>
+        </div>
+        <div id="viewport">
+          <canvas id="large" width="2140" height="820" role="img"></canvas>
+          <div id="scale" aria-hidden="true">
+            <svg viewBox="0 0 100 210">
+              <path fill="currentColor" d="M43 6Q51 2 60 5L63 15L60 27L58 31L61 37L75 41L80 53L82 77L85 95L83 109L76 108L74 95L69 69L68 99L71 128L69 145L73 184L82 194L82 199L60 199L58 183L52 154L49 126L44 144L40 164L37 192L34 199L11 199L12 194L23 187L27 151L27 140L30 101L30 68L26 83L23 100L23 110L16 111L14 102L15 91L16 64L21 47L26 40L40 36L42 30L38 20L39 12Z"/>
+              <path d="M34 92H67 M42 38L52 49L59 37M53 49V86" fill="none" stroke="#394a50" stroke-width="3"/>
+              <path d="M6 204H94M6 4H28" fill="none" stroke="currentColor" stroke-width="2"/>
+            </svg>
+            <span>1.75 m</span>
+          </div>
+          <div id="rooms" hidden></div>
+        </div>
+        <div id="measure"><span>19 m</span></div>
+      </section>
+      <div id="progression" role="group" aria-label="Refit stages"></div>
+      <section id="interior" hidden>
+        <div id="inspect" role="group" aria-label="Inspect a compartment"></div>
+        <p id="roomText" aria-live="polite"></p>
+      </section>
+      <section id="lineup" aria-label="All exterior loadouts" hidden></section>
+      <div class="readings">
+        <div><small>Hold</small><strong id="hold"></strong><span id="holdDelta"></span></div>
+        <div><small>Fuel tank</small><strong id="tank"></strong><span id="tankDelta"></span></div>
+        <div><small>Fuel rate</small><strong id="rate"></strong></div>
+        <button id="quote" aria-expanded="false" aria-controls="invoice">
+          <small>Refit <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" stroke="currentColor" fill="none" stroke-width="1.6"/></svg></small>
+          <strong id="total"></strong> <span>cr</span>
+        </button>
+      </div>
+      <div id="invoice" hidden></div>
+    </div>
+    <section id="controls" aria-label="Configure Tern">
+      <div class="options">
+        <section><small id="utilityTitle">Keel</small><div id="utility" role="group" aria-labelledby="utilityTitle"></div></section>
+        <section><small id="systemTitle">Roof</small><div id="system" role="group" aria-labelledby="systemTitle"></div></section>
+      </div>
+      <p id="fitNote"></p>
+      <p class="sr" id="announcement" role="status"></p>
+    </section>
+  </div>
+</main>
+<script src="tern.js"></script>
+<script src="study.js"></script>
+</body>
+</html>

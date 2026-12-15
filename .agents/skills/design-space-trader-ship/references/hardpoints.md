@@ -1,6 +1,6 @@
 # Fitting a hull
 
-A hardpoint is a named patch of **fixed load-bearing structure** with room behind it. Establish that space in the brief. A cooler needs a thermal path, a drive needs a thrust path, tanks need protected feeds and a rack needs access. A shop illustration shows the whole loose unit. The fitted ship shows only the visible hardware inside the aperture.
+A hardpoint is a named patch of **fixed load-bearing structure** with room behind it. Establish that space in the brief. A cooler needs a thermal path, a drive needs a thrust path, tanks need protected feeds and a rack needs access. A shop illustration shows the whole loose unit. Show only the working face of a recessed fitting. A projecting assembly also needs its supports and its own silhouette.
 
 ## Reserve space by function
 
@@ -14,7 +14,19 @@ Identify the panel and its support in words before measuring. Plan two simultane
 
 Use the crew door, a maintenance sill or an existing panel seam for scale. The fitted face follows one plane and has a physical edge, frame or fastener at its perimeter. Route a service trunk to it. If it straddles a seam between the foreground ship and a structure behind it, the entire image may be opaque and the installation can still be impossible. Inspect negative space and depth by eye.
 
-### Two working examples
+## Structural refits
+
+Classify the change by its physical effect before asking for art.
+
+- An **internal** change can leave the hull intact. Expose a vent, sensor or service hatch only when it has a purpose.
+- A **recessed** change can replace one face in a panel. Use the existing measured aperture and the helper below.
+- A **structural** change replaces or extends a section of this particular ship. Name the roots on solid structure and the space the addition will occupy. For instance a Tern pannier hangs from two locks on the keel. Its brackets take the load, its shadow meets the beam and its volume lies outside the original silhouette. A Manta would need a separately drawn installation that suits its split booms.
+
+Register every change to one untrimmed master with room for the largest combination. Keep the bow, pilot, airlock, drive bells and lights fixed. Ask for an edit of the stock art, changing one area only. Keep separate artwork for the new working volume, its joint and any structure in front. In a study, a registered section containing all three can replace that region. Check the join on a bright and dark field. Never paste an inventory icon over paint or stretch a generic rectangle to make a tank. Never clip a projecting cargo pod to the old hull alpha.
+
+The current game renderer supports **recessed faces only**. A structural study belongs outside the game asset catalog. For production, define clearances, attachment roots, allowed silhouette changes and occlusion per hull. Add rendering and regression coverage for the new outlines, paint and feet before replacing playable art. Check both slots together, with the crew spaces preserved. Keep the solid-support test on the attachment roots. Its old perimeter test applies to recessed parts only.
+
+## Two recessed examples in the live game
 
 - **Manta.** Rime or Hadal occupies the lower, near-side drive's existing radiator aperture. The utility replaces a narrow service plate on that same boom further forward. The open fork, observation windows and upper docking collar remain clear. A fan across the gap or cylinders hanging from the passenger gallery fail.
 - **Tern.** The lower engine grille accepts the system. The utility sits behind a keel access face below the windows, forward of the airlock. The side door and fuel port remain usable.

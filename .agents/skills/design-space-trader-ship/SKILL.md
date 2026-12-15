@@ -1,6 +1,6 @@
 ---
 name: design-space-trader-ship
-description: Design, redraw or review civilian ships for An Orbit of My Own (Space Trader). Use for hull classes and scale, manufacturer identity, ship art direction, upgrade hardpoints, refit artwork and in-game integration. Skip unrelated economy tuning and ordinary flight planning.
+description: Design, redraw or review civilian ships for An Orbit of My Own (Space Trader). Use for hull classes, human scale, habitable interiors, manufacturer identity, pixel art, structural refits, hardpoints and in-game integration. Skip unrelated economy tuning and ordinary flight planning.
 ---
 
 # Space Trader ship designer
@@ -10,9 +10,11 @@ Start with the requested deliverable. For a concept, give a short design brief w
 ## Establish the design
 
 1. Read [the builder and class guide](references/design-language.md). Pick the work, the operator and the length of a typical trip. Distinguish the ship's job, physical size and purchase tier. Verify current models in `Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift` from the project root.
-2. Inspect the actual factory art next to a ship from its builder and a ship with a comparable job. Follow each `Contents.json` inside `SpaceTrader/Assets.xcassets`. The example paths in [the guide](references/design-language.md) identify assets by name. Use the Cicada for scale and surface detail, the builder for construction and the job for silhouette.
-3. Describe the hull in a sentence that still works in silhouette. Name one feature a human uses, two structural cues that survive a repaint and the physical difference from the nearest existing model. If two designs are too alike, consider a related model or reassignment before discarding art.
-4. Plan the [hardpoints](references/hardpoints.md) **before drawing**. Name the solid support, access route and visible face for each builder part and the utility, plus the drive when separate. Locate the crane hatch, fuel coupling, landing feet and moving clearances. Sketch the most crowded legal loadout. In a concept, describe locations relative to structure. Measure final coordinates only from the chosen sprite.
+2. Inspect the actual factory art next to a ship from its builder and a ship with a comparable job. Follow each `Contents.json` inside `SpaceTrader/Assets.xcassets`. The example paths in [the guide](references/design-language.md) identify assets by name. Use the Manta for inhabited proportions, the Massif for load paths, the Cicada for stepped surface detail, the builder for construction and the job for silhouette.
+3. Block out [the inhabited volume](references/design-language.md#design-from-the-inside-out) before sketching the exterior. Walk from the airlock to the flight deck, mess, berths and washroom. Count crew separately from paying passengers. Keep this space even on a fast packet and protect it through every refit.
+4. Describe the hull in a sentence that still works in silhouette. Name one feature a human uses, two structural cues that survive a repaint and the physical difference from the nearest existing model. If two designs are too alike, consider a related model or reassignment before discarding art.
+5. Plan the [hardpoints](references/hardpoints.md) **before drawing**. Name the solid support, access route and visible face for each builder part and the utility, plus the drive when separate. Locate the crane hatch, fuel coupling, landing feet and moving clearances. Sketch the most crowded legal loadout. In a concept, describe locations relative to structure. Measure final coordinates only from the chosen sprite.
+6. For a configurator or evolution study, lock a stock master, then draw [hull-specific changes](references/hardpoints.md#structural-refits). Keep the same visible features in the same pixels as equipment changes. Show stock, each fitting and a combined build at equal scale. Keep the study separate from the playable game until requested.
 
 ## Produce and review
 

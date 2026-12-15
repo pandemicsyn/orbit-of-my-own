@@ -10,7 +10,7 @@ Look at a silhouette and a shared graphite repaint before choosing factory color
 
 - **Construction.** A light central spar, taut skin over a small pressure cabin, exposed couplings and separated drive pods. Show open air between the spars. A swept radiator or forked tail carries the silhouette. Push the pilot forward.
 - **Finish.** Warm ceramic on graphite, a vermilion stripe that follows a seam, smoked amber glazing and minimal copper at hot joints. Keep the glass proportional to the crew.
-- **Mounts.** Dart replaces hardware on a nacelle. Longwing feeds from a reinforced wing root or service fairing. Use a short belly locker for utility. Leave the radiator blades and the fork open.
+- **Mounts.** Dart replaces hardware on a nacelle. Longwing feeds from a reinforced wing root or service fairing. Use a short utility cradle below the pressure deck. Budget a sleeping alcove, fold-down mess and compact head behind that forward pilot. Leave the radiator blades and the fork open.
 - **Study** `ship.pipit.docked` for the fork and `ship.swift.docked` for the long, low priority courier. A Kite clipper could lengthen the pressurized spine between two outboard heat sinks. Keep the payload close to the axis.
 
 ### Meridian Freight
@@ -31,7 +31,7 @@ Look at a silhouette and a shared graphite repaint before choosing factory color
 
 - **Construction.** Insulated pressure sections supported by graphite machinery and heavy collars. Rounded tanks and torus habitats serve a physical purpose. Passenger vessels have faceted cabin shells, inset window galleries and service doors. Leave a clean gap between split drives.
 - **Finish.** Weathered ivory, muted sea green around pressure joints, deep blue-black glass and a few warm cabin lights. Recess plumbing behind structure. Avoid brass handwheels, oversized portholes, bubble canopies and polished bathyscaphe shapes on commercial ships.
-- **Mounts.** Rime replaces a radiator or chiller face. Hadal locks pressure cells into the same engineering bay. Place auxiliary tanks or a freight drawer inside a separate solid boom, keel or trunk. Keep the transfer door, docking collar and windows usable.
+- **Mounts.** Rime replaces a radiator or chiller face. Hadal locks pressure cells into the same engineering bay. Fit auxiliary tanks or a freight drawer to a separate solid boom, keel or trunk. A structural conversion can project beyond the hull from a reinforced seat. Keep the transfer door, docking collar and windows usable.
 - **Study** `ship.tern.docked` and `ship.manta.docked` for passenger service, `ship.sounding.docked` for tank supports, `ship.skiff.docked` for insulation and `ship.petrel.docked` for the open ring. A Pelagic clipper might use a long insulated gallery with an aft refrigeration plant and separated feed booms.
 
 ## Class and scale
@@ -56,9 +56,20 @@ The public **Starliner** that carries captains is a scheduled service. The playe
 
 A larger hull earns its size through another payload section, handling system or longer drive train. Keep airlocks, maintenance access, guard rails and cockpit mullions close to human scale. The visual progression should survive a paint change. Preserve the sprite's untrimmed margin when computing width. Check `BerthFraming` for the narrow-view cap of 69% of the visible span and height cap of 550. A tall hull needs a preview at its final width to catch squash.
 
+## Design from the inside out
+
+Begin with an ordinary day aboard. A small fast packet is still somebody’s home for weeks. Define a **crew count, paying capacity, trip duration, approximate length and door height**. These are visual design assumptions unless already established by the catalog. A cargo unit has no fixed volume in metres. Do not infer hull dimensions directly from the hold stat or the dock camera.
+
+- Give the bridge a pressure-tight connection to a lived-in hull. Reserve headroom and an actual route past the airlock to berths, a galley with a place to eat, a washroom and life support. Keep service access to water, air, heat rejection and waste. Account for every sleeper, including the pilot. A foldaway table or berth can share floor area at different times. Keep the passage open in both modes.
+- On a fast packet, a compact watch station, curtained bunks, a wall galley, a drop-leaf mess table and a shared wet head can occupy a single pressure section. Give a jumper private sleeping space, food stores and a commons. A hauler needs an identifiable inhabited section even when its job is carrying rock. Remove the cargo and check that the crew can still eat, sleep and reach the controls. Reject a truck cab welded to a container, a bus in space or a windscreen with engines and nowhere behind it to live.
+- Place the windows, seams and doors **after** assigning volumes. Use a human-sized hatch as the scale reference. Compare a person, berth length, cockpit glazing and handrails at that same scale. Trace the unpressurized load path separately from the crew passage. Keep engines, hot equipment, pressure vessels and freight outside the occupied deck or in separated service bays. Verify that each upgrade leaves the crew space, sightlines, door, maintenance access and landing clearance usable.
+- Use the Manta for the recessed glazing, connected living volume and quiet pressure shell. Use the Massif for the contrast between a small crew station and repeated load frames, and for the scale of beams and catches. Borrow their hierarchy of forms and hand-painted, stepped pixel edges. Keep the chosen builder's construction and palette.
+
+For a worked example, open `ArtSource/Studies/Tern/index.html` in the checkout. Switch to Cutaway with a fully fitted ship. The roof equipment and keel load stay outside the inhabited section. The four visible bunks are for paying travelers. The captain has a fold-down berth on the far side. This is an art study, independent of the original Tern sprite.
+
 ## Art direction and generation
 
-Inspect the working Cicada for the original industrial pixel detail and a second reference from the chosen builder. Use the art already in the project. Resolve each name above via `SpaceTrader/Assets.xcassets/<asset>.imageset/Contents.json`. The prompt history in `ArtSource/SHIPS.md` documents individual images. Use the current brief for new work.
+Inspect the Manta and Massif for proportion and physical detail, the Cicada for the original pixel treatment and a sibling from the intended builder. Use the art already in the project. Resolve each name above via `SpaceTrader/Assets.xcassets/<asset>.imageset/Contents.json`. The prompt history in `ArtSource/SHIPS.md` documents individual images. Use the current brief for new work.
 
 - Keep a shallow orthographic three-quarter side view from a little above. Stern left, bow slightly down and right, long axis almost level. Retain enough roof for a loading hatch. Use one connected ship, fully visible on true alpha, with modest clear margins.
 - Paint broad value groups and fine stepped metal edges. Use a pale upper-left key, navy contact shadows and localized reflections. Concentrate grime and scuffs at working edges, airlocks and serviced panels. Legible shape comes first, panel seams second, fasteners last.
@@ -67,6 +78,6 @@ Inspect the working Cicada for the original industrial pixel detail and a second
 
 **Reusable prompt core**
 
-> Single original working civilian spacecraft for An Orbit of My Own. Match the first reference for game camera, human scale and fine industrial pixel painting. Borrow construction and worn materials from the second. [Class, work, silhouette and builder cues.] [Human-scale feature and two distinct fixed support panels, both closed, including their locations.] [Protected opening or loading path.] Orthographic shallow side three-quarter from above, engines left, bow barely lower and pointing right. Pale upper-left light, deep blue-gray recesses, selective wear. Complete connected hull isolated on a transparent wide canvas with clear edges. No surrounding scene, floor, ground shadow, lettering, landing gear, decorative machinery or oversized glazing.
+> Single original working civilian spacecraft for An Orbit of My Own. Match the first reference for game camera, human scale and fine industrial pixel painting. Borrow construction and worn materials from the second. [Class, work, silhouette and builder cues.] [Approximate length and proposed complement, time away, hatch height, cockpit and the occupied hull behind it. Place the sleeping, dining, washing and boarding spaces. Say which of these the viewer can see from outside.] [Two fixed supports, their connection to the structure and room for future projections.] [Protected opening or loading path.] Orthographic shallow side three-quarter from above, engines left, bow barely lower and pointing right. Pale upper-left light, deep blue-gray recesses, selective wear. Complete connected hull isolated on a transparent wide canvas with clear edges. No surrounding scene, floor, ground shadow, lettering, landing gear, truck cab, road trailer, decorative machinery or oversized glazing.
 
 Check the image in factory paint, a common custom paint and the actual port. At 120 px, identify the class from the load shape and the builder from the structure. At full size, point to how a person boards, how the cargo moves and which panels come off for service. If any of those answers rely on the paint alone, revisit the structure.
