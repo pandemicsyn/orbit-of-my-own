@@ -6,6 +6,8 @@
 
 The first five passes are playable, including [ship ownership and customization](#3-ships-with-a-history) and [sound](#sound-and-arrival-calls). The [Ceres refinery](#4-permanent-projects) gives the new ships a nearby reason to trade. The [class plan](SHIP_PROGRESSION.md#next-hulls) keeps courier, passenger and freight careers open as ships get more expensive. The next map expansion could add a [permanent port at Vesta](#start-at-ceres) or put a second ship to work with [one hired captain](#6-first-hired-captain).
 
+The separate [Orbit Evolution Roadmap](ORBIT_EVOLUTION_ROADMAP.md) covers permanent changes to trade routes, industries and shipbuilders, starting with a surprise event a captain can commission from an agent.
+
 **Finishing a milestone.** After each major roadmap item passes the [relevant checks](BUILDING.md), merge the work into `main` and push to `origin`.
 
 ## 1. Create a captain and earn regular customers
