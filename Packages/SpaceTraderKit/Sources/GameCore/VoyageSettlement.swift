@@ -12,6 +12,9 @@ extension GameState {
         markets[journey.destination] = arrival.market
         var receipt = arrival.receipt
         if let order = arrival.delivered {
+            if catalog.project(for: order) == nil, catalog.construction(for: order.lane) == nil {
+                recordImport(order.commodity, units: order.quantity, on: journey, before: market, catalog: catalog)
+            }
             if let result = try qualifySupplier(order, journey: journey.id) {
                 receipt.response = result
             } else if order.eventID?.hasPrefix("campaign.") == true {

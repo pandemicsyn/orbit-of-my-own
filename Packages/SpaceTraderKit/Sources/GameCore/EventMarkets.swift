@@ -99,10 +99,11 @@ public extension GameState {
         at station: StationID, for commodity: CommodityID, on date: GameTime, catalog: GameCatalog
     ) throws -> MarketPricing {
         guard date >= currentTime, let market = markets[station] else { throw CommandRejection.arithmetic }
-        // A signed campaign delivery may change ownership at another
-        // station. Settle it on a public copy before quoting the later day.
-        if let flight = activeJourney, flight.arrivesAt <= date,
-           let order = flight.manifest.contract, campaign(for: order) != nil {
+        // A signed job may change ownership or competitive sales at a
+        // different station. Include those effects on a public copy.
+        if let flight = activeJourney, flight.arrivesAt <= date, let order = flight.manifest.contract,
+           campaign(for: order) != nil || catalog.settlements[flight.origin]?.recipe.output == order.commodity ||
+            catalog.settlements[flight.destination]?.recipe.output == order.commodity {
             var known = catalog, copy = self
             known.stories = []
             known.rehearsingCampaign = nil

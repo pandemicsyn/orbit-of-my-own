@@ -25,7 +25,7 @@ let package = Package(
         ),
         .target(
             name: "GameContent",
-            dependencies: ["GameCore"],
+            dependencies: ["GameCore", "OrbitalMechanics"],
             resources: [.process("Resources")]
         ),
         .target(

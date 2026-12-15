@@ -97,10 +97,16 @@ extension MarketState {
     /// Remove the original unconditional rates before adding real throughput.
     /// The balance of the port's business continues to run independently.
     func baseRule(_ rule: MarketRule, for item: CommodityID, in catalog: GameCatalog) -> MarketRule {
-        guard let site = industrySite(in: catalog) else { return rule }
         var other = rule
-        if item == site.input { other.consumptionMilliPerDay = max(0, rule.consumptionMilliPerDay - site.inputRate) }
-        if item == site.output { other.productionMilliPerDay = max(0, rule.productionMilliPerDay - site.outputRate) }
+        if let site = host(in: catalog) {
+            if item == site.input { other.consumptionMilliPerDay = max(0, rule.consumptionMilliPerDay - site.inputRate) }
+            if item == site.output { other.productionMilliPerDay = max(0, rule.productionMilliPerDay - site.outputRate) }
+        }
+        if let plan = catalog.settlements[station], settlement != nil {
+            let people = residents(in: catalog)
+            if item == plan.provisions { other.consumptionMilliPerDay += people }
+            if item == plan.construction.commodity { other.consumptionMilliPerDay += people / 2 }
+        }
         return other
     }
 }
@@ -116,7 +122,7 @@ public extension GameState {
         if let site = catalog.industries.first(where: { $0.replacement.id == lane.id }) {
             return markets[site.station]?.industry?.change.status != .closed
         }
-        return closedCustomer(for: lane, catalog: catalog) != nil
+        return settlementWithdrawal(lane, catalog: catalog) != nil || closedCustomer(for: lane, catalog: catalog) != nil
     }
 
     /// Only ordinary unsigned work is withdrawn. Personal commissions,

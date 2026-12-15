@@ -71,7 +71,7 @@ extension GameState {
         var ship = try dockedShip(id, at: port)
         guard catalog.commodities[commodity] != nil else { throw CommandRejection(.unknownCommodity, "Unknown cargo.") }
         _ = try catalog.checkedVolume(of: ship)
-        try attributeToArrival(commodity, quantity: quantity, ship: &ship)
+        try attributeToArrival(commodity, quantity: quantity, ship: &ship, catalog: catalog)
         _ = try ship.consume(commodity, quantity: quantity)
         player.ownedShips[id] = ship
         return .surrendered(commodity: commodity, quantity: quantity)

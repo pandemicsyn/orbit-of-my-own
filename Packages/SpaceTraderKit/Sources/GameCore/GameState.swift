@@ -109,6 +109,7 @@ public struct MarketState: Codable, Equatable, Sendable {
     public var listings: [CommodityID: MarketListing]
     public var lastUpdatedAt: GameTime
     public internal(set) var project: ProjectProgress?
+    public internal(set) var settlement: SettlementProgress?
     var industrialHistory: [IndustryNotice]?
     public var industry: IndustryNotice? { industrialHistory?.last }
 
@@ -259,6 +260,7 @@ extension GameState {
         try copy.checkLocations(catalog: catalog)
         if let flight = copy.activeJourney { try copy.checkJourney(flight, catalog: catalog) }
         try copy.checkCampaigns(catalog: catalog)
+        try copy.checkSettlements(catalog: catalog)
         try copy.checkWarehouses(catalog: catalog)
         try copy.checkProjects(catalog: catalog)
         if let registry = catalog.registry {

@@ -79,12 +79,18 @@ extension GameState {
             player.credits -= order.total
             ledger.cash.stockBought = try checkedCredits(Int128(ledger.cash.stockBought) + Int128(order.total))
             markets[station]?.listings[commodity]?.stockMilli -= quantity * 1_000
+            if catalog.settlements[station]?.recipe.input == commodity {
+                markets[station]?.settlement?.scheduleReview(at: currentTime)
+            }
         case .sell:
-            try attributeToArrival(commodity, quantity: quantity, ship: &ship, order: order)
+            try attributeToArrival(commodity, quantity: quantity, ship: &ship, order: order, catalog: catalog)
             _ = try ship.consume(commodity, quantity: quantity)
             player.credits = try checkedCredits(Int128(player.credits) + Int128(order.total))
             ledger.cash.spotSales = try checkedCredits(Int128(ledger.cash.spotSales) + Int128(order.total))
             markets[station]?.listings[commodity]?.stockMilli += quantity * 1_000
+            if catalog.settlements[station]?.recipe.output == commodity {
+                markets[station]?.settlement?.scheduleReview(at: currentTime)
+            }
         }
         player.ownedShips[shipID] = ship
         return order
@@ -115,7 +121,7 @@ extension GameState {
     /// Items bought at the new port never inflate the last trip's income,
     /// even when one sale spans both the old and freshly purchased lots.
     mutating func attributeToArrival(
-        _ id: CommodityID, quantity: Int, ship: inout ShipState, order: OrderQuote? = nil
+        _ id: CommodityID, quantity: Int, ship: inout ShipState, order: OrderQuote? = nil, catalog: GameCatalog
     ) throws {
         guard let index = ledger.voyages.firstIndex(where: { $0.journey.ship == ship.id }),
               ledger.voyages[index].journey.destination == player.currentStation else { return }
@@ -134,6 +140,9 @@ extension GameState {
         ))
         // The first paid sale of inbound cargo earns one trip. A signed job
         // was counted at docking, even if it brought spare lots for resale.
+        if proceeds > 0, let before = markets[arrival.journey.destination] {
+            recordImport(id, units: count, on: arrival.journey, before: before, catalog: catalog)
+        }
         if proceeds > 0, arrival.proceeds == 0, !arrival.manifest.sponsored {
             try ledger.recordOtherPaidTrip()
         }

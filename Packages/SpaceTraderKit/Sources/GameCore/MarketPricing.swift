@@ -157,6 +157,22 @@ extension MarketState {
         to time: GameTime, catalog: GameCatalog, reservation: FreightOffer? = nil, events: [WorldEvent] = [],
         sample: StockSample? = nil
     ) throws -> MarketState {
+        // A shift changes after the old day's receipts have cleared. A
+        // projected quote and a long offline interval cross the same dates.
+        var market = self
+        while let date = market.settlement?.nextReview, date <= time {
+            guard date > market.lastUpdatedAt, let plan = catalog.settlements[station] else {
+                throw CommandRejection(.invalidState, "This exchange has an invalid inspection date.")
+            }
+            market = try market.integrating(to: date, catalog: catalog, reservation: reservation, events: events, sample: sample)
+            try market.review(plan, in: catalog)
+            if date == time { return market }
+        }
+        return try market.integrating(to: time, catalog: catalog, reservation: reservation, events: events, sample: sample)
+    }
+
+    private func integrating(to time: GameTime, catalog: GameCatalog, reservation: FreightOffer?,
+                             events: [WorldEvent], sample: StockSample?) throws -> MarketState {
         guard lastUpdatedAt >= .zero, time >= lastUpdatedAt,
               let definition = catalog.stations[station], definition.id == station,
               Set(listings.keys) == Set(definition.marketRules.keys) else {
@@ -188,7 +204,7 @@ extension MarketState {
 
     func reservedSpace(for item: CommodityID, reservation: FreightOffer?, catalog: GameCatalog) -> Int {
         guard let offer = reservation, offer.destination == station, offer.commodity == item,
-              catalog.project(for: offer) == nil else { return 0 }
+              catalog.project(for: offer) == nil, catalog.construction(for: offer.lane) == nil else { return 0 }
         return offer.quantity
     }
 }

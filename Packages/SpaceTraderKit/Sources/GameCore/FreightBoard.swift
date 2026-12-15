@@ -233,17 +233,21 @@ public struct FreightBoard: Codable, Equatable, Sendable {
                 }
             }
         }
-        var requests = catalog.freightLanes + state.industryRelief(catalog: catalog)
+        var requests = catalog.freightLanes + state.industryRelief(catalog: catalog) + catalog.settlementLanes
         requests += state.supplyDecisions.compactMap(\.route)
         if let site = catalog.projects[port], state.markets[port]?.project?.isComplete(site) == true {
             requests.append(site.export)
         }
         for lane in requests where lane.origin == port && lane.destination != port {
-            guard state.closedCustomer(for: lane, catalog: catalog) == nil else { continue }
+            guard !state.withdrawn(lane, catalog: catalog) else { continue }
             let premiums = catalog.registry.map { state.premiums(for: lane, registry: $0) } ?? []
             guard !state.liveEvents.contains(where: { $0.suspends(lane, at: state.currentTime) }),
-                  let book = try? state.pricing(at: lane.destination, for: lane.commodity, catalog: catalog),
-                  let offer = FreightOffer(lane: lane, time: state.currentTime, premiums: premiums),
+                  let offer = FreightOffer(lane: lane, time: state.currentTime, premiums: premiums) else { continue }
+            if catalog.construction(for: lane) != nil {
+                board.offers.append(offer)
+                continue
+            }
+            guard let book = try? state.pricing(at: lane.destination, for: lane.commodity, catalog: catalog),
                   book.warehouseRoom >= lane.quantity else { continue }
             let reserve = min(book.rule.storageCapacity, lane.reserve ?? book.rule.targetStock)
             guard Int128(reserve) * 1_000 - Int128(book.listing.stockMilli) >= Int128(lane.quantity) * 1_000 else { continue }
@@ -276,6 +280,9 @@ extension GameState {
     func checkReservation(_ offer: FreightOffer, at departure: GameTime, catalog: GameCatalog) throws {
         if let plant = closedCustomer(for: offer.lane, catalog: catalog) {
             throw CommandRejection(.offerUnavailable, "\(plant.name) closed. This work has been withdrawn.")
+        }
+        if let issue = settlementWithdrawal(offer.lane, catalog: catalog) {
+            throw CommandRejection(.offerUnavailable, issue)
         }
         guard !withdrawn(offer.lane, catalog: catalog),
               offer.origin == player.currentStation, offer.isOpen(at: departure),

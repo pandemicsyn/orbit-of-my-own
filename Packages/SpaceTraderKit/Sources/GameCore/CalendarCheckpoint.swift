@@ -7,6 +7,7 @@ struct CalendarCheckpoint {
     let listings: [StationID: [CommodityID: MarketListing]]
     let history: [WorldEvent]
     let projects: [StationID: ProjectProgress]
+    let settlements: [StationID: SettlementProgress]
     let supply: [SupplyDecision]
     let campaigns: [CampaignRun]
 
@@ -15,6 +16,7 @@ struct CalendarCheckpoint {
         index = calendar.index
         listings = state.markets.mapValues(\.listings)
         projects = state.markets.compactMapValues(\.project)
+        settlements = state.markets.compactMapValues(\.settlement)
         supply = state.supplyDecisions
         campaigns = state.campaigns
         history = calendar.history.map { $0.marketCopy(offset: -state.currentTime.elapsedSeconds) }
@@ -42,10 +44,11 @@ extension GameState {
     mutating func skipRepeatedCycles(
         through target: GameTime, calendar: WorldCalendar, checkpoints: inout [CalendarCheckpoint]
     ) {
+        guard !markets.values.contains(where: { $0.settlement?.nextReview != nil }) else { return }
         let current = CalendarCheckpoint(state: self, calendar: calendar)
         guard let past = checkpoints.last(where: {
             $0.listings == current.listings && $0.history == current.history &&
-            $0.projects == current.projects && $0.supply == current.supply && $0.campaigns == current.campaigns
+            $0.settlements == current.settlements && $0.projects == current.projects && $0.supply == current.supply && $0.campaigns == current.campaigns
         }) else {
             checkpoints.append(current)
             return

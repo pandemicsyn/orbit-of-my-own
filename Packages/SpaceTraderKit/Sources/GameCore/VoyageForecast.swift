@@ -27,6 +27,8 @@ extension MarketState {
         let credits = contract.payout(at: lastUpdatedAt)
         if let site = catalog.project(for: contract) {
             build(site, with: contract, credits: credits)
+        } else if catalog.construction(for: contract.lane) != nil {
+            settlement?.fit(quantity: contract.quantity, credits: credits, at: lastUpdatedAt)
         } else {
             listings[contract.commodity]?.stockMilli += contract.quantity * 1_000
         }
@@ -100,7 +102,7 @@ public extension GameState {
                 do {
                     var projected = self
                     projected.markets[destination] = warehouse
-                    if !changes.isEmpty, let pickup = markets[origin] {
+                    if let pickup = markets[origin], !changes.isEmpty || pickup.settlement?.nextReview != nil {
                         projected.markets[origin] = try pickup.projected(to: departure, changes: changes, catalog: catalog, events: liveEvents)
                     }
                     guard offer.destination == destination else {

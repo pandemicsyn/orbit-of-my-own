@@ -499,6 +499,7 @@ public enum GameContent {
         catalog.supplyPrograms = network.supplyPrograms
         catalog.industries = network.industries
         catalog.workshops = [network.spindleRoom]
+        catalog.settlements = network.settlementPlans
         catalog.expansions = [network.expansion]
         if registration {
             catalog.firstRegistration = ship

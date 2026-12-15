@@ -175,7 +175,9 @@ public extension GameState {
                 default: return false
                 }
             }
-            let news = displacedCrew(at: origin, catalog: catalog) ?? event?.headline
+            let transfer = transfers(from: origin, catalog: catalog) ?? displacedCrew(at: origin, catalog: catalog)
+            let hiring = crewCall(to: route.destination, catalog: catalog)
+            let news = transfer ?? hiring ?? event?.headline
             let rush = news != nil
             let long = route.service == .longRange
             let seed = rotation &+ (UInt64(index) &* 17)
@@ -193,7 +195,7 @@ public extension GameState {
                 let contact = index >= crews && slot == 2 ? 1 : slot
                 let lead = network.contacts[(offset + contact) % network.contacts.count]
                 guard !served.contains(lead.id) else { return nil }
-                let label = [lead.role, route.purpose, route.shift][slot]
+                let label = slot < 2 ? (transfer ?? hiring ?? (slot == 0 ? lead.role : route.purpose)) : route.shift
                 // Solo travelers only need a carry-on. Some crews share a
                 // tool case. Others need the freight rack to fit everyone.
                 let shared = size >= 3 && (seed / 5 + UInt64(slot)) % 3 != 0

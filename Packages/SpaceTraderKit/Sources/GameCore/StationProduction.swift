@@ -111,6 +111,16 @@ extension MarketState {
     func productionLines(in catalog: GameCatalog) -> [ProductionLine] {
         var lines = operatingLine(in: catalog).map { [$0] } ?? []
         for site in catalog.workshops where site.station == station { lines.append(site.recipe) }
+        if let extra = shift(in: catalog) {
+            if let index = lines.firstIndex(where: { $0.input == extra.input && $0.output == extra.output }) {
+                let shared = lines[index]
+                lines[index] = ProductionLine(input: shared.input, output: shared.output,
+                                              inputMilliPerDay: shared.inputMilliPerDay + extra.inputMilliPerDay,
+                                              outputPerInput: shared.outputPerInput, inputPerBatch: shared.inputPerBatch)
+            } else {
+                lines.append(extra)
+            }
+        }
         return lines
     }
 

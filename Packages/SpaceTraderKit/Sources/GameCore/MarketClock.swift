@@ -124,11 +124,13 @@ extension GameState {
         if currentTime != time || markets.values.contains(where: { $0.lastUpdatedAt != time }) {
             try advanceMarkets(to: time, catalog: catalog)
         }
-        // Response orders carry their own clock and can open mid-board.
-        if world != nil {
-            var latest = board
-            latest.refreshCalls(in: self)
-            board = latest
+        // A new production shift can retire work between board postings.
+        // Keep the posted time and terms of every unaffected quote.
+        var latest = board
+        if !catalog.settlements.isEmpty {
+            latest.offers.removeAll { settlementWithdrawal($0.lane, catalog: catalog) != nil }
         }
+        if world != nil { latest.refreshCalls(in: self) }
+        board = latest
     }
 }

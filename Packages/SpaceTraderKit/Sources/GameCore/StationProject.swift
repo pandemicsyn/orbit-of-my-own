@@ -85,7 +85,7 @@ public struct ProjectProgress: Codable, Equatable, Sendable {
 extension GameCatalog {
     var standingLanes: [FreightLane] {
         freightLanes + industries.map(\.replacement) + projects.values.sorted { $0.id < $1.id }.map(\.export) +
-            supplyPrograms.flatMap { [$0.successful, $0.alternate] }
+            supplyPrograms.flatMap { [$0.successful, $0.alternate] } + settlementLanes
     }
 
     public func project(for offer: FreightOffer) -> StationProject? {
@@ -97,6 +97,10 @@ extension GameCatalog {
 extension MarketState {
     func accepts(_ lane: FreightLane, commission: CaptainCommission?, catalog: GameCatalog) -> Bool {
         guard lane.destination == station else { return false }
+        if let plan = catalog.settlements[station], plan.construction.id == lane.id {
+            return lane.origin == plan.construction.origin && lane.commodity == plan.construction.commodity &&
+                lane.quantity == plan.construction.quantity && settlement?.phase == .funded
+        }
         if let site = catalog.projects[station], let stage = site.stage(for: commission) {
             let index = project?.deliveries.count ?? 0
             return site.stages.indices.contains(index) && site.stages[index].id == stage.id &&
@@ -115,7 +119,8 @@ extension MarketState {
     }
 
     func operatingLine(in catalog: GameCatalog) -> ProductionLine? {
-        if let plant = industrySite(in: catalog), let status = industry?.change.status {
+        if let plant = host(in: catalog) {
+            let status = industry?.change.status ?? .operating
             let rate = plant.batchesMilliPerDay * status.percent / 100
             guard rate > 0 else { return nil }
             return ProductionLine(input: plant.input, output: plant.output, inputMilliPerDay: rate * plant.unitsIn,
