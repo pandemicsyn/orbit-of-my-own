@@ -21,6 +21,7 @@ extension EnvironmentValues {
 /// key, so a report never covers the captain's active trading controls.
 struct OrderControls: View {
     let store: GameStore
+    var openCaptains: (() -> Void)?
     let openGuide: () -> Void
     @Environment(\.openOrders) private var open
     @Environment(\.openAccounts) private var accounts
@@ -31,7 +32,7 @@ struct OrderControls: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let compact = proxy.size.width < 700
+            let compact = proxy.size.width < (openCaptains == nil ? 700 : store.canCompress ? 945 : 875)
             HStack(spacing: compact ? 2 : 10) {
                 Button { store.send(.setPaused(!state.isPaused)) } label: {
                     HStack(spacing: 8) {
@@ -94,8 +95,11 @@ struct OrderControls: View {
                     .keyboardShortcut("l", modifiers: .command)
                     .help("Accounts · ⌘L")
                 }
-                if store.canSave {
-                    SaveKey(store: store, compact: compact)
+                if store.canSave && (openCaptains == nil || proxy.size.width >= 470) {
+                    SaveKey(store: store, compact: proxy.size.width < 700)
+                }
+                if let openCaptains {
+                    CaptainsKey(compact: proxy.size.width < 600, open: openCaptains)
                 }
                 SoundKey()
                 GuideKey(open: openGuide)
@@ -213,7 +217,7 @@ struct OrderControls: View {
     }
 }
 
-private struct SaveKey: View {
+struct SaveKey: View {
     let store: GameStore
     let compact: Bool
     @Environment(\.consoleSound) private var console

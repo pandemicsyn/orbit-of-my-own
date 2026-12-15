@@ -102,7 +102,7 @@ Each save is a versioned `Codable` snapshot with these fields.
 - Authoritative mutable game state
 - Random seeds or generator states
 
-The [single-captain game](SHIPS_AND_STARLINERS.md) uses schema version 5 in `SpaceTrader/captain-v5.json`. It stores the license, paid work by freight ID, private commissions, correspondence, ships, berth assignments, equipment, passage or flight, orders and receipts. The [System Wire](WORLD_EVENTS.md) keeps its seed, next slot, up to 24 stories, funded orders, deliveries and observed bid samples. A captain’s lifetime record survives the rotation of both receipts and Wire stories.
+Each [captain](CAPTAIN_SAVES.md) has an independent schema version 5 save. It stores the license, paid work by freight ID, private commissions, correspondence, ships, berth assignments, equipment, passage or flight, orders and receipts. The [System Wire](WORLD_EVENTS.md) keeps its seed, next slot, up to 24 stories, funded orders, deliveries and observed bid samples. A captain’s lifetime record survives the rotation of both receipts and Wire stories.
 
 [OfflineReconciler](Packages/SpaceTraderKit/Sources/GamePersistence/OfflineReconciler.swift) calls [GameState.restored(in:)](Packages/SpaceTraderKit/Sources/GameCore/GameState.swift) before applying elapsed time, even when the clock is paused. It works on a copy and publishes it only after the checks succeed.
 
@@ -110,7 +110,7 @@ The [single-captain game](SHIPS_AND_STARLINERS.md) uses schema version 5 in `Spa
 2. Evaluate new introductions against the captain’s existing work. Verify standing, correspondence, the Wire, and authority to continue the queued orders.
 3. Validate signed terms, refresh unsigned postings at their original dates and stop changed orders. Only then can the normal time command advance the simulation.
 
-[GameStore](SpaceTrader/App/GameStore.swift) preserves [a recovery copy](BUILDING.md#save-recovery) before a new captain can replace an unreadable or rejected save. Older versions keep their own files.
+[CaptainLibrary](SpaceTrader/App/CaptainLibrary.swift) owns the active [GameStore](SpaceTrader/App/GameStore.swift) across windows. It prepares the destination in a separate store, checkpoints the active game and saves the selection before retiring the previous store. Listing saves never advances them. The first captain keeps `captain-v5.json`. A new signature creates its own file and [preserves unreadable saves](BUILDING.md#save-recovery).
 
 ## State and command flow
 

@@ -249,9 +249,10 @@ Persistence uses a versioned JSON save in Application Support:
 - On load, the platform layer converts elapsed wall time into an explicit time-advance command.
 - Cap an idle docked absence at 365 game days. Honor scheduled departure waits, approved trades and intermediate landings. Advance a licensed captain’s approved voyage through any paid connections to the final arrival, or as far as elapsed time allows. Checkpoint the current wall time to prevent duplicate settlement.
 - Return an offline summary including elapsed time and any arrival. The destination receipt reflects the actual settlement and current bids.
-- Corrupt or unsupported saves produce a recoverable error and retain the option to begin a new game; they do not crash.
+- A [captain switch](CAPTAIN_SAVES.md) checkpoints the active career and applies offline time to the chosen one. Paused careers stay frozen. An unsigned draft leaves the previous signed career selected on disk.
+- Corrupt or unsupported saves stay in place. A failed switch leaves the active game open. If the selected file cannot be restored on launch, the license office offers another save or a fresh start.
 
-Version 5 stores the license, standing, personal log, private work, ship register, lockers, active itinerary, current leg, pause state, market alerts, orders log and ledger in `SpaceTrader/captain-v5.json`. Older save files stay in place. Save coding and offline calculations can be exercised without waiting in real time.
+Version 5 stores the license, standing, personal log, private work, ship register, lockers, active itinerary, current leg, pause state, market alerts, orders log and ledger in a separate file for each captain. Older save files stay in place. Save coding and offline calculations can be exercised without waiting in real time.
 
 ## Shared contract additions
 

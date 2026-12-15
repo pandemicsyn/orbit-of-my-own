@@ -12,6 +12,7 @@ private enum GamePanel {
 
 struct ContentView: View {
     let store: GameStore
+    var captains: CaptainLibrary?
     var startInDock = false
     #if os(macOS)
     var companion: GameCompanion?
@@ -23,6 +24,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.appearsActive) private var appearsActive
     @State private var showingSound = false
+    @State private var showingCaptains = false
     @State private var navigation = GameNavigation()
     @State private var panel: GamePanel?
     @State private var orders: (id: UUID, request: OrdersRequest)?
@@ -35,16 +37,16 @@ struct ContentView: View {
         }
     }
 
-    var body: some View {
+    private var consoleDeck: some View {
         VStack(spacing: 0) {
             if !store.needsLicense {
                 // A paused clock cannot invalidate stale iPad accessibility
                 // targets after the mixer closes. Refresh just this strip.
-                OrderControls(store: store) {
+                OrderControls(store: store, openCaptains: captainsAction) {
                     if case .guide = panel { closePanel() }
                     else { console(STOpen); panel = .guide }
                 }
-                .id(showingSound)
+                .id(showingSound || showingCaptains)
             }
             game
         }
@@ -75,36 +77,63 @@ struct ContentView: View {
                 }
             }
         }
-        .environment(\.consoleSound, console)
-        .environment(\.portGuide, store.guide)
-        .preferredColorScheme(.dark)
-        #if os(macOS)
-        .background {
-            if let companion {
-                CompanionWindow(companion: companion, reviewing: orders != nil) {
-                    showingSound = false
-                    guard orders == nil, !store.needsLicense else { return }
-                    presentOrders(.desk)
+    }
+
+    private var captainsAction: (() -> Void)? {
+        guard captains != nil else { return nil }
+        return openCaptains
+    }
+
+    var body: some View {
+        consoleDeck
+            .disabled(showingCaptains)
+            .accessibilityHidden(showingCaptains)
+            .overlay {
+                if showingCaptains, let captains {
+                    CaptainsPanel(library: captains) {
+                        console(STClose)
+                        showingCaptains = false
+                    }
                 }
             }
-        }
-        #endif
-        .onChange(of: phase == .active && appearsActive, initial: true) { _, active in
-            if active { GameSound.shared.focus(store, window: windowID) }
-            else { GameSound.shared.release(window: windowID) }
-        }
-        .onChange(of: phase == .active && appearsActive && store.state.needsSupplyReview, initial: true) { _, ready in
-            // A menu-bar refresh or an unattended itinerary is not a port call.
-            if ready && store.state.needsSupplyReview { store.send(.reviewSupply) }
-        }
-        .onDisappear {
-            GameSound.shared.release(window: windowID)
-            orders = nil
+            .environment(\.consoleSound, console)
+            .environment(\.portGuide, store.guide)
+            .preferredColorScheme(.dark)
             #if os(macOS)
-            if companion != nil { store.endOrderReview(windowID); return }
+            .background {
+                if let companion {
+                    CompanionWindow(companion: companion, reviewing: orders != nil) { request in
+                        showingSound = false
+                        if request == .captains { openCaptains(); return }
+                        showingCaptains = false
+                        guard orders == nil, !store.needsLicense else { return }
+                        presentOrders(.desk)
+                    }
+                }
+            }
             #endif
-            store.hideWindow(windowID)
-        }
+            .onChange(of: phase == .active && appearsActive, initial: true) { _, active in
+                if active { GameSound.shared.focus(store, window: windowID) }
+                else { GameSound.shared.release(window: windowID) }
+            }
+            .onChange(of: phase == .active && appearsActive && store.state.needsSupplyReview, initial: true) { _, ready in
+                // A menu-bar refresh or an unattended itinerary is not a port call.
+                if ready && store.state.needsSupplyReview { store.send(.reviewSupply) }
+            }
+            .onDisappear {
+                GameSound.shared.release(window: windowID)
+                orders = nil
+                #if os(macOS)
+                if companion != nil { store.endOrderReview(windowID); return }
+                #endif
+                store.hideWindow(windowID)
+            }
+    }
+
+    private func openCaptains() {
+        guard captains?.store === store else { return }
+        console(STOpen)
+        showingCaptains = true
     }
 
     private func presentOrders(_ request: OrdersRequest) {
@@ -122,7 +151,7 @@ struct ContentView: View {
     private var game: some View {
         ZStack {
             if store.needsLicense, let registry = store.catalog.registry {
-                CaptainRegistry(store: store, registry: registry)
+                CaptainRegistry(store: store, registry: registry, captains: captains, openCaptains: openCaptains)
                     .transition(surfaceTransition)
             } else if let shift = store.state.beltFlight, let region = store.catalog.belt {
                 BeltFlightView(store: store, region: region, run: shift)
@@ -172,7 +201,7 @@ struct ContentView: View {
         .environment(\.openRefit, RefitOpener { id, fit in
             navigate { navigation.outfit(id, fit: fit, in: store.state) }
         })
-        .environment(\.berthObscured, panel != nil || orders != nil || showingSound || store.state.isPaused)
+        .environment(\.berthObscured, panel != nil || orders != nil || showingSound || showingCaptains || store.state.isPaused)
         .disabled(panel != nil)
         .accessibilityHidden(panel != nil)
         .overlay {

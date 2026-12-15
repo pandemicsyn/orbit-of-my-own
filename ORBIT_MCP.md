@@ -14,7 +14,7 @@ The game chooses among six authored scenarios, varies the demand and timing, and
 ## Connect a Mac agent
 
 1. Launch the build you intend to play and sign in as a captain. Open **System Wire → books → Agents**.
-2. Select the least access you need. The switch starts at **Off** each launch. The grant applies to local clients running under your Mac account. It stays active in the menu bar until you switch it off or quit.
+2. Select the least access you need. The switch starts at **Off** each launch. The grant applies to local clients running under your Mac account. Closing the window keeps the connection open in the menu bar. Choosing **Off**, quitting or switching captains ends it.
 3. Select **Copy MCP configuration**. Add the `orbit` entry to your client's local server configuration. If it asks for individual fields, use the copied `command` as the executable and the single argument `--orbit-mcp`. Keep the path intact, including spaces. Copy again if you move the app.
 4. Connect the client. Try *“Use Orbit to show me today's Machinery prices at Mars and Ceres.”* For a surprise, enable **Game Master** and try *“Ask Orbit for one system event in the next 100 game years. Tell me only whether it was accepted.”*
 
@@ -24,9 +24,11 @@ The game includes the helper. There is no separate server install, account, list
 | --- | --- | --- |
 | Observer | `get_universe` | A read shows public market prices, routes, withdrawn work, ships, industrial sites, installed pack revisions, live headlines and supported licenses. It excludes the wallet, personal details, seed and unpublished schedule. |
 | Game Master | Observer plus `validate_content`, `simulate_scenario` and `commission_surprise` | Validation and simulation use copies. An accepted surprise writes one reservation with an approved supplier choice. |
-| World Builder | Game Master plus `install_content_pack` | A valid submission waits for **Review pack → Install pack** in the game. Switching access or quitting discards pending submissions. |
+| World Builder | Game Master plus `install_content_pack` | A valid submission waits for **Review pack → Install pack** in the game. Changing access, quitting or switching captains discards pending submissions. |
 
 Only the running game writes saves. Turning access off cancels checks in progress. A confirmed reservation survives disconnection, quit and reload. Open **Surprises** to cancel it, including when the original client is gone.
+
+In builds with [multiple saves](CAPTAIN_SAVES.md), each captain has a separate universe. Starting or resuming another career leaves access **Off**. Rehearsals and pending proposals expire. Accepted bookings and installed packs stay in their original universe. Request IDs prevent duplicate bookings within one career only.
 
 ## Install the agent skills
 
@@ -69,8 +71,8 @@ Pass this object as the arguments to `commission_surprise`. Choose a fresh `requ
 
 - Use 1–100 whole game years. The editor budgets 365 days per year and reserves a commercial system report after the opening sequence. Storms keep their slots. A short window can have no eligible edition.
 - The local editor does the private authoring. The tool accepts constraints only. The receipt contains `id`, `acceptedAt`, `withinGameYears` and `status`. It never returns the subject, supplier, unpublished text or release date. Local saves contain the story, so inspecting the save can spoil it.
-- Retry an interrupted request with the same ID and terms. The game returns the original receipt with its current status, including after cancellation. Reusing an ID with different terms fails. Only one surprise can wait at a time. The career keeps up to 64 receipts including cancellations.
-- If the game is closed or access is off, open the game and check the grant. A failed check, no qualifying slot or failed save leaves the request unbooked. An interrupted connection can lose the reply to a successful save, so retry with the original ID.
+- Retry an interrupted request in the same career with the same ID and terms. The game returns the original receipt with its current status, including after cancellation. Reusing an ID with different terms fails. Only one surprise can wait at a time. The career keeps up to 64 receipts including cancellations.
+- If the game is closed or access is off, open the game and check the grant. A failed check, no qualifying slot or failed save leaves the request unbooked. If the reply was lost during a captain switch, return to the original career before retrying.
 
 ## Author an open story
 

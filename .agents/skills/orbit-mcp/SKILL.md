@@ -11,7 +11,7 @@ Match the call to what the captain asked for. A request to brainstorm, estimate 
 
 Use the client's Orbit tools. If missing, have the captain run the Mac game, open a career, choose **System Wire → books → Agents**, set the minimum grant and use **Copy MCP configuration** in their client. Keep the copied executable path intact and pass `--orbit-mcp` as one argument. The app hosts the career and the helper speaks stdio. Installing this skill only adds instructions.
 
-Access starts **Off** each launch and applies to local clients under that Mac account. The game can stay in the menu bar. If access fails, explain the needed grant and stop before the denied call. Never open a save, probe a socket, change a grant or start another career to get around a limit. A disconnected agent can still draft JSON. Mark it untested.
+Access starts **Off** each launch and applies to local clients under that Mac account. The game can stay in the menu bar. Switching captains disconnects clients and clears pending reviews and simulation baselines. Read the world again after a switch. A booking ID is unique only within one career. Confirm the original career is active before retrying a lost reply across sessions. Never replay a booking or proposal into another save. If access fails, explain the needed grant and stop before the denied call. Never open a save, probe a socket, change a grant or start another career to get around a limit. A disconnected agent can still draft JSON. Mark it untested.
 
 Use the live tool schemas (MCP `tools/list`) for supported fields. A tool can be listed while permission is off. Check the response for `isError` before reading `structuredContent`.
 

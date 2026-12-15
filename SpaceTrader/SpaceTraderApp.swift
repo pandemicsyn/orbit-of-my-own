@@ -1,4 +1,3 @@
-import GameContent
 import SwiftUI
 
 @main
@@ -21,41 +20,42 @@ enum OrbitLaunch {
 @MainActor
 struct SpaceTraderApp: App {
     @Environment(\.scenePhase) private var scenePhase
+    @State private var captains: CaptainLibrary
     #if os(macOS)
     @State private var companion: GameCompanion
     @Environment(\.openWindow) private var openWindow
-    #else
-    @State private var store: GameStore
     #endif
 
     init() {
-        var scenario = GameContent.newCareer
-        scenario.initialState.worldSeed = UInt64.random(in: .min ... .max)
-        let store = GameStore(scenario: scenario)
+        let captains = CaptainLibrary()
+        _captains = State(initialValue: captains)
         #if os(macOS)
-        _companion = State(initialValue: GameCompanion(store: store))
-        #else
-        _store = State(initialValue: store)
+        _companion = State(initialValue: GameCompanion(currentStore: { captains.store }))
         #endif
     }
 
     var body: some Scene {
         #if os(macOS)
         WindowGroup(id: GameCompanion.gameID) {
-            ContentView(store: companion.store, companion: companion)
+            ContentView(store: captains.store, captains: captains, companion: companion)
+                .id(ObjectIdentifier(captains.store))
                 .frame(minWidth: 600, minHeight: 540)
         }
         .defaultSize(width: 1_140, height: 780)
-        #if DOCK_TOUR
         .commands {
+            CommandGroup(after: .appSettings) {
+                Button("Captains…") { companion.showGame(.captains) }
+                    .keyboardShortcut("k", modifiers: [.command, .option])
+            }
+            #if DOCK_TOUR
             CommandGroup(after: .windowArrangement) {
                 Button("Try Another Captain") { openWindow(id: "captain-preview") }
                     .keyboardShortcut("k", modifiers: [.command, .shift])
                 Button("Dock Tour") { openWindow(id: "dock-tour") }
                     .keyboardShortcut("9", modifiers: .command)
             }
+            #endif
         }
-        #endif
         .onChange(of: scenePhase, initial: true) { _, phase in
             companion.update(phase: phase, openWindow: openWindow)
         }
@@ -74,9 +74,11 @@ struct SpaceTraderApp: App {
         #endif
         #else
         WindowGroup {
-            ContentView(store: store)
+            ContentView(store: captains.store, captains: captains)
+                .id(ObjectIdentifier(captains.store))
         }
         .onChange(of: scenePhase) { _, phase in
+            let store = captains.store
             switch phase {
             case .active:
                 store.startClock()

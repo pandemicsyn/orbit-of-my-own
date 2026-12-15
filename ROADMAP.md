@@ -14,6 +14,8 @@ The separate [Orbit Evolution Roadmap](ORBIT_EVOLUTION_ROADMAP.md) covers perman
 
 **Playable.** Open at Ceres with an [Interplanetary Merchant License](CAPTAINS_AND_EVENTS.md#captain-registration). Pick a name, callsign, one of ten portraits, a homeworld and a background, or randomize a draft and sign. The license appears on contracts, passenger tickets and the captain’s log. Tap the portrait or press **⌘K** to check messages and standing.
 
+**Saved captains.** In a source build, open [Captains](CAPTAIN_SAVES.md) to start another universe, keep a second career paused or resume an earlier flight.
+
 **Independent Trader** has [two origins](CAPTAINS_AND_EVENTS.md#two-ways-to-become-an-independent-trader). An Earther leaves the Terran Navy to cruise the system on their own timetable. A young captain turns down a berth in the family’s two-ship trading fleet to start a business of their own. Both get the same extra starting capital. Each brings a different voice on the radio and a personal reason to make a trip.
 
 ### The first regular customers

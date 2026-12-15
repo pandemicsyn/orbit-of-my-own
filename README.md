@@ -30,8 +30,11 @@ or press **⌘L** to [compare runs](CORE_LOOP_SPEC.md#arrival-and-accounts) by p
 The game saves as you play. Use **Save now** (⌘S) to take an extra checkpoint
 or **Pause** (⌘P) to freeze time, even while away. On Mac, close the game
 window and follow the flight from the [menu bar](MENU_BAR.md).
-See [how to start a new captain on Mac](BUILDING.md#start-a-new-captain-on-mac)
-to keep an existing run while trying another origin.
+
+In a source build, open **⚙ Captains → New Captain** to try another origin.
+Choose **Switch** to return to a [saved captain](CAPTAIN_SAVES.md). On Mac,
+**⌥⌘K** opens the same list. Pause first if you want to freeze a career
+while you play another. The [beta.12 download uses one save](BUILDING.md#start-a-new-captain-on-mac).
 
 Finish a delivery and open **System Wire → books → Surprises**
 to [commission a hidden event](ORBIT_MCP.md). Your response can establish a
@@ -76,8 +79,9 @@ local clients running under your Mac account can do.
 - **World Builder** can also propose custom content. You review and install each pack
   yourself in **Agents**.
 
-Closing the window leaves the game running in the menu bar. Choose **Off** or quit
-the game to disconnect agents. Booked events and installed packs stay in your career.
+Closing the window leaves the game running in the menu bar. Switching captains,
+choosing **Off** or quitting disconnects agents. Booked events and installed
+packs stay with the captain who approved them.
 
 ## Play from source
 

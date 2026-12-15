@@ -1281,17 +1281,22 @@ struct OrbitLibraryTests {
 
 extension SpaceTraderTests {
     @MainActor
-    func firstWire() throws -> GameStore {
-        var scenario = GameContent.coreLoop
+    func firstWire(in source: GameScenario = GameContent.coreLoop) throws -> GameStore {
+        var scenario = source
         scenario.initialState.worldSeed = 31
         let store = GameStore(scenario: scenario, repository: nil, clock: FixedClock(now: 200))
+        if var license = store.catalog.registry?.draft() {
+            license.origin = .dockworker
+            try #require(store.send(.signLicense(license)).wasAccepted)
+        }
+        let ship = try #require(store.state.player.activeShip)
         let job = try #require(store.state.board.offers.first { $0.destination == mars && $0.commodity == water })
         let parts = CommodityID(rawValue: "commodity.machinery")
-        #expect(store.send(.sell(commodity: parts, quantity: 1, station: ceres, ship: shipID)).wasAccepted)
-        #expect(store.send(.buy(commodity: water, quantity: 8, station: ceres, ship: shipID)).wasAccepted)
-        #expect(store.send(.signAndDepart(offer: job.id, burnProfile: .economy, ship: shipID)).wasAccepted)
+        try #require(store.send(.sell(commodity: parts, quantity: 1, station: ceres, ship: ship)).wasAccepted)
+        try #require(store.send(.buy(commodity: water, quantity: 8, station: ceres, ship: ship)).wasAccepted)
+        try #require(store.send(.signAndDepart(offer: job.id, burnProfile: .economy, ship: ship)).wasAccepted)
         let arrival = try #require(store.state.activeJourney?.arrivesAt)
-        #expect(store.send(.advanceTime(to: arrival)).wasAccepted)
+        try #require(store.send(.advanceTime(to: arrival)).wasAccepted)
         return store
     }
 

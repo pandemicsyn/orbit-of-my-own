@@ -173,6 +173,6 @@ A strike can stop new heavy contracts. Tank fuel, ordinary spot trades, standby 
 
 ## Saves and playtests
 
-This build starts a fresh captain in `SpaceTrader/captain-v5.json` under Application Support. Older saves stay in place. The game currently has a single pilot. [Scheduled trading](ECONOMY_PLAN.md#trading-while-away) lets you authorize up to three flights aboard the same ship. Cancel pending orders before changing hulls or buying passage. Hired crews and indefinitely repeating orders remain in the [design plan](CAPTAINS_AND_EVENTS.md#5-delivery-sequence-and-tests).
+Each [saved captain](CAPTAIN_SAVES.md) is the only pilot in their universe. Ships parked at other ports stay with that captain. [Scheduled trading](ECONOMY_PLAN.md#trading-while-away) lets you authorize up to three flights aboard the same ship. Cancel pending orders before changing hulls or buying passage. Hired crews and indefinitely repeating orders remain in the [design plan](CAPTAINS_AND_EVENTS.md#5-delivery-sequence-and-tests).
 
 The [build guide](BUILDING.md) includes a reproducible career run, dealer and route surveys, and save checks. The [art register](ArtSource/SHIPS.md) lists the original ship, liner and cargo sprites. See [builder equipment](ArtSource/SHIP_SYSTEMS.md) for the eight new parts and [Adding a ship](ADDING_SHIPS.md) for the catalog workflow.

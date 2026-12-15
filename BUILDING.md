@@ -52,8 +52,11 @@ SPACE_TRADER_ECONOMY_SWEEP=1 SPACE_TRADER_ORBIT_SWEEP=1 swift test -c release --
 
 ## Start a new captain on Mac
 
-The **beta.12** download loads one save. You can keep an old career by giving
-its file a different name while the game is closed.
+In the source build, use [**Captains → New Captain**](CAPTAIN_SAVES.md) from the gear in the game or the license office. On Mac, **⌥⌘K** opens Captains. Sign a license to save the new universe. Use **Switch** to go back. The first career stays in place.
+
+### Only for the beta.12 download
+
+Beta.12 loads one save. If you’re still playing that version, you can keep an old career by giving its file a different name while the game is closed. Skip this workaround if the gear already opens **Captains**.
 
 1. Choose **Pause**, press **⌘S** and confirm the game shows **Saved**. Quit with **⌘Q**. Closing the window leaves Orbit running in the menu bar.
 2. In Finder, press **⇧⌘G** and enter `~/Library/Containers/com.pandemicsyn.SpaceTrader/Data/Library/Application Support/SpaceTrader/`.
@@ -63,13 +66,13 @@ its file a different name while the game is closed.
 
 ## Save recovery
 
-The app writes `SpaceTrader/captain-v5.json` in Application Support after the first signature. Older save files stay in place. An unsigned draft has no saved balance or running clock.
+The first signature creates `SpaceTrader/captain-v5.json` in Application Support. The source build recognizes that name automatically. Additional captains use separate [local save files](CAPTAIN_SAVES.md#local-saves). Back up the whole `SpaceTrader` folder with the game closed to keep the selection and all careers together. An unsigned draft has no saved balance or running clock.
 
 The optional `contentPacks` field pins each career’s [Wire library](ORBIT_CONTENT.md). An existing v5 save acquires the bundled definitions on its next successful checkpoint. Restore validates all pinned revisions before advancing offline time.
 
-Optional `commissions` and `supplierHistory` records preserve [private bookings and lasting decisions](ORBIT_MCP.md). Keep the contents of saves out of public logs and bug reports. The access grant and unapproved proposals last only for the current Mac session.
+Optional `commissions` and `supplierHistory` records preserve [private bookings and lasting decisions](ORBIT_MCP.md). Keep the contents of saves out of public logs and bug reports. Switching captains, changing access or quitting ends the current Mac agent session and clears its pending proposals.
 
-If the current file cannot be restored, the license office shows a warning. Signing a new captain first copies the rejected file beside it as `captain-v5.recovery-<UUID>.json`. A failed copy leaves the original intact and blocks writes until the copy succeeds. These files may contain the captain’s name and callsign. Use a disposable test repository when checking recovery.
+If the selected career cannot be restored, the license office shows a warning. Open **Captains** to choose a different one. Signing creates a separate save and leaves the rejected file untouched. The list ignores earlier schemas, beta.12 recovery copies and renamed backups. Use a disposable folder when checking recovery.
 
 ## Isolated native tests
 
@@ -98,12 +101,12 @@ swift test --package-path Packages/SpaceTraderKit --filter MerchantCareerTests
 
 ## Port control guide checks
 
-Use the isolated, silent build above with a fresh bundle ID for each new captain. The guide stores its switch and delivered topics in the app’s preferences, separately from the captain save. An existing signed captain without those preferences starts with hints off. Temporary captains have independent, in-memory progress.
+Use the isolated, silent build above. The guide keeps a separate preference and history for each captain. The first captain keeps the original preference key. An existing signed captain without those preferences starts with hints off. Temporary captains have independent, in-memory progress.
 
 1. With **Port control hints** on, sign at Ceres. Compare the highlighted spare sale with the hold. Sell the spare, load the job and compare burns. Change burns and check the reserve against the quote. Only the trade and departure keys should commit anything.
 2. Schedule a route, check the cap and close without approving. Depart manually, change speed, then compare the arrival hint to the receipt. Try a second run with extra cargo. Check the warehouse bid and **Keep aboard** before selling.
 3. On a fresh run, dismiss one hint and revisit its desk. Select a commodity, open **Limit buy**, and visit **Ship → Outfitter**. Check that only one hint shows at a time. **Skip guide** and relaunch. Open **?** or **⌘/**, read each chapter, switch hints back on and check that dismissed topics stay quiet. **Restart hints** should bring back the current topic without changing the draft or balance.
-4. Switch hints off before signing another license. Confirm they stay off across launch. With hints enabled, suspend during flight and return after docking. Check that the offline report takes priority and no hint plays on resume.
+4. Turn off hints for one captain. Sign another license with hints enabled, switch between the two and relaunch. Confirm each keeps their choice. With hints enabled, suspend during flight and return after docking. Check that the offline report takes priority and no hint plays on resume.
 5. Repeat on Mac, portrait and landscape iPad, and a compact window. Check keyboard navigation, VoiceOver labels, large text and Reduce Motion. The brackets should never intercept input or pulse.
 
 ## Campaign playtest

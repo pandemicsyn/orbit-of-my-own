@@ -8,6 +8,8 @@ Click the orbit beside the clock. **Open game** brings a game window forward, re
 
 The SwiftUI dashboard lives in a transient AppKit popover. It shares the main game’s store and never takes audio focus. When neither view is active, the store checkpoints once and stops ticking. The next visit accounts for elapsed time, including Mac sleep. At a berth with no orders, one real day is one game day. Travel and approved orders run at one game day per second while away. The [usual offline limits](Packages/SpaceTraderKit/Sources/GamePersistence/OfflineReconciler.swift) apply. Dock time is capped at 365 game days. A booked trip stops at arrival. Finished orders pause for a decision. An [interrupted route](ORBIT_CAMPAIGNS.md#orders-during-a-disruption) returns to dock pace, so deadlines and markets keep moving until the captain pauses.
 
+Open [**Captains**](CAPTAIN_SAVES.md) in the game with **⌥⌘K**, even if the main window is closed. Switching changes the captain shown in the dashboard and every game window. Inactive captains catch up when reopened unless paused.
+
 ## Quick check
 
 Use a [separate test bundle](BUILDING.md#isolated-native-tests) with SILENT_PREVIEW and DOCK_TOUR. Sign a temporary license, pause and close the main window. Reopen from the orbit and confirm the same balance and date. Resume, close both views and wait a few seconds. Check that the dock date has stayed the same and open Orders. Repeat with a queued flight and check that the log contains one arrival.

@@ -18,7 +18,7 @@ For connection help use `orbit-mcp` when available. Independently, the Mac game'
 
 ## Keep a secret
 
-For an authorized, sealed event use `commission_surprise` once. Pass a fresh opaque `requestId`, `scope` of `system`, the requested `withinGameYears` (1–100), `count` of 1 and `lastingOutcomes` of `approved-only`. Retry a lost reply with identical terms and ID. Never work around an existing booking. Honor the requested level of silence, even in progress messages. Say “Booked” only on a confirmed queued receipt. A game year is 365 game days.
+For an authorized, sealed event use `commission_surprise` once. Pass a fresh opaque `requestId`, `scope` of `system`, the requested `withinGameYears` (1–100), `count` of 1 and `lastingOutcomes` of `approved-only`. Retry a lost reply only in the same career, with identical terms and ID. If the captain has changed, leave that request with its original save. Never work around an existing booking. Honor the requested level of silence, even in progress messages. Say “Booked” only on a confirmed queued receipt. A game year is 365 game days.
 
 The game selects the story and date privately. A custom hidden catastrophe is beyond this tool. If secrecy and a specific plot conflict, let the captain choose a sealed local roll or a visible custom proposal before booking anything. Never inspect a save or attempt to deduce the result.
 

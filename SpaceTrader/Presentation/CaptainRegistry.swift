@@ -7,16 +7,22 @@ import SwiftUI
 struct CaptainRegistry: View {
     let store: GameStore
     let registry: MerchantRegistry
+    let captains: CaptainLibrary?
+    let openCaptains: () -> Void
     @State private var draft: CaptainLicense
+    @State private var hints: Bool
     @State private var traderStory: CaptainOrigin = .ownName
     @State private var error: String?
     @FocusState private var focus: Field?
     private enum Field { case name, callsign }
 
-    init(store: GameStore, registry: MerchantRegistry) {
+    init(store: GameStore, registry: MerchantRegistry, captains: CaptainLibrary?, openCaptains: @escaping () -> Void) {
         self.store = store
         self.registry = registry
+        self.captains = captains
+        self.openCaptains = openCaptains
         _draft = State(initialValue: registry.draft())
+        _hints = State(initialValue: store.guide.offerOnSigning)
     }
 
     private var independent: Bool { draft.origin == .ownName || draft.origin == .offWatch }
@@ -35,15 +41,41 @@ struct CaptainRegistry: View {
             let width = min(984, max(260, proxy.size.width - (narrow ? 20 : proxy.size.width < 840 ? 32 : 70)))
             let inset: CGFloat = narrow ? 14 : width < 830 ? 18 : 26
             let photo = min(304, narrow ? min(256, width - 2 * inset) : max(246, (width * 0.315).rounded()))
+            let returning = captains?.returnTo != nil
+            let papers: CGFloat = (width < 930 ? 800 : 740) + (returning ? 60 : 0)
             ScrollView {
                 VStack(spacing: 0) {
-                    header(narrow: narrow)
-                    if !narrow, proxy.size.height >= 910,
+                    header(width: width)
+                    if let captains, let previous = captains.returnTo {
+                        DockRule()
+                        HStack(spacing: 12) {
+                            Button {
+                                do { try captains.resume(previous.slot) }
+                                catch { store.reportUnavailableCaptain(error) }
+                            } label: {
+                                Label("Back to \(previous.callsign)", systemImage: "chevron.left")
+                                    .padding(.horizontal, 6)
+                            }
+                            .buttonStyle(StationKeyStyle(expand: false))
+                            .keyboardShortcut(.cancelAction)
+                            .accessibilityIdentifier("license.cancel")
+                            Spacer(minLength: 0)
+                            if width >= 460 {
+                                Text(narrow ? "Unsigned" : "Your new captain is saved when you sign.")
+                                    .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                            }
+                        }
+                        .padding(.horizontal, inset).padding(.vertical, 8)
+                    }
+                    if let notice = store.persistenceNotice {
+                        PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
+                    }
+                    if !narrow, proxy.size.height >= max(910, papers + 125),
                        let station = store.catalog.stations[registry.ceres],
                        let starter, let hull = store.catalog.hulls[starter.hull] {
                         BerthPanorama(station: station, asset: hull.asset,
                                       state: store.state, ship: starter)
-                            .frame(width: width, height: min(width * 0.405, proxy.size.height - 740))
+                            .frame(width: width, height: min(width * 0.405, proxy.size.height - papers))
                             .clipped()
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
@@ -56,11 +88,9 @@ struct CaptainRegistry: View {
                         if !narrow { Rectangle().fill(PortPalette.seam).frame(width: 1) }
                         credentials(compact: width < 895)
                     }
-                    .padding(inset)
+                    .padding(.horizontal, inset)
+                    .padding(.vertical, returning ? 14 : inset)
                     DockRule()
-                    if let notice = store.persistenceNotice {
-                        PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
-                    }
                     if let error {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
                             .font(.callout.weight(.medium)).foregroundStyle(PortPalette.warning).padding(9)
@@ -71,7 +101,7 @@ struct CaptainRegistry: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .clipShape(ClippedPlate(cut: 14))
                 .background(RegistryPlate())
-                .padding(.vertical, narrow ? 10 : 18)
+                .padding(.vertical, narrow || returning ? 10 : 18)
                 .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -88,35 +118,50 @@ struct CaptainRegistry: View {
         .sensoryFeedback(.selection, trigger: draft.origin)
     }
 
-    private func header(narrow: Bool) -> some View {
+    private func header(width: CGFloat) -> some View {
         let title = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
             ?? ProcessInfo.processInfo.processName
-        return HStack(spacing: narrow ? 10 : 16) {
-            RegistrySeal().frame(width: narrow ? 39 : 56, height: narrow ? 39 : 56)
-            VStack(alignment: .leading, spacing: 3) {
-                InstrumentLabel(narrow ? title : "\(title)   /   Ceres Registry", tone: PortPalette.keyLight)
-                    .lineLimit(1).minimumScaleFactor(0.80)
-                Text(narrow ? "Merchant License" : "Interplanetary Merchant License")
-                    .font(.system(size: narrow ? 23 : 31, weight: .heavy).width(.condensed))
-                    .lineLimit(1).minimumScaleFactor(0.72)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            Spacer(minLength: 0)
-            SoundKey()
-            Button {
-                focus = nil
-                draft = registry.randomLicense()
-                if independent { traderStory = draft.origin }
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "dice.fill").font(.system(size: 19))
-                    if !narrow { Text("Randomize") }
+        let narrow = width < 825
+        let stacked = width < 495
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 9)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            HStack(spacing: narrow ? 10 : 16) {
+                RegistrySeal().frame(width: narrow ? 39 : 56, height: narrow ? 39 : 56)
+                VStack(alignment: .leading, spacing: 3) {
+                    InstrumentLabel(narrow ? title : "\(title)   /   Ceres Registry", tone: PortPalette.keyLight)
+                        .lineLimit(1).minimumScaleFactor(0.80)
+                    Text(narrow ? "Merchant License" : "Interplanetary Merchant License")
+                        .font(.system(size: narrow ? 23 : 31, weight: .heavy).width(.condensed))
+                        .lineLimit(1).minimumScaleFactor(0.72)
+                        .accessibilityAddTraits(.isHeader)
                 }
-                .padding(.horizontal, 10)
+                Spacer(minLength: 0)
+                if stacked { SoundKey() }
             }
-            .buttonStyle(StationKeyStyle(expand: false))
-            .accessibilityLabel("Randomize captain")
-            .accessibilityIdentifier("license.randomize")
+            HStack(spacing: narrow ? 8 : 14) {
+                if captains != nil {
+                    CaptainsKey(compact: false) {
+                        focus = nil
+                        openCaptains()
+                    }
+                }
+                if stacked { Spacer(minLength: 0) }
+                else { SoundKey() }
+                Button {
+                    focus = nil
+                    draft = registry.randomLicense()
+                    if independent { traderStory = draft.origin }
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "dice.fill").font(.system(size: 19))
+                        if stacked || width >= 630 { Text("Randomize") }
+                    }
+                    .padding(.horizontal, 10)
+                }
+                .buttonStyle(StationKeyStyle(expand: false))
+                .accessibilityLabel("Randomize captain")
+                .accessibilityIdentifier("license.randomize")
+            }
         }
         .padding(.horizontal, narrow ? 14 : 26)
         .padding(.vertical, narrow ? 14 : 18)
@@ -340,16 +385,13 @@ struct CaptainRegistry: View {
             }
             let actions = narrow ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 24))
             actions {
-                Toggle("Port control hints", isOn: Binding(
-                    get: { store.guide.offerOnSigning },
-                    set: { store.guide.setEnabled($0) }
-                ))
-                .toggleStyle(.switch)
-                .font(.callout.weight(.semibold))
-                .fixedSize(horizontal: !narrow, vertical: true)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("license.hints")
-                .accessibilityHint("Show one optional hint the first time you use a control.")
+                Toggle("Port control hints", isOn: $hints)
+                    .toggleStyle(.switch)
+                    .font(.callout.weight(.semibold))
+                    .fixedSize(horizontal: !narrow, vertical: true)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("license.hints")
+                    .accessibilityHint("Show one optional hint the first time you use a control.")
                 Button(action: sign) {
                     HStack(spacing: 12) {
                         Text("Sign license").font(.system(size: 17, weight: .bold))
@@ -371,6 +413,8 @@ struct CaptainRegistry: View {
         focus = nil
         if case .rejected(let failure) = store.send(.signLicense(license)) {
             error = failure.message
+        } else {
+            store.guide.setEnabled(hints)
         }
     }
 }
