@@ -262,7 +262,7 @@ struct WireReport: View {
     }
 }
 
-private struct WireOrder: View {
+struct WireOrder: View {
     let store: GameStore
     let request: WireRequest
     let order: FreightOffer
@@ -342,6 +342,9 @@ private struct WireOrder: View {
             }
         } else if local && state.player.activeShip == nil {
             Text("Board a ship here to check the loaded flight.").font(.caption).foregroundStyle(PortPalette.keyLight)
+        } else if local {
+            Text("Open Jobs at this port to review the loaded flight and sign.")
+                .font(.callout).foregroundStyle(PortPalette.keyLight)
         } else if !local, let dock = request.dock {
             if let route = store.transferPlanner.responseRoute(for: order, in: state, catalog: catalog) {
                 let entry = GameTime(elapsedSeconds: route.pickup.arrivalElapsedSeconds)

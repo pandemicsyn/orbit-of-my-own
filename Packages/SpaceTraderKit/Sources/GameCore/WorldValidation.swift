@@ -27,6 +27,7 @@ extension GameState {
                                  batch: item.batch, delay: item.delay)
                 }
                 guard definition.kind == event.kind, definition.scope == event.scope,
+                      definition.supplyProgram == event.supplyProgram,
                       definition.title == event.headline, definition.report == event.report,
                       definition.update == event.update, definition.resolution == event.resolution,
                       definition.impacts == impacts, event.orders.isEmpty, event.repairDays.isEmpty,
@@ -69,7 +70,7 @@ extension GameState {
                 totalDays += Int128(delivery.daysSaved)
             }
         }
-        let pending = liveEvents.flatMap(\.openOrders)
+        let pending = openResponses
         guard totalBudget <= Int.max, totalDays <= Int.max,
               offers.allSatisfy({ $0.isOpen(at: currentTime) && pending.contains($0) })
         else { throw invalid }

@@ -144,6 +144,11 @@ struct WireLibrary: View {
                 DockRule()
                 Text(story.title).font(.headline)
                 Text(story.report).font(.callout).fixedSize(horizontal: false, vertical: true)
+                if let program = store.catalog.supplyPrograms.first(where: { $0.id == story.supplyProgram }) {
+                    Label("Permanent route decision · " + program.title, systemImage: "arrow.triangle.branch")
+                        .font(.callout.bold()).foregroundStyle(PortPalette.brass)
+                    Text(program.invitation).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
                 ForEach(story.impacts.indices, id: \.self) { index in
                     let item = story.impacts[index]
                     let flow = Double(item.supply - item.demand) / 1_000

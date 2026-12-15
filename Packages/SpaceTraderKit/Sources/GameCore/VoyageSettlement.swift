@@ -11,7 +11,9 @@ extension GameState {
         let arrival = try VesselArrival(journey, vessel: ship, market: market, catalog: catalog)
         var receipt = arrival.receipt
         if let order = arrival.delivered {
-            if let id = order.eventID {
+            if let result = try qualifySupplier(order, journey: journey.id) {
+                receipt.response = result
+            } else if let id = order.eventID {
                 guard let index = world?.history.firstIndex(where: { $0.id == id }) else {
                     throw CommandRejection(.invalidState, "The response fund is missing from the wire.")
                 }

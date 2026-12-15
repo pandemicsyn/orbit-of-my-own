@@ -15,7 +15,7 @@ public extension GameTransferPlanner {
               let ship = state.player.boardedShip,
               let price = catalog.stations[origin]?.services.propellantUnitPrice, price > 0,
               order.isOpen(at: state.currentTime), order.eventID != nil,
-              state.liveEvents.contains(where: { $0.openOrders.contains(order) }) else { return nil }
+              state.openResponses.contains(order) else { return nil }
 
         var announced = catalog
         announced.stories = []

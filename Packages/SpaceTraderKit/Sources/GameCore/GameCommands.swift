@@ -48,6 +48,8 @@ public enum GameCommand: Equatable, Sendable {
     case watch(PriceWatch)
     case removeWatch(PriceWatch)
     case readOrders
+    case reviewSupply
+    case declineSupply(String)
     case advanceTime(to: GameTime)
 }
 
@@ -81,6 +83,7 @@ public enum CommandReceipt: Codable, Equatable, Sendable {
     case ordersCancelled
     case watchUpdated
     case ordersRead
+    case supplyUpdated
     case timeAdvanced(from: GameTime, to: GameTime)
 }
 

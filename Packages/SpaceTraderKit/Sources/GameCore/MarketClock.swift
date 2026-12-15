@@ -63,6 +63,7 @@ extension GameState {
             while let stamp = world?.nextAnnouncement, stamp <= time {
                 if stamp == activeJourney?.arrivesAt { break }
                 try advanceStock(to: stamp, catalog: catalog)
+                expireSupply()
                 if !isTravelling, let calendar = world, calendar.index.isMultiple(of: WorldCalendar.cycle),
                    time.elapsedSeconds - stamp.elapsedSeconds > 2 * WorldCalendar.cycleSeconds {
                     skipRepeatedCycles(through: time, calendar: calendar, checkpoints: &checkpoints)
@@ -71,12 +72,16 @@ extension GameState {
             }
         }
         try advanceStock(to: time, catalog: catalog)
+        expireSupply()
     }
 
     mutating func publish(catalog: GameCatalog) {
         guard !catalog.stories.isEmpty, var calendar = world, calendar.nextAnnouncement == currentTime else { return }
         calendar.issue(in: self, catalog: catalog)
         world = calendar
+        if let event = calendar.history.first, event.announcedAt == currentTime {
+            registerSupplierCall(event, catalog: catalog)
+        }
     }
 
     /// Unaccepted offers consume no stock. Jump straight to the last posting

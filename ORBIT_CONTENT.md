@@ -11,6 +11,14 @@ The [Orbit Evolution Roadmap](ORBIT_EVOLUTION_ROADMAP.md) starts with portable e
 
 Imports belong to one career. The save contains a copy of the definitions and artwork. Move or delete the source file freely. To publish an update, keep the namespace and story IDs and increase the revision. The game checks the whole proposed library and saves it before switching. Previous editions retain their own artwork and terms.
 
+## Change a trade route
+
+Import [Ceres Inspection](Examples/CeresInspection.json). The story has priority at the next eligible salvage slot after the opening reports. It can take several game years. The temporary machinery rush runs on the market clock. **Wire → Awards** opens a separate 730-day qualification window at the first attended berth after the bulletin and any approved itinerary.
+
+Carry two Machinery crates from Mars to Ceres to open **Arcadia seal kits**, a standing order for three crates at a time. If the rig cannot be dispatched, the office checks for four Mail Pods of test records from Venus. Both jobs require real stock, room and a loaded flight within range. Passing or missing the deadline gives the license to **Gateway lock assemblies**, a ten-crate run from Earth-Luna.
+
+One delivery at the cutoff still counts. A late load stays aboard. The winning route can post at the next board refresh or arrival when the receiving warehouse needs a shipment. Open the register from a posting to see the original reason, award date and any qualifying receipt, even after the bulletin drops out of Archive.
+
 ## Write a pack
 
 Use a UTF-8 JSON file up to 1 MiB. Start with the [example](Examples/ArcadiaNightShift.json). The v1 decoder accepts the fields below. Omit unused optional fields. Unknown keys, null values, scripts, filesystem paths and URLs for external resources have no role in the format.
@@ -33,6 +41,7 @@ IDs start with a lowercase ASCII letter. Use up to 64 lowercase letters, digits,
 - Choose an existing calendar `slot`. A `System` story can use `scrap` or `relay`. A `Station`, `Planet` or `Regional` story uses `heat`. These select a place in the rotation and a default illustration. Use `artwork` to select a PNG by ID in this pack. A new story has its own identity even when it shares a slot.
 - Use `leadDays` from 1–730, `durationDays` from 50–1200 and `recoveryDays` from 1–365. Allow for up to 10% variation in duration. The maximum combined span is 1,600 days for system stories and 2,000 otherwise.
 - List 1–18 `impacts`, once per station and commodity pair. Station and planet reports affect one port. Regional and system stories must reach at least two.
+- A system story may nominate an approved `supplyProgram` that affects its destination and commodity. The first program is `ceres.airlocks`. The [shipping network](Packages/SpaceTraderKit/Sources/GameContent/SupplyPrograms.swift) sets the routes and funding. The game offers each license once per career, even if a second pack names it.
 
 ### Market effects
 

@@ -333,6 +333,9 @@ struct GameFeedback: Identifiable {
             case .ordersRead:
                 title = "Orders"
                 message = "Reports read."
+            case .supplyUpdated:
+                title = "Supplier register"
+                message = "The System Wire has updated the contract record."
             case .licenseSigned:
                 title = "License issued"
                 message = "Welcome aboard, Captain."

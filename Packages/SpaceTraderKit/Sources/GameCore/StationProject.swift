@@ -84,7 +84,8 @@ public struct ProjectProgress: Codable, Equatable, Sendable {
 
 extension GameCatalog {
     var standingLanes: [FreightLane] {
-        freightLanes + projects.values.sorted { $0.id < $1.id }.map(\.export)
+        freightLanes + projects.values.sorted { $0.id < $1.id }.map(\.export) +
+            supplyPrograms.flatMap { [$0.successful, $0.alternate] }
     }
 
     public func project(for offer: FreightOffer) -> StationProject? {

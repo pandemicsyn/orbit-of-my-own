@@ -5,6 +5,7 @@ import SwiftUI
 struct WireRequest {
     var id: String?
     var projectID: String?
+    var awardID: String?
     var dock: Dock?
     var passage: (@MainActor (StationID) -> Void)?
 }
@@ -14,6 +15,10 @@ struct WireOpener: Sendable {
 
     @MainActor func project(_ site: StationProject, dock: Dock?) {
         present(WireRequest(projectID: site.id, dock: dock))
+    }
+
+    @MainActor func award(_ entry: SupplyDecision, dock: Dock?) {
+        present(WireRequest(awardID: entry.id, dock: dock))
     }
 
     @MainActor func callAsFunction(
@@ -30,6 +35,7 @@ extension EnvironmentValues {
 private enum WireChannel: String, CaseIterable {
     case live = "Live"
     case projects = "Projects"
+    case awards = "Awards"
     case log = "Archive"
     case guide = "Guide"
 }
@@ -64,12 +70,12 @@ struct WireView: View {
         let choice = store.state.world?.history.first(where: { $0.id == request.id })
         let closed = choice.map { $0.endsAt <= store.state.currentTime } ?? false
         let initial: WireChannel = closed ? .log : store.state.world == nil ? .guide : .live
-        _channel = State(initialValue: request.projectID == nil ? initial : .projects)
-        _selected = State(initialValue: request.projectID ?? request.id)
+        _channel = State(initialValue: request.awardID != nil ? .awards : request.projectID == nil ? initial : .projects)
+        _selected = State(initialValue: request.awardID ?? request.projectID ?? request.id)
     }
 
     private var editions: [Edition] {
-        if channel == .projects { return [] }
+        if channel == .projects || channel == .awards { return [] }
         if channel == .guide {
             let kinds: [WorldEventKind] = [.storm, .strike, .printer, .dust, .conveyor, .lift, .relay, .foundry,
                                            .festival, .ice, .orchard, .yard, .convoy, .migration, .scrap, .heat]
@@ -101,7 +107,15 @@ struct WireView: View {
             let current = rows.first(where: { $0.id == selected }) ?? rows.first
             VStack(spacing: 0) {
                 masthead(wide: wide, short: short)
-                if channel == .live, let news = store.projectNews {
+                if channel == .live, let entry = state.supplyDecisions.first(where: { $0.award == nil }) {
+                    SupplyLink(entry: entry) {
+                        selected = entry.id
+                        channel = .awards
+                    }
+                    .padding(.horizontal, wide ? 22 : 14)
+                    .background(PortPalette.instrument)
+                    DockRule()
+                } else if channel == .live, let news = store.projectNews {
                     ProjectLink(brief: news, headline: news.latest?.message.subject) {
                         selected = news.site.id
                         channel = .projects
@@ -110,7 +124,9 @@ struct WireView: View {
                     .background(PortPalette.instrument)
                     DockRule()
                 }
-                if channel == .projects {
+                if channel == .awards {
+                    SupplyRegister(store: store, request: request, selected: $selected, close: close)
+                } else if channel == .projects {
                     StationProjects(store: store, request: request, selected: $selected,
                                     wide: wide && !short, low: proxy.size.height < 865, close: close)
                 } else if let current {
@@ -191,7 +207,9 @@ struct WireView: View {
 
     private var channels: some View {
         HStack(spacing: 4) {
-            let available = WireChannel.allCases.filter { $0 != .projects || !store.catalog.projects.isEmpty }
+            let available = WireChannel.allCases.filter {
+                ($0 != .projects || !store.catalog.projects.isEmpty) && ($0 != .awards || !state.supplyDecisions.isEmpty)
+            }
             ForEach(available, id: \.self) { item in
                 let active = channel == item
                 Button {
@@ -297,6 +315,12 @@ struct WireView: View {
                 WireCover(image: store.catalog.wireImage(row.kind, source: row.source),
                           caption: coverCaption(row), title: row.title, wide: wide, short: short)
                 if let event = row.event {
+                    if let entry = state.supplyDecisions.first(where: { $0.announcement == event.id }) {
+                        SupplyLink(entry: entry) {
+                            selected = entry.id
+                            channel = .awards
+                        }.padding(.horizontal, 18).background(PortPalette.instrument)
+                    }
                     WireReport(store: store, event: event, request: request, wide: wide, close: close)
                 } else if let story = row.story {
                     WireGuide(story: story, catalog: store.catalog, wide: wide)

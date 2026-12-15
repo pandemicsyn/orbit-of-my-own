@@ -227,6 +227,7 @@ public struct FreightBoard: Codable, Equatable, Sendable {
             }
         }
         var requests = catalog.freightLanes
+        requests += state.supplyDecisions.compactMap(\.route)
         if let site = catalog.projects[port], state.markets[port]?.project?.isComplete(site) == true {
             requests.append(site.export)
         }
@@ -252,7 +253,7 @@ public struct FreightBoard: Codable, Equatable, Sendable {
     mutating func refreshCalls(in state: GameState) {
         offers.removeAll { $0.eventID != nil }
         guard !state.isTravelling, let port = state.player.currentStation else { return }
-        offers += state.liveEvents.flatMap(\.openOrders).filter { $0.origin == port && $0.isOpen(at: state.currentTime) }
+        offers += state.openResponses.filter { $0.origin == port && $0.isOpen(at: state.currentTime) }
     }
 }
 
@@ -260,7 +261,8 @@ extension GameState {
     func checkReservation(_ offer: FreightOffer, at departure: GameTime, catalog: GameCatalog) throws {
         guard offer.origin == player.currentStation, offer.isOpen(at: departure),
               board.uniqueOffer(offer.id)?.matches(offer) == true, offer.hasCurrentTerms(in: catalog), offer.quantity > 0,
-              offer.eventID == nil || liveEvents.contains(where: { $0.openOrders.contains(offer) }) else {
+              isAvailable(offer.lane.id, catalog: catalog),
+              offer.eventID == nil || openResponses.contains(offer) else {
             throw CommandRejection(.offerUnavailable, "This offer has closed. Check the current freight board.")
         }
         if let job = offer.commission {

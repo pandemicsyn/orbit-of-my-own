@@ -157,7 +157,9 @@ struct WireButton: View {
     }
 
     var body: some View {
-        let count = state.liveEvents.count
+        let count = state.liveEvents.count + state.supplyDecisions.filter { item in
+            item.award == nil && !state.liveEvents.contains(where: { $0.id == item.announcement })
+        }.count
         Button(action: read) {
             HStack(spacing: 6) {
                 if let event = localReport {

@@ -1296,6 +1296,49 @@ extension SpaceTraderTests {
     }
 
     @Test @MainActor
+    func supplierRegisterWorksBeforeAndAfterAwardAndSurvivesALaunch() throws {
+        let prior = try firstWire()
+        let clock = FixedClock(now: 200)
+        let repository = MemoryRepository(loadResult: .loaded(.init(savedAtUnixSeconds: clock.now, state: prior.state)))
+        let store = GameStore(scenario: GameContent.coreLoop, repository: repository, clock: clock)
+        try store.installContent(Data("""
+            {"namespace":"pilot.hatches","schemaVersion":1,"revision":1,"title":"Inspection","stories":[{
+              "id":"hatches","slot":"scrap","scope":"System","headline":"Ports adopt a shared airlock standard",
+              "report":"Ports are buying test rigs.","update":"The inspections have begun.","resolution":"The locks passed.",
+              "supplyProgram":"ceres.airlocks","leadDays":120,"durationDays":450,"recoveryDays":120,"impacts":[
+                {"station":"station.ceres-mining-one","commodity":"commodity.machinery","demandMilliPerDay":95},
+                {"station":"station.earth-luna-gateway","commodity":"commodity.machinery","demandMilliPerDay":80}
+              ]}]}
+            """.utf8))
+        for _ in 0..<20 where !store.state.needsSupplyReview {
+            let next = try #require(store.state.world?.nextAnnouncement)
+            #expect(store.send(.advanceTime(to: next)).wasAccepted)
+        }
+        #expect(store.state.needsSupplyReview)
+        #expect(store.send(.reviewSupply).wasAccepted)
+        let decision = try #require(store.state.supplyDecisions.first)
+        #expect(decision.offer != nil)
+        for phase in ["open", "awarded"] {
+            if phase == "awarded" { #expect(store.send(.declineSupply(decision.id)).wasAccepted) }
+            repository.loadResult = .loaded(try #require(repository.savedEnvelope))
+            let restored = GameStore(scenario: GameContent.coreLoop, repository: repository, clock: clock)
+            #expect(restored.state == store.state)
+            let entry = try #require(restored.state.supplyDecisions.first)
+            for width in [360, 600, 780] {
+                let request = WireRequest(awardID: decision.id)
+                // Render the document directly. The platform scroll view
+                // does not participate in offscreen SwiftUI snapshots.
+                let screen = AwardFiling(store: restored, request: request, entry: entry, close: {})
+                    .padding(20).frame(width: CGFloat(width))
+                    .foregroundStyle(PortPalette.ink).background(PortPalette.deepSteel)
+                    .environment(\.colorScheme, .dark)
+                let image = try #require(ImageRenderer(content: screen).cgImage)
+                #expect(image.width == width && image.height > 200)
+            }
+        }
+    }
+
+    @Test @MainActor
     func staggeredFlareFollowsMapPreviewAndReduceMotion() throws {
         let game = try firstWire()
         let day = CoreLoopCommandHandler.gameDaySeconds

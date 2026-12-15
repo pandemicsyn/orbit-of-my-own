@@ -248,6 +248,7 @@ final class GameStore {
     // recovery. Capture each crossing once, even when a tick clears several.
     private func reachedMilestone(_ transition: CommandTransition) -> Bool {
         let next = transition.state
+        if next.supplyDecisions != state.supplyDecisions { return true }
         if !transition.events.isEmpty || state.orders.latest?.id != next.orders.latest?.id ||
             state.orders.active != next.orders.active || state.isPaused != next.isPaused ||
             state.activeJourney?.id != next.activeJourney?.id { return true }
@@ -518,6 +519,10 @@ final class GameStore {
 
     /// Describe changes at reconciliation, before the next dock tick or sale.
     private func offlineRecap(since saved: GameState) -> String? {
+        if let change = state.supplyDecisions.first(where: { !saved.supplyDecisions.contains($0) }) {
+            let update = change.route.map { $0.name + " won the contract." } ?? "A supplier decision is waiting."
+            return [tradeRecap(since: saved), update + " See Wire → Awards."].compactMap { $0 }.joined(separator: " ")
+        }
         let newItems = state.orders.entries.prefix { $0.id > (saved.orders.latest?.id ?? 0) }
         let signals = newItems.filter { $0.kind == .price }
         let notice = signals.count > 1 ? "\(signals.count) price alerts in Orders." : signals.first?.message

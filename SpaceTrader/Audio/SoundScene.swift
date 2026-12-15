@@ -137,6 +137,7 @@ struct SoundScene: Equatable {
                 }
             }
             return []
+        case .supplyUpdated: return [STMessage]
         case .departed, .shiftStarted, .ordersRead, .logRead: return []
         }
     }

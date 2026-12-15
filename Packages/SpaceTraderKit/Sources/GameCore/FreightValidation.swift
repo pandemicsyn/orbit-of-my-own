@@ -24,7 +24,11 @@ public extension GameCatalog {
                 throw CommandRejection(.invalidState, "Check rates and deadlines for \(lane.id.rawValue).")
             }
         }
-        for order in stories.flatMap(\.orders) {
+        guard Set(supplyPrograms.map(\.id)).count == supplyPrograms.count else {
+            throw CommandRejection(.invalidState, "Duplicate supplier program.")
+        }
+        for program in supplyPrograms { try program.validate() }
+        for order in stories.flatMap(\.orders) + supplyPrograms.flatMap(\.calls) {
             try register(order.id, from: order.origin, to: order.destination, item: order.commodity)
         }
         try registry?.validate(in: self, lanes: ids)
@@ -58,12 +62,11 @@ struct FreightRoute: Codable, Equatable, Sendable {
               catalog.stations[origin]?.marketRules[commodity] != nil,
               catalog.stations[destination]?.marketRules[commodity] != nil else { return false }
         if isResponse {
-            return commission == nil && catalog.stories.contains { story in
-                story.orders.contains {
+            return commission == nil && (catalog.stories.flatMap(\.orders) + catalog.supplyPrograms.flatMap(\.calls))
+                .contains {
                     $0.id == id && $0.origin == origin && $0.destination == destination &&
                     $0.commodity == commodity && (!repaired || $0.repairDays > 0)
                 }
-            }
         }
         guard !repaired else { return false }
         if let commission {
@@ -77,7 +80,8 @@ struct FreightRoute: Codable, Equatable, Sendable {
         // A withdrawn standing request can still settle. It cannot claim
         // credit for an existing private commission or a disaster response.
         return catalog.registry?.commissions.contains { $0.lanes.contains { $0.id == id } } != true &&
-            !catalog.stories.contains { $0.orders.contains { $0.id == id } }
+            !catalog.stories.contains { $0.orders.contains { $0.id == id } } &&
+            !catalog.supplyPrograms.contains { $0.calls.contains { $0.id == id } }
     }
 }
 
@@ -102,7 +106,7 @@ extension GameState {
     /// patch can change future prices without rewriting an accepted manifest.
     private func checkSnapshot(_ offer: FreightOffer, catalog: GameCatalog) throws {
         let invalid = CommandRejection(.invalidState, "The saved freight terms are inconsistent.")
-        guard offer.hasConsistentTerms, offer.postedAt <= currentTime,
+        guard offer.hasConsistentTerms, offer.postedAt <= currentTime, isAvailable(offer.lane.id, catalog: catalog),
               FreightRoute(offer).isValid(offer.lane.id, in: catalog) else { throw invalid }
         if let job = offer.commission {
             guard offer.eventID == nil, let registry = catalog.registry, captain?.available(job, in: registry) == true else { throw invalid }

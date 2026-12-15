@@ -52,6 +52,7 @@ struct OrbitDocument: Codable, Equatable, Sendable {
         let leadDays, durationDays, recoveryDays: Int
         let impacts: [Impact]
         let artwork: String?
+        var supplyProgram: String?
     }
 
     struct Impact: Codable, Equatable, Sendable {
@@ -230,6 +231,14 @@ extension OrbitDocument.Story {
         var story = WorldStory(slot, scope, headline, report, update: update, resolution: resolution,
                                lead: leadDays, duration: durationDays, recovery: recoveryDays, impacts: effects)
         story.source = reference
+        if let id = supplyProgram {
+            guard scope == .system, let program = catalog.supplyPrograms.first(where: { $0.id == id }),
+                  effects.contains(where: { $0.station == program.successful.destination &&
+                      $0.commodity == program.successful.commodity }) else {
+                throw ContentError(field + ".supplyProgram", "Choose a supported program affecting its receiving market.")
+            }
+            story.supplyProgram = id
+        }
         return story
     }
 }

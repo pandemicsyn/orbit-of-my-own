@@ -84,6 +84,10 @@ struct ContentView: View {
             if active { GameSound.shared.focus(store, window: windowID) }
             else { GameSound.shared.release(window: windowID) }
         }
+        .onChange(of: phase == .active && appearsActive && store.state.needsSupplyReview, initial: true) { _, ready in
+            // A menu-bar refresh or an unattended itinerary is not a port call.
+            if ready && store.state.needsSupplyReview { store.send(.reviewSupply) }
+        }
         .onDisappear {
             GameSound.shared.release(window: windowID)
             orders = nil

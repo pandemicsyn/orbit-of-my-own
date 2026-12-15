@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "namespace": "ceres.inspections",
+  "revision": 1,
+  "title": "Station safety commission",
+  "stories": [{
+    "id": "outer-hatches",
+    "slot": "scrap",
+    "scope": "System",
+    "headline": "Ports adopt a shared airlock standard",
+    "report": "A hatch jam on a passenger transfer has prompted a new pressure test for every public berth. Inner yards have started buying test rigs. Ceres will license one supplier for the replacements.",
+    "update": "Crews are working their way out to the Belt. The Ceres procurement office is comparing small repair kits from Arcadia with complete assemblies from the lunar yard.",
+    "resolution": "Every public lock has passed inspection. The rush for test equipment is over. Ceres will buy replacement parts under its new supply license.",
+    "leadDays": 120,
+    "durationDays": 450,
+    "recoveryDays": 120,
+    "supplyProgram": "ceres.airlocks",
+    "impacts": [
+      { "station": "station.mercury-helios-forge", "commodity": "commodity.machinery", "demandMilliPerDay": 65 },
+      { "station": "station.venus-aerostat-exchange", "commodity": "commodity.machinery", "demandMilliPerDay": 70, "delayDays": 28 },
+      { "station": "station.earth-luna-gateway", "commodity": "commodity.machinery", "demandMilliPerDay": 80, "delayDays": 54 },
+      { "station": "station.mars-arcadia-exchange", "commodity": "commodity.machinery", "demandMilliPerDay": 70, "delayDays": 88 },
+      { "station": "station.ceres-mining-one", "commodity": "commodity.machinery", "demandMilliPerDay": 95, "delayDays": 140 },
+      { "station": "station.callisto-freeport", "commodity": "commodity.machinery", "demandMilliPerDay": 55, "delayDays": 180 }
+    ]
+  }]
+}

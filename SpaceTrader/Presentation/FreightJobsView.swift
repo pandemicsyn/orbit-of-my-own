@@ -252,6 +252,11 @@ struct FreightJobsView: View {
                         }.buttonStyle(.plain)
                         DockRule()
                     }
+                    if let entry = dock.state.supplyDecisions.first(where: { $0.award == nil }) {
+                        SupplyLink(entry: entry) { openWire.award(entry, dock: dock) }
+                            .padding(.horizontal, 16)
+                        DockRule()
+                    }
                     if let brief = dock.localProject {
                         ProjectLink(brief: brief) { openWire.project(brief.site, dock: dock) }
                             .padding(.horizontal, 16)
@@ -373,7 +378,9 @@ struct FreightJobsView: View {
                 Text("\(offer.premiumDescription) · \(offer.rateBonus.credits) included in base pay")
                     .font(.callout).foregroundStyle(PortPalette.good)
             }
-            if let id = offer.eventID, let event = dock.state.liveEvents.first(where: { $0.id == id }) {
+            if let entry = dock.state.supplyDecision(for: offer) {
+                SupplyLink(entry: entry) { openWire.award(entry, dock: dock) }
+            } else if let id = offer.eventID, let event = dock.state.liveEvents.first(where: { $0.id == id }) {
                 Button { openWire(event, dock: dock) } label: {
                     Label(event.title(at: dock.state.currentTime), systemImage: "antenna.radiowaves.left.and.right")
                         .font(.callout.bold()).foregroundStyle(PortPalette.keyLight).frame(minHeight: 34)

@@ -7,12 +7,14 @@ struct CalendarCheckpoint {
     let listings: [StationID: [CommodityID: MarketListing]]
     let history: [WorldEvent]
     let projects: [StationID: ProjectProgress]
+    let supply: [SupplyDecision]
 
     init(state: GameState, calendar: WorldCalendar) {
         date = state.currentTime
         index = calendar.index
         listings = state.markets.mapValues(\.listings)
         projects = state.markets.compactMapValues(\.project)
+        supply = state.supplyDecisions
         history = calendar.history.map { $0.marketCopy(offset: -state.currentTime.elapsedSeconds) }
     }
 }
@@ -26,7 +28,8 @@ private extension WorldEvent {
         }
         let date = moved(announcedAt)
         return Self(
-            id: "wire.\(kind.rawValue).\(date.elapsedSeconds)", source: source, kind: kind, scope: scope, headline: headline,
+            id: "wire.\(kind.rawValue).\(date.elapsedSeconds)", source: source, supplyProgram: supplyProgram,
+            kind: kind, scope: scope, headline: headline,
             report: report, update: update, resolution: resolution, intensity: intensity, announcedAt: date,
             startsAt: moved(startsAt), recoversAt: moved(recoversAt), endsAt: moved(endsAt), impacts: impacts
         )
@@ -39,7 +42,8 @@ extension GameState {
     ) {
         let current = CalendarCheckpoint(state: self, calendar: calendar)
         guard let past = checkpoints.last(where: {
-            $0.listings == current.listings && $0.history == current.history && $0.projects == current.projects
+            $0.listings == current.listings && $0.history == current.history &&
+            $0.projects == current.projects && $0.supply == current.supply
         }) else {
             checkpoints.append(current)
             return

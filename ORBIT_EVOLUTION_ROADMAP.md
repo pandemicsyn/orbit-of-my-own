@@ -61,7 +61,7 @@ Give each occurrence and decision a stable ID. Apply each outcome once. Save the
 
 Start with bounded stock changes, supply and demand rates, funded response orders and a choice between two authored lanes. Use the [existing scarcity and funding rules](WORLD_EVENTS.md#guarantees-and-timing). Check combined effects against reserves, warehouse capacity and feasible loaded flights. An author can create demand for cells. The exchange determines the bid.
 
-**Ready when** the inspection example works from a local test pack. An arrival exactly at the deadline counts before the award. Reloading cannot pay twice, unlock both suppliers or erase the award when the Wire rolls over.
+**Playable.** Import [Ceres Inspection](Examples/CeresInspection.json) into a career. At its next eligible salvage slot, the Wire introduces the supplier decision. Follow it in **Wire → Awards**. [Integration tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/SupplyDecisionTests.swift) cover an on-time delivery at the exact cutoff, a one-second miss, a fallback pickup, offline settlement and both trade networks 40,000 days later.
 
 ### 3. Commission a surprise from an agent
 

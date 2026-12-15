@@ -29,6 +29,12 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 }
             }
             switch command {
+            case .reviewSupply:
+                try next.reviewSupply(catalog: catalog)
+                return .supplyUpdated
+            case .declineSupply(let id):
+                try next.declineSupply(id)
+                return .supplyUpdated
             case .setPaused(let paused):
                 next.orders.paused = paused
                 if !paused, next.orders.active != nil {

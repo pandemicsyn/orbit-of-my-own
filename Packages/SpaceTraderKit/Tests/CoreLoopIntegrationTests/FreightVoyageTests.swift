@@ -14,7 +14,7 @@ private let ceres = StationID(rawValue: "station.ceres-mining-one")
 private let earth = StationID(rawValue: "station.earth-luna-gateway")
 private let planner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
 
-private struct ArrivalQuoter: TransferQuoting {
+struct ArrivalQuoter: TransferQuoting {
     let at: Int64
     func quote(for request: TransferRequest) -> TransferQuote {
         TransferQuote(

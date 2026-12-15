@@ -71,6 +71,7 @@ public struct WorldCalendar: Codable, Equatable, Sendable {
             let editions = catalog.stories.filter { story in
                 guard story.kind == kind, story.lead > 0, story.duration >= 45, story.recovery > 0,
                       index >= 3 || story.source == nil,
+                      !state.supplyDecisions.contains(where: { $0.id == story.supplyProgram }),
                       !story.impacts.isEmpty, story.impacts.allSatisfy({ impact in
                           catalog.stations[impact.station]?.marketRules[impact.commodity] != nil
                       }) else { return false }
@@ -82,6 +83,7 @@ public struct WorldCalendar: Codable, Equatable, Sendable {
                 }
             }
             if editions.isEmpty { continue }
+            if let program = editions.first(where: { $0.supplyProgram != nil }) { return program }
             if kind == .convoy {
                 // Only divert the convoy if stores really are low. A captain
                 // who replenished that port can send it somewhere else.
@@ -128,7 +130,8 @@ public struct WorldCalendar: Codable, Equatable, Sendable {
             return impact
         }
         var event = WorldEvent(
-            id: id, source: story.source, kind: story.kind, scope: story.scope, headline: story.title,
+            id: id, source: story.source, supplyProgram: story.supplyProgram,
+            kind: story.kind, scope: story.scope, headline: story.title,
             report: story.report, update: story.update, resolution: story.resolution,
             intensity: story.kind == .storm ? flare.0 : nil,
             announcedAt: now, startsAt: start, recoversAt: recovery, endsAt: end, impacts: impacts
@@ -148,7 +151,7 @@ public struct WorldCalendar: Codable, Equatable, Sendable {
     }
 }
 
-private extension ResponseOrder {
+extension ResponseOrder {
     func fund(in state: GameState, catalog: GameCatalog, eventID: String, days: Int) -> FreightOffer? {
         let ready = state.currentTime.addingDays(15)
         guard days > 30, quantity > 0, payment > 0, bonus >= 0,
