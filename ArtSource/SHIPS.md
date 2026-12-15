@@ -8,6 +8,8 @@ Created with OpenAI’s built-in ImageGen on 2026-12-13. The game uses the origi
 
 Start new concept work with the [habitable ship brief](../.agents/skills/design-space-trader-ship/references/design-language.md#design-from-the-inside-out). Set the crew and trip length, then place berths, mess, washroom, access and life support behind the cockpit before drawing cargo or drives. Study the Manta for pressure sections and the Massif for structural scale. The [Tern study](Studies/Tern/README.md) shows how an exposed load can change the outline while the living spaces remain fixed.
 
+Open the [fleet study](Studies/Fleet/README.md) to review all 13 hulls, their pressure sections and nine refits per ship. These are proposals. Use the live asset catalog for the current playable ships.
+
 ## Recognizing a builder
 
 Use the [Cicada](#ships) as a reference for pixel detailing. Follow the Manta and Massif for inhabited proportions and mass. Use a ship from the same builder for materials and construction. Give the eye a human scale cue such as an airlock sill, a run of inset cabin windows or a service hatch. Size the bridge, lights and fittings around that cue. Keep reflections local and wear concentrated along working edges.

@@ -32,7 +32,7 @@ Look at a silhouette and a shared graphite repaint before choosing factory color
 - **Construction.** Insulated pressure sections supported by graphite machinery and heavy collars. Rounded tanks and torus habitats serve a physical purpose. Passenger vessels have faceted cabin shells, inset window galleries and service doors. Leave a clean gap between split drives.
 - **Finish.** Weathered ivory, muted sea green around pressure joints, deep blue-black glass and a few warm cabin lights. Recess plumbing behind structure. Avoid brass handwheels, oversized portholes, bubble canopies and polished bathyscaphe shapes on commercial ships.
 - **Mounts.** Rime replaces a radiator or chiller face. Hadal locks pressure cells into the same engineering bay. Fit auxiliary tanks or a freight drawer to a separate solid boom, keel or trunk. A structural conversion can project beyond the hull from a reinforced seat. Keep the transfer door, docking collar and windows usable.
-- **Study** `ship.tern.docked` and `ship.manta.docked` for passenger service, `ship.sounding.docked` for tank supports, `ship.skiff.docked` for insulation and `ship.petrel.docked` for the open ring. A Pelagic clipper might use a long insulated gallery with an aft refrigeration plant and separated feed booms.
+- **Study** `ship.tern.docked` and `ship.manta.docked` for passenger service, `ship.sounding.docked` for tank supports, `ship.skiff.docked` for insulation and the [Petrel study](../../../../ArtSource/Studies/Fleet/README.md#pelagic-orbital) for the touring cruiser. Use its raised wheelhouse and continuous pressure hull for new concepts. Leave the old rotating ring out. A Pelagic clipper might use a long insulated gallery with an aft refrigeration plant and separated feed booms.
 
 ## Class and scale
 
@@ -42,7 +42,7 @@ Use these as starting proportions for new art. Width is the untrimmed **dock sce
 | --- | ---: | --- | --- |
 | Fast packet or priority courier | 590–820 | 12–20 hold, 1–2 seats | Drive-dominant stern, short pressure cabin, one mail locker. Frequent quick turns. Leave room at a pod root and a separate belly hatch. |
 | Clipper, proposed | 780–940 | 22–38 hold, 1–2 seats | Long spine, substantial heat rejection, a small midship express hold and deep reserves. More endurance than a packet. Keep feed lines out of the express lock. |
-| Touring cruiser | 680–780 | 16–24 hold, 1 seat | Private pressure volume or ring, light connecting spine, separate tender cabin. Protect the open center and the rotation joint. |
+| Touring cruiser | 680–780 | 16–24 hold, 1 seat | A raised wheelhouse above a long observation lounge, with a private guest cabin aft. Leave room for equipment over the drives and two sockets under the lounge. |
 | Starline shuttle | 600–730 | 3–6 hold, 2–4 seats | Short transfer cabin, obvious side airlock and little baggage space. Quick local work. Use the lower engine bay and a separate low locker. Tern is 655. |
 | Starline jumper | 840–980 | 4–8 hold, 4–8 seats | Sustained fast travel. Show long drive machinery, a docking collar and a divided gallery. Put both sites on solid service faces clear of the pressure cabin. Manta is 913. |
 | Light or small freighter | 700–830 | 24–48 hold | One reinforced deck or two removable lockers. Preserve a clear path from lift to door. |

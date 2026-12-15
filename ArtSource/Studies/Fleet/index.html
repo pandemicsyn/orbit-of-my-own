@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en" class="standalone">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Shipyard · An Orbit of My Own</title>
+  <link rel="stylesheet" href="yard.css">
+</head>
+<body>
+<main id="yard">
+  <div class="finder" aria-label="Ship selection">
+    <button id="fleet" aria-expanded="false" aria-controls="collection">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zm10 0h6v6h-6zM2 12h6v6H2zm10 0h6v6h-6z"/></svg>
+      <span>Fleet</span><small id="ship-count"></small>
+    </button>
+    <button class="arrow" id="prev" aria-label="Previous ship"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2 5 8l6 6"/></svg></button>
+    <div id="rail" role="group" aria-label="Choose a ship"></div>
+    <button class="arrow" id="next" aria-label="Next ship"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 2 6 6-6 6"/></svg></button>
+  </div>
+
+  <section id="collection" aria-label="Fleet comparison" hidden>
+    <header>
+      <h2>Fleet <span id="total"></span></h2>
+      <div role="group" aria-label="Compare stock ships" class="tabs" id="group">
+        <button data-layout="builder" aria-pressed="true">By builder</button>
+        <button data-layout="scale" aria-pressed="false">To scale</button>
+      </div>
+    </header>
+    <p id="scale-note" hidden>Stock lengths are estimates for the artwork. Select a ship to inspect it.</p>
+    <div id="shelf"></div>
+  </section>
+
+  <section id="workshop" aria-label="Refit study">
+    <header>
+      <div class="title">
+        <svg viewBox="0 0 24 16" aria-hidden="true"><path id="mark"/></svg>
+        <div><small id="builder"></small><h1><b id="name"></b><span id="role"></span></h1></div>
+      </div>
+      <nav class="tabs" aria-label="Ship views">
+        <button data-view="hull" aria-pressed="true">Exterior</button>
+        <button data-view="deck" aria-pressed="false">Cutaway</button>
+        <button data-view="berth" aria-pressed="false">At Ceres</button>
+        <button data-view="grid" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1h4v4H1zm5 0h4v4H6zm5 0h4v4h-4zM1 6h4v4H1zm5 0h4v4H6zm5 0h4v4h-4zM1 11h4v4H1zm5 0h4v4H6zm5 0h4v4h-4z"/></svg>All 9</button>
+      </nav>
+    </header>
+    <p id="error" hidden role="alert"></p>
+    <div id="layout">
+      <div class="display">
+        <section id="stage" aria-label="Ship inspection">
+          <div class="plate">
+            <small id="caption"></small>
+            <span id="crew"></span>
+            <button id="expand" aria-label="Enlarge view" title="Enlarge view">
+              <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 7V2h5m4 0h5v5M2 11v5h5m4 0h5v-5"/></svg>
+            </button>
+          </div>
+          <div id="viewport">
+            <canvas id="ship" width="2048" height="832" role="img"></canvas>
+            <div id="person" aria-hidden="true">
+              <svg viewBox="0 0 100 210">
+                <path d="M43 6Q51 2 60 5L63 15L60 27L58 31L61 37L75 41L80 53L82 77L85 95L83 109L76 108L74 95L69 69L68 99L71 128L69 145L73 184L82 194L82 199L60 199L58 183L52 154L49 126L44 144L40 164L37 192L34 199L11 199L12 194L23 187L27 151L27 140L30 101L30 68L26 83L23 100L23 110L16 111L14 102L15 91L16 64L21 47L26 40L40 36L42 30L38 20L39 12Z"/>
+                <path d="M34 92H67 M42 38L52 49L59 37M53 49V86" fill="none" stroke="#394a50" stroke-width="3"/>
+                <path d="M6 204H94M6 4H28" fill="none" stroke="currentColor" stroke-width="2"/>
+              </svg>
+              <span>1.75 m</span>
+            </div>
+            <div id="pins" hidden></div>
+          </div>
+          <div class="foot">
+            <div id="measure"><span></span></div>
+          </div>
+        </section>
+        <div id="stages" role="group" aria-label="Refit stages"></div>
+        <section id="interior" aria-label="Living quarters" hidden>
+          <div id="rooms" role="group" aria-label="Inspect a room"></div>
+          <p id="room-note" aria-live="polite"></p>
+        </section>
+        <div id="grid" role="group" aria-label="Every configuration" hidden></div>
+        <div class="gauges">
+          <div><small>Hold</small><strong id="hold"></strong><span id="hold-delta"></span></div>
+          <div><small>Fuel tank</small><strong id="fuel"></strong><span id="fuel-delta"></span></div>
+          <div><small>Fuel rate</small><strong id="rate"></strong></div>
+          <button id="quote" aria-expanded="false" aria-controls="invoice">
+            <small>Refit <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m1 4 5 5 5-5"/></svg></small>
+            <strong id="cost"></strong><span> cr</span>
+          </button>
+        </div>
+        <div id="invoice" hidden></div>
+      </div>
+      <aside id="controls" aria-label="Refit choices">
+        <section>
+          <small id="sys-label">Builder system <span id="sys-loc"></span></small>
+          <div id="system" role="group" aria-labelledby="sys-label"></div>
+        </section>
+        <section>
+          <small id="util-label">Utility <span id="util-loc"></span></small>
+          <div id="utility" role="group" aria-labelledby="util-label"></div>
+        </section>
+        <div id="details">
+          <p id="notes"></p>
+          <div id="manifest"><span id="service"></span><span id="price"></span></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <dialog id="loupe" aria-label="Enlarged ship">
+    <div class="plate">
+      <small id="big-title"></small>
+      <button id="close" aria-label="Close enlarged view">Close <span>×</span></button>
+    </div>
+    <canvas id="big" role="img"></canvas>
+    <div class="plate"><button id="show-stock" aria-pressed="false">Compare stock</button><button id="section-switch" aria-pressed="false">Cutaway</button><button id="dock-switch" aria-pressed="false">At Ceres</button></div>
+  </dialog>
+</main>
+<script src="../Tern/tern.js"></script>
+<script src="catalog.js"></script>
+<script src="plates.js"></script>
+<script src="renderer.js"></script>
+<script src="ceres.js"></script>
+<script src="yard.js"></script>
+</body>
+</html>

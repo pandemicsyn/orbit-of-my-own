@@ -31,7 +31,7 @@ The current game renderer supports **recessed faces only**. A structural study b
 - **Manta.** Rime or Hadal occupies the lower, near-side drive's existing radiator aperture. The utility replaces a narrow service plate on that same boom further forward. The open fork, observation windows and upper docking collar remain clear. A fan across the gap or cylinders hanging from the passenger gallery fail.
 - **Tern.** The lower engine grille accepts the system. The utility sits behind a keel access face below the windows, forward of the airlock. The side door and fuel port remain usable.
 
-For other ships, read the named sites in `ShippingNetwork.models`. Compare builder signatures and physical exceptions in [the design guide](design-language.md). The Yoke's lift frame, Petrel's center, Massif's moving bin edges and Cicada's sliding roof hatch all need explicit clearance.
+For other ships, read the named sites in `ShippingNetwork.models`. Compare builder signatures and physical exceptions in [the design guide](design-language.md). The Yoke's lift frame, Massif's moving bin edges and Cicada's sliding roof hatch all need explicit clearance. The original in-game Petrel still needs its center clear. For the [new Petrel study](../../../../ArtSource/Studies/Fleet/README.md#pelagic-orbital), check the aft service deck and the two fixed keel sockets instead.
 
 ## Measure from the final sprite
 

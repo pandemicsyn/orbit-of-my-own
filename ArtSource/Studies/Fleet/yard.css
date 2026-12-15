@@ -1,0 +1,288 @@
+/* Local files use the shipyard palette. Embedded copies inherit the reader's theme. */
+.standalone {
+  color-scheme:dark;
+  --background:#0a121c; --foreground:#eef3f4; --muted-foreground:#a6b6c6;
+  --secondary:#142230; --border:#2a3b4c; --ring:#a0f2dc; --radius:10px;
+  --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --font-mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --success:#7fd8c5; --warning:#ffc079;
+  background:var(--background);
+}
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0; color:var(--foreground); font:14px/1.4 var(--font-sans) }
+.standalone body { max-width:1460px; padding:clamp(14px,2.35vw,36px); margin:auto }
+main {
+  --dim:var(--muted-foreground);
+  --edge:var(--border);
+  --mono:var(--font-mono);
+  --round:var(--radius);
+  --gap:clamp(8px,1vw,13px);
+  --yard:#7bdfca;
+  min-width:0;
+}
+main, [style*="--yard"] { --tint:color-mix(in srgb,var(--yard) 70%,var(--foreground)) }
+p,h1,h2 { margin:0 }
+button { color:inherit; font:inherit; background:transparent; padding:0; border:0; border-radius:var(--round); cursor:pointer }
+button:disabled { opacity:.52; cursor:default }
+button:focus-visible { outline:2px solid var(--ring); outline-offset:2px; z-index:2 }
+canvas, svg { display:block }
+svg { fill:currentColor }
+small { display:block; text-transform:uppercase; font:550 11px/1.3 var(--mono); letter-spacing:.07em; color:var(--dim) }
+header, .title, h1, h2, .finder, .tabs, .plate, .foot, #fleet, #rail, #rooms, #manifest, #close, #shelf small {
+  display:flex; align-items:center;
+}
+header, .plate, #manifest { justify-content:space-between; gap:12px }
+header { margin:21px 0 16px; flex-wrap:wrap }
+.title { gap:15px }
+.title svg { width:43px; color:var(--tint); flex-shrink:0 }
+.title small, #shelf small { color:var(--tint); font-weight:600; letter-spacing:.09em }
+h1,h2 { font-size:clamp(24px,2.6vw,36px); letter-spacing:-.04em; line-height:1.14; align-items:baseline; gap:12px; flex-wrap:wrap }
+h1 b { font-weight:660 }
+h1 span,h2 span { color:var(--dim); font-size:clamp(14px,1.3vw,18px); font-weight:450; letter-spacing:-.015em }
+.tabs, #rooms { border-radius:var(--round); box-shadow:inset 0 0 0 1px var(--edge); padding:4px; gap:3px }
+.tabs button, #rooms button { display:flex; justify-content:center; align-items:center; gap:7px; min-height:34px; padding:0 14px; border-radius:calc(var(--round) - 3px); font-size:13px; color:var(--dim); font-weight:530 }
+.tabs svg { width:14px }
+.tabs [aria-pressed=true], #rooms [aria-pressed=true], #loupe [aria-pressed=true] {
+  background:var(--secondary); color:var(--foreground); box-shadow:0 1px 4px #00000014;
+}
+
+/* The selector remains available on both the builder shelf and the workbench. */
+.finder { gap:4px; padding-bottom:10px; border-bottom:1px solid var(--edge) }
+#fleet { flex:none; gap:7px; justify-content:center; padding:0 14px; height:48px; border:1px solid var(--edge); font-weight:580 }
+#fleet svg { width:15px; color:var(--dim) }
+#fleet small { font-size:12px; letter-spacing:0; font-weight:400 }
+#fleet[aria-expanded=true] { background:var(--secondary); border-color:var(--tint) }
+.arrow { flex:0 0 30px; height:50px; display:grid; place-items:center; color:var(--dim) }
+.arrow svg,.foot svg,#quote svg { width:16px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round }
+#rail { flex:1; gap:4px; overflow-x:auto; position:relative; scroll-snap-type:x proximity; scrollbar-width:none; padding:3px 0; overscroll-behavior-x:contain }
+#rail::-webkit-scrollbar { display:none }
+#rail button { flex:0 0 var(--cell,79px); scroll-snap-align:start; color:var(--dim); padding:6px 5px; font-size:12px; font-weight:500; line-height:1.25 }
+#rail canvas { width:100%; height:31px; object-fit:contain; margin-bottom:3px }
+#rail [aria-pressed=true] { background:color-mix(in srgb,var(--yard) 9%,var(--secondary)); color:var(--tint); box-shadow:inset 0 -2px var(--tint) }
+#rail button:focus-visible { outline-offset:-2px }
+#rail .unavailable canvas { opacity:0 }
+#workshop[aria-busy=true] #layout { opacity:.38; pointer-events:none }
+#error { padding:12px 0; color:var(--warning) }
+#layout { display:grid; grid-template-columns:minmax(0,1fr) clamp(318px,29vw,393px); gap:clamp(22px,2.8vw,42px) }
+.display { min-width:0 }
+
+/* Fixed camera, fine survey lines, one common silhouette scale per hull. */
+#stage, #loupe {
+  color:#e4edf1;
+  background-color:#101e2b;
+  background-image:linear-gradient(90deg,#93bbcb0a 1px,transparent 1px),linear-gradient(#93bbcb0a 1px,transparent 1px),radial-gradient(ellipse at 53% 37%,#223848,#12212f 64%,#0d1925);
+  background-size:32px 32px,32px 32px,cover;
+  background-position:center center;
+  box-shadow:inset 0 0 0 1px #324859;
+  border-radius:var(--round); padding:16px;
+}
+#stage { position:relative; overflow:hidden }
+#stage .plate { min-height:19px; padding-right:32px }
+.plate small { color:#c2d8df; letter-spacing:.055em }
+#crew { color:#a3b9c7; font:11px/1.25 var(--mono); white-space:nowrap }
+#viewport { position:relative; margin:3px 0; isolation:isolate }
+#ship { width:100%; height:auto; cursor:zoom-in; filter:drop-shadow(0 9px 8px #01091673) }
+.detail #ship { cursor:zoom-out; filter:none; border-radius:4px }
+#person { position:absolute; bottom:1.5%; right:2.25%; color:#ffcc80 }
+#person svg { height:100%; width:auto; margin:auto }
+#person span { position:absolute; bottom:-15px; left:50%; transform:translateX(-50%); font:10px/1 var(--mono); white-space:nowrap }
+#pins { position:absolute; inset:0; pointer-events:none }
+#pins button { pointer-events:auto; position:absolute; transform:translate(-50%,-50%); border-radius:3px; cursor:zoom-in }
+#pins button:is(:hover,:focus-visible) { box-shadow:inset 0 0 0 1px #ffce84; background:#ffd78e20 }
+.foot { position:relative; padding:10px 0 0; min-height:27px }
+#measure { display:flex; gap:10px; align-items:center; color:#b0c7d3; font:11px/1.2 var(--mono) }
+#measure::before, #measure::after { content:''; flex:1; height:9px; border-left:1px solid #627f8b; background:linear-gradient(transparent 4px,#485f70 4px 5px,transparent 5px) }
+#measure::after { border-width:0; border-right:1px solid #627f8b }
+#expand { position:absolute; right:7px; top:8px; color:#bdd3db; display:grid; place-items:center; width:34px; height:34px }
+#expand svg { width:17px }
+#stages,#grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--gap) }
+#stages { margin-top:var(--gap); gap:20px; counter-reset:step }
+#stages button,#grid button,#controls section button,[data-profile] {
+  position:relative; min-width:0; border-radius:var(--round); box-shadow:inset 0 0 0 1px var(--edge);
+}
+#stages button,#grid button { background:var(--secondary); padding:9px 6px 10px; font-size:13px; font-weight:550 }
+#stages canvas,#grid canvas { width:100%; height:auto; margin:auto; max-width:194px }
+#stages canvas { width:73%; margin-bottom:4px; max-width:172px }
+#stages button::before { counter-increment:step; content:'0' counter(step); position:absolute; top:9px; left:11px; font:11px/1.2 var(--mono); color:var(--dim) }
+#stages button:not(:last-child)::after { content:''; position:absolute; width:6px; height:6px; right:-13px; top:47%; border:solid var(--dim); border-width:1.5px 1.5px 0 0; transform:rotate(45deg) }
+#stages [aria-pressed=true]::before { color:var(--tint) }
+#grid b { font-weight:550 }
+#grid span { color:var(--dim); font:11px/1.1 var(--mono) }
+#grid canvas { margin:4px auto }
+#rooms { gap:1px; margin:var(--gap) 0 10px; flex-wrap:wrap }
+#rooms button { padding:0 9px; font-size:12px; flex:1 1 auto; white-space:nowrap }
+#room-note, #invoice, #notes, #scale-note { font-size:14px; line-height:1.52; color:var(--dim) }
+#room-note { min-height:3em }
+
+/* Fitting controls and quote. */
+.gauges { display:grid; grid-template-columns:1fr 1fr 1fr 1.2fr; margin:20px 0 0; align-items:center }
+.gauges>* { padding:2px 3% 2px 14%; border-left:1px solid var(--edge); white-space:nowrap; text-align:left }
+.gauges>*:first-child { padding-left:0; border:none }
+.gauges small { letter-spacing:.065em; margin-bottom:4px }
+.gauges strong { font:580 clamp(18px,1.8vw,24px)/1.15 var(--mono); letter-spacing:-.06em }
+.gauges span { font:12px/1 var(--mono); margin-left:8px; color:var(--success) }
+.gauges .loss { color:var(--warning) }
+#quote { border-radius:0 }
+:root:not(.standalone) main { --dim:color-mix(in srgb,var(--muted-foreground) 81%,var(--foreground)) }
+:root:not(.standalone) :is(.title small,#rail [aria-pressed=true],#shelf small,.length),
+:root:not(.standalone) #stages [aria-pressed=true]::before {
+  color:color-mix(in srgb,var(--yard) 43%,var(--foreground));
+}
+:root:not(.standalone) .gauges div span { color:color-mix(in srgb,var(--success) 45%,var(--foreground)) }
+:root:not(.standalone) .gauges div .loss { color:color-mix(in srgb,var(--warning) 45%,var(--foreground)) }
+#quote small { display:flex; gap:7px; align-items:center }
+#quote span { color:var(--dim); margin:0 }
+#quote svg { width:12px }
+#quote[aria-expanded=true] svg { transform:rotate(180deg) }
+#invoice { margin:12px 0 0; font-size:13px }
+#controls { display:grid; align-content:start; gap:20px }
+#controls section small { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0 0 9px; color:var(--foreground) }
+#controls section small span { color:var(--dim); text-transform:none; letter-spacing:0; font-weight:400; font-size:12px }
+#controls section>div { display:grid; gap:7px }
+#controls section button { text-align:left; padding:11px 13px 11px 38px; display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:3px 6px; min-height:48px }
+#controls section button::before { content:''; position:absolute; left:14px; top:50%; transform:translateY(-50%); border:1px solid color-mix(in srgb,var(--edge),var(--dim)); width:11px; height:11px; border-radius:50% }
+#controls section button[aria-pressed=true]::before { border-color:var(--tint); background:radial-gradient(circle,var(--tint) 0 44%,transparent 52%) }
+#controls b { font-size:14px; font-weight:580 }
+#controls button span { font-size:12px; color:var(--dim) }
+#details { border-top:1px solid var(--edge); padding-top:16px }
+#notes { color:color-mix(in srgb,var(--foreground) 65%,var(--dim)) }
+#manifest { font:11px/1.5 var(--mono); color:var(--dim); flex-wrap:wrap; margin-top:14px; gap:3px 8px }
+#stages [aria-pressed=true], #grid [aria-pressed=true], #controls section [aria-pressed=true], #shelf [aria-pressed=true] {
+  background:color-mix(in srgb,var(--yard) 9%,var(--secondary));
+  box-shadow:inset 0 0 0 1.5px var(--tint);
+}
+
+/* Comparison shelf and enlarged view. */
+#shelf { display:grid; gap:9px }
+#shelf[data-layout=builder] { grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px }
+#shelf small { gap:8px; margin:6px 0 14px; letter-spacing:.04em }
+#shelf small svg { width:22px; flex:none }
+[data-profile] { background:var(--secondary); width:100%; text-align:left; padding:14px; display:grid; grid-template-columns:1fr auto; align-items:center; gap:9px }
+#shelf section [data-profile] { margin-bottom:11px }
+#shelf section .portrait { grid-column:1 / -1; height:clamp(88px,8.5vw,132px) }
+.portrait { display:flex; align-items:center; justify-content:center; min-width:0 }
+.portrait canvas { width:100%; height:100%; object-fit:contain }
+.identity b,.identity span { display:block }
+.identity b { font-size:15px }
+.identity span { color:var(--dim); font-size:12px }
+.length { color:var(--tint); font:12px/1 var(--mono); white-space:nowrap }
+#scale-note { margin-bottom:13px }
+#shelf[data-layout=scale] button { grid-template-columns:clamp(124px,16vw,201px) 1fr 52px; padding:9px 17px; min-height:63px }
+#shelf[data-layout=scale] .identity { order:-1 }
+#shelf[data-layout=scale] .portrait { width:100%; max-width:820px; justify-content:flex-start; margin:auto }
+#shelf[data-layout=scale] canvas { height:auto; width:var(--ratio) }
+#shelf[data-layout=scale] .length { text-align:right }
+#loupe { width:min(96vw,2180px); max-height:var(--loupe-height,94%); border:0; padding:16px; color:#e4edf1; --secondary:#31495c; --foreground:#fff }
+#loupe::backdrop { background:#050b15df }
+#loupe button { border:1px solid #40596d; padding:8px 13px; border-radius:calc(var(--round) - 2px); font-size:13px; font-weight:550 }
+#close { gap:7px }
+#close span { font:20px/.8 var(--mono) }
+#big { width:100%; max-height:calc(var(--loupe-height,1100px) - 148px); object-fit:contain; margin:10px auto }
+#loupe .plate:last-child { justify-content:center; flex-wrap:wrap; gap:5px }
+@media (pointer:coarse) {
+  .tabs button, #rooms button, #loupe button { min-height:40px }
+  #expand { width:40px; height:40px; right:5px; top:5px }
+}
+@media (hover:hover) {
+  button:not(:disabled):not([aria-pressed=true]):hover { background-color:color-mix(in srgb,var(--foreground) 6%,transparent) }
+  #rail button:hover, #quote:hover small { color:var(--foreground) }
+  #stages button:hover, #grid button:hover, #controls button:hover, #shelf button:hover {
+    box-shadow:inset 0 0 0 1px var(--tint);
+  }
+}
+
+@media (min-width:1021px) {
+  #shelf[data-layout=builder] { grid-template-columns:repeat(5,minmax(0,1fr)); gap:18px 14px }
+  #shelf section { grid-column:span var(--count); display:grid; grid-template-columns:repeat(var(--count),minmax(0,1fr)); gap:10px 14px }
+  #shelf section:last-child { grid-column:1 / -1 }
+  #shelf section small { grid-column:1/-1; margin:0 }
+  #shelf section [data-profile] { margin:0 }
+  #shelf section .portrait { height:clamp(78px,7.2vw,110px) }
+  #shelf section:last-child .portrait { height:clamp(103px,9.4vw,157px) }
+  #shelf[data-layout=scale] { grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-flow:column; grid-template-rows:repeat(var(--rows),auto) }
+  #shelf[data-layout=scale] button { grid-template-columns:135px minmax(0,1fr) 47px; padding:8px 12px }
+}
+@media (max-width:1020px) {
+  #layout { grid-template-columns:minmax(0,1fr); gap:18px }
+  #controls { border-top:1px solid var(--edge); padding-top:14px; gap:12px }
+  #controls section>div { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  #controls section small { margin-bottom:6px; justify-content:flex-start }
+  #controls section button { flex-direction:column; align-items:flex-start; justify-content:center; padding:10px 8px 10px 33px }
+  #controls section button::before { left:11px }
+  #details { border:none; padding-top:0 }
+  #manifest { margin-top:9px }
+  #notes { font-size:13px }
+  #shelf[data-layout=builder] { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+@media (max-width:800px) {
+  .tabs button { padding:0 10px }
+}
+@media (max-width:700px) {
+  header { gap:12px; margin:14px 0 12px }
+  .title { gap:10px }
+  .title svg { width:32px }
+  .tabs { width:100% }
+  .tabs button { flex:1; padding:0 6px; min-height:32px }
+  #fleet { padding:0 10px; font-size:13px }
+  #fleet small { display:none }
+  #rail button { font-size:11px }
+  #rail canvas { height:25px }
+  .arrow { flex-basis:25px }
+  #controls section button { padding:10px 8px }
+  #controls section button::before { display:none }
+  #controls b { font-size:13px }
+  #controls button span { font-size:11px }
+  #controls section button { justify-content:flex-start }
+  #stages button,#grid button { font-size:12px; padding:6px 3px }
+  #stages { gap:13px }
+  #stages button::before { display:none }
+  #stages button:not(:last-child)::after { right:-9px; width:5px; height:5px }
+  #stages canvas { width:84% }
+  .gauges { margin-top:14px }
+  .gauges>* { padding-left:9% }
+  .gauges span { font-size:11px; margin-left:4px }
+  .gauges small { font-size:10px; letter-spacing:.025em }
+  #room-note,#scale-note { font-size:13px }
+  #shelf[data-layout=builder] { gap:9px }
+  #shelf small { font-size:10px; gap:5px; min-height:26px; margin-bottom:6px }
+  #shelf small svg { width:17px }
+  #shelf [data-profile] { padding:10px; gap:6px }
+  #shelf section .portrait { height:64px }
+  #shelf[data-layout=scale] button { grid-template-columns:95px 1fr 37px; padding:7px 8px; gap:5px }
+  .identity b { font-size:13px }
+  .identity span,.length { font-size:10px }
+}
+@media (max-width:490px) {
+  .standalone body { padding:11px }
+  .tabs button { padding:0 4px; font-size:12px; white-space:nowrap }
+  #loupe button { padding:7px 8px; font-size:12px }
+  h1, h2 { gap:4px 9px }
+  h1 span, h2 span { font-size:13px }
+  .finder { gap:2px; padding-bottom:6px }
+  .plate { gap:6px }
+  .plate small { font-size:10px; letter-spacing:.01em }
+  #crew { font-size:9px; white-space:normal; text-align:right }
+  #person { right:5% }
+  #person span { bottom:-11px; font-size:8px }
+  #measure { font-size:9px }
+  #stages button,#grid button { font-size:11px }
+  #grid b { display:block; min-height:2.6em; line-height:1.3 }
+  #grid span { font-size:10px }
+  #rooms button { padding:0 6px; min-height:31px; font-size:11px }
+  .gauges { grid-template-columns:1fr 1.04fr 1.1fr 1.35fr }
+  .gauges strong { font-size:16px }
+  .gauges span { font-size:10px }
+  .gauges small { font-size:9px }
+  #quote small { gap:4px }
+  #controls section>div,#grid { gap:5px }
+  #controls section button { padding:9px 7px; line-height:1.3 }
+  #controls section small,#controls section small span { font-size:10px }
+  #controls b { font-size:12px }
+  #controls button span { font-size:10px }
+  #controls #manifest { font-size:10px }
+  #shelf section .portrait { height:51px }
+  #shelf section .length { position:absolute; top:7px; right:8px }
+  #shelf section [data-profile] { padding-top:22px; grid-template-columns:minmax(0,1fr) }
+  #shelf section .identity { min-height:45px }
+}
