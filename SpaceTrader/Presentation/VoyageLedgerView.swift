@@ -137,7 +137,18 @@ struct VoyageLedgerView: View {
                 Label(port.arrivalCall, systemImage: "waveform")
                     .font(.callout).foregroundStyle(PortPalette.instrumentBlue)
             }
-            if let job = receipt.manifest.contract {
+            if let cabin = receipt.manifest.passengers?.booking {
+                Label(cabin.seatLabel + " disembarked", systemImage: "person.2.fill")
+                    .font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
+                CabinList(booking: cabin)
+                if receipt.late {
+                    Text("Missed connection. Fares refunded.").font(.callout).foregroundStyle(PortPalette.warning)
+                } else {
+                    let early = receipt.passengerFare > cabin.fare
+                    Text(early ? "Early connection · \(cabin.bonus.credits) bonus included" : "Connection made · Base fare paid")
+                        .font(.callout.bold()).foregroundStyle(PortPalette.good)
+                }
+            } else if let job = receipt.manifest.contract {
                 if receipt.late {
                     Text("Deadline missed. Reserved space released. Cargo remains available for spot sale.")
                         .font(.callout).foregroundStyle(PortPalette.warning)
@@ -234,7 +245,7 @@ struct VoyageLedgerView: View {
                         .font(.caption).foregroundStyle(PortPalette.warning)
                 }
             }
-            if ledger.completedJobs >= UtilityFitting.requiredJobs, ledger.fittings.isEmpty {
+            if ledger.serviceTrips >= UtilityFitting.requiredJobs, ledger.fittings.isEmpty {
                 Button("Utility slot unlocked · Visit outfitter") { dock.service(.outfit) }
                     .buttonStyle(StationKeyStyle())
             }
@@ -262,7 +273,10 @@ struct VoyageLedgerView: View {
             if manifest.sponsored {
                 AccountLine("Sealed delivery", receipt.deliveryPayment.credits)
             }
-            if let passenger = manifest.passenger, receipt.passengerFare > 0 {
+            if let cabin = manifest.passengers?.booking {
+                AccountLine("Cabin fares · " + cabin.seatLabel, (receipt.late ? 0 : cabin.fare).credits)
+                if receipt.passengerFare > cabin.fare { AccountLine("Early arrival bonus", cabin.bonus.credits) }
+            } else if let passenger = manifest.passenger, receipt.passengerFare > 0 {
                 AccountLine("Passenger · \(passenger.name)", receipt.passengerFare.credits)
             }
             if let sale = receipt.sales.first, receipt.sales.count == 1, !manifest.sponsored,
@@ -335,7 +349,8 @@ struct CaptainCashFlow: View {
         return VStack(alignment: .leading, spacing: 9) {
             SectionLabel("Cash flow", detail: ledger.paidTrips == 1 ? "1 paid trip" : "\(ledger.paidTrips) paid trips")
             AccountLine("Spot proceeds", cash.spotSales.credits)
-            AccountLine("Delivery pay & cabin fares", cash.deliveries.credits)
+            AccountLine("Delivery pay", (cash.deliveries - ledger.passengerIncome).credits)
+            AccountLine("Cabin fares · \(ledger.passengersCarried) carried", ledger.passengerIncome.credits)
             AccountLine("Stock purchases", (-cash.stockBought).credits)
             AccountLine("Pump purchases", (-cash.propellant).credits)
             AccountLine("Equipment", (-cash.fittings).credits)
@@ -393,10 +408,12 @@ struct NextLoads: View {
             if let purchase = plan.purchases.first {
                 Text("Load \(purchase.quantity) × \(dock.catalog.good(purchase.commodity)) · \(plan.cost.credits)")
                     .font(.callout)
+            } else if let cabin = plan.cabin {
+                Text("\(cabin.seatLabel) · \(cabin.baggageLabel)").font(.callout)
             } else if plan.offer == nil {
                 Text("Find a buyer for cargo aboard").font(.callout)
             }
-            Text("\(plan.offer?.lane.name ?? "Spot") · \(plan.forecast.quote.burnProfile.rawValue.capitalized) · \(plan.forecast.ratePerDay.rateText)")
+            Text("\(plan.offer?.lane.name ?? (plan.cabin == nil ? "Spot" : "Cabin")) · \(plan.forecast.quote.burnProfile.rawValue.capitalized) · \(plan.forecast.ratePerDay.rateText)")
                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
             if plan.waitSeconds > 0 {
                 Text("Wait \(GameTimeText.interval(plan.waitSeconds)) before departure")

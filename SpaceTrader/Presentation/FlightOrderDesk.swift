@@ -104,7 +104,11 @@ struct FlightOrderDesk: View {
                 }
             }
             options
-            if let offer = leg.offer {
+            if let cabin = leg.cabin {
+                CabinList(booking: cabin)
+                AccountLine(cabin.seatLabel + " · " + cabin.baggageLabel,
+                            (forecast?.receipt.passengerFare ?? cabin.fare).credits, color: PortPalette.good)
+            } else if let offer = leg.offer {
                 if let passenger = offer.lane.passenger {
                     Label("\(passenger.name) · \(passenger.fare.credits) fare included", systemImage: "person.fill")
                         .font(.callout).foregroundStyle(PortPalette.keyLight)
@@ -133,7 +137,7 @@ struct FlightOrderDesk: View {
                         .font(.callout.bold()).foregroundStyle(PortPalette.instrumentBlue)
                 }
             }
-            Selector(choices: RouteDraft.Timing.allCases.filter { $0 != .latest || leg.offer != nil }, selection: Binding(
+            Selector(choices: step.availableTimings, selection: Binding(
                 get: { step.timing }, set: { route.current.setTiming($0) }
             )) { $0.rawValue }
             if step.timing == .delay {
@@ -150,16 +154,16 @@ struct FlightOrderDesk: View {
             }
             if let forecast {
                 AccountLine("Arrive", GameTimeText.stamp(forecast.flight.arrivesAt))
-                if let offer = leg.offer {
-                    let margin = DeliveryMargin(arriving: forecast.flight.arrivesAt, by: offer.dueAt)
-                    AccountLine("Delivery margin", margin.label, color: margin.color)
+                if let due = leg.cabin?.dueAt ?? leg.offer?.dueAt {
+                    let margin = DeliveryMargin(arriving: forecast.flight.arrivesAt, by: due)
+                    AccountLine(leg.cabin == nil ? "Delivery margin" : "Connection margin", margin.label, color: margin.color)
                 }
             }
             if let issue = step.issue {
                 Label(issue, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
-                if leg.offer != nil {
-                    Button("Remove contract and keep load") { route.current.chooseDestination(leg.destination) }
+                if leg.offer != nil || leg.cabin != nil {
+                    Button(leg.cabin == nil ? "Remove contract and keep load" : "Clear passengers") { route.current.chooseDestination(leg.destination) }
                         .buttonStyle(StationKeyStyle())
                 }
             }
@@ -171,7 +175,21 @@ struct FlightOrderDesk: View {
     private var options: some View {
         OrderMenu(text: "\(step.description)  →  \(catalog.portName(leg.destination))", key: "orders.load") {
             let jobs = step.choices.filter { $0.offer != nil }
-            let loads = step.choices.filter { $0.offer == nil }
+            let loads = step.choices.filter { $0.offer == nil && $0.cabin == nil }
+            let cabins = step.choices.filter { $0.cabin != nil }
+            if !cabins.isEmpty {
+                Section("Passengers") {
+                    ForEach(cabins.indices, id: \.self) { i in
+                        let plan = cabins[i]
+                        let when = plan.waitSeconds > 0 ? "Next shift" : "Now"
+                        if let cabin = plan.cabin {
+                            Button("\(catalog.portName(plan.destination)) · \(when) · \(cabin.seatLabel) · \(plan.forecast.net.credits) net") {
+                                route.current.use(plan)
+                            }
+                        }
+                    }
+                }
+            }
             if !jobs.isEmpty {
                 Section("Freight board") {
                     ForEach(jobs.indices, id: \.self) { i in

@@ -9,6 +9,7 @@ enum DockTab: String, CaseIterable {
     case ship = "Ship"
     case ledger = "Ledger"
     case hangar = "Hangar"
+    case cabin = "Cabin"
 
     var icon: String {
         switch self {
@@ -17,6 +18,7 @@ enum DockTab: String, CaseIterable {
         case .ship: "wrench.and.screwdriver.fill"
         case .ledger: "book.closed.fill"
         case .hangar: "building.2.fill"
+        case .cabin: "person.2.fill"
         }
     }
 }
@@ -27,6 +29,10 @@ struct PlannerIntent {
     var job: FreightOffer?
     var preferWindow = false
     var purchase: OrderQuote?
+    var cabin: CabinReservation?
+    /// Nil leaves immediately. A named shift stays on its absolute date
+    /// while the captain reviews different drive settings.
+    var boardingTime: GameTime?
 
     init(destination: StationID? = nil, burn: BurnProfile = .economy, job: FreightOffer? = nil, preferWindow: Bool = false) {
         self.destination = destination
@@ -39,6 +45,10 @@ struct PlannerIntent {
         self.init(destination: load.destination, burn: load.forecast.quote.burnProfile,
                   job: load.offer, preferWindow: load.waitSeconds > 0)
         purchase = load.purchases.first
+        cabin = load.cabin
+        if cabin != nil, load.waitSeconds > 0 {
+            boardingTime = GameTime(elapsedSeconds: load.forecast.quote.departureElapsedSeconds)
+        }
     }
 }
 
@@ -58,6 +68,7 @@ struct Dock {
     let ship: ShipState
     let layout: StationLayout
     var compact: Bool { layout.compact }
+    var seats: Int { catalog.hulls[ship.hull]?.passengerSeats ?? 0 }
     let assistance: DepartureAssistance?
     let show: (DockTab) -> Void
     let service: (ShipService) -> Void
@@ -65,6 +76,8 @@ struct Dock {
     let trade: (MarketTicket) -> Void
     let plan: (PlannerIntent) -> Void
     let feedback: (GameFeedback) -> Void
+    var cabinOpen = false
+    var cabinSelection: CabinReservation?
 
     var authority: CharacterDefinition? { catalog.characters.values.first { $0.station == port } }
     var catalog: GameCatalog { store.catalog }
@@ -125,6 +138,16 @@ extension GameCatalog {
     }
 
     func good(_ id: CommodityID) -> String { commodities[id]?.displayName ?? "Cargo" }
+}
+
+extension ShipHullDefinition {
+    var seatLabel: String { passengerSeats == 1 ? "1 passenger" : "\(passengerSeats) passengers" }
+    var equipmentLabel: String {
+        guard passengerSeats > 0 else { return capabilities.equipmentList }
+        let cabin = localServiceOnly ? "\(seatLabel) · local service" : seatLabel
+        let extra = capabilities.subtracting([.passengerBerth]).equipmentList
+        return extra.isEmpty ? cabin : cabin + " · " + extra
+    }
 }
 
 extension UtilityFitting {

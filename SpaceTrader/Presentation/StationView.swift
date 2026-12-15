@@ -16,7 +16,9 @@ struct StationView: View {
     @State private var selectedJob: String?
     @State private var feedback: GameFeedback?
     @State private var folded = false
+    @State private var cabinSelection: CabinReservation?
     @State var expanded = false
+    var lastPlan: PlannerIntent? = nil
 
     var body: some View {
         GeometryReader { proxy in
@@ -40,7 +42,8 @@ struct StationView: View {
                         ticket = request
                         ticket.editing = true
                     },
-                    plan: openPlanner, feedback: { feedback = $0 }
+                    plan: openPlanner, feedback: { feedback = $0 },
+                    cabinOpen: tab == .cabin && !layout.counter, cabinSelection: cabinSelection
                 )
                 VStack(spacing: 0) {
                     // Keep one live SKView across window changes and Dock view.
@@ -74,6 +77,7 @@ struct StationView: View {
                 }
                 #endif
                 .onChange(of: ship.id, initial: true) {
+                    if tab == .cabin && dock.seats == 0 { tab = .market }
                     ticket = MarketTicket(item: dock.featuredCargo)
                     shipService = .cargo
                     selectedJob = nil
@@ -159,6 +163,11 @@ struct StationView: View {
             case .ship: ShipyardView(dock: dock, service: $shipService)
             case .ledger: VoyageLedgerView(dock: dock)
             case .hangar: EmptyView()
+            case .cabin:
+                PassengerBoardView(dock: dock, returning: lastPlan)
+                    .onPreferenceChange(CabinSelectionKey.self) { [binding = $cabinSelection] value in
+                        binding.wrappedValue = value
+                    }
             }
         }
         .frame(maxWidth: 1_460, maxHeight: .infinity, alignment: .topLeading)

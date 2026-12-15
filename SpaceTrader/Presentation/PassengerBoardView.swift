@@ -1,0 +1,473 @@
+import GameContent
+import GameCore
+import OrbitalMechanics
+import SwiftUI
+
+extension CabinReservation {
+    var seatLabel: String { seats == 1 ? "1 passenger" : "\(seats) passengers" }
+    var baggageLabel: String { baggage == 0 ? "Carry-on only" : "\(baggage) hold for bags" }
+}
+
+struct PartyPortrait: View {
+    let party: PassengerParty
+    var side: CGFloat = 42
+
+    var body: some View {
+        Group {
+            if let person = PassengerProfile.all.first(where: { $0.id == party.lead.id }) {
+                Image(person.art.rawValue).resizable().interpolation(.high).scaledToFill()
+            } else {
+                Image(systemName: "person.crop.square").resizable().scaledToFit()
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(PortPalette.ink.opacity(0.16)))
+        .accessibilityHidden(true)
+    }
+}
+
+/// One lamp per physical seat. A narrow aisle separates banks of four.
+struct CabinLights: View {
+    let filled: Int
+    let seats: Int
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(0..<seats, id: \.self) { i in
+                let lit = i < filled
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(LinearGradient(colors: lit ? [PortPalette.keyLight, PortPalette.brass] :
+                            [PortPalette.keyBase, PortPalette.deepSteel], startPoint: .top, endPoint: .bottom))
+                    .frame(width: 8, height: 13)
+                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(lit ? PortPalette.keyLight : PortPalette.emptyMeter))
+                    .shadow(color: lit ? PortPalette.brass.opacity(0.28) : .clear, radius: 3)
+                    .padding(.leading, i > 0 && i.isMultiple(of: 4) ? 4 : 0)
+            }
+        }
+        .accessibilityLabel("\(filled) of \(seats) seats booked")
+    }
+}
+
+/// Port control reads the selected parties without owning the booking.
+/// No clock, price, or second mutable list lives in the radio panel.
+struct CabinSelectionKey: PreferenceKey {
+    static let defaultValue: CabinReservation? = nil
+    static func reduce(value: inout CabinReservation?, nextValue: () -> CabinReservation?) { value = nextValue() }
+}
+
+struct PassengerBoardView: View {
+    let dock: Dock
+    let returning: PlannerIntent?
+    @Environment(\.consoleSound) private var console
+    @State private var destination: StationID?
+
+    init(dock: Dock, returning: PlannerIntent? = nil) {
+        self.dock = dock
+        self.returning = returning
+        if let cabin = returning?.cabin, cabin.origin == dock.port {
+            _destination = State(initialValue: cabin.destination)
+        }
+    }
+
+    var body: some View {
+        let desk = PassengerDesk(state: dock.state, catalog: dock.catalog, planner: dock.store.transferPlanner)
+        let routes = desk.departures
+        let chosen = routes.first { $0.id == destination }
+        let selected = chosen ?? routes.first
+        GeometryReader { bounds in
+            if let selected {
+                if dock.compact {
+                    if chosen == nil {
+                        routesList(routes, active: nil)
+                    } else {
+                        detail(selected, desk: desk)
+                    }
+                } else {
+                    HStack(spacing: 0) {
+                        routesList(routes, active: selected.id)
+                            .frame(width: max(238, min(390, bounds.size.width * 0.319)))
+                        Rectangle().fill(PortPalette.seam).frame(width: 1)
+                        detail(selected, desk: desk)
+                    }
+                }
+            } else {
+                VStack(spacing: 14) {
+                    Label("No departures", systemImage: "person.2.slash").font(.headline)
+                    Text("This ship has no scheduled passenger service here. Check Jobs for other work.")
+                        .foregroundStyle(PortPalette.secondaryInk)
+                    Button("Browse jobs") { dock.show(.jobs) }.buttonStyle(StationKeyStyle(expand: false))
+                }
+                .multilineTextAlignment(.center).padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private func routesList(_ routes: [PassengerDeparture], active: StationID?) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("DEPARTURES").font(.system(size: 12, weight: .bold, design: .monospaced))
+                Spacer(minLength: 6)
+                Text(dock.catalog.portName(dock.port)).font(.caption.bold()).foregroundStyle(PortPalette.brass)
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .padding(.horizontal, 15).frame(height: 34)
+            .foregroundStyle(PortPalette.secondaryInk)
+            DockRule()
+            WorkPane {
+                VStack(spacing: 0) {
+                    ForEach(routes) { route in
+                        let best = route.best
+                        Button {
+                            console()
+                            destination = route.id
+                        } label: {
+                            HStack(spacing: 10) {
+                                if let icon = dock.catalog.stations[route.id]?.visualIdentity.mapIconAssetName {
+                                    Image(icon).resizable().interpolation(.none).scaledToFit()
+                                        .frame(width: 36, height: 36)
+                                }
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text(dock.catalog.portName(route.id)).font(.headline)
+                                        Spacer(minLength: 2)
+                                        if let best {
+                                            Text(best.forecast.net.netText)
+                                                .foregroundStyle(best.forecast.net.netColor)
+                                                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                        }
+                                    }
+                                    HStack(spacing: 4) {
+                                        Text(route.offer.route.service == .local ? "Local" : "Long range")
+                                        if let best, let cabin = best.cabin {
+                                            Text("· \(cabin.seats)/\(dock.seats) · \(best.waitSeconds > 0 ? "Next shift" : "Now")")
+                                        } else {
+                                            Text(route.offer.parties.allSatisfy { $0.seats > dock.seats } ? "· Larger cabin needed" : "· Check range")
+                                        }
+                                    }.font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                                }
+                                if dock.compact { Image(systemName: "chevron.right").font(.caption) }
+                            }
+                            .lineLimit(1).minimumScaleFactor(0.78)
+                            .padding(.horizontal, 13)
+                            .frame(minHeight: dock.layout.extended ? 80 : 63)
+                            .modifier(SelectionRow(selected: active == route.id))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(active == route.id ? .isSelected : [])
+                        .accessibilityIdentifier("cabin.route." + route.id.rawValue)
+                    }
+                    Text("Ranked by net per day after fuel and bonuses.")
+                        .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 7)
+                }
+            }
+        }
+    }
+
+    private func detail(_ route: PassengerDeparture, desk: PassengerDesk) -> some View {
+        BookingPanel(dock: dock, desk: desk, route: route, returning: returning) {
+            console()
+            destination = nil
+        }
+        .id(SelectionKey(destination: route.id, postedAt: route.offer.postedAt))
+        .background(PortPalette.instrument)
+    }
+
+    private struct SelectionKey: Hashable {
+        let destination: StationID
+        let postedAt: GameTime
+    }
+}
+
+private struct BookingPanel: View {
+    let dock: Dock
+    let desk: PassengerDesk
+    let route: PassengerDeparture
+    let back: () -> Void
+    @Environment(\.consoleSound) private var console
+    @State private var later: Bool
+    @State private var selection: Set<Int>
+
+    init(dock: Dock, desk: PassengerDesk, route: PassengerDeparture, returning: PlannerIntent?,
+         back: @escaping () -> Void) {
+        self.dock = dock
+        self.desk = desk
+        self.route = route
+        self.back = back
+        let previous = returning?.cabin
+        let restore = previous != nil && previous == route.offer.reserving(previous?.partyIDs ?? [])
+        _later = State(initialValue: restore ? returning?.boardingTime != nil : (route.best?.waitSeconds ?? 0) > 0)
+        _selection = State(initialValue: (restore ? previous : route.best?.cabin)?.partyIDs ?? [])
+    }
+
+    private var offer: PassengerOffer { route.offer }
+    private var departure: GameTime { later ? offer.nextShift : dock.state.currentTime }
+    private var room: Int { dock.state.passengerBaggageLimit(at: departure, catalog: dock.catalog) }
+    private var selected: CabinReservation? { offer.reserving(selection) }
+    private var slim: Bool { dock.layout.workHeight < 355 && !dock.compact }
+    private var plan: LoadPlan? {
+        guard let selected else { return nil }
+        let suggestion = later ? route.nextShift : route.now
+        if suggestion?.cabin == selected { return suggestion }
+        return desk.best(for: selected, at: departure)
+    }
+
+    var body: some View {
+        let estimate = plan
+        VStack(spacing: 0) {
+            if dock.compact {
+                HStack {
+                    PanelBack(label: "Routes", action: back)
+                    Spacer()
+                    Text(dock.catalog.portName(route.id)).bold()
+                }.padding(.horizontal, 14)
+            }
+            HStack(spacing: 7) {
+                comparison(wait: false, plan: route.now)
+                comparison(wait: true, plan: route.nextShift)
+            }
+            .padding(.horizontal, 12).padding(.vertical, slim ? 6 : 10)
+            DockRule()
+            WorkPane {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(offer.parties) { party in
+                        partyButton(party)
+                        DockRule()
+                    }
+                    if let estimate, dock.layout.extended || dock.compact {
+                        let quote = estimate.forecast.quote
+                        let arrival = GameTime(elapsedSeconds: quote.arrivalElapsedSeconds)
+                        HStack(spacing: 7) {
+                            Label(GameTimeText.interval(quote.flightDurationSeconds), systemImage: "clock")
+                            Spacer()
+                            Label("\(quote.fuelRequired) fuel", systemImage: "fuelpump")
+                            Spacer()
+                            Text(arrival <= offer.priorityBy ? "Early bonus" : "Base fare")
+                                .foregroundStyle(arrival <= offer.priorityBy ? PortPalette.good : PortPalette.secondaryInk)
+                        }
+                        .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(PortPalette.secondaryInk)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        DockRule()
+                    }
+                    if !offer.parties.contains(where: { $0.canBoard(at: departure) }) {
+                        note("Nobody is ready to leave. Check the other shift or fly without passengers.", color: PortPalette.keyLight)
+                    } else if room < desk.hold {
+                        note("Dock strike · only one unit of checked luggage can board.", color: PortPalette.warning)
+                    } else if let news = offer.news {
+                        note("Extra demand · " + news, color: PortPalette.keyLight)
+                    } else if dock.layout.extended || dock.compact {
+                        note("Tap a party to add or remove the whole group. Choose a departure to restore suggested bookings. Bags share the cargo hold.")
+                    }
+                }
+            }
+            footer(estimate)
+        }
+        .preference(key: CabinSelectionKey.self, value: selected)
+    }
+
+    private func comparison(wait: Bool, plan: LoadPlan?) -> some View {
+        let active = later == wait
+        let edited = active && (plan?.cabin?.partyIDs ?? []) != selection
+        return Button {
+            console()
+            later = wait
+            selection = plan?.cabin?.partyIDs ?? []
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 4) {
+                    Text(wait ? "Next shift" : "Leave now").font(.subheadline.weight(.semibold))
+                    if wait {
+                        Text("+" + GameTimeText.interval(offer.nextShift.elapsedSeconds - dock.state.currentTime.elapsedSeconds))
+                            .font(.caption.monospacedDigit()).foregroundStyle(PortPalette.secondaryInk)
+                    }
+                    Spacer(minLength: 1)
+                    if active { Image(systemName: edited ? "arrow.counterclockwise" : "checkmark").font(.caption.bold()) }
+                }
+                if let plan, let booking = plan.cabin {
+                    HStack(spacing: 5) {
+                        Text(edited ? "Restore" : "\(booking.seats)/\(desk.capacity) seats")
+                        Text(plan.forecast.net.netText).bold().foregroundStyle(plan.forecast.net.netColor)
+                    }.font(.system(size: 13, design: .monospaced))
+                } else {
+                    let time = wait ? offer.nextShift : dock.state.currentTime
+                    let ready = offer.parties.filter { $0.canBoard(at: time) }
+                    let available = dock.state.passengerBaggageLimit(at: time, catalog: dock.catalog)
+                    let noSpace = ready.allSatisfy { $0.seats > desk.capacity || $0.baggage > available }
+                    Text(ready.isEmpty ? "No passengers" : noSpace ? "No group fits" : "No flight in range")
+                        .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                }
+            }
+            .lineLimit(1).minimumScaleFactor(0.74)
+            .padding(.horizontal, 10).padding(.vertical, slim ? 5 : 8)
+            .foregroundStyle(active ? PortPalette.keyLight : PortPalette.ink)
+            .background(active ? PortPalette.selected : PortPalette.deepSteel, in: ClippedPlate())
+            .overlay(ClippedPlate().stroke(active ? PortPalette.brass : PortPalette.seam, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityHint(edited ? "Restore the suggested groups for this departure" : "Select the suggested groups for this departure")
+        .accessibilityIdentifier(wait ? "cabin.next" : "cabin.now")
+    }
+
+    private func partyButton(_ party: PassengerParty) -> some View {
+        let included = selection.contains(party.id)
+        let ready = party.canBoard(at: departure)
+        let seats = (selected?.seats ?? 0) + party.seats
+        let bags = (selected?.baggage ?? 0) + party.baggage
+        let fits = seats <= desk.capacity && bags <= room
+        let available = ready && (included || fits)
+        let size = party.seats > 1 ? " +\(party.seats - 1)" : ""
+        let status: String
+        if !ready { status = party.readyAt > departure ? "Next shift" : "Left at shift change" }
+        else if !included && !fits { status = seats > desk.capacity ? "Needs \(party.seats) seats" : "Needs \(party.baggage) hold" }
+        else if party.boardBy < offer.nextShift { status = "Now only" }
+        else { status = party.purpose }
+        return Button {
+            console()
+            if included { selection.remove(party.id) } else { selection.insert(party.id) }
+        } label: {
+            HStack(spacing: slim ? 8 : 11) {
+                Image(systemName: included ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(included ? PortPalette.good : PortPalette.secondaryInk)
+                PartyPortrait(party: party, side: slim ? 35 : dock.layout.extended ? 54 : 42)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(party.lead.name + size).font(.system(size: 15, weight: .semibold))
+                    Text(status).font(.caption)
+                        .foregroundStyle(status == party.purpose ? PortPalette.secondaryInk : PortPalette.keyLight)
+                }
+                Spacer(minLength: 2)
+                if !dock.compact {
+                    Label("\(party.seats)", systemImage: "person.fill").frame(width: 40)
+                    Label("\(party.baggage)", systemImage: "suitcase.fill").frame(width: 40)
+                }
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(party.fare.credits).font(.system(size: 14, weight: .semibold, design: .monospaced))
+                    if dock.compact {
+                        Label("\(party.baggage) hold", systemImage: "suitcase.fill")
+                            .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    } else {
+                        Text("+\(party.bonus) early").font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    }
+                }
+            }
+            .lineLimit(1).minimumScaleFactor(0.78).font(.callout)
+            .padding(.horizontal, 14).padding(.vertical, slim ? 6 : 8)
+            .background(included ? PortPalette.selected.opacity(0.32) : .clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!available)
+        .accessibilityLabel("\(party.lead.name), \(status), \(party.seats) seats, \(party.baggage) hold, \(party.fare.credits) base fare")
+        .accessibilityAddTraits(included ? .isSelected : [])
+        .accessibilityIdentifier("cabin.party.\(party.id)")
+    }
+
+    private func note(_ text: String, color: Color = PortPalette.secondaryInk) -> some View {
+        Text(text).font(.caption).foregroundStyle(color)
+            .padding(.horizontal, 14).padding(.vertical, 10).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func footer(_ plan: LoadPlan?) -> some View {
+        let filled = selected?.seats ?? 0
+        let active = dock.state.orders.active != nil
+        return VStack(spacing: 7) {
+            HStack {
+                CabinLights(filled: filled, seats: desk.capacity)
+                Text("\(filled)/\(desk.capacity) seats")
+                Spacer(minLength: 5)
+                Text("\(selected?.baggage ?? 0)/\(room) hold for bags")
+                if !selection.isEmpty {
+                    Button {
+                        console()
+                        selection.removeAll()
+                    } label: {
+                        Text("Clear").font(.caption.bold()).padding(.horizontal, 4)
+                            .foregroundStyle(PortPalette.keyLight).contentShape(Rectangle().inset(by: -6))
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Clear all passengers")
+                    .accessibilityIdentifier("cabin.clear")
+                }
+            }.font(.caption.monospacedDigit()).foregroundStyle(PortPalette.secondaryInk)
+            HStack(spacing: 10) {
+                if let plan {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(plan.forecast.net.netText + " net")
+                            .font(.system(size: 16, weight: .bold, design: .monospaced))
+                            .foregroundStyle(plan.forecast.net.netColor)
+                        Text(plan.forecast.ratePerDay.rateText).font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    }
+                } else {
+                    Text(selection.isEmpty ? "Select a party" : "Try a smaller group or a different route")
+                        .font(.callout).foregroundStyle(PortPalette.keyLight)
+                }
+                Spacer(minLength: 0)
+                if selection.isEmpty {
+                    Button("Fly without passengers") { dock.plan(PlannerIntent(destination: route.id)) }
+                        .buttonStyle(StationKeyStyle(expand: false)).disabled(active)
+                        .accessibilityIdentifier("cabin.reposition")
+                } else {
+                    Button {
+                        if let plan { dock.plan(PlannerIntent(plan)) }
+                    } label: {
+                        Label(active ? "On orders" : "Review flight", systemImage: "arrow.up.right")
+                    }
+                    .buttonStyle(StationKeyStyle(primary: true, expand: false)).disabled(plan == nil || active)
+                    .accessibilityIdentifier("cabin.review")
+                }
+            }
+        }
+        .lineLimit(1).minimumScaleFactor(0.78)
+        .padding(.horizontal, 14).padding(.vertical, slim ? 7 : 10)
+        .background(PortPalette.deepSteel)
+        .overlay(alignment: .top) { DockRule() }
+    }
+}
+
+/// Passenger ships get an earning lead at port. In Cabin this becomes a
+/// readout of the groups the captain actually selected, before fuel.
+struct CabinDispatch: View {
+    let dock: Dock
+    let booking: CabinReservation?
+    let condensed: Bool
+    var suggestion: LoadPlan?
+
+    var body: some View {
+        let short = dock.compact || condensed
+        VStack(alignment: .leading, spacing: short ? 6 : 10) {
+            if let booking, booking.origin == dock.port {
+                HStack(spacing: 6) {
+                    Text("\(booking.seatLabel) → \(dock.catalog.portName(booking.destination))")
+                        .font(.system(size: short ? 15 : 18, weight: .bold))
+                    Spacer(minLength: 0)
+                    Text(booking.fare.credits).font(.system(size: short ? 14 : 16, weight: .bold, design: .monospaced))
+                        .foregroundStyle(PortPalette.keyLight)
+                }
+                .lineLimit(1).minimumScaleFactor(0.74)
+                if let suggestion {
+                    Text("\(suggestion.waitSeconds == 0 ? "Ready now" : "Next shift") · \(booking.baggageLabel)")
+                        .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                    Button { dock.show(.cabin) } label: {
+                        HStack {
+                            Text("Review groups")
+                            Spacer(minLength: 4)
+                            Text(suggestion.forecast.net.netText + " net").foregroundStyle(PortPalette.good)
+                            Image(systemName: "chevron.right").font(.caption.bold())
+                        }.padding(.horizontal, 7).lineLimit(1).minimumScaleFactor(0.78)
+                    }
+                    .buttonStyle(StationKeyStyle(height: short ? 36 : 44))
+                    .accessibilityIdentifier("dock.passengers")
+                } else {
+                    AccountLine("Board by", GameTimeText.stamp(booking.closesAt))
+                    AccountLine("Bonus by " + GameTimeText.day(booking.priorityBy), booking.bonus.netText, color: PortPalette.good)
+                    AccountLine("Connect by", GameTimeText.stamp(booking.dueAt))
+                }
+            } else {
+                Label("Passenger service", systemImage: "person.2.fill").font(.headline)
+                Text("Select a group to see its boarding deadline and early arrival bonus.")
+                    .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            }
+        }
+    }
+}

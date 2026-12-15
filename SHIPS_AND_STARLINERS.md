@@ -14,17 +14,33 @@ Open **Jobs** for the buyer’s terms. You can keep the spare machine or sell it
 
 ### Carry a passenger
 
-The Pipit, Petrel and Swift each have a berth for **one paying passenger**. A charter combines the named passenger with their consignment. Their seat stays available with a full hold. The quoted payment includes the fare. Speed and reputation bonuses apply to the freight portion. The flight manifest and arrival ledger show the split.
+The Pipit, Petrel and Swift each have a berth for **one paying passenger**. Use **Cabin** to find a traveler or **Jobs** for a private charter. A charter combines the named passenger with their consignment. Their seat stays available with a full hold. The quoted payment includes the fare. Speed and reputation bonuses apply to the freight portion. The flight manifest and arrival ledger show the split.
 
 Fourteen passengers have charters across the six ports. On Mars, you can take Jules and his tug cells to Earth-Luna or bring Kofi and his signal relays back to Ceres. On Venus, Mira needs to deliver cloud records to Earth-Luna and Rafi needs a ride to the bakery on Mercury.
 
 Jobs appear when the source has stock, the buyer needs the goods and a flight can meet the deadline. **Orders** can fly a charter while you’re away. If the passenger or terms change before departure, the order stops for review. To travel without taking your own ship, [buy a Starliner ticket](#ride-a-starliner).
 
+### Run a passenger service
+
+Choose **Under My Own Name** for a Pipit at Ceres, or **Off Watch** for a Petrel at Earth-Luna. You can earn fares immediately. For group bookings Pelagic sells the four-seat **Tern** on Venus and the eight-seat **Manta** on Callisto. Their dealer listings show the current departures and potential net income in a new ship.
+
+1. At the station, select **Cabin** or press **⇧⌘C**. Pick a destination and compare **Leave now** with **Next shift**. The quotes include the wait, fuel at replacement cost and any early bonus. A fast departure with a spare seat can earn more per day than a full cabin.
+2. Tap a portrait to add or remove a whole party. A name followed by **+2** means three seats. The suitcase shows the hold space that party needs. Carry-ons take no hold space. Select **Clear** to start again or tap a departure to restore its suggested groups.
+3. Select **Review flight**. Compare the loaded burns, top-up cost and both deadlines. Arriving by the early cutoff earns an extra 25% of each party’s fare, rounded down. Arrivals after that earn the base fare until the final connection. A missed connection pays nothing. The gate rejects known misses.
+4. **Board & depart** buys any required fuel and launches in one step. **Schedule boarding** reserves the selected groups on the next shift, checks the bags and fuel at departure, then pauses on arrival. **Add to route orders** lets you plan up to three legs and set spending limits. Cancel before boarding for free. Cancelling after takeoff leaves that flight intact.
+5. Check **Ledger** for the groups, bonus, fuel and net. Your own goods stay aboard for sale. In Orders you can also set a minimum sale price for the whole spare load. Each paid crossing counts once, even with eight passengers and a cargo sale. Two paid cabin flights, two contracts or one of each unlock the utility mount.
+
+**When to wait.** Rosters change every six game days. Some parties leave at the shift change and others arrive then. Choose **Next shift** to run the wait on the flight clock. A quiet dock without orders runs in real time. A strike restricts checked baggage at the affected gate to one hold unit. Festivals, migrations and extra shifts can bring larger groups and higher fares. An approved order keeps its fares. If a new strike prevents boarding, the captain stays docked with the fuel money.
+
+**Where to fly.** Both passenger ships can sell seats on Mercury–Venus, Venus–Earth-Luna, Venus–Mars, Earth-Luna–Mars, Earth-Luna–Ceres and Mars–Ceres. The Manta and single-berth packets also have Mercury–Mars, Mercury–Ceres and four links from Callisto to Mercury, Venus, Earth-Luna and Ceres. All twelve routes work in both directions when the ship has the range. A larger tank helps reach distant ports. The Tern’s passenger service stays local.
+
+**Moving up.** You can take an empty shuttle to Callisto for a trade-in when the burn is in range. To keep it, park it at a terminal and [ride a Starliner](#ride-a-starliner) to the Manta dealer. Buying a ticket costs credits. Flying passengers earns them. See [measured passenger careers](SHIP_PROGRESSION.md#passenger-service).
+
 Open **Hangar** from the station, select the **Docked** badge or press **⌘6** to manage your ships.
 
 ## The first upgrade
 
-The first purchase takes **at least 25 paid trips**. Open **Shipyard** to check your progress, browse remote stock or plan your next trade. A delivery, a Belt round trip or the first sale of cargo brought in on a spot run earns one trip. Splitting the sale or selling extra goods from a signed job adds nothing. Riding a Starliner, trading within a port and sponsored recovery do not count.
+The first purchase takes **at least 25 paid trips**. Open **Shipyard** to check your progress, browse remote stock or plan your next trade. A paid passenger flight, a delivery, a Belt round trip or the first sale of cargo brought in on a spot run earns one trip. Splitting the sale or selling extra goods from a signed job adds nothing. Riding a Starliner, trading within a port and sponsored recovery do not count.
 
 1. Start with the [two opening deliveries](ECONOMY_PLAN.md#play-the-first-two-deliveries). They unlock the utility slot. Keep cash for the next consignment and fuel.
 2. On a Cicada, fit a freight rack for 8 more general units at the cost of 12 tank units. A Meridian Stacker adds 12 more. With both fitted you can carry 44 units and take 36-unit depot orders. If the rack would shrink the tank below the fuel aboard, fly first.
@@ -45,9 +61,11 @@ Open **Shipyard → All models** to browse the four builders. Switch **By builde
 | Starter | Pelagic Orbital | Petrel | 20 | 108 | 3,000 cr | Venus, Callisto | Longer charters with a private cabin |
 | Small | Meridian Freight | Mule | 40 | 88 | 21,500 cr | Mars, Earth-Luna | Ten machinery crates stock or fifteen fully fitted |
 | Small | Kite Packet Works | Swift | 14 | 94 | 23,500 cr | Earth-Luna | Priority post or one paying passenger with luggage |
+| Small | Pelagic Orbital | Tern | 5 | 76 | 24,500 cr | Venus | Four-seat Starline Shuttle for local routes |
 | Medium | Pelagic Orbital | Skiff | 28 | 104 | 120,000 cr | Venus | Refrigerated orders and tight delivery bonuses |
 | Medium | Caldera Heavy Industries | Yoke | 72 | 122 | 125,000 cr | Mercury, Mars | 48 units reserved for machinery and 24 general. Economy and Standard |
 | Medium | Meridian Freight | Caravel | 76 | 116 | 128,000 cr | Venus, Earth-Luna | Mixed freight and industrial orders |
+| Medium | Pelagic Orbital | Manta | 6 | 136 | 139,000 cr | Callisto | Eight-seat Starline Jumper for local and long routes |
 | Medium | Pelagic Orbital | Sounding | 60 | 175 | 142,000 cr | Callisto | 36 units reserved for cells and 24 general |
 | Large | Caldera Heavy Industries | Gantry | 96 | 134 | 385,000 cr | Mercury, Ceres | Heavy machinery and ore. Economy and Standard |
 | Epic | Caldera Heavy Industries | Massif | 240 | 220 | 1,480,000 cr | Ceres, Callisto | 216 units reserved for ore and 24 general. Economy only |

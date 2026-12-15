@@ -647,7 +647,12 @@ private struct HarborReports: View {
                 }.padding(16)
                 DockRule()
             }
-            HarborLabel(title: "Voyages", detail: "\(ledger.paidTrips) paid · \(ledger.completedJobs) signed")
+            HarborLabel(title: "Voyages", detail: "\(ledger.paidTrips) paid · \(ledger.completedJobs) contracts")
+            if ledger.passengersCarried > 0 {
+                AccountLine("\(ledger.passengersCarried) passengers carried", ledger.passengerIncome.credits)
+                    .padding(16)
+                DockRule()
+            }
             if ledger.voyages.isEmpty {
                 Text("No completed voyages yet.").font(.callout).foregroundStyle(PortPalette.secondaryInk).padding(16)
             }
@@ -656,6 +661,10 @@ private struct HarborReports: View {
                 VStack(alignment: .leading, spacing: 6) {
                     AccountLine("\(catalog.portName(flight.origin)) → \(catalog.portName(flight.destination))",
                                 receipt.realizedNet.netText, color: receipt.realizedNet.netColor)
+                    if let cabin = flight.manifest.passengers?.booking {
+                        Label(cabin.seatLabel + " · " + receipt.passengerFare.credits + " in fares", systemImage: "person.2.fill")
+                            .font(.caption).foregroundStyle(PortPalette.keyLight)
+                    }
                     InstrumentLabel("\(harbor.player.ownedShips[flight.ship]?.displayName ?? "Traded ship")  ·  \(GameTimeText.stamp(flight.arrivesAt))")
                 }.padding(16)
                 DockRule()

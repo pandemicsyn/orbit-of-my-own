@@ -53,7 +53,7 @@ struct SpaceAudioTests {
     @Test func everySpaceHasItsOwnSoundWithoutMusic() {
         let all = [STCeres, STArcadia, STGateway, STAerostat, STHelios, STFreeport,
                    STPacket, STFreight, STHeavy, STTanker, STLiner, STCourier, STColdChain, STMedium, STCarrier,
-                   STTwoSeat, STTouring, STOpenFrame]
+                   STTwoSeat, STTouring, STOpenFrame, STShuttle, STJumper]
         #expect(all.count == Int(STSpaceCount.rawValue) - 1)
         var signatures = Set<[Float]>()
         for space in all {

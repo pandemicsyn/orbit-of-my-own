@@ -66,7 +66,7 @@ private struct HullSurvey {
         }
         safety += 1
         departures += 1
-        if plans.contains(where: { $0.offer != nil }) { offered += 1 }
+        if plans.contains(where: { $0.offer != nil || $0.cabin != nil }) { offered += 1 }
         guard let plan = plans.max(by: { $0.forecast.ratePerDay < $1.forecast.ratePerDay }) else { return nil }
         if plan.waitSeconds > 0 { waits += 1 }
         minimumCash = min(minimumCash, dock.state.player.credits - plan.cost - plan.forecast.topUpCost)

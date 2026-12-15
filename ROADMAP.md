@@ -2,7 +2,7 @@
 
 **December 2026.** The [Main Belt](MAIN_BELT.md) is open. A captain can fit a paid supply run between interplanetary departures, follow an ore seam through its lease and compare arrival bonuses before leaving Ceres. The [Mac menu bar](MENU_BAR.md) follows the same captain when the window is closed. An idle day in port lasts one real day.
 
-**Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [six working ports](ArtSource/PORTS.md), [six commodities, 78 standing contracts and a project export](ECONOMY_PLAN.md), [eleven hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
+**Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [six working ports](ArtSource/PORTS.md), [six commodities, 78 standing contracts and a project export](ECONOMY_PLAN.md), [thirteen hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
 
 The first five passes are playable, including [ship ownership and customization](#3-ships-with-a-history) and [sound](#sound-and-arrival-calls). The [Ceres refinery](#4-permanent-projects) gives the new ships a nearby reason to trade. The [class plan](SHIP_PROGRESSION.md#next-hulls) keeps courier, passenger and freight careers open as ships get more expensive. The next map expansion could add a [permanent port at Vesta](#start-at-ceres) or put a second ship to work with [one hired captain](#6-first-hired-captain).
 
@@ -51,7 +51,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 ### Sound and arrival calls
 
-**Playable.** Open [Sound mix](ArtSource/Audio/README.md) from the speaker on the license or clock strip, or press **⌘,**. Move the cabin balance toward Engine for more drive hum and low brown noise, or toward Airflow for more fan and ventilation. The eleven ships and the Starliner each have their own cabin. The sound moves in real time, even at ×100.
+**Playable.** Open [Sound mix](ArtSource/Audio/README.md) from the speaker on the license or clock strip, or press **⌘,**. Move the cabin balance toward Engine for more drive hum and low brown noise, or toward Airflow for more fan and ventilation. The thirteen ships and the Starliner each have their own cabin sound. The sound moves in real time, even at ×100.
 
 - The six stations have distinct ambience and short radio signatures. Crane pickups, ore pours, pumps, trains and workshop sounds follow the visible work. A passenger hears the terminal while waiting and the liner after boarding.
 - Keys give a short digital tick. Trades, refusals, departures, docking, price alerts, mail and stopped orders have distinct cues. Arrival text appears in the voyage statement or the Starliner concourse. An offline return plays at most one summary.
@@ -79,7 +79,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **Playable.** The two Independent Traders now take different ships out of Ceres. The young captain buys a two-seat Kite Pipit and starts with a working passenger bound for Mars. The ex-Navy captain takes a Pelagic Petrel to Venus with an orchard keeper. The original Cicada is a Meridian light freighter with room for twelve water. [All six backgrounds](SHIPS_AND_STARLINERS.md#first-ships) have a funded first dispatch.
 
-**Shipyard.** Browse **All models** by builder or price. All eight original ships remain available. The three additions have distinct shapes and cabin sounds. Fourteen travelers have [individual portraits](ArtSource/Passengers/PROMPTS.md) and a charter for one berth and a small consignment. The Caldera Yoke carries up to eighteen machinery crates, with four jobs that require its external lift frame. The crew loads its visible sling at the dock.
+**Shipyard.** Browse **All models** by builder or price. All eight original ships remain available. The five additions have distinct shapes and cabin sounds. Fourteen travelers have [individual portraits](ArtSource/Passengers/PROMPTS.md) and a charter for one berth and a small consignment. The Caldera Yoke carries up to eighteen machinery crates, with four jobs that require its external lift frame. The crew loads its visible sling at the dock.
 
 **Verified.** The [first ship tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) fly every charter on the Pipit, Petrel and Swift, check fare settlement through an offline arrival and exercise both kinds of cargo space on the Yoke. The [balance survey](ECONOMY_PLAN.md#verification-and-balance) checks all 78 standing contracts.
 
@@ -87,7 +87,13 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **Playable.** [Five price tiers](SHIPS_AND_STARLINERS.md#where-to-buy) span an issued packet to the Massif. The first purchase opens after 25 paid trips. New and used yards share that counter. Later jumps aim for another 50, 100 and 200 trips on upgraded freighters. Bigger contracts reward actual space, and the captain can still save for a larger ship without fitting every part. The flight plan shows how much time is left on a contract and its bonuses.
 
-**Next hulls.** Start with a short-range Starline Shuttle and a booking manifest, then a long-range Starline Jumper, a higher-tier courier and a larger freighter. Keep scheduled Starliner tickets for captains traveling on foot. The [class and fare plan](SHIP_PROGRESSION.md#next-hulls) lists the trade-offs and playtests before adding art.
+### Passenger transport
+
+**Playable.** A Pipit, Petrel or Swift can sell a single berth at the [Cabin desk](SHIPS_AND_STARLINERS.md#run-a-passenger-service). Pelagic offers the four-seat Tern at Venus and the eight-seat Manta at Callisto. Book whole groups on twelve two-way routes. Compare immediate boarding with the next shift, including checked bags, bonuses, flight time and fuel. A strike can slow check-in and busy ports bring larger parties. Bookings run through Orders, offline travel and the arrival ledger. Captains can still pay for a Starliner ticket when traveling without a ship.
+
+**Verified.** The [passenger survey](SHIP_PROGRESSION.md#passenger-service) follows a Pipit captain into both new hulls and compares the trade-in with keeping the shuttle. The [tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/PassengerTests.swift) cover a quiet return, a missed connection, a strike after signing, cargo sales and a two-leg trip through a cold start.
+
+**Next hulls.** The [class plan](SHIP_PROGRESSION.md#next-hulls) leaves room for a higher-tier courier, a larger freighter and a deep-range packet. Check occupancy and thin returns before increasing cabin capacity.
 
 ## 6. First hired captain
 
@@ -133,7 +139,7 @@ The [ion drives](CORE_LOOP_SPEC.md#transfer-quote) shorten flights while preserv
 | Mule | 210.7 days | 3 min 31 s |
 | Massif | 354.7 days | 5 min 55 s |
 
-The sample checked all eleven stock hulls on all 30 directed routes and supported burns every 37 days from day 12 through day 5,250. It excludes quotes beyond tank capacity and time spent waiting for a window. All five maxima came on the Ceres–Callisto route with Economy. Repeat this check before opening a new port. A run to Titan still needs a reason to stay away, a buyer at the far end and a way home.
+Before the Tern and Manta joined the catalog, the sample covered all eleven stock hulls on all 30 directed routes and supported burns every 37 days from day 12 through day 5,250. It excludes quotes beyond tank capacity and time spent waiting for a window. All five maxima came on the Ceres–Callisto route with Economy. Repeat this check before opening a new port. A run to Titan still needs a reason to stay away, a buyer at the far end and a way home.
 
 ### Before opening a permanent port
 

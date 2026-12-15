@@ -101,11 +101,21 @@ The board posts on arrival and every 90 docked days. Signing and departure are a
 
 Settle at the exact intercept after production and before posting new demand. The best eligible bonus is inclusive. A missed deadline leaves the goods aboard for a spot sale. Sales use the oldest cost lots first. The receipt charges the fuel burned at origin replacement cost once and keeps unsold basis with the cargo. Actual fuel purchases appear in the cash ledger.
 
+### Public cabin service
+
+[Passenger routes](Packages/SpaceTraderKit/Sources/GameContent/PassengerRoutes.swift) use the port, world seed, current shift and live events to post groups. Each has a contact, purpose, seat and luggage requirements, check-in window, fare and early bonus. A quiet gate can open with a relief crew due on the next shift. A port's only local connection always has an immediate posting. The ship and wallet affect feasibility, never the posted price.
+
+A flight has one destination. A public cabin reservation can contain whole parties from one posting. A private freight charter already includes its guest and occupies the contract slot exclusively. Add each public traveler and checked case to flight payload. Only cases consume general hold volume. Refits change usable space and range. A dock strike permits one hold unit of luggage.
+
+Validate the current posting before accepting a flight or its itinerary. Keep the signed names, rates and cutoffs across shift changes, later quotations and saves. Recheck seat capacity, service range, luggage, connection, fuel and spending limits at boarding. A failed departure leaves the ship and wallet unchanged. Direct boarding retains the captain’s own cargo. Route orders can set an explicit sale floor for it.
+
+Pay only on arrival. Through the early deadline, pay the base fare plus each party’s quarter-fare bonus rounded down. Through the final connection, pay the base fare. Reject departures already known to miss the connection. A late party owes nothing. Attribute fares within delivery income and count the crossing once toward purchase and fitting progress. Keep private charter income separate from its freight component.
+
 ### Ownership and outfitting
 
-The [regional catalog](Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) provides eleven models from four builders across five price tiers. New hulls arrive empty with full tanks. A seeded [used exchange](Packages/SpaceTraderKit/Sources/GameCore/ShipExchange.swift) offers one surveyed hull per local model every 900 game days. Only an unsold serial can be purchased. The last three unclaimed trade-ins per station survive dealer rotations. The buyer sees the actual fuel, condition, history, offer and cost to restore and fill the tank.
+The [regional catalog](Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) provides thirteen models from four builders across five price tiers. New hulls arrive empty with full tanks. A seeded [used exchange](Packages/SpaceTraderKit/Sources/GameCore/ShipExchange.swift) offers one surveyed hull per local model every 900 game days. Only an unsold serial can be purchased. The last three unclaimed trade-ins per station survive dealer rotations. The buyer sees the actual fuel, condition, history, offer and cost to restore and fill the tank.
 
-A signed captain's first new or used purchase requires 25 paid trips. Count a signed payment on arrival, a round trip to a Belt claim on return, or the first paid sale of carried cargo on an unsigned or missed delivery. Keep the count after receipt rotation. A signed load with extra goods still counts once. Surrender, sponsored recovery, passage and local stock sales earn no progress. Later purchases have no trip gate. Existing owners retain access.
+A signed captain's first new or used purchase requires 25 paid trips. Count a paid cabin crossing, a signed payment on arrival, a round trip to a Belt claim on return, or the first paid sale of carried cargo on an unsigned or missed delivery. Keep the count after receipt rotation. A signed load with extra goods still counts once. Surrender, sponsored recovery, passage and local stock sales earn no progress. Later purchases have no trip gate. Existing owners retain access.
 
 Buying outright parks the previous ship. Trading requires an empty hold. Revalidate the exact serial, listing, outgoing ship, equipment, station, allowance and wallet before committing. Strip both mounts into the local locker. The hull retains the fuel that fits its stock tank. Boarding is free.
 
@@ -242,7 +252,7 @@ Contracts belong to the lowest package that can own them without a dependency cy
 4. **Freight transit** shows the manifest, deadlines, projected proceeds, arrival, fuel and time compression.
 5. **Passenger transit** shows the gate, next intercept, connections, paid fare and parked ship. Speed resets at the final stop.
 
-Freight arrival opens Ledger. Passenger arrival opens Hangar. The player can sell the remaining load, compare onward options or change equipment after boarding. The compact and wide layouts share one store and query service.
+Flying freight or paying passengers opens Ledger on arrival. Riding a Starliner opens Hangar. The player can sell the remaining load, compare onward options or change equipment after boarding. The compact and wide layouts share one store and query service.
 
 Each station has a dedicated environment and authority portrait. Ceres retains its layered foreground. The workshop composites [builder systems](ArtSource/SHIP_SYSTEMS.md) and utility fittings onto the painted hull at [catalog-defined mounts](ADDING_SHIPS.md). The [station layout](DESIGN.md#docked-arrangement) keeps the gauges and flight key visible during trades. Accepted cargo receipts drive the [apron scene](ArtSource/BERTH.md) without changing simulation time.
 

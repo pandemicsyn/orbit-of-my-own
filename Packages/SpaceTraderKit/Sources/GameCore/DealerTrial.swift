@@ -12,6 +12,26 @@ public struct DealerTrial: Equatable, Sendable {
 }
 
 public extension GameState {
+    /// Use the same people, posted rates, connection times and dock news
+    /// the buyer would see after boarding a new, fully fueled ship.
+    func cabinTrial(
+        _ model: ShipHullDefinition, at dealer: StationID, catalog: GameCatalog, planner: GameTransferPlanner
+    ) -> [PassengerDeparture] {
+        guard model.passengerSeats > 0, model.dealers.contains(dealer) else { return [] }
+        let id = ShipID(rawValue: "yard.demonstrator")
+        var ship = model.stockShip(id: id, serial: 0)
+        ship.fuel = ship.fuelCapacity
+        var demo = GameState(
+            currentTime: currentTime,
+            player: PlayerState(credits: 0, ownedShips: [id: ship], activeShip: id, currentStation: dealer),
+            markets: markets, activeJourney: nil
+        )
+        demo.world = world
+        demo.worldSeed = worldSeed
+        demo.ledger = ledger
+        return PassengerDesk(state: demo, catalog: catalog, planner: planner).departures
+    }
+
     func dealerTrial(
         _ model: ShipHullDefinition, at dealer: StationID, to destination: StationID,
         loading commodity: CommodityID, burn: BurnProfile, catalog: GameCatalog, planner: GameTransferPlanner

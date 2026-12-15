@@ -148,6 +148,7 @@ public struct GameCatalog: Codable, Equatable, Sendable {
     public var characters: [CharacterID: CharacterDefinition]
     public var freightLanes: [FreightLane]
     public var starliners: [StarlinerService]
+    public var passengerNetwork: PassengerNetwork?
     public var stories: [WorldStory]
     public package(set) var belt: BeltRegion?
     public package(set) var registry: MerchantRegistry?

@@ -19,6 +19,10 @@ extension Playthrough {
     }
 
     private mutating func replay(_ plan: LoadPlan, quotedAt: GameTime) throws {
+        if plan.cabin != nil {
+            try carry(plan)
+            return
+        }
         guard let origin = state.player.currentStation else { throw ProbeError.missingContent }
         for order in plan.purchases {
             try send(.buy(commodity: order.commodity, quantity: order.quantity, station: origin, ship: ship))
@@ -40,7 +44,9 @@ extension Playthrough {
         let expected = plan.forecast.manifest
         let loaded = journey.manifest
         try send(.advanceTime(to: journey.arrivesAt))
-        if !(try state.arrivalBids(catalog: catalog)).isEmpty { try send(.sellArrivalCargo(journey: journey.id)) }
+        if loaded.keepExtras != true, !(try state.arrivalBids(catalog: catalog)).isEmpty {
+            try send(.sellArrivalCargo(journey: journey.id))
+        }
         guard let receipt = state.ledger.latest else { throw ProbeError.missingContent }
         if loaded == expected && receipt.realizedNet == plan.forecast.net { return }
 
@@ -258,7 +264,7 @@ func surveyShips() throws {
                 let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner)
                 let plans = desk.singleLoads().filter { $0.forecast.net > 0 }
                 guard !desk.flights.isEmpty else { throw ProbeError.networkThreshold(port) }
-                if plans.contains(where: { $0.offer != nil }) { signed += 1 }
+                if plans.contains(where: { $0.offer != nil || $0.cabin != nil }) { signed += 1 }
                 if let winner = best(plans) {
                     rates.append(winner.forecast.ratePerDay)
                     bestNet = max(bestNet, plans.map(\.forecast.net).max() ?? 0)

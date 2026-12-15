@@ -129,7 +129,7 @@ struct ContentView: View {
                         HarborView(store: store, station: station, leave: { tab = $0 }, plan: openPlanner)
                             .transition(surfaceTransition)
                     } else {
-                        StationView(store: store, tab: $tab, openPlanner: openPlanner, expanded: startInDock)
+                        StationView(store: store, tab: $tab, openPlanner: openPlanner, expanded: startInDock, lastPlan: intent)
                             .transition(surfaceTransition)
                     }
                 case .belt:
@@ -249,6 +249,7 @@ struct ContentView: View {
 
     private func openPlanner(_ requested: PlannerIntent) {
         console(STOpen)
+        if requested.cabin != nil { tab = .cabin }
         intent = requested
         setSurface(.planner)
     }

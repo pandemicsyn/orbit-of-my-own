@@ -152,7 +152,25 @@ public struct VoyageLedger: Codable, Equatable, Sendable {
     // Older ledgers already retain the lifetime number of signed jobs.
     // Keep other paid trips independently of the rotating receipt history.
     private var otherPaidTrips: Int?
-    public var paidTrips: Int { Int(clamping: Int128(completedJobs) + Int128(otherPaidTrips ?? 0)) }
+    private var publicFlights: Int?
+    private var peopleDelivered: Int?
+    private var earnedFares: Int?
+    public var passengerFlights: Int { publicFlights ?? 0 }
+    public var passengersCarried: Int { peopleDelivered ?? 0 }
+    public var passengerIncome: Int { earnedFares ?? 0 }
+    public var serviceTrips: Int { Int(clamping: Int128(completedJobs) + Int128(passengerFlights)) }
+    public var paidTrips: Int { Int(clamping: Int128(serviceTrips) + Int128(otherPaidTrips ?? 0)) }
+
+    /// A freight charter already scored a signed delivery. Public bookings
+    /// count once per flight, however many seats and spot sales it contains.
+    mutating func recordPassengers(_ receipt: VoyageReceipt) throws {
+        guard receipt.passengerFare > 0 else { return }
+        peopleDelivered = try checkedCredits(Int128(passengersCarried) + Int128(receipt.manifest.passengerCount))
+        earnedFares = try checkedCredits(Int128(passengerIncome) + Int128(receipt.passengerFare))
+        if receipt.manifest.passengers != nil {
+            publicFlights = try checkedCredits(Int128(passengerFlights) + 1)
+        }
+    }
 
     mutating func recordOtherPaidTrip() throws {
         otherPaidTrips = try checkedCredits(Int128(otherPaidTrips ?? 0) + 1)

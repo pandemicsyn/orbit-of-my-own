@@ -28,6 +28,7 @@ public enum GameCommand: Equatable, Sendable {
         ship: ShipID
     )
     indirect case startBeltShift(BeltShift)
+    case carryPassengers(CabinReservation, burn: BurnProfile, maximumFuelCost: Int, ship: ShipID)
     case signAndDepart(offer: String, burnProfile: BurnProfile, ship: ShipID)
     case sponsoredDeparture(destination: StationID, waitUntil: GameTime?, ship: ShipID)
     case sellArrivalCargo(journey: JourneyID)

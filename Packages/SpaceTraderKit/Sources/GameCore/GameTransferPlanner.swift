@@ -47,7 +47,7 @@ public struct GameTransferPlanner: Sendable {
         ship shipID: ShipID,
         state: GameState,
         catalog: GameCatalog,
-        sealedCrate: Bool = false
+        sealedCrate: Bool = false, cabin: CabinReservation? = nil
     ) throws -> TransferRequest {
         guard !state.isTravelling else {
             throw TransferPlanningError.shipInTransit
@@ -101,6 +101,14 @@ public struct GameTransferPlanner: Sendable {
             guard catalog.availableVolume(on: ship) > 0 else { throw TransferPlanningError.invalidState }
             payload += 1
         }
+        if let cabin {
+            try cabin.check(on: hull, from: originID, to: destination, at: cabin.readyAt)
+            guard !sealedCrate, catalog.availableVolume(on: ship) >= cabin.baggage else {
+                throw CommandRejection(.cargoFull, "Free up \(cabin.baggage) hold units for passenger luggage.")
+            }
+            // People sit in the cabin. Only their cases consume hold space.
+            payload = try checkedCredits(Int128(payload) + Int128(cabin.seats) + Int128(cabin.baggage))
+        }
         let performance = ship.configuration.performance(for: hull, payload: payload, burn: burnProfile,
                                                          fuelPenalty: ship.fuelPenalty)
 
@@ -130,7 +138,8 @@ public struct GameTransferPlanner: Sendable {
         ship: ShipID,
         state: GameState,
         catalog: GameCatalog,
-        departure: GameTime? = nil, searchForWindow: Bool = true, sealedCrate: Bool = false
+        departure: GameTime? = nil, searchForWindow: Bool = true, sealedCrate: Bool = false,
+        cabin: CabinReservation? = nil
     ) throws -> TransferQuote {
         var request = try request(
             destination: destination,
@@ -138,7 +147,7 @@ public struct GameTransferPlanner: Sendable {
             ship: ship,
             state: state,
             catalog: catalog,
-            sealedCrate: sealedCrate
+            sealedCrate: sealedCrate, cabin: cabin
         )
         if let departure { request.departureElapsedSeconds = departure.elapsedSeconds }
         request.searchForWindow = searchForWindow

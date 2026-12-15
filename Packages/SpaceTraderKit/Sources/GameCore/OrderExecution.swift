@@ -72,7 +72,9 @@ extension CoreLoopCommandHandler {
                     }
                     guard state.currentTime == flight.arrivesAt else { return events }
                     let paid = state.ledger.latest?.deliveryPayment ?? 0
-                    let guest = flight.manifest.passenger.map { " \($0.name) disembarked." } ?? ""
+                    let guest = flight.manifest.passengers.map {
+                        " \($0.booking.seats) disembarked · \($0.payout) cr in fares."
+                    } ?? flight.manifest.passenger.map { " \($0.name) disembarked." } ?? ""
                     var arrival = state
                     do {
                         try sellExtras(leg, ship: run.ship, in: &arrival, catalog: catalog, enforceLimits: true)
@@ -112,8 +114,9 @@ extension CoreLoopCommandHandler {
                         departure.orders.active?.journey = flight.id
                         let cost = departure.player.credits - state.player.credits
                         departure.checkWatches(catalog: catalog)
+                        let guests = leg.cabin.map { " \($0.seats) aboard." } ?? ""
                         departure.orders.record(.departed, at: state.currentTime,
-                                                "\(label) · Underway to \(port). \(flight.fuelCommitted) fuel committed.", credits: cost)
+                                                "\(label) · Underway to \(port).\(guests) \(flight.fuelCommitted) fuel committed.", credits: cost)
                         state = departure
                     } catch {
                         let issue = (error as? CommandRejection) ?? .arithmetic

@@ -4,6 +4,7 @@ public extension GameCatalog {
     /// A single namespace covers standing, customer and Wire work. Validate
     /// the assembled catalog, including lanes that are not currently posted.
     func validateFreight() throws {
+        try passengerNetwork?.validate(in: self)
         var ids = Set<FreightLaneID>()
         func register(_ id: FreightLaneID, from: StationID, to: StationID, item: CommodityID) throws {
             guard id.isValid, ids.insert(id).inserted else {

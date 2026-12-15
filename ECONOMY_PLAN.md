@@ -1,6 +1,6 @@
 # Making a living with freight
 
-Six working ports trade six commodities. The 78 standing contracts include fourteen passenger charters and four external lift jobs. [North Cut](#north-cut-refinery) adds an export after construction. [System Wire](WORLD_EVENTS.md) adds temporary orders when stock and transfer windows permit. One captain can own and park [eleven types of ship](SHIPS_AND_STARLINERS.md) and travel between them by Starliner.
+Six working ports trade six commodities. The 78 standing contracts include fourteen passenger charters and four external lift jobs. [Cabin](SHIPS_AND_STARLINERS.md#run-a-passenger-service) adds independent group bookings on twelve two-way routes. [North Cut](#north-cut-refinery) adds an export after construction. [System Wire](WORLD_EVENTS.md) adds temporary orders when stock and transfer windows permit. One captain can own and park [thirteen types of ship](SHIPS_AND_STARLINERS.md) and travel between them by Starliner.
 
 ## Starting wallets
 
@@ -80,7 +80,7 @@ stockMilli = clamp(stockMilli + producedMilli − consumedMilli + freight,
 
 A port’s pressure label describes the local rate before freight. [Event flows](Packages/SpaceTraderKit/Sources/GameCore/EventMarkets.swift) change production and consumption before the stock update. A local dock strike also sets outside freight to zero for Iron Ore and Machinery during the walkout. A delivery changes the immediate bid, then its effect decays. In the idle fixture all 36 listings still have whole stock and room after 5,000 days.
 
-The tuned base prices are 60 for Mars water, 328 for Venus machinery and 123 for Mercury food. Mercury charges 20 cr per tank unit. This keeps a full Cicada of machinery viable on the cheaper Venus window after a signed job has closed. The [scenario](Packages/SpaceTraderKit/Sources/GameContent/CeresTradingRoom.swift) defines the six goods and fourteen general requests. The [shipping network](Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) adds nineteen requests, eleven ship models and six scheduled passenger services. [StartingShips.swift](Packages/SpaceTraderKit/Sources/GameContent/StartingShips.swift) adds fourteen charters and two lift orders.
+The tuned base prices are 60 for Mars water, 328 for Venus machinery and 123 for Mercury food. Mercury charges 20 cr per tank unit. This keeps a full Cicada of machinery viable on the cheaper Venus window after a signed job has closed. The [scenario](Packages/SpaceTraderKit/Sources/GameContent/CeresTradingRoom.swift) defines the six goods and fourteen general requests. The [shipping network](Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) adds nineteen requests, thirteen ship models and six scheduled Starliner services. [StartingShips.swift](Packages/SpaceTraderKit/Sources/GameContent/StartingShips.swift) adds fourteen charters and two lift orders.
 
 Iron Ore and Mail Pods each occupy one unit. Ore production at Ceres and Callisto supports refinery and drydock orders of up to 240 units. The Swift, Skiff and Sounding have designated mail, cold-chain and tanker work. Ordinary spot markets stay open to any ship with suitable space. The ship’s loaded mass affects the actual fuel bill. A loaded freighter can also need a longer flight, so check the arrival bonus after choosing the load.
 
@@ -159,7 +159,7 @@ A separate twelve-leg run carries the wallet, inventory and fuel forward. It sta
 
 ### Buying and returning to ships
 
-The dealer survey uses a full tank and 10,000 cr after purchase at 41 dates per model and yard. Every one of the 779 visits found a profitable load. A second check at the pickup ports allows 12,000 cr and equips cargo gear where the full shipment needs it. It posts, flies and settles all 78 standing contracts profitably at least once. The [cabin tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) also exercise all fourteen charters on each passenger model, including an outfitted Swift.
+The dealer survey uses a full tank and 10,000 cr after purchase at 41 dates per model and yard. Every one of the 861 visits found a profitable load. A second check at the pickup ports allows 12,000 cr and equips cargo gear where the full shipment needs it. It posts, flies and settles all 78 standing contracts profitably at least once. The [cabin tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) also exercise all fourteen charters on each passenger model, including an outfitted Swift.
 
 The [career report](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.swift) starts a Dockworker in world 31. It buys parts, refuels, pays for service, visits local dealers, trades in the empty hull and keeps cash for the next load. These are lifetime paid trips at each purchase. The figures in the final column are credits immediately after purchase on the two-mount path.
 
@@ -172,7 +172,7 @@ The [career report](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.s
 
 Compare this example with the [multi-world medians and class plan](SHIP_PROGRESSION.md). The Swift can reach a new Caravel in less elapsed time even when it takes many more paid trips. Standby, liner travel and buying a hull do not create paid trips. A separate [career test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/MerchantCareerTests.swift) keeps a packet, pays to return to it by Starliner and completes a private charter.
 
-The [verification instructions](BUILDING.md) cover orbital sweeps and 96,624 empty-wallet recovery cases across eleven hulls, including worn ships with both mounts in use. Tests also exercise order sizes across all 36 listings, inclusive deadlines, mixed old and new lots, overflow, partial sales, gate refunds, through tickets, stored parts, save restoration and speed changes.
+The [verification instructions](BUILDING.md) cover orbital sweeps and 114,192 empty-wallet recovery cases across thirteen hulls, including worn ships with both mounts in use. Tests also exercise order sizes across all 36 listings, inclusive deadlines, mixed old and new lots, overflow, partial sales, gate refunds, through tickets, stored parts, save restoration and speed changes.
 
 ### System Wire sample
 
@@ -180,7 +180,7 @@ The [event survey](Packages/SpaceTraderKit/Sources/EconomyReport/EventSurvey.swi
 
 Each breakthrough uses the first listed port’s actual bids at local onset and 45 days later. Median changes were −54% for turbine printing, +136% for lattice casting and −57% for orbital orchards. The flare sample includes 11 minor, 7 strong, 16 severe and 14 extreme alerts.
 
-For the first occurrence of each story the survey compares every stock hull at all six ports during forecast, disruption and recovery. These 3,168 visits use ordinary flight and freight estimates, including upcoming windows. Some hull and date combinations lack a profitable single load. All 3,168 separate empty-tank and zero-credit visits retained a sponsored departure. The Pipit, Swift, Skiff, Yoke, Caravel, Sounding, Gantry and Massif each led the net-per-day comparison in at least one market.
+For the first occurrence of each story the survey compares every stock hull at all six ports during forecast, disruption and recovery. These 3,744 visits use ordinary flight and freight estimates, including upcoming windows. Some hull and date combinations lack a profitable single load. All 3,744 separate empty-tank and zero-credit visits retained a sponsored departure. The Tern and Manta led on net per day in 89 and 155 of the 288 comparisons, respectively. The Pipit, Swift, Skiff, Caravel, Gantry and Massif also led in at least one market. [Repeated trading and passenger careers](SHIP_PROGRESSION.md#passenger-service) include return flights, wear and thin demand.
 
 ## Art
 

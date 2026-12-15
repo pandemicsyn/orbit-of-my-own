@@ -18,7 +18,7 @@ public enum ShipCapability: String, CaseIterable, Codable, Sendable {
         case .secureMail: "Sealed mail vault"
         case .refrigeration: "Refrigerated hold"
         case .bulkCells: "Bulk cell handling"
-        case .passengerBerth: "1 passenger berth"
+        case .passengerBerth: "Passenger berth"
         case .externalLift: "External lift frame"
         case .oreBins: "Returnable ore bins"
         }
@@ -87,6 +87,9 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
     public let dealers: [StationID]
     public let bay: CargoBay?
     public let capabilities: Set<ShipCapability>
+    public let passengerSeats: Int
+    /// A short-range license covers feeder routes even with an aftermarket tank.
+    public let localServiceOnly: Bool
     public let burns: [BurnProfile]
     public let dryMass: Int
     public let driveRating: Int
@@ -107,7 +110,8 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
         id: ShipHullID, displayName: String, builder: Shipbuilder = .kite,
         tier: ShipTier = .starter, role: String = "Packet", description: String = "",
         hold: Int = 24, tank: Int = 80, price: Int = 0, dealers: [StationID] = [],
-        bay: CargoBay? = nil, capabilities: Set<ShipCapability> = [], burns: [BurnProfile] = BurnProfile.allCases,
+        bay: CargoBay? = nil, capabilities: Set<ShipCapability> = [],
+        passengerSeats: Int = 0, localServiceOnly: Bool = false, burns: [BurnProfile] = BurnProfile.allCases,
         dryMass: Int = 0, driveRating: Int = 0, coastBias: Double = 0, expressCost: Double = 1,
         asset: String? = nil, design: ShipDesign = .init(), systems: [ShipSystem]? = nil,
         retainedSystems: Set<ShipSystem> = []
@@ -123,7 +127,9 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
         self.price = price
         self.dealers = dealers
         self.bay = bay
-        self.capabilities = capabilities
+        self.passengerSeats = max(passengerSeats, capabilities.contains(.passengerBerth) ? 1 : 0)
+        self.capabilities = passengerSeats > 0 ? capabilities.union([.passengerBerth]) : capabilities
+        self.localServiceOnly = localServiceOnly
         self.burns = burns
         self.dryMass = dryMass
         self.driveRating = driveRating

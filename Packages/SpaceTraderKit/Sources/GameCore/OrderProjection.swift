@@ -32,7 +32,7 @@ public extension GameTransferPlanner {
         }
         loaded.player.ownedShips[ship.id] = ship
         return try request(destination: leg.destination, burnProfile: leg.burn, ship: ship.id,
-                           state: loaded, catalog: catalog)
+                           state: loaded, catalog: catalog, cabin: leg.cabin)
     }
 
     func window(for leg: ScheduledLeg, from state: GameState, catalog: GameCatalog) throws -> GameTime? {
@@ -92,6 +92,7 @@ extension CoreLoopCommandHandler {
               leg.departure <= state.currentTime.addingDays(TradeInstruction.maximumRouteDays) else {
             throw CommandRejection(.deadlineMissed, "The ship cannot reach this window in time.")
         }
+        if let cabin = leg.cabin { try state.checkPassengerOffer(cabin, catalog: catalog) }
         var known = catalog
         known.stories = []
         var preview = state
@@ -139,7 +140,7 @@ extension CoreLoopCommandHandler {
         }
         let ship = try state.dockedShip(id, at: leg.origin)
         let quote = try planner.quote(destination: leg.destination, burnProfile: leg.burn, ship: id,
-                                      state: state, catalog: catalog, searchForWindow: false)
+                                      state: state, catalog: catalog, searchForWindow: false, cabin: leg.cabin)
         guard quote.withinTank, quote.fuelRequired > 0,
               leg.fuelReserve <= ship.fuelCapacity - quote.fuelRequired else {
             throw CommandRejection(.insufficientFuel, "The loaded burn and reserve exceed tank capacity. Try a later window or less cargo.")
@@ -157,14 +158,14 @@ extension CoreLoopCommandHandler {
         if enforceLimits, spend > leg.maximumSpend {
             throw CommandRejection(.insufficientCredits, "Cargo and fuel cost \(spend) cr, over your \(leg.maximumSpend) cr cap.")
         }
-        _ = try depart(to: leg.destination, burn: leg.burn, ship: id, offer: leg.offer, in: &state, catalog: catalog)
+        _ = try depart(to: leg.destination, burn: leg.burn, ship: id, offer: leg.offer, cabin: leg.cabin, in: &state, catalog: catalog)
         guard let flight = state.activeJourney, flight.projectedArrivalFuel >= leg.fuelReserve else {
             throw CommandRejection(.insufficientFuel, "The burn would cut into your fuel reserve.")
         }
         let payload = flight.manifest
         if leg.minimumSpotProceeds == nil, payload.quantity > (leg.offer?.quantity ?? 0) {
             state.activeJourney?.manifest = FlightManifest(
-                cargo: payload.cargo, contract: payload.contract, fuelValue: payload.fuelValue,
+                cargo: payload.cargo, contract: payload.contract, passengers: payload.passengers, fuelValue: payload.fuelValue,
                 fuelPurchases: payload.fuelPurchases, fees: payload.fees,
                 forecastSales: payload.forecastSales, keepExtras: true
             )

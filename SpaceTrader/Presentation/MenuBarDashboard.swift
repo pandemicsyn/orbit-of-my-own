@@ -53,6 +53,8 @@ struct MenuBarReadout {
             if let passage {
                 let phase = inSpace ? "Starliner" : passage.legIndex == 0 ? "At gate" : "Connecting"
                 heading = "\(phase) · \(passage.legIndex + 1)/\(passage.ticket.legs.count)"
+            } else if let cabin = trip?.manifest.passengers?.booking {
+                heading = cabin.seatLabel
             } else {
                 heading = "In flight"
             }

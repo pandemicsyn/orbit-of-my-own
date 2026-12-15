@@ -9,6 +9,7 @@ public struct LoadPlan: Equatable, Sendable {
     public let affordable: Bool
     public var destination: StationID { StationID(rawValue: forecast.quote.destination.rawValue) }
     public var offer: FreightOffer? { forecast.manifest.contract }
+    public var cabin: CabinReservation? { forecast.manifest.passengers?.booking }
     public var cost: Int { purchases.reduce(0) { $0 + $1.total } }
     public var waitSeconds: Int64 { forecast.elapsedSeconds - forecast.quote.flightDurationSeconds }
 }
@@ -92,6 +93,9 @@ public struct FreightDesk: Sendable {
     public let catalog: GameCatalog
     public let flights: [TransferQuote]
     private let planner: GameTransferPlanner
+    private let ports: Set<StationID>
+    private let profiles: [BurnProfile]
+    private let windows: Bool
 
     public init(
         state: GameState, catalog: GameCatalog, planner: GameTransferPlanner, windows: Bool = true,
@@ -101,6 +105,9 @@ public struct FreightDesk: Sendable {
         self.catalog = catalog
         self.planner = planner
         let ports = destinations ?? catalog.stations.keys.sorted { $0.rawValue < $1.rawValue }
+        self.ports = Set(ports)
+        self.profiles = profiles
+        self.windows = windows
         flights = ports.filter { $0 != state.player.currentStation }.flatMap {
             planner.routes(from: state, to: $0, catalog: catalog, profiles: profiles, windows: windows)
         }
@@ -196,6 +203,23 @@ public struct FreightDesk: Sendable {
                    plan.affordable { plans.append(plan) }
             }
         }
+        // Public cabins compete with freight on passenger ships. Private
+        // berths still lead with charter work and can take singles in Cabin.
+        if let hull = catalog.hulls[ship.hull], hull.passengerSeats > 1 {
+            let cabin = PassengerDesk(state: state, catalog: catalog, planner: planner)
+            let burns = profiles.filter(hull.burns.contains)
+            for offer in cabin.offers where ports.contains(offer.id) {
+                // A roster change is its own departure opportunity. It
+                // need not coincide with an efficient orbital window.
+                let times = windows ? [state.currentTime, offer.nextShift] : [state.currentTime]
+                for time in times {
+                    if let plan = cabin.best(for: offer, at: time, burns: burns), plan.affordable {
+                        plans.append(plan)
+                    }
+                }
+            }
+        }
+
         // A buyer can close while a load is in transit. A full hold
         // rules out buying more, but we can still find another bidder
         // for the existing lots, even when the least loss is a loss.
@@ -214,13 +238,14 @@ public struct FreightDesk: Sendable {
         // Feature the viable signed work first so the short and long jobs
         // at Mars remain visible as live spot estimates change underfoot.
         let options = singleLoads().sorted(by: Self.preferred)
-        let signed = options.filter { $0.offer != nil && $0.waitSeconds == 0 && $0.forecast.net > 0 }
+        let signed = options.filter { ($0.cabin != nil || ($0.offer != nil && $0.waitSeconds == 0)) && $0.forecast.net > 0 }
         var seen: Set<StationID> = []
         let buyers = (signed + options).filter { seen.insert($0.destination).inserted }
         if buyers.count >= 2 || options.count < 2 { return Array(buyers.prefix(2)) }
         guard let first = buyers.first else { return [] }
         let alternate = options.first {
-            $0.purchases != first.purchases || $0.offer != first.offer || $0.forecast.quote.burnProfile != first.forecast.quote.burnProfile
+            $0.purchases != first.purchases || $0.offer != first.offer || $0.cabin != first.cabin ||
+                $0.forecast.quote.burnProfile != first.forecast.quote.burnProfile
         }
         return [first] + [alternate].compactMap { $0 }
     }
@@ -233,7 +258,11 @@ public struct FreightDesk: Sendable {
     private static func preferred(_ a: LoadPlan, _ b: LoadPlan) -> Bool {
         if a.affordable != b.affordable { return a.affordable }
         if (a.forecast.net > 0) != (b.forecast.net > 0) { return a.forecast.net > 0 }
-        if (a.waitSeconds == 0) != (b.waitSeconds == 0) { return a.waitSeconds == 0 }
+        // Next-shift seats can be reserved immediately. Their quoted rate
+        // already includes time spent waiting for check-in.
+        let readyA = a.waitSeconds == 0 || a.cabin != nil
+        let readyB = b.waitSeconds == 0 || b.cabin != nil
+        if readyA != readyB { return readyA }
         if a.forecast.net <= 0 && a.forecast.net != b.forecast.net { return a.forecast.net > b.forecast.net }
         return a.forecast.ratePerDay > b.forecast.ratePerDay
     }

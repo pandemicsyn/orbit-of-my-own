@@ -17,7 +17,7 @@ struct FlightComparison: Equatable {
     let pricedAt: GameTime?
     let events: [WorldEvent]
 
-    init(options: [TransferQuote], loaded: GameState?, offer: FreightOffer?, catalog: GameCatalog) {
+    init(options: [TransferQuote], loaded: GameState?, offer: FreightOffer?, catalog: GameCatalog, cabin: CabinReservation? = nil) {
         self.options = options
         availableCredits = loaded?.player.credits
         pricedAt = loaded?.currentTime
@@ -25,7 +25,7 @@ struct FlightComparison: Equatable {
         var estimates: [BurnProfile: VoyageForecast] = [:]
         if let loaded {
             for option in options where option.withinTank {
-                estimates[option.burnProfile] = try? loaded.forecast(option, catalog: catalog, offer: offer)
+                estimates[option.burnProfile] = try? loaded.forecast(option, catalog: catalog, offer: offer, cabin: cabin, keepCargo: cabin != nil)
             }
         }
         forecasts = estimates

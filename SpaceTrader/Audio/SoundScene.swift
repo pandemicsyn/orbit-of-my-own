@@ -61,6 +61,8 @@ extension ShipHullDefinition {
         case .twoSeat: STTwoSeat
         case .touring: STTouring
         case .openFrame: STOpenFrame
+        case .shuttle: STShuttle
+        case .jumper: STJumper
         case .builder: builder.cabin
         }
     }

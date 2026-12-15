@@ -67,6 +67,28 @@ struct ShippingNetwork {
                               cabin: .courier)
             ),
             ShipHullDefinition(
+                id: .init(rawValue: "hull.tern"), displayName: "Tern", builder: .pelagic,
+                tier: .small, role: "Starline Shuttle",
+                description: "Four seats under curved glass. Run fast local connections from Venus and carry a little baggage. Open Cabin to take bookings.",
+                hold: 5, tank: 76, price: 24_500, dealers: [venus], passengerSeats: 4, localServiceOnly: true,
+                dryMass: 50, driveRating: 83, coastBias: -0.93, expressCost: 1.06,
+                design: .init(plating: .enamel, mount: .init(0.24, 0.48, 0.21),
+                              utilityMount: .init(0.49, 0.725, 0.19),
+                              pads: [.init(0.20, 0.73, 0.12), .init(0.49, 0.81, 0.15), .init(0.77, 0.76, 0.13)],
+                              berth: .init(590, 682, hatch: (0.48, 0.205), socket: (0.60, 0.61)), cabin: .shuttle)
+            ),
+            ShipHullDefinition(
+                id: .init(rawValue: "hull.manta"), displayName: "Manta", builder: .pelagic,
+                tier: .medium, role: "Starline Jumper",
+                description: "Eight seats, deep reserves and an observation deck. Bring a shift crew to Callisto and find a new group for the return in Cabin.",
+                hold: 6, tank: 136, price: 139_000, dealers: [callisto], passengerSeats: 8,
+                dryMass: 68, driveRating: 118, coastBias: -0.64, expressCost: 1.08,
+                design: .init(plating: .enamel, mount: .init(0.285, 0.635, 0.22),
+                              utilityMount: .init(0.59, 0.725, 0.19),
+                              pads: [.init(0.27, 0.74, 0.12), .init(0.51, 0.79, 0.12), .init(0.74, 0.798, 0.14)],
+                              berth: .init(845, 672, hatch: (0.575, 0.325), socket: (0.761, 0.653)), cabin: .jumper)
+            ),
+            ShipHullDefinition(
                 id: .init(rawValue: "hull.skiff"), displayName: "Skiff", builder: .pelagic,
                 tier: .medium, role: "Cold-chain packet", description: "Refrigeration wins fresh food orders at Venus and Earth. Cooling draws power from the drive.",
                 hold: 28, tank: 104, price: 120_000, dealers: [venus], capabilities: [.refrigeration],

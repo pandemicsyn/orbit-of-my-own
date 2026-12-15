@@ -121,6 +121,23 @@ public struct MarketState: Codable, Equatable, Sendable {
     }
 }
 
+/// Projecting a scheduled trip makes several snapshots on one synchronous
+/// stack. Share immutable signed terms, replacing the box on assignment.
+/// The checkpoint still contains the manifest directly under its usual key.
+@propertyWrapper
+public indirect enum SignedManifest: Codable, Equatable, Sendable {
+    case value(FlightManifest)
+
+    public var wrappedValue: FlightManifest {
+        get { switch self { case .value(let manifest): return manifest } }
+        set { self = .value(newValue) }
+    }
+
+    public init(wrappedValue: FlightManifest) { self = .value(wrappedValue) }
+    public init(from decoder: Decoder) throws { self = .value(try FlightManifest(from: decoder)) }
+    public func encode(to encoder: Encoder) throws { try wrappedValue.encode(to: encoder) }
+}
+
 public struct ActiveJourney: Codable, Equatable, Sendable {
     public var id: JourneyID
     public var ship: ShipID
@@ -133,7 +150,7 @@ public struct ActiveJourney: Codable, Equatable, Sendable {
     public var projectedArrivalFuel: Int
     public var phaseErrorRadians: Double
     public var alignment: TransferAlignment
-    public var manifest: FlightManifest
+    @SignedManifest public var manifest: FlightManifest
 
     public init(
         ship: ShipID,
@@ -219,6 +236,13 @@ extension GameState {
     /// Never recalculate a booked intercept with newer model performance.
     func checkJourney(_ journey: ActiveJourney, catalog: GameCatalog) throws {
         let invalid = CommandRejection(.invalidState, "The ship and its voyage disagree.")
+        if let flight = journey.manifest.passengers {
+            let booking = flight.booking
+            guard let ship = player.boardedShip, let hull = catalog.hulls[ship.hull],
+                  !journey.manifest.sponsored, journey.manifest.contract == nil,
+                  flight.arrival == journey.arrivesAt, journey.arrivesAt <= booking.dueAt else { throw invalid }
+            try booking.check(on: hull, from: journey.origin, to: journey.destination, at: journey.departedAt)
+        }
         guard let ship = player.boardedShip, ship.id == journey.ship, player.activeShip == ship.id,
               player.currentStation == nil, passage == nil, !journey.id.rawValue.isEmpty,
               journey.departedAt >= .zero, journey.departedAt <= currentTime, currentTime < journey.arrivesAt,

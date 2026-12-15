@@ -176,7 +176,9 @@ final class GameStore {
     func send(_ command: GameCommand) -> CommandResult {
         // Respect the actual gate cutoff even when a tap falls between ticks.
         switch command {
-        case .book, .cancelPassage, .purchase, .setPaused, .cancelOrders:
+        case .schedule(.route(let legs), _) where legs.contains(where: { $0.cabin != nil }):
+            fallthrough
+        case .book, .carryPassengers, .cancelPassage, .purchase, .setPaused, .cancelOrders:
             let now = uptime()
             let fraction = synchronize(at: now)
             resetClock(at: now, fraction: fraction)
@@ -501,11 +503,13 @@ final class GameStore {
             var recap = "Docked at \(port)."
             if receipt.deliveryPayment > 0 {
                 recap += " Received \(receipt.deliveryPayment.formatted()) cr."
-                if let guest = receipt.manifest.passenger {
+                if let cabin = receipt.manifest.passengers?.booking {
+                    recap += " \(cabin.seatLabel) disembarked."
+                } else if let guest = receipt.manifest.passenger {
                     recap += " \(guest.name) disembarked. Fare included."
                 }
             } else if receipt.late {
-                recap += " Delivery deadline missed."
+                recap += receipt.manifest.passengers == nil ? " Delivery deadline missed." : " Connection missed. Fares refunded."
             }
             let left = receipt.remaining.values.reduce(0, +)
             if left > 0 { recap += " \(left) unsold item\(left == 1 ? "" : "s") aboard." }

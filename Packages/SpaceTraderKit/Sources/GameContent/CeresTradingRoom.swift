@@ -462,6 +462,7 @@ public enum GameContent {
         )
 
         catalog.belt = network.lantern
+        catalog.passengerNetwork = network.passengerNetwork
         if registration {
             catalog.firstRegistration = ship
             catalog.starts = network.starts

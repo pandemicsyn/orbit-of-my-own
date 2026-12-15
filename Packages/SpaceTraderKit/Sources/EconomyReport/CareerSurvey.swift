@@ -61,7 +61,7 @@ private extension Playthrough {
         if active.condition <= 55, let quote = try? state.serviceQuote(for: ship, catalog: catalog), quote.balance >= reserve {
             try send(.service(quote))
         }
-        guard track != .stock, state.ledger.completedJobs >= UtilityFitting.requiredJobs else { return }
+        guard track != .stock, state.ledger.serviceTrips >= UtilityFitting.requiredJobs else { return }
         if track != .single, active.fitting == nil, let cost = try? state.refitCost(.freightRack, ship: ship, catalog: catalog),
            state.player.credits >= cost + reserve {
             try send(.refit(.freightRack, ship: ship))
@@ -94,7 +94,7 @@ private extension Playthrough {
     }
 }
 
-func surveyCareer(_ track: CareerTrack, origin: CaptainOrigin, seed: UInt64) throws {
+private func launchCareer(origin: CaptainOrigin, seed: UInt64) throws -> (Playthrough, Int) {
     var game = Playthrough(GameContent.newCareer)
     game.state.worldSeed = seed
     guard let registry = game.catalog.registry else { throw ProbeError.missingContent }
@@ -110,6 +110,12 @@ func surveyCareer(_ track: CareerTrack, origin: CaptainOrigin, seed: UInt64) thr
         throw ProbeError.missingContent
     }
     try game.execute(first)
+    return (game, start)
+}
+
+func surveyCareer(_ track: CareerTrack, origin: CaptainOrigin, seed: UInt64) throws {
+    let (career, start) = try launchCareer(origin: origin, seed: seed)
+    var game = career
     var previous = 0, lastTime = GameContent.newCareer.initialState.currentTime, reserve = 1_150
     let targets = [(track == .courier ? "swift" : "mule", 3_500), ("caravel", 8_000), ("gantry", 12_000), ("massif", 20_000)]
     for (name, nextReserve) in targets {
@@ -213,5 +219,93 @@ func surveyEarnings() throws {
             print([model.displayName, gear, number(median(perTrip)), number(median(durations)),
                    number(median(daily)), String(losses)].joined(separator: "\t"))
         }
+    }
+}
+
+/// Check the entire path without granting money, changing station, or
+/// installing parts for free. The local shuttle stays at the liner terminal.
+func surveyPassengerCareer() throws {
+    print("Under My Own Name · first charter and trade into the Tern · public fares to fund the Manta")
+    print("Seed\tPipit trips\tTern trips\tGuests on Tern\tLiner fare\tCash after buying Manta\tFirst Manta net\tTrade trips\tTrade days\tAllowance\tTern days incl. liner")
+    for seed: UInt64 in 1...9 {
+        let (career, openingCash) = try launchCareer(origin: .ownName, seed: seed)
+        var game = career
+        guard let shuttle = game.catalog.hulls[ShipHullID(rawValue: "hull.tern")],
+              let jumper = game.catalog.hulls[ShipHullID(rawValue: "hull.manta")],
+              let dealer = jumper.dealers.first else { throw ProbeError.missingContent }
+        let goal = PurchaseGoal(hull: shuttle, reserve: 3_500, track: .courier)
+        while try goal.quote(game) == nil {
+            try game.maintain(track: .courier, reserve: 1_150)
+            try game.earn(toward: goal)
+            guard game.state.ledger.paidTrips < 300 else { throw ProbeError.inconsistentForecast }
+        }
+        guard let quote = try goal.quote(game), quote.canPurchase else { throw ProbeError.inconsistentForecast }
+        try game.send(.purchase(quote))
+        let initial = game.state.ledger.paidTrips, before = game.state.ledger.passengersCarried
+        let parked = game.ship
+        let started = game.state.currentTime.elapsedSeconds
+        var trade: (trips: Int, days: Int64, allowance: Int)?
+        let target = game.state.purchasePrice(for: jumper) + 8_000
+        var idle = 0
+        while game.state.player.credits < target + 1_000 {
+            try game.maintain(track: .courier, reserve: 2_000)
+            if trade == nil, game.state.player.credits + shuttle.tradeValue(at: 100) >= target,
+               let result = try game.exchangeAfterRepositioning(at: dealer, for: jumper, reserve: 8_000) {
+                trade = (game.state.ledger.paidTrips - initial, (result.arrival.elapsedSeconds - started) / day, result.allowance)
+            }
+            let desk = PassengerDesk(state: game.state, catalog: game.catalog, planner: navigation)
+            guard game.state.ledger.paidTrips - initial < 400, idle < 20 else { throw ProbeError.inconsistentForecast }
+            if let plan = desk.departures.compactMap(\.best).first(where: { $0.affordable }) {
+                try game.carry(plan)
+            } else if let shift = desk.offers.first?.nextShift {
+                idle += 1
+                try game.send(.advanceTime(to: shift))
+            } else { throw ProbeError.missingContent }
+        }
+        let trips = game.state.ledger.paidTrips - initial
+        let carried = game.state.ledger.passengersCarried - before
+        guard let ticket = navigation.starlinerOptions(for: game.state, catalog: game.catalog)[dealer]?.earliest,
+              ticket.affordable, ticket.balance >= target else { throw ProbeError.inconsistentForecast }
+        try game.send(.book(ticket))
+        try game.send(.advanceTime(to: ticket.arrival))
+        let purchase = try game.state.purchaseQuote(for: jumper.id, catalog: game.catalog)
+        try game.send(.purchase(purchase))
+        let desk = PassengerDesk(state: game.state, catalog: game.catalog, planner: navigation)
+        guard let first = desk.departures.compactMap(\.best).first(where: { $0.affordable && $0.forecast.net > 0 }),
+              initial >= GameState.firstPurchaseTrips, game.state.ledger.passengerFlights == trips,
+              game.state.ledger.paidTrips == initial + trips, game.state.player.credits >= 8_000,
+              game.state.player.ownedShips[parked]?.berth == ticket.origin else { throw ProbeError.inconsistentForecast }
+        try game.carry(first)
+        try game.state.checkCaptain(catalog: game.catalog)
+        guard game.state.player.credits == openingCash + game.state.ledger.cash.change else {
+            throw ProbeError.inconsistentForecast
+        }
+        guard let trade else { throw ProbeError.networkThreshold(dealer) }
+        print("\(seed)\t\(initial)\t\(trips)\t\(carried)\t\(ticket.charge)\t\(purchase.balance)\t\(first.forecast.net)\t\(trade.trips)\t\(trade.days)\t\(trade.allowance)\t\((ticket.arrival.elapsedSeconds - started) / day)")
+    }
+}
+
+private extension Playthrough {
+    /// Compare buying outright with flying the actual shuttle to the yard.
+    /// The empty transfer spends fuel and causes wear but earns no paid trip.
+    func exchangeAfterRepositioning(
+        at dealer: StationID, for model: ShipHullDefinition, reserve: Int
+    ) throws -> (arrival: GameTime, allowance: Int)? {
+        let flights = navigation.routes(from: state, to: dealer, catalog: catalog)
+            .sorted { $0.arrivalElapsedSeconds < $1.arrivalElapsedSeconds }
+        for flight in flights {
+            guard let plan = try? state.loadPlan(for: flight, buying: [:], catalog: catalog, planner: navigation),
+                  plan.affordable else { continue }
+            var trade = self
+            try trade.send(.schedule(.route([ScheduledLeg(plan: plan)]), ship: ship))
+            try trade.send(.advanceTime(to: .init(elapsedSeconds: flight.arrivalElapsedSeconds)))
+            let terms = try trade.state.purchaseQuote(for: model.id, trading: ship, catalog: catalog)
+            guard terms.balance >= reserve, terms.canPurchase else { continue }
+            try trade.send(.purchase(terms))
+            guard trade.state.ledger.paidTrips == state.ledger.paidTrips,
+                  trade.state.player.ownedShips[ship] == nil else { throw ProbeError.inconsistentForecast }
+            return (trade.state.currentTime, terms.allowance)
+        }
+        return nil
     }
 }

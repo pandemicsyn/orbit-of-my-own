@@ -411,6 +411,32 @@
       "review": "Factory paint, workshop fittings and station placement"
     },
     {
+      "id": "ship.tern.docked",
+      "category": "ship",
+      "canvas": "1585x992",
+      "region": "shared",
+      "file": "SpaceTrader/Assets.xcassets/ship.tern.docked.imageset/ship_tern_docked.png",
+      "source": "SpaceTrader/Assets.xcassets/ship.tern.docked.imageset/ship_tern_docked.png",
+      "alphaUsage": "transparent-cutout",
+      "status": "in-game",
+      "generationDate": "2026-12-15",
+      "promptNotes": "ArtSource/SHIPS.md",
+      "review": "Factory paint, workshop fittings and station placement"
+    },
+    {
+      "id": "ship.manta.docked",
+      "category": "ship",
+      "canvas": "1774x887",
+      "region": "shared",
+      "file": "SpaceTrader/Assets.xcassets/ship.manta.docked.imageset/ship_manta_docked.png",
+      "source": "SpaceTrader/Assets.xcassets/ship.manta.docked.imageset/ship_manta_docked.png",
+      "alphaUsage": "transparent-cutout",
+      "status": "in-game",
+      "generationDate": "2026-12-15",
+      "promptNotes": "ArtSource/SHIPS.md",
+      "review": "Factory paint, workshop fittings and station placement"
+    },
+    {
       "id": "ship.yoke.docked",
       "category": "ship",
       "canvas": "1683x935",

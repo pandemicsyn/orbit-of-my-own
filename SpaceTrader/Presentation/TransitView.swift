@@ -121,7 +121,16 @@ struct TransitView: View {
         let load = journey.manifest
         return VStack(alignment: .leading, spacing: 10) {
             SectionLabel("Manifest", detail: "\(journey.projectedArrivalFuel) fuel on arrival")
-            if let job = load.contract {
+            if let service = load.passengers {
+                let booking = service.booking
+                Label(booking.seatLabel + " · " + booking.baggageLabel, systemImage: "person.2.fill")
+                    .font(.callout.bold()).foregroundStyle(PortPalette.brass)
+                CabinList(booking: booking)
+                row("Cabin fares", booking.fare.credits)
+                if service.payout > booking.fare { row("Early arrival bonus", booking.bonus.credits) }
+                let margin = DeliveryMargin(arriving: journey.arrivesAt, by: booking.dueAt)
+                AccountLine("Connection margin", margin.label, color: margin.color)
+            } else if let job = load.contract {
                 Label(job.lane.name, systemImage: "lock.fill")
                     .font(.callout.bold()).foregroundStyle(PortPalette.brass)
                 if let guest = load.passenger {

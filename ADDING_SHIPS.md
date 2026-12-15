@@ -34,13 +34,19 @@ Declare the capabilities on the hull. For example, add `capabilities: [.secureMa
 | `.secureMail` | Sealed mail vault | Swift |
 | `.refrigeration` | Refrigerated hold | Skiff |
 | `.bulkCells` | Bulk cell handling | Sounding |
-| `.passengerBerth` | One guest seat or cabin | Pipit, Petrel, Swift |
+| `.passengerBerth` | One private berth or a public cabin | Pipit, Petrel, Swift, Tern, Manta |
 | `.externalLift` | External machinery sling | Yoke |
 | `.oreBins` | Returnable ore bins and mine spares | Massif |
 
 A [freight lane](ADDING_FREIGHT_AND_STORIES.md) can require several capabilities. A ship needs all of them, a hold that fits the load and a feasible transfer. A bulk certification and a cargo bay are separate. A dedicated bay still reserves physical space for its cargo.
 
 [ShipConfiguration](Packages/SpaceTraderKit/Sources/GameCore/ShipConfiguration.swift) derives hold, tank and flight effects from the model, builder system and utility fitting. Use `ship.configured(system:)` and `ship.configured(with:)` for previews. Applying them in either order produces the same ship. On restore, stock, parked, fitted and traded ships all take the current model dimensions. A capacity reduction that leaves too much cargo or fuel rejects the checkpoint and preserves the original file.
+
+### Equip a passenger ship
+
+Set `passengerSeats` on the hull. This also grants `.passengerBerth` for compatible freight charters. A berth without an explicit seat count provides one seat. Use `localServiceOnly: true` for a shuttle whose public bookings stay on local links. Leave at least one general hold unit with the auxiliary tank fitted so the authority can still supply a rescue crate.
+
+Add paired routes in [PassengerRoutes.swift](Packages/SpaceTraderKit/Sources/GameContent/PassengerRoutes.swift). Pick a fare per seat, an early cutoff, a final connection and two reasons to travel in each direction. Allow enough contacts for three parties per destination. The [passenger tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/PassengerTests.swift) and `EconomyReport --passengers` cover booking, payload, both directions, settlement and two routes to the Manta dealer. Set `.shuttle` or `.jumper` in the design for the new Pelagic engine sounds.
 
 ### Offer a starter
 

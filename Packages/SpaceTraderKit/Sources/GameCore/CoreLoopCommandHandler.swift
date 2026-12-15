@@ -84,6 +84,10 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 return try next.install(quote, catalog: catalog)
             case .refit(let fitting, let ship):
                 return try next.refit(fitting, ship: ship, catalog: catalog)
+            case .carryPassengers(let cabin, let burn, let cap, let ship):
+                try next.checkPassengerOffer(cabin, catalog: catalog)
+                return try depart(to: cabin.destination, burn: burn, ship: ship, cabin: cabin, fuelLimit: cap,
+                                  in: &next, catalog: catalog)
             case .depart(let destination, let profile, let ship):
                 return try depart(to: destination, burn: profile, ship: ship, in: &next, catalog: catalog)
             case .startBeltShift(let terms):
@@ -135,7 +139,8 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
 
     func depart(
         to destination: StationID, burn: BurnProfile, ship id: ShipID,
-        offer: FreightOffer? = nil, sponsored: Bool = false, in state: inout GameState, catalog: GameCatalog
+        offer: FreightOffer? = nil, sponsored: Bool = false, cabin: CabinReservation? = nil,
+        fuelLimit: Int? = nil, in state: inout GameState, catalog: GameCatalog
     ) throws -> CommandReceipt {
         var ship = try state.dockedShip(id, at: state.player.currentStation)
         guard let origin = state.player.currentStation, state.currentTime >= .zero else { throw CommandRejection.arithmetic }
@@ -143,7 +148,7 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
         do {
             quote = try planner.quote(
                 destination: destination, burnProfile: burn, ship: id, state: state,
-                catalog: catalog, sealedCrate: sponsored
+                catalog: catalog, sealedCrate: sponsored, cabin: cabin
             )
         } catch let error as TransferPlanningError {
             throw CommandRejection(rejectionReason(for: error), "Unable to chart this transfer.")
@@ -152,12 +157,22 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             throw CommandRejection(.invalidState, "The calculated flight is inconsistent.")
         }
         guard quote.withinTank else { throw CommandRejection(.unavailableRoute, "This flight exceeds tank range.") }
-        guard sponsored || quote.feasibility == .feasible else {
+        guard sponsored || fuelLimit != nil || quote.feasibility == .feasible else {
             throw CommandRejection(.insufficientFuel, "Buy \(quote.fuelRequired - ship.fuel) more tank units to depart.")
         }
 
-        let plan = try state.forecast(quote, catalog: catalog, offer: offer)
+        let plan = try state.forecast(quote, catalog: catalog, offer: offer, cabin: cabin,
+                                      keepCargo: cabin != nil && fuelLimit != nil)
         if let issue = plan.contractIssue { throw issue }
+        if let fuelLimit {
+            guard plan.topUpCost <= fuelLimit else {
+                throw CommandRejection(.staleQuote, "Fuel now costs \(plan.topUpCost) cr. Review the new fare and fuel quote.")
+            }
+            if plan.fuelToBuy > 0 {
+                _ = try state.refuel(plan.fuelToBuy, at: origin, ship: id, catalog: catalog)
+                ship = try state.dockedShip(id, at: origin)
+            }
+        }
         var manifest = plan.manifest
         if sponsored {
             manifest = FlightManifest(
@@ -167,7 +182,7 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             )
         }
         let delivery = offer?.payout(at: GameTime(elapsedSeconds: quote.arrivalElapsedSeconds))
-            ?? (sponsored ? FlightManifest.sponsorshipPay : 0)
+            ?? manifest.passengers?.payout ?? (sponsored ? FlightManifest.sponsorshipPay : 0)
         _ = try checkedCredits(Int128(state.player.credits) + Int128(delivery))
         _ = try checkedCredits(Int128(state.ledger.cash.deliveries) + Int128(delivery))
         if offer != nil { _ = try checkedCredits(Int128(state.ledger.completedJobs) + 1) }

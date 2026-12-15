@@ -4,7 +4,7 @@
 
 ## Buying the next ship
 
-Browse the [eleven ships and their dealers](SHIPS_AND_STARLINERS.md#where-to-buy) from the start. A licensed captain needs **25 paid trips** to make a first purchase, new or used. A signed delivery, a paid return from a Belt claim, or the first sale of cargo carried into port can earn one trip. Splitting a sale, mixing signed and spot cargo, repositioning empty, taking a Starliner or accepting rescue work cannot add another trip.
+Browse the [thirteen ships and their dealers](SHIPS_AND_STARLINERS.md#where-to-buy) from the start. A licensed captain needs **25 paid trips** to make a first purchase, new or used. A signed delivery, a paid cabin flight, a paid return from a Belt claim, or the first sale of cargo carried into port can earn one trip. Splitting a sale, mixing signed and spot cargo, repositioning empty, taking a Starliner or accepting rescue work cannot add another trip.
 
 After that, the yard checks the quote and the captain’s funds. You can save past a tier, buy used, keep the old ship in port or trade it in locally. A fully equipped ship can carry larger orders, cut its fuel bill or both. That extra income generally makes the next ship affordable sooner. The yard never inspects the mounts to decide whether a captain qualifies.
 
@@ -54,18 +54,50 @@ Each setup flew 100 consecutive legs in each of nine worlds, starting at a local
 | Petrel | 755 | 811 | 83.5 | 10.0 |
 | Swift | 790 | 1,280 | 13.1 | 97.4 |
 | Mule | 1,106 | 2,066 | 103.8 | 20.0 |
+| Tern | 1,159 | 1,249 | 15.2 | 81.5 |
 | Skiff | 1,490 | 1,822 | 20.5 | 88.9 |
 | Yoke | 2,724 | 4,267 | 99.4 | 42.9 |
 | Caravel | 1,919 | 3,014 | 86.0 | 35.0 |
+| Manta | 2,030 | 2,207 | 23.1 | 94.7 |
 | Sounding | 4,036 | 4,517 | 117.2 | 38.6 |
 | Gantry | 3,119 | 5,718 | 115.7 | 49.3 |
 | Massif | 10,228 | 12,099 | 215.1 | 56.9 |
 
-All 198 runs finished with positive voyage net. Of 19,800 individual legs, 24 broke even or lost money. Net is in credits after cargo cost, fuel at replacement value and fees. This test isolates trading income with the equipment already aboard and no workshop visits. The purchase tests above include cash spent on fitting and service. A well-paid outgoing load still needs a viable return.
+All 234 runs finished with positive voyage net. Of 23,400 individual legs, 24 broke even or lost money. Net is in credits after cargo cost, fuel at replacement value and fees. This test isolates trading income with the equipment already aboard and no workshop visits. The purchase tests above include cash spent on fitting and service. A well-paid outgoing load still needs a viable return.
+
+## Passenger service
+
+At the [Cabin desk](SHIPS_AND_STARLINERS.md#run-a-passenger-service), compare leaving now with waiting for the next shift. Fares depend on the parties aboard and their connection times. The quote accounts for passenger and luggage weight, fuel at replacement cost and the wait at the gate.
+
+### Under My Own Name
+
+Nine seeded captains sold the spare machine, flew Jo Ibarra’s first charter and worked a Pipit until they could trade it for a new Tern at Venus with 3,500 cr to spare. Each reached the yard in **33 paid trips**. They then flew only passenger services, added Rime and a rack as funds allowed, serviced the ship at 55% condition or below, and saved for a Manta with at least 8,000 cr left.
+
+| Getting to Callisto | Median additional paid flights | Range | Median game days including repositioning | Travel at ×1 |
+| --- | ---: | ---: | ---: | ---: |
+| Fly the empty Tern to the dealer and trade it in | 102 | 95–111 | 1,471 | 24 min 31 s |
+| Park the Tern and ride a Starliner | 113 | 106–124 | 1,889 | 31 min 29 s |
+
+The trade-in was worth a median 16,970 cr after wear. For captains who kept the shuttle, the median passenger count was 379, the median liner fare was 395 cr and the median cash left after purchase was 9,584 cr. Each captain then flew a profitable Manta service. A Tern captain makes about as many departures as a Swift captain. The 50-trip target above describes the fitted freight path.
+
+### Living on fares
+
+Each configuration flew 100 consecutive crossings in each of nine worlds, including thin returns, with service at 55% condition. Figures use totals across 900 legs, including waits in elapsed time. Voyage net excludes workshop bills. The table above uses the ordinary recommendations, including cargo, and the median of run averages.
+
+| Ship | Occupancy | Waited for shift | Nonpositive legs | Net per trip | Days per trip | Net per day |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tern | 82.1% | 519 | 9 | 1,161 | 15.4 | 75.2 |
+| Tern with Rime and rack | 81.4% | 478 | 6 | 1,232 | 14.8 | 83.1 |
+| Manta | 65.0% | 516 | 6 | 2,055 | 24.3 | 84.7 |
+| Manta with Rime and rack | 68.5% | 602 | 6 | 2,227 | 23.9 | 93.4 |
+
+Across 24 starting dates per eligible direction, 861 of 864 starts had a flight in range. Of 857 completed round trips, **848 made a profit**. At 68 return gates nobody could leave immediately. The relief shift can make the return worthwhile. Check Mercury’s fuel cost carefully.
+
+On Venus–Earth-Luna, the Tern averaged 814 cr per leg over 18 days and the Swift made 550 over 16.9 days. On Callisto–Ceres the Manta averaged 2,257 cr over 29.9 days. Filling a stock Caravel on that same route was a poor trade. Only 12 of 24 round trips made money, averaging 92 cr per leg across all 24. Waiting for an efficient loaded crossing raised average elapsed time to 403 days per leg. A Caravel captain does much better following demand across the system.
 
 ## Reproducing the measurements
 
-Run the [economy report](BUILDING.md#economy-report) with `--progression --worlds 10` for purchases and `--earnings` for sustained trading. [CareerSurvey.swift](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.swift) uses the live quotes, recommendations and game commands. Results reflect this trading strategy and this catalog.
+Run the [economy report](BUILDING.md#economy-report) with `--progression --worlds 10` for purchases and `--earnings` for sustained trading. Use `--passengers` for the matched routes, live services and nine careers above. [CareerSurvey.swift](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.swift) uses the live quotes, recommendations and game commands. Results reflect this trading strategy and this catalog.
 
 - **300 careers.** Six origins, ten world seeds and five strategies. Four strategies follow the full freight path. The courier comparison stops at the Caravel. All 300 completed their routes, making 1,080 purchases on 121,092 paid trips.
 - **Starting out.** Sign the license, sell the spare, fly the dispatch and keep 1,150 cr on hand when fitting the starter. Buy parts incrementally. Service at or below 55% condition when the reserve allows.
@@ -74,25 +106,15 @@ Run the [economy report](BUILDING.md#economy-report) with `--progression --world
 
 ## Next hulls
 
-These are design proposals. The current catalog still has eleven ships. Build a paying route for each new hull and measure both directions before commissioning its art.
+The current catalog has thirteen ships. These are design proposals. Build a paying route for each new hull and measure both directions before commissioning its art.
 
 | Role | Initial dealer | Hold | Paying guests | Flight and work |
 | --- | --- | ---: | ---: | --- |
-| **Starline Shuttle** · small | Pelagic at Venus | 2–4 | 2–4 | Very fast inner-system connections. Several short trips between Earth-Luna and Venus. Limited range makes the outer ports impractical. |
-| **Starline Jumper** · medium or large | Pelagic at Callisto | 4–6 | 4–8 | Fast long-range transfers. Sell berths for an expedition or a change of shift, then find a different group for the return. |
 | **Express courier** · medium | Kite at Earth-Luna | 12–18 | 1–2 | Superfast priority post, urgent passengers and small consignments. Its second seat and full vault should compete for space. |
 | **Heavy freighter** · large | Meridian at Mars | 140–180 | 0 | A larger enclosed hold for several buyers, slower than a Caravel. Take mixed industrial and perishable loads that a dedicated ore carrier cannot fit. |
 | **Deep-range packet** · epic | Kite at a future outer port | 20–28 | 2 | Sparse high-value documents and private charters over very long distances. A different route to the top tier for captains who enjoy short, frequent decisions. |
 
 Keep the builders recognizable. Kite uses swept, compact hulls. Pelagic carries rounded pressure cabins and visible life support. Meridian has enclosed freight decks. Caldera keeps its exposed frames, cargo pods and ore bins. Assign a dealer where a captain can afford a first load and fly a working return. Leave room for unequal catalogs.
-
-### Passenger service first
-
-1. **Sell a journey.** Start with one route and one destination per departure. A booking reserves a seat, compatible luggage and a fare. Passenger hulls need a seat count and a cabin manifest. The current single berth and one signed consignment cannot simply be multiplied by eight.
-2. **Find the passengers.** Use shift changes, station events and ordinary demand to vary how many people want to leave and when. Show confirmed seats, remaining luggage space, base fares and the consequence of waiting for one more booking. Give a group a reason to travel together.
-3. **Keep the promise.** Record the guests, fares, destination, promised arrival, expiry and any refund terms when accepting. Revalidate boarding, baggage and payment on a scheduled departure. Resolve each fare once after an offline arrival. One loaded flight still earns one paid trip.
-4. **Show the decision.** Preview an early departure with empty seats beside a later flight with more fares. Include fuel and lost bonuses in both figures. A captain riding the scheduled **Starliner** to collect a parked ship remains a ticket buyer. Flying a **Starline** passenger hull earns fares.
-5. **Test both directions.** Compare the shuttle with the Swift over short hops, and the jumper with a full Caravel over a long circuit. Try half occupancy, a full cabin, a missed connection, a return with no waiting passengers and a station disruption. Compare income per departure, income per elapsed game day and how often the player must act.
 
 ### Large upgrades
 
@@ -100,4 +122,4 @@ Keep the two existing mounts until there is a clear use for another. Price a fut
 
 ### When to expand
 
-First playtest the Shuttle with the ordinary six ports. Add the Jumper once there are enough long-distance bookings for a return leg. A new port in the Belt or beyond Callisto can justify the deep-range packet. Add the heavy freighter only after multi-buyer contracts let it make a living alongside the Gantry and Massif. Continue with one active captain, with additional ships parked until the [hired captain milestone](ROADMAP.md#6-first-hired-captain).
+Watch occupancy and thin returns on the two passenger ships before adding more seats. A new port in the Belt or beyond Callisto can justify the deep-range packet. Add the heavy freighter only after multi-buyer contracts let it make a living alongside the Gantry and Massif. Continue with one active captain, with additional ships parked until the [hired captain milestone](ROADMAP.md#6-first-hired-captain).

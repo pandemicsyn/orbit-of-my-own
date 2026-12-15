@@ -212,6 +212,11 @@ struct OrderDesk: View {
                                 Text("\(catalog.portName(leg.origin)) → \(catalog.portName(leg.destination))").font(.headline)
                             }
                             Text("\(GameTimeText.stamp(leg.departure)) · \(leg.burn.rawValue.capitalized)").orderHint()
+                            if let cabin = leg.cabin {
+                                Text(cabin.seatLabel + " · " + cabin.baggageLabel).font(.callout.bold())
+                                CabinList(booking: cabin)
+                                Text("Connect by " + GameTimeText.stamp(cabin.dueAt)).orderHint()
+                            }
                             if let job = leg.offer { Text(job.lane.name).font(.callout.bold()) }
                             ForEach(leg.purchases, id: \.item) { buy in
                                 Text("Buy \(buy.quantity) × \(catalog.good(buy.item)) up to \(buy.unitCeiling.credits) each").orderHint()

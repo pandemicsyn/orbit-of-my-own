@@ -63,7 +63,8 @@ public extension GameState {
     /// The same loaded ship for "now" and "wait". A lapsed offer yields a
     /// labelled spot projection. A signing command must reject that projection.
     func forecast(
-        _ quote: TransferQuote, catalog: GameCatalog, offer: FreightOffer? = nil
+        _ quote: TransferQuote, catalog: GameCatalog, offer: FreightOffer? = nil, cabin: CabinReservation? = nil,
+        keepCargo: Bool = false
     ) throws -> VoyageForecast {
         let departure = GameTime(elapsedSeconds: quote.departureElapsedSeconds)
         let arrival = GameTime(elapsedSeconds: quote.arrivalElapsedSeconds)
@@ -78,39 +79,52 @@ public extension GameState {
             throw CommandRejection(.unavailableRoute, "A reliable forecast is unavailable for this route.")
         }
         _ = try catalog.checkedVolume(of: ship)
+        if let cabin {
+            guard offer == nil else {
+                throw CommandRejection(.offerUnavailable, "Choose either a private contract or public passengers for this flight.")
+            }
+            try checkBoarding(cabin, on: ship, to: destination, at: departure, catalog: catalog)
+            guard arrival <= cabin.dueAt else {
+                throw CommandRejection(.deadlineMissed, "This flight misses the passengers’ connection. Try a faster burn.")
+            }
+        }
         let cargo = try ship.manifest()
         var contract: FreightOffer?
         var issue: CommandRejection?
-        var warehouse = try target.advanced(to: departure, catalog: catalog, events: liveEvents)
-        if let offer {
-            do {
-                var projected = self
-                projected.markets[destination] = warehouse
-                guard offer.destination == destination else {
-                    throw CommandRejection(.offerUnavailable, "This job is bound for another port.")
-                }
-                try projected.checkReservation(offer, at: departure, catalog: catalog)
-                guard arrival <= offer.dueAt else {
-                    throw CommandRejection(.deadlineMissed, "This flight would miss the delivery deadline.")
-                }
-                contract = offer
-            } catch let error as CommandRejection {
-                issue = error
-            }
-        }
-        warehouse = try warehouse.advanced(to: arrival, catalog: catalog, reservation: contract, events: liveEvents)
         var sales: [CargoSale] = []
-        if let delivery = try warehouse.deliver(contract, from: &ship, catalog: catalog) { sales.append(delivery) }
-        sales += try warehouse.spotSales(from: ship, upTo: ship.cargo, catalog: catalog)
-        let total = sales.reduce(Int128(0)) { $0 + Int128($1.proceeds) }
+        // A passenger-only flight leaves the destination warehouse untouched.
+        if !keepCargo || offer != nil {
+            var warehouse = try target.advanced(to: departure, catalog: catalog, events: liveEvents)
+            if let offer {
+                do {
+                    var projected = self
+                    projected.markets[destination] = warehouse
+                    guard offer.destination == destination else {
+                        throw CommandRejection(.offerUnavailable, "This job is bound for another port.")
+                    }
+                    try projected.checkReservation(offer, at: departure, catalog: catalog)
+                    guard arrival <= offer.dueAt else {
+                        throw CommandRejection(.deadlineMissed, "This flight would miss the delivery deadline.")
+                    }
+                    contract = offer
+                } catch let error as CommandRejection {
+                    issue = error
+                }
+            }
+            warehouse = try warehouse.advanced(to: arrival, catalog: catalog, reservation: contract, events: liveEvents)
+            if let delivery = try warehouse.deliver(contract, from: &ship, catalog: catalog) { sales.append(delivery) }
+            if !keepCargo { sales += try warehouse.spotSales(from: ship, upTo: ship.cargo, catalog: catalog) }
+        }
+        let total = sales.reduce(Int128(cabin?.payout(at: arrival) ?? 0)) { $0 + Int128($1.proceeds) }
         _ = try checkedCredits(total)
         let units = max(0, quote.fuelRequired - ship.fuel)
         let topUp = try checkedCredits(Int128(units) * Int128(price))
         let value = try checkedCredits(Int128(quote.fuelRequired) * Int128(price))
         let manifest = FlightManifest(
-            cargo: cargo, contract: contract, fuelValue: value,
+            cargo: cargo, contract: contract, passengers: cabin.map { PassengerFlight(booking: $0, arrival: arrival) },
+            fuelValue: value,
             fuelPurchases: try checkedCredits(Int128(ship.fuelPurchasesAtPort) + Int128(topUp)),
-            forecastSales: sales
+            forecastSales: sales, keepExtras: keepCargo && !cargo.isEmpty ? true : nil
         )
         return VoyageForecast(
             quote: quote, manifest: manifest, fuelToBuy: units, topUpCost: topUp,

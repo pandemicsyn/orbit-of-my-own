@@ -321,11 +321,11 @@ struct CaptainRegistry: View {
                         }
                         let cabin = hull.capabilities.contains(.passengerBerth)
                         let tank = narrow ? "" : "\(hull.tank) tank  ·  "
-                        Text("\(hull.hold) hold  ·  " + tank + (cabin ? "1 passenger" : "Freight only"))
+                        Text("\(hull.hold) hold  ·  " + tank + (cabin ? hull.seatLabel : "Freight only"))
                             .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
                     }
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Starter ship, \(hull.builder.rawValue) \(hull.displayName), \(hull.role), \(hull.hold) hold, \(hull.tank) tank, \(hull.capabilities.equipmentList.isEmpty ? "Freight only" : hull.capabilities.equipmentList)")
+                    .accessibilityLabel("Starter ship, \(hull.builder.rawValue) \(hull.displayName), \(hull.role), \(hull.hold) hold, \(hull.tank) tank, \(hull.equipmentLabel.isEmpty ? "Freight only" : hull.equipmentLabel)")
                     .accessibilityIdentifier("license.ship")
                     .lineLimit(1).minimumScaleFactor(0.74)
                     .layoutPriority(1)

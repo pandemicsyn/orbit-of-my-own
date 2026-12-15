@@ -37,6 +37,7 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
     public var departure: GameTime
     public var latestDeparture: GameTime
     public var offer: FreightOffer?
+    public var cabin: CabinReservation?
     public var purchases: [PurchaseLimit]
     public var maximumSpend: Int
     public var fuelReserve: Int
@@ -44,7 +45,8 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
 
     public init(
         origin: StationID, destination: StationID, burn: BurnProfile, departure: GameTime,
-        latestDeparture: GameTime, offer: FreightOffer? = nil, purchases: [PurchaseLimit] = [],
+        latestDeparture: GameTime, offer: FreightOffer? = nil, cabin: CabinReservation? = nil,
+        purchases: [PurchaseLimit] = [],
         maximumSpend: Int, fuelReserve: Int = 0, minimumSpotProceeds: Int? = nil
     ) {
         self.origin = origin
@@ -53,6 +55,7 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
         self.departure = departure
         self.latestDeparture = latestDeparture
         self.offer = offer
+        self.cabin = cabin
         self.purchases = purchases
         self.maximumSpend = maximumSpend
         self.fuelReserve = fuelReserve
@@ -64,11 +67,11 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
     public init(plan: LoadPlan) {
         let flight = plan.forecast.quote
         let date = GameTime(elapsedSeconds: flight.departureElapsedSeconds)
-        let spot = plan.offer == nil && plan.forecast.unsold == 0 && plan.forecast.manifest.quantity > 0
+        let spot = plan.offer == nil && plan.cabin == nil && plan.forecast.unsold == 0 && plan.forecast.manifest.quantity > 0
         self.init(
             origin: StationID(rawValue: flight.origin.rawValue), destination: plan.destination,
-            burn: flight.burnProfile, departure: date, latestDeparture: plan.offer?.acceptUntil ?? date,
-            offer: plan.offer,
+            burn: flight.burnProfile, departure: date, latestDeparture: plan.offer?.acceptUntil ?? plan.cabin?.closesAt ?? date,
+            offer: plan.offer, cabin: plan.cabin,
             purchases: plan.purchases.map { PurchaseLimit(item: $0.commodity, quantity: $0.quantity, unitCeiling: $0.lastUnitPrice) },
             maximumSpend: Int(clamping: Int128(plan.cost) + Int128(plan.forecast.topUpCost)),
             minimumSpotProceeds: spot ? plan.forecast.manifest.forecastProceeds : nil
@@ -200,6 +203,12 @@ extension ScheduledLeg {
         guard departure >= .zero, departure <= latestDeparture else {
             throw CommandRejection(.deadlineMissed, "The selected window is past your latest departure.")
         }
+        if let cabin {
+            guard offer == nil, latestDeparture <= cabin.closesAt, let hull = catalog.hulls[ship.hull] else {
+                throw CommandRejection(.offerUnavailable, "Check the cabin terms and boarding cutoff.")
+            }
+            try cabin.check(on: hull, from: origin, to: destination, at: departure)
+        }
         if let offer {
             guard offer.hasConsistentTerms, offer.origin == origin, offer.destination == destination, offer.isOpen(at: departure),
                   latestDeparture <= offer.acceptUntil else {
@@ -245,7 +254,8 @@ extension OrderRun {
                 guard let flight = state.activeJourney, flight.id == journey, flight.ship == ship,
                       flight.origin == leg.origin, flight.destination == leg.destination,
                       flight.burnProfile == leg.burn, flight.departedAt == leg.departure,
-                      flight.manifest.contract == leg.offer, flight.projectedArrivalFuel >= leg.fuelReserve,
+                      flight.manifest.contract == leg.offer, flight.manifest.passengers?.booking == leg.cabin,
+                      flight.projectedArrivalFuel >= leg.fuelReserve,
                       flight.departedAt <= state.currentTime, state.currentTime < flight.arrivesAt,
                       flight.arrivesAt <= end else {
                     throw CommandRejection(.invalidState, "The approved leg does not match the flight in progress.")

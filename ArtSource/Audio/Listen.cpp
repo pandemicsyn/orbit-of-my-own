@@ -79,10 +79,10 @@ int main() {
         t.mix.cabinTones = false;
         int end = 0;
         for (auto space : {STPacket, STCourier, STColdChain, STFreight, STMedium,
-                           STCarrier, STHeavy, STTanker, STTwoSeat, STTouring, STOpenFrame, STLiner}) {
+                           STCarrier, STHeavy, STTanker, STTwoSeat, STTouring, STOpenFrame, STShuttle, STJumper, STLiner}) {
             t.mix.space = space;
             end += 8;
-            t.until(end == 72 ? 71.75 : end);
+            t.until(space == STLiner ? end - 0.25 : end);
         }
     }
     {

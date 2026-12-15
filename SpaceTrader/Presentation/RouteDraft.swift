@@ -6,6 +6,7 @@ import OrbitalMechanics
 struct RouteDraft {
     enum Timing: String, CaseIterable {
         case now = "Now"
+        case shift = "Next shift"
         case delay = "Delay"
         case window = "Window"
         case latest = "Latest"
@@ -42,8 +43,12 @@ struct RouteDraft {
             guard let job = plan.offer else { return false }
             return jobs.insert(job.id).inserted
         }
-        let spot = ranked.filter { $0.offer == nil && ports.insert($0.destination).inserted }
-        choices = paid + spot
+        let spot = ranked.filter { $0.offer == nil && $0.cabin == nil && ports.insert($0.destination).inserted }
+        let cabins = PassengerDesk(state: state, catalog: catalog, planner: planner).departures
+            .flatMap { [$0.now, $0.nextShift].compactMap { $0 } }
+        choices = paid + cabins + spot
+        let service = hull.passengerSeats > 1 ? cabins.filter { $0.affordable && $0.forecast.net > 0 }
+            .max { $0.forecast.ratePerDay < $1.forecast.ratePerDay } : nil
         // Match the first lead at the dock when it can still earn a profit.
         // An explicit planner selection always takes precedence.
         let opening = state.firstDispatch(in: catalog).flatMap { lead in
@@ -52,13 +57,15 @@ struct RouteDraft {
         if let intent, let destination = intent.destination {
             leg = ScheduledLeg(
                 origin: port, destination: destination, burn: intent.burn, departure: state.currentTime,
-                latestDeparture: intent.job?.acceptUntil ?? state.currentTime, offer: intent.job,
+                latestDeparture: intent.job?.acceptUntil ?? intent.cabin?.closesAt ?? state.currentTime,
+                offer: intent.job, cabin: intent.cabin,
                 purchases: intent.purchase.map { [.init(item: $0.commodity, quantity: $0.quantity, unitCeiling: $0.lastUnitPrice)] } ?? [],
                 maximumSpend: state.player.credits, minimumSpotProceeds: intent.job == nil && intent.purchase != nil ? 0 : nil
             )
-            timing = intent.preferWindow ? .window : .now
-        } else if let best = opening ?? paid.first(where: { $0.forecast.net > 0 }) ?? ranked.first {
+            timing = intent.cabin != nil ? (intent.boardingTime == nil ? .now : .shift) : (intent.preferWindow ? .window : .now)
+        } else if let best = service ?? opening ?? paid.first(where: { $0.forecast.net > 0 }) ?? ranked.first {
             leg = ScheduledLeg(plan: best)
+            if best.cabin != nil && best.waitSeconds > 0 { timing = .shift }
         } else {
             let target = desk.flights.first.map { StationID(rawValue: $0.destination.rawValue) }
                 ?? catalog.stations.keys.filter { $0 != port }.sorted { $0.rawValue < $1.rawValue }.first
@@ -72,6 +79,11 @@ struct RouteDraft {
     var spend: Int { projection?.spend ?? 0 }
     var availableBurns: [BurnProfile] {
         BurnProfile.allCases.filter { catalog.hulls[ship.hull]?.burns.contains($0) == true }
+    }
+
+    var availableTimings: [Timing] {
+        if leg.cabin != nil { return [.now, .shift] }
+        return Timing.allCases.filter { $0 != .shift && ($0 != .latest || leg.offer != nil) }
     }
 
     var hasExtras: Bool {
@@ -91,6 +103,7 @@ struct RouteDraft {
     }
 
     var description: String {
+        if let cabin = leg.cabin { return cabin.seatLabel }
         if let offer = leg.offer { return offer.lane.name }
         if let load = leg.purchases.first { return "\(load.quantity) × \(catalog.good(load.item))" }
         return ship.lots.isEmpty ? "Empty transfer" : "Cargo aboard"
@@ -106,7 +119,7 @@ struct RouteDraft {
            current.commodity == old.commodity, current.quantity == old.quantity {
             leg.offer = current
         }
-        timing = .now
+        timing = failed.cabin != nil && failed.departure > start.currentTime ? .shift : .now
         pinned = [.unit, .spend, .sale]
         recalculate()
     }
@@ -114,7 +127,7 @@ struct RouteDraft {
     mutating func use(_ plan: LoadPlan) {
         leg = ScheduledLeg(plan: plan)
         pinned.removeAll()
-        timing = .now
+        timing = plan.cabin != nil && plan.waitSeconds > 0 ? .shift : .now
         recalculate()
     }
 
@@ -122,14 +135,16 @@ struct RouteDraft {
         leg.destination = destination
         pinned.remove(.sale)
         leg.offer = nil
-        if timing == .latest { timing = .now }
+        leg.cabin = nil
+        if timing == .shift || timing == .latest { timing = .now }
         leg.minimumSpotProceeds = nil
         recalculate()
     }
 
     mutating func chooseItem(_ item: CommodityID?) {
         leg.offer = nil
-        if timing == .latest { timing = .now }
+        leg.cabin = nil
+        if timing == .shift || timing == .latest { timing = .now }
         pinned.remove(.unit)
         pinned.remove(.sale)
         leg.purchases = item.map { [PurchaseLimit(item: $0, quantity: 1, unitCeiling: 1)] } ?? []
@@ -187,10 +202,16 @@ struct RouteDraft {
     private mutating func recalculate() {
         projection = nil
         issue = nil
-        window = try? planner.window(for: leg, from: start, catalog: catalog)
+        window = leg.cabin == nil ? try? planner.window(for: leg, from: start, catalog: catalog) : nil
         latest = leg.offer == nil ? nil : try? planner.latestDeparture(for: leg, from: start, catalog: catalog)
         switch timing {
         case .now: leg.departure = start.currentTime
+        case .shift:
+            guard let cabin = leg.cabin, cabin.nextShift >= start.currentTime, cabin.nextShift <= cabin.closesAt else {
+                issue = "This party cannot wait for the next shift. Choose Now or change passengers."
+                return
+            }
+            leg.departure = cabin.nextShift
         case .delay: leg.departure = start.currentTime.addingDays(delay)
         case .latest:
             guard let latest else {
@@ -205,7 +226,11 @@ struct RouteDraft {
             }
             leg.departure = window
         }
-        leg.latestDeparture = latest ?? leg.offer?.acceptUntil ?? leg.departure
+        leg.latestDeparture = latest ?? leg.offer?.acceptUntil ?? leg.cabin?.closesAt ?? leg.departure
+        if let cabin = leg.cabin, leg.departure < cabin.readyAt {
+            issue = "This group arrives on the next shift. Wait for them or choose a group ready now."
+            return
+        }
         if let offer = leg.offer, leg.departure > leg.latestDeparture {
             issue = leg.departure > offer.acceptUntil
                 ? "This window opens after the posting closes. Choose an earlier time or remove the contract."

@@ -9,7 +9,7 @@ public struct ShipDesign: Codable, Hashable, Sendable {
         case standard, packetHatch, oreBins, liftFrame
     }
     public enum Cabin: String, Codable, Sendable {
-        case builder, courier, coldChain, medium, carrier, lightFreight, twoSeat, touring, openFrame
+        case builder, courier, coldChain, medium, carrier, lightFreight, twoSeat, touring, openFrame, shuttle, jumper
     }
 
     public struct Mount: Codable, Hashable, Sendable {

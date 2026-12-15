@@ -29,6 +29,12 @@ struct HoldList: View {
                 AccountLine("General space free", "\(dock.catalog.availableVolume(on: dock.ship)) units")
                 AccountLine("\(dock.catalog.good(bay.commodity)) only", "\(bay.capacity) units reserved")
             }
+            if dock.seats > 0 {
+                Button { dock.show(.cabin) } label: {
+                    Label(dock.seats == 1 ? "Find a passenger" : "Book passengers · \(dock.seats) seats", systemImage: "person.2.fill")
+                }
+                .buttonStyle(StationKeyStyle())
+            }
             if cargo.isEmpty {
                 Text("Empty hold. Visit the exchange or load a contract from the board.")
                     .font(.callout).foregroundStyle(PortPalette.secondaryInk)
@@ -190,7 +196,7 @@ struct ShipyardView: View {
     private func price(for item: UtilityFitting) -> Int { costs(for: item)?.total ?? dock.state.fittingPrice }
 
     private var catalog: some View {
-        let jobs = dock.state.ledger.completedJobs
+        let jobs = dock.state.ledger.serviceTrips
         let locked = jobs < UtilityFitting.requiredJobs
         return VStack(alignment: .leading, spacing: 10) {
             Button { dock.show(.hangar) } label: {
@@ -216,7 +222,7 @@ struct ShipyardView: View {
                 Button("Clear slot  ·  \(stock.cargoCapacity) hold  /  \(stock.fuelCapacity) tank") { candidate = nil }
                     .buttonStyle(StationKeyStyle(selected: candidate == nil))
             }
-            Text(locked ? "Finish two signed deliveries to unlock the slot. Sponsored runs don’t count."
+            Text(locked ? "Complete two contracts or passenger flights to unlock the slot. Sponsored runs don’t count."
                         : "Removed fittings stay here. Once a mount is rigged, refitting from this locker is free.")
                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
         }.padding(15)
@@ -275,7 +281,7 @@ struct ShipyardView: View {
                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
             if target.fitting == dock.ship.fitting {
                 Label("Currently installed", systemImage: "checkmark").font(.callout.bold()).foregroundStyle(PortPalette.good)
-            } else if dock.state.ledger.completedJobs >= UtilityFitting.requiredJobs {
+            } else if dock.state.ledger.serviceTrips >= UtilityFitting.requiredJobs {
                 installation(candidate)
             }
         }

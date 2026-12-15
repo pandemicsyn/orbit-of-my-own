@@ -1608,3 +1608,95 @@ extension SpaceTraderTests {
     }
 }
 #endif
+
+@MainActor
+struct CabinPlanningTests {
+    private func desk() throws -> (GameStore, PassengerDesk) {
+        var scenario = GameContent.coreLoop
+        let model = try #require(scenario.catalog.hulls[ShipHullID(rawValue: "hull.manta")])
+        let ship = try #require(scenario.initialState.player.activeShip)
+        let dealer = try #require(model.dealers.first)
+        scenario.initialState.player.currentStation = dealer
+        scenario.initialState.player.credits = 20_000
+        scenario.initialState.worldSeed = 31
+        scenario.initialState.player.ownedShips[ship] = model.stockShip(id: ship, serial: 1)
+        scenario.initialState.board = .posted(for: scenario.initialState, catalog: scenario.catalog)
+        let store = GameStore(scenario: scenario, repository: nil, clock: FixedClock(now: 0), uptime: { 0 })
+        return (store, PassengerDesk(state: store.state, catalog: store.catalog, planner: store.transferPlanner))
+    }
+
+    @Test func chosenGroupsSurviveTheChartAndOrderEditor() throws {
+        let (store, board) = try desk()
+        let initial = store.state
+        let flight = try #require(board.departures.compactMap(\.nextShift).first {
+            $0.cabin?.readyAt == $0.cabin?.nextShift
+        })
+        let party = try #require(flight.cabin)
+        let plan = PlannerIntent(flight)
+        #expect(plan.boardingTime == party.nextShift)
+        var draft = try #require(RouteDraft(state: initial, catalog: store.catalog, planner: store.transferPlanner, intent: plan))
+        #expect(draft.timing == .shift && draft.leg == ScheduledLeg(plan: flight))
+        #expect(draft.projection?.receipt.passengerFare == flight.forecast.manifest.passengers?.payout)
+        #expect(draft.projection?.net == flight.forecast.net)
+        #expect(draft.availableTimings == [.now, .shift])
+        draft.setTiming(.now)
+        #expect(draft.issue != nil && draft.projection == nil)
+        draft.setTiming(.shift)
+        #expect(draft.issue == nil && draft.projection != nil)
+        draft.chooseItem(nil)
+        #expect(draft.leg.cabin == nil && draft.timing == .now)
+        #expect(!draft.availableTimings.contains(.shift))
+        draft.use(flight)
+        #expect(draft.leg.cabin == party && draft.timing == .shift)
+        draft.chooseDestination(party.destination)
+        #expect(draft.leg.cabin == nil && draft.timing == .now)
+        #expect(store.state == initial)
+    }
+
+    @Test func threeCabinLegsKeepTheirOwnGroupsAndSpendLimits() throws {
+        let (store, board) = try desk()
+        let before = store.state
+        let plan = try #require(board.departures.compactMap(\.now).first)
+        let one = try #require(RouteDraft(state: before, catalog: store.catalog, planner: store.transferPlanner, intent: PlannerIntent(plan)))
+        var route = OrderRoute(current: one)
+        route.add()
+        route.add()
+        #expect(route.rows.count == 3)
+        #expect(route.rows.allSatisfy { $0.leg.cabin != nil && $0.projection?.spend == $0.leg.maximumSpend })
+        #expect(route.rows.first?.leg.cabin == plan.cabin)
+        let id = try #require(before.player.activeShip)
+        let proposed = store.preview(.schedule(route.instruction, ship: id))
+        #expect(proposed.result.wasAccepted && store.state == before)
+        #expect(proposed.state.activeJourney?.manifest.passengers?.booking == plan.cabin)
+        #if os(macOS)
+        let readout = MenuBarReadout(state: proposed.state, catalog: store.catalog)
+        #expect(readout.heading == plan.cabin?.seatLabel && readout.inSpace)
+        #endif
+        let finish = try #require(route.current.projection?.flight.arrivesAt)
+        #expect(store.send(.schedule(route.instruction, ship: id)).wasAccepted)
+        #expect(store.send(.advanceTime(to: finish)).wasAccepted)
+        #expect(store.state.orders.active == nil && store.state.isPaused)
+        #expect(store.state.ledger.paidTrips == 3)
+        #expect(store.state.ledger.passengersCarried == route.rows.compactMap(\.leg.cabin?.seats).reduce(0, +))
+        #expect(store.state.player.credits == route.current.projection?.arrival.player.credits)
+    }
+
+    @Test func passengerDisembarkationAppearsInTheColdStartRecap() throws {
+        let (store, board) = try desk()
+        let plan = try #require(board.departures.compactMap(\.now).first)
+        let party = try #require(plan.cabin)
+        let id = try #require(store.state.player.activeShip)
+        let command = GameCommand.carryPassengers(party, burn: plan.forecast.quote.burnProfile,
+                                                 maximumFuelCost: plan.forecast.topUpCost, ship: id)
+        #expect(store.send(command).wasAccepted)
+        let repo = MemoryRepository(loadResult: .loaded(.init(savedAtUnixSeconds: 0, state: store.state)))
+        let resumed = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: FixedClock(now: 28_800))
+        #expect(resumed.state.ledger.latest?.manifest.passengers?.booking == party)
+        #expect(resumed.state.ledger.paidTrips == 1)
+        guard case .offlineProgress(_, _, let recap) = resumed.persistenceNotice else {
+            Issue.record("The completed crossing needs a recap")
+            return
+        }
+        #expect(recap?.contains(party.seatLabel) == true)
+    }
+}

@@ -8,10 +8,14 @@ struct TransferPlannerView: View {
     @Environment(\.openBelt) private var openBelt
     let store: GameStore
     let goBack: () -> Void
+    private let cabin: CabinReservation?
+    private let boardingTime: GameTime?
 
     init(store: GameStore, intent: PlannerIntent = PlannerIntent(), goBack: @escaping () -> Void) {
         self.store = store
         self.goBack = goBack
+        cabin = intent.cabin
+        boardingTime = intent.boardingTime
         _destination = State(initialValue: intent.destination)
         _burnProfile = State(initialValue: intent.burn)
         _offer = State(initialValue: intent.job)
@@ -50,12 +54,12 @@ struct TransferPlannerView: View {
         return try? store.transferPlanner.quote(
             destination: id, burnProfile: profile, ship: ship.id,
             state: loaded ?? store.state, catalog: store.catalog,
-            departure: seconds.map { GameTime(elapsedSeconds: $0) }
+            departure: seconds.map { GameTime(elapsedSeconds: $0) } ?? boardingTime, searchForWindow: cabin == nil, cabin: cabin
         )
     }
 
     private func select(_ station: StationID) {
-        guard station != destination else { return }
+        guard cabin == nil, station != destination else { return }
         console()
         destination = station
         offer = nil
@@ -127,7 +131,7 @@ struct TransferPlannerView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Button(action: goBack) {
-                    Label("Back to port", systemImage: "chevron.left")
+                    Label(cabin == nil ? "Back to port" : "Back to cabin", systemImage: "chevron.left")
                         .frame(minHeight: 40)
                 }
                 .buttonStyle(.plain)
@@ -172,7 +176,18 @@ struct TransferPlannerView: View {
         }
     }
 
-    private func controls(
+    @ViewBuilder private func controls(
+        station: StationDefinition?, plans: [TransferQuote], selected: TransferQuote?, compact: Bool
+    ) -> some View {
+        if let cabin {
+            CabinFlightPanel(store: store, booking: cabin, scheduled: boardingTime, quotes: plans,
+                             burn: $burnProfile, preview: $preview, edit: goBack)
+        } else {
+            cargoControls(station: station, plans: plans, selected: selected, compact: compact)
+        }
+    }
+
+    private func cargoControls(
         station: StationDefinition?, plans: [TransferQuote], selected: TransferQuote?, compact: Bool
     ) -> some View {
         let padding: CGFloat = compact ? 14 : 20
@@ -458,7 +473,7 @@ struct TransferPlannerView: View {
     private func rehearse(_ plan: TransferQuote) {
         guard let destination else { return }
         let options = BurnProfile.allCases.compactMap { quote(destination, $0, at: plan.departureElapsedSeconds) }
-        let comparison = FlightComparison(options: options, loaded: loaded, offer: offer, catalog: store.catalog)
+        let comparison = FlightComparison(options: options, loaded: loaded, offer: offer, catalog: store.catalog, cabin: cabin)
         preview = FlightPreview(quote: plan, playing: !reduceMotion, comparison: comparison)
     }
 

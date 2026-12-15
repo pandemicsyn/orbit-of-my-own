@@ -124,6 +124,7 @@ extension GameState {
             }
             ledger.completedJobs = try checkedCredits(Int128(ledger.completedJobs) + 1)
         }
+        try ledger.recordPassengers(receipt)
         player.credits = try checkedCredits(Int128(player.credits) + Int128(receipt.deliveryPayment))
         ledger.cash.deliveries = try checkedCredits(Int128(ledger.cash.deliveries) + Int128(receipt.deliveryPayment))
         let cargo = journey.manifest.cargo.map(\.commodity)
@@ -144,7 +145,7 @@ extension GameState {
         player.currentStation = journey.destination
         if let registry = catalog.registry { captain?.visit(journey.destination, at: currentTime, registry: registry) }
         activeJourney = nil
-        if world == nil, !catalog.stories.isEmpty, !cargo.isEmpty || journey.manifest.sponsored {
+        if world == nil, !catalog.stories.isEmpty, !cargo.isEmpty || journey.manifest.sponsored || journey.manifest.passengers != nil {
             world = WorldCalendar(epoch: currentTime, seed: worldSeed ?? UInt64(currentTime.elapsedSeconds))
         }
         publish(catalog: catalog)

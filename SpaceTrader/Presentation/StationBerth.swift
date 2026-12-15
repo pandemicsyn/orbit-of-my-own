@@ -328,7 +328,9 @@ struct StationRadio: View {
             case .sponsored(let route):
                 SponsoredDispatch(dock: dock, route: route)
             case nil:
-                if let news = dock.store.projectNews, news.site.station == dock.port,
+                if dock.cabinOpen {
+                    CabinDispatch(dock: dock, booking: dock.cabinSelection, condensed: condensed)
+                } else if let news = dock.store.projectNews, news.site.station == dock.port,
                    dock.state.ledger.latest?.journey.arrivesAt == news.issued {
                     VStack(alignment: .leading, spacing: 6) {
                         if !condensed {
@@ -339,6 +341,10 @@ struct StationRadio: View {
                     }
                 } else if let dispatch = dock.dispatch {
                     WireDispatch(dock: dock, event: dispatch.event, offer: dispatch.offer, condensed: condensed)
+                } else if dock.seats > 1,
+                          let lead = PassengerDesk(state: dock.state, catalog: dock.catalog, planner: dock.store.transferPlanner)
+                            .departures.compactMap(\.best).first(where: { $0.affordable && $0.forecast.net > 0 }) {
+                    CabinDispatch(dock: dock, booking: lead.cabin, condensed: condensed, suggestion: lead)
                 } else {
                     OpeningDispatch(dock: dock, condensed: condensed)
                 }
@@ -369,7 +375,7 @@ private struct PendingDispatch: View {
                         Spacer(minLength: 0)
                         InstrumentLabel("\(run.index + 1)/\(legs.count)", tone: PortPalette.keyLight)
                     }
-                    Text("\(leg.offer?.lane.name ?? leg.burn.rawValue.capitalized) · \(GameTimeText.stamp(leg.departure))")
+                    Text("\(leg.cabin?.seatLabel ?? leg.offer?.lane.name ?? leg.burn.rawValue.capitalized) · \(GameTimeText.stamp(leg.departure))")
                         .font(.callout.weight(.medium))
                     Text("Cargo and fuel up to \(leg.maximumSpend.credits) · Keep \(leg.fuelReserve) fuel").orderHint()
                 }

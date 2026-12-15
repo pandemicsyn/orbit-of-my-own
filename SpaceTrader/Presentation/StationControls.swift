@@ -385,7 +385,7 @@ struct StationKeys: View {
         let height = layout.keyHeight - (layout.compact && layout.sideBySide ? 7 : 14)
         let axis = short ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 10))
         HStack(spacing: short ? 5 : 10) {
-            ForEach(Array(DockTab.allCases.enumerated()), id: \.element) { index, item in
+            ForEach(Array(DockTab.allCases.filter { $0 != .cabin || dock.seats > 0 }.enumerated()), id: \.element) { index, item in
                 let selected = tab == item
                 Button { dock.show(item) } label: {
                     axis {
@@ -404,7 +404,8 @@ struct StationKeys: View {
                 }
                 .buttonStyle(StationKeyStyle(selected: selected, height: height))
                 .accessibilityAddTraits(selected ? .isSelected : [])
-                .keyboardShortcut(KeyEquivalent(Character("\(item == .hangar ? 6 : index + 1)")), modifiers: .command)
+                .keyboardShortcut(KeyEquivalent(item == .cabin ? "c" : Character("\(item == .hangar ? 6 : index + 1)")),
+                                  modifiers: item == .cabin ? [.command, .shift] : .command)
                 .accessibilityIdentifier("dock.\(item.rawValue.lowercased())")
             }
             if !layout.compact, dock.port == dock.catalog.belt?.hub {
@@ -429,7 +430,7 @@ struct StationKeys: View {
                 axis {
                     Image(systemName: "point.topleft.down.to.point.bottomright.curvepath.fill")
                         .font(.system(size: 17, weight: .semibold))
-                    Text(assigned ? "Orders" : layout.compact ? "Flight" : "Plan flight")
+                    Text(assigned ? "Orders" : layout.compact || dock.seats > 0 ? "Flight" : "Plan flight")
                         .font(.system(size: short ? 12 : 16, weight: .bold))
                 }.frame(maxWidth: .infinity)
             }

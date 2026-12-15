@@ -13,7 +13,7 @@ Keep the hull readable at the size of a dealer thumbnail. Check the outline in f
 | Kite Packet Works | Swept fins, warm canopies, separated drives and a light spine | Pipit, Swift |
 | Meridian Freight | A solid deck, bolted rectangular cargo modules and an enclosed bridge | Cicada, Mule, Caravel |
 | Caldera Heavy Industries | Oversized structural trusses, heavy clamps and exposed freight | Yoke, Gantry, Massif |
-| Pelagic Orbital | Insulated curves, teal pressure collars and white tanks with visible plumbing | Petrel, Skiff, Sounding |
+| Pelagic Orbital | Insulated curves, teal pressure collars and white tanks with visible plumbing | Petrel, Tern, Skiff, Manta, Sounding |
 
 The eight original player sprites are intact. The Cicada moved to Meridian with its original hatch and landing art. The Pipit, Petrel and Yoke use their own landing points. The Yoke sprite has a clear center so the dock can draw the actual machinery load behind the clamps.
 
@@ -72,6 +72,20 @@ Generated with built-in OpenAI ImageGen on 2026-12-14. Each transparent PNG belo
 ### [Yoke](../SpaceTrader/Assets.xcassets/ship.yoke.docked.imageset/ship_yoke_docked.png)
 
 > Caldera Heavy Industries, YOKE. A dramatic ASYMMETRIC INVERTED U heavy-lift SPACE CRANE with a great high angular industrial arch like a dockside derrick. The defining mark of this civilian working ship is a HUGE OPEN SPACE of transparent air in the lower center between its two dangling clamp arms. Rust orange open triangular lattice overhead beam, a small high offset operator pod in construction yellow with blue glass on the high prow at right, a vertical cluster of big heavy charcoal cylindrical thrusters at left, short hanging mechanical grabs folded back at each end, exposed chunky cable reels. Tall peak on the right. Weathered graphite plates and yellow warning stripes on the reinforced lift points. The very recognizable open space under the crane must be empty, wide enough for a cargo module to hang there. No cargo, no containers, no crane hook on string, no wheels, no floor. An open industrial horseshoe ship, broad asymmetric silhouette. ONE continuous connected piece.
+
+## Starline service
+
+Built-in ImageGen, 2026-12-15. These original sprites use the [Skiff](#skiff) as a reference. Each prompt combines the shared direction with the ship description.
+
+> Asset for An Orbit of My Own, a 16-bit space trading game. Refit the provided Pelagic Skiff sprite into the completely different passenger space vessel specified below. The input image is a reference for art direction, camera angle and color palette only. Retain the manufacturer's visual language: rounded, insulated ivory ceramic pressure shells with sea-glass teal banding, exposed turquoise plumbing with two tiny brass valves, blue-black undercarriage. Redesign all shapes and silhouette. ONE single connected civilian space ship sprite. Keep the same shallow three-quarter SIDE VIEW, horizontal from the left rear to the right-facing nose which points slightly down and toward us, seen very slightly from above, orthographic. Premium hand-drawn industrial pixel art with brick-like clearly stepped pixel clusters as though drawn 220 pixels wide, purposeful highlights from above left, rich navy shadows and substantial dark stepped pixel outlines. Simple memorable shapes at thumbnail size. Warm amber windows in dark indigo frames. Landscape canvas, the whole ship centered within the frame, 8 percent clear margins all around. Transparent background, real alpha, isolated cutout only. No labels, text, numbers, logos, people, landing gear, wheels, floor, surroundings, ground shadow, bloom, motion streaks or exhaust. No weapons or freight.
+
+### [Tern](../SpaceTrader/Assets.xcassets/ship.tern.docked.imageset/ship_tern_docked.png)
+
+> Pelagic TERN, a very small fast commuter shuttle for FOUR guests, a cheeky little pearl of a spaceship. Bold compact near-oval teardrop body. Its most visible feature is a huge smoothly curved smoked blue panoramic observation dome on the front right with curved light reflections and gold illumination at its lower edges. Set four distinct honey-gold round passenger portholes curving upward across the side of the cabin. An elegant broad teal diagonal stripe sweeps around the middle. Two short separated chunky rounded outboard turbine-style engine pods sticking left on very short swept back armatures, one sticking out towards us at the lower left, the other visible behind higher up. A low smooth dark blue belly keel, a small square hatch outlined in brass atop the center rear. Like an interorbital water taxi or a little bubble bathyscaphe. Emphasize roundness and an unmistakable curved dark glass forehead. No long hull, no cargo tank, no tail fins.
+
+### [Manta](../SpaceTrader/Assets.xcassets/ship.manta.docked.imageset/ship_manta_docked.png)
+
+> Pelagic MANTA, an imposing, sleek long-range high speed eight-passenger space clipper. Sculpt a broad, flattened, manta-ray silhouette. Far left rear is a striking PAIR of long swept-back crescent flippers, one reaching up and left behind, one swept back left toward us and lower, each with a long ivory and teal drive housed in its thick leading edge. The substantial negative space between the curved flippers frames a slim exposed deep blue and gold engine spine. At the center is a luxurious, gently arched ivory pressure cabin with a single elegant sweep of EIGHT small warm amber passenger windows along a midnight navy recessed observation band. Bright turquoise narrow cheatline along the curve of the band. A small streamlined wraparound pilot visor at the very front. Taper to a low chisel-like rounded beak at right. Place a small brass-trimmed hatch on the upper surface. Enclosed and organic hull, a wonderfully graceful seagoing ocean liner of the future with plenty of fine stepped pixel definition. Low, fast, wide, not a box, no big cargo tanks, no conventional airplane tail.
 
 ## Cabin passengers
 

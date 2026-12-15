@@ -79,8 +79,8 @@ extension GameState {
 
     public func refitCost(_ fitting: UtilityFitting?, ship id: ShipID, catalog: GameCatalog) throws -> Int {
         let ship = try dockedShip(id, at: player.currentStation)
-        guard ledger.completedJobs >= UtilityFitting.requiredJobs else {
-            throw CommandRejection(.fittingLocked, "Complete two signed deliveries to unlock this slot.")
+        guard ledger.serviceTrips >= UtilityFitting.requiredJobs else {
+            throw CommandRejection(.fittingLocked, "Complete two deliveries or passenger flights to unlock this slot.")
         }
         guard ship.fitting != fitting else { throw CommandRejection(.capacityConflict, "Already fitted.") }
         let preview = ship.configured(with: fitting)

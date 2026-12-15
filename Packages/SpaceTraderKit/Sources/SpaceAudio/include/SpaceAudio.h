@@ -14,7 +14,8 @@ enum { STSampleRate = 48000 };
 typedef enum {
     STSilence, STCeres, STArcadia, STGateway, STAerostat, STHelios, STFreeport,
     STPacket, STFreight, STHeavy, STTanker, STLiner,
-    STCourier, STColdChain, STMedium, STCarrier, STTwoSeat, STTouring, STOpenFrame, STSpaceCount
+    STCourier, STColdChain, STMedium, STCarrier, STTwoSeat, STTouring, STOpenFrame,
+    STShuttle, STJumper, STSpaceCount
 } STSpace;
 
 typedef enum {

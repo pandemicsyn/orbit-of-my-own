@@ -140,6 +140,10 @@ func report() throws {
 }
 
 do {
+    if CommandLine.arguments.contains("--passengers") {
+        try surveyPassengers()
+        exit(0)
+    }
     if CommandLine.arguments.contains("--earnings") {
         try surveyEarnings()
         exit(0)

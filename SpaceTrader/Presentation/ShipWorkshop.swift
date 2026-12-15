@@ -85,7 +85,7 @@ struct ShipWorkshop: View {
                 AccountLine("Utility slot", ship.fitting?.title ?? "Empty")
                 AccountLine("Trade value", hull.tradeValue(at: ship.condition).credits, color: PortPalette.good)
                 if !hull.capabilities.isEmpty {
-                    AccountLine("Specialist work", hull.capabilities.equipmentList)
+                    AccountLine("Specialist work", hull.equipmentLabel)
                 }
                 if let bay = ship.configuration.bay {
                     AccountLine("Reserved for \(catalog.good(bay.commodity))", "\(bay.capacity) units")

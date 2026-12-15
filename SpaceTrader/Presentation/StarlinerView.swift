@@ -285,6 +285,16 @@ struct BerthWorkView: View {
             if !ticket.affordable {
                 Text("Earn \((-ticket.balance).credits) more to reach this berth.")
                     .foregroundStyle(PortPalette.warning)
+            } else if let plan = forecast, let cabin = plan.cabin {
+                let net = plan.forecast.net - ticket.charge
+                let elapsed = plan.forecast.quote.arrivalElapsedSeconds - harbor.state.currentTime.elapsedSeconds
+                let rate = Double(net) * Double(CoreLoopCommandHandler.gameDaySeconds) / Double(max(1, elapsed))
+                Label(cabin.seatLabel + " → " + harbor.catalog.portName(plan.destination), systemImage: "person.2.fill")
+                    .font(.callout.bold())
+                AccountLine("After fuel and ticket", net.netText, color: net.netColor)
+                AccountLine("\(GameTimeText.interval(elapsed)) incl. passage", rate.rateText)
+                Text("Estimated cabin income. The roster can change before you board.")
+                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
             } else if let plan = forecast,
                       let good = plan.offer?.commodity ?? plan.purchases.first?.commodity ?? plan.forecast.manifest.forecastSales.first?.basis.commodity {
                 let net = plan.forecast.net - ticket.charge

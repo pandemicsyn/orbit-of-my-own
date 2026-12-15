@@ -180,7 +180,7 @@ struct ShipDealerView: View {
                             Text(harbor.state.purchasePrice(for: hull).credits).font(.system(size: 14, weight: .bold, design: .monospaced))
                                 .foregroundStyle(local ? PortPalette.brass : PortPalette.secondaryInk)
                         }.lineLimit(1).minimumScaleFactor(0.77)
-                        Text(hull.role + (hull.capabilities.contains(.passengerBerth) ? "  ·  1 passenger" : ""))
+                        Text(hull.role + (hull.passengerSeats > 0 ? "  ·  " + hull.seatLabel : ""))
                             .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
                             .lineLimit(1).minimumScaleFactor(0.78)
                         Text(local ? "\(hull.hold) hold  ·  \(hull.tank) tank" :
@@ -293,7 +293,7 @@ private struct DealerSheet: View {
                             Text(model.description).font(.callout).foregroundStyle(PortPalette.secondaryInk)
                             rigging
                             if !model.capabilities.isEmpty {
-                                AccountLine("Specialist work", model.capabilities.equipmentList)
+                                AccountLine("Specialist work", model.equipmentLabel)
                             }
                             if let bay = model.bay {
                                 AccountLine("\(bay.capacity) \(catalog.good(bay.commodity)) only", "\(model.hold - bay.capacity) general")
@@ -479,7 +479,12 @@ private struct DealerSheet: View {
         let sale = harbor.store.preview(.purchase(terms))
         if sale.result.wasAccepted {
             let desk = FreightDesk(state: sale.state, catalog: catalog, planner: harbor.store.transferPlanner)
-            if let plan = desk.recommendations.first(where: { $0.forecast.net > 0 }), let order = plan.purchases.first {
+            let sample = desk.recommendations.first(where: { $0.forecast.net > 0 })
+            if let plan = sample, let cabin = plan.cabin {
+                let route = catalog.portName(plan.destination)
+                let when = plan.waitSeconds > 0 ? "Next shift" : "Now"
+                lines.append("\nCabin to \(route) · \(when) · \(cabin.seatLabel), \(cabin.baggageLabel). Estimated net \(plan.forecast.net.netText) after fuel · \(plan.forecast.ratePerDay.rateText).")
+            } else if let plan = sample, let order = plan.purchases.first {
                 let item = catalog.good(order.commodity)
                 let fuel = plan.forecast.quote.fuelRequired
                 let route = catalog.portName(plan.destination)
@@ -511,7 +516,33 @@ private struct FlightTrialView: View {
         let destination = target ?? lane?.destination ?? ports.first
         let item = goods ?? lane?.commodity ?? hull.bay?.commodity
         VStack(alignment: .leading, spacing: 11) {
-            SectionLabel("Route check", detail: "From \(catalog.portName(dealer))")
+            if hull.passengerSeats > 1 {
+                let lines = harbor.state.cabinTrial(hull, at: dealer, catalog: catalog, planner: harbor.store.transferPlanner)
+                SectionLabel("Cabin from \(catalog.portName(dealer))", detail: hull.localServiceOnly ? "Local only" : "All routes")
+                ForEach(lines) { line in
+                    if let plan = line.best, let booking = plan.cabin {
+                        HStack(spacing: 8) {
+                            WorldBadge(port: line.id, catalog: catalog, size: 31)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(catalog.portName(line.id)).font(.callout.bold())
+                                Text(booking.seatLabel + (plan.waitSeconds > 0 ? " · Next shift" : " · Now"))
+                                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                            }
+                            Spacer(minLength: 4)
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(plan.forecast.net.netText).font(.callout.bold()).foregroundStyle(plan.forecast.net.netColor)
+                                Text(plan.forecast.ratePerDay.rateText).font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                            }.monospacedDigit()
+                        }.lineLimit(1).minimumScaleFactor(0.8)
+                    } else {
+                        AccountLine(catalog.portName(line.id), "Out of range")
+                    }
+                }
+                Text("Live fares after fuel in a stock ship. Groups change every \(PassengerOffer.shiftDays) days.")
+                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                DockRule()
+            }
+            SectionLabel(hull.passengerSeats > 1 ? "Cargo check" : "Route check", detail: "From \(catalog.portName(dealer))")
             if let destination, let item {
                 HStack(spacing: 8) {
                     choice("To", catalog.portName(destination)) {

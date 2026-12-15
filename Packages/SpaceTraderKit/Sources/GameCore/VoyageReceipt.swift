@@ -14,6 +14,8 @@ public struct FlightManifest: Codable, Equatable, Sendable {
     public let cargo: [CargoBasis]
     public let contract: FreightOffer?
     public var passenger: CabinBooking? { contract?.lane.passenger }
+    public let passengers: PassengerFlight?
+    public var passengerCount: Int { passengers?.booking.seats ?? (passenger == nil ? 0 : 1) }
     public let sponsoredFuel: Int?
     public let fuelValue: Int
     public let fuelPurchases: Int
@@ -22,14 +24,16 @@ public struct FlightManifest: Codable, Equatable, Sendable {
     /// Set for approved flights whose spare cargo is intentionally carried.
     public let keepExtras: Bool?
     public var sponsored: Bool { sponsoredFuel != nil }
-    public var sealedUnits: Int { sponsored ? 1 : 0 }
+    public var sealedUnits: Int { sponsored ? 1 : passengers?.booking.baggage ?? 0 }
 
     public init(
-        cargo: [CargoBasis] = [], contract: FreightOffer? = nil, sponsoredFuel: Int? = nil,
+        cargo: [CargoBasis] = [], contract: FreightOffer? = nil, passengers: PassengerFlight? = nil,
+        sponsoredFuel: Int? = nil,
         fuelValue: Int = 0, fuelPurchases: Int = 0, fees: Int = 0, forecastSales: [CargoSale] = [], keepExtras: Bool? = nil
     ) {
         self.cargo = cargo
         self.contract = contract
+        self.passengers = passengers
         self.sponsoredFuel = sponsoredFuel
         self.fuelValue = fuelValue
         self.fuelPurchases = fuelPurchases
@@ -41,7 +45,7 @@ public struct FlightManifest: Codable, Equatable, Sendable {
     public var quantity: Int { cargo.reduce(0) { $0 + $1.quantity } }
     public var basis: Int { cargo.reduce(0) { $0 + $1.cost } }
     public var forecastProceeds: Int {
-        forecastSales.reduce(sponsored ? Self.sponsorshipPay : 0) { $0 + $1.proceeds }
+        forecastSales.reduce(sponsored ? Self.sponsorshipPay : passengers?.payout ?? 0) { $0 + $1.proceeds }
     }
     public var forecastQuantity: Int { forecastSales.reduce(0) { $0 + $1.basis.quantity } }
     public var forecastNet: Int {
@@ -65,14 +69,18 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
     public internal(set) var marketNews: [String]?
     public var id: JourneyID { journey.id }
     public var manifest: FlightManifest { journey.manifest }
-    public var late: Bool { manifest.contract.map { journey.arrivesAt > $0.dueAt } ?? false }
+    public var late: Bool {
+        (manifest.contract?.dueAt ?? manifest.passengers?.booking.dueAt).map { journey.arrivesAt > $0 } ?? false
+    }
     /// Both figures are portions of deliveryPayment, never additional income.
-    public var passengerFare: Int { deliveryPayment > 0 ? manifest.passenger?.fare ?? 0 : 0 }
+    public var passengerFare: Int {
+        manifest.passengers?.payout ?? (deliveryPayment > 0 ? manifest.passenger?.fare ?? 0 : 0)
+    }
     public var freightPayment: Int { deliveryPayment - passengerFare }
     public var deliveryPayment: Int {
-        manifest.sponsored ? FlightManifest.sponsorshipPay : sales.first(where: { $0.kind == .contract })?.proceeds ?? 0
+        manifest.sponsored ? FlightManifest.sponsorshipPay : manifest.passengers?.payout ?? sales.first(where: { $0.kind == .contract })?.proceeds ?? 0
     }
-    public var proceeds: Int { sales.reduce(manifest.sponsored ? FlightManifest.sponsorshipPay : 0) { $0 + $1.proceeds } }
+    public var proceeds: Int { sales.reduce(manifest.sponsored ? FlightManifest.sponsorshipPay : manifest.passengers?.payout ?? 0) { $0 + $1.proceeds } }
     public var realizedBasis: Int { sales.reduce(0) { $0 + $1.basis.cost } }
     public var realizedNet: Int {
         Int(clamping: Int128(proceeds) - Int128(realizedBasis) - Int128(manifest.fuelValue) - Int128(manifest.fees))

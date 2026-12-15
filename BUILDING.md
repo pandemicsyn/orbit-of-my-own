@@ -14,7 +14,7 @@ the [Independent Wings icon](ArtSource/APP_ICON.md) for iPhone, iPad and Mac.
 swift test --package-path Packages/SpaceTraderKit
 ```
 
-For flight or drive tuning, sample all 30 directed routes at 309 dates. The baseline covers 27,810 quotes for the reference Cicada, including window searches, fuel order and continuous approaches. The hull suite adds 1,612,980 empty and fully loaded flights across eleven ships, with each builder mount empty and with each compatible part fitted. Regular tests use shorter samples.
+For flight or drive tuning, sample all 30 directed routes at 309 dates. The baseline covers 27,810 quotes for the reference Cicada, including window searches, fuel order and continuous approaches. The hull suite adds 1,946,700 empty and fully loaded flights across thirteen ships, with each builder mount empty and with each compatible part fitted. Regular tests use shorter samples.
 
 ```sh
 SPACE_TRADER_ORBIT_SWEEP=1 swift test -c release --package-path Packages/SpaceTraderKit --filter 'TransferNetworkTests|HullNetworkTests'
@@ -22,20 +22,23 @@ SPACE_TRADER_ORBIT_SWEEP=1 swift test -c release --package-path Packages/SpaceTr
 
 ## Economy report
 
-Run the read-only [economy scenarios](ECONOMY_PLAN.md) from the repository root. The short report checks starter trades, timed bonuses, return options, immediate resale, idle markets and twelve sequential legs. The network run adds 732 visits, including waits, mixed loads and a replay of selected plans. Add `--ships` to fly all six signed starts, exercise the dealer catalog, replay every freight contract and run the [single-captain career](SHIPS_AND_STARLINERS.md) from the initial wallet. Add `--events` to sample 384 [System Wire](WORLD_EVENTS.md) announcements, replay funded work 15 days after issue, measure breakthrough bids, and check 3,168 ship, market and event combinations. The independent dealer survey starts with 10,000 cr after buying. The career uses ordinary trade proceeds and paid tickets.
+Run the read-only [economy scenarios](ECONOMY_PLAN.md) from the repository root. The short report checks starter trades, timed bonuses, return options, immediate resale, idle markets and twelve sequential legs. The network run adds 732 visits, including waits, mixed loads and a replay of selected plans. Add `--ships` to fly all six signed starts, exercise the dealer catalog, replay every freight contract and run the [single-captain career](SHIPS_AND_STARLINERS.md) from the initial wallet. Add `--events` to sample 384 [System Wire](WORLD_EVENTS.md) announcements, replay funded work 15 days after issue, measure breakthrough bids, and check 3,744 ship, market and event combinations. The independent dealer survey starts with 10,000 cr after buying. The career uses ordinary trade proceeds and paid tickets.
 
 ```sh
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --network --ships --events
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --earnings
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --passengers
 ```
 
 The [career report](SHIP_PROGRESSION.md) starts with an issued license and plays through real dealer visits. Add `--worlds 10` to `--progression` for all six backgrounds, five strategies and seeds 1–10. Expect a longer run. The tab-separated output includes trips since the last purchase, lifetime paid trips, days and cash after trade-in. A Wire bulletin between launch and arrival can change what a spot buyer pays.
 
 The `--earnings` survey flies 100 consecutive legs on every hull, stock and fitted, in nine worlds. It reports net per trip and per game day, counts break-even and losing trips, and fails if any run cannot continue or ends without a profit.
 
-Exercise empty-wallet recovery at every port with all three utility configurations on all eleven hulls at 122 dates. Test factory ships and worn ships at 36% with each builder option, including the empty mount. These 96,624 cases check fuel, the promised landing, one payment and one entry in the ship’s operating totals. The command also runs the full orbital checks, the 926 scheduled passenger departures through day 3,650 and the ordinary tests.
+The `--passengers` survey flies 24 dates per licensed direction with returns, compares both passenger hulls with stock cargo and courier ships, and runs 3,600 continuous passenger flights. Nine more careers start on the Pipit and buy both passenger hulls with earned credits. Test the [return and progression figures](SHIP_PROGRESSION.md#passenger-service) after fare or drive changes.
+
+Exercise empty-wallet recovery at every port with all three utility configurations on all thirteen hulls at 122 dates. Test factory ships and worn ships at 36% with each builder option, including the empty mount. These 114,192 cases check fuel, the promised landing, one payment and one entry in the ship’s operating totals. The command also runs the full orbital checks, the 926 scheduled passenger departures through day 3,650 and the ordinary tests.
 
 ```sh
 SPACE_TRADER_ECONOMY_SWEEP=1 SPACE_TRADER_ORBIT_SWEEP=1 swift test -c release --package-path Packages/SpaceTraderKit
@@ -175,8 +178,10 @@ For the [visit tests](SpaceTraderTests/PortTests.swift), add the same `SWIFT_ACT
 7. On a Pipit or Swift, open **Refit** and compare the Dart and Longwing on the same loaded route. Fit one and check the actual station view, reserve and arrival quote. Check that removing an extra tank with excess fuel is blocked. After two deliveries, try both mounts together.
 8. Inspect a worn ship under **Shipyard → Used**. Compare the asking price plus service and a full tank against a new ship. Trade it, buy it back at the same station and recover the original equipment from local storage. Check **Log** after a reload.
 
-9. Select **Shipyard → All models**. Compare the four builder groups with **By price**. Confirm all eleven hulls appear, including the Meridian Cicada. The Pipit’s Ceres trial should quote the Mars charter. In the dock tour load machinery into a Yoke, then unload it in stages. Only machinery fills the visible frame.
+9. Select **Shipyard → All models**. Compare the four builder groups with **By price**. Confirm all thirteen hulls appear, including the Meridian Cicada. The Pipit’s Ceres trial should quote the Mars charter. In the dock tour load machinery into a Yoke, then unload it in stages. Only machinery fills the visible frame.
 10. Fly **Under My Own Name** to Mars and **Off Watch** to Venus. Match the passenger portrait at booking, in flight and on arrival. From Mars, try **Signal lamps** back to Ceres with Kofi Mensah. Check for the yellow chalk behind his ear. Compare the freight and fare lines with the combined payout. Repeat under **Orders** and check that the guest disembarks once.
+11. On a Pipit, check that a solo traveler with only a carry-on can fly with a full cargo hold. In a Tern, compare **Leave now** and **Next shift**. Clear the suggestion and select another group. Check baggage, bonus and final margin in **Review flight**.
+12. In a Manta, add a crew to **Orders**, add a return and approve the route. Close the window, relaunch after docking and check group names, fare income and one paid trip per leg. A cancelled second leg must leave any signed flight intact.
 
 The [ownership tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipOwnershipTests.swift) cover an additional model, restricted mounts, local and remote berths, appraisals, stale offers, locker inventory, capacity conflicts, fuel, profit, wear and save round trips.
 
