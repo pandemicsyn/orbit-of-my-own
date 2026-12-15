@@ -1,6 +1,6 @@
 # Builder equipment
 
-Eight original transparent cutouts created with the built-in imagegen tool on 14 December 2026. The single-resolution PNGs in the asset catalog are the originals. These workshop icons illustrate the loose units. Each [installed face](#installed-equipment) shows the portion a mechanic can access on a fitted ship.
+Eight original transparent cutouts created with the built-in imagegen tool on 14 December 2026. The single-resolution PNGs in the asset catalog are the originals. The icons illustrate loose units. The refit buttons show each [installed assembly](#installed-equipment) on the selected ship.
 
 ## Common prompt
 
@@ -44,7 +44,11 @@ Pelagic Orbital Hadal long range fuel module. A low aquamarine structural sled w
 
 ## Installed equipment
 
-The [ship.installed-equipment sheet](../SpaceTrader/Assets.xcassets/ship.installed-equipment.imageset/ship_installed_equipment.png) supplies ten recessed faces for the two slots. Built-in ImageGen, 2026-12-15. The [Tern](../SpaceTrader/Assets.xcassets/ship.tern.docked.imageset/ship_tern_docked_v2.png) was the material and wear reference. The original opaque 1,122 × 1,402 PNG ships without preprocessing.
+Each ship has its own registered conversions in the [fleet source drawings](Studies/Fleet/README.md#exporting-for-the-game). [ShipPainter](../SpaceTrader/Presentation/ShipFinish.swift) assembles the ship at full scale. [Refit](../SpaceTrader/Presentation/ShipRefit.swift) frames a close-up around the same section. See [hardpoints](../.agents/skills/design-space-trader-ship/references/hardpoints.md) for measuring physical roots and checking clearance.
+
+### Earlier aperture sheet
+
+The [archived sheet](Archive/Hulls/ship_installed_equipment.png) illustrated ten recessed faces for the two slots. Built-in ImageGen, 2026-12-15. The [earlier Tern](Archive/Hulls/ship_tern_docked_v2.png) was the material and wear reference.
 
 | Row | Left | Right |
 | --- | --- | --- |
@@ -54,7 +58,6 @@ The [ship.installed-equipment sheet](../SpaceTrader/Assets.xcassets/ship.install
 | 4 | Rime chiller | Hadal cells |
 | 5 | Freight rack | Auxiliary tank |
 
-[ShipPainter](../SpaceTrader/Presentation/ShipFinish.swift) crops each working face from the sheet and sets it into an angled [hardpoint](../.agents/skills/design-space-trader-ship/references/hardpoints.md) after painting. A new system needs a known crop and a workshop icon. The cargo frame, radiator or other backing surface belongs to the hull. Size the aperture to that structure. Invisible edges and empty silhouettes must remain transparent.
 
 ### Installed face prompt
 

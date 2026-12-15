@@ -1,6 +1,6 @@
 # The civilian fleet
 
-Open [the configurator](index.html) in a browser with this checkout intact. It starts on the Pelagic Petrel. This is an art review for all 13 player hulls. Nothing here is registered in the playable game. The scheduled public Starliner remains a separate service.
+Open [the configurator](index.html) in a browser with this checkout intact. It starts on the Pelagic Petrel. These are the source drawings for all 13 player hulls. Open **Ship plans** from the Hangar or Shipyard for the native inspector. The offline viewer also works without the game.
 
 [![Thirteen civilian ship profiles grouped by builder](Fleet.png)](index.html)
 
@@ -38,10 +38,21 @@ The Yoke leaves the entire sling open between its jaws. The Gantry keeps both tr
 ## Files and assumptions
 
 - [The catalog](catalog.js) freezes the values in [ShippingNetwork](../../../Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift), [ShipSystems](../../../Packages/SpaceTraderKit/Sources/GameCore/ShipSystems.swift), [PortServices](../../../Packages/SpaceTraderKit/Sources/GameCore/PortServices.swift) and [Shipyard](../../../Packages/SpaceTraderKit/Sources/GameCore/Shipyard.swift). The quote covers a first installation with new parts at list price. The hull, discounts and owned equipment are excluded. Hold includes reserved space. Fuel rate is relative to the stock hull. Availability, career gates, cargo and tank fill are outside the study. The Cicada shows current Meridian equipment. Its retained legacy parts are excluded.
-- [Art](Art) contains 46 transparent PNGs generated with OpenAI ImageGen. [The prompt log](prompts.json) records each selected prompt and the ordered references relative to the project root. The key is the path under `Art` without `.png`. The Manta and Massif use their existing stock art directly. The approved Tern uses its original [drawings and prompts](../Tern/PROMPTS.md) and renderer.
+- [Art](Art) contains 46 transparent PNGs generated with OpenAI ImageGen. [The prompt log](prompts.json) records each selected prompt and the ordered references relative to the project root. The key is the path under `Art` without `.png`. The Manta and Massif use their [archived stock drawings](../../Archive/Hulls) directly. The approved Tern uses its original [drawings and prompts](../Tern/PROMPTS.md) and renderer.
 - Each new `stock.png` is the fixed reference. `a.png` supplies the first builder system and freight hardware. `b.png` supplies the second system and auxiliary tank. Each includes the surrounding ship so the artist can follow the perspective and light. `deck.png` shows the inhabited section. The full donor images are working drawings. View the assembled results in the configurator.
-- [Registration and room coordinates](plates.js) use untrimmed stock pixels. Each layer has a source, scale in X and Y, translation in X and Y, and one or more outlines on the stock drawing. [The renderer](renderer.js) replaces only these regions. The fixed frame allows projecting parts while the pressure section stays within the silhouette. [Ceres](ceres.js) uses the framed coordinates for its temporary supports.
-- A playable conversion still needs its own landing contacts, paint coverage, map silhouette, service connections and moving cargo clearances. The [ship guide](../../../.agents/skills/design-space-trader-ship/references/hardpoints.md) describes the distinction between these structural changes and the recessed fittings in the game.
+- [Registration and room coordinates](plates.js) use untrimmed stock pixels. Each layer has a source, scale in X and Y, translation in X and Y, and one or more outlines on the stock drawing. [The renderer](renderer.js) replaces only these regions. The fixed frame allows projecting parts while the pressure section stays within the silhouette. [Ceres](ceres.js) uses the framed coordinates for the support heads at Mining One.
+
+## Exporting for the game
+
+With Playwright and its Chromium installed for Node, run `node ArtSource/Studies/Fleet/game.mjs` from the project root. This offline tool uses the study’s renderer to register the source drawings. The checked-in outputs build and run with Xcode alone.
+
+- [plates.js](plates.js) uses **original drawing pixels** for the viewing box, stock span, seams, room centers and room widths. The span measures the visible stock hull for the common metre scale. The viewing box can extend outside the source image to leave clearance.
+- [fixtures.mjs](fixtures.mjs) uses **final frame pixels** for each fitting’s roots and the two service points. [ceres.js](ceres.js) records camera width and baseline in scene units, followed by each stand’s fractional frame x and pixel y. Check the deepest legal combination at both wide and narrow dock widths.
+- [game.mjs](game.mjs) exports the stock frame and packs the four individual installations plus the inhabited deck into a single transparent sheet per hull. Fully covered pixels are made opaque to prevent paint bleed. The Massif also exports an empty-bin frame for the moving ore rig. Its bin mouths and hoist targets use the same registration.
+- [FleetArt.swift](../../../Packages/SpaceTraderKit/Sources/GameContent/FleetArt.swift) stores the derived locations and room notes. [ShipPainter](../../../SpaceTrader/Presentation/ShipFinish.swift) reads the requested tiles at 1×, paints the assembled exterior and applies the cutaway inside the resulting silhouette. [Ship plans](../../../SpaceTrader/Presentation/ShipPlans.swift) uses the active game catalog for equipment, capacity and costs.
+- Add a new model in [ShippingNetwork](../../../Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift), then add the matching art entry to the offline snapshot. The current four builders each offer two systems. Add a mask and roots for every offered part. For a new source format, extend the source loader and the key mapping. Run the [native checks](../../../BUILDING.md#isolated-native-tests) after exporting.
+
+Full-size working drawings stay here. [Original sprites](../../Archive/Hulls) remain available as references, including the two factory drawings shared with the study. The public Starliner is a separate service.
 
 ## Offline copies and checks
 

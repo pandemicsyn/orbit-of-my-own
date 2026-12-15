@@ -255,17 +255,26 @@ struct HarborArt: View {
     let asset: String
     let state: GameState
     var ship: ShipState?
-    var design: ShipDesign?
+    var hull: ShipHullDefinition?
+    var catalog: GameCatalog?
     let caption: String
     let height: CGFloat
     var body: some View {
-        BerthPanorama(station: station, asset: asset, state: state, ship: ship, design: design)
+        BerthPanorama(station: station, asset: asset, state: state, ship: ship, design: hull?.design,
+                      catalog: catalog ?? GameContent.newCareer.catalog)
             .frame(height: height)
-            .overlay(alignment: .topLeading) {
-                InstrumentLabel(caption, tone: PortPalette.ink)
-                    .padding(.horizontal, 9).padding(.vertical, 6)
-                    .background(PortPalette.deepSteel.opacity(0.90), in: ClippedPlate(cut: 4))
-                    .padding(12)
+            .overlay(alignment: .top) {
+                HStack(spacing: 8) {
+                    InstrumentLabel(caption, tone: PortPalette.ink)
+                        .lineLimit(1).minimumScaleFactor(0.78)
+                        .padding(.horizontal, 9).padding(.vertical, 6)
+                        .background(PortPalette.deepSteel.opacity(0.90), in: ClippedPlate(cut: 4))
+                    Spacer(minLength: 0)
+                    if let hull, let catalog {
+                        ShipPlansButton(hull: hull, ship: ship, catalog: catalog, dock: .init(station: station, state: state))
+                            .fixedSize()
+                    }
+                }.padding(.horizontal, 12).padding(.top, 4)
             }
             .clipped()
             .overlay(alignment: .bottom) { DockRule() }
@@ -433,7 +442,7 @@ private struct HangarView: View {
                     let local = player.hangar.first { player.location(of: $0.id) == harbor.port }
                     let art = local.flatMap { catalog.hulls[$0.hull]?.asset } ?? AssetManifest.starlinerDocked.rawValue
                     HarborArt(station: harbor.station, asset: art, state: harbor.state, ship: local,
-                              design: local.flatMap { catalog.hulls[$0.hull]?.design },
+                              hull: local.flatMap { catalog.hulls[$0.hull] }, catalog: catalog,
                               caption: "\(harbor.location)  /  \(local?.displayName ?? "Arrivals")",
                               height: min(182, harbor.height * 0.22))
                 }

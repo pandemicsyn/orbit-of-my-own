@@ -93,7 +93,8 @@ struct CeresTests {
         #expect(carriage === scene.childNode(withName: "//hoist"))
         #expect(abs(carriage.position.x - scene.framing.hatch.x) < 0.01)
         let frame = scene.framing
-        #expect(abs((frame.hatch.x - frame.origin.x) / frame.shipWidth - 1043.0 / 1586) < 0.001)
+        #expect(abs((frame.hatch.x - frame.origin.x) / frame.shipWidth - 1121.0 / 1858) < 0.001)
+        #expect(abs(frame.hatchWidth / frame.shipWidth - 86.0 / 1858) < 0.001)
         scene.configure(loaded, signal: nil, reduced: false)
         scene.configure(loaded, signal: receipt, reduced: false)
         play(scene, frames: 88, after: 85)
@@ -283,115 +284,31 @@ extension CeresTests {
             }
         }
     }
-    @Test func everyMountRendersAtNativeSizeWithoutRepaintingTheFactorySprite() throws {
-        let game = game()
-        let id = try #require(game.state.player.activeShip)
-        for model in game.catalog.hulls.values {
-            let stock = model.stockShip(id: id, serial: 1)
-            let factory = ShipFinish(model, ship: stock)
-            #expect(ShipPainter.image(factory) == nil)
-            let base = SKTexture(imageNamed: factory.asset).size()
-            for part in model.systems {
-                let fitted = stock.configured(system: part)
-                let finish = ShipFinish(model, ship: fitted, paint: .lagoon)
-                let image = try #require(ShipPainter.image(finish))
-                #expect(image.width == Int(base.width) && image.height == Int(base.height))
-                #expect(ShipPainter.image(finish) === image)
-                let utility = fitted.configured(with: .freightRack)
-                let both = ShipFinish(model, ship: utility, paint: .lagoon)
-                let layered = try #require(ShipPainter.image(both))
-                #expect(image !== layered)
-                #expect(both.fitting == .freightRack && both.system == part)
-                #expect(image.dataProvider?.data != layered.dataProvider?.data)
-                let map = ShipFinish(model, ship: utility, paint: .lagoon, map: true)
-                #expect(map.asset == model.mapAsset)
-                #expect(map.paint == .lagoon)
-                if model.design.mapIcon != nil { #expect(map.system == nil && map.fitting == nil) }
-            }
-        }
-    }
 
-    /// Test both sides of the renderer. The stock sprite must physically
-    /// support each patch, and each installed part must change that patch.
-    @Test func fittedHardwareHasSolidSupportOnEveryHull() throws {
+    @Test func everyDockStandStaysOnTheDeckAsTheShipScales() throws {
         let scenario = GameContent.coreLoop
-        let id = try #require(scenario.initialState.player.activeShip)
+        let station = try #require(scenario.catalog.stations[port])
         for model in scenario.catalog.hulls.values {
-            let bare = model.stockShip(id: id, serial: 1)
-            let utility = try #require(model.design.utilityMount)
-            var assets = Set([model.thumbnail()])
-            if model.design.mapIcon == nil { assets.insert(model.asset) }
-            for asset in assets {
-                let source = try #require(ShipPainter.source(asset))
-                let stock = try HullPixels(source)
-                func check(_ ship: ShipState, _ sites: [ShipDesign.Hardpoint]) throws {
-                    let finish = ShipFinish(asset: asset, design: model.design, ship: ship)
-                    let fitted = try HullPixels(#require(ShipPainter.image(finish)))
-                    try #require(fitted.width == stock.width && fitted.height == stock.height)
-                    let parts = [ship.system?.spec.name, ship.fitting?.title].compactMap { $0 }.joined(separator: " + ")
-                    for bay in sites {
-                        let note = "\(asset) · \(bay.name) · \(parts)"
-                        let sample = stock.compare(fitted, at: bay)
-                        #expect(sample.unsupported == 0, "\(note) crosses open space")
-                        #expect(sample.changed > sample.total / 3, "\(note) is not visible")
-                        #expect(sample.spill == 0, "\(note) spills outside the guide")
-                    }
-                }
-                for item in UtilityFitting.allCases {
-                    try check(bare.configured(with: item), [utility])
-                }
-                for part in model.systems {
-                    let site = try #require(model.design.placement(for: part))
-                    let ship = bare.configured(system: part)
-                    try check(ship, [site])
-                    for item in UtilityFitting.allCases {
-                        try check(ship.configured(with: item), [site, utility])
-                    }
+            let ship = model.stockShip(id: ShipID(rawValue: "sample"), serial: 1)
+                .configured(system: model.systems.last).configured(with: .auxiliaryTank)
+            let sample = try #require(BerthState(station: station, asset: model.asset, ship: ship, state: scenario.initialState))
+            let scene = BerthScene(size: size, berth: sample)
+            let hull = try #require(scene.childNode(withName: "//hull"))
+            let stage = try #require(hull.parent?.parent)
+            for viewport in [size, CGSize(width: 394, height: 509), CGSize(width: 1248, height: 358)] {
+                scene.size = viewport
+                for (i, pad) in model.design.pads.enumerated() {
+                    let stand = try #require(scene.childNode(withName: "//stand.\(i)"))
+                    let foot = try #require(stand.childNode(withName: "foot") as? SKSpriteNode)
+                    let base = foot.convert(CGPoint(x: 0, y: -foot.size.height), to: stage)
+                    let head = stand.convert(CGPoint.zero, to: stage)
+                    let frame = scene.framing
+                    #expect(abs(base.y + 704) < 0.01)
+                    #expect(abs(head.x - frame.origin.x - frame.shipWidth * pad.x) < 0.01)
+                    #expect(abs(-head.y - frame.origin.y - frame.shipHeight * pad.y) < 0.01)
+                    #expect(head.y > base.y)
                 }
             }
-        }
-    }
-
-    private struct HullPixels {
-        let width, height: Int
-        let bytes: [UInt8]
-
-        init(_ image: CGImage) throws {
-            width = image.width
-            height = image.height
-            let format = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
-            let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                                 bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                                                 bitmapInfo: format))
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
-            bytes = Array(UnsafeBufferPointer(start: pixels, count: width * height * 4))
-        }
-
-        func compare(_ next: Self, at site: ShipDesign.Hardpoint) -> (unsupported: Int, changed: Int, total: Int, spill: Int) {
-            var gaps = 0, changed = 0, spill = 0
-            let w = max(1, Int(ceil(Double(width) * site.width)))
-            let h = max(1, Int(ceil(Double(height) * site.height)))
-            // Sample a perimeter three source pixels outside the guide to
-            // allow for the antialiased edge, even on a sloped panel.
-            for row in -3...(h + 3) {
-                for col in -3...(w + 3) {
-                    let inside = (0...w).contains(col) && (0...h).contains(row)
-                    guard inside || row == -3 || col == -3 || row == h + 3 || col == w + 3 else { continue }
-                    let p = site.point(Double(col) / Double(w), Double(row) / Double(h))
-                    let x = Int(p.x * Double(width)), y = Int(p.y * Double(height))
-                    guard (0..<width).contains(x), (0..<height).contains(y) else {
-                        if inside { gaps += 1 }
-                        continue
-                    }
-                    let i = (y * width + x) * 4
-                    if inside && bytes[i + 3] < 240 { gaps += 1 }
-                    if (i...i+2).contains(where: { abs(Int(bytes[$0]) - Int(next.bytes[$0])) > 12 }) {
-                        if inside { changed += 1 } else { spill += 1 }
-                    }
-                }
-            }
-            return (gaps, changed, (w + 1) * (h + 1), spill)
         }
     }
 

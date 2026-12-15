@@ -53,6 +53,8 @@ Color palette: oxidized charcoal steel, nautical-instrument blue, worn brass, so
 Constraints: the background must be one perfectly uniform #00ff00 with no gradient, shadow, texture, reflection, floor, haze, or lighting variation; no full background scene, no ship, no people, no text, no glyphs, no logos, no watermark; crisp isolated silhouettes with generous separation from the key color; no cast shadow
 ```
 
+The two Cicada prompts below document the prototype. The current [ship artwork](Studies/Fleet/README.md#exporting-for-the-game) supplies the docked ship and its miniature on the map.
+
 ### `ship.cicada.docked`
 
 ```text

@@ -23,6 +23,10 @@ You can build and play for free. Open `SpaceTrader.xcodeproj` in Xcode,
 choose the `SpaceTrader` scheme, select **My Mac** or an iOS simulator, and
 press **⌘R**. See [Building and verification](BUILDING.md) for more options.
 
+Open [**Hangar → Ship plans**](SHIPS_AND_STARLINERS.md#inspect-a-ship) to see how
+refits change a hull, explore the rooms or compare ships at the same scale.
+Previews are free. Install equipment in **Refit**.
+
 ## Package a Mac build
 
 Run `./script/release_macos.py 0.1.0-beta.1` to create a local DMG for

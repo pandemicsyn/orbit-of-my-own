@@ -13,9 +13,11 @@ struct ShipFinish: Hashable {
     let paint: ShipLivery
     let system: ShipSystem?
     let fitting: UtilityFitting?
+    let cutaway: Bool
 
-    init(asset: String, design: ShipDesign, ship: ShipState?, paint: ShipLivery? = nil) {
+    init(asset: String, design: ShipDesign, ship: ShipState?, paint: ShipLivery? = nil, cutaway: Bool = false) {
         self.asset = asset
+        self.cutaway = cutaway && asset != design.mapIcon
         self.design = design
         self.paint = paint ?? ship?.livery ?? .factory
         // A separately drawn plan view has no side-on mounting point.
@@ -23,37 +25,47 @@ struct ShipFinish: Hashable {
         self.fitting = asset == design.mapIcon ? nil : ship?.fitting
     }
 
-    init(_ model: ShipHullDefinition, ship: ShipState?, paint: ShipLivery? = nil, map: Bool = false) {
-        self.init(asset: map ? model.mapAsset : model.thumbnail(ship: ship),
-                  design: model.design, ship: ship, paint: paint)
+    init(_ model: ShipHullDefinition, ship: ShipState?, paint: ShipLivery? = nil, map: Bool = false, cutaway: Bool = false) {
+        self.init(asset: (map ? model.design.mapIcon : nil) ?? model.thumbnail(ship: ship),
+                  design: model.design, ship: ship, paint: paint, cutaway: cutaway)
     }
 
-    @MainActor var texture: SKTexture? { ShipPainter.image(self).map { SKTexture(cgImage: $0) } }
+    @MainActor func texture(maxWidth: Int? = nil) -> SKTexture? {
+        ShipPainter.image(self, maxWidth: maxWidth).map { SKTexture(cgImage: $0) }
+    }
 }
 
 struct ShipPortrait: View {
     let finish: ShipFinish
+    var maxWidth: Int?
+    var interpolation: Image.Interpolation = .high
 
     var body: some View {
-        let image = ShipPainter.image(finish).map {
+        let image = ShipPainter.image(finish, maxWidth: maxWidth).map {
             Image(decorative: $0, scale: 1, orientation: .up)
         } ?? Image(finish.asset)
-        image.resizable().interpolation(.high).scaledToFit().accessibilityHidden(true)
+        image.resizable().interpolation(interpolation).scaledToFit().accessibilityHidden(true)
     }
 }
 
 /// Attach directly to the scaled portrait, before padding or a fixed frame.
 struct HardpointGuide: View {
     let site: ShipDesign.Hardpoint
+    let plan: ShipDesign.Plan
     let color: Color
 
     var body: some View {
         Canvas { context, size in
-            var path = Path()
-            path.addLines(site.corners.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) })
-            path.closeSubpath()
-            context.stroke(path, with: .color(.black), lineWidth: 3)
-            context.stroke(path, with: .color(color), lineWidth: 1.5)
+            let radius = min(10, max(5, size.width / 50))
+            for root in site.roots {
+                let center = CGPoint(x: root.x / plan.width * size.width, y: root.y / plan.height * size.height)
+                let rect = CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)
+                let path = Path(ellipseIn: rect)
+                context.stroke(path, with: .color(.black.opacity(0.85)), lineWidth: 4)
+                context.stroke(path, with: .color(color), lineWidth: 1.8)
+                context.fill(Path(ellipseIn: CGRect(x: center.x - 1.5, y: center.y - 1.5, width: 3, height: 3)),
+                             with: .color(color))
+            }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -87,9 +99,25 @@ enum ShipPainter {
     // participates in caching automatically, without formatting coordinates.
     private final class Key: NSObject {
         let finish: ShipFinish
-        init(_ finish: ShipFinish) { self.finish = finish }
-        override var hash: Int { finish.hashValue }
-        override func isEqual(_ other: Any?) -> Bool { finish == (other as? Key)?.finish }
+        let width: Int?
+        init(_ finish: ShipFinish, _ width: Int?) {
+            self.finish = finish
+            self.width = width
+        }
+        override var hash: Int {
+            var hash = Hasher()
+            hash.combine(finish.asset)
+            hash.combine(finish.system)
+            hash.combine(finish.fitting)
+            hash.combine(finish.paint)
+            hash.combine(finish.cutaway)
+            hash.combine(width)
+            return hash.finalize()
+        }
+        override func isEqual(_ other: Any?) -> Bool {
+            guard let other = other as? Key else { return false }
+            return width == other.width && finish == other.finish
+        }
     }
 
     private static let cache: NSCache<Key, CGImage> = {
@@ -101,6 +129,13 @@ enum ShipPainter {
     private static let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
     private static let dimension = 24
 
+    // Nine builds of the same hull share one paint table.
+    private struct Pigment: Hashable {
+        let paint: ShipLivery
+        let plating: ShipDesign.Plating
+    }
+    private static var tables: [Pigment: Data] = [:]
+
     static func source(_ name: String) -> CGImage? {
         #if os(macOS)
         NSImage(named: name)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
@@ -109,95 +144,74 @@ enum ShipPainter {
         #endif
     }
 
-    /// Factory ships use the original texture directly. Repaint only when
-    /// the chosen finish changes, never inside the SpriteKit render loop.
-    static func image(_ finish: ShipFinish) -> CGImage? {
-        guard finish.paint != .factory || finish.system != nil || finish.fitting != nil else { return nil }
-        let key = Key(finish)
+    /// The common stock path uses the named texture directly. A requested
+    /// miniature is assembled at its display resolution so a comparison
+    /// sheet needn't cache nine full-size ships.
+    static func image(_ finish: ShipFinish, maxWidth: Int? = nil) -> CGImage? {
+        let plan = finish.design.plan
+        let system = finish.system.flatMap { plan?.systems[$0]?.layer }
+        let utility = finish.fitting.flatMap { plan?.utilities[$0]?.layer }
+        let deck = finish.cutaway ? plan?.deck : nil
+        let layers = [system, utility].compactMap { $0 }
+        guard finish.paint != .factory || !layers.isEmpty || deck != nil || maxWidth != nil else { return nil }
+        let key = Key(finish, maxWidth)
         if let cached = cache.object(forKey: key) { return cached }
-        guard let original = source(finish.asset) else { return nil }
-        var output = original
+        guard let base = source(finish.asset) else { return nil }
+        let sheet = layers.isEmpty && deck == nil ? nil : plan.flatMap { source($0.sheet) }
+        let width = min(base.width, max(1, maxWidth ?? base.width))
+        let height = Int((Double(base.height * width) / Double(base.width)).rounded())
+        var result = base
+        if width != base.width || !layers.isEmpty {
+            result = assemble(base, size: (width, height), sheet: sheet, layers: layers)
+        }
+        // Exterior plating includes newly fitted structure. Working spaces
+        // are exposed after painting so the cabin lighting never changes.
         if finish.paint != .factory {
-            let input = CIImage(cgImage: original, options: [.colorSpace: NSNull()])
-            var grade = input.applyingFilter("CIColorCube", parameters: [
+            let input = CIImage(cgImage: result, options: [.colorSpace: NSNull()])
+            let grade = input.applyingFilter("CIColorCube", parameters: [
                 "inputCubeDimension": dimension,
                 "inputCubeData": colorTable(for: finish.paint, plating: finish.design.plating)
             ])
-            if finish.design.rig == .packetHatch {
-                // Exposed outriggers are bare metal below the chassis.
-                let lower = CGRect(x: 0, y: 0, width: input.extent.width, height: input.extent.height * 0.214)
-                grade = input.cropped(to: lower).composited(over: grade)
-            }
-            output = context.createCGImage(grade, from: input.extent, format: .RGBA8, colorSpace: space) ?? original
+            result = context.createCGImage(grade, from: input.extent, format: .RGBA8, colorSpace: space) ?? result
         }
-        output = installed(finish, on: output)
-        cache.setObject(output, forKey: key, cost: output.height * output.bytesPerRow)
-        return output
+        if let deck {
+            result = assemble(result, size: (width, height), sheet: sheet, layers: [deck],
+                              interior: true, frame: base)
+        }
+        cache.setObject(result, forKey: key, cost: result.height * result.bytesPerRow)
+        return result
     }
 
-    // Inventory icons show complete loose parts. A fitted ship exposes only
-    // the working face inside the service aperture, flush with the panel.
-    private enum Face {
-        case system(ShipSystem)
-        case utility(UtilityFitting)
-
-        var rect: CGRect {
-            let cell: (column: Int, row: Int) = switch self {
-            case .system(.dart):          (0, 0)
-            case .system(.longwing):      (1, 0)
-            case .system(.stacker):       (0, 1)
-            case .system(.relay):         (1, 1)
-            case .system(.forge):         (0, 2)
-            case .system(.saddle):        (1, 2)
-            case .system(.rime):          (0, 3)
-            case .system(.hadal):         (1, 3)
-            case .utility(.freightRack):  (0, 4)
-            case .utility(.auxiliaryTank): (1, 4)
-            }
-            // The two columns and five rows in the 1122 × 1402 painted sheet.
-            return CGRect(x: 22 + cell.column * 556, y: 53 + cell.row * 263, width: 522, height: 230)
-        }
-    }
-
-    private static let faces = source(AssetManifest.installedEquipment.rawValue)
-
-    private static func installed(_ finish: ShipFinish, on hull: CGImage) -> CGImage {
-        var slots: [(Face, ShipDesign.Hardpoint)] = []
-        if let part = finish.system, let site = finish.design.placement(for: part) {
-            slots.append((.system(part), site))
-        }
-        if let fitting = finish.fitting, let site = finish.design.utilityMount {
-            slots.append((.utility(fitting), site))
-        }
-        guard !slots.isEmpty, let faces,
-              let canvas = CGContext(data: nil, width: hull.width, height: hull.height, bitsPerComponent: 8,
+    private static func assemble(
+        _ base: CGImage, size: (width: Int, height: Int), sheet: CGImage?,
+        layers: [ShipDesign.Layer], interior: Bool = false, frame: CGImage? = nil
+    ) -> CGImage {
+        guard let canvas = CGContext(data: nil, width: size.width, height: size.height, bitsPerComponent: 8,
                                      bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return hull }
-        let w = CGFloat(hull.width), h = CGFloat(hull.height)
-        canvas.draw(hull, in: CGRect(x: 0, y: 0, width: w, height: h))
-        canvas.interpolationQuality = .high
-        canvas.setBlendMode(.sourceAtop)
-        for (face, site) in slots {
-            guard let inset = faces.cropping(to: face.rect) else { continue }
-            // The catalog and workshop guide are top-down. Core Graphics
-            // draws from the lower left, so reverse vertical coordinates once.
-            let base = site.point(0, 1)
-            let right = site.point(1, 1) - base
-            let up = site.point(0, 0) - base
-            canvas.saveGState()
-            canvas.concatenate(CGAffineTransform(a: w * right.x, b: -h * right.y,
-                                                 c: w * up.x, d: -h * up.y,
-                                                 tx: w * base.x, ty: h * (1 - base.y)))
-            canvas.draw(inset, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-            canvas.restoreGState()
+        else { return base }
+        let w = CGFloat((frame ?? base).width), h = CGFloat((frame ?? base).height)
+        canvas.interpolationQuality = CGFloat(size.width) < w ? .high : .none
+        canvas.scaleBy(x: CGFloat(size.width) / w, y: CGFloat(size.height) / h)
+        canvas.draw(base, in: CGRect(x: 0, y: 0, width: w, height: h))
+        // A structural assembly can change the silhouette. Only opening
+        // the pressure wall must preserve the existing silhouette exactly.
+        if interior { canvas.setBlendMode(.sourceAtop) }
+        for tile in layers {
+            let crop = CGRect(x: tile.left, y: tile.top, width: tile.width, height: tile.height)
+            guard let part = sheet?.cropping(to: crop) else { continue }
+            let destination = CGRect(x: CGFloat(tile.x), y: h - CGFloat(tile.y + tile.height),
+                                     width: crop.width, height: crop.height)
+            canvas.draw(part, in: destination)
         }
-        return canvas.makeImage() ?? hull
+        return canvas.makeImage() ?? base
     }
 
     /// Classify the factory pigments in sRGB. The 3D lookup is interpolated
     /// by Core Image. Preserve the source highlights, recesses, windows and
     /// running lights instead of tinting the entire silhouette.
     private static func colorTable(for paint: ShipLivery, plating: ShipDesign.Plating) -> Data {
+        let key = Pigment(paint: paint, plating: plating)
+        if let table = tables[key] { return table }
         var values: [SIMD4<Float>] = []
         values.reserveCapacity(dimension * dimension * dimension)
         let pigment = paint.pigment
@@ -210,7 +224,9 @@ enum ShipPainter {
                 }
             }
         }
-        return values.withUnsafeBytes { Data($0) }
+        let data = values.withUnsafeBytes { Data($0) }
+        tables[key] = data
+        return data
     }
 
     private static func shade(_ rgb: SIMD3<Float>, _ pigment: SIMD3<Float>, _ material: ShipDesign.Plating) -> SIMD3<Float> {

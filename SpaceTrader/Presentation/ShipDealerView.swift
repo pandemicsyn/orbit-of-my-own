@@ -268,7 +268,7 @@ private struct DealerSheet: View {
                     }
                     if page == .specs, let station = catalog.stations[dealer] {
                         HarborArt(station: station, asset: model.asset, state: harbor.state,
-                                  ship: listing?.ship, design: model.design,
+                                  ship: listing?.ship, hull: model, catalog: catalog,
                                   caption: "\(catalog.portName(dealer))   /   \(listing?.ship.registration ?? "Dealer stock")",
                                   height: listing == nil ? harbor.heroHeight : min(192, harbor.heroHeight))
                     }

@@ -151,7 +151,7 @@ extension SpaceTraderTests {
             let bottom = machinery.node.convert(CGPoint(x: 0, y: pod.frame.minY), from: try #require(pod.parent))
             #expect(abs(bottom.x - f.pier.x) < 0.01)
             #expect(abs(bottom.y + f.pier.y) < 0.01)
-            #expect(abs(pod.size.width * f.module - f.shipWidth * 0.118) < 0.01)
+            #expect(abs(pod.size.width * f.module - f.hatchWidth) < 0.01)
             #expect(left.isHidden == (f.extraWall == 0))
             #expect(right.isHidden == (f.extraWall == 0))
             #expect(left.frame.minX <= BerthFraming.center - f.span / 2)

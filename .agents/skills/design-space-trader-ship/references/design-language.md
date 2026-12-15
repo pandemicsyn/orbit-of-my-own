@@ -18,7 +18,7 @@ Look at a silhouette and a shared graphite repaint before choosing factory color
 - **Construction.** A continuous load deck, closed rectangular lockers or containers, bolted corner rails and a separate protected bridge. Repeat the lock pattern as payload grows. Use a compact block of drives at the stern.
 - **Finish.** Cold blue steel, chipped cobalt freight panels, warm gray bridge plating, yellow lift marks and dark inset glass. Keep a quiet, solid silhouette when the cargo doors are shut.
 - **Mounts.** Put Stacker between the structural posts of a cargo frame, Relay inside the aft drive casing and utility in a different locker. Keep latch travel and the roof hatch clear.
-- **Study** `ship.cicada.landed`, `ship.mule.docked` and `ship.caravel.docked`. The progression is from exterior lockers to one deck of paired frames to a two-deck grid. On a larger vessel, add another load path and reduce the relative bridge size. Avoid a long truck cab or a row of bus windows.
+- **Study** `ship.cicada.docked`, `ship.mule.docked` and `ship.caravel.docked`. The progression is from exterior lockers to one deck of paired frames to a two-deck grid. On a larger vessel, add another load path and reduce the relative bridge size. Avoid a long truck cab or a row of bus windows.
 
 ### Caldera Heavy Industries
 
@@ -29,10 +29,10 @@ Look at a silhouette and a shared graphite repaint before choosing factory color
 
 ### Pelagic Orbital
 
-- **Construction.** Insulated pressure sections supported by graphite machinery and heavy collars. Rounded tanks and torus habitats serve a physical purpose. Passenger vessels have faceted cabin shells, inset window galleries and service doors. Leave a clean gap between split drives.
+- **Construction.** Insulated pressure sections supported by graphite machinery and heavy collars. Use rounded pressure vessels for tanks and a continuous pressure hull for the inhabited deck. Passenger vessels have faceted cabin shells, inset window galleries and service doors. Leave a clean gap between split drives.
 - **Finish.** Weathered ivory, muted sea green around pressure joints, deep blue-black glass and a few warm cabin lights. Recess plumbing behind structure. Avoid brass handwheels, oversized portholes, bubble canopies and polished bathyscaphe shapes on commercial ships.
-- **Mounts.** Rime replaces a radiator or chiller face. Hadal locks pressure cells into the same engineering bay. Fit auxiliary tanks or a freight drawer to a separate solid boom, keel or trunk. A structural conversion can project beyond the hull from a reinforced seat. Keep the transfer door, docking collar and windows usable.
-- **Study** `ship.tern.docked` and `ship.manta.docked` for passenger service, `ship.sounding.docked` for tank supports, `ship.skiff.docked` for insulation and the [Petrel study](../../../../ArtSource/Studies/Fleet/README.md#pelagic-orbital) for the touring cruiser. Use its raised wheelhouse and continuous pressure hull for new concepts. Leave the old rotating ring out. A Pelagic clipper might use a long insulated gallery with an aft refrigeration plant and separated feed booms.
+- **Mounts.** Rime adds radiator fins on a structural pad or replaces an existing chiller. Hadal locks pressure cells into the same engineering bay. Fit auxiliary tanks or a freight drawer to a separate solid boom, keel or trunk. A structural conversion can project beyond the hull from a reinforced seat. Keep the transfer door, docking collar and windows usable.
+- **Study** `ship.tern.docked` and `ship.manta.docked` for passenger service, `ship.sounding.docked` for tank supports, `ship.skiff.docked` for insulation and the [Petrel](../../../../ArtSource/Studies/Fleet/README.md#pelagic-orbital) for the touring cruiser. Use its raised wheelhouse and continuous pressure hull for new concepts. Leave the old rotating ring out. A Pelagic clipper might use a long insulated gallery with an aft refrigeration plant and separated feed booms.
 
 ## Class and scale
 

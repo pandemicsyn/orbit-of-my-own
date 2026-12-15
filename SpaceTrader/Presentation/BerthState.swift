@@ -104,7 +104,7 @@ struct BerthState: Equatable {
     }
 
     init?(station: StationDefinition, asset: String, ship: ShipState?, state: GameState, departure: GameTime? = nil,
-          design: ShipDesign? = nil, catalog: GameCatalog = GameContent.newCareer.catalog) {
+          design: ShipDesign? = nil, catalog: GameCatalog = GameContent.newCareer.catalog, paint: ShipLivery? = nil) {
         guard let interior = station.interior else { return nil }
         self.interior = interior
         if interior == .ceres, let project = catalog.projects[station.id],
@@ -118,8 +118,8 @@ struct BerthState: Equatable {
         self.departure = departure
         self.asset = asset
         self.ship = ship?.id
-        let design = design ?? GameContent.coreLoop.catalog.hulls.values.first { $0.asset == asset }?.design ?? ShipDesign()
-        finish = ShipFinish(asset: design.landed ?? asset, design: design, ship: ship)
+        let design = design ?? catalog.hulls.values.first { $0.asset == asset }?.design ?? ShipDesign()
+        finish = ShipFinish(asset: design.landed ?? asset, design: design, ship: ship, paint: paint)
         slingCargo = design.rig == .liftFrame ? ship?.configuration.bay?.commodity : nil
         if let ship, design.rig == .oreBins {
             fill = min(1, CGFloat(ship.cargo[Self.ore, default: 0]) / CGFloat(max(1, ship.cargoCapacity)))
@@ -168,6 +168,7 @@ struct BerthFraming: Equatable {
     let shipHeight: CGFloat
     let origin: CGPoint
     let hatch: CGPoint
+    let hatchWidth: CGFloat
     let socket: CGPoint
     let pier: CGPoint
     let pump: CGPoint
@@ -186,6 +187,7 @@ struct BerthFraming: Equatable {
         let left = mid - w / 2
         let top = profile.bottom - h
         origin = CGPoint(x: left, y: top)
+        hatchWidth = w * (berth.hasRoofHatch ? 86.0 / 1858 : 0.118)
         hatch = CGPoint(x: left + w * profile.hatchX, y: top + h * profile.hatchY)
         socket = CGPoint(x: left + w * profile.socketX, y: top + h * profile.socketY)
         module = min(1, width / 1_580)
@@ -196,9 +198,15 @@ struct BerthFraming: Equatable {
         pump = CGPoint(x: mid + min(514, width * 0.362), y: 685)
     }
 
+    /// The ore masks and crane stops are surveyed on the empty landing
+    /// drawing. Use the same registration as unloaded() in Fleet/game.mjs.
+    static func binPoint(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        CGPoint(x: 0.9975 * x + 19.5, y: 1.001 * y - 0.0025 * x - 15)
+    }
+
     func bin(_ number: Int) -> CGPoint {
-        let pos = [(571.0, 216.0), (965.0, 262.0), (1360.0, 312.0)][number]
-        return CGPoint(x: origin.x + shipWidth * pos.0 / 1962, y: origin.y + shipHeight * pos.1 / 801)
+        let pos = [Self.binPoint(571, 216), Self.binPoint(965, 262), Self.binPoint(1360, 312)][number]
+        return CGPoint(x: origin.x + shipWidth * pos.x / 2010, y: origin.y + shipHeight * pos.y / 791)
     }
 }
 

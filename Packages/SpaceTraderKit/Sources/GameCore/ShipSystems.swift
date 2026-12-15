@@ -16,11 +16,10 @@ public enum ShipSystem: String, CaseIterable, Codable, Sendable {
         public let saving: Int
         public let coast: Double
         public let protection: Int
-        public let isDrive: Bool
 
         fileprivate init(
             _ builder: Shipbuilder, _ name: String, _ category: String, _ price: Int,
-            hold: Int = 0, tank: Int = 0, saving: Int = 0, coast: Double = 0, protection: Int = 0, isDrive: Bool = false
+            hold: Int = 0, tank: Int = 0, saving: Int = 0, coast: Double = 0, protection: Int = 0
         ) {
             self.builder = builder
             self.name = name
@@ -31,7 +30,6 @@ public enum ShipSystem: String, CaseIterable, Codable, Sendable {
             self.saving = saving
             self.coast = coast
             self.protection = protection
-            self.isDrive = isDrive
         }
 
         public var effects: String {
@@ -47,10 +45,10 @@ public enum ShipSystem: String, CaseIterable, Codable, Sendable {
 
     public var spec: Specification {
         switch self {
-        case .dart: .init(.kite, "Dart", "Sprint drive", 1_850, saving: 10, coast: -0.32, isDrive: true)
+        case .dart: .init(.kite, "Dart", "Sprint drive", 1_850, saving: 10, coast: -0.32)
         case .longwing: .init(.kite, "Longwing", "Range tanks", 1_250, tank: 16)
         case .stacker: .init(.meridian, "Stacker", "Pallet frame", 2_750, hold: 12)
-        case .relay: .init(.meridian, "Relay", "Hybrid drive", 2_450, saving: 18, isDrive: true)
+        case .relay: .init(.meridian, "Relay", "Hybrid drive", 2_450, saving: 18)
         case .forge: .init(.caldera, "Forge", "Heat recovery", 4_400, saving: 14, protection: 1)
         case .saddle: .init(.caldera, "Saddle", "Cargo pods", 4_800, hold: 20)
         case .rime: .init(.pelagic, "Rime", "Cryo loop", 3_500, saving: 16, protection: 1)

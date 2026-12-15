@@ -6,9 +6,9 @@ Generated with OpenAI’s built-in ImageGen as six transparent PNGs. Keep these 
 
 Inputs in order
 
-1. [Live Tern](../../../SpaceTrader/Assets.xcassets/ship.tern.docked.imageset/ship_tern_docked_v2.png) for the design lineage
-2. [Manta](../../../SpaceTrader/Assets.xcassets/ship.manta.docked.imageset/ship_manta_docked_v2.png) for camera, human scale and pixel rendering
-3. [Massif](../../../SpaceTrader/Assets.xcassets/ship.massif.docked.imageset/ship_massif_docked.png) for structure, wear and visible weight
+1. [Earlier Tern](../../Archive/Hulls/ship_tern_docked_v2.png) for the design lineage
+2. [Manta](../../Archive/Hulls/ship_manta_docked_v2.png) for camera, human scale and pixel rendering
+3. [Massif](../../Archive/Hulls/ship_massif_docked.png) for structure, wear and visible weight
 
 > Use case: stylized-concept. Asset type: production game sprite, a single original working civilian spacecraft for the trading game An Orbit of My Own. Image 1 is the existing Tern shuttle, a design ancestor. Image 2, the Manta, is the primary style reference for proportions of detail, camera, paint and industrial pixel technique. Image 3, the much bigger Massif, is a material and weight reference ONLY. Create a fresh, more habitable, crew-scaled Pelagic TERN passenger shuttle for a design study. Do not put the other ships in the output.
 >

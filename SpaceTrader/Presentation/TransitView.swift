@@ -38,6 +38,9 @@ struct TransitView: View {
                 TravelRadio(state: store.state, name: store.state.player.boardedShip?.displayName.uppercased() ?? "IN TRANSIT",
                             symbol: "location.north.fill")
                 Spacer()
+                if let ship = store.state.player.ownedShips[journey.ship], let hull = store.catalog.hulls[ship.hull] {
+                    ShipPlansButton(hull: hull, ship: ship, catalog: store.catalog, compact: true)
+                }
                 CaptainKey(record: store.state.captain)
                 WireButton(state: store.state, small: true)
             }

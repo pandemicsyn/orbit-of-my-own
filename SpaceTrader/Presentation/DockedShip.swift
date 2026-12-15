@@ -9,6 +9,7 @@ final class DockedShip {
     let aspect: CGFloat
     private let body: SKSpriteNode
     private let source: CGSize
+    private var stands = [DockStand]()
     private var piles = [SKSpriteNode]()
     private var sling = [SKSpriteNode]()
     private var lamps = [SKSpriteNode]()
@@ -16,7 +17,7 @@ final class DockedShip {
     private var lastFill: CGFloat = -1
 
     init(berth: BerthState, art: BerthArt) {
-        let texture = berth.finish.texture ?? art.texture(AssetID(rawValue: berth.finish.asset))
+        let texture = berth.finish.texture() ?? art.texture(AssetID(rawValue: berth.finish.asset))
         source = texture.size()
         let w = source.width, h = source.height
         aspect = w / max(1, h)
@@ -28,61 +29,43 @@ final class DockedShip {
         pool.place(w * 0.47, h * 0.88)
         pool.zRotation = -0.065
 
+let standScale = w / berth.finish.design.berth.width
+        for (index, pad) in berth.finish.design.pads.enumerated() {
+            let head = CGPoint(x: w * pad.x, y: h * pad.y)
+            let stand = DockStand(art: art, ship: node, index: index)
+            stand.node.place(head)
+            stand.node.setScale(standScale)
+            stands.append(stand)
+        }
         if berth.isMassif {
-            for (x, y) in [(317, 653), (713, 708), (1120, 748), (1566, 775)] {
-                contact(art, x: CGFloat(x), y: CGFloat(y), width: 258)
-            }
             holds(art)
-            lamp(art, x: 1715, y: 288, size: 152)
-            lamp(art, x: 140, y: 315, size: 74)
+            lamp(art, x: 1740, y: 268, size: 138)
+            lamp(art, x: 160, y: 321, size: 78)
         } else if berth.hasRoofHatch {
             hatch = PacketHatch(art: art, ship: node, hull: texture)
-            for (x, y) in [(254, 848), (707, 934), (1306, 907)] {
-                contact(art, x: CGFloat(x), y: CGFloat(y), width: 406)
+            lamp(art, x: 1637, y: 590, size: 101, color: BerthArt.warm)
+            lamp(art, x: 983, y: 348, size: 70, color: BerthArt.warm)
+            lamp(art, x: 1393, y: 268, size: 83, color: BerthArt.warm)
+        } else if let item = berth.slingCargo {
+            // Both skids hang behind the two jaws, clear of the utility
+            // under the bow. The first catches on the underside of the truss.
+            for row in 0..<2 {
+                let skid = node.attach(SKSpriteNode(texture: art.load(item)), depth: 0, name: "sling.\(row)")
+                skid.size = CGSize(width: w * 0.381, height: h * 0.239)
+                skid.place(w * 0.428, h * (row == 0 ? 0.569 : 0.789))
+                skid.zRotation = -0.025
+                skid.isHidden = true
+                sling.append(skid)
             }
-            lamp(art, x: 255, y: 330, size: 86)
-            lamp(art, x: 1420, y: 650, size: 126)
-            lamp(art, x: 672, y: 486, size: 110)
-        } else {
-            if let item = berth.slingCargo {
-                // Keep the clamps in front of the load. The top cassette
-                // locks to the truss first, the second hangs below it.
-                for row in 0..<2 {
-                    let skid = node.attach(SKSpriteNode(texture: art.load(item)), depth: 0, name: "sling.\(row)")
-                    skid.size = CGSize(width: w * 0.48, height: h * 0.217)
-                    skid.place(w * 0.519, h * (row == 0 ? 0.56 : 0.745))
-                    skid.zRotation = -0.055
-                    skid.isHidden = true
-                    sling.append(skid)
-                }
-                lamp(art, x: 1022, y: 214, size: 97)
-                lamp(art, x: 432, y: 490, size: 79)
-            }
-            for pad in berth.finish.design.pads {
-                let (x, y, width) = (CGFloat(pad.x), CGFloat(pad.y), CGFloat(pad.width))
-                let foot = art.sprite(AssetManifest.ceresEquipment,
-                                      CGRect(x: 450, y: 478, width: 874, height: 388),
-                                      width: w * width, parent: node, depth: 0)
-                foot.anchorPoint = CGPoint(x: 0.5, y: 1)
-                foot.place(w * x, h * (y - 0.018))
-                contact(art, x: w * x, y: h * (y - 0.018) + foot.size.height * 0.95, width: w * 0.22)
-            }
+            lamp(art, x: 933, y: 253, size: 86)
+            lamp(art, x: 149, y: 327, size: 64)
         }
     }
 
-    private func lamp(_ art: BerthArt, x: CGFloat, y: CGFloat, size: CGFloat) {
-        let light = art.light(BerthArt.cold, size, size * 0.68, parent: node, depth: 3)
+    private func lamp(_ art: BerthArt, x: CGFloat, y: CGFloat, size: CGFloat, color: SKColor = BerthArt.cold) {
+        let light = art.light(color, size, size * 0.68, parent: node, depth: 3)
         light.place(x, y)
         lamps.append(light)
-    }
-
-    private func contact(_ art: BerthArt, x: CGFloat, y: CGFloat, width: CGFloat) {
-        let shadow = art.light(.black, width, width * 0.24, parent: node, depth: -2, shadow: true)
-        shadow.place(x, y)
-        shadow.zRotation = -0.07
-        let reflection = art.light(body.color, width * 0.44, width * 0.20, parent: node, depth: -1)
-        reflection.place(x, y + width * 0.07)
-        reflection.alpha = 0.13
     }
 
     /// Masks follow the four raised steel ribs and the near rim, allowing
@@ -96,7 +79,10 @@ final class DockedShip {
         for (i, outline) in outlines.enumerated() {
             let bin = node.attach(SKCropNode(), depth: 2, name: "bin.\(i)")
             let path = CGMutablePath()
-            path.addLines(between: outline.map { CGPoint(x: $0.0, y: -$0.1) })
+            path.addLines(between: outline.map {
+                let point = BerthFraming.binPoint($0.0, $0.1)
+                return CGPoint(x: point.x, y: -point.y)
+            })
             path.closeSubpath()
             let mask = SKShapeNode(path: path)
             mask.lineWidth = 0
@@ -116,6 +102,7 @@ final class DockedShip {
         node.place(f.origin)
         node.xScale = f.shipWidth / source.width
         node.yScale = f.shipHeight / source.height
+        for stand in stands { stand.layout(floor: (704 - f.origin.y) / node.yScale) }
     }
 
     func draw(fill: CGFloat, time: CGFloat, workLight: CGFloat, alarm: CGFloat, opening: CGFloat) {
@@ -134,14 +121,47 @@ final class DockedShip {
             pile.parent?.isHidden = level == 0
             let x = [578.0, 985, 1369][index]
             let y = [284.0, 330, 377][index]
-            pile.place(x, y + 161 * (1 - sqrt(level)))
+            pile.place(BerthFraming.binPoint(x, y + 161 * (1 - sqrt(level))))
         }
     }
 }
 
-/// The recess of the Cicada illustration is small enough that drawing a
-/// second set of doors over its rim would swim as the scale changes. Slide
-/// the original two halves of the floor out of sight underneath that rim.
+/// The same crosshead, telescopic ram and foot used in the Mining One
+/// drawings. Keep the head on the hull and the foot on the bay floor as
+/// the ship scales to fit a narrower viewport.
+@MainActor
+private final class DockStand {
+    let node: SKNode
+    private let ram, foot, shadow: SKSpriteNode
+
+    init(art: BerthArt, ship: SKNode, index: Int) {
+        let assembly = ship.attach(SKNode(), depth: -1, name: "stand.\(index)")
+        node = assembly
+        func part(_ rect: CGRect, width: CGFloat, name: String) -> SKSpriteNode {
+            let sprite = art.sprite(AssetManifest.ceresEquipment, rect, width: width, parent: assembly, depth: 0, name: name)
+            sprite.anchorPoint.y = 1
+            return sprite
+        }
+        let head = part(CGRect(x: 607, y: 473, width: 562, height: 87), width: 100, name: "crosshead")
+        head.size.height = 16
+        ram = part(CGRect(x: 796, y: 556, width: 181, height: 75), width: 34, name: "ram")
+        ram.place(0, 14)
+        foot = part(CGRect(x: 462, y: 603, width: 851, height: 249), width: 138, name: "foot")
+        foot.size.height = 40
+        shadow = art.light(.black, 230, 44, parent: node, depth: -1, shadow: true)
+    }
+
+    func layout(floor: CGFloat) {
+        let clearance = (floor + node.position.y) / node.yScale
+        let footY = clearance - foot.size.height
+        foot.place(0, footY)
+        ram.size.height = max(3, footY - 10)
+        shadow.place(0, clearance - 2)
+    }
+}
+
+/// The Cicada's dorsal plate sits between the aft pallet rack and scanner.
+/// Slide the painted halves into the surrounding roof as the case descends.
 @MainActor
 private final class PacketHatch {
     private let well: SKCropNode
@@ -150,32 +170,30 @@ private final class PacketHatch {
     init(art: BerthArt, ship: SKNode, hull: SKTexture) {
         well = ship.attach(SKCropNode(), depth: 2, name: "hatch")
         let path = CGMutablePath()
-        let floor = [(948, 218), (984, 211), (1010, 205), (1040, 205), (1139, 218),
-                     (1144, 222), (1119, 234), (1095, 237), (1004, 228), (961, 223)]
+        let floor = [(1069, 261), (1099, 236), (1175, 240), (1144, 266)]
         path.addLines(between: floor.map { CGPoint(x: $0, y: -$1) })
         path.closeSubpath()
         let opening = SKShapeNode(path: path)
         opening.lineWidth = 0
         opening.fillColor = .white
         well.maskNode = opening
-        let dark = SKSpriteNode(color: .black, size: CGSize(width: 204, height: 36))
-        well.attach(dark, depth: 0).place(1046, 221)
-        glow = art.light(BerthArt.warm, 211, 67, parent: well, depth: 1)
-        glow.place(1046, 234)
-        // The doors slide out of this particular ship's painted floor.
+        let dark = SKSpriteNode(color: .black, size: CGSize(width: 112, height: 38))
+        well.attach(dark, depth: 0).place(1121, 251)
+        glow = art.light(BerthArt.warm, 106, 42, parent: well, depth: 1)
+        glow.place(1121, 263)
         func door(_ x: CGFloat) -> SKSpriteNode {
-            let rect = CGRect(x: x, y: 203, width: 102, height: 36)
+            let rect = CGRect(x: x, y: 232, width: 56, height: 38)
             return SKSpriteNode(texture: art.region(rect, in: hull))
         }
-        left = well.attach(door(944), depth: 2)
-        right = well.attach(door(1046), depth: 2)
+        left = well.attach(door(1065), depth: 2)
+        right = well.attach(door(1121), depth: 2)
     }
 
     func open(_ fraction: CGFloat) {
         well.isHidden = fraction <= 0
         guard !well.isHidden else { return }
-        left.place(995 - 102 * fraction, 221 - 10 * fraction)
-        right.place(1097 + 102 * fraction, 221 + 10 * fraction)
-        glow.alpha = 0.66 * fraction
+        left.place(1093 - 56 * fraction, 251 - 4 * fraction)
+        right.place(1149 + 56 * fraction, 251 + 4 * fraction)
+        glow.alpha = 0.72 * fraction
     }
 }

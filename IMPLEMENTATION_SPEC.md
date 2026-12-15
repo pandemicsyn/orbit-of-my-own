@@ -232,7 +232,7 @@ Code requests semantic asset identifiers and should not depend on generated file
 - `port.ceres.mining.background`
 - `port.ceres.mining.foreground`
 - `ship.cicada.docked`
-- `ship.cicada.map-icon`
+- `ship.cicada.refits`
 - `character.ceres.trade-authority`
 - `body.earth.surface`
 - `body.mars.surface`

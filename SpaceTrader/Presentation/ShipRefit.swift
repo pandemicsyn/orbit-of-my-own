@@ -105,7 +105,7 @@ struct ShipRefit: View {
             let height = wide ? min(225, max(174, harbor.height * 0.26)) : min(162, max(120, harbor.height * 0.20))
             let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             layout {
-                InspectionBay(ship: preview, hull: hull, detail: previewTitle, height: height, site: previewSite)
+                InspectionBay(harbor: harbor, ship: preview, hull: hull, detail: previewTitle, height: height, site: previewSite)
                 if wide {
                     Rectangle().fill(PortPalette.seam).frame(width: 1, height: height)
                     comparison(summary: true)
@@ -142,8 +142,8 @@ struct ShipRefit: View {
 
     private var previewSite: ShipDesign.Hardpoint? {
         switch rack {
-        case .builder: (part ?? ship.system).flatMap { hull.design.placement(for: $0) }
-        case .utility: hull.design.utilityMount
+        case .builder: (part ?? ship.system).flatMap { hull.design.plan?.systems[$0] }
+        case .utility: (utility ?? ship.fitting).flatMap { hull.design.plan?.utilities[$0] }
         case .service: nil
         }
     }
@@ -169,7 +169,9 @@ struct ShipRefit: View {
                 let installed = ship.system == option
                 let price = state.installation(option, on: ship, at: port, model: hull)
                 let status = price.status(installed: installed, stored: stored)
-                partButton(asset: option.asset, name: option.spec.name, status: status, selected: part == option) {
+                partButton(asset: option.asset, name: option.spec.name, status: status,
+                           sample: ship.configured(system: option), site: hull.design.plan?.systems[option],
+                           selected: part == option) {
                     part = option
                 }
             }
@@ -179,6 +181,9 @@ struct ShipRefit: View {
             rigging(state.installation(part, on: ship, at: port, model: hull))
             Text("\(spec.category)   ·   \(spec.effects)").font(.callout.bold()).foregroundStyle(PortPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
+            if let site = hull.design.plan?.systems[part] {
+                Text(site.note).font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            }
             if !catalog.suppliers(of: part).contains(port), harbor.player.storedSystem(part, at: port) == 0, ship.system != part {
                 let dealers = harbor.ports.filter { catalog.suppliers(of: part).contains($0) }
                 AccountLine("Stocked at", dealers.map(catalog.portName).joined(separator: " / "), color: PortPalette.brass)
@@ -201,7 +206,9 @@ struct ShipRefit: View {
                 let stored = harbor.player.stored(item, at: port)
                 let price = state.installation(item, on: ship, at: port, model: hull)
                 let status = price.status(installed: item == ship.fitting, stored: stored)
-                partButton(asset: item.rawValue, name: item.title, status: status, selected: utility == item) {
+                partButton(asset: item.rawValue, name: item.title, status: status,
+                           sample: ship.configured(with: item), site: hull.design.plan?.utilities[item],
+                           selected: utility == item) {
                     utility = item
                 }
             }
@@ -211,6 +218,9 @@ struct ShipRefit: View {
         }
         if let old = ship.fitting {
             clearButton("Store \(old.title) at \(harbor.location)", selected: utility == nil) { utility = nil }
+        }
+        if let utility, let site = hull.design.plan?.utilities[utility] {
+            Text(site.note).font(.callout).foregroundStyle(PortPalette.secondaryInk)
         }
         capacityLine
     }
@@ -237,19 +247,20 @@ struct ShipRefit: View {
             .accessibilityIdentifier("hangar.remove")
     }
 
-    private func partButton(asset: String, name: String, status: String, selected: Bool,
-                            action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func partButton(asset: String, name: String, status: String, sample: ShipState,
+                            site: ShipDesign.Hardpoint?, selected: Bool, action: @escaping () -> Void) -> some View {
+        let artwork = InstallationDetail(finish: ShipFinish(hull, ship: sample), site: site, fallback: asset)
+        return Button(action: action) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    Image(asset).resizable().interpolation(.high).scaledToFit().frame(width: wide ? 112 : 82, height: wide ? 64 : 56)
+                    artwork.frame(width: wide ? 112 : 82, height: wide ? 64 : 56)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(name).font(.headline)
                         Text(status).font(.system(.callout, design: .monospaced, weight: .bold))
                     }.fixedSize()
                 }
                 VStack(spacing: 4) {
-                    Image(asset).resizable().interpolation(.high).scaledToFit().frame(height: 45)
+                    artwork.frame(height: 45)
                     Text(name).font(.callout.bold())
                     Text(status).font(.system(.caption, design: .monospaced, weight: .bold))
                 }.lineLimit(1).minimumScaleFactor(0.8)
@@ -343,6 +354,36 @@ struct ShipRefit: View {
             Label(issue?.message ?? "Work unavailable", systemImage: complete ? "checkmark.seal" : "info.circle")
                 .font(.callout.bold()).foregroundStyle(complete ? PortPalette.good : PortPalette.brass)
                 .frame(minHeight: 35)
+        }
+    }
+}
+
+/// Show the actual assembly against its load-bearing structure. A loose
+/// inventory icon remains useful for a ship without an exterior drawing.
+private struct InstallationDetail: View {
+    let finish: ShipFinish
+    let site: ShipDesign.Hardpoint?
+    let fallback: String
+
+    var body: some View {
+        if let plan = finish.design.plan, let layer = site?.layer,
+           let image = ShipPainter.image(finish, maxWidth: 1_024) {
+            GeometryReader { proxy in
+                let width = proxy.size.width, height = proxy.size.height
+                let scale = min(width / (CGFloat(layer.width) * 1.12), height / (CGFloat(layer.height) * 1.16))
+                let x = CGFloat(layer.x) + CGFloat(layer.width) / 2
+                let y = CGFloat(layer.y) + CGFloat(layer.height) / 2
+                Image(decorative: image, scale: 1).resizable().interpolation(.high)
+                    .frame(width: plan.width * scale, height: plan.height * scale)
+                    .position(x: width / 2 + (plan.width / 2 - x) * scale,
+                              y: height / 2 + (plan.height / 2 - y) * scale)
+            }
+            .clipped().background(PortPalette.deepSteel.opacity(0.85))
+            .clipShape(ClippedPlate(cut: 5))
+            .overlay { ClippedPlate(cut: 5).stroke(PortPalette.seam) }
+            .accessibilityHidden(true)
+        } else {
+            Image(fallback).resizable().interpolation(.high).scaledToFit()
         }
     }
 }

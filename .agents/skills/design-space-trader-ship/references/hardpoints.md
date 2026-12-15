@@ -19,39 +19,34 @@ Use the crew door, a maintenance sill or an existing panel seam for scale. The f
 Classify the change by its physical effect before asking for art.
 
 - An **internal** change can leave the hull intact. Expose a vent, sensor or service hatch only when it has a purpose.
-- A **recessed** change can replace one face in a panel. Use the existing measured aperture and the helper below.
-- A **structural** change replaces or extends a section of this particular ship. Name the roots on solid structure and the space the addition will occupy. For instance a Tern pannier hangs from two locks on the keel. Its brackets take the load, its shadow meets the beam and its volume lies outside the original silhouette. A Manta would need a separately drawn installation that suits its split booms.
+- A **recessed** change can replace one face in a panel. Measure the panel opening and locate its fixed roots.
+- A **structural** change replaces or extends a section of this particular ship. Name the roots on solid structure and the space the addition will occupy. For instance a Tern pannier hangs from two locks on the keel. Its brackets take the load, its shadow meets the beam and its volume lies outside the original silhouette. The Manta has a different installation that suits its split booms.
 
 Register every change to one untrimmed master with room for the largest combination. Keep the bow, pilot, airlock, drive bells and lights fixed. Ask for an edit of the stock art, changing one area only. Keep separate artwork for the new working volume, its joint and any structure in front. In a study, a registered section containing all three can replace that region. Check the join on a bright and dark field. Never paste an inventory icon over paint or stretch a generic rectangle to make a tank. Never clip a projecting cargo pod to the old hull alpha.
 
-The current game renderer supports **recessed faces only**. A structural study belongs outside the game asset catalog. For production, define clearances, attachment roots, allowed silhouette changes and occlusion per hull. Add rendering and regression coverage for the new outlines, paint and feet before replacing playable art. Check both slots together, with the crew spaces preserved. Keep the solid-support test on the attachment roots. Its old perimeter test applies to recessed parts only.
+## Measure on the final frame
 
-## Two recessed examples in the live game
+Start with the [fleet sources](../../../../ArtSource/Studies/Fleet/README.md#exporting-for-the-game). `plates.js` records an untrimmed drawing, a viewing box and replacement outlines. Preserve space around the entire silhouette at the largest combined fit. The final frame begins at the viewing box’s upper left. Subtract its left and top from each drawing point before measuring the roots, hatch or socket.
 
-- **Manta.** Rime or Hadal occupies the lower, near-side drive's existing radiator aperture. The utility replaces a narrow service plate on that same boom further forward. The open fork, observation windows and upper docking collar remain clear. A fan across the gap or cylinders hanging from the passenger gallery fail.
-- **Tern.** The lower engine grille accepts the system. The utility sits behind a keel access face below the windows, forward of the airlock. The side door and fuel port remain usable.
+Each named hardpoint in `ShipDesign.Plan` has a note, a layer and one or more load-bearing roots. Each root must land on opaque pixels on **both** the stock ship and its registered fitting. Mark a root on every independent branch. A fork needs two. A rack with two suspension locks needs both locks.
 
-For other ships, read the named sites in `ShippingNetwork.models`. Compare builder signatures and physical exceptions in [the design guide](design-language.md). The Yoke's lift frame, Massif's moving bin edges and Cicada's sliding roof hatch all need explicit clearance. The original in-game Petrel still needs its center clear. For the [new Petrel study](../../../../ArtSource/Studies/Fleet/README.md#pelagic-orbital), check the aft service deck and the two fixed keel sockets instead.
+- On **Tern**, Rime and Hadal use the pad above the aft drives. Separate keel yokes carry two freight cases or the auxiliary bottle. The airlock and lower window sill remain clear.
+- On **Manta**, the system follows the upper boom. A rack or tank hangs from the gallery sill. Leave the open fork, cabin windows and docking collar visible.
+- On **Petrel**, the aft service deck sits behind the raised wheelhouse. Both utility sockets are below the lounge. Keep one continuous pressure hull.
 
-## Measure from the final sprite
-
-In `Packages/SpaceTraderKit/Sources/GameCore/ShipDesign.swift`, `Hardpoint` records a name, center x and y, width, height, drop and lean. Coordinates start at the upper left of the **untrimmed** PNG. Horizontal distances divide by its width. Vertical distances divide by its height. Drop is the y change from left to right. Lean is the x change from top to bottom. Both offsets are fractions of the source dimensions. A landing `Pad` is independent.
-
-Mark the top left, top right and bottom left **in that order**. The fourth corner completes the parallelogram. The helper accepts source pixels including the margin. Run from the checkout root on a Mac.
+Check points on the framed PNG with the repository helper. It prints entries for `fixtures.mjs` after checking the nine-pixel square around each point. The examples refer to the current Manta and Tern.
 
 ```sh
 measure=.agents/skills/design-space-trader-ship/scripts/measure.swift
-hull=SpaceTrader/Assets.xcassets/ship.manta.docked.imageset/ship_manta_docked_v2.png
-swift "$measure" "$hull" system "Aft radiator bay" 128 411 254 415 128 503
-swift "$measure" "$hull" utility "Near drive boom" 464 468 648 477 464 509
+assets=SpaceTrader/Assets.xcassets
+swift "$measure" "$assets/ship.manta.docked.imageset/ship_manta_docked.png" rime 381 183 749 241
+swift "$measure" "$assets/ship.tern.docked.imageset/ship_tern_docked.png" freight 672 577 1437 577
 ```
-
-The output is a Swift initializer for `systemMount`, `driveMount` or `utilityMount`. The helper samples the whole proposed face on the original alpha channel. Check the rounded values again in the native tests. A large hole, partial alpha or a flipped face should fail. A painted window may pass, so also inspect the sprite. Remeasure after a change in silhouette, aspect, margin or framing.
 
 ## Wire and check
 
-1. Set the sites on the model's `design` in `Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift`. Name each panel as a mechanic would. The name appears on the Refit locator. Drives resolve through `driveMount`, other builder systems through `systemMount`, and either utility through `utilityMount`. Empty slots leave the factory art visible. A new internal-only or external silhouette-changing part needs an explicit presentation decision.
-2. The installed faces live in `ship.installed-equipment`. `SpaceTrader/Presentation/ShipFinish.swift` projects each onto its own plane after livery painting, with the original hull alpha. A new part needs an installed face and a separate inventory icon. For a genuinely projecting part, author a hull-specific silhouette, brackets and occlusion, then extend the renderer and its tests. Never enlarge an inventory icon to serve as the mounted art.
-3. Check catalog support, angle, corners, rig clearance and simultaneous occupancy with `swift test --package-path Packages/SpaceTraderKit --filter GameContentTests`. Follow `BUILDING.md` for isolated Mac and iPad tests. The native `CeresTests.fittedHardwareHasSolidSupportOnEveryHull` checks the supporting pixels, the visible change inside the guide and a perimeter just outside it, with each fitting alone and in every available pair. Check test counts before reporting success.
-4. Use **Hangar → Refit** and tap the named location to show the footprint. On the Mac development build, **Dock Tour → Workshop → Compare hulls → Mount guides** draws both projected faces. Compare factory, each fitting alone and all legal pairs in neutral and bright liveries. Also check a small ship list, the live dock with the fuel rig, the landing feet, animation extremes and the map. A separate plan-view icon has its own camera.
-5. Diagnose failures at the source. If occupied panels share space, move a site. If artwork floats, crosses a hinge or obscures a window, remeasure or redraw the support. Clipping a misplaced icon to opaque pixels cannot establish structural support.
+1. Follow [Adding a ship](../../../../ADDING_SHIPS.md#2-supply-the-art). Register new drawing sources, conversion masks, rooms, measured contacts and support heads. The export writes the native index and the per-hull sheets. Keep the full working drawings out of the app bundle.
+2. [ShipPainter](../../../../SpaceTrader/Presentation/ShipFinish.swift) draws the builder assembly and utility at their registered coordinates, grades the exterior, then opens the inhabited volume. Only the cutaway is constrained by the exterior alpha. Card details and the workshop guide use the same layer and roots.
+3. Run the Swift catalog checks and [isolated native tests](../../../../BUILDING.md#isolated-native-tests). Check empty and loaded hulls, both slots alone and together, paint and cutaways. The Yoke’s moving load, Massif’s bin edges and Cicada’s sliding hatch need explicit clearance.
+4. In **Hangar → Refit** select a part and tap its location. Compare the markers with visible brackets. In the Mac Dock Tour use **Workshop → Compare hulls → Mount guides**. Inspect the ship in **Ship plans** with the markers hidden and tap every room on the cutaway.
+5. If a root misses its support, remeasure the structural connection or redraw it. If a part covers a window, moves the nose, fills a gap or interferes with a second installation, revise the donor or seam mask and repeat the checks.

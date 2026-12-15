@@ -166,8 +166,8 @@ struct GameContentTests {
         }
         let cicada = try #require(catalog.hulls[.cicada])
         #expect(cicada.builder == .meridian && cicada.design.rig == .packetHatch)
-        #expect(cicada.design.landed == AssetManifest.cicadaLanded.rawValue)
-        #expect(cicada.design.mapIcon == AssetManifest.cicadaMapIcon.rawValue)
+        // The dock, yard and flight marker all use the same refittable side view.
+        #expect(cicada.design.landed == nil && cicada.design.mapIcon == nil)
     }
 
     @Test func eachShipDeclaresAUsableWorkshopAndBerth() throws {
@@ -192,8 +192,8 @@ struct GameContentTests {
             #expect([berth.hatchX, berth.hatchY, berth.socketX, berth.socketY].allSatisfy { (0...1).contains($0) })
             #expect(design.pads.count >= 2 && Set(design.pads.map(\.x)).count == design.pads.count)
             for pad in design.pads {
-                #expect((0...1).contains(pad.y) && pad.width > 0)
-                #expect(pad.x >= pad.width / 2 && pad.x + pad.width / 2 <= 1)
+                #expect((0...1).contains(pad.y))
+                #expect((0...1).contains(pad.x))
             }
             for part in model.systems {
                 #expect(part.spec.price > 0 && part.spec.builder == model.builder)
@@ -203,34 +203,48 @@ struct GameContentTests {
         }
     }
 
-    @Test func upgradeBaysStayOnSeparateSurfacesAndClearOfDockEquipment() throws {
+    @Test func eachSaleableFittingHasItsOwnRegisteredStructure() throws {
         let catalog = GameContent.coreLoop.catalog
-        #expect(AssetManifest.all.contains(AssetManifest.installedEquipment))
-        func bounds(_ slot: ShipDesign.Hardpoint) -> (x: ClosedRange<Double>, y: ClosedRange<Double>) {
-            let dx = (slot.width + abs(slot.lean)) / 2
-            let dy = (slot.height + abs(slot.drop)) / 2
-            return ((slot.x - dx)...(slot.x + dx), (slot.y - dy)...(slot.y + dy))
-        }
+        var sheets = Set<String>()
         for hull in catalog.hulls.values {
-            let design = hull.design
-            let utility = try #require(design.utilityMount, "\(hull.displayName) needs a utility hardpoint")
-            var sites = Set([utility])
-            for part in hull.systems {
-                let site = try #require(design.placement(for: part), "\(hull.displayName) needs a site for \(part.spec.name)")
-                let systemBay = bounds(site)
-                let utilityBay = bounds(utility)
-                #expect(!systemBay.x.overlaps(utilityBay.x) || !systemBay.y.overlaps(utilityBay.y), "\(hull.displayName) · \(part.spec.name)")
-                sites.insert(site)
+            let plan = try #require(hull.design.plan, "\(hull.displayName) needs a drawing")
+            #expect(sheets.insert(plan.sheet).inserted)
+            #expect(AssetManifest.all.contains(AssetID(rawValue: plan.sheet)))
+            #expect(plan.metres > 0 && plan.span > 0 && plan.span <= plan.width)
+            #expect(!plan.story.isEmpty && !plan.rooms.isEmpty)
+            #expect(Set(plan.rooms.map(\.title)).count == plan.rooms.count)
+            for room in plan.rooms {
+                #expect(!room.note.isEmpty && !room.title.isEmpty)
+                #expect((0..<plan.width).contains(room.x) && (0..<plan.height).contains(room.y))
+                #expect(room.width > 0 && room.width <= plan.width)
+            }
+            #expect(Set(plan.systems.keys) == Set(hull.systems))
+            #expect(Set(plan.utilities.keys) == Set(UtilityFitting.allCases))
+            let sites = Array(plan.systems.values) + Array(plan.utilities.values)
+            let layers = sites.map(\.layer) + [plan.deck]
+            #expect(Set(layers).count == layers.count)
+            for layer in layers {
+                #expect(layer.width > 0 && layer.height > 0)
+                #expect(layer.x >= 0 && Double(layer.x + layer.width) <= plan.width)
+                #expect(layer.y >= 0 && Double(layer.y + layer.height) <= plan.height)
+                for other in layers where layer != other {
+                    let beside = layer.left + layer.width <= other.left || other.left + other.width <= layer.left
+                    let above = layer.top + layer.height <= other.top || other.top + other.height <= layer.top
+                    #expect(beside || above, "\(plan.sheet) has overlapping crops")
+                }
             }
             for site in sites {
-                let note = "\(hull.displayName) · \(site.name)"
-                #expect(!site.name.isEmpty)
-                #expect(site.width > 0 && site.height > 0 && site.width * site.height > site.drop * site.lean, "\(note)")
-                #expect(site.corners.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) }, "\(note)")
-                let footprint = bounds(site)
-                let berth = design.berth
-                #expect(!footprint.x.contains(berth.socketX) || !footprint.y.contains(berth.socketY), "\(note) blocks the fuel line")
-                #expect(!footprint.x.contains(berth.hatchX) || !footprint.y.contains(berth.hatchY), "\(note) blocks the crane")
+                #expect(!site.name.isEmpty && !site.note.isEmpty && !site.roots.isEmpty)
+                for root in site.roots {
+                    let layer = site.layer
+                    #expect((layer.x..<(layer.x + layer.width)).contains(Int(root.x)))
+                    #expect((layer.y..<(layer.y + layer.height)).contains(Int(root.y)))
+                }
+            }
+            for system in plan.systems.values {
+                for fitting in plan.utilities.values {
+                    #expect(Set(system.roots).isDisjoint(with: fitting.roots))
+                }
             }
         }
     }

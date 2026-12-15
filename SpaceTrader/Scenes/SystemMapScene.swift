@@ -389,8 +389,11 @@ final class SystemMapScene: SKScene {
         addRouteNode(flown)
 
         let finish = course?.markerAsset
-        let texture = finish?.texture ?? SKTexture(imageNamed: finish?.asset ?? AssetManifest.cicadaMapIcon.rawValue)
-        texture.filteringMode = .nearest
+        // Downsample the full refit once. Nearest-neighbor sampling the
+        // 2K plate directly made thin forks shimmer as the marker rotated.
+        let texture = finish?.texture(maxWidth: 192) ?? SKTexture(imageNamed: finish?.asset ?? AssetManifest.cicadaDocked.rawValue)
+        texture.filteringMode = .linear
+        texture.usesMipmaps = true
         let diameter = max(32, 44 * projection.scale)
         let ratio = texture.size().height / max(1, texture.size().width)
         let marker = SKSpriteNode(texture: texture, size: CGSize(width: diameter, height: diameter * ratio))
@@ -426,7 +429,7 @@ final class SystemMapScene: SKScene {
     }
 
     private var markerHeading: CGFloat {
-        guard let marker = course?.markerAsset, marker.asset != marker.design.mapIcon else { return .pi / 4 }
+        if let marker = course?.markerAsset, marker.asset == marker.design.mapIcon { return .pi / 4 }
         return -0.14
     }
 

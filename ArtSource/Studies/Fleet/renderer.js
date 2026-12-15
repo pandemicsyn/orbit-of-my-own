@@ -4,8 +4,8 @@ const ShipArt = (() => {
   // bundle.mjs replaces this empty table in the portable edition.
   const embedded = {};
   const originals = {
-    manta:'../../../SpaceTrader/Assets.xcassets/ship.manta.docked.imageset/ship_manta_docked_v2.png',
-    massif:'../../../SpaceTrader/Assets.xcassets/ship.massif.docked.imageset/ship_massif_docked.png'
+    manta:'../../Archive/Hulls/ship_manta_docked_v2.png',
+    massif:'../../Archive/Hulls/ship_massif_docked.png'
   };
   function sources(id) {
     if (id === 'tern') {
@@ -103,5 +103,5 @@ const ShipArt = (() => {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(source, (w - source.width*k)/2, (h - source.height*k)/2, source.width*k, source.height*k);
   }
-  return { sources, loadImage, load, canvas, render, contain };
+  return { sources, loadImage, load, canvas, overlay, render, contain };
 })();

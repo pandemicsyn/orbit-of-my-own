@@ -198,10 +198,11 @@ struct BerthPanorama: View {
     var departure: GameTime?
     var design: ShipDesign?
     var catalog = GameContent.newCareer.catalog
+    var paint: ShipLivery?
 
     var body: some View {
         if let berth = BerthState(station: station, asset: asset, ship: ship, state: state, departure: departure,
-                                  design: design, catalog: catalog) {
+                                  design: design, catalog: catalog, paint: paint) {
             // A dealer can switch ports in place. Keep the SKView through
             // trades and resizes, and replace the whole set on a port change.
             LiveBerth(berth: berth, signal: signal).id(station.id)
@@ -211,7 +212,7 @@ struct BerthPanorama: View {
                 if let image = station.visualIdentity.backgroundAssetName {
                     Image(image).resizable().scaledToFill()
                 }
-                ShipPortrait(finish: ShipFinish(asset: asset, design: design ?? ShipDesign(), ship: ship)).padding()
+                ShipPortrait(finish: ShipFinish(asset: asset, design: design ?? ShipDesign(), ship: ship, paint: paint)).padding()
             }
             .clipped().accessibilityHidden(true)
         }

@@ -37,7 +37,6 @@ public enum AssetManifest {
     public static let lanternClaim = AssetID(rawValue: "body.lantern.surface")
     public static let ceresPortForeground = AssetID(rawValue: "port.ceres.mining.foreground")
     public static let ceresVault = AssetID(rawValue: "port.ceres.vault")
-    public static let cicadaLanded = AssetID(rawValue: "ship.cicada.landed")
     public static let massifLanded = AssetID(rawValue: "ship.massif.landed")
     public static let ceresHoist = AssetID(rawValue: "port.ceres.hoist")
     public static let ceresCoupler = AssetID(rawValue: "port.ceres.coupler")
@@ -62,7 +61,6 @@ public enum AssetManifest {
     public static let swiftDocked = AssetID(rawValue: "ship.swift.docked")
     public static let caravelDocked = AssetID(rawValue: "ship.caravel.docked")
     public static let starlinerDocked = AssetID(rawValue: "ship.starliner.docked")
-    public static let cicadaMapIcon = AssetID(rawValue: "ship.cicada.map-icon")
     public static let ceresTradeAuthority = AssetID(rawValue: "character.ceres.trade-authority")
     public static let marsTradeAuthority = AssetID(rawValue: "character.mars.trade-authority")
     public static let earthLunaTradeAuthority = AssetID(rawValue: "character.earth-luna.trade-authority")
@@ -91,7 +89,6 @@ public enum AssetManifest {
     public static let passengerPortraits = PassengerProfile.all.map(\.art)
     public static let captainPortraits = CaptainPortrait.allCases.map { $0.art }
 
-    public static let installedEquipment = AssetID(rawValue: "ship.installed-equipment")
     public static let shipSystems = ShipSystem.allCases.map { AssetID(rawValue: $0.asset) }
     public static let bulletins = WorldEventKind.allCases.map { AssetID(rawValue: $0.art) }
 
@@ -99,14 +96,13 @@ public enum AssetManifest {
     /// along. A standard side view can serve as its own map and dock art.
     public static func shipArt(in catalog: GameCatalog) -> [AssetID] {
         let names = catalog.hulls.values.flatMap { model in
-            [model.asset, model.design.landed, model.design.mapIcon].compactMap { $0 }
+            [model.asset, model.design.landed, model.design.mapIcon, model.design.plan?.sheet].compactMap { $0 }
         }
         return Set(names).sorted().map { AssetID(rawValue: $0) }
     }
 
     public static let all: [AssetID] = [
         starlinerDocked,
-        installedEquipment,
         freightRack,
         auxiliaryTank,
         lanternCutter, lanternBoss, lanternClaim,

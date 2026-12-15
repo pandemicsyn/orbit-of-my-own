@@ -1,6 +1,6 @@
 # Pelagic Orbital Tern
 
-An interactive study of one Starline Shuttle, four bespoke fittings and the inhabited volume that stays put when a ship changes jobs. The study lives outside the app. The Tern you can buy in the game still uses its existing sprite, mounts and docking rig.
+An interactive study of one Starline Shuttle, four bespoke fittings and the inhabited volume that stays put when a ship changes jobs. The [fleet exporter](../Fleet/README.md#exporting-for-the-game) registers these drawings for the playable Tern and its four conversions.
 
 Open [index.html](index.html) in a browser with this folder intact. It runs locally without a web server. To make a single file for another device, run `node ArtSource/Studies/Tern/bundle.mjs` from the repository root. The result is `build/verification/Tern/Tern.html`. There are no dependencies beyond Node for that optional packaging step.
 

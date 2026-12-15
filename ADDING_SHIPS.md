@@ -1,6 +1,6 @@
 # Adding a ship
 
-An ordinary hull needs one Swift declaration and one transparent sprite. The hull declares how it flies, who sells it and where hardware fits. Each physical ship keeps its own name, registration, equipment, condition, cargo and history. Never use its name or its model as the key for a captain’s property.
+A playable hull combines one Swift declaration with a registered set of drawings. The hull declares how it flies, who sells it and where hardware fits. Each physical ship keeps its own name, registration, equipment, condition, cargo and history. Never use its name or its model as the key for a captain’s property.
 
 For a new design or a redraw, start with the [ship design skill](.agents/skills/design-space-trader-ship/SKILL.md). Choose a [builder and class](.agents/skills/design-space-trader-ship/references/design-language.md) and reserve solid panels for the two upgrades before generating the sprite.
 
@@ -58,30 +58,18 @@ To reassign an existing hull, keep its ID and art, change its builder and review
 
 ## 2. Supply the art
 
-Follow the [ship reference](ArtSource/SHIPS.md). Keep the bow facing right, show a little roof and leave transparent margins. The standard dock supplies landing feet, shadows and lighting.
+Use the [fleet sources](ArtSource/Studies/Fleet/README.md#exporting-for-the-game) and [design guide](.agents/skills/design-space-trader-ship/references/design-language.md). Show a little roof with the bow facing right. Leave space for the largest fittings. The dock supplies the stands, shadows and work lighting.
 
-1. Add `SpaceTrader/Assets.xcassets/ship.sparrow.docked.imageset` with a universal 1x transparent PNG and a Contents.json matching [the Mule](SpaceTrader/Assets.xcassets/ship.mule.docked.imageset/Contents.json).
-2. Record the artwork and source in [asset-manifest.json](ArtSource/asset-manifest.json). The app’s [AssetManifest](Packages/SpaceTraderKit/Sources/GameContent/AssetManifest.swift) discovers the ship, dock and map assets from the catalog. No parallel list of ship IDs is needed.
-3. The ID `hull.sparrow` automatically resolves to `ship.sparrow.docked`. Supply `asset` for a different name. Add a [ShipDesign](Packages/SpaceTraderKit/Sources/GameCore/ShipDesign.swift) with the [measured hardpoints](.agents/skills/design-space-trader-ship/references/hardpoints.md) for every compatible part. All sprite positions include transparent margins. Measure from the upper left and divide x by image width and y by image height.
-
-```swift
-design: .init(
-    plating: .cobalt,
-    systemMount: .init("Aft container frame", 0.356, 0.652, 0.151, 0.175, drop: 0.018),
-    driveMount: .init("Lower drive casing", 0.147, 0.571, 0.092, 0.102, drop: 0.012),
-    utilityMount: .init("Forward container frame", 0.605, 0.678, 0.148, 0.171, drop: 0.017),
-    pads: ShipDesign.stance(0.71, 0.80, 0.83, 0.80),
-    berth: .init(774, 673, hatch: (0.43, 0.245), socket: (0.75, 0.58))
-)
-```
-
-These example measurements fit the Mule. Adjust them for the new silhouette.
+1. Add the stock, conversion and cutaway drawings, room notes and measurements to the fleet study. Verify each builder part with both utilities. Include all of the intended supports, feeds and mounting hardware in the drawing. Keep loose inventory icons separate.
+2. Register [attachment points](.agents/skills/design-space-trader-ship/references/hardpoints.md), support heads, hatch and fuel socket. Run `node ArtSource/Studies/Fleet/game.mjs` from the checkout with Playwright and Chromium available. This writes the two universal 1x image sets per hull, [the asset record](ArtSource/asset-manifest.json) and [the Swift index](Packages/SpaceTraderKit/Sources/GameContent/FleetArt.swift). Commit the results so game builds need only Xcode.
+3. Set the model’s design. For example, the Mule uses `design: .init(plan: .mule, plating: .cobalt)`. A new `hull.sparrow` uses `.sparrow`, `ship.sparrow.docked` and `ship.sparrow.refits`. [AssetManifest](Packages/SpaceTraderKit/Sources/GameContent/AssetManifest.swift) discovers the images from the model. The economy and equipment specifications stay in Swift.
 
 | Field | What to check |
 | --- | --- |
 | `plating` | The [material filter](SpaceTrader/Presentation/ShipFinish.swift) targets cool metal with `.alloy`, blue panels with `.cobalt`, pale and red ceramic with `.ceramic`, white and teal with `.enamel`, or rust and ochre with `.industrial`. Check lights and shadows on both dark and bright paint. |
-| `systemMount`, `driveMount`, `utilityMount` | Give each a name, center x, center y, width, height and optional drop and lean. The drive and non-drive systems are alternatives. Either must fit alongside the utility. Keep the hardware entirely on one structural face, clear of glass, running gear, the hatch and the fuel socket. |
-| `pads` | Use `ShipDesign.stance` for a conventional four-point cargo deck. Otherwise supply an array of normalized `(x, y, width)` mounts for the actual contact points, as on the two-foot Petrel. |
+| `plan.systems`, `plan.utilities` | Each fitted part has a named hardpoint, a note, one or more solid roots and a registered section of the ship’s atlas. Check both slots together and keep the airlock, glass, moving cargo and service connections clear. |
+| `plan.deck`, `plan.rooms` | Mark room centers and detail widths in drawing pixels. Check the pressure section in factory paint, a custom color and a complete build. Verify the stock length against the visible span in **To scale**. |
+| `plan.pads` | Each head engages the hull at a fixed point. The dock extends a ram to the floor. Verify both the stock hull and the deepest rack. |
 | `berth` | Width and bottom in dock scene coordinates. The crane follows the normalized hatch point and the pump follows the normalized socket. |
 | `rig`, `landed`, `mapIcon` | The standard rig handles most hulls. `.packetHatch` animates the Cicada roof, `.oreBins` fills the Massif bins, and `.liftFrame` shows loads in the Yoke’s open bay. A separate landed view or map sprite is optional. |
 | `cabin` | Defaults to the maker’s sound. `.twoSeat`, `.touring` and `.openFrame` are the Pipit, Petrel and Yoke. `.lightFreight` preserves the original Cicada mix. |
@@ -95,13 +83,13 @@ swift test -c release --package-path Packages/SpaceTraderKit \
 
 The [ownership suite](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipOwnershipTests.swift) injects a new hull into a copy of the catalog. It buys one used, changes name and paint, services and refits it, fills the new capacity and flies the quoted route. It checks the actual fuel, arrival, registration and log after a save and reload. A second variant exercises a restricted mount.
 
-- In the [Mac preview](BUILDING.md#optional-dock-tour-for-mac), open **Window → Dock Tour** with ⌘9. Select **Workshop → Compare hulls** to see the stock sprite alongside each compatible system with a utility fitted. Switch on **Mount guides**. Amber outlines the builder bay and blue outlines the utility. The outlines follow the same four corners as the equipment. In **Hangar → Refit** tap the named bay to check its position.
+- In the [Mac preview](BUILDING.md#optional-dock-tour-for-mac), open **Window → Dock Tour** with ⌘9. Select **Workshop → Compare hulls** to see the stock sprite alongside each compatible system with a utility fitted. Switch on **Mount guides**. Amber marks the system roots and blue marks the utility roots. In **Hangar → Refit** tap the named bay to check its position.
 - Click any sample to load it into the temporary berth. Check the crane and pump during a cargo lift and refuel. Use **Workshop** to change paint, either part and condition independently. The preview runs in memory.
 - At a listed dealer, compare **New** and **Used**, then fly a profitable load from each home port. Check the hold, fuel and arrival time against **Hangar → Refit → Route check** using the same departure, full tank and full load.
 - Before shipping, run the [native tests and extended economy and orbit sweeps](BUILDING.md). These cover real asset loading, paint, docking geometry, all catalog hulls and recovery.
 
 ## Adding equipment
 
-An additional part for an existing builder needs a stable case and one specification in [ShipSystems.swift](Packages/SpaceTraderKit/Sources/GameCore/ShipSystems.swift), plus its `system.<case>` inventory icon, [installed face and art record](ArtSource/SHIP_SYSTEMS.md#installed-equipment). Map the face in [ShipPainter](SpaceTrader/Presentation/ShipFinish.swift). The specification supplies price, general hold or tank changes, percentage fuel saving, flight time adjustment, wear protection and optional drive placement. The same definition supplies both the workshop and the planner. Explicitly restricted hulls opt in separately.
+An additional part for an existing builder needs a stable case and one specification in [ShipSystems.swift](Packages/SpaceTraderKit/Sources/GameCore/ShipSystems.swift), plus its `system.<case>` inventory icon and an [installation on each compatible hull](ArtSource/SHIP_SYSTEMS.md#installed-equipment). Add the corresponding key to the source catalog, registration masks and attachment measurements. Re-export the fleet. The specification supplies price, general hold or tank changes, percentage fuel saving, flight time adjustment and wear protection. The same definition supplies both the workshop and the planner. Explicitly restricted hulls opt in separately.
 
 A new manufacturer also needs a `Shipbuilder` case, its mark and colors, and a default cabin sound. The compiler locates the exhaustive switches. Existing models from an existing builder require none of these changes.

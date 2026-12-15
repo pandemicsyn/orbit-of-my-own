@@ -17,8 +17,7 @@ struct HullSample: Identifiable {
     }
 
     var builderSite: ShipDesign.Hardpoint? {
-        guard let part else { return model.design.systemMount }
-        return model.design.placement(for: part)
+        (part ?? model.systems.first).flatMap { model.design.plan?.systems[$0] }
     }
 
     static func samples(for model: ShipHullDefinition) -> [HullSample] {
@@ -92,12 +91,12 @@ struct HullGalleryRow: View {
                         VStack(spacing: 5) {
                             ShipPortrait(finish: finish)
                                 .overlay {
-                                    if guides {
+                                    if guides, let plan = model.design.plan {
                                         if let site = sample.builderSite {
-                                            HardpointGuide(site: site, color: PortPalette.brass)
+                                            HardpointGuide(site: site, plan: plan, color: PortPalette.brass)
                                         }
-                                        if let site = model.design.utilityMount {
-                                            HardpointGuide(site: site, color: PortPalette.instrumentBlue)
+                                        if let site = plan.utilities[sample.utility ?? .freightRack] {
+                                            HardpointGuide(site: site, plan: plan, color: PortPalette.instrumentBlue)
                                         }
                                     }
                                 }

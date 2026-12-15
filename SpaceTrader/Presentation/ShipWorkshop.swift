@@ -49,7 +49,7 @@ struct ShipWorkshop: View {
 
     private var overview: some View {
         VStack(spacing: 0) {
-            HarborArt(station: station, asset: hull.asset, state: harbor.state, ship: ship, design: hull.design,
+            HarborArt(station: station, asset: hull.asset, state: harbor.state, ship: ship, hull: hull, catalog: catalog,
                       caption: "\(name)   /   \(active ? "In command" : "Parked")", height: harbor.heroHeight)
             VStack(alignment: .leading, spacing: 14) {
                 ShipPlate(hull: hull, name: ship.displayName)
@@ -226,7 +226,7 @@ private struct LiveryEditor: View {
         harbor.panelLayout {
             WorkPane {
                 VStack(alignment: .leading, spacing: 16) {
-                    InspectionBay(ship: ship, hull: hull, paint: paint, detail: paint.title,
+                    InspectionBay(harbor: harbor, ship: ship, hull: hull, paint: paint, detail: paint.title,
                                   height: min(278, max(142, min(harbor.heroHeight, harbor.height * 0.32))))
                         .onTapGesture { typing = false }
                     VStack(alignment: .leading, spacing: 14) {
@@ -328,6 +328,7 @@ private struct LiveryEditor: View {
 /// The engineering view shares the actual dock renderer's hull finish.
 /// Registration and the preview title stay outside the inspection area.
 struct InspectionBay: View {
+    let harbor: Harbor
     let ship: ShipState
     let hull: ShipHullDefinition
     var paint: ShipLivery?
@@ -366,11 +367,11 @@ struct InspectionBay: View {
             }
             ShipPortrait(finish: ShipFinish(hull, ship: ship, paint: paint))
                 .overlay {
-                    if showSite, let site {
-                        HardpointGuide(site: site, color: PortPalette.brass)
+                    if showSite, let site, let plan = hull.design.plan {
+                        HardpointGuide(site: site, plan: plan, color: PortPalette.brass)
                     }
                 }
-                .padding(.horizontal, 40).padding(.top, 31).padding(.bottom, 13)
+                .padding(.horizontal, 40).padding(.top, 31).padding(.bottom, 29)
                 .shadow(color: .black.opacity(0.85), radius: 6, y: 7)
             VStack {
                 HStack(spacing: 7) {
@@ -381,7 +382,9 @@ struct InspectionBay: View {
                 }
                 Spacer()
                 HStack {
-                    InstrumentLabel(ship.registration)
+                    ShipPlansButton(hull: hull, ship: ship, paint: paint, catalog: harbor.catalog,
+                                    dock: .init(station: harbor.station, state: harbor.state), compact: height < 150)
+                        .padding(.vertical, -10)
                     Spacer()
                     if let site {
                         Button { showSite.toggle() } label: {
@@ -393,7 +396,7 @@ struct InspectionBay: View {
                         }
                         .buttonStyle(.plain)
                         .padding(.vertical, -12)
-                        .help(showSite ? "Hide the hardpoint outline" : "Show the hardpoint on the ship")
+                        .help(showSite ? "Hide the hardpoint markers" : "Show the hardpoint on the ship")
                         .accessibilityLabel("Locate \(site.name)")
                         .accessibilityValue(showSite ? "Highlighted" : "Hidden")
                         .accessibilityIdentifier("refit.hardpoint")

@@ -76,6 +76,17 @@ The Massif can take 240 Iron Ore to the **Lunar drydocks** at Earth-Luna. Look f
 
 Specialist jobs check the ship’s [certifications](ADDING_SHIPS.md#qualify-a-new-specialist). The Swift has a sealed mail vault, the Skiff has refrigeration and the Sounding handles bulk cells. A second model with the same equipment can compete for the same work if the freight fits and the ship can make the deadline.
 
+## Inspect a ship
+
+Open **Ship plans** from the Hangar, Shipyard, Livery or Refit views. During a flight or belt run use the stacked layers button. The menu beside the model name switches hulls. Each ship keeps its own preview until you close the plans.
+
+- **Exterior** shows the ship with the selected paint and equipment. Change either slot, use **Stock** to compare silhouettes or **Reset** to restore your opening preview. **At dock** shows the build in the displayed station. List costs include new hardware and any first-time rigging.
+- **Cutaway** opens the inhabited deck. Pick a number, a room or its name to inspect it. Tap the detail or **Full deck** to return. In portrait on a tall iPad the second drawing follows the same build.
+- **Builds** shows all available combinations. Choose one to inspect it at full size.
+- **To scale** compares factory hulls using estimated lengths. Choose a ship to open its plans.
+
+Previews leave your ship and credits untouched. Use **Hangar → Refit** for local availability, locker stock, career discounts, remaining rigging and the final price.
+
 ## Make a ship your own
 
 Select a local ship in **Hangar**. You can paint, service or change the builder system of a parked ship while you’re at its station. Board it to change a utility fitting. Finish or cancel active orders before changing the ship.

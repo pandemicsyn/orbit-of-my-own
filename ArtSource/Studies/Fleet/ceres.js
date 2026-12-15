@@ -1,12 +1,12 @@
 'use strict';
 
 // A still of Mining One, using the actual plate, parked hoist and foreground
-// crops from PortScenery. Only the study owns these temporary yard supports.
+// crops from PortScenery. The game exports the same support locations.
 const Ceres = (() => {
   const sources = Object.fromEntries(['vault','mining.foreground','hoist','equipment'].map(id => [
     id, '../../../SpaceTrader/Assets.xcassets/port.ceres.' + id + '.imageset/port_ceres_' + id.replace('.', '_') + '.png'
   ]));
-  // Camera width and baseline from ShippingNetwork, followed by the fixed
+  // Camera width and baseline for the native berth, followed by the fixed
   // crossheads. X is a fraction of the framed canvas, Y a measured pixel in
   // it. Each head engages the bare frame clear of both possible additions.
   const stands = {

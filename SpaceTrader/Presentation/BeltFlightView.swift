@@ -68,7 +68,13 @@ struct BeltFlightView: View {
 
     private var instruments: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(phase.rawValue).font(.title.bold())
+            HStack {
+                Text(phase.rawValue).font(.title.bold())
+                Spacer(minLength: 0)
+                if let vessel = state.player.boardedShip, let hull = store.catalog.hulls[vessel.hull] {
+                    ShipPlansButton(hull: hull, ship: vessel, catalog: store.catalog, compact: true)
+                }
+            }
             TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !store.isClockRunning)) { _ in
                 let remaining = max(0, Double(run.arrival.elapsedSeconds) - store.mapClock.current)
                 let length = Double(run.arrival.elapsedSeconds - run.departure.elapsedSeconds)

@@ -18,61 +18,36 @@ struct ShippingNetwork {
                 role: "Fast packet", description: "Two seats under amber glass. Run a private charter and take a small load with you.",
                 hold: 16, tank: 82, price: 3_000, dealers: [ceres, earth], capabilities: [.passengerBerth],
                 dryMass: 63, driveRating: 80, coastBias: -0.48,
-                design: .init(plating: .ceramic,
-                              systemMount: .init("Aft wing root", 0.423, 0.497, 0.086, 0.067, drop: 0.013),
-                              driveMount: .init("Lower nacelle", 0.289, 0.85, 0.068, 0.068, drop: 0.008),
-                              utilityMount: .init("Keel locker", 0.539, 0.684, 0.068, 0.052, drop: 0.011),
-                              pads: [.init(0.31, 0.88, 0.12), .init(0.535, 0.70, 0.11), .init(0.76, 0.74, 0.13)],
-                              berth: .init(617, 689, hatch: (0.53, 0.415), socket: (0.607, 0.64)), cabin: .twoSeat)
+                design: .init(plan: .pipit, plating: .ceramic, cabin: .twoSeat)
             ),
             ShipHullDefinition(
                 id: .cicada, displayName: "Cicada", builder: .meridian,
                 role: "Light freighter", description: "A practical first freighter with a roof hatch and outboard cargo lockers. Carries twelve water.",
                 hold: 24, tank: 80, price: 3_000, dealers: [ceres, mars],
                 dryMass: 104, driveRating: 124,
-                design: .init(systemMount: .init("Aft cargo locker", 0.319, 0.63, 0.088, 0.099, drop: 0.012),
-                              driveMount: .init("Upper drive casing", 0.184, 0.329, 0.092, 0.076, drop: 0.012),
-                              utilityMount: .init("Forward cargo locker", 0.478, 0.667, 0.086, 0.096, drop: 0.012),
-                              berth: .init(732, 696, hatch: (1043.0 / 1586, 210.0 / 992), socket: (1075.0 / 1586, 609.0 / 992)),
-                              rig: .packetHatch, landed: AssetManifest.cicadaLanded.rawValue, mapIcon: AssetManifest.cicadaMapIcon.rawValue,
-                              cabin: .lightFreight),
+                design: .init(plan: .cicada, rig: .packetHatch, cabin: .lightFreight),
                 retainedSystems: [.dart, .longwing]
             ),
             ShipHullDefinition(
                 id: .petrel, displayName: "Petrel", builder: .pelagic,
-                role: "Touring cruiser", description: "A private cabin in a quiet ring. Fly a passenger to the inner worlds with fuel to spare.",
+                role: "Touring cruiser", description: "A private cabin beside a long observation lounge. Fly a passenger to the inner worlds with fuel to spare.",
                 hold: 20, tank: 108, price: 3_000, dealers: [venus, callisto], capabilities: [.passengerBerth],
                 dryMass: 110, driveRating: 134, coastBias: 0.18, expressCost: 1.12,
-                design: .init(plating: .enamel,
-                              systemMount: .init("Drive manifold", 0.25, 0.503, 0.047, 0.041, drop: 0.002),
-                              utilityMount: .init("Hub spine", 0.412, 0.501, 0.076, 0.039, drop: 0.003),
-                              pads: [.init(0.395, 0.898, 0.135), .init(0.568, 0.919, 0.135)],
-                              berth: .init(726, 664, hatch: (0.472, 0.079), socket: (0.664, 0.52)), cabin: .touring)
+                design: .init(plan: .petrel, plating: .enamel, cabin: .touring)
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.mule"), displayName: "Mule", builder: .meridian,
                 tier: .small, role: "Small freighter", description: "Ten machinery crates stock, fifteen with a Stacker and freight rack. Express burns use 25% extra fuel.",
                 hold: 40, tank: 88, price: 21_500, dealers: [mars, earth],
                 dryMass: 132, driveRating: 146, coastBias: 0.24, expressCost: 1.25,
-                design: .init(plating: .cobalt,
-                              systemMount: .init("Aft container frame", 0.356, 0.652, 0.151, 0.175, drop: 0.018),
-                              driveMount: .init("Lower drive casing", 0.147, 0.571, 0.092, 0.102, drop: 0.012),
-                              utilityMount: .init("Forward container frame", 0.605, 0.678, 0.148, 0.171, drop: 0.017),
-                              pads: ShipDesign.stance(0.71, 0.8, 0.83, 0.8),
-                              berth: .init(774, 673, hatch: (0.43, 0.245), socket: (0.75, 0.58)))
+                design: .init(plan: .mule, plating: .cobalt)
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.swift"), displayName: "Swift", builder: .kite,
                 tier: .small, role: "Priority courier", description: "A single passenger berth, a sealed mail vault and a fast ion drive. Carry a paying guest or take priority post.",
                 hold: 14, tank: 94, price: 23_500, dealers: [earth], capabilities: [.secureMail, .passengerBerth],
                 dryMass: 54, driveRating: 75, coastBias: -0.85,
-                design: .init(plating: .ceramic,
-                              systemMount: .init("Aft service fairing", 0.279, 0.483, 0.099, 0.063, drop: 0.026),
-                              driveMount: .init("Near nacelle", 0.25, 0.629, 0.077, 0.083, drop: 0.017),
-                              utilityMount: .init("Ventral locker", 0.516, 0.676, 0.064, 0.048, drop: 0.02),
-                              pads: ShipDesign.stance(0.7, 0.7, 0.73, 0.76),
-                              berth: .init(811, 685, hatch: (0.56, 0.28), socket: (0.765, 0.58)),
-                              cabin: .courier)
+                design: .init(plan: .swift, plating: .ceramic, cabin: .courier)
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.tern"), displayName: "Tern", builder: .pelagic,
@@ -80,11 +55,7 @@ struct ShippingNetwork {
                 description: "Four seats and a side airlock for quick crew changes. Fly local connections from Venus with room for baggage. Open Cabin to take bookings.",
                 hold: 5, tank: 76, price: 24_500, dealers: [venus], passengerSeats: 4, localServiceOnly: true,
                 dryMass: 50, driveRating: 83, coastBias: -0.93, expressCost: 1.06,
-                design: .init(plating: .enamel,
-                              systemMount: .init("Lower radiator bay", 0.14, 0.656, 0.064, 0.129, drop: 0.006),
-                              utilityMount: .init("Keel service bay", 0.55, 0.787, 0.092, 0.086, drop: 0.013),
-                              pads: [.init(0.255, 0.81, 0.11), .init(0.50, 0.866, 0.105), .init(0.76, 0.85, 0.11)],
-                              berth: .init(655, 673, hatch: (0.48, 0.213), socket: (0.692, 0.642)), cabin: .shuttle)
+                design: .init(plan: .tern, plating: .enamel, cabin: .shuttle)
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.manta"), displayName: "Manta", builder: .pelagic,
@@ -92,36 +63,21 @@ struct ShippingNetwork {
                 description: "Eight seats, deep reserves and a windowed observation gallery. Bring a shift crew to Callisto and find a new group for the return in Cabin.",
                 hold: 6, tank: 136, price: 139_000, dealers: [callisto], passengerSeats: 8,
                 dryMass: 68, driveRating: 118, coastBias: -0.64, expressCost: 1.08,
-                design: .init(plating: .enamel,
-                              systemMount: .init("Aft radiator bay", 0.088, 0.634, 0.058, 0.127, drop: 0.005),
-                              utilityMount: .init("Near drive boom", 0.256, 0.681, 0.085, 0.056, drop: 0.013),
-                              pads: [.init(0.207, 0.743, 0.10), .init(0.406, 0.763, 0.10), .init(0.748, 0.793, 0.105)],
-                              berth: .init(913, 683, hatch: (0.572, 0.325), socket: (0.788, 0.746)), cabin: .jumper)
+                design: .init(plan: .manta, plating: .enamel, cabin: .jumper)
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.skiff"), displayName: "Skiff", builder: .pelagic,
                 tier: .medium, role: "Cold-chain packet", description: "Refrigeration wins fresh food orders at Venus and Earth. Cooling draws power from the drive.",
                 hold: 28, tank: 104, price: 120_000, dealers: [venus], capabilities: [.refrigeration],
                 dryMass: 105, driveRating: 111, coastBias: -0.25,
-                design: .init(plating: .enamel,
-                              systemMount: .init("Upper heat exchanger", 0.338, 0.257, 0.063, 0.058, drop: 0.004, lean: -0.006),
-                              utilityMount: .init("Keel service bay", 0.401, 0.704, 0.087, 0.058, drop: 0.003),
-                              pads: ShipDesign.stance(0.67, 0.76, 0.78, 0.77),
-                              berth: .init(752, 685, hatch: (0.46, 0.26), socket: (0.76, 0.59)),
-                              cabin: .coldChain)
+                design: .init(plan: .skiff, plating: .enamel, cabin: .coldChain)
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.caravel"), displayName: "Caravel", builder: .meridian,
                 tier: .medium, role: "Medium freighter", description: "Pair a Stacker and rack for 96 units. Carry condenser towers to Venus and haul water back to Earth.",
                 hold: 76, tank: 116, price: 128_000, dealers: [venus, earth],
                 dryMass: 156, driveRating: 168, coastBias: 0.44, expressCost: 1.15,
-                design: .init(plating: .cobalt,
-                              systemMount: .init("Lower cargo frame", 0.513, 0.677, 0.106, 0.115, drop: 0.022),
-                              driveMount: .init("Lower drive casing", 0.102, 0.531, 0.043, 0.065, drop: 0.005),
-                              utilityMount: .init("Upper cargo frame", 0.515, 0.477, 0.103, 0.115, drop: 0.022),
-                              pads: ShipDesign.stance(0.74, 0.785, 0.837, 0.87),
-                              berth: .init(924, 680, hatch: (0.53, 0.22), socket: (0.76, 0.59)),
-                              cabin: .medium)
+                design: .init(plan: .caravel, plating: .cobalt, cabin: .medium)
             ),
             ShipHullDefinition(
                 id: .yoke, displayName: "Yoke", builder: .caldera,
@@ -129,46 +85,28 @@ struct ShippingNetwork {
                 hold: 72, tank: 122, price: 125_000, dealers: [mercury, mars],
                 bay: CargoBay(machinery, capacity: 48), capabilities: [.externalLift],
                 burns: [.economy, .standard], dryMass: 143, driveRating: 166, coastBias: 0.32,
-                design: .init(plating: .industrial,
-                              systemMount: .init("Aft drive cradle", 0.199, 0.514, 0.058, 0.056, drop: 0.004),
-                              utilityMount: .init("Upper hoist housing", 0.201, 0.344, 0.058, 0.058, drop: 0.002),
-                              pads: [.init(0.267, 0.89, 0.113), .init(0.746, 0.947, 0.117)],
-                              berth: .init(850, 652, hatch: (0.51, 0.226), socket: (0.827, 0.42)),
-                              rig: .liftFrame, cabin: .openFrame)
+                design: .init(plan: .yoke, plating: .industrial, rig: .liftFrame, cabin: .openFrame)
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.gantry"), displayName: "Gantry", builder: .caldera,
                 tier: .large, role: "Industrial carrier", description: "Slow, high-paying industrial loads. Fit Saddle pods and a rack for 124 units. No Express burns.",
                 hold: 96, tank: 134, price: 385_000, dealers: [mercury, ceres], burns: [.economy, .standard],
                 dryMass: 218, driveRating: 188, coastBias: 0.65,
-                design: .init(plating: .industrial,
-                              systemMount: .init("Central service bay", 0.481, 0.529, 0.07, 0.075, drop: 0.011),
-                              utilityMount: .init("Forward keel bay", 0.792, 0.743, 0.076, 0.056, drop: 0.005),
-                              pads: ShipDesign.stance(0.75, 0.84, 0.85, 0.86),
-                              berth: .init(975, 683, hatch: (0.56, 0.245), socket: (0.763, 0.62)),
-                              cabin: .carrier)
+                design: .init(plan: .gantry, plating: .industrial, cabin: .carrier)
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.sounding"), displayName: "Sounding", builder: .pelagic,
                 tier: .medium, role: "Outer-system tanker", description: "Haul cells from Callisto in dedicated bays. A separate long-range tank powers the drive.",
                 hold: 60, tank: 175, price: 142_000, dealers: [callisto], bay: CargoBay(cells, capacity: 36), capabilities: [.bulkCells],
                 dryMass: 212, driveRating: 234, coastBias: 0.36,
-                design: .init(plating: .enamel,
-                              systemMount: .init("Aft radiator bank", 0.139, 0.216, 0.095, 0.11, drop: 0.022),
-                              utilityMount: .init("Midship spine", 0.516, 0.538, 0.078, 0.043, drop: 0.015),
-                              pads: ShipDesign.stance(0.71, 0.83, 0.90, 0.81),
-                              berth: .init(981, 673, hatch: (0.44, 0.24), socket: (0.75, 0.6)))
+                design: .init(plan: .sounding, plating: .enamel)
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.massif"), displayName: "Massif", builder: .caldera,
                 tier: .epic, role: "Deep-space ore hauler", description: "Move ore out of Ceres or Callisto. Take mine spares back in the general hold. Economy only.",
                 hold: 240, tank: 220, price: 1_480_000, dealers: [ceres, callisto], bay: CargoBay(ore, capacity: 216), capabilities: [.oreBins],
                 burns: [.economy], dryMass: 340, driveRating: 271, coastBias: 1,
-                design: .init(plating: .industrial,
-                              systemMount: .init("Midship keel bay", 0.478, 0.738, 0.067, 0.061, drop: 0.019),
-                              utilityMount: .init("Forward keel bay", 0.693, 0.794, 0.073, 0.06, drop: 0.02),
-                              berth: .init(1190, 685, hatch: (0.79, 0.44), socket: (0.812, 0.62)),
-                              rig: .oreBins, landed: AssetManifest.massifLanded.rawValue)
+                design: .init(plan: .massif, plating: .industrial, rig: .oreBins, landed: AssetManifest.massifLanded.rawValue)
             )
         ]
     }

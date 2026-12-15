@@ -79,10 +79,13 @@ final class DockMachinery {
         // Its jaws and the freight pod must still meet at the same scale.
         // SpriteKit reports the current scale in sprite.size. Always start
         // with the unscaled width when refitting the same lifted container.
-        let spread = min(1, f.shipWidth * 0.118 / (Self.podWidth * f.module))
+        let spread = min(1, f.hatchWidth / (Self.podWidth * f.module))
         for part in [jaw, pod] {
             part.xScale = spread
             part.yScale = spread
+        }
+        for (index, wire) in cables.enumerated() {
+            wire.position.x = (index < 2 ? -33 : 33) * spread - CGFloat(index % 2)
         }
         arm.layout(f)
     }
