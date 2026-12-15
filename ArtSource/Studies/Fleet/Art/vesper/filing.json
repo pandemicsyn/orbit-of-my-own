@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "namespace": "northlight.vesper",
+  "revision": 1,
+  "title": "The copper fin",
+  "stories": [],
+  "shipDesign": {
+    "name": "Vesper",
+    "builder": "Northlight Works",
+    "charter": {
+      "signature": "Belt-built clippers with a single copper radiator, a slate pressure hull and bright ceramic shoulders. Two keel shoes keep the cargo clear of the airlock.",
+      "licensedFrom": "Kite Packet Works"
+    },
+    "classHull": "hull.swift",
+    "role": "Relay clipper",
+    "summary": "One guest cabin, a secure mail vault and room for sixteen units. An efficient cruise on the outer lanes trades some sprint performance for a bigger tank.",
+    "hold": 16,
+    "tank": 102,
+    "seats": 1,
+    "dryMass": 59,
+    "driveRating": 78,
+    "price": 25750,
+    "dealers": ["station.ceres-mining-one", "station.venus-aerostat-exchange"],
+    "launchInDays": 120,
+    "plating": "alloy",
+    "cabin": "courier"
+  }
+}

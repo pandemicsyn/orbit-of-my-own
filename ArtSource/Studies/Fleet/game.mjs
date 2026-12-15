@@ -1,5 +1,6 @@
 // Export the registered drawings for SpriteKit and SwiftUI. This is an art
 // tool only. The game ships the native textures and a typed Swift index.
+import { createHash } from 'node:crypto';
 import { fixtures } from './fixtures.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -25,12 +26,22 @@ function write(id, type, image) {
 }
 
 // Runs offline inside the same canvas renderer as the review plates.
-async function extract({id, input, guides}) {
+async function extract({id, input, guides, portable}) {
   const {canvas,render,overlay} = ShipArt;
-  const model = Fleet.byId[id], plate = Plates[id];
+  const model = portable ?? Fleet.byId[id], plate = Plates[id];
   const art = Object.fromEntries(await Promise.all(Object.entries(input).map(
     async ([k, url]) => [k, await ShipArt.loadImage(url)])));
-  const stock = render(id,art,Fleet.stock);
+  // A Wire pack travels with each save. Sample all five plates on the
+  // same pixel grid before packing to preserve seams and clearances.
+  function sample(frame) {
+    if (!portable) return frame;
+    const out = canvas(frame.width/2, frame.height/2);
+    const ctx = out.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(frame, 0, 0, out.width, out.height);
+    return out;
+  }
+  const stock = sample(render(id,art,Fleet.stock));
   const {width:w,height:h} = stock;
   const [l,t] = plate.box;
 
@@ -68,8 +79,8 @@ async function extract({id, input, guides}) {
   }
 
   function layer(key) {
-    const c = canvas(w,h);
-    const g = c.getContext('2d', {willReadFrequently:true});
+    const frame = canvas(portable ? w*2 : w,portable ? h*2 : h);
+    const g = frame.getContext('2d', {willReadFrequently:true});
     g.imageSmoothingQuality = 'high';
     if (id === 'tern') {
       const fit = {...Fleet.stock};
@@ -79,7 +90,8 @@ async function extract({id, input, guides}) {
       g.translate(-l,-t);
       for (const part of [plate[key]].flat()) overlay(g,art,part);
     }
-    const rgba = g.getImageData(0,0,w,h).data;
+    const c = sample(frame);
+    const rgba = c.getContext('2d').getImageData(0,0,w,h).data;
     let x = w, y = h, r = 0, b = 0;
     for (let j=0,i=3; j<h; j++) {
       for (let k=0; k<w; k++,i+=4) {
@@ -216,6 +228,38 @@ ${index.map(registration).join('\n\n')}
   writeFileSync(path,JSON.stringify(manifest,null,2)+'\n');
 }
 
+// This path writes one reviewable pack and leaves the factory lineup,
+// Swift index, static art manifest and every existing design unchanged.
+async function wirePack(draft, {info,stock,refits}) {
+  const sharp = createRequire(import.meta.url)('sharp');
+  const {id,system,utility,story,rooms,systems,utilities,rects,mounts,berth} = info;
+  const point = ([x,y]) => ({x:Math.round(x/2), y:Math.round(y/2)});
+  const tile = ([left,top,width,height,x,y]) => ({left,top,width,height,x,y});
+  const f = fixtures[id];
+  const parts = {freight:'fitting.freight-rack',fuel:'fitting.auxiliary-tank'};
+  const slots = [...systems,...utilities].map((key,i) => ({
+    part:parts[key] || key, name:i < systems.length ? system : utility, note:mounts[i],
+    roots:f[key].map(point), layer:tile(rects[key])
+  }));
+  draft.shipDesign.drawing = {
+    stock:'exterior', sheet:'assemblies', metres:info.length, story, slots,
+    deck:tile(rects.deck),
+    rooms:rooms.map(r => ({...r, ...point([r.x,r.y]), width:Math.round(r.width/2)})),
+    hatch:point(f.hatch), socket:point(f.socket), pads:berth.slice(2).map(([x,y])=>point([x*info.w*2,y])),
+    berthWidth:berth[0], berthBottom:berth[1]
+  };
+  const otherArt = (draft.assets ?? []).filter(a => !['exterior', 'assemblies'].includes(a.id));
+  const plates = await Promise.all([stock,refits].map(async (image,i) => {
+    const data = await sharp(bytes(image)).png({palette:true,colours:256,effort:10,dither:0.35}).toBuffer();
+    if (data.length > 512*1024) throw new Error('Illustration exceeds 512 KiB');
+    return {id:['exterior','assemblies'][i],sha256:createHash('sha256').update(data).digest('hex'),png:data.toString('base64')};
+  }));
+  draft.assets = [...plates, ...otherArt];
+  const json = JSON.stringify(draft,null,2)+'\n';
+  if (Buffer.byteLength(json) > 1024*1024) throw new Error('Pack exceeds 1 MiB');
+  return json;
+}
+
 const index = [];
 const browser = await createRequire(import.meta.url)('playwright').chromium.launch();
 try {
@@ -223,7 +267,22 @@ try {
   for (const name of ['../Tern/tern.js','catalog.js','plates.js','renderer.js','ceres.js']) {
     await page.addScriptTag({path:file(name)});
   }
-  const sources = await page.evaluate(() => Fleet.models.map(m => [m.id,ShipArt.sources(m.id)]));
+  if (process.argv[2] === '--wire') {
+    const id = process.argv[3];
+    if (!/^[a-z][a-z0-9-]*$/.test(id) || !process.argv[4]) throw new Error('Use --wire id output.json');
+    const draft = JSON.parse(readFileSync(file('Art/'+id+'/filing.json')));
+    const portable = JSON.parse(readFileSync(file('Art/'+id+'/registration.json')));
+    const input = data(await page.evaluate(id => ShipArt.sources(id), id));
+    const result = await page.evaluate(extract, {id,input,portable});
+    writeFileSync(process.argv[4], await wirePack(draft,result));
+    console.log(id, result.info.w, result.info.h, '→', ...result.info.sheet);
+    if (diagnostics) {
+      writeFileSync(diagnostics+'/'+id+'-stock.png', Buffer.from(draft.assets[0].png,'base64'));
+      writeFileSync(diagnostics+'/'+id+'-sheet.png', Buffer.from(draft.assets[1].png,'base64'));
+    }
+  }
+  const sources = process.argv[2] === '--wire' ? [] :
+    await page.evaluate(() => Fleet.models.map(m => [m.id,ShipArt.sources(m.id)]));
   for (const [id,src] of sources) {
     if (id === 'massif') src.empty='../../Archive/Hulls/ship_massif_landed.png';
     const result = await page.evaluate(extract, {id,input:data(src),guides:!!diagnostics});
@@ -237,5 +296,5 @@ try {
 } finally {
   await browser.close();
 }
-writeIndex(index);
-if (diagnostics) writeFileSync(diagnostics + '/index.json', JSON.stringify(index,null,2));
+if (index.length) writeIndex(index);
+if (diagnostics && index.length) writeFileSync(diagnostics + '/index.json', JSON.stringify(index,null,2));

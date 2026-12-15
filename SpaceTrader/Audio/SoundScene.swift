@@ -46,6 +46,7 @@ extension Shipbuilder {
         case .meridian: STFreight
         case .caldera: STHeavy
         case .pelagic: STTanker
+        default: STFreight
         }
     }
 }
@@ -63,7 +64,7 @@ extension ShipHullDefinition {
         case .openFrame: STOpenFrame
         case .shuttle: STShuttle
         case .jumper: STJumper
-        case .builder: builder.cabin
+        case .builder: (introduction?.cabinBuilder ?? builder).cabin
         }
     }
 }

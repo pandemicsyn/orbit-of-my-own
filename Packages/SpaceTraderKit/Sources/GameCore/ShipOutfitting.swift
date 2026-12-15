@@ -49,7 +49,7 @@ extension GameState {
             }
             builder = installation(part, on: ship, at: port, model: model)
             if builder.parts > 0, !catalog.suppliers(of: part, for: model, on: currentTime).contains(port) {
-                throw CommandRejection(.dealerUnavailable, "Visit a \(model.builder.rawValue) dealer to purchase.")
+                throw CommandRejection(.dealerUnavailable, "Check the workshop for ports stocking \(part.spec.name).")
             }
         }
         if ship.fitting != fit.utility {

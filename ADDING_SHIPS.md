@@ -1,8 +1,8 @@
 # Adding a ship
 
-For a new production series on an existing frame, start with a [ship launch pack](ORBIT_SHIPYARDS.md#propose-a-series-through-mcp). A small drive or tank revision can reuse the approved frame, dealer network, refits and sound. Use the workflow below for an original design or a change in geometry, occupation or mounting points.
+For a new production series on an existing frame, start with a [ship launch pack](ORBIT_SHIPYARDS.md#propose-a-series-through-mcp). A small drive or tank revision can reuse the approved frame, dealer network, refits and sound. For an [original hull inside a Wire pack](ORBIT_SHIPYARDS.md#propose-an-original-ship), use a certified class, choose an existing builder or file a charter, and [export a portable design](ArtSource/Studies/Fleet/README.md#export-one-wire-design). A JSON filing works without rebuilding the game. Use the Swift workflow below to extend the factory catalog, add a new form of work or create a new kind of moving dock equipment.
 
-A playable hull combines one Swift declaration with a registered set of drawings. The hull declares how it flies, who sells it and where hardware fits. Each physical ship keeps its own name, registration, equipment, condition, cargo and history. Never use its name or its model as the key for a captain’s property.
+A factory hull combines one Swift declaration with a registered set of drawings. The hull declares how it flies, who sells it and where hardware fits. Each physical ship keeps its own name, registration, equipment, condition, cargo and history. Never use its name or its model as the key for a captain’s property.
 
 For a new design or a redraw, start with the [ship design skill](.agents/skills/design-space-trader-ship/SKILL.md). Choose a [builder and class](.agents/skills/design-space-trader-ship/references/design-language.md) and reserve solid panels for the two upgrades before generating the sprite.
 

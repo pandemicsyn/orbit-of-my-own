@@ -1946,7 +1946,31 @@ extension SpaceTraderTests {
 
 #if DEBUG || DOCK_TOUR
 extension SpaceTraderTests {
-    @Test(arguments: ShipyardVisit.allCases) @MainActor
+    @Test(arguments: ShipyardVisit.allCases.filter { $0.phase == nil }) @MainActor
+    func yardPreviewsReachACharterAndEachFactoryChange(_ visit: ShipyardVisit) throws {
+        let sample = try #require(visit.scenario())
+        let store = GameStore(scenario: sample, repository: nil, clock: FixedClock(now: 0))
+        let now = store.state.currentTime
+        let catalog = store.catalog
+        #expect(!store.canSave && !store.needsLicense)
+        #expect(catalog.yardBulletins(at: now).first?.id == visit.bulletin)
+        let ship = try #require(store.state.player.boardedShip)
+        if visit == .clipper {
+            #expect(catalog.shipIntroductions.first?.launch == now)
+            #expect(ship.hull.rawValue == "hull.design.northlight.vesper" && ship.system == .longwing && ship.fitting == .freightRack)
+            #expect(store.state.player.currentStation == ceres)
+        } else {
+            let company = try #require(catalog.builderTransitions.first)
+            #expect((visit == .withdrawal ? company.withdrawal : company.closure) == now)
+            #expect(ship.system == .relay && ship.fitting == .auxiliaryTank)
+            if visit == .lastRun {
+                #expect(store.state.activeJourney != nil && store.state.isPaused)
+                #expect(store.state.orders.active != nil)
+            }
+        }
+    }
+
+    @Test(arguments: ShipyardVisit.allCases.filter { $0.phase != nil }) @MainActor
     func yardVisitsStartWithAWorkingRefitAndNoSave(_ visit: ShipyardVisit) throws {
         let sample = try #require(visit.scenario())
         let store = GameStore(scenario: sample, repository: nil, clock: FixedClock(now: 0))

@@ -15,7 +15,8 @@ public struct ShipLaunch: Codable, Equatable, Sendable {
 public struct ShipProduction: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let original, successor: ShipHullID
-    public let announcedAt, launch, retirement, handover: GameTime
+    public let announcedAt, launch: GameTime
+    public internal(set) var retirement, handover: GameTime
     public let serviceName: String
     public let servicePort: StationID
     public let paint: ShipLivery
@@ -58,6 +59,8 @@ public extension ShipHullDefinition {
     }
 
     func availability(at date: GameTime) -> ShipAvailability {
+        if let firstSale, date < firstSale { return .announced }
+        if !dealers.isEmpty && remainingDealers(on: date).isEmpty { return .independent }
         guard let production else { return .standard }
         if isSuccessor { return date < production.launch ? .announced : .newSeries }
         switch production.phase(at: date) {
@@ -80,8 +83,11 @@ public extension ShipHullDefinition {
     }
 
     func serviceProvider(on date: GameTime) -> String {
-        if availability(at: date) == .independent, let production { return production.serviceName }
-        return builder.rawValue
+        // An existing model-specific contract takes precedence and starts
+        // early if the factory loses its last dealer before the handover.
+        guard availability(at: date) == .independent else { return builder.rawValue }
+        if !isSuccessor, let production { return production.serviceName }
+        return lastFactoryExit(on: date)?.serviceName ?? builder.rawValue
     }
 
     func serviceCost(at condition: Int, on date: GameTime) -> Int {
@@ -111,16 +117,8 @@ extension GameCatalog {
         let old = ShipHullID(rawValue: draft.baseHull)
         let id = ShipHullID(rawValue: "hull.series." + pin.id)
         let station = StationID(rawValue: draft.servicePort)
-        if let registered = hulls[id] {
-            // Repeating the exact notice in another revision is harmless.
-            // Keep its original dates and every in-service serial intact.
-            guard registered.production?.id == pin.id,
-                  contentPacks.first(where: { $0.id == pin.id && $0.shipLaunch != nil })?.shipLaunch == draft else {
-                throw ContentError("shipLaunch", "A filed model cannot be revised or replaced.")
-            }
-            return
-        }
-        guard var model = hulls[old], model.supportsVariant else {
+        guard hulls[id] == nil else { throw ContentError("shipLaunch", "This hull ID is already in use.") }
+        guard var model = hulls[old], model.supportsVariant, (model.introduction?.launch ?? .zero) <= announced else {
             throw ContentError("shipLaunch.baseHull", "Choose an approved non-starter without a successor.")
         }
         try OrbitDocument.label(draft.series, field: "shipLaunch.series", limit: 10)
@@ -162,6 +160,7 @@ extension GameCatalog {
         )
         model.production = line
         next.production = line
+        next.introduction = model.introduction
         hulls[old] = model
         hulls[id] = next
     }

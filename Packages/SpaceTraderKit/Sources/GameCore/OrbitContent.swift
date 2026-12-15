@@ -34,6 +34,12 @@ struct OrbitDocument: Codable, Equatable, Sendable {
     let stories: [Story]
     var campaigns: [Campaign]?
     var shipLaunch: ShipLaunch?
+    var shipDesign: NewShipDesign?
+    var builderChange: BuilderChange?
+
+    var filingCount: Int {
+        [shipLaunch != nil, shipDesign != nil, builderChange != nil].filter { $0 }.count
+    }
 
     struct Dependency: Codable, Equatable, Sendable {
         let namespace: String
@@ -77,8 +83,11 @@ public struct ContentPin: Codable, Equatable, Sendable, Identifiable {
     /// specify relative lead times, never backdate a factory announcement.
     public internal(set) var announcedAt: GameTime?
     public var shipLaunch: ShipLaunch? { document.shipLaunch }
+    public var shipDesign: NewShipDesign? { document.shipDesign }
+    public var builderChange: BuilderChange? { document.builderChange }
+    public var hasFiling: Bool { document.filingCount > 0 }
     public var headlines: [String] {
-        document.stories.map(\.headline) + campaigns.map(\.title) + (shipLaunch == nil ? [] : [title])
+        document.stories.map(\.headline) + campaigns.map(\.title) + (hasFiling ? [title] : [])
     }
     public var campaigns: [Campaign] { document.campaigns ?? [] }
     public var isBundled: Bool { id.hasPrefix("orbit.") }
@@ -95,6 +104,13 @@ public struct ContentPin: Codable, Equatable, Sendable, Identifiable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(document)
+    }
+
+    /// The shelf can show the bundled exterior without installing the ship
+    /// or running a flight qualification just to draw the library.
+    package static func bundledPortrait(in data: Data) throws -> Data? {
+        let pack = try JSONDecoder().decode(OrbitDocument.self, from: data)
+        return pack.assets?.first { $0.id == pack.shipDesign?.drawing.stock }?.png
     }
 
     init(_ data: Data) throws {
@@ -162,8 +178,11 @@ extension OrbitDocument {
         try Self.identifier(namespace, field: "namespace")
         try Self.label(title, field: "title", limit: 72)
         guard (1...1_000_000).contains(revision) else { throw ContentError("revision", "Use 1–1000000.") }
-        guard (1...12).contains(stories.count + (campaigns?.count ?? 0) + (shipLaunch == nil ? 0 : 1)) else {
-            throw ContentError("stories", "Supply 1–12 stories, campaigns and ship launches in total.")
+        guard filingCount <= 1 else {
+            throw ContentError("Shipyard", "File each design, series or builder change in its own pack.")
+        }
+        guard (1...12).contains(stories.count + (campaigns?.count ?? 0) + filingCount) else {
+            throw ContentError("stories", "Supply 1–12 stories, campaigns and shipyard filings in total.")
         }
         try validateCampaigns(in: catalog)
         guard (assets?.count ?? 0) <= 12 else { throw ContentError("assets", "Use at most 12 illustrations.") }

@@ -34,6 +34,13 @@ Look at a silhouette and a shared graphite repaint before choosing factory color
 - **Mounts.** Rime adds radiator fins on a structural pad or replaces an existing chiller. Hadal locks pressure cells into the same engineering bay. Fit auxiliary tanks or a freight drawer to a separate solid boom, keel or trunk. A structural conversion can project beyond the hull from a reinforced seat. Keep the transfer door, docking collar and windows usable.
 - **Study** `ship.tern.docked` and `ship.manta.docked` for passenger service, `ship.sounding.docked` for tank supports, `ship.skiff.docked` for insulation and the [Petrel](../../../../ArtSource/Studies/Fleet/README.md#pelagic-orbital) for the touring cruiser. Use its raised wheelhouse and continuous pressure hull for new concepts. Leave the old rotating ring out. A Pelagic clipper might use a long insulated gallery with an aft refrigeration plant and separated feed booms.
 
+### Northlight Works
+
+- **Construction.** A tall single radiator carries heat out of an uninterrupted pressure hull. The spine runs past the bunks to a low wedge of forward glazing. Give the fin a braced root, visible return lines and an open sightline from the bridge.
+- **Finish.** Slate alloy, pale ceramic shoulders, copper radiator lamellae, a diagonal ochre registration stripe and a recessed bronze service bay.
+- **Mounts.** The yard licenses Kite systems. Dart replaces shutters in the aft bay with ceramic rails. Longwing fits range bottles in that same recess. Freight panniers and fuel couplings hang from two separate keel shoes between the landing stands. Leave the side door and roof connection clear.
+- **Study** the [Vesper master](../../../../ArtSource/Studies/Fleet/Art/vesper/stock.png) and [prompt log](../../../../ArtSource/Studies/Fleet/Art/vesper/prompts.json). This builder enters a career through a charter. Check the approved licence and dealer network before adding another design.
+
 ## Class and scale
 
 Use these as starting proportions for new art. Width is the untrimmed **dock scene width** on a 1,942 × 809 stage. Hold is the game's cargo space before upgrades. Seats count paying passengers, excluding crew. Check the live catalog before changing numbers. These bands guide concept work and impose no new unlocks or stat caps.

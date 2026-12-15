@@ -34,6 +34,8 @@ public struct ScenarioReport: Encodable, Sendable {
     public var branches: [CampaignTrial]?
     public var warnings: [String]?
     public var shipLaunch: ShipLaunchTrial?
+    public var shipDesign: ShipDesignTrial?
+    public var builderChange: BuilderTrial?
 }
 
 public extension GameState {
@@ -91,6 +93,15 @@ public extension GameState {
         if pack.shipLaunch != nil, let line = candidate.shipProductions.first(where: { $0.id == pack.id }) {
             known.rehearsingCampaign = nil
             results.append(try base.rehearseLaunch(line, headline: pack.title, catalog: known, observeDays: observeDays))
+        }
+        if pack.shipDesign != nil, let model = candidate.shipIntroductions.first(where: { $0.id == pack.id }) {
+            known.rehearsingCampaign = nil
+            results.append(try base.rehearseDesign(model, headline: pack.title, catalog: known, observeDays: observeDays))
+        }
+        if pack.builderChange != nil, let change = candidate.builderTransitions.first(where: { $0.id == pack.id }) {
+            known.rehearsingCampaign = nil
+            results.append(try rehearseChange(change, headline: pack.title, catalog: known, control: catalog,
+                                              startInDays: startInDays))
         }
         return results
     }

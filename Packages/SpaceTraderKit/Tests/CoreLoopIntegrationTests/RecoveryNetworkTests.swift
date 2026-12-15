@@ -13,12 +13,14 @@ struct RecoveryNetworkTests {
 
     @Test(arguments: offsets)
     func allPortsAndFittingsCanRecoverFromEmptyTanksWithoutBankingFuel(offset: Int) throws {
+        let scenario = try ReviewedShipyards.sample.get()
         let shipID = try #require(scenario.initialState.player.activeShip)
         let time = GameTime(elapsedSeconds: scenario.initialState.currentTime.elapsedSeconds + Int64(offset) * 86_400)
         let start = handler.transition(for: .advanceTime(to: time), from: scenario.initialState, catalog: scenario.catalog)
         // Recovery must still work when the ship needs service and a rack
         // leaves less room for fuel. Include every compatible builder part.
         let ships = scenario.catalog.hulls.values.flatMap { model -> [ShipState] in
+            guard model.availability(at: time) != .announced else { return [] }
             let factory = model.stockShip(id: shipID, serial: 1)
             var worn = factory
             worn.condition = ShipWear.floor

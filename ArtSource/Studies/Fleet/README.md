@@ -1,6 +1,6 @@
 # The civilian fleet
 
-Open [the configurator](index.html) in a browser with this checkout intact. It starts on the Pelagic Petrel. These are the source drawings for all 13 player hulls. Open **Ship plans** from the Hangar or Shipyard for the native inspector. The offline viewer also works without the game.
+Open [the configurator](index.html) in a browser with this checkout intact. It starts on the Pelagic Petrel. The offline viewer covers the 13 factory hulls. The [Vesper](#export-one-wire-design) is a separate optional design in the game. Open **Ship plans** from the Hangar or Shipyard for the native inspector. The offline viewer also works without the game.
 
 [![Thirteen civilian ship profiles grouped by builder](Fleet.png)](index.html)
 
@@ -38,7 +38,7 @@ The Yoke leaves the entire sling open between its jaws. The Gantry keeps both tr
 ## Files and assumptions
 
 - [The catalog](catalog.js) freezes the values in [ShippingNetwork](../../../Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift), [ShipSystems](../../../Packages/SpaceTraderKit/Sources/GameCore/ShipSystems.swift), [PortServices](../../../Packages/SpaceTraderKit/Sources/GameCore/PortServices.swift) and [Shipyard](../../../Packages/SpaceTraderKit/Sources/GameCore/Shipyard.swift). The quote covers a first installation with new parts at list price. The hull, discounts and owned equipment are excluded. Hold includes reserved space. Fuel rate is relative to the stock hull. Availability, career gates, cargo and tank fill are outside the study. The Cicada shows current Meridian equipment. Its retained legacy parts are excluded.
-- [Art](Art) contains 46 transparent PNGs generated with OpenAI ImageGen. [The prompt log](prompts.json) records each selected prompt and the ordered references relative to the project root. The key is the path under `Art` without `.png`. The Manta and Massif use their [archived stock drawings](../../Archive/Hulls) directly. The approved Tern uses its original [drawings and prompts](../Tern/PROMPTS.md) and renderer.
+- [Art](Art) contains 46 factory PNGs and four Vesper drawings generated with OpenAI ImageGen. [The prompt log](prompts.json) records each selected prompt and the ordered references relative to the project root. The key is the path under `Art` without `.png`. The Manta and Massif use their [archived stock drawings](../../Archive/Hulls) directly. The approved Tern uses its original [drawings and prompts](../Tern/PROMPTS.md) and renderer.
 - Each new `stock.png` is the fixed reference. `a.png` supplies the first builder system and freight hardware. `b.png` supplies the second system and auxiliary tank. Each includes the surrounding ship so the artist can follow the perspective and light. `deck.png` shows the inhabited section. The full donor images are working drawings. View the assembled results in the configurator.
 - [Registration and room coordinates](plates.js) use untrimmed stock pixels. Each layer has a source, scale in X and Y, translation in X and Y, and one or more outlines on the stock drawing. [The renderer](renderer.js) replaces only these regions. The fixed frame allows projecting parts while the pressure section stays within the silhouette. [Ceres](ceres.js) uses the framed coordinates for the support heads at Mining One.
 
@@ -53,6 +53,18 @@ With Playwright and its Chromium installed for Node, run `node ArtSource/Studies
 - Add a new model in [ShippingNetwork](../../../Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift), then add the matching art entry to the offline snapshot. The current four builders each offer two systems. Add a mask and roots for every offered part. For a new source format, extend the source loader and the key mapping. Run the [native checks](../../../BUILDING.md#isolated-native-tests) after exporting.
 
 Full-size working drawings stay here. [Original sprites](../../Archive/Hulls) remain available as references, including the two factory drawings shared with the study. The public Starliner is a separate service.
+
+## Export one Wire design
+
+The [Vesper](Art/vesper) is an optional 42 m clipper by Northlight Works. Use its [filing](Art/vesper/filing.json), [length and system list](Art/vesper/registration.json), [source prompts](Art/vesper/prompts.json), four transparent drawings and matching entries in [plates.js](plates.js), [fixtures.mjs](fixtures.mjs) and [ceres.js](ceres.js) as the example. Its aft bay holds either Dart or Longwing. Its keel carries two removable panniers or an auxiliary tank. The guest cabin, flight deck and airlock remain accessible with both mounts occupied.
+
+Run from the repository root with Node, Playwright with Chromium, and `sharp` available to Node. This tool was checked with Playwright 1.61.1 and sharp 0.35.6. Players and Xcode builds need none of these art tools.
+
+```sh
+node ArtSource/Studies/Fleet/game.mjs --wire vesper /tmp/Northlight.json
+```
+
+This mode writes a single [loadable pack](../../../Packages/SpaceTraderKit/Sources/GameContent/Resources/Northlight.json). It leaves the offline gallery, Swift index and factory catalog untouched. The renderer samples the fixed master and its tiles at half size, registers coordinates on the same pixel grid, compresses the two PNGs and calculates their checksums. Set `FLEET_DIAGNOSTICS` to an existing folder to inspect the exported frame and assembly sheet. Use the [file rehearsal](../../../ORBIT_MCP.md#rehearse-a-pack-from-disk) and [trial guide](../../../ORBIT_SHIPYARDS.md#propose-an-original-ship) before submitting an original design.
 
 ## Offline copies and checks
 

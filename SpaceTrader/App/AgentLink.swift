@@ -181,11 +181,53 @@ final class AgentLink {
              "commodity": $0.commodity.rawValue, "units": $0.quantity, "basePayment": $0.payment, "days": $0.days,
              "withdrawn": state.withdrawn($0, catalog: catalog)]
         }
-        let hulls: [Object] = catalog.hullsByPrice.map {
-            ["id": $0.id.rawValue, "model": $0.displayName, "role": $0.role, "hold": $0.hold,
-             "tank": $0.tank, "seats": $0.passengerSeats, "price": $0.price, "driveRating": $0.driveRating,
-             "builder": $0.builder.rawValue, "tier": $0.tier.rawValue, "dealers": $0.dealers.map(\.rawValue),
-             "supportsVariant": $0.supportsVariant, "availability": $0.availability(at: state.currentTime).rawValue]
+        let now = state.currentTime
+        let classes = Set(catalog.designClasses.map(\.id))
+        let hulls: [Object] = catalog.hullsByPrice.map { model in
+            var record: Object = [
+                "id": model.id.rawValue, "model": model.displayName, "role": model.role, "hold": model.hold,
+                "tank": model.tank, "seats": model.passengerSeats, "price": model.price, "driveRating": model.driveRating,
+                "dryMass": model.dryMass, "builder": model.builder.rawValue, "tier": model.tier.rawValue,
+                "dealers": model.factoryPorts(on: now).map(\.rawValue),
+                "territories": model.dealers.map(\.rawValue), "usedPorts": model.usedPorts(on: now).map(\.rawValue),
+                "serviceProvider": model.serviceProvider(on: now), "systems": model.systems.map(\.rawValue),
+                "supportsVariant": model.canFileSeries(on: now), "designClass": classes.contains(model.id),
+                "availability": model.availability(at: now).rawValue
+            ]
+            record["capabilities"] = model.capabilities.map(\.rawValue).sorted()
+            record["burns"] = model.burns.map(\.rawValue)
+            record["localServiceOnly"] = model.localServiceOnly
+            record["plating"] = model.design.plating.rawValue
+            record["cabin"] = model.design.cabin.rawValue
+            record["metres"] = model.design.plan?.metres
+            if let bay = model.bay {
+                record["reservedBay"] = ["commodity": bay.commodity.rawValue, "capacity": bay.capacity]
+            }
+            record["parts"] = model.systems.map { part -> Object in
+                ["id": part.rawValue, "price": part.spec.price,
+                 "ports": catalog.suppliers(of: part, for: model, on: now).map(\.rawValue).sorted()]
+            }
+            return record
+        }
+        let builders: [Object] = catalog.builders.map { builder in
+            var entry: Object = ["name": builder.rawValue]
+            if let charter = catalog.charter(for: builder) {
+                entry["signature"] = charter.signature
+                entry["licensedFrom"] = charter.licensedFrom
+            }
+            return entry
+        }
+        let changes: [Object] = catalog.builderTransitions.map { change in
+            var item: Object = ["namespace": change.id, "builder": change.builder.rawValue, "summary": change.summary,
+                                "announcedAt": change.announcedAt.elapsedSeconds, "withdrawnPorts": change.lostPorts.map(\.rawValue),
+                                "serviceName": change.serviceName, "servicePorts": change.servicePorts.map(\.rawValue)]
+            item["withdrawal"] = change.withdrawal?.elapsedSeconds
+            item["closure"] = change.closure?.elapsedSeconds
+            return item
+        }
+        let introductions: [Object] = catalog.shipIntroductions.map {
+            ["namespace": $0.id, "hull": $0.hull.rawValue, "classHull": $0.classHull.rawValue,
+             "announcedAt": $0.announcedAt.elapsedSeconds, "launch": $0.launch.elapsedSeconds]
         }
         let yards: [Object] = catalog.shipProductions.map { line in
             ["original": line.original.rawValue, "successor": line.successor.rawValue,
@@ -220,6 +262,7 @@ final class AgentLink {
         return OrbitMCP.toolResult([
             "access": access.rawValue, "gameSeconds": state.currentTime.elapsedSeconds, "paused": state.isPaused,
             "wireOpen": state.world != nil, "ports": ports, "routes": routes, "hulls": hulls, "shipyards": yards, "packs": packs,
+            "builders": builders, "builderChanges": changes, "shipDesigns": introductions,
             "industries": industries, "news": state.liveEvents.map(\.headline), "supplyPrograms": programs, "surpriseAuthor": "local-generator"
         ])
     }

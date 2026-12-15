@@ -1,14 +1,14 @@
 # Audio for authored ships and missions
 
-A content author can already give a new ship an engine, ventilation and instruments by choosing a cabin in the hull declaration. A mission can rely on the usual mail, Wire and transaction sounds. Neither needs a recording. The [local Mac MCP helper](../../ORBIT_MCP.md) accepts Wire stories today. Those stories use existing cues. Custom audio manifests and ship submissions remain future work.
+A content author can already give a new ship an engine, ventilation and instruments by choosing a cabin in the hull declaration. A mission can rely on the usual mail, Wire and transaction sounds. Neither needs a recording. The [local Mac MCP helper](../../ORBIT_MCP.md) accepts Wire stories with existing cues. Series launches inherit the parent’s cabin. In builds that support [original designs](../../ORBIT_SHIPYARDS.md#propose-an-original-ship), an author can put a cabin preset directly in `shipDesign`.
 
 ## How the game sounds today
 
-[ShipDesign.Cabin](../../Packages/SpaceTraderKit/Sources/GameCore/ShipDesign.swift) is a Swift enum with string IDs. If the author omits the cabin, the hull uses its builder’s default. To give a new packet the Swift’s sound, set `cabin: .courier` on its design. The [hull catalog](../../Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) already does this for the Swift.
+[ShipDesign.Cabin](../../Packages/SpaceTraderKit/Sources/GameCore/ShipDesign.swift) is a Swift enum with string IDs. Omitting the cabin on a factory model uses its builder’s default. Omitting it in a Wire design copies the class hull’s sound. An explicit `"cabin": "builder"` on a chartered ship uses the licensed factory’s house sound. To give a new packet the Swift’s sound, set `cabin: .courier` on its design. The [hull catalog](../../Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) already does this for the Swift.
 
 | Cabin value | Sound in the current fleet |
 | --- | --- |
-| `builder` or omitted | The maker’s house sound. Meridian’s Mule, Caldera’s Massif and Pelagic’s Sounding use this. Kite defaults to the original packet drive. |
+| `builder` | The maker’s house sound. Meridian’s Mule, Caldera’s Massif and Pelagic’s Sounding use this. Kite defaults to the original packet drive. |
 | `twoSeat`, `courier`, `touring` | Pipit, Swift, Petrel |
 | `lightFreight`, `medium`, `coldChain` | Cicada, Caravel, Skiff |
 | `openFrame`, `carrier` | Yoke, Gantry |
@@ -18,21 +18,13 @@ A content author can already give a new ship an engine, ventilation and instrume
 
 [SpaceAudio](../../Packages/SpaceTraderKit/Sources/SpaceAudio/Atmosphere.hpp) synthesizes the drive, harmonics, filtered pressure noise and stereo ventilation. A Swift drive starts at 73.42 Hz, a Cicada at 55 Hz and a Yoke at 38.89 Hz. Individual profiles also change the motor level, low rumble, air and brightness. The [mixer](../../Packages/SpaceTraderKit/Sources/SpaceAudio/SpaceAudio.cpp) adds occasional instrument sounds and applies the player’s real-time mix. Speeding up a trip leaves the pitch and cadence alone.
 
-## Proposed first import format
+## Import a cabin
 
-Keep the sound fields optional. The same validated content object should work for an editor, a checked-in file or a future agent. MCP would carry the data. The client would resolve the names locally. These examples show the audio portion of a proposal, with the ship or mission ID for context.
+[The copper fin](../../ArtSource/Studies/Fleet/Art/vesper/filing.json) selects `"cabin": "courier"` inside `shipDesign`. The resulting Vesper shares the Swift’s sound regardless of who owns it or whether the agent is connected. The running MCP tool schema lists the supported names. Unknown preset names fail at validation. The [sound tests](../../SpaceTraderTests/SoundTests.swift) check explicit, inherited and licensed sound families.
 
-A ship author chooses a preset.
+## Future event cues
 
-```json
-{
-  "id": "hull.sparrow",
-  "audio": {
-    "version": 1,
-    "cabin": "courier"
-  }
-}
-```
+The next two examples are proposals. Current packs cannot set arbitrary `audio` objects.
 
 An event author can rely entirely on game defaults. For a bulletin that merits a distinct notification, the author could suggest an existing cue.
 

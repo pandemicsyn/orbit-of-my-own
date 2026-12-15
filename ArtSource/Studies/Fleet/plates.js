@@ -9,6 +9,30 @@ const Plates = (() => {
   const rect = (l,t,r,b) => [l,t,r,t,r,b,l,b];
   const room = (title,x,y,width,note) => ({title,x,y,width,note});
   return {
+    vesper: {
+      box:[0,0,2172,760], span:[63,2116],
+      system:'Copper service bay', utility:'Twin keel shoes',
+      story:'The fin carries waste heat over the aft drive. A short companionway joins the two watch bunks and the forward guest cabin. The freight vault runs behind the living deck.',
+      mounts:[
+        'Three ceramic rails replace the shutters inside the bronze frame. The return loop runs up the base of the radiator.',
+        'Two range bottles sit behind the frame, strapped to the drive bulkhead on either side of the feed.',
+        'The outside yokes engage both keel shoes. Each pannier opens away from the center latch.',
+        'The two bands lock directly under the shoes. The forward coupling feeds the protected line inside the keel.'
+      ],
+      dart:layer('a',[1,1,0,0],rect(428,416,704,527)),
+      longwing:layer('b',[1,1,0,0],rect(428,416,704,527)),
+      freight:layer('a',[1,1,0,0],[910,598,972,598,972,559,1059,559,1059,588,1497,588,1497,559,1580,559,1580,598,1630,598,1630,724,910,724]),
+      fuel:layer('b',[1,1,0,0],[815,596,974,596,974,559,1059,559,1059,588,1497,588,1497,559,1580,559,1580,596,1694,596,1694,724,815,724]),
+      deck:layer('deck',[.986,1,11,0],[717,411,737,395,1230,395,1250,365,1340,365,1362,393,1685,394,1757,407,1952,459,1910,538,1790,549,733,547,717,529]),
+      rooms:[
+        room('Watch bunks',813,470,290,'Two bunks share a locker wall. A single captain can keep the upper berth folded and use the space for stores.'),
+        room('Washroom',965,472,208,'A closed water loop and a narrow wet locker keep the forward aisle dry.'),
+        room('Mess',1139,470,338,'Both watchkeepers can eat at the folding table. The service hatch behind the galley opens to the freight vault.'),
+        room('Airlock',1328,470,238,'Crew and passenger board above the keel. Neither pannier obstructs the pressure door.'),
+        room('Guest cabin',1497,472,282,'A private berth for one passenger with a reading lamp and a locker against the forward bulkhead.'),
+        room('Flight deck',1750,476,384,'The pilot sits under the shallow bow glazing. The aisle returns along the far wall to the airlock.')
+      ]
+    },
     pipit: {
       box:[0,0,1942,820], span:[38,1889],
       system:'Fork roots', utility:'Cabin keel',

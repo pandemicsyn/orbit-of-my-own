@@ -54,11 +54,11 @@ struct Harbor {
     var models: [ShipHullDefinition] { catalog.hullsByPrice }
     var builders: [(builder: Shipbuilder, models: [ShipHullDefinition])] {
         let families = Dictionary(grouping: models, by: \.builder)
-        return Shipbuilder.allCases.compactMap { builder in
+        return catalog.builders.compactMap { builder in
             families[builder].map { (builder, $0) }
         }
     }
-    var localStock: [ShipHullDefinition] { models.filter { $0.dealers.contains(port) && $0.availability(at: state.currentTime).orderable } }
+    var localStock: [ShipHullDefinition] { models.filter { $0.factoryPorts(on: state.currentTime).contains(port) } }
     var ports: [StationID] {
         catalog.stations.keys.sorted { a, b in
             let l = catalog.stations[a].flatMap { catalog.bodies[$0.body] }?.orbit.semiMajorAxisAU ?? 0
@@ -323,6 +323,7 @@ extension Shipbuilder {
         case .meridian: PortPalette.instrumentBlue
         case .caldera: PortPalette.warning
         case .pelagic: PortPalette.good
+        default: Color(red: 0.92, green: 0.63, blue: 0.44)
         }
     }
 }
@@ -360,6 +361,10 @@ struct BuilderMark: View {
                                   control1: CGPoint(x: 14, y: y + 14), control2: CGPoint(x: 10, y: y - 1))
                     mark.closeSubpath()
                 }
+            default:
+                band([(1, 2), (7, 2), (23, 12), (19, 12), (6, 6), (9, 12), (5, 12)])
+                band([(10, 9), (17, 12), (11, 12)])
+                band([(0, 14), (24, 14), (22, 16), (2, 16)])
             }
             context.fill(mark, with: .color(builder.livery))
         }.accessibilityHidden(true)

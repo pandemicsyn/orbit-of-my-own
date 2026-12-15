@@ -27,34 +27,88 @@ extension ShipProduction {
     }
 }
 
-extension GameStore {
-    /// One lead item, even if more than one model changed hands overnight.
-    var latestShipyard: ShipProduction? {
-        let now = state.currentTime
-        return catalog.shipProductions.max {
-            ($0.date(of: $0.phase(at: now)), $0.id) < ($1.date(of: $1.phase(at: now)), $1.id)
-        }
+/// One chronological desk for new classes, new series and changes of
+/// franchise. Only the most recent phase appears on the Live channel.
+struct YardBulletin: Identifiable {
+    enum Filing {
+        case series(ShipProduction)
+        case design(ShipIntroduction)
+        case change(BuilderTransition)
     }
 
+    let filing: Filing
+    let id, title, headline: String
+    let builder: Shipbuilder
+    let date: GameTime
+}
+
+extension GameCatalog {
+    func yardBulletins(at now: GameTime) -> [YardBulletin] {
+        var items: [YardBulletin] = []
+        for line in shipProductions {
+            guard let hull = hulls[line.successor] else { continue }
+            items.append(.init(filing: .series(line), id: line.id, title: hull.displayName,
+                               headline: line.headline(at: now, in: self), builder: hull.builder,
+                               date: line.date(of: line.phase(at: now))))
+        }
+        for launch in shipIntroductions {
+            guard let model = hulls[launch.hull] else { continue }
+            let launched = now >= launch.launch
+            let headline = launched ? "\(model.displayName) enters service" :
+                "\(model.builder.rawValue) unveils the \(model.displayName)"
+            items.append(.init(filing: .design(launch), id: launch.id, title: model.displayName,
+                               headline: headline, builder: model.builder, date: launched ? launch.launch : launch.announcedAt))
+        }
+        for record in builderTransitions {
+            let company = record.builder.rawValue
+            let headline: String
+            if let close = record.closure, now >= close {
+                headline = "\(company) closes its last production line"
+            } else if let loss = record.withdrawal, now >= loss {
+                headline = "\(company) leaves \(record.lostPorts.map(portName).joined(separator: " and "))"
+            } else if let close = record.closure {
+                headline = "\(company) to end production on \(GameTimeText.day(close))"
+            } else {
+                headline = "\(company) announces a dealer withdrawal"
+            }
+            let title = contentPacks.first { $0.id == record.id && $0.builderChange != nil }?.title ?? company
+            items.append(.init(filing: .change(record), id: record.id, title: title, headline: headline,
+                               builder: record.builder, date: record.latest(at: now)))
+        }
+        return items.sorted { first, second in
+            if first.date != second.date { return first.date > second.date }
+            // The company-wide news explains coincident service transfers.
+            let a = first.isBuilderChange, b = second.isBuilderChange
+            return a != b ? a : first.id < second.id
+        }
+    }
+}
+
+private extension YardBulletin {
+    var isBuilderChange: Bool {
+        if case .change = filing { return true }
+        return false
+    }
+}
+
+extension GameStore {
+    var latestShipyard: YardBulletin? { catalog.yardBulletins(at: state.currentTime).first }
+
     func shipyardNews(since: GameTime) -> String? {
-        let now = state.currentTime
-        guard let line = latestShipyard, line.date(of: line.phase(at: now)) > since else { return nil }
-        return line.headline(at: now, in: catalog) + ". See Wire → Yards."
+        guard let line = latestShipyard, line.date > since else { return nil }
+        return line.headline + ". See Wire → Yards."
     }
 }
 
 struct ShipyardLink: View {
-    let line: ShipProduction
-    let store: GameStore
+    let line: YardBulletin
     let open: () -> Void
 
     var body: some View {
         Button(action: open) {
             HStack(spacing: 11) {
-                if let hull = store.catalog.hulls[line.successor] {
-                    BuilderMark(builder: hull.builder).frame(width: 35, height: 28).accessibilityHidden(true)
-                }
-                Text(line.headline(at: store.state.currentTime, in: store.catalog))
+                BuilderMark(builder: line.builder).frame(width: 35, height: 28).accessibilityHidden(true)
+                Text(line.headline)
                     .font(.callout.bold()).lineLimit(2).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
@@ -74,17 +128,13 @@ struct ShipBulletins: View {
     private var now: GameTime { store.state.currentTime }
 
     var body: some View {
-        let lines = catalog.shipProductions.sorted {
-            let a = $0.date(of: $0.phase(at: now)), b = $1.date(of: $1.phase(at: now))
-            return a == b ? $0.id > $1.id : a > b
-        }
-        if let line = lines.first(where: { $0.id == selected }) ?? lines.first,
-           let original = catalog.hulls[line.original], let next = catalog.hulls[line.successor] {
+        let lines = catalog.yardBulletins(at: now)
+        if let line = lines.first(where: { $0.id == selected }) ?? lines.first {
             if lines.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(lines) { item in
-                            Button(catalog.hulls[item.successor]?.displayName ?? item.id) { selected = item.id }
+                            Button(item.title) { selected = item.id }
                                 .buttonStyle(StationKeyStyle(selected: item.id == line.id))
                         }
                     }.padding(.horizontal, 16).padding(.vertical, 8)
@@ -93,34 +143,20 @@ struct ShipBulletins: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 12) {
-                        BuilderMark(builder: next.builder).frame(width: 42, height: 36)
+                        BuilderMark(builder: line.builder).frame(width: 42, height: 36)
                         VStack(alignment: .leading, spacing: 4) {
-                            InstrumentLabel("Shipyard bulletin   /   " + next.builder.rawValue, tone: next.builder.livery)
-                            Text(line.headline(at: now, in: catalog)).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                            InstrumentLabel("Shipyard bulletin   /   " + line.builder.rawValue, tone: line.builder.livery)
+                            Text(line.headline).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                         }
                     }
-                    Text(next.description).font(.callout).foregroundStyle(PortPalette.secondaryInk)
-                    let columns = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 18)) : AnyLayout(VStackLayout(spacing: 12))
-                    columns {
-                        plate(original, successor: false)
-                        plate(next, successor: true)
-                    }
-                    DockRule()
-                    SectionLabel("Production record", detail: next.dealers.map(catalog.portName).joined(separator: " / "))
-                    ForEach(ShipProduction.Phase.allCases, id: \.rawValue) { phase in
-                        let current = line.phase(at: now) == phase
-                        let issued = now >= line.date(of: phase)
-                        HStack(alignment: .firstTextBaseline, spacing: 11) {
-                            Image(systemName: current ? "circle.inset.filled" : issued ? "checkmark.circle" : "circle")
-                                .font(.caption.bold()).accessibilityHidden(true)
-                            Text(GameTimeText.day(line.date(of: phase))).font(.callout.monospacedDigit().bold())
-                                .frame(minWidth: wide ? 105 : 76, alignment: .leading)
-                            Text(entry(phase, line, original, next)).font(.callout)
-                                .fixedSize(horizontal: false, vertical: true)
+                    switch line.filing {
+                    case .series(let series): record(series)
+                    case .design(let launch):
+                        if let model = catalog.hulls[launch.hull] {
+                            newModel(model, launch)
                         }
-                        .foregroundStyle(current ? PortPalette.brass : issued ? PortPalette.ink : PortPalette.secondaryInk)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityValue(current ? "Current" : issued ? "Past" : "Upcoming")
+                    case .change(let change):
+                        builderRecord(change)
                     }
                     if store.state.player.currentStation == nil {
                         Label("Dock to visit the shipyard.", systemImage: "clock")
@@ -133,12 +169,106 @@ struct ShipBulletins: View {
         }
     }
 
+    @ViewBuilder private func record(_ line: ShipProduction) -> some View {
+        if let original = catalog.hulls[line.original], let next = catalog.hulls[line.successor] {
+            Text(next.description).font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            let columns = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 18)) : AnyLayout(VStackLayout(spacing: 12))
+            columns {
+                plate(original, successor: false)
+                plate(next, successor: true)
+            }
+            DockRule()
+            SectionLabel("Production record", detail: next.factoryPorts(on: now).isEmpty ? next.availability(at: now).caption : next.factoryPorts(on: now).map(catalog.portName).joined(separator: " / "))
+            ForEach(ShipProduction.Phase.allCases, id: \.rawValue) { phase in
+                let current = line.phase(at: now) == phase
+                let issued = now >= line.date(of: phase)
+                HStack(alignment: .firstTextBaseline, spacing: 11) {
+                    Image(systemName: current ? "circle.inset.filled" : issued ? "checkmark.circle" : "circle")
+                        .font(.caption.bold()).accessibilityHidden(true)
+                    Text(GameTimeText.day(line.date(of: phase))).font(.callout.monospacedDigit().bold())
+                        .frame(minWidth: wide ? 105 : 76, alignment: .leading)
+                    Text(entry(phase, line, original, next)).font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(current ? PortPalette.brass : issued ? PortPalette.ink : PortPalette.secondaryInk)
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(current ? "Current" : issued ? "Past" : "Upcoming")
+            }
+        }
+    }
+
+    @ViewBuilder private func newModel(_ model: ShipHullDefinition, _ launch: ShipIntroduction) -> some View {
+        let columns = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 18)) : AnyLayout(VStackLayout(spacing: 14))
+        columns {
+            plate(model, successor: true)
+            VStack(alignment: .leading, spacing: 12) {
+                SectionLabel(model.role, detail: model.tier.rawValue)
+                Text(model.description).font(.callout)
+                AccountLine("Orders open", GameTimeText.day(launch.launch))
+                AccountLine("Opening ports", model.dealers.map(catalog.portName).joined(separator: " / "))
+                AccountLine("Passenger berths", "\(model.passengerSeats)")
+                AccountLine("Systems", model.systems.map { $0.spec.name }.joined(separator: " / "))
+                DockRule()
+                if let charter = catalog.charter(for: model.builder) {
+                    Text(charter.signature).font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                    AccountLine("Hardware licence", charter.licensedFrom)
+                }
+                ShipPlansButton(hull: model, catalog: catalog)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        DockRule()
+        ShipPortrait(finish: ShipFinish(model, ship: nil, cutaway: true)).frame(height: wide ? 196 : 114)
+            .frame(maxWidth: .infinity)
+        if let story = model.design.plan?.story {
+            Text(story).font(.callout).foregroundStyle(PortPalette.secondaryInk)
+        }
+    }
+
+    @ViewBuilder private func builderRecord(_ change: BuilderTransition) -> some View {
+        BuilderTerms(change: change, catalog: catalog, now: now)
+        DockRule()
+        SectionLabel("Affected ships", detail: "Select for prices and routes")
+        let ships = catalog.hullsByPrice.filter { hull in
+            hull.builder == change.builder && (change.closure != nil || !Set(hull.dealers).isDisjoint(with: change.lostPorts))
+        }
+        ForEach(ships) { hull in
+            let openPorts = hull.factoryPorts(on: now)
+            let status = hull.availability(at: now)
+            let listing = store.state.player.currentStation.flatMap { port in
+                store.state.usedShips(at: port, catalog: catalog).filter { $0.ship.hull == hull.id }.min { $0.price < $1.price }
+            }
+            Button { open(hull.id, status.orderable ? nil : listing?.id) } label: {
+                HStack(spacing: 12) {
+                    ShipPortrait(finish: ShipFinish(hull, ship: nil), maxWidth: 400)
+                        .frame(width: wide ? 174 : 92, height: wide ? 70 : 52)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(hull.displayName).font(.headline)
+                        Text(openPorts.isEmpty ? status.caption : "New at " + openPorts.map(catalog.portName).joined(separator: " / "))
+                            .foregroundStyle(PortPalette.secondaryInk)
+                        Text("Service · \(hull.serviceProvider(on: now))").foregroundStyle(PortPalette.instrumentBlue)
+                    }.font(.callout).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    if wide, let listing {
+                        VStack(alignment: .trailing, spacing: 4) {
+                            InstrumentLabel("Used here")
+                            Text(listing.price.credits).monospacedDigit().foregroundStyle(PortPalette.good)
+                        }
+                    }
+                    if store.state.player.currentStation != nil { Image(systemName: "chevron.right") }
+                }.frame(maxWidth: .infinity, minHeight: 55, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(store.state.player.currentStation == nil)
+                .accessibilityIdentifier("yard.change." + hull.id.rawValue)
+            DockRule()
+        }
+    }
+
     private func entry(_ phase: ShipProduction.Phase, _ line: ShipProduction, _ old: ShipHullDefinition,
                        _ new: ShipHullDefinition) -> String {
         switch phase {
         case .announced: "\(new.builder.rawValue) announces the \(new.displayName). Existing refits stay compatible."
         case .launched: "Both series on sale. Dealers lower their valuations of the original."
-        case .retired: "Factory orders close for the original. Fitted lease returns join used stock. Builder service continues."
+        case .retired: line.retirement == line.handover ? "Factory orders stop. Fitted lease returns join used stock." :
+            "Factory orders close for the original. Fitted lease returns join used stock. Builder service continues."
         case .independent: "\(line.serviceName) opens a parts and resale desk at \(catalog.portName(line.servicePort)). Original hulls can still get overhauls at every port for 15% more."
         }
     }
@@ -227,13 +357,36 @@ struct SeriesNote: View {
     let now: GameTime
     let catalog: GameCatalog
     var body: some View {
-        if let line = hull.production {
+        if let text = terms {
             let status = hull.availability(at: now)
-            Label(detail(line, status), systemImage: "wrench.and.screwdriver")
+            Label(text, systemImage: "wrench.and.screwdriver")
                 .font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(status == .finalRun ? PortPalette.brass : PortPalette.instrumentBlue)
                 .accessibilityIdentifier("yard.terms")
         }
+    }
+
+    private var terms: String? {
+        let status = hull.availability(at: now)
+        if status == .independent {
+            let ports = hull.independentPorts(on: now).map(catalog.portName).joined(separator: " / ")
+            return "Used only. Service by \(hull.serviceProvider(on: now)). Parts at \(ports). Overhauls cost 15% more at all docks."
+        }
+        if status == .announced, let date = hull.firstSale {
+            return "Orders open \(GameTimeText.day(date)). Preview this design and test a route now."
+        }
+        if let close = hull.builderChanges.compactMap(\.closure).first, close > now {
+            return "Factory closes \(GameTimeText.day(close)). Owned ships, refits and signed work keep their terms."
+        }
+        if let line = hull.production { return detail(line, status) }
+        let yards = hull.independentPorts(on: now)
+        if !yards.isEmpty {
+            return "Independent parts and used stock at \(yards.map(catalog.portName).joined(separator: " / "))."
+        }
+        if let first = hull.introduction {
+            return "In service since \(GameTimeText.day(first.launch)). \(hull.systems.map { $0.spec.name }.joined(separator: " and ")) mounts."
+        }
+        return nil
     }
 
     private func detail(_ line: ShipProduction, _ status: ShipAvailability) -> String {
@@ -270,17 +423,113 @@ struct ShipLaunchReview: View {
             } else {
                 Label("Permanent production change", systemImage: "calendar.badge.clock")
                     .font(.callout.bold()).foregroundStyle(PortPalette.warning)
-                Text("Orders open in \(draft.launchInDays) days at \(model.dealers.map(catalog.portName).joined(separator: " and ")). The original \(old.displayName) goes used-only \(draft.overlapDays) days later. You keep your ships and fittings.")
                 if let line = old.production {
+                    let ports = model.factoryPorts(on: line.launch).map(catalog.portName).joined(separator: " and ")
+                    let day = CoreLoopCommandHandler.gameDaySeconds
+                    let overlap = (line.retirement.elapsedSeconds - line.launch.elapsedSeconds) / day
+                    let support = (line.handover.elapsedSeconds - line.retirement.elapsedSeconds) / day
+                    Text("Orders open in \(draft.launchInDays) days at \(ports). The original \(old.displayName) goes used-only \(overlap) days later. You keep your ships and fittings.")
                     let initial = old.tradeValue(at: 100, on: line.announcedAt)
                     let first = initial - old.tradeValue(at: 100, on: line.launch)
                     let total = initial - old.tradeValue(at: 100, on: line.retirement)
                     Text("The original loses \(first.credits) in resale value at launch and \(total.credits) in total by retirement.")
+                    let when = support > 0 ? "\(support) days after retirement" : "at retirement"
+                    Text("\(line.serviceName) takes over \(when) and stocks parts at \(catalog.portName(line.servicePort)). All docks still provide service at a 15% premium.")
                 }
-                Text("Builder support lasts \(draft.serviceDays) days after retirement. \(draft.serviceName) then stocks parts at \(catalog.portName(StationID(rawValue: draft.servicePort))). All docks still provide service at a 15% premium.")
                 Text("This schedule continues offline and survives pack changes.").fontWeight(.semibold)
             }
             Text(draft.summary).foregroundStyle(PortPalette.secondaryInk)
+        }.font(.callout).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// In review the dates are relative to approval. The permanent record
+/// uses the actual game clock and a separate line for each effect.
+struct BuilderTerms: View {
+    let change: BuilderTransition
+    let catalog: GameCatalog
+    var now: GameTime?
+
+    private func when(_ date: GameTime) -> String {
+        guard now != nil else {
+            let days = (date.elapsedSeconds - change.announcedAt.elapsedSeconds) / CoreLoopCommandHandler.gameDaySeconds
+            return "Day +\(days)"
+        }
+        return GameTimeText.day(date)
+    }
+
+    private func event(_ date: GameTime, _ action: String) -> some View {
+        let settled = now.map { $0 >= date } ?? false
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: settled ? "checkmark.circle.fill" : "clock")
+                .foregroundStyle(settled ? PortPalette.good : PortPalette.brass)
+                .accessibilityLabel(settled ? "Effective" : "Scheduled")
+            Text(when(date)).font(.callout.monospacedDigit().bold())
+            Text(action).font(.callout).fixedSize(horizontal: false, vertical: true)
+        }.accessibilityElement(children: .combine)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            if now == nil {
+                Label("Permanent change · \(change.builder.rawValue)", systemImage: "building.2")
+                    .font(.headline).foregroundStyle(PortPalette.warning)
+            }
+            Text(change.summary).font(.callout).fixedSize(horizontal: false, vertical: true)
+            if let withdrawal = change.withdrawal {
+                event(withdrawal, "Factory sales end at \(change.lostPorts.map(catalog.portName).joined(separator: " / ")). Local used sales continue.")
+            }
+            if let close = change.closure {
+                event(close, "All remaining lines close. Fitted lease returns enter the used market.")
+            }
+            DockRule()
+            AccountLine("Parts and service", change.serviceName, color: PortPalette.instrumentBlue)
+            AccountLine("Independent yards", change.servicePorts.map(catalog.portName).joined(separator: " / "))
+            Text("An existing model agreement takes priority. When a line loses its last dealer, overhauls remain available at every dock for 15% more. Used values fall to the retired rate.")
+                .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            if now == nil {
+                Text("Approval starts the clock. Unconfirmed factory quotes expire when sales end. Ownership, accepted flights, cargo and fitted hardware stay intact.")
+                    .font(.callout.bold())
+            }
+        }.fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct ShipDesignReview: View {
+    let model: ShipHullDefinition
+    let draft: NewShipDesign
+    let catalog: GameCatalog
+    let filed: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                BuilderMark(builder: model.builder).frame(width: 34, height: 25)
+                VStack(alignment: .leading, spacing: 3) {
+                    InstrumentLabel(model.builder.rawValue, tone: model.builder.livery)
+                    Text(model.displayName + " · " + model.role).font(.headline)
+                }
+                Spacer()
+                ShipPlansButton(hull: model, catalog: catalog, compact: true)
+            }
+            ShipPortrait(finish: ShipFinish(model, ship: nil)).frame(height: 128).frame(maxWidth: .infinity)
+            Text(model.description)
+            AccountLine("New · \(model.tier.rawValue)", model.price.credits, color: PortPalette.brass)
+            AccountLine("Hold · tank · passengers", "\(model.hold)  /  \(model.tank)  /  \(model.passengerSeats)")
+            AccountLine("Dealers", model.dealers.map(catalog.portName).joined(separator: " / "))
+            AccountLine("Builder systems", model.systems.map { $0.spec.name }.joined(separator: " / "))
+            if let charter = draft.charter {
+                Text(charter.signature).foregroundStyle(PortPalette.secondaryInk)
+                AccountLine("Hardware licence", charter.licensedFrom)
+            }
+            if filed {
+                Text("Already on file. The launch date and original design stay in place.")
+            } else {
+                Label("Permanent design · orders open in \(draft.launchInDays) days", systemImage: "calendar.badge.clock")
+                    .foregroundStyle(PortPalette.warning).fontWeight(.semibold)
+                Text("Approval adds this ship to the career. Its drawings, equipment and licence stay available offline.")
+                    .foregroundStyle(PortPalette.secondaryInk)
+            }
         }.font(.callout).fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -3,6 +3,11 @@
 // Each installation names its own solid roots on the unmodified drawing.
 // Two roots on one slot can be on separate forks or paired suspension pins.
 export const fixtures = {
+  vesper: {
+    hatch:[1232,307], socket:[1617,431],
+    dart:[[459,466],[668,466]], longwing:[[461,449],[663,499]],
+    freight:[[1009,584],[1534,584]], fuel:[[1009,584],[1534,584]]
+  },
   pipit: {
     hatch:[1172,366], socket:[1393,458],
     dart:[[456,318],[456,581]], longwing:[[634,320],[634,584]],

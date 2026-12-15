@@ -119,11 +119,15 @@ public extension GameCatalog {
     }
 
     func suppliers(of part: ShipSystem, for model: ShipHullDefinition, on date: GameTime) -> Set<StationID> {
-        var ports = suppliers(of: part)
-        if model.availability(at: date) == .independent, model.systems.contains(part),
-           let production = model.production {
-            ports.insert(production.servicePort)
+        guard model.systems.contains(part) else { return [] }
+        // An independent service contract is specific to the affected
+        // models. Licensed hardware remains available from its other makers.
+        var ports = Set<StationID>()
+        for line in hulls.values where !line.isSuccessor && line.systems.contains(part) {
+            if let launch = line.firstSale, launch > date { continue }
+            ports.formUnion(line.remainingDealers(on: date))
         }
+        ports.formUnion(model.independentPorts(on: date))
         return ports
     }
 }

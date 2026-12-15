@@ -5,6 +5,7 @@ import json
 import pathlib
 import select
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -37,6 +38,51 @@ def rehearse_skills(call, before):
     assert any(f["canReturn"] and f["net"] > 0 for f in outcomes["green"]["flights"])
     assert all(not b["economy"]["portsWithoutRescue"] for b in outcomes.values())
     assert call("get_universe") == before
+
+
+def rehearse_shipyards(call, before, samples, binary):
+    # These copies run through stdio, including the atlas and its checksums.
+    clipper = json.loads((samples / "Northlight.json").read_text())
+    clipper["namespace"] = "qa.vesper"
+    design = clipper["shipDesign"]
+    assert any(h["id"] == design["classHull"] and h["designClass"] for h in before["hulls"])
+    assert call("validate_content", pack=clipper)["status"] == "valid"
+    snapshot = call("simulate_scenario", pack=clipper, observeDays=180)
+    record = snapshot["stories"][0]
+    trial = record["shipDesign"]
+    assert record["viable"] and trial["hull"] == "hull.design.qa.vesper"
+    assert len(trial["builds"]) == 9 and trial["builds"][0]["profitableReturns"] > 0
+    assert all(len(build["departures"]) == 6 for build in trial["builds"])
+    assert {build["hold"] for build in trial["builds"]} == {12, 16, 24}
+    assert not any(key in json.dumps(snapshot) for key in ('"png"', '"plates"', '"wallet"', '"seed"'))
+    # Send the same drawing from a file, using the installed skill's public
+    # stdio workflow. The original baseline also works across helper processes.
+    skills = ROOT / ".agents/skills"
+    helper = skills / "orbit-mcp/scripts/rehearse.py"
+    with tempfile.TemporaryDirectory(prefix="OrbitDrawing-") as folder:
+        file = pathlib.Path(folder) / "Draft with artwork.json"
+        file.write_text(json.dumps(clipper))
+        args = [sys.executable, helper, file, "--game", binary]
+        replay = json.loads(subprocess.check_output(
+            [*args, "--observe-days", "180", "--baseline-id", snapshot["baselineId"]], timeout=60))
+        assert replay["validation"]["namespace"] == clipper["namespace"] and replay["simulation"] == snapshot
+        assert json.loads(subprocess.check_output([*args, "--validate-only"], timeout=30)) == {
+            "validation": replay["validation"]
+        }
+    failure = json.loads((skills / "orbit-game-master/references/last-shift.json").read_text())
+    assert failure == json.loads((samples / "MeridianClosure.json").read_text())
+    assert call("validate_content", pack=failure)["status"] == "valid"
+    report = call("simulate_scenario", pack=failure)["stories"][0]
+    changes = report["builderChange"]["comparisons"]
+    assert report["viable"] and len(changes) == 6
+    last = max(c["day"] for c in changes)
+    assert any(c["proposed"]["factoryPorts"] == ["station.earth-luna-gateway"]
+               for c in changes if c["day"] < last and c["hull"] == "hull.mule")
+    for c in changes:
+        if c["day"] == last:
+            assert not c["proposed"]["factoryPorts"]
+            assert c["proposed"]["partsPorts"] and c["proposed"]["usedPrice"] < c["baseline"]["usedPrice"]
+    assert before == call("get_universe")
 
 
 def exercise(binary):
@@ -77,6 +123,7 @@ def exercise(binary):
             before = call("get_universe")
             assert before["wireOpen"] and before["access"] == "World Builder"
             rehearse_skills(call, before)
+            rehearse_shipyards(call, before, samples, binary)
             assert call("validate_content", pack=pack)["status"] == "valid"
             preview = call("simulate_scenario", pack=pack)["stories"][0]
             assert preview["viable"] and preview["qualifiedRoute"] != preview["alternateRoute"]
@@ -149,7 +196,7 @@ def main():
                 raise RuntimeError("The isolated test did not open its Wire connection")
             if host.wait(timeout=75):
                 raise RuntimeError("The game did not restore and publish the accepted commission")
-        print("All five tools and both skill examples passed. A revised campaign went through captain review. Its closure and a hidden commission survived disconnection, restore and a century of game time.")
+        print("All five tools, the three skill examples, file rehearsal and shipyard trials passed. A revised campaign went through captain review. Its closure and a hidden commission survived disconnection, restore and a century of game time.")
 
 
 if __name__ == "__main__":

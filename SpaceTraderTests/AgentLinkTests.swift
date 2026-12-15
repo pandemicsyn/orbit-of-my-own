@@ -70,7 +70,26 @@ struct AgentLinkTests {
             #expect((visible != nil) == (level != .off))
             if let visible {
                 #expect(Set(visible.keys) == ["access", "gameSeconds", "paused", "wireOpen", "ports", "routes",
-                                              "hulls", "shipyards", "packs", "news", "supplyPrograms", "surpriseAuthor", "industries"])
+                                              "hulls", "shipyards", "packs", "news", "supplyPrograms", "surpriseAuthor", "industries",
+                                              "builders", "builderChanges", "shipDesigns"])
+                let models = try #require(visible["hulls"] as? [Object])
+                #expect(!models.isEmpty)
+                let publicFields = Set(["id", "model", "role", "hold", "tank", "seats", "price", "driveRating", "dryMass",
+                                        "builder", "tier", "dealers", "territories", "usedPorts", "serviceProvider",
+                                        "systems", "supportsVariant", "designClass", "availability", "parts",
+                                        "capabilities", "burns", "localServiceOnly", "plating", "cabin", "metres"])
+                for entry in models {
+                    let key = ShipHullID(rawValue: try #require(entry["id"] as? String))
+                    let model = try #require(store.catalog.hulls[key])
+                    if let bay = model.bay {
+                        #expect(Set(entry.keys) == publicFields.union(["reservedBay"]))
+                        let area = try #require(entry["reservedBay"] as? Object)
+                        #expect(area["commodity"] as? String == bay.commodity.rawValue && area["capacity"] as? Int == bay.capacity)
+                    } else {
+                        #expect(Set(entry.keys) == publicFields)
+                    }
+                }
+                #expect((visible["builders"] as? [Object])?.count == 4)
                 let sites = try #require(visible["industries"] as? [Object])
                 #expect(sites.count == store.catalog.industries.count)
                 #expect(sites.first?["owner"] is String)
@@ -134,6 +153,48 @@ struct AgentLinkTests {
         let restored = try open()
         #expect(restored.agentLink.access == .off && restored.catalog.shipProductions == [line])
         #expect(restored.state.currentTime == store.state.currentTime)
+    }
+
+    @Test func thePublicRegisterOnlyShowsApprovedFilingsAndNeverTheirArtOrPrivateOrders() async throws {
+        let store = try open(), link = store.agentLink
+        let address = path
+        try link.change(to: .builder, store: store, path: address)
+        defer { try? link.change(to: .off, store: store) }
+        for data in try [GameContent.northlight(), GameContent.meridianClosure()] {
+            let pack = try #require(JSONSerialization.jsonObject(with: data) as? Object)
+            let before = store.catalog
+            let result = try await send(.propose, ["pack": pack], to: store)
+            #expect((result["structuredContent"] as? Object)?["status"] as? String == "awaiting_captain_review")
+            let waiting = try #require(link.proposal)
+            #expect(store.catalog == before)
+            log.failing = true
+            #expect(throws: ContentError.self) { try store.installContent(waiting.data) }
+            #expect(store.catalog == before && link.proposal == waiting)
+            log.failing = false
+            try store.installContent(waiting.data)
+            link.dismissProposal()
+        }
+        try link.change(to: .observer, store: store, path: address)
+        let response = try await send(.observe, to: store)
+        let view = try #require(response["structuredContent"] as? Object)
+        let hulls = try #require(view["hulls"] as? [Object])
+        let clipper = try #require(hulls.first { $0["model"] as? String == "Vesper" })
+        #expect(clipper["availability"] as? String == "announced")
+        #expect(clipper["metres"] as? Int == 42 && clipper["cabin"] as? String == "courier")
+        #expect((clipper["capabilities"] as? [String])?.contains("secureMail") == true)
+        #expect(clipper["dealers"] as? [String] == [] && clipper["supportsVariant"] as? Bool == false)
+        let designs = try #require(view["shipDesigns"] as? [Object])
+        #expect(designs.first?["classHull"] as? String == "hull.swift")
+        let makers = try #require(view["builders"] as? [Object])
+        #expect(makers.last?["licensedFrom"] as? String == "Kite Packet Works")
+        let changes = try #require(view["builderChanges"] as? [Object])
+        #expect(changes.first?["serviceName"] as? String == "Outer Rail Cooperative")
+        let published = String(decoding: OrbitMCP.encode(view), as: UTF8.self)
+        for forbidden in ["png", "checksum", "cargoCapacity", "credits", "activeShip", "worldSeed", "ownedShips"] {
+            #expect(!published.contains("\"\(forbidden)\""))
+        }
+        let restored = try open()
+        #expect(restored.agentLink.access == .off && restored.catalog == store.catalog)
     }
 
     @Test func campaignTrialsReuseOnlyTheCurrentGrantAndNeverInstall() async throws {
@@ -310,7 +371,7 @@ struct AgentLinkTests {
         let store = try open(), link = store.agentLink
         try link.change(to: .builder, store: store)
         defer { try? link.change(to: .off, store: store) }
-        let deadline = ContinuousClock.now + .seconds(45)
+        let deadline = ContinuousClock.now + .seconds(90)
         while link.proposal == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }

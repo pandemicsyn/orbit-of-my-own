@@ -67,12 +67,15 @@ struct ShipArtTests {
 
     @Test func everyCombinationKeepsItsStructureAndPressureSection() throws {
         let scenario = GameContent.coreLoop
+        let catalog = try scenario.catalog.installingContent(GameContent.northlight())
         let id = try #require(scenario.initialState.player.activeShip)
-        for model in scenario.catalog.hulls.values {
+        for model in catalog.hulls.values {
             let plan = try #require(model.design.plan)
             let stock = model.stockShip(id: id, serial: 1)
-            let sheet = try HullPixels(#require(ShipPainter.source(plan.sheet)))
-            let factory = try HullPixels(#require(ShipPainter.source(model.thumbnail())))
+            let atlas = model.design.plates.flatMap { ShipPainter.plate($0.sheet) } ?? ShipPainter.source(plan.sheet)
+            let base = ShipPainter.image(ShipFinish(model, ship: stock)) ?? ShipPainter.source(model.thumbnail())
+            let sheet = try HullPixels(#require(atlas))
+            let factory = try HullPixels(#require(base))
             let baseDeck = try HullPixels(#require(ShipPainter.image(ShipFinish(model, ship: stock, cutaway: true))))
             var fingerprints = Set<Int>()
             let systems: [ShipSystem?] = [nil] + model.systems
@@ -105,6 +108,33 @@ struct ShipArtTests {
             }
             #expect(fingerprints.count == systems.count * utilities.count)
         }
+    }
+
+    @Test func portablePlatesReachTheLibraryTheMapAndTheActualDock() throws {
+        var sample = GameContent.coreLoop
+        sample.catalog = try sample.catalog.installingContent(GameContent.northlight())
+        let filing = try #require(sample.catalog.shipIntroductions.first)
+        let model = try #require(sample.catalog.hulls[filing.hull])
+        let plates = try #require(model.design.plates)
+        #expect(GameContent.northlightPortrait == plates.stock)
+        let station = try #require(sample.catalog.stations[model.dealers[0]])
+        let id = try #require(sample.initialState.player.activeShip)
+        let stock = model.stockShip(id: id, serial: 1)
+        let miniature = try #require(ShipPainter.image(ShipFinish(model, ship: stock), maxWidth: 120))
+        #expect(miniature.width == 120 && miniature.height == 42)
+        let unpainted = try HullPixels(miniature)
+        let repainted = try HullPixels(#require(ShipPainter.image(ShipFinish(model, ship: stock, paint: .lagoon), maxWidth: 120)))
+        #expect(unpainted.pixels != repainted.pixels)
+        #expect(unpainted.pixels.map { $0 >> 24 } == repainted.pixels.map { $0 >> 24 })
+        let ship = stock.configured(system: .longwing).configured(with: .freightRack)
+        let map = ShipFinish(model, ship: ship, map: true)
+        #expect(map.texture(maxWidth: 120)?.size().width == 120)
+        let berth = try #require(BerthState(station: station, asset: model.asset, ship: ship,
+                                             state: sample.initialState, catalog: sample.catalog))
+        let scene = BerthScene(size: CGSize(width: 985, height: 412), berth: berth)
+        let hull = try #require(scene.childNode(withName: "//hull") as? SKSpriteNode)
+        #expect(hull.texture?.size() == CGSize(width: 1086, height: 380))
+        #expect(berth.finish.fitting == .freightRack && berth.finish.system == .longwing)
     }
 
     private struct HullPixels {

@@ -1,6 +1,7 @@
 import CoreImage
 import GameContent
 import GameCore
+import ImageIO
 import SpriteKit
 import SwiftUI
 
@@ -148,6 +149,11 @@ enum ShipPainter {
         #endif
     }
 
+    static func plate(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
     /// The common stock path uses the named texture directly. A requested
     /// miniature is assembled at its display resolution so a comparison
     /// sheet needn't cache nine full-size ships.
@@ -157,7 +163,8 @@ enum ShipPainter {
         let utility = finish.fitting.flatMap { plan?.utilities[$0]?.layer }
         let deck = finish.cutaway ? plan?.deck : nil
         let layers = [system, utility].compactMap { $0 }
-        guard finish.paint != .factory || !layers.isEmpty || deck != nil || maxWidth != nil else { return nil }
+        let plates = finish.design.plates
+        guard plates != nil || finish.paint != .factory || !layers.isEmpty || deck != nil || maxWidth != nil else { return nil }
         let key = Key(finish, maxWidth)
         if let lastFrame, lastKey?.isEqual(key) == true { return lastFrame }
         if let cached = cache.object(forKey: key) {
@@ -165,8 +172,9 @@ enum ShipPainter {
             lastFrame = cached
             return cached
         }
-        guard let base = source(finish.asset) else { return nil }
-        let sheet = layers.isEmpty && deck == nil ? nil : plan.flatMap { source($0.sheet) }
+        guard let base = plates.map({ plate($0.stock) }) ?? source(finish.asset) else { return nil }
+        let sheet: CGImage? = layers.isEmpty && deck == nil ? nil :
+            (plates.map { plate($0.sheet) } ?? plan.flatMap { source($0.sheet) })
         let width = min(base.width, max(1, maxWidth ?? base.width))
         let height = Int((Double(base.height * width) / Double(base.width)).rounded())
         var result = base

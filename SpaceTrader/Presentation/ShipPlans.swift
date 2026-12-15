@@ -164,7 +164,7 @@ struct ShipPlans: View {
             HStack(spacing: 12) {
                 BuilderMark(builder: model.builder).frame(width: 32, height: 24)
                 Menu {
-                    ForEach(Shipbuilder.allCases, id: \.self) { builder in
+                    ForEach(catalog.builders, id: \.self) { builder in
                         Section(builder.rawValue) {
                             ForEach(fleet.filter { $0.builder == builder }) { other in
                                 Button { selectModel(other.id) } label: {
@@ -222,8 +222,8 @@ struct ShipPlans: View {
                         BerthPanorama(station: dock.station, asset: model.asset, state: dock.state, ship: preview,
                                       design: model.design, catalog: catalog, paint: color)
                     } else {
-                        ShipDrawing(hull: model, plan: plan, ship: preview, paint: color, cutaway: deck,
-                                    room: $room)
+                        ShipPlanDrawing(hull: model, plan: plan, ship: preview, paint: color, cutaway: deck,
+                                        room: $room)
                     }
                 }
                 .frame(height: height).clipped()

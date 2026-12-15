@@ -24,7 +24,7 @@ private struct PackReview {
     let candidate: GameCatalog
     let previous: Int?
 
-    init(_ url: URL, catalog: GameCatalog) throws {
+    init(_ url: URL, catalog: GameCatalog, now: GameTime) throws {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let attributes = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
@@ -33,12 +33,12 @@ private struct PackReview {
         }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        try self.init(data: handle.read(upToCount: ContentPin.maximumBytes + 1) ?? Data(), catalog: catalog)
+        try self.init(data: handle.read(upToCount: ContentPin.maximumBytes + 1) ?? Data(), catalog: catalog, now: now)
     }
 
-    init(data: Data, catalog: GameCatalog) throws {
+    init(data: Data, catalog: GameCatalog, now: GameTime) throws {
         self.data = data
-        let candidate = try catalog.installingContent(data)
+        let candidate = try catalog.installingContent(data, at: now)
         self.candidate = candidate
         guard let pin = candidate.currentPacks.first(where: { !catalog.currentPacks.contains($0) }) else {
             throw ContentError("Pack", "Already installed.")
@@ -102,9 +102,27 @@ struct WireLibrary: View {
                         if !store.catalog.currentPacks.contains(where: { $0.id == "arcadia.family" }) {
                             familyBusiness
                         }
-                        if store.catalog.hulls[ShipHullID(rawValue: "hull.caravel")]?.supportsVariant == true,
+                        if store.catalog.hulls[ShipHullID(rawValue: "hull.caravel")]?.canFileSeries(on: store.state.currentTime) == true,
                            !store.catalog.currentPacks.contains(where: { $0.id == "meridian.caravel" }) {
-                            caravelLaunch
+                            sampleFiling("Last of the Line", id: "caravel",
+                                         description: "Meridian replaces the Caravel. Review the launch, lease returns and parts agreement.",
+                                         data: GameContent.lastCaravel) {
+                                portrait("hull.caravel")
+                            }
+                        }
+                        if !store.catalog.currentPacks.contains(where: { $0.id == "northlight.vesper" }) {
+                            sampleFiling("The copper fin", id: "vesper",
+                                         description: "Inspect Northlight’s first clipper, its deck and nine possible builds.",
+                                         data: GameContent.northlight) {
+                                if let image = Self.northlight { image.resizable().scaledToFit() }
+                            }
+                        }
+                        if !store.catalog.builderTransitions.contains(where: { $0.builder == .meridian }) {
+                            sampleFiling("The last shift", id: "closure",
+                                         description: "Meridian leaves Mars, then ends production. See who will service your ship.",
+                                         data: GameContent.meridianClosure) {
+                                portrait("hull.mule")
+                            }
                         }
                         ForEach(store.catalog.currentPacks) { pin in
                             DockRule()
@@ -113,7 +131,7 @@ struct WireLibrary: View {
                                 Spacer()
                                 if pin.isBundled {
                                     InstrumentLabel("Built in", tone: PortPalette.instrumentBlue)
-                                } else if pin.shipLaunch != nil && pin.headlines.count == 1 {
+                                } else if pin.hasFiling && pin.headlines.count == 1 {
                                     Button("View in Yards") { readProduction?(pin.id) }
                                         .buttonStyle(.plain).foregroundStyle(PortPalette.brass)
                                 } else {
@@ -128,7 +146,7 @@ struct WireLibrary: View {
                     if page == .agents, review == nil {
                         AgentControls(store: store) { data in
                             do {
-                                review = try PackReview(data: data, catalog: store.catalog)
+                                review = try PackReview(data: data, catalog: store.catalog, now: store.state.currentTime)
                                 failure = nil
                             } catch { failure = error.localizedDescription }
                         }
@@ -147,11 +165,11 @@ struct WireLibrary: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { selection in
             receipt = nil
             failure = nil
-            do { review = try PackReview(selection.get(), catalog: store.catalog) }
+            do { review = try PackReview(selection.get(), catalog: store.catalog, now: store.state.currentTime) }
             catch { failure = error.localizedDescription }
         }
         #if os(macOS)
-        .frame(width: 500, height: 520)
+        .frame(width: 546, height: min(748, (NSScreen.main?.visibleFrame.height ?? 860) * 0.88))
         #endif
     }
 
@@ -159,7 +177,7 @@ struct WireLibrary: View {
         Button {
             receipt = nil
             failure = nil
-            do { review = try PackReview(data: GameContent.familyBusiness(), catalog: store.catalog) }
+            do { review = try PackReview(data: GameContent.familyBusiness(), catalog: store.catalog, now: store.state.currentTime) }
             catch { failure = error.localizedDescription }
         } label: {
             HStack(spacing: 12) {
@@ -179,29 +197,40 @@ struct WireLibrary: View {
         }.buttonStyle(.plain).accessibilityIdentifier("wire.family")
     }
 
-    private var caravelLaunch: some View {
+    private static let northlight: Image? = {
+        guard let data = GameContent.northlightPortrait,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let frame = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        return Image(decorative: frame, scale: 1)
+    }()
+
+    @ViewBuilder private func portrait(_ hull: String) -> some View {
+        if let model = store.catalog.hulls[ShipHullID(rawValue: hull)] {
+            ShipPortrait(finish: ShipFinish(model, ship: nil), maxWidth: 250)
+        }
+    }
+
+    private func sampleFiling(_ title: String, id: String, description: String,
+                              data: @escaping () throws -> Data, @ViewBuilder drawing: () -> some View) -> some View {
         Button {
             receipt = nil
             failure = nil
-            do { review = try PackReview(data: GameContent.lastCaravel(), catalog: store.catalog) }
+            do { review = try PackReview(data: data(), catalog: store.catalog, now: store.state.currentTime) }
             catch { failure = error.localizedDescription }
         } label: {
             HStack(spacing: 12) {
-                if let hull = store.catalog.hulls[ShipHullID(rawValue: "hull.caravel")] {
-                    ShipPortrait(finish: ShipFinish(hull, ship: nil)).frame(width: 102, height: 75).accessibilityHidden(true)
-                }
+                drawing().frame(width: 102, height: 65).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 5) {
                     InstrumentLabel("Shipyard bulletin", tone: PortPalette.instrumentBlue)
-                    Text("Last of the Line").font(.headline)
-                    Text("Meridian replaces the Caravel. Review the launch, lease returns and parts agreement…")
-                        .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                    Text(title).font(.headline)
+                    Text(description).font(.callout).foregroundStyle(PortPalette.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }.multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").foregroundStyle(PortPalette.brass)
             }.padding(10).background(PortPalette.instrument, in: ClippedPlate())
                 .overlay { ClippedPlate().stroke(PortPalette.seam) }.contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityIdentifier("wire.caravel")
+        }.buttonStyle(.plain).accessibilityIdentifier("wire." + id)
     }
 
     private var actions: some View {
@@ -226,7 +255,7 @@ struct WireLibrary: View {
                             $0.source.namespace == review.pin.id && $0.source.revision == review.pin.revision
                         }) {
                             readCampaign?(run.id)
-                        } else if review.pin.shipLaunch != nil {
+                        } else if review.pin.hasFiling {
                             readProduction?(review.pin.id)
                         }
                     } catch { failure = error.localizedDescription }
@@ -272,6 +301,17 @@ struct WireLibrary: View {
                let model = review.candidate.hulls[line.successor], let old = review.candidate.hulls[line.original] {
                 ShipLaunchReview(model: model, old: old, draft: draft, catalog: review.candidate,
                                  filed: store.catalog.shipProductions.contains(where: { $0.id == line.id }))
+            }
+            if let draft = review.pin.shipDesign,
+               let filing = review.candidate.shipIntroductions.first(where: { $0.id == review.pin.id }),
+               let model = review.candidate.hulls[filing.hull] {
+                ShipDesignReview(model: model, draft: draft, catalog: review.candidate,
+                                 filed: store.catalog.shipIntroductions.contains(where: { $0.id == filing.id }))
+            }
+            if review.pin.builderChange != nil,
+               let change = review.candidate.builderTransitions.first(where: { $0.id == review.pin.id }) {
+                let filed = store.catalog.builderTransitions.contains(where: { $0.id == change.id })
+                BuilderTerms(change: change, catalog: review.candidate, now: filed ? store.state.currentTime : nil)
             }
             ForEach(review.pin.campaigns) { arc in
                 DockRule()

@@ -50,7 +50,7 @@ to the game. Follow [the connection steps](#connect-a-mac-agent) for that.
 | [Orbit Game Master](.agents/skills/orbit-game-master/SKILL.md) | “Use $orbit-game-master to rehearse The blue hour. Can a new captain get home? What changes if I decline or miss the deadline? No submission.” | The agent checks all three [outcomes](.agents/skills/orbit-game-master/references/blue-hour.json) and reports the trade-offs. |
 | Orbit Game Master | “Book one surprise within 100 game years. Only tell me if it worked.” | **This books a real event.** The game chooses it privately. |
 
-Both examples work with Mac beta.12. The agent should follow the schema offered by the
+The foundry and Blue Hour examples work with Mac beta.12. In a version with `builderChange`, try “Test The last shift once with only the Mars exit and once with the full closure. Show me what happens to a Mule owner. No submission.” The agent should follow the schema offered by the
 running game. A bespoke plot goes through open review and may appear in the client transcript.
 
 ## Send a spoiler-free request
@@ -92,6 +92,23 @@ Ask a Game Master to compare an updated ship with an upgraded original. A World 
 
 Use [Last of the Line](Packages/SpaceTraderKit/Sources/GameContent/Resources/LastCaravel.json) as the starting point. Check `supportsVariant` on the parent hull. Inspect `stories[].shipLaunch` in the trial and `shipyards` in the public universe after approval. The [shipyard guide](ORBIT_SHIPYARDS.md#propose-a-series-through-mcp) lists the limits, trial fields and durable effects.
 
+### Submit a charter or wind-down
+
+Check `tools/list` for `shipDesign` or `builderChange`. Both are available in source. In beta.12 you can still [test a series](#propose-a-new-model). All three options use the same tools and permissions.
+
+- For an [original ship](ORBIT_SHIPYARDS.md#propose-an-original-ship), read `builders` and pick a hull with `designClass`. Compare `stories[].shipDesign.reference` with the nine builds. `shipDesigns` reports approved designs, class IDs and dates.
+- For a [regional withdrawal or closure](ORBIT_SHIPYARDS.md#propose-a-builder-change), inspect `builderChanges`, `hulls[].territories`, current `dealers`, `parts` and `serviceProvider`. Compare the dates and coverage under `stories[].builderChange.comparisons`. Read the order impact before recommending a shutdown.
+
+### Rehearse a pack from disk
+
+The [Orbit MCP skill](.agents/skills/orbit-mcp/references/shipyards.md) includes an optional Python 3 helper for large local files. It runs the game's stdio executable in the current Mac session. It only validates and simulates. The same **Game Master** permission applies. Use the exact `command` value from **Copy MCP configuration** for `ORBIT_GAME` and your local JSON path for `DRAFT`.
+
+```sh
+python3 .agents/skills/orbit-mcp/scripts/rehearse.py "$DRAFT" --game "$ORBIT_GAME" --observe-days 180
+```
+
+Add `--validate-only` to check just the filing. To compare a revision, keep the same time settings and add `--baseline-id` with the previous `simulation.baselineId`. Open the result locally to inspect routes without putting encoded images into a prompt.
+
 ## Rehearse a draft
 
 Try asking an agent with Game Master access to run the following exercise.
@@ -112,4 +129,4 @@ A rehearsal advances copies using published information and the submitted draft.
 
 The Mac app also runs as a [stdio MCP helper](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio). It supports [server discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover) and the older [initialize handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle). It forwards [tool calls](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) to the running app over a user-only socket inside the app container. Starting the helper alone opens no game window.
 
-On a development Mac with Xcode and Python 3, run `python3 script/check_orbit_mcp.py` from the project root. The [test client](script/check_orbit_mcp.py) builds a silent, isolated Mac host, talks to the actual executable, exercises all five tools and repeats the booking. The [native test](SpaceTraderTests/AgentLinkTests.swift) disconnects, reloads its disposable career and advances a century. The [simulation tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/WireCommissionTests.swift) also compare independent clocks, both outcomes and future paying work.
+On a development Mac with Xcode and Python 3, run `python3 script/check_orbit_mcp.py` from the project root. The [test client](script/check_orbit_mcp.py) builds a silent, isolated Mac host, talks to the actual executable, exercises all five tools and repeats the booking. It also replays the same Vesper trial through the optional file helper and checks all three skill examples. The [native test](SpaceTraderTests/AgentLinkTests.swift) disconnects, reloads its disposable career and advances a century. The [simulation tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/WireCommissionTests.swift) also compare independent clocks, both outcomes and future paying work.

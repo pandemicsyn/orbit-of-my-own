@@ -1,6 +1,6 @@
 # Orbit Evolution Roadmap
 
-**Stages 1–4 released · Stage 5 in progress · December 2026.** [Beta.11](https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.11) includes [The Family Business](ORBIT_CAMPAIGNS.md) and [agent rehearsals](ORBIT_MCP.md#rehearse-a-draft). The first playable part of Stage 5 is [Last of the Line](ORBIT_SHIPYARDS.md) in the source build.
+**Stages 1–5 complete in source · December 2026.** [Beta.12](https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.12) includes [The Family Business](ORBIT_CAMPAIGNS.md), [agent rehearsals](ORBIT_MCP.md#rehearse-a-draft) and [Last of the Line](ORBIT_SHIPYARDS.md). The source build adds Northlight Works, the Vesper, dealer withdrawals and manufacturer closures. [Stage 6](#6-let-settlements-grow-and-decline) is next.
 
 This is the companion to the [game roadmap](ROADMAP.md). It covers how the universe changes over a career and how a player, a designer or an outside agent can give it new material. The game runs the economy and keeps the history, even if the author never connects again.
 
@@ -121,15 +121,13 @@ Extend the local MCP simulation so an author can test, revise and retest a draft
 
 ### 5. Give shipbuilders a history
 
-**Playable in source.** Choose **Wire → books → Story packs → Last of the Line**. Meridian announces the [Caravel Reach](ORBIT_SHIPYARDS.md), takes final orders for the Caravel and eventually hands its service agreement to the Callisto Rebuild Co-op. A retired ship can keep flying, change hands with its refits attached and return to its captain with the same registration and history. Visit **Yards** for the timeline, a fitted lease return and current dealer prices.
+**Complete in source.** Three optional [shipyard stories](ORBIT_SHIPYARDS.md) use the same format available to agents. Try them from **Wire → books → Story packs**. Read the history and visit the dealers in **Wire → Yards**. The [temporary Mac captain](BUILDING.md#shipyard-playtest) can jump to eight moments with a funded ship and working refits.
 
-An agent can [test a series](ORBIT_SHIPYARDS.md#read-the-trial) against the original with stock and upgraded drives. The trial compares loaded range, net, return funding, resale and service. The captain must approve the permanent change. The [career survey](ORBIT_SHIPYARDS.md#reproduce-the-checks) follows the same starting ship through five different purchases.
+- **Last of the Line** introduces a successor. Meridian takes final orders for the Caravel. The original trades at a discount and returns from lease with equipment. Its serial, refits, owners and log survive a buyback. The Callisto Rebuild Co-op eventually takes over service.
+- **The last shift** takes Meridian out of Mars and closes all remaining lines. Local dealers can still trade used ships. Outer Rail Cooperative inherits the tooling at Ceres and Callisto. An existing service agreement starts early if necessary. Confirmed purchases, scheduled deliveries, signed contracts and owned ships survive the transition.
+- **The copper fin** brings a new manufacturer, Northlight Works, to Ceres and Venus. Its Vesper clipper carries a guest and secure mail. A [portable drawing](ArtSource/Studies/Fleet/README.md#export-one-wire-design) supplies the exterior, four structural refits, six rooms and the full dock registration. The game applies a cabin sound preset and checks class, price, loaded range and funded work before the first approval.
 
-**Next** model a builder losing a dealer territory or failing outright. Decide who buys its service obligations, what happens to open orders and which independent yards stock parts. Preserve old ships and a route to service even when several production lines end together.
-
-After that, admit new builders and original [ship designs](ADDING_SHIPS.md) with dealer regions, roles, prices, fittings, cutaways and hull-specific refit artwork. Use [cabin sound presets](ArtSource/Audio/CONTENT.md) by default. Test range, earnings and upgrade progression before putting a design on sale.
-
-**Ready when** yesterday’s flagship can become an affordable used ship, change hands and keep flying after its builder stops taking orders.
+**Verified.** The [shipyard tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipMarketTests.swift) compare active and offline flights, dealer deadlines, competing agreements, revision history and a chartered ship's purchase, refit, resale and restore. The [MCP check](script/check_orbit_mcp.py) replays the same ship trial in a second helper process. [Two career surveys](ORBIT_SHIPYARDS.md#reproduce-the-checks) cover 30 careers. With the closures enabled, the median captain could buy a used Caravel eight trips sooner and paid 15% more for service after the handover.
 
 ### 6. Let settlements grow and decline
 

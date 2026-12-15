@@ -17,7 +17,7 @@ public extension GameState {
     func cabinTrial(
         _ model: ShipHullDefinition, at dealer: StationID, catalog: GameCatalog, planner: GameTransferPlanner
     ) -> [PassengerDeparture] {
-        guard model.passengerSeats > 0, model.dealers.contains(dealer) else { return [] }
+        guard model.passengerSeats > 0, (model.dealers.contains(dealer) || model.usedPorts(on: currentTime).contains(dealer)) else { return [] }
         let id = ShipID(rawValue: "yard.demonstrator")
         var ship = model.stockShip(id: id, serial: 0)
         ship.fuel = ship.fuelCapacity
@@ -36,7 +36,7 @@ public extension GameState {
         _ model: ShipHullDefinition, at dealer: StationID, to destination: StationID,
         loading commodity: CommodityID, burn: BurnProfile, catalog: GameCatalog, planner: GameTransferPlanner
     ) -> DealerTrial? {
-        guard model.dealers.contains(dealer) else { return nil }
+        guard (model.dealers.contains(dealer) || model.usedPorts(on: currentTime).contains(dealer)) else { return nil }
         return loadTrial(
             model.stockShip(id: ShipID(rawValue: "yard.demonstrator"), serial: 0), at: dealer, to: destination,
             loading: commodity, burn: burn, catalog: catalog, planner: planner

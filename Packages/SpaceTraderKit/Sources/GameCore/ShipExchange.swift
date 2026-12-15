@@ -94,11 +94,10 @@ public extension GameState {
         }
         for model in catalog.hullsByPrice where model.price > 0 && model.hold > 0 && model.tank > 0 {
             let availability = model.availability(at: currentTime)
-            let depot = availability == .independent && model.production?.servicePort == port
-            guard model.dealers.contains(port) || depot else { continue }
-            // A successor's first factory demonstrator returns after a full
+            guard availability != .announced, model.usedPorts(on: currentTime).contains(port) else { continue }
+            // A new model's first factory demonstrator returns after a full
             // rotation. Actual trade-ins can arrive at any time, anywhere.
-            if model.isSuccessor, let launch = model.production?.launch,
+            if let launch = model.firstSale,
                currentTime.elapsedSeconds - launch.elapsedSeconds < ShipExchange.rotation { continue }
             let retired = availability == .retired || availability == .independent
             for index in 0..<(retired ? 2 : 1) {
@@ -151,7 +150,7 @@ extension ShipHullDefinition {
         ship.record.formerOwners = [operators[first]]
         if ship.condition < 65 { ship.record.formerOwners.insert(operators[(first + 1) % operators.count], at: 0) }
         var voyages = 100 - ship.condition + draw("voyages", 83)
-        if isSuccessor, let launch = production?.launch {
+        if let launch = firstSale {
             // The same serial keeps the same figures throughout its listing.
             let elapsed = max(0, edition * ShipExchange.rotation - launch.elapsedSeconds)
             let ceiling = 8 + Int(elapsed / (90 * CoreLoopCommandHandler.gameDaySeconds))

@@ -1,14 +1,16 @@
+import Foundation
+
 /// Catalog art and dock geometry. Each ship has a single fixed frame, large
 /// enough for any combination of its own structural fittings. All drawing
 /// coordinates are measured from the top left, including transparent space.
 public struct ShipDesign: Codable, Hashable, Sendable {
-    public enum Plating: String, Codable, Sendable {
+    public enum Plating: String, Codable, CaseIterable, Sendable {
         case alloy, cobalt, ceramic, enamel, industrial
     }
     public enum DockRig: String, Codable, Sendable {
         case standard, packetHatch, oreBins, liftFrame
     }
-    public enum Cabin: String, Codable, Sendable {
+    public enum Cabin: String, Codable, CaseIterable, Sendable {
         case builder, courier, coldChain, medium, carrier, lightFreight, twoSeat, touring, openFrame, shuttle, jumper
     }
 
@@ -111,6 +113,13 @@ public struct ShipDesign: Codable, Hashable, Sendable {
         }
     }
 
+    /// Approved portable artwork. The bytes belong to the pinned content
+    /// and are never copied into the captain's individual ship records.
+    public struct Plates: Codable, Hashable, Sendable {
+        public let stock, sheet: Data
+    }
+
+    public internal(set) var plates: Plates?
     public let plan: Plan?
     public let plating: Plating
     public let rig: DockRig

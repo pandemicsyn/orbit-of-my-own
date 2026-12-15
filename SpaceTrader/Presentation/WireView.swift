@@ -144,8 +144,8 @@ struct WireView: View {
                     .background(PortPalette.instrument)
                     DockRule()
                 } else if channel == .live, let line = store.latestShipyard,
-                          state.currentTime < line.date(of: line.phase(at: state.currentTime)).addingDays(90) {
-                    ShipyardLink(line: line, store: store) {
+                          state.currentTime < line.date.addingDays(90) {
+                    ShipyardLink(line: line) {
                         selected = line.id
                         channel = .yards
                     }
@@ -267,7 +267,7 @@ struct WireView: View {
         HStack(spacing: 4) {
             let available = WireChannel.allCases.filter {
                 ($0 != .inbox || !state.correspondence.isEmpty) &&
-                ($0 != .yards || !store.catalog.shipProductions.isEmpty) &&
+                ($0 != .yards || store.catalog.contentPacks.contains(where: \.hasFiling)) &&
                 ($0 != .projects || !store.catalog.projects.isEmpty) && ($0 != .awards || !state.supplyDecisions.isEmpty)
             }
             ForEach(available, id: \.self) { item in

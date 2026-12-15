@@ -13,7 +13,7 @@ enum WireTool: String, CaseIterable, Sendable {
         switch self {
         case .observe: "Read public markets, ordinary routes, hulls, shipyard schedules, live news, industries and supported supplier programs."
         case .validate: "Check an open Wire pack against the active catalog. Requires Game Master access or higher."
-        case .simulate: "Compare draft stories, campaigns and ship launches against a copy of the public economy. A ship trial replays matched loads at launch, halfway and at the end of observeDays. Test every reachable choice, stockouts, starter work, return flights and disruption of approved routes. Use the returned baselineId to retest edits. No future news. Requires Game Master access or higher."
+        case .simulate: "Compare draft stories, campaigns, original ships, builder changes and series against a copy of the public economy. A design trial compares all refits and a class benchmark. A builder trial compares regional sales, service, parts and used prices. A series replays matched loads. Test every reachable choice, stockouts, starter work, return flights and disruption of approved routes. Use the returned baselineId to retest edits. No future news. Requires Game Master access or higher."
         case .propose: "Send one validated pack for in-game review. Only the captain can install it. Requires World Builder access."
         case .commission: "Request one hidden system event from the local generator. The game chooses a scenario and a date. Return only its receipt. Reuse requestId for retries. Requires Game Master access or higher."
         }
@@ -29,6 +29,50 @@ enum WireTool: String, CaseIterable, Sendable {
     private static func int(_ min: Int, _ max: Int) -> Object {
         ["type": "integer", "minimum": min, "maximum": max]
     }
+    private static func text(_ max: Int) -> Object { ["type": "string", "minLength": 1, "maxLength": max] }
+
+    private static var shipDesign: Object {
+        let point = object(["x": int(0, 2047), "y": int(0, 2047)])
+        let tile = object(["left": int(0, 2047), "top": int(0, 2047), "width": int(8, 2048),
+                           "height": int(8, 2048), "x": int(0, 2047), "y": int(0, 2047)])
+        let slot = object([
+            "part": ["type": "string", "enum": ShipSystem.allCases.map(\.rawValue) + UtilityFitting.allCases.map(\.rawValue)],
+            "name": text(46), "note": text(240), "roots": list(point, max: 4), "layer": tile
+        ])
+        let room = object(["title": text(40), "note": text(240), "x": int(0, 2047),
+                           "y": int(0, 2047), "width": int(24, 2048)])
+        var drawing = object([
+            "stock": text(64), "sheet": text(64), "metres": int(12, 500), "story": text(400),
+            "slots": list(slot, max: 4, min: 4), "deck": tile, "rooms": list(room, max: 12, min: 3),
+            "pads": list(point, max: 4, min: 2), "hatch": point, "socket": point,
+            "berthWidth": int(500, 1200), "berthBottom": int(620, 720)
+        ])
+        drawing["description"] = "Reference distinct stock and sheet PNG assets by ID. Top-left pixels. One tile per licensed system, utility and deck. Roots must be opaque on hull and tile."
+        let charter = object(["signature": text(240), "licensedFrom": ["type": "string", "enum": Shipbuilder.factoryBuilders.map(\.rawValue)]])
+        var design = object([
+            "name": text(18), "builder": text(36), "charter": charter,
+            "classHull": ["type": "string", "description": "A hull with designClass in get_universe. Inherits tier, handling, bays and work permissions."],
+            "role": text(32), "summary": text(220), "hold": int(5, 288), "tank": int(13, 242),
+            "seats": int(0, 8), "dryMass": int(1, 374), "driveRating": int(1, 298), "price": int(1, 1_850_000),
+            "launchInDays": int(1, 3650), "dealers": list(text(64), max: 3), "drawing": drawing,
+            "plating": ["type": "string", "enum": ShipDesign.Plating.allCases.map(\.rawValue)],
+            "cabin": ["type": "string", "enum": ShipDesign.Cabin.allCases.map(\.rawValue)]
+        ], required: ["name", "builder", "classHull", "role", "summary", "hold", "tank", "seats", "dryMass",
+                      "driveRating", "price", "launchInDays", "dealers", "plating", "drawing"])
+        design["description"] = "Original ship. Include charter only for a new builder. Keep class seats, price 100–125%, hold ±20%, drive, mass and tank ±10%. Stronger builds require a premium. One permanent filing per pack."
+        return design
+    }
+
+    private static var builderChange: Object {
+        var change = object([
+            "builder": text(36), "summary": text(280), "serviceName": text(42),
+            "servicePorts": list(text(64), max: 4), "closeInDays": int(1, 36500),
+            "withdrawal": object(["inDays": int(1, 36500), "ports": list(text(64), max: 6)])
+        ], required: ["builder", "summary", "serviceName", "servicePorts"])
+        change["description"] = "Permanent filing. Withdraw a subset of territories, close all factories, or do both in order. Use a builder name and station IDs from get_universe. Service yards stock parts."
+        return change
+    }
+
     private static var pack: Object {
         let string = ["type": "string"]
         let id: Object = ["type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9.-]*$"]
@@ -86,6 +130,7 @@ enum WireTool: String, CaseIterable, Sendable {
         let revision = int(1, 1_000_000)
         return object([
             "schemaVersion": int(1, 1), "namespace": id, "revision": revision, "title": string,
+            "shipDesign": shipDesign, "builderChange": builderChange,
             "shipLaunch": launch, "stories": list(story, max: 12, min: 0), "campaigns": list(campaign, max: 4, min: 0),
             "assets": list(object(["id": id, "sha256": string, "png": string]), max: 12, min: 0),
             "requires": ["type": "array", "items": object(["namespace": id, "minimumRevision": revision])]

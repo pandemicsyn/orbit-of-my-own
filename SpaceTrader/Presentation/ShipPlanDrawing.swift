@@ -30,7 +30,7 @@ struct ShipPlanFrame {
     }
 }
 
-struct ShipDrawing: View {
+struct ShipPlanDrawing: View {
     let hull: ShipHullDefinition
     let plan: ShipDesign.Plan
     let ship: ShipState

@@ -70,7 +70,11 @@ extension GameState {
         for offset in [0, observeDays / 2, observeDays] {
             let date = max(currentTime, line.launch).addingDays(offset)
             _ = try sample.advanceTravel(to: date, catalog: catalog)
-            for origin in old.dealers {
+            let dealers = new.factoryPorts(on: date)
+            if dealers.count < old.dealers.count && warnings.isEmpty {
+                warnings.append("A franchise ends during this launch. Samples use only dealers still taking orders.")
+            }
+            for origin in dealers {
                 try Task.checkCancellation()
                 var demo = GameState(currentTime: date, player: PlayerState(
                     credits: budget, ownedShips: [id: stock], activeShip: id, currentStation: origin

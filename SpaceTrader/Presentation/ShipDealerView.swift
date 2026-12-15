@@ -14,7 +14,7 @@ struct ShipDealerView: View {
     private var catalog: GameCatalog { harbor.catalog }
     private var grouped: Bool { inventory == .all && order == .builder }
     private var current: ShipHullDefinition? {
-        if let selection { return catalog.hulls[selection] }
+        if let selection, inventory != .local || harbor.localStock.contains(where: { $0.id == selection }) { return catalog.hulls[selection] }
         if inventory == .local { return harbor.localStock.first }
         return grouped ? harbor.builders.first?.models.first : harbor.models.first
     }
@@ -63,6 +63,10 @@ struct ShipDealerView: View {
                 } else {
                     HarborLabel(title: "In stock at \(harbor.location)", detail: "Full tank")
                     ForEach(harbor.localStock) { hull in row(hull) }
+                    if harbor.localStock.isEmpty {
+                        Text("No factory sales here. Former dealers can still list used ships.")
+                            .font(.callout).foregroundStyle(PortPalette.secondaryInk).padding(16)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     if let ship = harbor.player.boardedShip, let model = catalog.hulls[ship.hull] {
@@ -100,6 +104,13 @@ struct ShipDealerView: View {
                     }.padding(harbor.inset)
                 }
             } else if let current { DealerSheet(harbor: harbor, model: current, listing: nil).id(current.id) }
+            else {
+                VStack(alignment: .leading, spacing: 15) {
+                    Text("Factory counter closed").font(.title2.bold())
+                    Button("Browse local used ships") { inventory = .used; reset() }.buttonStyle(StationKeyStyle(primary: true))
+                    Button("Find another dealer") { inventory = .all; reset() }.buttonStyle(StationKeyStyle())
+                }.padding(harbor.inset)
+            }
         }
         .onChange(of: harbor.navigation.dealerFocus, initial: true) { _, focus in
             guard let focus else { return }
@@ -186,7 +197,8 @@ struct ShipDealerView: View {
 
     private func row(_ hull: ShipHullDefinition) -> some View {
         let status = hull.availability(at: harbor.state.currentTime)
-        let local = status.orderable && hull.dealers.contains(harbor.port)
+        let ports = hull.showroomPorts(on: harbor.state.currentTime)
+        let local = status.orderable && ports.contains(harbor.port)
         return VStack(spacing: 0) {
             Button { selection = hull.id } label: {
                 HStack(spacing: 9) {
@@ -211,7 +223,7 @@ struct ShipDealerView: View {
                             .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
                             .lineLimit(1).minimumScaleFactor(0.78)
                         Text(local ? "\(hull.hold) hold  ·  \(hull.tank) tank" :
-                             hull.dealers.map(catalog.portName).joined(separator: "  /  "))
+                             ports.map(catalog.portName).joined(separator: "  /  "))
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
                             .foregroundStyle(local ? PortPalette.good : PortPalette.instrumentBlue)
                     }
@@ -287,8 +299,18 @@ private struct DealerSheet: View {
         return min(limit, max(138, harbor.height - controls))
     }
     private var retired: Bool { status == .retired || status == .independent }
-    private var local: Bool { listing != nil || model.dealers.contains(harbor.port) }
-    private var dealer: StationID { selectedDealer ?? (local ? harbor.port : model.dealers.first ?? harbor.port) }
+    private var ports: [StationID] { model.showroomPorts(on: now) }
+    private var local: Bool { listing != nil || ports.contains(harbor.port) }
+    private var dealer: StationID {
+        if local { return harbor.port }
+        if let selectedDealer, ports.contains(selectedDealer) { return selectedDealer }
+        return ports.first ?? harbor.port
+    }
+    private var replacement: ShipHullDefinition? {
+        guard retired, !model.isSuccessor, let id = model.production?.successor,
+              let next = catalog.hulls[id], !next.factoryPorts(on: now).isEmpty else { return nil }
+        return next
+    }
     private var active: ShipState? { harbor.player.boardedShip }
     private var quote: ShipPurchase? {
         if let listing {
@@ -340,13 +362,13 @@ private struct DealerSheet: View {
                             if let bay = model.bay {
                                 AccountLine("\(bay.capacity) \(catalog.good(bay.commodity)) only", "\(model.hold - bay.capacity) general")
                             }
-                            AccountLine(retired ? "Used at" : "Dealers", resalePorts.map(catalog.portName).joined(separator: " / "))
+                            AccountLine(retired ? "Used at" : "Dealers", ports.map(catalog.portName).joined(separator: " / "))
                             if !model.systems.isEmpty {
                                 AccountLine("Builder options", model.systems.map { $0.spec.name }.joined(separator: " / "))
                             }
                         }
-                        if !local, model.dealers.count > 1 {
-                            Selector(choices: model.dealers, selection: Binding(get: { dealer }, set: { selectedDealer = $0 })) {
+                        if !local, ports.count > 1 {
+                            Selector(choices: ports, selection: Binding(get: { dealer }, set: { selectedDealer = $0 })) {
                                 catalog.portName($0)
                             }
                         }
@@ -365,8 +387,8 @@ private struct DealerSheet: View {
                             harbor.navigation.showDealer(model.id, listing: local.id)
                         }.buttonStyle(StationKeyStyle(primary: true)).accessibilityIdentifier("dealer.usedLocal")
                     } else {
-                        Label(retired ? "Used only · \(resalePorts.map(catalog.portName).joined(separator: " / "))"
-                              : "Orders open \(model.production.map { GameTimeText.day($0.launch) } ?? "soon")",
+                        Label(retired ? "Used only · \(ports.map(catalog.portName).joined(separator: " / "))"
+                              : "Orders open \(model.firstSale.map { GameTimeText.day($0) } ?? "soon")",
                               systemImage: retired ? "tag" : "calendar")
                             .font(.callout.bold()).foregroundStyle(PortPalette.brass).frame(minHeight: 44)
                     }
@@ -401,26 +423,20 @@ private struct DealerSheet: View {
         }
     }
 
-    private var resalePorts: [StationID] {
-        var ports = model.dealers
-        if status == .independent, let extra = model.production?.servicePort, !ports.contains(extra) { ports.append(extra) }
-        return ports
-    }
-
     @ViewBuilder private var routeCheck: some View {
         if let active {
             Selector(choices: [false, true], selection: $compareOwn) {
-                $0 ? "Against \(active.displayName)" : (listing == nil ? "Solo trial" : retired ? "Used vs successor" : "Used vs new")
+                $0 ? "Against \(active.displayName)" : (listing == nil ? "Solo trial" : replacement != nil ? "Used vs successor" : retired ? "Used vs stock" : "Used vs new")
             }
         }
         if compareOwn, let active {
             LoadComparison(harbor: harbor, hull: model, origin: dealer, before: active,
                            after: listing?.ship ?? stock, route: $route, left: "Yours", right: listing == nil ? "New" : "Used")
         } else if let listing {
-            let successor = retired ? model.production.flatMap { catalog.hulls[$0.successor] } : nil
+            let successor = replacement
             LoadComparison(harbor: harbor, hull: model, origin: dealer, before: listing.ship,
                            after: successor?.stockShip(id: stock.id, serial: 0) ?? stock,
-                           route: $route, left: "As listed", right: successor?.displayName ?? "New")
+                           route: $route, left: "As listed", right: successor?.displayName ?? (retired ? "Stock" : "New"))
         } else {
             FlightTrialView(harbor: harbor, hull: model, dealer: dealer).id(dealer)
         }
@@ -449,8 +465,10 @@ private struct DealerSheet: View {
                     color: ship.fuelPenalty > 0 ? PortPalette.warning : PortPalette.good)
         HStack(spacing: 12) {
             spec("Restored & full", (sale.price + service + topUp).credits, PortPalette.ink)
-            if retired, let line = model.production, let replacement = catalog.hulls[line.successor] {
+            if let replacement {
                 spec("New \(replacement.displayName)", harbor.state.purchasePrice(for: replacement).credits, PortPalette.instrumentBlue)
+            } else if retired {
+                spec("Last list", model.price.credits, PortPalette.secondaryInk)
             } else {
                 spec("New · full tank", harbor.state.purchasePrice(for: model).credits, PortPalette.instrumentBlue)
             }
@@ -463,8 +481,8 @@ private struct DealerSheet: View {
         AccountLine("Full tank top-up", topUp.credits)
         rigging
         if let expiry = sale.expires { AccountLine("Listing ends", GameTimeText.day(expiry)) }
-        if !retired && !model.dealers.contains(dealer) {
-            AccountLine("New ships at", model.dealers.map(catalog.portName).joined(separator: " / "))
+        if !retired && !ports.contains(dealer) {
+            AccountLine("New ships at", ports.map(catalog.portName).joined(separator: " / "))
         }
         if let owner = ship.record.formerOwners.last {
             AccountLine("Last operator", owner)
@@ -696,6 +714,16 @@ private struct FlightTrialView: View {
             if wait > 0 {
                 Text("Wait \(GameTimeText.interval(wait)) for launch").font(.caption).foregroundStyle(PortPalette.brass)
             }
+        }
+    }
+}
+
+private extension ShipHullDefinition {
+    func showroomPorts(on date: GameTime) -> [StationID] {
+        switch availability(at: date) {
+        case .announced: remainingDealers(on: firstSale ?? date)
+        case .retired, .independent: usedPorts(on: date)
+        default: factoryPorts(on: date)
         }
     }
 }

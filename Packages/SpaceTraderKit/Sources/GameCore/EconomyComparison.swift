@@ -20,7 +20,7 @@ public struct OrderImpact: Encodable, Sendable {
 }
 
 extension GameState {
-    func replayOrders(startInDays: Int, catalog: GameCatalog,
+    func replayOrders(startInDays: Int, catalog: GameCatalog, proposedCatalog: GameCatalog? = nil,
                       inject: (inout GameState) throws -> Void) throws -> OrderImpact? {
         guard let run = orders.active, case .route = run.instruction else { return nil }
         let engine = CoreLoopCommandHandler(transferQuoting: DeterministicTransferCalculator())
@@ -31,7 +31,7 @@ extension GameState {
         if startInDays > 0 {
             _ = try engine.advanceSimulation(to: currentTime.addingDays(startInDays), in: &start, catalog: catalog)
         }
-        func follow(_ sample: GameState) throws -> OrderImpact.Result {
+        func follow(_ sample: GameState, using catalog: GameCatalog) throws -> OrderImpact.Result {
             var test = sample
             if test.orders.active != nil {
                 _ = try engine.advanceSimulation(to: run.issued.addingDays(TradeInstruction.maximumRouteDays),
@@ -43,9 +43,9 @@ extension GameState {
                          diverted: entries.contains { $0.usedAlternate == true },
                          completedLegs: entries.filter { $0.realizedNet != nil }.count)
         }
-        let baseline = try follow(start)
+        let baseline = try follow(start, using: catalog)
         if start.orders.active != nil { try inject(&start) }
-        return .init(baseline: baseline, proposed: try follow(start))
+        return .init(baseline: baseline, proposed: try follow(start, using: proposedCatalog ?? catalog))
     }
 }
 

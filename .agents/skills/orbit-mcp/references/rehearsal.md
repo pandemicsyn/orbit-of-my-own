@@ -14,4 +14,5 @@ The adjacent [foundry.json](foundry.json) is a complete **pack**, with no tool w
 - For supplier awards, check `responses`, `qualifiedExample` and `alternateExample`. Check both outlay and `canReturn`. A destination with no bid has no warehouse room.
 - For campaigns, inspect `branches` including a missed deadline. Trials assume the introduction and a ship already at pickup. A player may still have to reposition.
 - For a series, choose a hull with `supportsVariant`. Compare `shipLaunch.rangeChecks`, `crossings`, fitted originals, service terms and premium recovery. A missing payback estimate is no demonstrated saving. Public yard dates are elapsed game seconds.
+- For new builders and original drawings, see [shipyard trials](shipyards.md). Check the schema before using features introduced after beta.12.
 - If a report is too large, test smaller independent groups. Preserve dependencies and conditions. Revalidate the complete intended proposal. An expired grant or changed catalog needs a fresh baseline.

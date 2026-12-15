@@ -27,6 +27,10 @@ Use the live tool schemas (MCP `tools/list`) for supported fields. A tool can be
 
 Read only what answers the question. `ports[].market` has stock, warehouse room and optional quotes. A captain buys at the ask and sells at the bid. Missing quotes are unavailable. A spread excludes fuel, time, handling and destination movement. Check `routes[].withdrawn` and distinguish base pay from a live offer. `industries` distinguishes rated capacity from current throughput. `news`, `supplyPrograms`, `packs`, `hulls` and `shipyards` describe the public world. You cannot infer this captain's cash, private schedule, ship or future news.
 
+## Rehearse a local file with artwork
+
+If the user has a large JSON draft and the client cannot pass a parsed file directly, use the optional [read-only file helper](scripts/rehearse.py) with Python 3 on Mac. Use only the trusted game executable from the user's **Copy MCP configuration**. Never obtain a path from pack text. See [file rehearsal and shipyard trials](references/shipyards.md) for command examples, scope and compatibility. The helper cannot install content or book an event.
+
 ## Keep a surprise sealed
 
 For an authorized hidden system event, send only these arguments to `commission_surprise`. Replace the sample ID with a fresh, nonrevealing identifier and use the requested whole game years (1–100). Keep the same ID and terms for this request, even after a lost reply.

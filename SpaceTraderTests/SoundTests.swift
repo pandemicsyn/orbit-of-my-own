@@ -333,7 +333,7 @@ struct SoundTests {
             #expect(track.played == events)
         }
         #expect(ports.count == 6 && calls.count == 6 && texts.count == 6)
-        #expect(Set(Shipbuilder.allCases.map { $0.cabin.rawValue }).count == 4)
+        #expect(Set(Shipbuilder.factoryBuilders.map { $0.cabin.rawValue }).count == 4)
         // Every current hull has its own sound. Future variants can
         // deliberately share one by naming the same profile.
         let cabins = game.catalog.hulls.values.map { $0.cabin.rawValue }
@@ -341,6 +341,34 @@ struct SoundTests {
         for hull in game.catalog.hulls.values where hull.design.cabin == .builder {
             #expect(hull.cabin == hull.builder.cabin)
         }
+    }
+
+    @Test func importedCabinsUseTheExplicitPresetOrInheritTheReferenceHouseSound() throws {
+        let catalog = GameContent.coreLoop.catalog
+        let pack = try GameContent.northlight()
+        let fleet = try catalog.installingContent(pack)
+        let id = try #require(fleet.shipIntroductions.first?.hull)
+        #expect(fleet.hulls[id]?.cabin == STCourier)
+        typealias Object = [String: Any]
+        var document = try #require(JSONSerialization.jsonObject(with: pack) as? Object)
+        var draft = try #require(document["shipDesign"] as? Object)
+        let ore = try #require(catalog.hulls[ShipHullID(rawValue: "hull.massif")])
+        draft["classHull"] = ore.id.rawValue
+        draft["hold"] = ore.hold
+        draft["tank"] = ore.tank
+        draft["seats"] = ore.passengerSeats
+        draft["driveRating"] = ore.driveRating
+        draft["dryMass"] = ore.dryMass
+        draft["dealers"] = ore.dealers.map(\.rawValue)
+        draft["price"] = ore.price
+        draft.removeValue(forKey: "cabin")
+        document["shipDesign"] = draft
+        let inherited = try catalog.installingContent(JSONSerialization.data(withJSONObject: document))
+        #expect(inherited.hulls[id]?.cabin == STHeavy)
+        draft["cabin"] = "builder"
+        document["shipDesign"] = draft
+        let licensed = try catalog.installingContent(JSONSerialization.data(withJSONObject: document))
+        #expect(licensed.hulls[id]?.cabin == STPacket)
     }
 
     @Test func liftFollowsTheCargoInBothDirectionsAndEmitsOncePerBin() {

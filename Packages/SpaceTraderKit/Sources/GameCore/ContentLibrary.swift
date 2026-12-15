@@ -17,9 +17,14 @@ public extension GameCatalog {
 
     func installingContent(_ data: Data, at now: GameTime = .zero) throws -> Self {
         var pin = try ContentPin(data)
-        if pin.shipLaunch != nil { pin.announcedAt = now }
+        if pin.hasFiling { pin.announcedAt = now }
         guard !pin.isBundled else { throw ContentError("namespace", "The orbit namespace belongs to the game.") }
-        return try adding(pin)
+        let candidate = try adding(pin)
+        if pin.shipDesign != nil, !shipIntroductions.contains(where: { $0.id == pin.id }),
+           let introduction = candidate.shipIntroductions.first(where: { $0.id == pin.id }) {
+            try candidate.certifyDesign(introduction)
+        }
+        return candidate
     }
 
     func settingContent(_ namespace: String, enabled: Bool) throws -> Self {
@@ -59,11 +64,12 @@ extension GameCatalog {
         var size = 0
         var compiled: [WorldStory] = []
         var copy = self
-        // Only approved factory designs can be parents. Rebuild all pinned
-        // series, even when the pack's future stories have been switched off.
-        copy.hulls = hulls.filter { !$0.value.isSuccessor }
-        for id in copy.hulls.keys where copy.hulls[id]?.production != nil {
+        // Restore the unmodified factory catalog before replaying permanent
+        // filings. A previously resolved catalog is also a valid input.
+        copy.hulls = hulls.filter { !$0.value.isSuccessor && $0.value.introduction == nil }
+        for id in copy.hulls.keys {
             copy.hulls[id]?.production = nil
+            copy.hulls[id]?.builderChanges = []
         }
         let ordered = pins.sorted { ($0.id, $0.revision) < ($1.id, $1.revision) }
         copy.contentPacks = ordered
@@ -85,7 +91,9 @@ extension GameCatalog {
                 throw ContentError(pin.id, "Invalid built-in pack.")
             }
             latest[pin.id] = pin
-            try copy.registerLaunch(pin)
+            guard pin.hasFiling == (pin.announcedAt != nil), (pin.announcedAt ?? .zero) >= .zero else {
+                throw ContentError(pin.id, "Missing or unexpected shipyard announcement date.")
+            }
             let stories = try pin.document.compile(in: copy)
             if pin.enabled { compiled.append(contentsOf: stories) }
         }
@@ -111,6 +119,7 @@ extension GameCatalog {
         for key in latest.keys.sorted() {
             if let pin = latest[key] { try visit(pin) }
         }
+        try copy.restoreShipyards(from: ordered)
         copy.stories.removeAll { $0.source != nil }
         copy.stories += compiled
         return copy

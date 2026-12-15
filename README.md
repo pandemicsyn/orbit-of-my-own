@@ -30,6 +30,8 @@ or press **⌘L** to [compare runs](CORE_LOOP_SPEC.md#arrival-and-accounts) by p
 The game saves as you play. Use **Save now** (⌘S) to take an extra checkpoint
 or **Pause** (⌘P) to freeze time, even while away. On Mac, close the game
 window and follow the flight from the [menu bar](MENU_BAR.md).
+See [how to start a new captain on Mac](BUILDING.md#start-a-new-captain-on-mac)
+to keep an existing run while trying another origin.
 
 Finish a delivery and open **System Wire → books → Surprises**
 to [commission a hidden event](ORBIT_MCP.md). Your response can establish a
@@ -45,6 +47,10 @@ on waiting or approve a specific backup load.
 In Mac beta.12 or later, try [Last of the Line](ORBIT_SHIPYARDS.md) from the same shelf.
 Meridian retires a freighter and introduces its successor. Check **Wire → Yards**
 for used prices and the date independent service begins.
+
+The source build also includes [The copper fin](ORBIT_SHIPYARDS.md#the-copper-fin)
+and [The last shift](ORBIT_SHIPYARDS.md#the-last-shift). Inspect the Vesper’s
+nine builds or see who keeps Meridian ships flying when the factories close.
 
 ## Play with an agent on Mac
 

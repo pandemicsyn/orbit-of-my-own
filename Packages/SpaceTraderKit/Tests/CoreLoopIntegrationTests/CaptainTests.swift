@@ -596,7 +596,7 @@ struct HullTests {
     @Test func everyDealerStocksAReachableShipAndEachModelHasWork() throws {
         let launchModels = ["cicada", "pipit", "petrel", "yoke", "mule", "swift", "skiff", "caravel", "gantry", "sounding", "massif"]
         #expect(Set(launchModels.map(model)).isSubset(of: catalog.hulls.keys))
-        #expect(Set(catalog.hulls.values.map(\.builder)) == Set(Shipbuilder.allCases))
+        #expect(Set(catalog.hulls.values.map(\.builder)) == Set(Shipbuilder.factoryBuilders))
         #expect(catalog.starliners.count == 6)
         var accessible = Set<String>()
         for hull in catalog.hulls.values {

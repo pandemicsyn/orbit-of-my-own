@@ -43,7 +43,7 @@ struct HullNetworkTests {
     /// the heaviest hauler, before allowing a model into the dealer catalog.
     @Test(arguments: days)
     func everyHullKeepsAnOrderedSafeIntercept(day: Int) throws {
-        let scenario = GameContent.coreLoop
+        let scenario = try ReviewedShipyards.sample.get()
         let catalog = scenario.catalog
         let planner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
         var state = scenario.initialState

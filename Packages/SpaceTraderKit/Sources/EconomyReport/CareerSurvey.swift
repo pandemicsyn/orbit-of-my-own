@@ -36,12 +36,12 @@ private struct PurchaseGoal {
         if track == .used {
             return listing(in: game, at: port)?.price
         }
-        guard hull.availability(at: game.state.currentTime).orderable else { return nil }
+        guard hull.factoryPorts(on: game.state.currentTime).contains(port) else { return nil }
         return game.state.purchasePrice(for: hull)
     }
 
     func canTrade(_ game: Playthrough, at port: StationID) -> Bool {
-        guard game.state.shipyardTripsRemaining == 0, hull.dealers.contains(port),
+        guard game.state.shipyardTripsRemaining == 0,
               let price = price(in: game, at: port), let ship = game.state.player.boardedShip,
               let old = game.catalog.hulls[ship.hull] else { return false }
         return game.state.player.credits + old.tradeValue(at: ship.condition, on: game.state.currentTime) >= price + reserve
@@ -84,8 +84,9 @@ private extension Playthrough {
 
     mutating func earn(toward goal: PurchaseGoal) throws {
         let desk = FreightDesk(state: state, catalog: catalog, planner: navigation)
-        if goal.hull.dealers.contains(where: { goal.canTrade(self, at: $0) }) {
-            let direct = desk.singleLoads().filter { goal.hull.dealers.contains($0.destination) && $0.waitSeconds == 0 }
+        let shops = goal.track == .used ? goal.hull.usedPorts(on: state.currentTime) : goal.hull.factoryPorts(on: state.currentTime)
+        if shops.contains(where: { goal.canTrade(self, at: $0) }) {
+            let direct = desk.singleLoads().filter { shops.contains($0.destination) && $0.waitSeconds == 0 }
             if let plan = direct.max(by: { $0.forecast.ratePerDay < $1.forecast.ratePerDay }) {
                 try execute(plan)
                 return
@@ -451,13 +452,14 @@ func surveyShipyards() throws {
 
 private extension Playthrough {
     mutating func shop(_ model: String, reserve: Int, after: Int, used: Bool = false,
-                       lease: Bool = false) throws -> (offer: ShipPurchase, days: Double, net: Int) {
+                       lease: Bool = false) throws -> (offer: ShipPurchase, days: Double, net: Int, fitted: Int) {
         guard let hull = catalog.hulls[ShipHullID(rawValue: model)] else { throw ProbeError.missingContent }
         let goal = PurchaseGoal(hull: hull, reserve: after, track: used ? .used : .freight, leaseOnly: lease)
         var seconds: Int64 = 0
-        var net = 0, attempts = 0
+        var net = 0, attempts = 0, fitted = 0
         while try goal.quote(self) == nil {
             try maintain(track: .freight, reserve: reserve)
+            if state.player.boardedShip?.installedModules.count == 2 { fitted += 1 }
             let previous = state.ledger.latest?.id
             try earn(toward: goal)
             attempts += 1
@@ -472,6 +474,58 @@ private extension Playthrough {
         }
         try send(.purchase(quote))
         _ = try state.restored(in: catalog)
-        return (quote, Double(seconds) / Double(day), net)
+        return (quote, Double(seconds) / Double(day), net, fitted)
+    }
+}
+
+/// Follow the first two ship purchases from the same registered captain.
+/// The distress branch changes both ship availability and repair overhead.
+func surveyBuilders() throws {
+    let design = try GameContent.northlight(), failure = try GameContent.meridianClosure()
+    print("seed\tbranch\twork\tseats\tfirst\tprice\tcash\ttoMedium\tbothSlots\tflightDays\tnetPerFlightDay\tservice\tmedium\treserve")
+    for seed: UInt64 in [1, 31, 999] {
+        let (start, initialCash) = try launchCareer(origin: .ownName, seed: seed)
+        var control: (Int, Int)?
+        for branch in ["swift", "vesper", "mule", "used", "wind-down"] {
+            var game = start
+            if branch == "vesper" {
+                game.catalog = try game.catalog.installingContent(design, at: game.state.currentTime)
+            }
+            let packet = branch == "swift" || branch == "vesper"
+            let model = packet ? (branch == "swift" ? "hull.swift" : "hull.design.northlight.vesper") : "hull.mule"
+            // Inspect an identical horizon for ordinary work and cabin traffic.
+            var observer = game
+            if branch == "wind-down" {
+                observer.catalog = try observer.catalog.installingContent(failure, at: observer.state.currentTime)
+            }
+            try observer.send(.advanceTime(to: observer.state.currentTime.addingDays(1_460)))
+            observer.state.player.currentStation = earth
+            let work = FreightBoard.posted(for: observer.state, catalog: observer.catalog).offers.count
+            let seats = observer.state.passengerOffers(catalog: observer.catalog).flatMap(\.parties).reduce(0) { $0 + $1.seats }
+            if let control {
+                guard control == (work, seats) else { throw ProbeError.inconsistentForecast }
+            } else { control = (work, seats) }
+            let first = try game.shop(model, reserve: 1_150, after: 3_500)
+            let paid = game.state.ledger.paidTrips
+            guard paid >= GameState.firstPurchaseTrips else { throw ProbeError.inconsistentForecast }
+            if branch == "wind-down" {
+                game.catalog = try game.catalog.installingContent(failure, at: game.state.currentTime)
+            }
+            let spent = game.state.ledger.cash.service
+            let mid = try game.shop("hull.caravel", reserve: 3_500, after: 8_000,
+                                    used: branch == "used" || branch == "wind-down")
+            if branch == "wind-down" {
+                guard let end = game.catalog.builderTransitions.first?.closure, end <= game.state.currentTime,
+                      let purchased = game.catalog.hulls[mid.offer.ship.hull],
+                      purchased.factoryPorts(on: game.state.currentTime).isEmpty else { throw ProbeError.inconsistentForecast }
+            }
+            let flown = game.state.ledger.paidTrips - paid
+            guard flown > 0, mid.days > 0, mid.net > 0, game.state.player.credits == initialCash + game.state.ledger.cash.change
+            else { throw ProbeError.inconsistentForecast }
+            print([String(seed), branch, String(work), String(seats), String(paid), String(first.offer.price),
+                   String(first.offer.balance), String(flown), String(mid.fitted), String(format: "%.1f", mid.days),
+                   String(format: "%.2f", Double(mid.net) / mid.days), String(game.state.ledger.cash.service - spent),
+                   String(mid.offer.price), String(mid.offer.balance)].joined(separator: "\t"))
+        }
     }
 }

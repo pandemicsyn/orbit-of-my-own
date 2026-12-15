@@ -1,11 +1,17 @@
 import Foundation
 import OrbitalMechanics
 
-public enum Shipbuilder: String, Codable, Sendable, CaseIterable {
-    case kite = "Kite Packet Works"
-    case meridian = "Meridian Freight"
-    case caldera = "Caldera Heavy Industries"
-    case pelagic = "Pelagic Orbital"
+/// Factory names and approved charters share one stable, case-sensitive key.
+/// The single-value representation keeps existing builder IDs on the wire.
+public struct Shipbuilder: RawRepresentable, Codable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    public static let kite = Self(rawValue: "Kite Packet Works")
+    public static let meridian = Self(rawValue: "Meridian Freight")
+    public static let caldera = Self(rawValue: "Caldera Heavy Industries")
+    public static let pelagic = Self(rawValue: "Pelagic Orbital")
+    public static let factoryBuilders: [Self] = [.kite, .meridian, .caldera, .pelagic]
 }
 
 /// Certifications are independent of model, manufacturer, and free space.
@@ -98,12 +104,18 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
     public let asset: String
     public let design: ShipDesign
     public internal(set) var production: ShipProduction?
+    public internal(set) var introduction: ShipIntroduction?
+    public internal(set) var builderChanges: [BuilderTransition] = []
     /// A refit can keep hardware from a previous builder until it is removed.
     /// New installations, dealer stock and locker refits use `systems` only.
     let retainedSystems: Set<ShipSystem>
     private let allowedSystems: [ShipSystem]?
     public var systems: [ShipSystem] {
-        builder.systems.filter { allowedSystems?.contains($0) ?? true }
+        if Shipbuilder.factoryBuilders.contains(builder) {
+            return builder.systems.filter { allowedSystems?.contains($0) ?? true }
+        }
+        // A chartered yard installs the systems it licensed at registration.
+        return allowedSystems ?? []
     }
     public var tradeValue: Int { tradeValue(at: 100) }
 
@@ -205,8 +217,7 @@ public extension GameState {
         for hull: ShipHullID, trading ship: ShipID? = nil, includingEquipment: Bool = false, catalog: GameCatalog
     ) throws -> ShipPurchase {
         guard !isTravelling, let port = player.currentStation, catalog.stations[port] != nil,
-              let model = catalog.hulls[hull], model.id == hull, model.dealers.contains(port),
-              model.availability(at: currentTime).orderable,
+              let model = catalog.hulls[hull], model.id == hull, model.factoryPorts(on: currentTime).contains(port),
               model.price > 0, model.tank > 0, model.hold > 0 else {
             throw CommandRejection(.dealerUnavailable, "Visit a dealer that stocks this model.")
         }

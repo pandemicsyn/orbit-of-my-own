@@ -59,20 +59,44 @@ enum ShipyardVisit: String, CaseIterable {
     case retirement = "Lease returns"
     case service = "Independent service"
 
-    var phase: ShipProduction.Phase {
+    case withdrawal = "Mars exit"
+    case lastRun = "On delivery"
+    case closure = "Factory closed"
+    case clipper = "Vesper"
+
+    var phase: ShipProduction.Phase? {
         switch self {
         case .announcement: .announced
         case .launch: .launched
         case .retirement: .retired
         case .service: .independent
+        case .withdrawal, .closure, .lastRun, .clipper: nil
         }
+    }
+
+    var bulletin: String {
+        if self == .clipper { return "northlight.vesper" }
+        return phase == nil ? "meridian.lastshift" : "meridian.caravel"
     }
 
     func scenario() -> GameScenario? {
         guard var career = PreviewCareer(shipyard: true),
-              career.fly(.arcadiaCoolant), career.fly(.lunarTugReserve), career.send(.readOrders),
+              career.fly(.arcadiaCoolant), career.fly(self == .clipper ? .beltThreeSpares : .lunarTugReserve),
+              career.send(.readOrders),
               let port = career.sample.initialState.player.currentStation else { return nil }
         let catalog = career.sample.catalog
+        if self == .clipper {
+            guard let library = try? catalog.installingContent(GameContent.northlight(), at: career.sample.initialState.currentTime),
+                  let debut = library.shipIntroductions.first else { return nil }
+            career.sample.catalog = library
+            let fit = ShipPlanFit(system: .longwing, utility: .freightRack)
+            guard career.send(.advanceTime(to: debut.launch)),
+                  let sale = try? career.sample.initialState.purchaseQuote(for: debut.hull, catalog: library),
+                  career.send(.purchase(sale)),
+                  let parts = try? career.sample.initialState.outfitQuote(fit, for: sale.ship.id, catalog: library),
+                  career.send(.install(parts)) else { return nil }
+            return career.sample
+        }
         let fit = ShipPlanFit(system: .relay, utility: .auxiliaryTank)
         guard let hull = career.sample.initialState.usedShips(at: port, catalog: catalog)
                 .first(where: { $0.ship.hull.rawValue == "hull.caravel" }),
@@ -85,7 +109,23 @@ enum ShipyardVisit: String, CaseIterable {
         guard let library = try? catalog.installingContent(GameContent.lastCaravel(), at: now),
               let line = library.shipProductions.first else { return nil }
         career.sample.catalog = library
-        if phase != .announced, !career.send(.advanceTime(to: line.date(of: phase))) { return nil }
+        if let phase {
+            if phase != .announced, !career.send(.advanceTime(to: line.date(of: phase))) { return nil }
+            return career.sample
+        }
+        guard let amended = try? library.installingContent(GameContent.meridianClosure(), at: now),
+              let change = amended.builderTransitions.first,
+              let date = self == .withdrawal ? change.withdrawal : change.closure else { return nil }
+        career.sample.catalog = amended
+        if self == .lastRun {
+            let previous = GameTime(elapsedSeconds: date.elapsedSeconds - CoreLoopCommandHandler.gameDaySeconds)
+            guard career.send(.advanceTime(to: previous)) else { return nil }
+            let jobs = FreightDesk(state: career.sample.initialState, catalog: amended, planner: career.planner, windows: false)
+            guard let plan = jobs.jobs.compactMap(\.best).first(where: \.affordable),
+                  career.send(.schedule(.route([ScheduledLeg(plan: plan)]), ship: hull.id)) else { return nil }
+        }
+        guard career.send(.advanceTime(to: date)) else { return nil }
+        if self == .lastRun, !career.send(.setPaused(true)) { return nil }
         return career.sample
     }
 }
@@ -233,30 +273,32 @@ struct CaptainPreview: View {
             .padding(.horizontal, 16).frame(height: 44)
             .background(PortPalette.instrument)
             if let shipyard {
-                HStack(spacing: 8) {
-                    ForEach(ShipyardVisit.allCases, id: \.self) { visit in
-                        Button {
-                            load(visit.scenario(), yard: visit)
-                        } label: {
-                            ViewThatFits(in: .horizontal) {
-                                Text(visit.rawValue).fixedSize()
-                                Text(visit == .service ? "Handover" : visit.rawValue).lineLimit(1).minimumScaleFactor(0.8)
-                            }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { yardVisits(selected: shipyard) }.fixedSize(horizontal: true, vertical: false)
+                    Menu("Shipyards  /  " + shipyard.rawValue) {
+                        ForEach(ShipyardVisit.allCases, id: \.self) { visit in
+                            Button(visit.rawValue) { load(visit.scenario(), yard: visit) }
                         }
-                            .buttonStyle(StationKeyStyle(selected: visit == shipyard))
-                            .accessibilityIdentifier("preview.yards." + visit.phase.rawValue)
-                    }
+                    }.frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, 14).padding(.bottom, 6)
                 .background(PortPalette.instrument)
                 .help("Restart the temporary captain at this stage and open the shipyard bulletin.")
             }
             DockRule()
-            ContentView(store: store, previewShipyard: shipyard == nil ? nil : store.catalog.shipProductions.first?.id)
+            ContentView(store: store, previewShipyard: shipyard?.bulletin)
                 .id(ObjectIdentifier(store))
         }
         .frame(minWidth: 600, minHeight: 584)
         .preferredColorScheme(.dark)
+    }
+
+    private func yardVisits(selected: ShipyardVisit) -> some View {
+        ForEach(ShipyardVisit.allCases, id: \.self) { visit in
+            Button(visit.rawValue) { load(visit.scenario(), yard: visit) }
+                .buttonStyle(StationKeyStyle(selected: visit == selected))
+                .accessibilityIdentifier("preview.yards." + (visit.phase?.rawValue ?? visit.rawValue))
+        }
     }
 }
 

@@ -34,6 +34,8 @@ swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --netw
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --earnings
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --passengers
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --shipyards
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --builders
 ```
 
 The [career report](SHIP_PROGRESSION.md) starts with an issued license and plays through real dealer visits. Add `--worlds 10` to `--progression` for all six backgrounds, five strategies and seeds 1–10. Expect a longer run. The tab-separated output includes trips since the last purchase, lifetime paid trips, days and cash after trade-in. A Wire bulletin between launch and arrival can change what a spot buyer pays.
@@ -47,6 +49,17 @@ Exercise empty-wallet recovery at every port with all three utility configuratio
 ```sh
 SPACE_TRADER_ECONOMY_SWEEP=1 SPACE_TRADER_ORBIT_SWEEP=1 swift test -c release --package-path Packages/SpaceTraderKit
 ```
+
+## Start a new captain on Mac
+
+The **beta.12** download loads one save. You can keep an old career by giving
+its file a different name while the game is closed.
+
+1. Choose **Pause**, press **⌘S** and confirm the game shows **Saved**. Quit with **⌘Q**. Closing the window leaves Orbit running in the menu bar.
+2. In Finder, press **⇧⌘G** and enter `~/Library/Containers/com.pandemicsyn.SpaceTrader/Data/Library/Application Support/SpaceTrader/`.
+3. Rename `captain-v5.json` to a unique name such as `captain-v5-original.json`. Keep that file. If you cannot find the active save or a backup already uses that name, stop before replacing anything.
+4. Reopen Orbit. Sign a new license to start a fresh universe. Use **? → Restart hints** to repeat the tutorial. Hints are stored separately.
+5. To return, pause, save and quit again. Give the new save a different name before restoring the first file to `captain-v5.json`. The first universe stays paused until you resume it.
 
 ## Save recovery
 
@@ -108,7 +121,10 @@ In a Mac build with `DOCK_TOUR`, press **⇧⌘K** and choose **Last of the Line
 2. In **Lease returns**, open the green used price, then the **Lease** button for the fitted return. Check each price against the selected registration. Compare against the successor under **Route check**.
 3. Buy a Reach by trading *Second Shift*. Compare **Store parts here** and **Sell fitted**. Confirm one choice. Buy the original back and check the serial, price, paint, fittings, locker and **History**.
 4. In **Independent service**, check the provider and overhaul cost. Fly to Callisto to inspect its stock of used Caravels and builder systems.
-5. In a separate signed test career, install the bulletin, close the app before a production change and advance the test clock across it. Check the offline recap and restore again. The report should appear once. The [shipyard survey](ORBIT_SHIPYARDS.md#reproduce-the-checks) covers earnings and progression.
+5. Choose **Mars exit**. Confirm the Mule is only sold new at Earth–Luna and Mars can resell trade-ins. Choose **Factory closed** to see four lines in independent service. The original Caravel has its own service contract.
+6. Select **On delivery**. The closure occurred with *Second Shift* on a signed job. Check the deadlines and cargo, resume and count exactly one payment. Each visit uses a disposable career.
+7. In **Vesper**, inspect **Ship plans → Builds** and **Cutaway**. Close the Wire to check the clipper on the stands at Ceres with Longwing and the freight rack. Visit the workshop and change the refit.
+8. In a separate signed test career, install the bulletin, close the app before a production change and advance the test clock across it. Check the offline recap and restore again. The report should appear once. The [shipyard survey](ORBIT_SHIPYARDS.md#reproduce-the-checks) covers earnings and progression.
 
 ## North Cut checks
 
