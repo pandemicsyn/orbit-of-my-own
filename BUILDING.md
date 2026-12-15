@@ -52,7 +52,7 @@ SPACE_TRADER_ECONOMY_SWEEP=1 SPACE_TRADER_ORBIT_SWEEP=1 swift test -c release --
 
 ## Start a new captain on Mac
 
-In the source build, use [**Captains → New Captain**](CAPTAIN_SAVES.md) from the gear in the game or the license office. On Mac, **⌥⌘K** opens Captains. Sign a license to save the new universe. Use **Switch** to go back. The first career stays in place.
+In the source build, use [**Captains → New Captain**](CAPTAIN_SAVES.md) from the gear in the game or the license office. On Mac, **⌥⌘K** opens Captains. Sign a license to save the new universe. Use **Switch** to go back. The trash can opens a [permanent deletion confirmation](CAPTAIN_SAVES.md#delete-a-captain) for that career.
 
 ### Only for the beta.12 download
 
@@ -87,6 +87,8 @@ xcodebuild -project SpaceTrader.xcodeproj -scheme SpaceTrader \
 ```
 
 ## Captain checks
+
+Use a temporary saves directory for [captain library tests](SpaceTraderTests/CaptainLibraryTests.swift). Sign two captains with similar names and pause the first. Cancel a deletion, delete the active captain and relaunch. Check that the license office waits for a choice, the original is still paused and you can delete the last save without it returning at next launch.
 
 The [merchant career tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/MerchantCareerTests.swift) exercise every portrait with every origin, benefits, private contracts, overnight arrival, ship exchange and the passenger ride back to a parked ship.
 

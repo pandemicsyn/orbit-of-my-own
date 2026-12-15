@@ -19,9 +19,9 @@ struct CaptainsKey: View {
         .buttonStyle(.plain)
         .fixedSize()
         .accessibilityLabel("Captains")
-        .accessibilityHint("Start a new captain or switch saves.")
+        .accessibilityHint("Start a new captain, switch saves or delete a captain.")
         .accessibilityIdentifier("captains.open")
-        .help("Captains · Start a new career or switch saves")
+        .help("Captains · Start, switch or delete a career")
     }
 }
 
@@ -32,6 +32,7 @@ struct CaptainsPanel: View {
     let close: () -> Void
     @State private var listing: CaptainFiles.Listing?
     @State private var failure: String?
+    @State private var deletion: CaptainSummary?
     @State private var refresh = 0
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -87,7 +88,18 @@ struct CaptainsPanel: View {
             Color.black.opacity(0.72).ignoresSafeArea().onTapGesture(perform: close)
         }
         .accessibilityAction(.escape, close)
-        .task(id: refresh) {
+        .alert("Delete \(deletion?.license.name ?? "captain")?", isPresented: Binding(
+            get: { deletion != nil }, set: { if !$0 { deletion = nil } }
+        ), presenting: deletion) { captain in
+            Button("Cancel", role: .cancel) {}
+            Button("Delete Captain", role: .destructive) {
+                perform { try library.delete(captain) }
+            }
+        } message: { captain in
+            let action = captain.isCurrent ? " You’ll return to the license office." : ""
+            Text("\(captain.license.callsign) · \(captain.license.origin.title) · \(captain.location) · \(GameTimeText.day(captain.time))\n\nThis permanently deletes this captain’s ships, orders and entire universe from this device.\(action) This can’t be undone.")
+        }
+        .task(id: [refresh, library.rosterRevision]) {
             failure = nil
             let files = library.files, current = library.current
             do {
@@ -106,7 +118,10 @@ struct CaptainsPanel: View {
             if compact { newCaptain }
             if let current {
                 CaptainRow(captain: current, compact: compact, current: true) {
-                    SaveKey(store: library.store, compact: false)
+                    HStack(spacing: 6) {
+                        SaveKey(store: library.store, compact: false)
+                        deleteButton(current)
+                    }
                 }
             }
             instructions
@@ -204,17 +219,34 @@ struct CaptainsPanel: View {
         }
         ForEach(listing.captains) { captain in
             CaptainRow(captain: captain, compact: compact, current: false) {
-                Button {
-                    perform { try library.resume(captain.id) }
-                } label: {
-                    Label("Switch", systemImage: "arrow.left.arrow.right")
+                HStack(spacing: 6) {
+                    Button {
+                        perform { try library.resume(captain.id) }
+                    } label: {
+                        Label("Switch", systemImage: "arrow.left.arrow.right")
+                    }
+                    .buttonStyle(StationKeyStyle())
+                    .frame(maxWidth: compact ? .infinity : 108)
+                    .accessibilityLabel("Switch to \(captain.license.name), \(captain.license.callsign), \(captain.license.origin.title), \(captain.location)")
+                    .accessibilityIdentifier("captains.switch.\(captain.id.filename)")
+                    deleteButton(captain)
                 }
-                .buttonStyle(StationKeyStyle())
-                .frame(maxWidth: compact ? .infinity : 108)
-                .accessibilityLabel("Switch to \(captain.license.name), \(captain.license.callsign), \(captain.license.origin.title), \(captain.location)")
-                .accessibilityIdentifier("captains.switch.\(captain.id.filename)")
             }
         }
+    }
+
+    private func deleteButton(_ captain: CaptainSummary) -> some View {
+        Button(role: .destructive) { deletion = captain } label: {
+            Image(systemName: "trash")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(PortPalette.warning)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Delete \(captain.license.name), \(captain.license.callsign), \(captain.license.origin.title), \(captain.location)")
+        .accessibilityIdentifier("captains.delete.\(captain.id.filename)")
+        .help("Delete \(captain.license.callsign)…")
     }
 
     private func perform(_ change: () throws -> Void) {
@@ -275,7 +307,7 @@ private struct CaptainRow<Action: View>: View {
                 }
                 action()
             }
-            .frame(maxWidth: compact ? .infinity : 148)
+            .frame(maxWidth: compact ? .infinity : 158)
         }
         .padding(compact ? 11 : 14)
         .background(current ? PortPalette.selected : PortPalette.deepSteel, in: plate)

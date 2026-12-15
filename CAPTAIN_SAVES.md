@@ -10,6 +10,12 @@ Flights and approved orders continue while you play another captain, using the s
 
 Each captain keeps their ships, accounts, orders, Wire library, commitments and guide progress. Switching closes open desks, disconnects local agents and discards unapproved proposals. Enable access again in the Wire library if needed.
 
+## Delete a captain
+
+Open **Captains** and choose the trash can beside the career. Check the name, callsign, origin, location and day before choosing **Delete Captain**. **Cancel** leaves the save alone. Deletion permanently removes that captain’s local universe, ships, orders and guide progress. There’s no undo. Make a [backup](#local-saves) first if you might want it back.
+
+Deleting the captain you’re playing disconnects agents and returns all windows to the license office. You can sign a new license or switch to another save. The game waits for that choice, even after a restart. Deleting another captain leaves your current run or unsigned draft open. The picker leaves unreadable saves and separate backups alone.
+
 ## Local saves
 
 Saves stay on this device. The first captain keeps `SpaceTrader/captain-v5.json` in Application Support. Additional saves use `captain-v5-<UUID>.json` beside it. The small `selected-captain` file remembers which one to open. Keep these files private. For a backup, quit the game and copy the entire folder. Renamed backups stay outside the picker.

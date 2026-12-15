@@ -456,3 +456,177 @@ extension CaptainLibraryTests {
     }
     #endif
 }
+
+extension CaptainLibraryTests {
+    private func active(_ library: CaptainLibrary) throws -> CaptainSummary {
+        let id = try #require(library.current)
+        return try #require(CaptainSummary(slot: id, state: library.store.state))
+    }
+
+    @Test func deletingAnInactiveNamesakeKeepsTheRunningCareerAndOtherFiles() throws {
+        defer { cleanup() }
+        let library = open()
+        let first = try sign(library)
+        try library.newCaptain()
+        let second = try sign(library)
+        let running = library.store
+        let original = library.files.repository(for: first).fileURL
+        let backup = directory.appendingPathComponent("captain-v5.recovery-\(UUID()).json")
+        try FileManager.default.copyItem(at: original, to: backup)
+        let preserved = try Data(contentsOf: backup)
+        let before = try library.files.load(second)
+        let inactive = try #require(try library.files.list(excluding: second).captains.first)
+        #expect(inactive.license == running.state.captain?.license)
+        wall.now += 80_000
+        try library.delete(inactive)
+        #expect(library.store === running && running.isClockRunning)
+        #expect(library.current == second && library.rosterRevision == 1)
+        #expect(try library.files.selected() == second)
+        #expect(try library.files.load(second) == before)
+        #expect(try library.files.load(first) == nil)
+        #expect(try Data(contentsOf: backup) == preserved)
+        #expect(PortGuide(defaults: defaults).offerOnSigning && !PortGuide(defaults: defaults).enabled)
+        #expect(PortGuide(defaults: defaults, captain: second.id).enabled)
+        #expect(throws: ContentError.self) { try library.delete(inactive) }
+        #expect(open().current == second)
+    }
+
+    @Test func deletingCurrentCaptainDoesNotResumeOrAdvanceAnotherOnRestart() throws {
+        defer { cleanup() }
+        let library = open()
+        let first = try sign(library)
+        try library.newCaptain()
+        let second = try sign(library, "MOTH")
+        let previous = try library.files.load(first)
+        let outgoing = library.store
+        outgoing.guide.setEnabled(false)
+        outgoing.beginOrderReview(UUID())
+        #if os(macOS)
+        let companion = GameCompanion(currentStore: { library.store })
+        let socket = NSHomeDirectory() + "/." + UUID().uuidString.prefix(8)
+        try outgoing.agentLink.change(to: .builder, store: outgoing, path: socket)
+        #endif
+        wall.now += 300
+        try library.delete(try active(library))
+        #expect(library.current == nil && library.returnTo == nil && library.store.needsLicense)
+        #expect(!outgoing.canSave && !outgoing.isReviewingOrders && !outgoing.isClockRunning)
+        #expect(!outgoing.send(.setPaused(true)).wasAccepted)
+        outgoing.enterBackground()
+        outgoing.guide.setEnabled(false)
+        #expect(PortGuide(defaults: defaults, captain: second.id).offerOnSigning)
+        #if os(macOS)
+        #expect(companion.store.needsLicense && outgoing.agentLink.access == .off)
+        #expect(!FileManager.default.fileExists(atPath: socket))
+        #endif
+        #expect(try library.files.load(second) == nil)
+        #expect(try library.files.selected() == nil)
+        let relaunched = open()
+        #expect(relaunched.current == nil && relaunched.store.persistenceNotice == nil)
+        #expect(try relaunched.files.load(first) == previous)
+        try relaunched.resume(first)
+        let saved = try #require(previous)
+        #expect(relaunched.store.state.currentTime.elapsedSeconds == saved.state.currentTime.elapsedSeconds + 300)
+        #expect(open().current == first)
+    }
+
+    @Test func deletingTheOnlyLegacySaveReturnsToAFreshLicenseAndNeverResurrectsIt() throws {
+        defer { cleanup() }
+        let library = open()
+        let old = try sign(library)
+        library.store.enterBackground()
+        try FileManager.default.removeItem(at: directory.appendingPathComponent("selected-captain"))
+        let legacy = open()
+        let summary = try active(legacy)
+        try legacy.delete(summary)
+        #expect(try legacy.files.list(excluding: nil).captains.isEmpty)
+        #expect(!legacy.store.saveNow() && legacy.store.needsLicense)
+        let reopened = open()
+        #expect(reopened.store.needsLicense && reopened.store.persistenceNotice == nil)
+        let next = try sign(reopened, "MOTH")
+        #expect(try reopened.files.load(old) == nil)
+        #expect(try reopened.files.list(excluding: nil).captains.map(\.id) == [next])
+        #expect(open().store.state.captain?.license.callsign == "MOTH")
+    }
+
+    @Test func deletingTheReturnCaptainKeepsTheUnsignedDraftUsable() throws {
+        defer { cleanup() }
+        let library = open()
+        let first = try sign(library)
+        try library.newCaptain()
+        let draft = library.store
+        let target = try #require(try library.files.list(excluding: nil).captains.first)
+        try library.delete(target)
+        #expect(library.store === draft && library.returnTo == nil)
+        #expect(try library.files.load(first) == nil)
+        #expect(open().store.persistenceNotice == nil)
+        let next = try sign(library, "WREN")
+        #expect(open().current == next)
+    }
+
+    @Test func staleConfirmationAndReplacedOrUnreadableSavesCannotDeleteAnotherCaptain() throws {
+        defer { cleanup() }
+        let library = open()
+        let first = try sign(library)
+        let current = try active(library)
+        try library.newCaptain()
+        let second = try sign(library)
+        #expect(throws: ContentError.self) { try library.delete(current) }
+        let target = try #require(try library.files.list(excluding: second).captains.first)
+        try library.resume(first)
+        #expect(throws: ContentError.self) { try library.delete(target) }
+        try library.resume(second)
+        let a = library.files.repository(for: first).fileURL
+        let b = library.files.repository(for: second).fileURL
+        let other = try Data(contentsOf: b)
+        try other.write(to: a)
+        #expect(throws: ContentError.self) { try library.delete(target) }
+        #expect(try Data(contentsOf: a) == other)
+        try Data([0xff]).write(to: a)
+        #expect(throws: SaveRepositoryError.corruptData) { try library.delete(target) }
+        #expect(try Data(contentsOf: a) == Data([0xff]))
+        try FileManager.default.removeItem(at: a)
+        try FileManager.default.createSymbolicLink(at: a, withDestinationURL: b)
+        #expect(throws: SaveRepositoryError.readFailed) { try library.delete(target) }
+        #expect(try Data(contentsOf: b) == other)
+        #expect(library.current == second && library.rosterRevision == 0)
+    }
+
+    #if os(macOS)
+    @Test func protectedFileRestoresLaunchChoiceIfRemovalFails() throws {
+        defer { cleanup() }
+        let library = open()
+        _ = try sign(library)
+        try library.newCaptain()
+        let second = try sign(library, "MOTH")
+        let game = library.store
+        let url = library.files.repository(for: second).fileURL
+        let manager = FileManager.default
+        let target = try active(library)
+        try manager.setAttributes([.immutable: true], ofItemAtPath: url.path)
+        defer { try? manager.setAttributes([.immutable: false], ofItemAtPath: url.path) }
+        #expect(throws: ContentError.self) { try library.delete(target) }
+        #expect(try library.files.selected() == second)
+        #expect(try library.files.load(second)?.state.captain?.license == target.license)
+        #expect(library.store === game && game.canSave && game.isClockRunning)
+        #expect(library.rosterRevision == 0)
+    }
+    #endif
+
+    @Test func failedDeletionPreservesTheActiveCaptainAndGuide() throws {
+        defer { cleanup() }
+        let library = open()
+        let first = try sign(library)
+        let target = try active(library)
+        let game = library.store
+        let marker = directory.appendingPathComponent("selected-captain")
+        let file = library.files.repository(for: first).fileURL
+        let original = try Data(contentsOf: file)
+        try FileManager.default.removeItem(at: marker)
+        try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+        #expect(throws: SaveRepositoryError.readFailed) { try library.delete(target) }
+        #expect(try Data(contentsOf: file) == original)
+        #expect(PortGuide(defaults: defaults).enabled)
+        #expect(library.store === game && game.canSave && game.isClockRunning)
+        #expect(library.rosterRevision == 0)
+    }
+}

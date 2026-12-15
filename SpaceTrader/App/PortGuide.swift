@@ -16,7 +16,7 @@ enum GuideTrigger: Equatable {
 @MainActor @Observable
 final class PortGuide {
     private let key: String
-    private let defaults: UserDefaults?
+    private var defaults: UserDefaults?
     private var preference: Bool?
     private var seen: Set<String>
     private var source: UUID?
@@ -24,8 +24,21 @@ final class PortGuide {
     private(set) var replay = 0
     @ObservationIgnored private var live: GuideTrigger?
 
+    private static func key(for captain: UUID?) -> String {
+        "spaceTrader.portGuide.v1" + (captain.map { "." + $0.uuidString } ?? "")
+    }
+
+    static func forget(captain: UUID?, in defaults: UserDefaults?) {
+        defaults?.removeObject(forKey: key(for: captain))
+    }
+
+    func retire() {
+        suspend()
+        defaults = nil
+    }
+
     init(defaults: UserDefaults? = nil, captain: UUID? = nil) {
-        key = "spaceTrader.portGuide.v1" + (captain.map { "." + $0.uuidString } ?? "")
+        key = Self.key(for: captain)
         self.defaults = defaults
         let record = defaults?.dictionary(forKey: key)
         preference = record?["enabled"] as? Bool

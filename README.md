@@ -32,7 +32,8 @@ or **Pause** (⌘P) to freeze time, even while away. On Mac, close the game
 window and follow the flight from the [menu bar](MENU_BAR.md).
 
 In a source build, open **⚙ Captains → New Captain** to try another origin.
-Choose **Switch** to return to a [saved captain](CAPTAIN_SAVES.md). On Mac,
+Choose **Switch** to return to a [saved captain](CAPTAIN_SAVES.md). The trash
+can lets you [delete a career](CAPTAIN_SAVES.md#delete-a-captain) after confirmation. On Mac,
 **⌥⌘K** opens the same list. Pause first if you want to freeze a career
 while you play another. The [beta.12 download uses one save](BUILDING.md#start-a-new-captain-on-mac).
 

@@ -44,11 +44,21 @@ struct CaptainSummary: Identifiable, Sendable {
     let paused: Bool
     let hasOrders: Bool
     let savedAt: Int64?
+    private let worldSeed: UInt64?
+
+    var isCurrent: Bool { savedAt == nil }
+
+    /// A name and callsign may be reused. A stale dialog must never delete
+    /// a different career that has since taken this slot.
+    func matches(_ state: GameState) -> Bool {
+        state.worldSeed == worldSeed && state.captain?.license == license
+    }
 
     init?(slot: CaptainSlot, state: GameState, savedAt: Int64? = nil) {
         guard let license = state.captain?.license else { return nil }
         id = slot
         self.license = license
+        worldSeed = state.worldSeed
         time = state.currentTime
         credits = state.player.credits
         ship = state.player.boardedShip?.displayName
@@ -70,6 +80,7 @@ struct CaptainSummary: Identifiable, Sendable {
 
 struct CaptainFiles: Sendable {
     let directory: URL
+    private static let licenseOffice = "license-office"
     private var selection: URL { directory.appendingPathComponent("selected-captain") }
 
     func repository(for slot: CaptainSlot) -> JSONSaveRepository {
@@ -80,11 +91,22 @@ struct CaptainFiles: Sendable {
     /// players upgrading from a single save. A broken one is never a path.
     func selected() throws -> CaptainSlot? {
         guard try regularFileExists(selection) else { return nil }
-        guard let name = try? String(contentsOf: selection, encoding: .utf8),
-              let slot = CaptainSlot(filename: name) else {
-            throw ContentError("Captains", "The last selection could not be read.")
-        }
+        let invalid = ContentError("Captains", "The last selection could not be read.")
+        guard let name = try? String(contentsOf: selection, encoding: .utf8) else { throw invalid }
+        if name == Self.licenseOffice { return nil }
+        guard let slot = CaptainSlot(filename: name) else { throw invalid }
         return slot
+    }
+
+    func startup() throws -> (CaptainSlot, SaveEnvelope?) {
+        if let slot = try selected() {
+            guard let save = try load(slot) else { throw SaveRepositoryError.readFailed }
+            return (slot, save)
+        }
+        // An explicit return to the license office must not open or advance
+        // another captain, even if the old single-save file still exists.
+        if try regularFileExists(selection) { return (CaptainSlot(), nil) }
+        return (.original, try load(.original))
     }
 
     func load(_ slot: CaptainSlot) throws -> SaveEnvelope? {
@@ -137,14 +159,38 @@ struct CaptainFiles: Sendable {
         return listing
     }
 
-    private func select(_ slot: CaptainSlot) throws {
+    private func select(_ slot: CaptainSlot?) throws {
         do {
             // The marker can be replaced if it is missing or has bad text,
             // but never follow a link or displace a directory.
             _ = try regularFileExists(selection)
-            try Data(slot.filename.utf8).write(to: selection, options: .atomic)
+            let name = slot?.filename ?? Self.licenseOffice
+            try Data(name.utf8).write(to: selection, options: .atomic)
         } catch {
             throw ContentError("Captains", "Couldn’t save the selection. Check available storage and try again.")
+        }
+    }
+
+    /// No autosave, reconciliation or backup of the career being discarded.
+    /// Prepare the launch choice first, then remove exactly one regular file.
+    func delete(_ target: CaptainSummary) throws {
+        let slot = target.id
+        guard let saved = try load(slot), target.matches(saved.state) else {
+            throw ContentError("Captains", "This save has changed or is missing. Refresh the list before deleting.")
+        }
+        // Retire the legacy filename too. A new signature must not
+        // reuse it while another window may still refer to that career.
+        let implicitOriginal = try !regularFileExists(selection) && slot == .original
+        let leave = try selected() == slot || implicitOriginal
+        if leave { try select(nil) }
+        let url = repository(for: slot).fileURL
+        guard unlink(url.path) == 0 else {
+            if implicitOriginal {
+                _ = unlink(selection.path)
+            } else if leave {
+                try select(slot)
+            }
+            throw ContentError("Captains", "Couldn’t delete this save. Check file permissions and try again.")
         }
     }
 
@@ -192,6 +238,8 @@ struct CaptainFiles: Sendable {
 final class CaptainLibrary {
     let files: CaptainFiles
     private let makeStore: (CaptainSlot) -> GameStore
+    private let defaults: UserDefaults?
+    private(set) var rosterRevision = 0
     private(set) var store: GameStore
     private(set) var slot: CaptainSlot
     private var previous: (slot: CaptainSlot, callsign: String)?
@@ -203,6 +251,7 @@ final class CaptainLibrary {
          uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         let files = CaptainFiles(directory: directory)
         self.files = files
+        self.defaults = defaults
         let makeStore = { (slot: CaptainSlot) in
             var scenario = GameContent.newCareer
             scenario.initialState.worldSeed = UInt64.random(in: .min ... .max)
@@ -213,10 +262,7 @@ final class CaptainLibrary {
         }
         self.makeStore = makeStore
         do {
-            let selected = try files.selected()
-            let slot = selected ?? .original
-            let saved = try files.load(slot)
-            if selected != nil && saved == nil { throw SaveRepositoryError.readFailed }
+            let (slot, saved) = try files.startup()
             let game = makeStore(slot)
             if let saved {
                 try game.restoreCaptain(saved, repository: files.repository(for: slot), atLaunch: true)
@@ -250,6 +296,23 @@ final class CaptainLibrary {
         try files.activate(next, from: saved, checkpoint: restored)
         previous = nil
         replace(with: game, in: next)
+    }
+
+    func delete(_ target: CaptainSummary) throws {
+        let active = current == target.id
+        guard active == target.isCurrent, !active || target.matches(store.state) else {
+            throw ContentError("Captains", "The active captain changed. Reopen Captains and choose the save again.")
+        }
+        try files.delete(target)
+        if active {
+            previous = nil
+            let fresh = CaptainSlot()
+            replace(with: makeStore(fresh), in: fresh)
+        } else if previous?.slot == target.id {
+            previous = nil
+        }
+        PortGuide.forget(captain: target.id.id, in: defaults)
+        rosterRevision += 1
     }
 
     private func checkpoint() throws {

@@ -581,7 +581,7 @@ final class GameStore {
         #if os(macOS)
         agentLink.revoke()
         #endif
-        guide.suspend()
+        guide.retire()
         retired = true
         foreground = false
         orderReviews.removeAll()
