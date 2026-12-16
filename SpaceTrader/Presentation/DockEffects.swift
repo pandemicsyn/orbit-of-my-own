@@ -31,7 +31,7 @@ struct DockShift {
         let iceRush = state.events.contains(.ice)
         let busy = iceRush || state.events.contains(.foundry) || state.events.contains(.printer)
         railSpeed = approach(railSpeed, state.strike ? 0 : iceRush ? 1.45 : 1, 1.6)
-        lineSpeed = approach(lineSpeed, state.lineStopped ? 0 : busy ? 1.38 : 1, 1.2)
+        lineSpeed = approach(lineSpeed, state.lineStopped ? 0 : state.collectionRate * (busy ? 1.38 : 1), 1.2)
         railTime += dt * railSpeed
         lineTime += dt * lineSpeed
         shutter = approach(shutter, state.flare, 1.9)

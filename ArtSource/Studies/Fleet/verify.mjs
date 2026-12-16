@@ -67,7 +67,7 @@ try {
   await ready();
   const models = await page.evaluate(() => Fleet.models.map(m => m.id));
   assert.equal(await page.textContent('#name'),'Petrel');
-  assert.equal(models.length,13);
+  assert.equal(models.length,15);
   let rooms = 0;
   for (const id of models) {
     await page.locator('[data-ship=' + id + ']').click();

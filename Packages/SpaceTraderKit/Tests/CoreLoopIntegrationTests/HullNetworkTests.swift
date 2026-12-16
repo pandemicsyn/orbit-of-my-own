@@ -5,20 +5,30 @@ import OrbitalMechanics
 import Testing
 
 struct HullNetworkTests {
-    @Test func fullyLoadedOuterRunsKeepClassTimetables() throws {
+    @Test(arguments: ["station.callisto-freeport", "station.neptune-far-sound"])
+    func fullyLoadedOuterRunsKeepClassTimetables(_ port: String) throws {
         let s = GameContent.coreLoop
         let planner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
         var state = s.initialState
         let id = try #require(state.player.activeShip)
-        let to = StationID(rawValue: "station.callisto-freeport")
+        let to = StationID(rawValue: port)
         let ore = CommodityID(rawValue: "commodity.ore")
         let day = CoreLoopCommandHandler.gameDaySeconds
-        for (name, target) in [("swift", 36...46), ("pipit", 53...61), ("massif", 335...370)] {
+        let bounds = port == "station.callisto-freeport"
+            ? [("swift", 36...46), ("pipit", 53...61), ("massif", 335...370)]
+            : [("swift", 40...50), ("pipit", 57...66), ("massif", 355...390),
+               ("narwhal", 200...240), ("leviathan", 320...365)]
+        for (name, target) in bounds {
             let hull = try #require(s.catalog.hulls[ShipHullID(rawValue: "hull." + name)])
             var ship = hull.stockShip(id: id, serial: 1)
             ship.fuel = ship.fuelCapacity
-            let count = s.catalog.availableVolume(on: ship, for: ore)
-            ship.lots = [.init(commodity: ore, quantity: count, unitCost: 1)]
+            if let bay = hull.bay {
+                let item = try #require(s.catalog.commodities[bay.commodity])
+                ship.lots = [.init(commodity: item.id, quantity: bay.capacity / item.cargoUnitsPerItem, unitCost: 1)]
+            }
+            let rest = s.catalog.availableVolume(on: ship)
+            if rest > 0 { ship.lots.append(.init(commodity: ore, quantity: rest, unitCost: 1)) }
+            #expect(try s.catalog.stowage(of: ship).units == ship.cargoCapacity)
             state.player.ownedShips[id] = ship
             var longest: Int64 = 0
             for d in stride(from: 12, through: 5_250, by: 37) {

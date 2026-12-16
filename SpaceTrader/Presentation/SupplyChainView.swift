@@ -74,7 +74,10 @@ struct SupplyChainView: View {
                 trade(item)
                 dismiss()
             } label: {
-                Label("Trade \(catalog.good(item)) at \(catalog.portName(dock.port))", systemImage: "arrow.left.arrow.right")
+                let canCarry = catalog.hasStorage(for: item, in: dock.ship.configuration.bay)
+                let action = canCarry ? "Trade" : "View"
+                Label("\(action) \(catalog.good(item)) at \(catalog.portName(dock.port))",
+                      systemImage: canCarry ? "arrow.left.arrow.right" : "eye")
                     .lineLimit(2).minimumScaleFactor(0.82)
             }
             .buttonStyle(StationKeyStyle(primary: true)).padding(14)

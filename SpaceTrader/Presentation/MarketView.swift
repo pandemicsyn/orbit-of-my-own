@@ -4,6 +4,7 @@ import SwiftUI
 struct MarketView: View {
     let dock: Dock
     @Binding var ticket: MarketTicket
+    let dealer: (ShipHullID) -> Void
     @State private var surrender: MarketTicket?
     @State private var showBuyers = false
     @State private var showSupply = false
@@ -14,6 +15,10 @@ struct MarketView: View {
     private var pinOrder: Bool {
         let height = dock.layout.workHeight
         return !dock.compact && (height < 310 || (height < 480 && dock.store.guide.current == .margin))
+    }
+
+    private var canCarry: Bool {
+        dock.catalog.hasStorage(for: ticket.item, in: dock.ship.configuration.bay)
     }
 
     private var goods: [CommodityDefinition] {
@@ -52,11 +57,11 @@ struct MarketView: View {
                     VStack(alignment: .leading, spacing: pinOrder ? 6 : 10) {
                         if let definition = dock.catalog.commodities[ticket.item],
                            let book = try? dock.state.pricing(at: dock.port, for: ticket.item, catalog: dock.catalog) {
-                            if showBuyers && !dock.layout.extended {
+                            if canCarry && showBuyers && !dock.layout.extended {
                                 buyers
                             } else {
                                 order(definition, book, quote: quote)
-                                if dock.layout.extended {
+                                if canCarry && dock.layout.extended {
                                     DockRule().padding(.top, 9)
                                     buyers
                                 }
@@ -155,6 +160,9 @@ struct MarketView: View {
                             Text(importing ? "Import" : "Export")
                         }
                         Text("· \(good.cargoUnitsPerItem) u")
+                        if good.storage != nil {
+                            Image(systemName: "snowflake").accessibilityLabel("Cryogenic tanks required")
+                        }
                     }
                     .font(.system(size: dock.compact ? 11 : 12, weight: .medium))
                     .foregroundStyle(PortPalette.secondaryInk).lineLimit(1).minimumScaleFactor(0.78)
@@ -186,7 +194,7 @@ struct MarketView: View {
             HStack {
                 PanelBack(label: "Exchange") { ticket.editing = false }
                 Spacer()
-                buyerLink
+                if canCarry { buyerLink }
             }
         }
         HStack(spacing: 11) {
@@ -209,7 +217,7 @@ struct MarketView: View {
                 }
                 .font(.system(size: 13, weight: .semibold, design: .monospaced))
                 .fixedSize()
-            } else if !dock.layout.extended { buyerLink }
+            } else if canCarry && !dock.layout.extended { buyerLink }
         }
         if let event = dock.state.news(at: dock.port, commodity: item.id).first {
             Button { openWire(event, dock: dock) } label: {
@@ -278,9 +286,8 @@ struct MarketView: View {
                 .frame(minHeight: 35).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityIdentifier("exchange.project")
         }
-        if let bay = dock.catalog.hulls[dock.ship.hull]?.bay {
-            let free = dock.catalog.availableVolume(on: dock.ship)
-            Text("\(free) general units free  ·  \(bay.capacity) reserved for \(dock.catalog.good(bay.commodity))")
+        if let bay = dock.ship.configuration.bay, let hold = try? dock.catalog.stowage(of: dock.ship) {
+            Text("\(hold.generalFree) general free  ·  \(dock.catalog.bayLabel(bay)) · \(hold.reservedFree)/\(bay.capacity) free")
                 .font(.caption.bold()).foregroundStyle(PortPalette.instrumentBlue)
         }
         if item.id.rawValue == "commodity.fuel" {
@@ -295,6 +302,8 @@ struct MarketView: View {
                 .font(.callout).foregroundStyle(PortPalette.secondaryInk)
             Button("Review active orders") { openOrders(.desk) }
                 .buttonStyle(StationKeyStyle()).accessibilityIdentifier("exchange.orders")
+        } else if let required = item.storage, !canCarry {
+            storageNotice(required)
         } else {
             ViewThatFits(in: .horizontal) {
                 HStack {
@@ -323,7 +332,7 @@ struct MarketView: View {
             Button { openOrders(.alert(ticket)) } label: {
                 Label("Price alert", systemImage: "bell.badge").frame(minHeight: 40)
             }.accessibilityIdentifier("exchange.alert")
-            if ticket.side == .buy, dock.state.orders.active == nil {
+            if canCarry, ticket.side == .buy, dock.state.orders.active == nil {
                 Button { openOrders(.purchase(ticket)) } label: {
                     Label("Limit buy", systemImage: "clock.badge.checkmark").frame(minHeight: 40)
                 }.accessibilityIdentifier("exchange.limit")
@@ -333,6 +342,24 @@ struct MarketView: View {
         if dock.state.orders.active == nil, ticket.side == .sell, held >= ticket.count, book.warehouseRoom == 0 {
             Button("Surrender \(ticket.count) for 0 cr…") { surrender = ticket }
                 .buttonStyle(.plain).font(.callout).foregroundStyle(PortPalette.warning).frame(minHeight: 44)
+        }
+    }
+
+    @ViewBuilder
+    private func storageNotice(_ requirement: CargoStorage) -> some View {
+        let now = dock.state.currentTime
+        let carriers = dock.catalog.hullsByPrice.filter { dock.catalog.storage(of: $0.bay) == requirement }
+        let local = carriers.first { $0.factoryPorts(on: now).contains(dock.port) }
+        Label("\(requirement.title) tanks required", systemImage: "snowflake")
+            .font(.callout.bold()).foregroundStyle(PortPalette.warning)
+        Text("\(dock.ship.displayName) can’t load this cargo. You can still compare prices and set an alert.")
+            .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            .fixedSize(horizontal: false, vertical: true)
+        if let model = local ?? carriers.first(where: { !$0.factoryPorts(on: now).isEmpty }) ?? carriers.first {
+            Button(local == nil ? "Find " + model.displayName + " dealers" : "View " + model.displayName + " at the yard") {
+                dealer(model.id)
+            }
+            .buttonStyle(StationKeyStyle()).accessibilityIdentifier("exchange.carrier")
         }
     }
 
@@ -543,6 +570,9 @@ struct DockCounter: View {
         guard let rejection = error as? CommandRejection else { return "Order unavailable" }
         switch rejection.reason {
         case .cargoFull where dock.catalog.availableVolume(on: dock.ship, for: ticket.item) == 0:
+            if let required = dock.catalog.commodities[ticket.item]?.storage {
+                return dock.catalog.storage(of: dock.ship.configuration.bay) == required ? "Tanks full" : "Gas carrier required"
+            }
             return "Hold full"
         case .insufficientCargo:
             let aboard = dock.ship.cargo[ticket.item, default: 0]

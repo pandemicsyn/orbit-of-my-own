@@ -148,7 +148,10 @@ public struct WorldCalendar: Codable, Equatable, Sendable {
                 // distance. Delays are logistics, not light travel time.
                 let radius = Int((distance * 1_000).rounded())
                 impact.demand = flare.1 * 800 / (400 + radius)
-                impact.delay = min(170, radius / 32)
+                // The Jovian relay passes the warning to the outer yards.
+                // Keep calls distinct even during the shortest storm.
+                let handoff = 5_440
+                impact.delay = radius <= handoff ? radius / 32 : min(300, handoff / 32 + (radius - handoff) / 200)
             } else if story.kind.isBreakthrough {
                 impact.batch = impact.batch * (90 + roll(21, salt: 8)) / 100
             }

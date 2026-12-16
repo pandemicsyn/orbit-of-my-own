@@ -8,7 +8,7 @@ The [production drawings](Studies/Fleet/README.md#exporting-for-the-game) supply
 
 Start new concept work with the [habitable ship brief](../.agents/skills/design-space-trader-ship/references/design-language.md#design-from-the-inside-out). Set the crew and trip length, then place berths, mess, washroom, access and life support behind the cockpit before drawing cargo or drives. Study the Manta for pressure sections and the Massif for structural scale. The [Tern study](Studies/Tern/README.md) shows how an exposed load can change the outline while the living spaces remain fixed.
 
-Open the [fleet study](Studies/Fleet/README.md) to review all 13 hulls, their pressure sections and nine refits per ship. The native **Ship plans** inspector uses the same registered artwork with live catalog values.
+Open the [fleet study](Studies/Fleet/README.md) to review all 15 hulls, their pressure sections and nine refits per ship. The native **Ship plans** inspector uses the same registered artwork with live catalog values.
 
 ## Recognizing a builder
 
@@ -62,6 +62,10 @@ Reference sprite [Cicada](Archive/Hulls/ship_cicada_docked.png)
 ### [Starliner](../SpaceTrader/Assets.xcassets/ship.starliner.docked.imageset/ship_starliner_docked.png)
 
 > Interplanetary STARLINER, an elegant space-age CIVILIAN PASSENGER LINER, instantly recognizable as an express train in space. Long pearl ivory streamlined hull with a dark plum keel, one vivid coral-red sweeping stripe and TWO horizontal rows of small evenly spaced warm lit passenger windows down the length of the hull. Long dark glass observation deck on top. Rounded aero nose with midnight blue panoramic glass to right. Twin fluted white engine pods with red bands low along stern to left and a single swept-back coral vertical stabilizer with a white chevron. Luxurious, friendly, graceful vintage spaceliner.
+
+## Outer gas carriers
+
+The [carrier study](Studies/Fleet/OUTER.md) covers the Narwhal and Leviathan, including the working and living spaces, projected dimensions, crane contact, fuel socket and upgrade hardware. Both use the same native layers and cutaways as the other thirteen models. The source art and [prompts](Studies/Fleet/prompts.json) stay in the fleet study.
 
 ## Additional silhouettes
 

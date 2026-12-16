@@ -49,7 +49,7 @@ Reviews are a year apart while a site is under pressure. One healthy review befo
 
 ## The Cold Chain
 
-In **System Wire → books → Story packs**, review **The Cold Chain**. Approval permanently adds Sterile Ice to the seven markets for this captain. You can try it with a [new captain](CAPTAIN_SAVES.md) first. Either lab, both or neither can open.
+In **System Wire → books → Story packs**, review **The Cold Chain**. Approval permanently adds Sterile Ice to all nine markets for this captain. You can try it with a [new captain](CAPTAIN_SAVES.md) first. Either lab, both or neither can open.
 
 - **Mare Frigoris** on Earth-Luna seeks five units of Water per qualifying year. It hires 48 people, uses two water per batch and can deliver 62 ice per 1,000 days. Vesta supplies the installation.
 - **Umbra Water Lab** on Mercury seeks four units per qualifying year. It hires 36 people and uses one water per batch for up to 54 ice per 1,000 days. Earth-Luna supplies the installation. Budget for the inner-system approach.

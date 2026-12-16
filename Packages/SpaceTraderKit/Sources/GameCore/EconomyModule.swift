@@ -8,10 +8,24 @@ public struct EconomyModule: Codable, Equatable, Sendable, Identifiable {
         public let name, detail: String
         public let space, target, capacity: Int
         public let markets: [Listing]
+        public let storage: CargoStorage?
         public struct Listing: Codable, Equatable, Sendable {
             public let station: StationID
             public let price, opening, supply, demand: Int
             public let freightDays: Int?
+        }
+    }
+
+    /// A new port starts with one rate for each product already in circulation.
+    /// The surface artwork, orbit and terminal services live in GameContent.
+    struct Opening: Codable, Equatable, Sendable {
+        let station: StationID
+        let listings: [Listing]
+
+        struct Listing: Codable, Equatable, Sendable {
+            let item: CommodityID
+            let price, opening, supply, demand, target, capacity: Int
+            let freightDays: Int?
         }
     }
 
@@ -48,6 +62,7 @@ public struct EconomyModule: Codable, Equatable, Sendable, Identifiable {
 
     public let schemaVersion: Int
     public let id: String
+    let ports: [Opening]?
     public let products: [Product]
     public let recipes: [Recipe]
     let customers: [Customer]
@@ -65,6 +80,24 @@ public extension GameCatalog {
     /// Validate and commit as one change, including migration inventory.
     /// Replaying a numbered module twice is an authoring error.
     func addingEconomy(_ data: Data) throws -> GameCatalog {
+        try addingEconomies([data])
+    }
+
+    /// During initial assembly the new station identities are already
+    /// present. They join the economy in the revision that opens their docks.
+    package func addingEconomies(_ files: [Data]) throws -> GameCatalog {
+        var result = self
+        for file in files { try result.mount(file) }
+        guard result.stations.values.allSatisfy({ Set($0.marketRules.keys) == Set(result.commodities.keys) }) else {
+            throw ContentError("economy", "Open every station with a complete market.")
+        }
+        try result.validateFreight()
+        return result
+    }
+}
+
+private extension GameCatalog {
+    mutating func mount(_ data: Data) throws {
         guard !data.isEmpty, data.count <= 512 * 1_024 else {
             throw ContentError("economy", "Use a JSON document up to 512 KiB.")
         }
@@ -74,14 +107,9 @@ public extension GameCatalog {
         guard source.schemaVersion == 1, original == roundTrip else {
             throw ContentError(source.id, "Use version 1 fields only. Omit optional fields instead of using null.")
         }
-        var result = self
-        try result.mount(source)
-        try result.validateFreight()
-        return result
+        try mount(source)
     }
-}
 
-private extension GameCatalog {
     mutating func mount(_ module: EconomyModule) throws {
         func validID(_ id: String) -> Bool {
             (1...80).contains(id.utf8.count) && id.utf8.allSatisfy {
@@ -92,13 +120,41 @@ private extension GameCatalog {
             (1...maximum).contains(text.count) && !text.trimmingCharacters(in: .whitespaces).isEmpty &&
                 text.rangeOfCharacter(from: .controlCharacters) == nil
         }
+        func rule(_ id: String, price: Int, target: Int, capacity: Int, opening: Int,
+                  supply: Int, demand: Int, freightDays: Int?) throws -> MarketRule {
+            guard (1...100_000).contains(price), (1...10_000).contains(capacity), (1...capacity).contains(target),
+                  (0...capacity).contains(opening), (30...3_650).contains(freightDays ?? 365),
+                  (0...20_000).contains(supply), (0...20_000).contains(demand) else {
+                throw ContentError(id, "Invalid price, opening stock, warehouse or daily flow.")
+            }
+            var result = MarketRule(basePrice: price, targetStock: target, storageCapacity: capacity,
+                                    productionMilliPerDay: supply, consumptionMilliPerDay: demand)
+            result.freightDays = freightDays
+            return result
+        }
+        let sites = module.ports ?? []
         guard validID(module.id), !economyModules.contains(where: { $0.id == module.id }),
-              !module.products.isEmpty || !module.recipes.isEmpty || !module.customers.isEmpty,
+              !sites.isEmpty || !module.products.isEmpty || !module.recipes.isEmpty || !module.customers.isEmpty,
               module.products.count <= 32, module.recipes.count <= 64, module.customers.count <= 128 else {
             throw ContentError(module.id, "Check module identity and counts of goods, recipes and customers.")
         }
-        var opening = Dictionary(uniqueKeysWithValues: stations.keys.map { ($0, [CommodityID: Int]()) })
-        let ports = Set(stations.keys)
+        var opening: [StationID: [CommodityID: Int]] = [:]
+        for port in stations.values where !port.marketRules.isEmpty { opening[port.id] = [:] }
+        for site in sites {
+            let id = site.station
+            guard stations[id]?.marketRules.isEmpty == true, opening[id] == nil,
+                  site.listings.count == commodities.count, Set(site.listings.map(\.item)) == Set(commodities.keys) else {
+                throw ContentError(id.rawValue, "Open a registered, unused station with one listing per existing product.")
+            }
+            for row in site.listings {
+                stations[id]?.marketRules[row.item] = try rule(
+                    row.item.rawValue, price: row.price, target: row.target, capacity: row.capacity,
+                    opening: row.opening, supply: row.supply, demand: row.demand, freightDays: row.freightDays
+                )
+                opening[id, default: [:]][row.item] = row.opening
+            }
+        }
+        let ports = Set(opening.keys)
         for product in module.products {
             let name = product.id.rawValue
             guard name.hasPrefix("commodity."), name.count > 10, validID(name),
@@ -108,18 +164,19 @@ private extension GameCatalog {
                   Set(product.markets.map(\.station)) == ports else {
                 throw ContentError(name, "Give each new product one listing per port, a distinct ID and a valid hold size and warehouse.")
             }
-            commodities[product.id] = .init(id: product.id, displayName: product.name, cargoUnitsPerItem: product.space)
+            commodities[product.id] = .init(id: product.id, displayName: product.name,
+                                            cargoUnitsPerItem: product.space, storage: product.storage)
             for row in product.markets {
-                guard (1...100_000).contains(row.price), (0...product.capacity).contains(row.opening),
-                      (30...3_650).contains(row.freightDays ?? 365),
-                      (0...20_000).contains(row.supply), (0...20_000).contains(row.demand) else {
-                    throw ContentError(name + "." + row.station.rawValue, "Invalid price, opening stock or daily flow.")
-                }
-                var rule = MarketRule(basePrice: row.price, targetStock: product.target, storageCapacity: product.capacity,
-                                      productionMilliPerDay: row.supply, consumptionMilliPerDay: row.demand)
-                rule.freightDays = row.freightDays
-                stations[row.station]?.marketRules[product.id] = rule
+                stations[row.station]?.marketRules[product.id] = try rule(
+                    name + "." + row.station.rawValue, price: row.price, target: product.target, capacity: product.capacity,
+                    opening: row.opening, supply: row.supply, demand: row.demand, freightDays: row.freightDays
+                )
                 opening[row.station]?[product.id] = row.opening
+            }
+        }
+        for product in module.products {
+            if let type = product.storage, !hulls.values.contains(where: { storage(of: $0.bay) == type }) {
+                throw ContentError(product.id.rawValue, "Register a compatible cargo bay before supplying this product.")
             }
         }
         var ids = Set(economyModules.flatMap { $0.recipes.map(\.id) })
@@ -154,8 +211,8 @@ private extension GameCatalog {
             }
             freightLanes.append(order.lane)
         }
-        if !module.products.isEmpty {
-            expansions.append(MarketExpansion(ports: [], goods: module.products.map(\.id), opening: opening))
+        if !module.products.isEmpty || !sites.isEmpty {
+            expansions.append(MarketExpansion(ports: sites.map(\.station), goods: module.products.map(\.id), opening: opening))
         }
         economyModules.append(module)
     }

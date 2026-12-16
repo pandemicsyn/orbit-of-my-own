@@ -16,6 +16,8 @@ public enum PortInterior: String, CaseIterable, Sendable {
     case helios = "port.mercury.helios.background"
     case quiet = "port.vesta.quiet.background"
     case freeport = "port.callisto.freeport.background"
+    case stillwater = "port.titan.stillwater.background"
+    case farSound = "port.neptune.far-sound.background"
 
     private func layer(_ name: String) -> AssetID {
         AssetID(rawValue: String(rawValue.dropLast("background".count)) + name)
@@ -52,10 +54,17 @@ public enum AssetManifest {
     public static let charterIcon = AssetID(rawValue: "commodity.charter.icon")
     public static let bearingCases = AssetID(rawValue: "port.dock.bearings")
     public static let dockShields = AssetID(rawValue: "port.dock.shields")
-    public static let dockEquipment = [
-        dockLoads, bearingCases, charterCases, dockShields,
-        ceresHoist, ceresCoupler, ceresPickets, ceresOre, ceresEquipment, ceresRefinery
+    public static let cargoCases: [CommodityID: AssetID] = [
+        .bearings: bearingCases,
+        .methane: AssetID(rawValue: "port.dock.methane"),
+        .helium: AssetID(rawValue: "port.dock.helium"),
+        .film: AssetID(rawValue: "port.dock.film"),
+        .pumps: AssetID(rawValue: "port.dock.pumps")
     ]
+    public static let dockEquipment = [
+        dockLoads, charterCases, dockShields,
+        ceresHoist, ceresCoupler, ceresPickets, ceresOre, ceresEquipment, ceresRefinery
+    ] + cargoCases.values.sorted { $0.rawValue < $1.rawValue }
     public static let interiors = PortInterior.allCases.flatMap {
         [AssetID(rawValue: $0.rawValue), $0.apron, $0.traffic, $0.wings]
     }
@@ -79,6 +88,10 @@ public enum AssetManifest {
     public static let ceresSurface = AssetID(rawValue: "body.ceres.surface")
     public static let mercurySurface = AssetID(rawValue: "body.mercury.surface")
     public static let venusSurface = AssetID(rawValue: "body.venus.surface")
+    public static let titanTradeAuthority = AssetID(rawValue: "character.titan.trade-authority")
+    public static let neptuneTradeAuthority = AssetID(rawValue: "character.neptune.trade-authority")
+    public static let saturnSurface = AssetID(rawValue: "body.saturn.surface")
+    public static let neptuneSurface = AssetID(rawValue: "body.neptune.surface")
     public static let jupiterSurface = AssetID(rawValue: "body.jupiter.surface")
 
     public static let commodityIcons: [CommodityID: AssetID] = [
@@ -86,6 +99,10 @@ public enum AssetManifest {
         CommodityID(rawValue: "commodity.metals"): AssetID(rawValue: "commodity.metals.icon"),
         CommodityID(rawValue: "commodity.chips"): AssetID(rawValue: "commodity.chips.icon"),
         .bearings: AssetID(rawValue: "commodity.bearings.icon"),
+        .methane: AssetID(rawValue: "commodity.methane.icon"),
+        .helium: AssetID(rawValue: "commodity.helium.icon"),
+        .film: AssetID(rawValue: "commodity.film.icon"),
+        .pumps: AssetID(rawValue: "commodity.pumps.icon"),
         CommodityID(rawValue: "commodity.ore"): AssetID(rawValue: "commodity.ore.icon"),
         CommodityID(rawValue: "commodity.mail"): AssetID(rawValue: "commodity.mail.icon"),
         CommodityID(rawValue: "commodity.water"): AssetID(rawValue: "commodity.water.icon"),
@@ -130,6 +147,8 @@ public enum AssetManifest {
         venusTradeAuthority,
         callistoTradeAuthority,
         vestaTradeAuthority,
+        titanTradeAuthority, neptuneTradeAuthority,
+        saturnSurface, neptuneSurface,
         vestaSurface,
         earthSurface,
         marsSurface,

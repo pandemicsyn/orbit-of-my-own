@@ -16,7 +16,7 @@ Open **Jobs** for the buyer’s terms. You can keep the spare machine or sell it
 
 The Pipit, Petrel and Swift each have a berth for **one paying passenger**. Use **Cabin** to find a traveler or **Jobs** for a private charter. A charter combines the named passenger with their consignment. Their seat stays available with a full hold. The quoted payment includes the fare. Speed and reputation bonuses apply to the freight portion. The flight manifest and arrival ledger show the split.
 
-Fourteen passengers have fifteen charters across seven ports. At Vesta, Dev Park needs a ride to Ceres with three matched bearing sets. On Mars, you can take Jules and his tug cells to Earth-Luna or bring Kofi and his signal relays back to Ceres. On Venus, Mira needs to deliver cloud records to Earth-Luna and Rafi needs a ride to the bakery on Mercury.
+Fourteen passengers have seventeen charters across nine ports. At Titan, Jules brings eight tug cells to Callisto in **The deep intake**. From Neptune, Mira carries a season of weather recordings to Titan in **Weather glass**. At Vesta, Dev Park needs a ride to Ceres with three matched bearing sets. On Mars, you can take Jules and his tug cells to Earth-Luna or bring Kofi and his signal relays back to Ceres. On Venus, Mira needs to deliver cloud records to Earth-Luna and Rafi needs a ride to the bakery on Mercury.
 
 Jobs appear when the source has stock, the buyer needs the goods and a flight can meet the deadline. **Orders** can fly a charter while you’re away. If the passenger or terms change before departure, the order stops for review. To travel without taking your own ship, [buy a Starliner ticket](#ride-a-starliner).
 
@@ -32,7 +32,7 @@ Choose **Under My Own Name** for a Pipit at Ceres, or **Off Watch** for a Petrel
 
 **When to wait.** Rosters change every six game days. Some parties leave at the shift change and others arrive then. Choose **Next shift** to run the wait on the flight clock. A quiet dock without orders runs in real time. A strike restricts checked baggage at the affected gate to one hold unit. Festivals, migrations and extra shifts can bring larger groups and higher fares. An approved order keeps its fares. If a new strike prevents boarding, the captain stays docked with the fuel money.
 
-**Where to fly.** Both passenger ships can sell seats on Mercury–Venus, Venus–Earth-Luna, Venus–Mars, Earth-Luna–Mars, Earth-Luna–Ceres, Mars–Ceres, Ceres–Vesta and Mars–Vesta. The Manta and single-berth packets also have Mercury–Mars, Mercury–Ceres and four links from Callisto to Mercury, Venus, Earth-Luna and Ceres. All fourteen routes work in both directions when the ship has the range. A larger tank helps reach distant ports. The Tern’s passenger service stays local.
+**Where to fly.** Both passenger ships can sell seats on Mercury–Venus, Venus–Earth-Luna, Venus–Mars, Earth-Luna–Mars, Earth-Luna–Ceres, Mars–Ceres, Ceres–Vesta and Mars–Vesta. The Manta and single-berth packets also have Mercury–Mars, Mercury–Ceres and four links from Callisto to Mercury, Venus, Earth-Luna and Ceres. Three more links connect Callisto to Titan, Titan to Neptune and Neptune to Callisto. All seventeen routes work both ways when the ship has the range. A larger tank helps reach distant ports. The Tern’s passenger service stays local.
 
 **Moving up.** You can take an empty shuttle to Callisto for a trade-in when the burn is in range. To keep it, park it at a terminal and [ride a Starliner](#ride-a-starliner) to the Manta dealer. Buying a ticket costs credits. Flying passengers earns them. See [measured passenger careers](SHIP_PROGRESSION.md#passenger-service).
 
@@ -67,14 +67,29 @@ Open **Shipyard → All models** to browse the four builders. Switch **By builde
 | Medium | Meridian Freight | Caravel | 76 | 116 | 142,000 cr | Venus, Earth-Luna | Mixed freight and industrial orders |
 | Medium | Pelagic Orbital | Manta | 6 | 136 | 139,000 cr | Callisto | Eight-seat Starline Jumper for local and long routes |
 | Medium | Pelagic Orbital | Sounding | 60 | 175 | 142,000 cr | Callisto | 36 units reserved for cells and 24 general |
-| Large | Caldera Heavy Industries | Gantry | 96 | 134 | 425,000 cr | Mercury, Ceres | Heavy machinery and ore. Economy and Standard |
+| Large | Caldera Heavy Industries | Gantry | 96 | 134 | 470,000 cr | Mercury, Ceres | Heavy machinery and ore. Economy and Standard |
+| Large | Pelagic Orbital | Narwhal | 112 | 204 | 510,000 cr | Callisto, Titan | 84 cryogenic units and 28 general. All three burns |
 | Epic | Caldera Heavy Industries | Massif | 240 | 220 | 1,610,000 cr | Ceres, Callisto | 216 units reserved for ore and 24 general. Economy only |
+| Epic | Pelagic Orbital | Leviathan | 250 | 276 | 1,920,000 cr | Neptune | 210 cryogenic units and 40 general. Economy and Standard |
 
-Reserved goods fill their own bays first and can use the general hold too. The Yoke carries 12 machinery crates in its sling and up to six more inside. Its frame fills as the dock loads the ship. Try **Arcadia pump skids** from Mars to Ceres or **Aerostat truss** from Mercury to Venus.
+Machinery, cells and ore fill their own bays first and can use the general hold too. Liquid gases require insulated tanks. The Yoke carries 12 machinery crates in its sling and up to six more inside. Its frame fills as the dock loads the ship. Try **Arcadia pump skids** from Mars to Ceres or **Aerostat truss** from Mercury to Venus.
 
 The Massif can take 240 Iron Ore to the **Lunar drydocks** at Earth-Luna. Look for **Bin recertification** on the way back. Its six machines fit the 24 general units. The empty bins travel back to the mine. A larger hold also means more cash tied up in inventory. Compare **net per day** as well as net per trip.
 
 Specialist jobs check the ship’s [certifications](ADDING_SHIPS.md#qualify-a-new-specialist). The Swift has a sealed mail vault, the Skiff has refrigeration and the Sounding handles bulk cells. A second model with the same equipment can compete for the same work if the freight fits and the ship can make the deadline.
+
+## Haul gas between Titan and Neptune
+
+1. Complete **three paid deliveries of Propellant Cells** to earn Tank service. Check the license under **Accounts → Career**. Narwhal needs 100 lifetime paid trips, Leviathan needs 200. Both can carry either gas.
+2. Try the Narwhal from Titan Stillwater. Check the price of 76 Liquid Methane and the freight posting for Neptune Far Sound. Allow for refueling and a return purchase. At Neptune, check whether Titan needs 78 Liquid Helium. The larger seasonal orders ask for 190 methane or 202 helium.
+3. Check **Market → Supply chain** before each return. Buyers order when they lack a full shipment. A full warehouse, stalled separator or dock strike can change the best route. Callisto also buys methane and sends Polymer Film back to the skimmers. Any ship with two free general units can carry a roll.
+4. For a regular run, dock with an empty hold. Under **Orders → Standing**, choose freight between Titan and Neptune. Compare the outbound and return estimates. Keep some cash and arrival fuel, allow service and set a minimum net. The desk checks the next job on arrival. Only a signed trip has a guaranteed rate.
+
+**Try a third port.** After a big delivery of Liquid Methane to Callisto, look for **Freeport methane relay**. The local buyer can release 78 units for a run to Neptune when the skimmers need them. Compare a paying return to the gas fields with a dry job in the Belt. The polymer works and other carriers can use the stock before you get there.
+
+**Read the two gauges.** Methane and helium share the insulated capacity. A Narwhal holding 50 methane can take another 34 helium and still has 28 general units for dry cargo. A freight rack adds general space. The ship’s fuel tank, the Sounding’s cell racks and the Skiff’s refrigeration cannot hold liquid gas.
+
+**Get there without a carrier.** Take a [Starliner](#ride-a-starliner) or arrive with freight for the plant. A gas listing in the Exchange points to the local carrier when one is for sale. A remote market report shows stock, buyers and the supplies each plant needs.
 
 ## Inspect a ship
 
@@ -160,6 +175,8 @@ Open **Starliners** and select the final destination. Compare **Lowest** and **E
 | Ceres ↔ Callisto | 90 days | 230 cr |
 | Ceres ↔ Vesta | 45 days | 115 cr |
 | Mars ↔ Vesta | 60 days | 145 cr |
+| Callisto ↔ Titan | 75 days | 265 cr |
+| Titan ↔ Neptune | 90 days | 375 cr |
 
 A single payment reserves the whole trip with at least a day between legs. Your ship parks at check-in. **Cancel** before the first departure for a full refund of what you paid and a return to your previous boarding state. Once underway, connections are automatic. You arrive on foot. Board a local ship, buy one, or take another liner. **Reports** stays available on foot for market prices, jobs, accounts and ticket history.
 

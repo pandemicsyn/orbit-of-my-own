@@ -327,7 +327,7 @@ struct StarlinerTests {
                 }
             }
         }
-        #expect(count == 1_208)
+        #expect(count == 1_384)
         #expect(peak == 167)
     }
 
@@ -474,7 +474,7 @@ struct StarlinerTests {
             for port in catalog.stations.keys {
                 run.state.player.currentStation = port
                 let options = run.sailings
-                #expect(options.count == 6)
+                #expect(options.count == catalog.stations.count - 1)
                 for (destination, journeys) in options {
                     #expect(journeys.earliest.arrival <= journeys.cheapest.arrival)
                     #expect(journeys.cheapest.regularFare <= journeys.earliest.regularFare)
@@ -594,10 +594,11 @@ struct HullTests {
     }
 
     @Test func everyDealerStocksAReachableShipAndEachModelHasWork() throws {
-        let launchModels = ["cicada", "pipit", "petrel", "yoke", "mule", "swift", "skiff", "caravel", "gantry", "sounding", "massif"]
+        let launchModels = ["cicada", "pipit", "petrel", "yoke", "mule", "swift", "skiff", "caravel", "gantry", "sounding", "massif",
+                            "tern", "manta", "narwhal", "leviathan"]
         #expect(Set(launchModels.map(model)).isSubset(of: catalog.hulls.keys))
         #expect(Set(catalog.hulls.values.map(\.builder)) == Set(Shipbuilder.factoryBuilders))
-        #expect(catalog.starliners.count == 8)
+        #expect(catalog.starliners.count == 10)
         var accessible = Set<String>()
         for hull in catalog.hulls.values {
             #expect(!hull.dealers.isEmpty && hull.dealers.count < catalog.stations.count)

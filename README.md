@@ -42,6 +42,12 @@ Open **Market → Supply chain** to compare prices, warehouse stock and factorie
 Try hauling silicon wafers from Vesta or refined metals from Ceres to the
 chip works on Mars. Earth-Luna exports food to the Belt and Callisto.
 
+For the [outer trade](SHIPS_AND_STARLINERS.md#haul-gas-between-titan-and-neptune),
+start with a dry hold. Bring filter film from Callisto to Neptune Far Sound
+and look for a cryopump buyer on the return. To carry the gases yourself,
+earn the tank endorsement and look for a Narwhal at Callisto or Titan.
+The larger Leviathan is built at Neptune.
+
 With an empty hold, open [**Orders → Standing**](ECONOMY_PLAN.md#standing-orders)
 to fly a regular line or choose a profitable load at each stop. Set the work,
 clock, spending limit, minimum profit and reserve cash. Your captain can keep

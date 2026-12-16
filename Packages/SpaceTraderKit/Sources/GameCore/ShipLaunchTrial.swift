@@ -64,8 +64,7 @@ extension GameState {
         var crossings: [ShipLaunchTrial.Crossing] = []
         var ranges: [ShipLaunchTrial.RangeCheck] = []
         let ports = catalog.stations.keys.sorted { $0.rawValue < $1.rawValue }
-        let item = old.bay?.commodity ?? catalog.commodities.values
-            .filter { $0.cargoUnitsPerItem == 1 }.map(\.id).min { $0.rawValue < $1.rawValue }
+        let item = catalog.trialCargo(for: old)
         var warnings: [String] = []
         for offset in [0, observeDays / 2, observeDays] {
             let date = max(currentTime, line.launch).addingDays(offset)

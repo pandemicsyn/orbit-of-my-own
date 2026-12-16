@@ -15,6 +15,7 @@ extension GameCatalog {
 private struct CargoChoice: View {
     let catalog: GameCatalog
     let item: CommodityID
+    var ship: ShipState? = nil
     let select: (CommodityID) -> Void
 
     var body: some View {
@@ -23,6 +24,7 @@ private struct CargoChoice: View {
             OrderMenu(text: catalog.good(item), key: "orders.commodity") {
                 ForEach(catalog.orderGoods, id: \.self) { id in
                     Button(catalog.good(id)) { select(id) }
+                        .disabled(ship.map { !catalog.hasStorage(for: id, in: $0.configuration.bay) } ?? false)
                 }
             }
         }
@@ -79,7 +81,7 @@ struct LimitPurchaseDesk: View {
                             .font(.system(size: 23, weight: .heavy).width(.condensed))
                     }
                 }
-                CargoChoice(catalog: catalog, item: item) { next in
+                CargoChoice(catalog: catalog, item: item, ship: state.player.boardedShip) { next in
                     item = next
                     count = 1
                     suggest()
@@ -150,6 +152,12 @@ struct LimitPurchaseDesk: View {
     }
 
     private var status: String {
+        if let storage = catalog.commodities[item]?.storage {
+            guard catalog.hasStorage(for: item, in: state.player.boardedShip?.configuration.bay) else {
+                return storage.title + " tanks required. Choose another cargo."
+            }
+            if capacity < count { return "Free tank space first." }
+        }
         if capacity < count { return "Free hold space first." }
         guard let quote else { return "Waiting for enough stock." }
         if quote.lastUnitPrice > ceiling { return "Waiting for a lower unit price." }

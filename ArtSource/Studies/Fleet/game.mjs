@@ -211,7 +211,7 @@ ${index.map(registration).join('\n\n')}
       const key = prefix+type;
       const dest = `SpaceTrader/Assets.xcassets/${key}.imageset/${key.replaceAll('.','_')}.png`;
       exports.set(key, {id:key,category:'ship',canvas:canvas.join('x'),region:'shared',file:dest,
-        source,alphaUsage:'transparent-cutout',status:'in-game',generationDate:'2026-12-15',
+        source,alphaUsage:'transparent-cutout',status:'in-game',generationDate:['narwhal','leviathan'].includes(id) ? '2026-12-16' : '2026-12-15',
         promptNotes:'ArtSource/Studies/Fleet/README.md',review});
     };
     const stock = {manta:'Archive/Hulls/ship_manta_docked_v2.png', massif:'Archive/Hulls/ship_massif_docked.png',

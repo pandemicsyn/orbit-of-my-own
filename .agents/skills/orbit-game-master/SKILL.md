@@ -32,7 +32,7 @@ Use the live tool list. With Game Master access, read `get_game_master` with `{}
 
 ## Follow a shortage through production
 
-Read the live factory recipe before choosing the affected goods. If Mars lacks silicon, a wafer delay can slow chip production while leaving unused refined metals in storage. Rehearse the supplier, factory and buyer. A full chip warehouse needs an export opportunity. An empty input bin needs an inbound one. Give a specialist a reason to visit and preserve a way home for a small ship. An order stop can be an intended consequence. Compare the control run and explain the recovery path for open work. Keep sealed work secret.
+Read the live factory recipe before choosing the affected goods. If Mars lacks silicon, a wafer delay can slow chip production while leaving unused refined metals in storage. Rehearse the supplier, factory and buyer. A full chip warehouse needs an export opportunity. An empty input bin needs an inbound one. Give a specialist a reason to visit and preserve a way home for a small ship. For example, a helium shortage can attract a gas carrier while a dry freighter brings film or chips to the stalled separator. Check which input is actually scarce, inspect the carrier's shared bay, and rehearse both ways to help. An order stop can be an intended consequence. Compare the control run and explain the recovery path for open work. Keep sealed work secret.
 
 ## Build a visible story
 

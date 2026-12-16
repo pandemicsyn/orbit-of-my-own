@@ -13,6 +13,17 @@ private struct BridgeClock: UnixWallClock {
 
 @MainActor
 extension SpaceTraderTests {
+    @Test func realTimeReadoutsKeepLongHaulsDistinctFromGameDays() {
+        #expect(GameTimeText.wallCountdown(-1) == "0s")
+        #expect(GameTimeText.wallCountdown(59) == "59s")
+        #expect(GameTimeText.wallCountdown(60) == "1m 00s")
+        #expect(GameTimeText.wallCountdown(3_599) == "59m 59s")
+        #expect(GameTimeText.wallCountdown(3_600) == "1h 00m")
+        let crossing = Int64(352) * StandingOrders.Pace.longRun.secondsPerDay
+        #expect(GameTimeText.wallCountdown(crossing) == "29h 20m")
+        #expect(GameTimeText.interval(352 * 86_400) == "352d 0h")
+    }
+
     private func firstCharter() throws -> GameStore {
         var scenario = GameContent.newCareer
         scenario.initialState.worldSeed = 31
@@ -153,6 +164,34 @@ extension SpaceTraderTests {
         try #require(store.send(.buy(commodity: ore, quantity: load.quantity, station: port, ship: ship)).wasAccepted)
         try #require(store.send(.signAndDepart(offer: load.id, burnProfile: .economy, ship: ship)).wasAccepted)
         return store
+    }
+
+    @Test(arguments: ["narwhal", "leviathan"])
+    func bothGasesShareTheBridgeGaugeWhilePalletsUseDrySpace(_ name: String) throws {
+        var scenario = GameContent.coreLoop
+        let port = StationID(rawValue: "station.titan-stillwater")
+        let destination = StationID(rawValue: "station.neptune-far-sound")
+        let id = try #require(scenario.initialState.player.activeShip)
+        let model = try #require(scenario.catalog.hulls[ShipHullID(rawValue: "hull." + name)])
+        scenario.initialState.player.ownedShips[id] = model.stockShip(id: id, serial: 1)
+        scenario.initialState.player.currentStation = port
+        scenario.initialState.player.credits = 40_000
+        scenario.initialState.board = .posted(for: scenario.initialState, catalog: scenario.catalog)
+        let store = GameStore(scenario: scenario, repository: nil, clock: BridgeClock(now: 0))
+        let purchases: [(CommodityID, Int)] = [(.methane, 47), (.helium, 33), (.film, 6)]
+        for (item, units) in purchases {
+            try #require(store.send(.buy(commodity: item, quantity: units, station: port, ship: id)).wasAccepted)
+        }
+        try #require(store.send(.depart(destination: destination, burnProfile: .economy, ship: id)).wasAccepted)
+        let flight = try #require(store.state.activeJourney)
+        let bridge = FlightDisplay(flight, state: store.state, catalog: store.catalog)
+        #expect(bridge.cabin == .large)
+        #expect(bridge.aboard == 92)
+        #expect(bridge.dedicated == 80)
+        #expect(bridge.scenery != nil)
+        try #require(store.send(.advanceTime(to: flight.arrivesAt)).wasAccepted)
+        let ship = try #require(store.state.player.boardedShip)
+        #expect(try store.catalog.stowage(of: ship).reserved == 80)
     }
 
     @Test(arguments: ["massif", "manta"])

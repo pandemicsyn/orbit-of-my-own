@@ -67,7 +67,9 @@ struct PassengerTests {
     @Test func aLoadedCabinBurnsRealFuelAndSettlesOnceAfterAnOfflineArrival() throws {
         var run = try OrderTestRun(hull: manta, at: callisto)
         run.state.player.ownedShips[run.ship]?.fuel = 0
-        let plan = try #require(run.cabin.departures.first(where: { $0.now?.affordable == true })?.now)
+        let plan = try #require(run.cabin.departures.compactMap(\.now).first(where: {
+            $0.affordable && ($0.cabin?.seats ?? 0) > 1
+        }))
         let cabin = try #require(plan.cabin)
         let q = plan.forecast.quote
         let empty = try planner.quote(destination: plan.destination, burnProfile: q.burnProfile, ship: run.ship,

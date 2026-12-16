@@ -27,7 +27,17 @@ extension GameState {
                   newPorts.isDisjoint(with: markets.keys) else { throw invalid }
             let previousGoods = Set(markets.values.first?.listings.keys.map { $0 } ?? [])
             guard goods.isDisjoint(with: previousGoods) else { throw invalid }
-            for (port, stock) in addition.opening {
+            for (port, base) in addition.opening {
+                var stock = base
+                // An installed industrial charter can predate this port.
+                // Seed only those products already held by this career.
+                if newPorts.contains(port) {
+                    for pin in catalog.contentPacks {
+                        guard let product = pin.newProduct, previousGoods.contains(product),
+                              let charter = pin.industryCharter else { continue }
+                        stock[product] = charter.openingStock(at: port)
+                    }
+                }
                 var warehouse = markets[port] ?? MarketState(station: port, listings: [:], lastUpdatedAt: currentTime)
                 let existing = newPorts.contains(port) ? Set<CommodityID>() : previousGoods
                 guard Set(warehouse.listings.keys) == existing,

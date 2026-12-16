@@ -77,7 +77,8 @@ extension ShippingNetwork {
 
     private var mobileStories: [WorldStory] {
         let ports = [(mercury, "Helios"), (venus, "Venus"), (earth, "Gateway"), (mars, "Arcadia"),
-                     (ceres, "Ceres"), (callisto, "Callisto"), (vesta, "Vesta")]
+                     (ceres, "Ceres"), (callisto, "Callisto"), (vesta, "Vesta"),
+                     (titan, "Stillwater"), (neptune, "Far Sound")]
         var stories: [WorldStory] = []
         for (port, name) in ports {
             if port != venus {
@@ -98,9 +99,9 @@ extension ShippingNetwork {
                 lead: 125, duration: 180, recovery: 100,
                 impacts: [.init(port, food, supply: 120, batch: 66)]
             ))
-            if [ceres, callisto, mars].contains(port) {
-                let source = port == callisto ? ceres : earth
-                let far = port == callisto
+            if [ceres, callisto, mars, titan, neptune].contains(port) {
+                let source = port == callisto ? ceres : (port == neptune ? titan : earth)
+                let far = [callisto, titan, neptune].contains(port)
                 stories.append(WorldStory(
                     .migration, .station, "New settlers at \(name)",
                     "A Starliner charter is bringing the first families to a new habitat. Builders need water to fill the tanks and food until the first crop comes in.",
@@ -124,7 +125,7 @@ extension ShippingNetwork {
                 update: "The observatory has confirmed a flare. Inner ports are drawing on the cell market first. The bars show the size of each reserve call. Tank fuel and Starliner service remain protected.",
                 resolution: "The solar observatory has sounded the all-clear. Ports have released their emergency cells.",
                 lead: 440, duration: 475, recovery: 215,
-                impacts: ports.map { .init($0, cells) },
+                impacts: (ports + [titan, neptune]).map { .init($0, cells) },
                 orders: [.init("Gateway shield cells", id: "wire.gateway-shield-cells", mars, earth, cells, 18, pay: 1_880, bonus: 540),
                          .init("Aerostat power bank", id: "wire.aerostat-power-bank", mercury, venus, cells, 14, pay: 2_150, bonus: 400)]
             ),

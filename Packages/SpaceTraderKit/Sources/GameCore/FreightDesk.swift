@@ -66,6 +66,15 @@ public extension GameState {
         for flight: TransferQuote, buying: [CommodityID: Int], offer: FreightOffer? = nil, catalog: GameCatalog,
         planner: GameTransferPlanner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
     ) throws -> LoadPlan {
+        var arrivals: [SpotArrival: MarketState]?
+        return try loadPlan(for: flight, buying: buying, offer: offer, catalog: catalog, planner: planner,
+                            spotArrivals: &arrivals)
+    }
+
+    fileprivate func loadPlan(
+        for flight: TransferQuote, buying: [CommodityID: Int], offer: FreightOffer? = nil,
+        catalog: GameCatalog, planner: GameTransferPlanner, spotArrivals: inout [SpotArrival: MarketState]?
+    ) throws -> LoadPlan {
         guard let port = player.currentStation, let active = player.activeShip else { throw CommandRejection(.wrongStation, "Dock before loading.") }
         var loaded = self
         var purchases: [OrderQuote] = []
@@ -80,7 +89,7 @@ public extension GameState {
             ship: active, state: loaded, catalog: catalog,
             departure: GameTime(elapsedSeconds: flight.departureElapsedSeconds), searchForWindow: false
         )
-        let projection = try loaded.forecast(actual, catalog: catalog, offer: offer)
+        let projection = try loaded.forecast(actual, catalog: catalog, offer: offer, spotArrivals: &spotArrivals)
         if let issue = projection.contractIssue { throw issue }
         return LoadPlan(purchases: purchases, forecast: projection, affordable: actual.withinTank && projection.topUpCost <= loaded.player.credits)
     }
@@ -166,16 +175,28 @@ public struct FreightDesk: Sendable {
         guard let origin = state.player.currentStation, let ship = state.player.boardedShip else { return [] }
         let goods = catalog.commodities.keys.sorted { $0.rawValue < $1.rawValue }
         var plans: [LoadPlan] = []
+        var arrivals: [SpotArrival: MarketState]? = [:]
+        var limitsByFuel: [Int: [Int]] = [:]
         for flight in flights where spot {
-            var budget = state
             guard flight.fuelRequired <= ship.fuelCapacity - reserve else { continue }
             let units = max(0, flight.fuelRequired + reserve - ship.fuel)
-            if units > 0, (try? budget.refuel(units, at: origin, ship: ship.id, catalog: catalog)) == nil { continue }
-            for good in goods {
-                var count = budget.maximumOrder(.buy, for: good, catalog: catalog)
+            // At the same fuel purchase, the wallet and free hold are identical
+            // across routes. Each actual load still gets its own flight quote.
+            let limits: [Int]
+            if let known = limitsByFuel[units] {
+                limits = known
+            } else {
+                var budget = state
+                if units > 0, (try? budget.refuel(units, at: origin, ship: ship.id, catalog: catalog)) == nil { continue }
+                limits = goods.map { budget.maximumOrder(.buy, for: $0, catalog: catalog) }
+                limitsByFuel[units] = limits
+            }
+            for (good, limit) in zip(goods, limits) {
+                var count = limit
                 guard count > 0 else { continue }
                 func priced(_ quantity: Int) -> LoadPlan? {
-                    guard let plan = try? state.loadPlan(for: flight, buying: [good: quantity], catalog: catalog, planner: planner),
+                    guard let plan = try? state.loadPlan(for: flight, buying: [good: quantity], catalog: catalog,
+                                                         planner: planner, spotArrivals: &arrivals),
                           plan.forecast.quote.fuelRequired <= ship.fuelCapacity - reserve else { return nil }
                     if reserve > 0 {
                         let fuel = max(0, plan.forecast.quote.fuelRequired + reserve - ship.fuel)

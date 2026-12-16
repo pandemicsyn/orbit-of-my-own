@@ -1,5 +1,12 @@
 import GameCore
 
+public extension CommodityID {
+    static let methane = Self(rawValue: "commodity.methane")
+    static let helium = Self(rawValue: "commodity.helium")
+    static let film = Self(rawValue: "commodity.film")
+    static let pumps = Self(rawValue: "commodity.pumps")
+}
+
 public extension FreightLaneID {
     static let beltThreeSpares: Self = "wire.belt-three-spares"
     static let arcadiaCoolant: Self = "arcadia-coolant"
@@ -8,7 +15,7 @@ public extension FreightLaneID {
 
 /// Dealers and service schedules share the station IDs used by this scenario.
 struct ShippingNetwork {
-    let mercury, venus, earth, mars, ceres, vesta, callisto: StationID
+    let mercury, venus, earth, mars, ceres, vesta, callisto, titan, neptune: StationID
     let ore, mail, water, food, machinery, cells: CommodityID
 
     var models: [ShipHullDefinition] {
@@ -90,9 +97,9 @@ struct ShippingNetwork {
             ShipHullDefinition(
                 id: .init(rawValue: "hull.gantry"), displayName: "Gantry", builder: .caldera,
                 tier: .large, role: "Industrial carrier", description: "Slow, high-paying industrial loads. Fit Saddle pods and a rack for 124 units. No Express burns.",
-                hold: 96, tank: 134, price: 425_000, dealers: [mercury, ceres], burns: [.economy, .standard],
+                hold: 96, tank: 134, price: 470_000, dealers: [mercury, ceres], burns: [.economy, .standard],
                 dryMass: 218, driveRating: 188, coastBias: 0.65,
-                design: .init(plan: .gantry, plating: .industrial, cabin: .carrier), earlierLists: [385_000]
+                design: .init(plan: .gantry, plating: .industrial, cabin: .carrier), earlierLists: [385_000, 425_000]
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.sounding"), displayName: "Sounding", builder: .pelagic,
@@ -108,6 +115,24 @@ struct ShippingNetwork {
                 burns: [.economy], dryMass: 340, driveRating: 271, coastBias: 1,
                 design: .init(plan: .massif, plating: .industrial, rig: .oreBins, landed: AssetManifest.massifLanded.rawValue),
                 earlierLists: [1_480_000]
+            ),
+            ShipHullDefinition(
+                id: .init(rawValue: "hull.narwhal"), displayName: "Narwhal", builder: .pelagic,
+                tier: .large, role: "Fast gas carrier",
+                description: "Two insulated lines take methane and helium. Bring spares back in 28 general units. Express can catch the early separator shift.",
+                hold: 112, tank: 204, price: 510_000, dealers: [callisto, titan],
+                bay: CargoBay(.methane, capacity: 84), capabilities: [.cryogenic],
+                dryMass: 244, driveRating: 278, coastBias: 0.24, expressCost: 1.18,
+                design: .init(plan: .narwhal, plating: .enamel, cabin: .gasCarrier)
+            ),
+            ShipHullDefinition(
+                id: .init(rawValue: "hull.leviathan"), displayName: "Leviathan", builder: .pelagic,
+                tier: .epic, role: "Heavy gas carrier",
+                description: "Carry a season’s draw in 210 insulated units and up to 40 units of dry freight. The big collectors sell only at Far Sound.",
+                hold: 250, tank: 276, price: 1_920_000, dealers: [neptune],
+                bay: CargoBay(.methane, capacity: 210), capabilities: [.cryogenic],
+                burns: [.economy, .standard], dryMass: 389, driveRating: 373, coastBias: 0.84,
+                design: .init(plan: .leviathan, plating: .enamel, cabin: .gasDepot)
             )
         ]
     }
@@ -122,6 +147,8 @@ struct ShippingNetwork {
             StarlinerService(ceres, callisto, every: 90, fare: 230),
             StarlinerService(ceres, vesta, every: 45, fare: 115),
             StarlinerService(mars, vesta, every: 60, fare: 145),
+            StarlinerService(callisto, titan, every: 75, fare: 265),
+            StarlinerService(titan, neptune, every: 90, fare: 375),
         ]
     }
 

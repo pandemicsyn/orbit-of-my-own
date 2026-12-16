@@ -360,7 +360,7 @@ private struct DealerSheet: View {
                                 AccountLine("Specialist work", model.equipmentLabel)
                             }
                             if let bay = model.bay {
-                                AccountLine("\(bay.capacity) \(catalog.good(bay.commodity)) only", "\(model.hold - bay.capacity) general")
+                                AccountLine("\(bay.capacity) \(catalog.bayLabel(bay)) only", "\(model.hold - bay.capacity) general")
                             }
                             AccountLine(retired ? "Used at" : "Dealers", ports.map(catalog.portName).joined(separator: " / "))
                             if !model.systems.isEmpty {
@@ -614,7 +614,8 @@ private struct FlightTrialView: View {
     var body: some View {
         let lane = catalog.suggestedLane(for: hull, from: dealer, among: catalog.freightLanes)
         let destination = target ?? lane?.destination ?? ports.first
-        let item = goods ?? lane?.commodity ?? hull.bay?.commodity
+        let selected = goods.flatMap { catalog.hasStorage(for: $0, in: hull.bay) ? $0 : nil }
+        let item = selected ?? lane?.commodity ?? hull.bay?.commodity ?? catalog.trialCargo(for: hull)
         VStack(alignment: .leading, spacing: 11) {
             if hull.passengerSeats > 1 {
                 let lines = harbor.state.cabinTrial(hull, at: dealer, catalog: catalog, planner: harbor.store.transferPlanner)
@@ -653,6 +654,7 @@ private struct FlightTrialView: View {
                     choice("Load", catalog.good(item)) {
                         ForEach(catalog.commodities.values.sorted { $0.displayName < $1.displayName }, id: \.id) { good in
                             Button(good.displayName) { goods = good.id }
+                                .disabled(!catalog.hasStorage(for: good.id, in: hull.bay))
                         }
                     }
                 }

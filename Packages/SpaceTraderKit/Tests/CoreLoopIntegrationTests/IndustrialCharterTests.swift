@@ -23,6 +23,7 @@ struct IndustrialCharterTests {
         for bid in trial.bids {
             let report = try #require(bid.economy)
             #expect(report.portsWithoutRescue.isEmpty)
+            // Four workshop listings and three trading partners.
             #expect(report.markets.count == 7)
             #expect((bid.operatingSeats ?? 0) > (bid.baselineSeats ?? 0))
             #expect((bid.openingDay ?? 0) > SettlementPlan.installationDays)

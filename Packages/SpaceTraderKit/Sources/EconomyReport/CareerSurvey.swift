@@ -60,7 +60,7 @@ private struct PurchaseGoal {
     }
 }
 
-private extension Playthrough {
+extension Playthrough {
     /// Equip incrementally. A full factory tank can block a rack until
     /// after departure. The first dealer may also lack a builder's parts.
     mutating func maintain(track: CareerTrack, reserve: Int) throws {
@@ -82,7 +82,7 @@ private extension Playthrough {
         }
     }
 
-    mutating func earn(toward goal: PurchaseGoal) throws {
+    fileprivate mutating func earn(toward goal: PurchaseGoal) throws {
         let desk = FreightDesk(state: state, catalog: catalog, planner: navigation)
         let shops = goal.track == .used ? goal.hull.usedPorts(on: state.currentTime) : goal.hull.factoryPorts(on: state.currentTime)
         if shops.contains(where: { goal.canTrade(self, at: $0) }) {
@@ -123,7 +123,8 @@ private func launchCareer(origin: CaptainOrigin, seed: UInt64) throws -> (Playth
     return (game, start)
 }
 
-func surveyCareer(_ track: CareerTrack, origin: CaptainOrigin, seed: UInt64) throws {
+@discardableResult
+func surveyCareer(_ track: CareerTrack, origin: CaptainOrigin, seed: UInt64) throws -> Playthrough {
     let (career, start) = try launchCareer(origin: origin, seed: seed)
     var game = career
     var previous = 0, lastTime = GameContent.newCareer.initialState.currentTime, reserve = 1_150
@@ -156,6 +157,7 @@ func surveyCareer(_ track: CareerTrack, origin: CaptainOrigin, seed: UInt64) thr
         reserve = nextReserve
         if track == .courier && target.tier == .medium { break }
     }
+    return game
 }
 
 func surveyProgression() throws {
@@ -199,9 +201,15 @@ func surveyProgression() throws {
 func surveyEarnings() throws {
     func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
     func number(_ value: Double) -> String { String(format: "%.1f", value) }
+    var models = GameContent.coreLoop.catalog.hullsByPrice
+    if let flag = CommandLine.arguments.firstIndex(of: "--hull") {
+        let key = CommandLine.arguments.dropFirst(flag + 1).first ?? ""
+        models = models.filter { $0.id.rawValue == key }
+        guard !models.isEmpty else { throw ProbeError.unknownHull(key) }
+    }
     print("100 legs per start · 9 seeds · 20,000 cr for operating expenses")
     print("Hull\tEquipment\tNet per trip\tDays per trip\tNet per day\tNonpositive legs / 900")
-    for model in GameContent.coreLoop.catalog.hullsByPrice {
+    for model in models {
         guard !model.dealers.isEmpty else { throw ProbeError.missingContent }
         for equip in [false, true] {
             var perTrip: [Double] = [], durations: [Double] = [], daily: [Double] = []

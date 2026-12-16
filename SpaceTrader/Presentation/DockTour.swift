@@ -449,6 +449,7 @@ struct DockVisit: Equatable, Sendable {
         case .helios: [.heat, .foundry, .strike]
         case .quiet: [.foundry, .strike]
         case .freeport: [.ice, .orchard, .strike]
+        case .stillwater, .farSound: [.strike, .storm]
         case .ceres: [.conveyor, .orchard, .strike]
         case nil: []
         }

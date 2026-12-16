@@ -2,7 +2,7 @@ import Foundation
 import GameCore
 
 public enum GameContent {
-    /// The deterministic seven-port freight scenario.
+    /// The deterministic freight scenario.
     public static let coreLoop = makeScenario(registration: false)
     public static let newCareer = makeScenario(registration: true)
 
@@ -14,6 +14,8 @@ public enum GameContent {
         let ceres = CelestialBodyID(rawValue: "body.ceres")
         let vesta = CelestialBodyID(rawValue: "body.vesta")
         let jupiter = CelestialBodyID(rawValue: "body.jupiter")
+        let saturn = CelestialBodyID(rawValue: "body.saturn")
+        let neptune = CelestialBodyID(rawValue: "body.neptune")
 
         let ceresStation = StationID(rawValue: "station.ceres-mining-one")
         let marsStation = StationID(rawValue: "station.mars-arcadia-exchange")
@@ -22,6 +24,8 @@ public enum GameContent {
         let venusStation = StationID(rawValue: "station.venus-aerostat-exchange")
         let works = StationID(rawValue: "station.vesta-quiet-works")
         let callistoStation = StationID(rawValue: "station.callisto-freeport")
+        let stillwater = StationID(rawValue: "station.titan-stillwater")
+        let farSound = StationID(rawValue: "station.neptune-far-sound")
 
         let ship = ShipID(rawValue: registration ? "ship.player.1" : "ship.player.cicada")
         let hull = ShipHullID.cicada
@@ -36,6 +40,7 @@ public enum GameContent {
         let network = ShippingNetwork(
             mercury: mercuryStation, venus: venusStation, earth: earthStation,
             mars: marsStation, ceres: ceresStation, vesta: works, callisto: callistoStation,
+            titan: stillwater, neptune: farSound,
             ore: ore, mail: mail, water: water, food: food, machinery: machinery, cells: propellantCells
         )
 
@@ -54,7 +59,7 @@ public enum GameContent {
         ]
 
         // Approximate J2000 shapes and apsidal directions, with our authored
-        // longitudes at the game epoch. Callisto uses Jupiter's solar orbit.
+        // longitudes at the game epoch. Callisto and Titan follow their primaries.
         let bodies = [
             CelestialBodyDefinition(
                 id: mercury,
@@ -118,6 +123,18 @@ public enum GameContent {
                 phaseAtEpochRadians: 5.0,
                 eccentricity: 0.04839,
                 longitudeOfPerihelionRadians: 14.73 * .pi / 180
+            ),
+            CelestialBodyDefinition(
+                id: saturn, displayName: "Saturn",
+                orbitalRadiusAstronomicalUnits: 9.53668, orbitalPeriodSeconds: 929_292_363,
+                phaseAtEpochRadians: 5.94, eccentricity: 0.05386,
+                longitudeOfPerihelionRadians: 92.60 * .pi / 180
+            ),
+            CelestialBodyDefinition(
+                id: neptune, displayName: "Neptune",
+                orbitalRadiusAstronomicalUnits: 30.06992, orbitalPeriodSeconds: 5_200_418_560,
+                phaseAtEpochRadians: 1.58, eccentricity: 0.00859,
+                longitudeOfPerihelionRadians: 44.96 * .pi / 180
             ),
         ]
 
@@ -396,7 +413,38 @@ public enum GameContent {
             )
         ))
 
+        // The rates, opening stocks and customer orders for each new
+        // warehouse arrive together in Economy-020-Outer.json.
+        stations.append(StationDefinition(
+            id: stillwater, displayName: "Titan Stillwater", body: saturn, marketRules: [:],
+            services: StationServiceDefinition(propellantUnitPrice: 12),
+            visualIdentity: StationVisualIdentity(
+                theme: "The intake piers of Kraken Mare under amber haze",
+                backgroundAssetName: "port.titan.stillwater.background",
+                authorityPortraitAssetName: "character.titan.trade-authority",
+                mapIconAssetName: "body.saturn.surface"
+            )
+        ))
+        stations.append(StationDefinition(
+            id: farSound, displayName: "Neptune Far Sound", body: neptune, marketRules: [:],
+            services: StationServiceDefinition(propellantUnitPrice: 17),
+            visualIdentity: StationVisualIdentity(
+                theme: "A skimmer terminal in orbit above Neptune, crewed from Triton",
+                backgroundAssetName: "port.neptune.far-sound.background",
+                authorityPortraitAssetName: "character.neptune.trade-authority",
+                mapIconAssetName: "body.neptune.surface"
+            )
+        ))
+
         let characters = [
+            CharacterDefinition(
+                id: CharacterID(rawValue: "character.titan.trade-authority"),
+                displayName: "Tidekeeper Reva Das", role: "Stillwater Pump Cooperative", station: stillwater
+            ),
+            CharacterDefinition(
+                id: CharacterID(rawValue: "character.neptune.trade-authority"),
+                displayName: "Receiver Nilo Serrat", role: "Far Sound Skimmer Union", station: farSound
+            ),
             CharacterDefinition(
                 id: CharacterID(rawValue: "character.vesta.trade-authority"),
                 displayName: "Examiner Tova Bell",
@@ -530,10 +578,7 @@ public enum GameContent {
             let markets = resources.map { $0 as URL }.filter { $0.lastPathComponent.hasPrefix("Economy-") }
                 .sorted { $0.lastPathComponent < $1.lastPathComponent }
             guard !markets.isEmpty else { preconditionFailure("Missing market modules") }
-            for file in markets {
-                catalog = try catalog.addingEconomy(Data(contentsOf: file))
-            }
-            try catalog.validateFreight()
+            catalog = try catalog.addingEconomies(markets.map { try Data(contentsOf: $0) })
             try catalog.validateStarts()
         } catch { preconditionFailure("Invalid shipping network: \(error)") }
 

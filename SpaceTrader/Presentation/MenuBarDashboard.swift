@@ -284,8 +284,8 @@ struct MenuBarDashboard: View {
                 Text("\(countdown.label) \(GameTimeText.stamp(countdown.end))")
                 Spacer(minLength: 0)
                 if rate > 0 {
-                    let seconds = Int(ceil(Double(remaining) / rate))
-                    Text(String(format: "%d:%02d left", seconds / 60, seconds % 60))
+                    let seconds = Int64(ceil(Double(remaining) / rate))
+                    Text("\(GameTimeText.wallCountdown(seconds)) left")
                 } else {
                     Text("\(GameTimeText.interval(remaining)) left")
                 }

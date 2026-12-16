@@ -56,7 +56,11 @@ struct LoadComparison: View {
                             ForEach(ports, id: \.self) { id in Button(catalog.portName(id)) { route.target = id } }
                         }
                         choice("Load", catalog.good(item)) {
-                            ForEach(commodities, id: \.id) { good in Button(good.displayName) { route.goods = good.id } }
+                            ForEach(commodities, id: \.id) { good in
+                                Button(good.displayName) { route.goods = good.id }
+                                    .disabled(!catalog.hasStorage(for: good.id, in: before.configuration.bay) &&
+                                              !catalog.hasStorage(for: good.id, in: after.configuration.bay))
+                            }
                         }
                         choice("Burn", profile.rawValue.capitalized) {
                             ForEach(burns, id: \.self) { mode in Button(mode.rawValue.capitalized) { route.burn = mode } }
@@ -64,6 +68,25 @@ struct LoadComparison: View {
                     }
                     if let original, let proposed {
                         readings(original, proposed)
+                    } else if let storage = catalog.commodities[item]?.storage,
+                              !catalog.hasStorage(for: item, in: before.configuration.bay) ||
+                              !catalog.hasStorage(for: item, in: after.configuration.bay) {
+                        let unfit = [before, after].filter { !catalog.hasStorage(for: item, in: $0.configuration.bay) }
+                        ForEach(unfit.indices, id: \.self) { index in
+                            AccountLine(catalog.hulls[unfit[index].hull]?.displayName ?? unfit[index].displayName,
+                                        storage.title + " tanks required", color: PortPalette.warning)
+                        }
+                        if let trip = proposed ?? original {
+                            let carrier = proposed == nil ? before : after
+                            let name = catalog.hulls[carrier.hull]?.displayName ?? carrier.displayName
+                            AccountLine(name + " load", "\(trip.quantity) × \(catalog.good(item))")
+                            AccountLine("In flight", elapsed(trip))
+                            AccountLine("Reserve", reserve(trip))
+                            if let quote = trip.forecast {
+                                AccountLine(quote.manifest.contract?.lane.name ?? "Spot estimate",
+                                            quote.net.netText, color: quote.net.netColor)
+                            }
+                        }
                     } else {
                         Text("This load cannot be quoted on both ships. Try another cargo or burn.")
                             .font(.callout).foregroundStyle(PortPalette.warning)

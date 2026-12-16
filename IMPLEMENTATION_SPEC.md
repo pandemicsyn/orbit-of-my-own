@@ -370,7 +370,7 @@ Exit criteria:
 
 ### Milestone 4 — Economy and ship progression
 
-The [freight economy](ECONOMY_PLAN.md) is playable across seven ports. Timed jobs, order previews, voyage accounting, sponsored recovery and a utility slot with two fittings are implemented. Transit supports ×1, ×4, ×10 and ×100 with exact arrival clamping. Additional hulls and ship purchasing remain future work.
+The [freight economy](ECONOMY_PLAN.md) is playable across nine ports. Timed jobs, order previews, voyage accounting, sponsored recovery and a utility slot with two fittings are implemented. Transit supports ×1, ×4, ×10 and ×100 with exact arrival clamping. [Ship ownership](SHIPS_AND_STARLINERS.md) covers fifteen models, local parking and Starliner connections.
 
 Goal: expand the working loop into the actual management game.
 
@@ -600,4 +600,4 @@ This spec is a coordination tool, not immutable architecture. Changes are expect
 
 ## Recommended immediate next step
 
-The integrated trade and travel loop spans seven ports, with live Kepler orbits and a scrubbable transfer preview. The [next milestone proposal](ECONOMY_PLAN.md) starts with measured resale and inventory problems, then adds a voyage ledger, timed jobs and a choice of two fittings. Each stage has a playtest and regression gate.
+The integrated trade and travel loop spans nine ports, with live Kepler orbits and a scrubbable transfer preview. The [trading loop](ECONOMY_PLAN.md) includes a voyage ledger, timed jobs, standing orders and the supply chain behind each commodity. Each stage has a playtest and regression gate.

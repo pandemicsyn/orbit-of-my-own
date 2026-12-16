@@ -17,6 +17,40 @@ struct MenuBarTests {
         GameStore(scenario: GameContent.newCareer, repository: saves, clock: wall, uptime: { wall.uptime })
     }
 
+    @Test func outerLineKeepsTheSameFlightClockThroughPauseAndResume() throws {
+        let neptune = StationID(rawValue: "station.neptune-far-sound")
+        let titan = StationID(rawValue: "station.titan-stillwater")
+        var scenario = GameContent.coreLoop
+        let model = try #require(scenario.catalog.hulls[.init(rawValue: "hull.leviathan")])
+        let id = try #require(scenario.initialState.player.activeShip)
+        scenario.initialState.player.currentStation = neptune
+        scenario.initialState.player.ownedShips[id] = model.stockShip(id: id, serial: 1)
+        scenario.initialState.player.credits = 40_000
+        scenario.initialState.board = .posted(for: scenario.initialState, catalog: scenario.catalog)
+        let store = GameStore(scenario: scenario, repository: nil, clock: wall, uptime: { wall.uptime })
+        let line = StandingOrders(home: neptune, otherPort: titan, priority: .perTrip, pace: .longRun,
+                                  trips: 4, maximumSpend: 28_000, cashReserve: 4_000,
+                                  fuelReserve: 4, minimumNet: 1_000, waitDays: 45, service: true)
+        store.startClock()
+        defer { store.stopClock() }
+        try #require(store.send(.schedule(.standing(line), ship: id)).wasAccepted)
+        let trip = try #require(store.state.activeJourney)
+        let dashboard = MenuBarReadout(state: store.state, catalog: store.catalog)
+        #expect(dashboard.countdown?.end == trip.arrivesAt)
+        #expect(trip.destination == titan)
+        #expect(store.mapClock.rate == 288)
+        let start = store.state.currentTime
+        wall.uptime += 300
+        try #require(store.send(.setPaused(true)).wasAccepted)
+        #expect(store.state.currentTime == start.addingDays(1))
+        #expect(store.mapClock.rate == 0)
+        wall.uptime += 900
+        try #require(store.send(.setPaused(false)).wasAccepted)
+        #expect(store.mapClock.rate == 288)
+        #expect(store.state.currentTime == start.addingDays(1))
+        #expect(MenuBarReadout(state: store.state, catalog: store.catalog).countdown?.end == trip.arrivesAt)
+    }
+
     @Test func unsignedVisitsNeverStartTimeOrCreateASave() {
         let store = makeStore()
         let companion = GameCompanion(store: store)

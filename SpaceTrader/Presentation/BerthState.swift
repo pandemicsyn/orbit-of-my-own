@@ -58,6 +58,8 @@ extension PortInterior {
         case .helios: ("ore", "machinery")
         case .freeport: ("water", "fuel")
         case .quiet: ("ore", "bearings")
+        case .stillwater: ("methane", "helium")
+        case .farSound: ("film", "helium")
         }
         return (.init(rawValue: "commodity." + ids.0), .init(rawValue: "commodity." + ids.1))
     }
@@ -72,6 +74,8 @@ extension PortInterior {
         case .helios: 558
         case .freeport: 576
         case .quiet: 562
+        case .stillwater: 609
+        case .farSound: 582
         }
     }
 }
@@ -96,13 +100,14 @@ struct BerthState: Equatable {
     }
     let refinery: Refinery?
     let spindleRunning: Bool
+    let collectionRate: CGFloat
     var departure: GameTime?
 
     var isMassif: Bool { finish.design.rig == .oreBins }
     var hasRoofHatch: Bool { finish.design.rig == .packetHatch }
     var strike: Bool { events.contains(.strike) }
     var lineStopped: Bool {
-        strike || (interior == .quiet && !spindleRunning) || (interior == .ceres && events.contains(.conveyor)) ||
+        strike || collectionRate == 0 || (interior == .quiet && !spindleRunning) || (interior == .ceres && events.contains(.conveyor)) ||
             (interior == .aerostat && events.contains(.lift))
     }
 
@@ -111,6 +116,17 @@ struct BerthState: Equatable {
         guard let interior = station.interior else { return nil }
         self.interior = interior
         spindleRunning = interior == .quiet && (state.production(at: station.id, catalog: catalog)?.outputMilli ?? 0) > 0
+        if interior == .stillwater || interior == .farSound {
+            let product: CommodityID = interior == .stillwater ? .methane : .helium
+            let factories = try? state.factories(at: station.id, catalog: catalog)
+            if let plant = factories?.first(where: { $0.recipe.output.item == product }) {
+                collectionRate = CGFloat(plant.batchesMilli) / CGFloat(plant.recipe.batchesMilliPerDay)
+            } else {
+                collectionRate = 0
+            }
+        } else {
+            collectionRate = 1
+        }
         if interior == .ceres, let project = catalog.projects[station.id],
            let work = state.markets[station.id]?.project, work.projectID == project.id {
             let rate = state.production(for: project, catalog: catalog)?.inputMilli ?? 0

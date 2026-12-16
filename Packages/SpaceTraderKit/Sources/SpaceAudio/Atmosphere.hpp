@@ -81,6 +81,8 @@ constexpr Environment spaces[STSpaceCount] = {
     { 61.74f, 1.08f,  .96f, .75f,  .86f, 1.62f }, // Helios, heat pumps
     { 48.99f, 1.04f, 1.04f, .59f,  .67f,  .84f }, // Freeport, ice works
     { 87.31f,  .58f,  .71f, .51f,  .61f,  .36f }, // Quiet Works, isolated spindles
+    { 51.91f,  .92f, 1.04f, .68f,  .64f,  .27f }, // Stillwater, reciprocating lake pumps
+    { 69.30f,  .60f,  .84f, .82f,  .56f,  .72f }, // Far Sound, separator cycle
     { 55.00f,  .95f, 1.07f, .97f,  .70f,     0 }, // Cicada, original packet drive
     { 49.00f, 1.02f, 1.13f, .92f,  .67f,     0 }, // Meridian
     { 41.20f, 1.12f, 1.23f, .89f,  .59f,     0 }, // Caldera
@@ -95,6 +97,8 @@ constexpr Environment spaces[STSpaceCount] = {
     { 38.89f, 1.05f, 1.20f, .87f,  .60f,     0 }, // Yoke, suspended frame
     { 58.27f,  .74f, 1.09f,  .96f,  .61f,     0 }, // Tern, compact passenger cabin
     { 43.65f,  .77f, 1.14f, 1.01f,  .57f,     0 }, // Manta, insulated observation deck
+    { 44.94f,  .91f, 1.15f, .94f,  .55f,     0 }, // Narwhal, isolated vacuum lines
+    { 36.71f, 1.08f, 1.21f, .91f,  .49f,     0 }, // Leviathan, deep drive bank
 };
 
 struct Atmosphere {

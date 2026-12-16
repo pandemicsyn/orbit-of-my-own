@@ -277,10 +277,8 @@ struct FlightProgress: View {
                     if isPreview {
                         Text("Flight preview")
                     } else if clock.rate > 0 {
-                        let realSeconds = Int(ceil(remaining / clock.rate))
-                        Text(realSeconds >= 3_600
-                             ? String(format: "%dh %02dm at this speed", realSeconds / 3_600, realSeconds / 60 % 60)
-                             : String(format: "%d:%02d at this speed", realSeconds / 60, realSeconds % 60))
+                        let realSeconds = Int64(ceil(remaining / clock.rate))
+                        Text("\(GameTimeText.wallCountdown(realSeconds)) at this speed")
                     }
                 }
                 .font(.system(.caption, design: .monospaced))

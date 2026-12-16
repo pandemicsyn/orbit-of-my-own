@@ -289,7 +289,18 @@ extension ScheduledLeg {
               Set(purchases.map(\.item)).count == purchases.count else {
             throw CommandRejection(.invalidQuantity, "Check the spending cap, reserve and cargo limits.")
         }
-        for buy in purchases { try buy.check(at: origin, for: ship, catalog: catalog) }
+        // Validate the whole group even on a paused save, before an
+        // arrival is projected. Two products may draw on the same tanks.
+        if !purchases.isEmpty {
+            var load = ship
+            load.lots = try purchases.map { buy in
+                try buy.check(at: origin, for: ship, catalog: catalog)
+                return CargoLot(commodity: buy.item, quantity: buy.quantity, unitCost: 0)
+            }
+            guard let hold = try? catalog.stowage(of: load), hold.generalFree >= (cabin?.baggage ?? 0) else {
+                throw CommandRejection(.cargoFull, "These loads do not fit the ship’s cargo bays together.")
+            }
+        }
         switch response {
         case nil: break
         case .flexible(let days):

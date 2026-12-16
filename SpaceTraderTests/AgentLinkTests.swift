@@ -141,6 +141,9 @@ struct AgentLinkTests {
                     if let bay = model.bay {
                         #expect(Set(entry.keys) == expected.union(["reservedBay"]))
                         let area = try #require(entry["reservedBay"] as? Object)
+                        #expect(area["storage"] as? String == store.catalog.storage(of: bay)?.rawValue)
+                        let eligible = store.catalog.commodities.keys.filter { store.catalog.accepts($0, in: bay) }
+                        #expect(area["accepts"] as? [String] == eligible.map(\.rawValue).sorted())
                         #expect(area["commodity"] as? String == bay.commodity.rawValue && area["capacity"] as? Int == bay.capacity)
                     } else {
                         #expect(Set(entry.keys) == expected)
@@ -152,6 +155,13 @@ struct AgentLinkTests {
                 #expect(gates.allSatisfy { ($0["seats"] as? Int ?? 0) > 0 && $0["lead"] == nil && $0["booking"] == nil })
                 #expect((visible["starliners"] as? [Object])?.count == store.catalog.starliners.count)
                 let plants = try #require(visible["factories"] as? [Object])
+                let markets = try #require(visible["ports"] as? [Object])
+                for port in markets {
+                    let listings = try #require(port["market"] as? [Object])
+                    let tanks = listings.filter { $0["storage"] as? String == "cryogenic" }
+                    #expect(tanks.compactMap { $0["commodity"] as? String }.sorted() == ["commodity.helium", "commodity.methane"])
+                }
+                #expect(plants.contains { $0["id"] as? String == "outer.separation" })
                 let chips = try #require(plants.first { $0["id"] as? String == "arcadia.fab" })
                 #expect((chips["inputs"] as? [Object])?.count == 2)
                 #expect(chips["currentOutputMilliPerDay"] as? Int == 100)

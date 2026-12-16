@@ -295,6 +295,7 @@ struct FlightOrderDesk: View {
             Button("Fly with current hold") { route.current.chooseItem(nil) }
             ForEach(catalog.orderGoods, id: \.self) { id in
                 Button("Buy \(catalog.good(id))") { route.current.chooseItem(id) }
+                    .disabled(!catalog.hasStorage(for: id, in: step.ship.configuration.bay))
             }
         }
         if let buy = leg.purchases.first {

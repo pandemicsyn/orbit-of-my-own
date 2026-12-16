@@ -168,7 +168,12 @@ public struct DeterministicTransferCalculator: TransferQuoting, Sendable {
             case .standard: 1
             case .express: 0.78
             }
-            return 2 + daysPerRootAU * sqrt(spanAU) * throttle
+            // Beyond the original network a long continuous ion burn has
+            // time to spool up. Keep every existing timetable through the
+            // farthest Belt–Jupiter alignment. Longer legs still take longer,
+            // with a full ore run to Neptune close to a year on Economy.
+            let cruise = spanAU <= 8.6 ? spanAU : 8.6 + 0.65 * log(spanAU / 8.6)
+            return 2 + daysPerRootAU * sqrt(cruise) * throttle
         }
 
         /// Choose a family of three prograde coasts on the same pass. A fixed

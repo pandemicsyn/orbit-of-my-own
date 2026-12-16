@@ -192,7 +192,7 @@ final class SystemMapScene: SKScene {
                 (important.firstIndex(of: a.definition.id) ?? 2) < (important.firstIndex(of: b.definition.id) ?? 2)
             }
         } else if previous != projection {
-            // An outer transfer can grow beyond Jupiter as the quote changes.
+            // An outer transfer can grow beyond the last orbit as the quote changes.
             // Redraw only the orbits, preserving sprites and label placement.
             for body in bodies { body.track.path = projection.orbitPath(body.definition.orbit) }
         }
@@ -284,7 +284,14 @@ final class SystemMapScene: SKScene {
             addChild(marker)
         }
 
-        let label = makeLabel(body.displayName, color: target || home ? accent : SKColor(white: 0.87, alpha: 1))
+        var title = body.displayName
+        if let port = target ? destination : (home ? origin : nil), let catalog {
+            let destinationName = catalog.chartName(port)
+            if destinationName != title {
+                title = size.width >= 560 ? "\(title) · \(destinationName)" : destinationName
+            }
+        }
+        let label = makeLabel(title, color: target || home ? accent : SKColor(white: 0.87, alpha: 1))
         label.node.name = Self.bodyLabelNodeName(body.id)
         addChild(label.node)
         bodies.append(Body(definition: body, track: track, sprite: sprite, ring: ring, label: label))
@@ -298,6 +305,8 @@ final class SystemMapScene: SKScene {
         case "body.mars": 26
         case "body.ceres": 21
         case "body.jupiter": 47
+        case "body.saturn": 56
+        case "body.neptune": 38
         default: 24
         }
     }
@@ -438,6 +447,12 @@ final class SystemMapScene: SKScene {
     }
 
     private func render(at seconds: Double) {
+        // Retain placements between consecutive frames, but a seek in the
+        // planner must give the same labels and rock masks as a fresh chart.
+        if let last = lastRenderedSeconds, seconds < last || seconds - last >= 86_400 {
+            interceptLabel?.slot = 0
+            for index in bodies.indices { bodies[index].label.slot = 0 }
+        }
         lastRenderedSeconds = seconds
         renderSignals(at: seconds)
         var layout = OrbitLabelLayout(bounds: projection.bounds.insetBy(dx: 4, dy: 3), occupied: [])

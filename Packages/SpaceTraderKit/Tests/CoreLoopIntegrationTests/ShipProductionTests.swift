@@ -57,12 +57,19 @@ struct ShipProductionTests {
         pin.announcedAt = .zero
         let resumed = try catalog.resolving(catalog.contentPacks + [pin])
         #expect(resumed.hulls[ShipHullID(rawValue: "hull.series.caldera.depth")]?.price == 405_000)
+        let previous = try launchData(["baseHull": "hull.gantry", "tank": 138, "driveRating": 195, "price": 440_000],
+                                      namespace: "caldera.depth")
+        var previousPin = try ContentPin(previous)
+        previousPin.announcedAt = .zero
+        previousPin.filedListPrice = 425_000
+        let prior = try catalog.resolving(catalog.contentPacks + [previousPin])
+        #expect(prior.hulls[ShipHullID(rawValue: "hull.series.caldera.depth")]?.price == 440_000)
         pin.filedListPrice = 391_111
         #expect(throws: ContentError.self) { try catalog.resolving(catalog.contentPacks + [pin]) }
-        let fresh = try launchData(["baseHull": "hull.gantry", "tank": 138, "driveRating": 195, "price": 440_000],
+        let fresh = try launchData(["baseHull": "hull.gantry", "tank": 138, "driveRating": 195, "price": 495_000],
                                    namespace: "caldera.depth")
         let installed = try catalog.installingContent(fresh)
-        #expect(installed.contentPacks.first(where: { $0.id == "caldera.depth" })?.filedListPrice == 425_000)
+        #expect(installed.contentPacks.first(where: { $0.id == "caldera.depth" })?.filedListPrice == 470_000)
     }
 
     @Test func newAndRetiredShipsRespectTheLicenseAndFittedReturnsCannotBeFlippedForProfit() throws {

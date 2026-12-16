@@ -29,7 +29,7 @@ Read only what answers the question. `ports[].market` has stock, warehouse room 
 
 ## Inspect a production chain
 
-Use the public `factories` array where present. Each factory reports the full recipe, actual output, missing inputs and storage limits. Market rows include the current shift, so adding the ingredients and outputs to those flows again would double-count them. Check local `freightDays` before estimating recovery. A longer horizon means independent carriers replace missing stock more slowly.
+Use the public `factories` array where present. Each factory reports the full recipe, actual output, missing inputs and storage limits. Market rows include the current shift, so adding the ingredients and outputs to those flows again would double-count them. Size each load using `unitsPerItem`. When a market row requires `storage`, check `hulls[].reservedBay.accepts`. Methane and helium share one cryogenic capacity. That bay already counts toward the total hold and its `commodity` field gives just one of the accepted goods. Ordinary racks cannot add tank capacity. Check local `freightDays` before estimating recovery. A longer horizon means independent carriers replace missing stock more slowly.
 
 An order comparison with `windowDays` covers only that many days from the baseline. Report the limit. If the experiment starts beyond it, the standing-order result can be absent. Do not infer that a route is safe from a missing result. The tools cannot change the captain’s orders.
 

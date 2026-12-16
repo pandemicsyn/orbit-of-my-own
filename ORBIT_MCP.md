@@ -141,6 +141,8 @@ Add `--validate-only` to check just the filing. To compare a revision, keep the 
 
 Use **get_universe** to read the public `factories` array. Each record includes a station, inputs with quantities per batch and consumption in thousandths per day, an output, capacity and actual output in thousandths per day, limiting inputs in `missing` and a `storageLimited` flag. Planetary `market` rows already include those flows. Avoid counting them twice. `freightDays` gives the stock correction horizon for background carriers.
 
+Before proposing freight, multiply the quantity by `ports[].market[].unitsPerItem`. A listing with `storage: "cryogenic"` requires a compatible `hulls[].reservedBay`. Read its `accepts` array for eligible commodity IDs. Capacity is shared by those goods and is already part of `hold`. The older `commodity` field gives one example. Fifty methane and 34 helium use the Narwhal's full 84-unit bay, leaving the 28 general units free. A dry ship can deliver polymer film to the same separators. Public models describe stock equipment. The link keeps the captain's actual load private.
+
 For example, inspect `arcadia.fab` before changing wafer demand. A low chip output can reflect a shortage of metals instead. Rehearse both the input and the finished product. The [economy guide](ADDING_ECONOMY.md) covers the game definitions.
 
 An order impact comparison for standing instructions includes `windowDays`. It observes up to 365 game days from the snapshot to bound the work. A later event can have no order comparison at all. A clean year does not guarantee a clean career. Only aggregate waits, stops, diversions and completed legs are disclosed.

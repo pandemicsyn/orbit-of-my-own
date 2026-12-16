@@ -272,6 +272,58 @@ extension ShipDesign.Plan {
         pads: [.init(0.16, 647.0 / 869), .init(0.422, 622.0 / 869), .init(0.9, 614.0 / 869)]
     )
 
+    static let narwhal = Self(
+        sheet: "ship.narwhal.refits", width: 2089, height: 775, span: 2012, metres: 57,
+        story: "A warm passage links the lock to the helm. Separate methane and helium lines run outside the pressure bulkhead.",
+        systems: [
+            .rime: .init("Drive shelf", "Five folding plates draw heat from the drives. The copper returns drop into the service box behind the access steps.",
+                         roots: [.init(169, 205), .init(347, 216)], layer: .init(362, 0, 407, 212, at: 119, 57)),
+            .hadal: .init("Drive shelf", "A short rail encloses three drive-feed bottles. The isolators are within reach of the service steps.",
+                         roots: [.init(176, 204), .init(351, 211)], layer: .init(0, 0, 362, 219, at: 121, 36))
+        ],
+        utilities: [
+            .freightRack: .init("Keel shoes", "A separate freight drawer locks into both keel shoes beneath the passage. The forward door stays clear.",
+                         roots: [.init(1468, 569), .init(1693, 569)], layer: .init(769, 0, 414, 173, at: 1369, 554)),
+            .auxiliaryTank: .init("Keel shoes", "Two trim bottles hang from the pressure frames. The guards protect the feed couplings during berthing.",
+                         roots: [.init(1468, 569), .init(1693, 569)], layer: .init(573, 219, 350, 163, at: 1400, 554))
+        ],
+        deck: .init(0, 219, 573, 165, at: 1364, 365),
+        rooms: [
+            .init("Sleeper", 1457, 420, 284, "The bunk lies directly over the suit locker. A folding spare sleeper and the water store are on the far wall."),
+            .init("Lock", 1441, 495, 239, "A short isolation vestibule separates the main line from the heated passage. The wet locker drains into the recovery plant."),
+            .init("Mess", 1655, 480, 304, "Two people can share the table when a surveyor comes aboard in port. Deep lockers hold eight months of food."),
+            .init("Watch chair", 1845, 488, 275, "From the long forward wedge the captain can see both the intake pressure and the closing speed of the jetty.")
+        ],
+        berth: .init(1056, 682, hatch: (1463.0 / 2089, 486.0 / 775), socket: (1345.0 / 2089, 545.0 / 775)),
+        pads: [.init(0.156, 546.0 / 775), .init(0.548, 553.0 / 775), .init(0.885, 551.0 / 775)]
+    )
+
+    static let leviathan = Self(
+        sheet: "ship.leviathan.refits", width: 2075, height: 878, span: 2001, metres: 88,
+        story: "Five vacuum cassettes hang from the transfer deck. A sealed stair links the bunks, galley and helm clear of the cold lines.",
+        systems: [
+            .rime: .init("Machinery deck", "The condenser spans the stern platform. Copper returns loop around the last hinge, leaving the inspection rail open.",
+                         roots: [.init(165, 194), .init(342, 205)], layer: .init(0, 331, 415, 205, at: 59, 46)),
+            .hadal: .init("Machinery deck", "Six insulated bottles sit inside a captive frame above the drive. A cutout in the rail gives access to every valve.",
+                         roots: [.init(165, 194), .init(342, 205)], layer: .init(0, 536, 380, 177, at: 82, 69))
+        ],
+        utilities: [
+            .freightRack: .init("Forward sill", "A long cargo drawer hangs from the last two cross-frames. Both locks sit below the cassette doors.",
+                         roots: [.init(1223, 685), .init(1470, 685)], layer: .init(0, 713, 480, 163, at: 1095, 655)),
+            .auxiliaryTank: .init("Forward sill", "A steel cradle carries two large trim vessels. The keel takes the load while the forward transfer head stays free.",
+                         roots: [.init(1223, 685), .init(1470, 685)], layer: .init(0, 876, 412, 150, at: 1143, 655))
+        ],
+        deck: .init(0, 0, 352, 331, at: 1616, 235),
+        rooms: [
+            .init("Suit lock", 1681, 501, 253, "The ladder starts beside the inspection lock. A returning captain can shed an iced suit before entering the living space."),
+            .init("Mess", 1770, 390, 379, "The galley and its bench share a deck with a year’s sealed provisions and the water recovery circuit."),
+            .init("Sleeping room", 1810, 501, 294, "A sliding bulkhead screens the two bunks and wet head. The lower bunk sits on a vibration isolator."),
+            .init("Wheelhouse", 1838, 284, 317, "A recessed helm overlooks the transfer link. Local controllers maintain line pressure during the short climb to the bridge.")
+        ],
+        berth: .init(1190, 686, hatch: (1667.0 / 2075, 422.0 / 878), socket: (1736.0 / 2075, 550.0 / 878)),
+        pads: [.init(0.202, 655.0 / 878), .init(0.438, 659.0 / 878), .init(0.846, 665.0 / 878)]
+    )
+
     static let yoke = Self(
         sheet: "ship.yoke.refits", width: 1922, height: 917, span: 1821, metres: 37,
         story: "The captain lives above the forward winch. Both ends of the ship can take equipment without anything crossing the open sling.",

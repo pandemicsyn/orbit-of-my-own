@@ -133,9 +133,17 @@ extension GameCatalog {
         }
     }
 
+    /// Keep the selected moon recognizable on the chart. Earth and
+    /// Luna share one gateway and a single planet marker.
+    func chartName(_ id: StationID) -> String {
+        if id.rawValue == "station.earth-luna-gateway" { return "Earth" }
+        return portName(id)
+    }
+
     func portName(_ id: StationID) -> String {
         guard let station = stations[id] else { return "Unknown port" }
         switch id.rawValue {
+        case "station.titan-stillwater": return "Titan"
         case "station.callisto-freeport": return "Callisto"
         case "station.earth-luna-gateway": return "Earth-Luna"
         default: return bodies[station.body]?.displayName ?? station.displayName

@@ -89,8 +89,7 @@ extension GameState {
     fileprivate func testDesign(_ filing: ShipIntroduction, catalog: GameCatalog, observeDays: Int,
                                 qualifying: Bool = false) throws -> ShipDesignTrial {
         guard let model = catalog.hulls[filing.hull], let reference = catalog.hulls[filing.classHull],
-              let item = model.bay?.commodity ?? catalog.commodities.values.filter({ $0.cargoUnitsPerItem == 1 })
-                .map(\.id).min(by: { $0.rawValue < $1.rawValue }) else {
+              let item = catalog.trialCargo(for: model) else {
             throw ContentError("shipDesign", "Missing class or cargo for the trial.")
         }
         let profiles = ([nil] + model.systems.map(Optional.some)).flatMap { system in

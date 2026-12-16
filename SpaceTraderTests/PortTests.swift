@@ -174,6 +174,8 @@ extension SpaceTraderTests {
         case .helios: "ladle"
         case .freeport: "iceLift"
         case .quiet: "race"
+        case .stillwater: "barge"
+        case .farSound: "skimmer"
         }
         let local = try #require(scene.childNode(withName: "//" + name))
         let start = local.position
@@ -258,6 +260,33 @@ extension SpaceTraderTests {
         }
         #expect(strengths.count == catalog.stations.count)
         #expect(zip(strengths, strengths.dropFirst()).allSatisfy { $0 > $1 })
+    }
+
+    @Test(arguments: [PortInterior.stillwater, .farSound])
+    func gasCollectionCoastsToRestWhenInputsRunDryAndResumesInPlace(_ port: PortInterior) throws {
+        let game = GameContent.coreLoop
+        let station = try #require(game.catalog.stations.values.first { $0.interior == port })
+        let resource: CommodityID = port == .stillwater ? .helium : .film
+        var state = game.initialState
+        let working = try berth(station, state: state)
+        #expect(working.collectionRate == 1 && !working.lineStopped)
+        var shift = DockShift()
+        shift.advance(to: 0, state: working, snap: true)
+        shift.advance(to: 2, state: working, snap: false)
+        let running = shift.lineTime
+        state.markets[station.id]?.listings[resource]?.stockMilli = 0
+        let empty = try berth(station, state: state)
+        #expect(empty.collectionRate == 0 && empty.lineStopped && !empty.strike)
+        shift.advance(to: 2.2, state: empty, snap: false)
+        #expect(shift.lineTime > running && shift.lineSpeed > 0 && shift.lineSpeed < 1)
+        shift.advance(to: 4, state: empty, snap: false)
+        let stop = shift.lineTime
+        shift.advance(to: 10, state: empty, snap: false)
+        #expect(shift.lineTime == stop && shift.railSpeed == 1)
+        state.markets[station.id]?.listings[resource]?.stockMilli = 12_000
+        let supplied = try berth(station, state: state)
+        shift.advance(to: 10.2, state: supplied, snap: false)
+        #expect(!supplied.lineStopped && shift.lineTime > stop && shift.lineTime < stop + 0.2)
     }
 
     @Test

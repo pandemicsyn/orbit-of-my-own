@@ -5,7 +5,7 @@ import OrbitalMechanics
 
 private let routes = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
 
-private extension Playthrough {
+extension Playthrough {
     mutating func openWire(seed: UInt64) throws {
         state.worldSeed = seed
         try send(.sell(commodity: machinery, quantity: 1, station: ceres, ship: ship))

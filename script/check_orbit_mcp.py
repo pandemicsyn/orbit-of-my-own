@@ -148,7 +148,7 @@ def exercise(binary):
             client.stdin.flush()
             if not select.select([client.stdout], [], [], 30)[0]:
                 client.kill()
-                raise TimeoutError(method)
+                raise TimeoutError(f"No reply to {params.get('name', method)} within 30 seconds")
             reply = json.loads(client.stdout.readline())
             assert reply["id"] == request.counter, reply
             return reply["result"]
@@ -191,6 +191,15 @@ def exercise(binary):
             assert caravel["bridge"] == "medium" and caravel["requiredPaidTrips"] == 40
             ore_ship = next(h for h in before["hulls"] if h["id"] == "hull.massif")
             assert ore_ship["bridge"] == "large" and ore_ship["endorsement"] == "Bulk ore"
+            cold = ["commodity.helium", "commodity.methane"]
+            for model, capacity in [("narwhal", 84), ("leviathan", 210)]:
+                hull = next(h for h in before["hulls"] if h["id"] == "hull." + model)
+                bay = hull["reservedBay"]
+                assert bay["capacity"] == capacity and bay["storage"] == "cryogenic"
+                assert bay["accepts"] == cold and hull["bridge"] == "large"
+            for port in before["ports"]:
+                assert sorted(row["commodity"] for row in port["market"]
+                              if row.get("storage") == "cryogenic") == cold
             assert all("trainingRemaining" not in h and "collected" not in h for h in before["hulls"])
             assert call("validate_content", pack=launch)["status"] == "valid"
             series = call("simulate_scenario", pack=launch)
@@ -244,7 +253,7 @@ def exercise(binary):
             assert call("install_content_pack", pack=family)["status"] == "awaiting_captain_review"
         finally:
             client.stdin.close()
-            if client.wait(timeout=5):
+            if client.wait(timeout=5) and sys.exc_info()[0] is None:
                 raise RuntimeError("MCP helper did not exit normally")
         assert not client.stdout.read(), "Unexpected output after final reply"
 

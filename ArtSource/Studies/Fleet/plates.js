@@ -277,6 +277,52 @@ const Plates = (() => {
       ]
     },
 
+    narwhal: {
+      box:[-24,0,2065,775], span:[14,2026],
+      system:'Drive shelf', utility:'Keel shoes',
+      story:'A warm passage links the lock to the helm. Separate methane and helium lines run outside the pressure bulkhead.',
+      mounts:[
+        'Five folding plates draw heat from the drives. The copper returns drop into the service box behind the access steps.',
+        'A short rail encloses three drive-feed bottles. The isolators are within reach of the service steps.',
+        'A separate freight drawer locks into both keel shoes beneath the passage. The forward door stays clear.',
+        'Two trim bottles hang from the pressure frames. The guards protect the feed couplings during berthing.'
+      ],
+      rime:layer('a',[.983,.98,0,0],[95,19,485,19,502,223,432,269,333,268,336,237,95,212]),
+      hadal:layer('b',[.975,.98,0,-8],[95,12,450,12,459,220,396,255,341,232,97,217]),
+      freight:layer('a',[.989,.99,-4,-5],rect(1345,554,1759,743)),
+      fuel:layer('b',[.97,.976,-4,-11],rect(1376,554,1726,743)),
+      deck:layer('deck',[.979,.965,25,2],[1340,440,1357,395,1401,365,1524,365,1578,384,1742,389,1809,439,1873,480,1913,500,1900,530,1340,530]),
+      rooms:[
+        room('Sleeper',1433,420,284,'The bunk lies directly over the suit locker. A folding spare sleeper and the water store are on the far wall.'),
+        room('Lock',1417,495,239,'A short isolation vestibule separates the main line from the heated passage. The wet locker drains into the recovery plant.'),
+        room('Mess',1631,480,304,'Two people can share the table when a surveyor comes aboard in port. Deep lockers hold eight months of food.'),
+        room('Watch chair',1821,488,275,'From the long forward wedge the captain can see both the intake pressure and the closing speed of the jetty.')
+      ]
+    },
+
+    leviathan: {
+      box:[-25,-52,2050,826], span:[15,2016],
+      system:'Machinery deck', utility:'Forward sill',
+      story:'Five vacuum cassettes hang from the transfer deck. A sealed stair links the bunks, galley and helm clear of the cold lines.',
+      mounts:[
+        'The condenser spans the stern platform. Copper returns loop around the last hinge, leaving the inspection rail open.',
+        'Six insulated bottles sit inside a captive frame above the drive. A cutout in the rail gives access to every valve.',
+        'A long cargo drawer hangs from the last two cross-frames. Both locks sit below the cassette doors.',
+        'A steel cradle carries two large trim vessels. The keel takes the load while the forward transfer head stays free.'
+      ],
+      rime:layer('a',[.98,.98,1,-6],[32,-24,450,-24,448,133,382,163,353,199,153,185,34,181]),
+      hadal:layer('b',[.98,.99,-4,-2],[30,-18,437,-18,437,137,376,174,344,194,67,179,30,170]),
+      freight:layer('a',[.98,1,1,-4],rect(1070,603,1550,794)),
+      fuel:layer('b',[.973,.994,10,-1],rect(1118,603,1530,783)),
+      deck:layer('deck',[.98,.98,4,0],[1591,279,1645,229,1694,183,1780,183,1824,202,1862,217,1877,250,1877,319,1943,405,1900,460,1890,514,1591,514]),
+      rooms:[
+        room('Suit lock',1656,449,253,'The ladder starts beside the inspection lock. A returning captain can shed an iced suit before entering the living space.'),
+        room('Mess',1745,338,379,'The galley and its bench share a deck with a year’s sealed provisions and the water recovery circuit.'),
+        room('Sleeping room',1785,449,294,'A sliding bulkhead screens the two bunks and wet head. The lower bunk sits on a vibration isolator.'),
+        room('Wheelhouse',1813,232,317,'A recessed helm overlooks the transfer link. Local controllers maintain line pressure during the short climb to the bridge.')
+      ]
+    },
+
     yoke: {
       box:[0,-88,1922,829], span:[48,1869],
       system:'Aft tower', utility:'Forward overhang',

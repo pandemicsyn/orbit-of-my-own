@@ -1,6 +1,6 @@
 # Core Loop Implementation Spec
 
-The seven-port trading game combines a [captain’s career](CAPTAINS_AND_EVENTS.md#captain-registration), orbital transfers, a [freight economy](ECONOMY_PLAN.md), [ship ownership and passenger travel](SHIPS_AND_STARLINERS.md).
+The nine-port trading game combines a [captain’s career](CAPTAINS_AND_EVENTS.md#captain-registration), orbital transfers, a [freight economy](ECONOMY_PLAN.md), [ship ownership and passenger travel](SHIPS_AND_STARLINERS.md).
 
 This milestone turns the Ceres trading-room prototype into a small, complete game loop:
 
@@ -10,7 +10,7 @@ Sign a license at Ceres -> dock -> compare orders and spot buyers -> load cargo 
      -> buy, trade in or park -> take a Starliner -> board a local ship
 ```
 
-Seven ports have distinct economic roles.
+Nine ports have distinct economic roles.
 
 - Ceres Mining Station One: gritty belt logistics and water extraction.
 - [Vesta Quiet Works](ORBIT_SETTLEMENTS.md) turns ore into bearings for construction and repairs.
@@ -18,7 +18,9 @@ Seven ports have distinct economic roles.
 - Earth-Luna Gateway: prosperous, retro-idyllic commercial gateway.
 - Mercury Helios Forge: a solar foundry with strict industrial protocols.
 - Venus Aerostat Exchange: a cloudborne mercantile habitat with civic gardens.
-- Callisto Freeport: a remote ice-port cooperative on the Jovian frontier.
+- Callisto Freeport buys Titan methane and makes polymer film beside the Jovian ice plant.
+- Titan Stillwater ships methane in exchange for bearings and helium.
+- Neptune Far Sound separates helium, builds pumps and needs film, metals and chips.
 
 The milestone is complete only when the player can repeatedly trade among the network, orbital timing changes the quality of a route, the game survives a relaunch, and low fuel or low cash cannot permanently trap the save.
 
@@ -50,18 +52,21 @@ The planner must show consequences in player language: departure, arrival, fligh
 
 ## Authored content for the first network
 
-The seven standard goods are Water, Food, Machinery, Propellant Cells, Iron Ore, Mail Pods and Bearing Sets. A [permanent industrial charter](ORBIT_SETTLEMENTS.md#the-cold-chain) can add a local product to every exchange. **Propellant Cells** occupy cargo space. The separate tank service has its own price and supply.
+The fourteen standard goods are Water, Food, Machinery, Propellant Cells, Iron Ore, Mail Pods, Bearing Sets, Silicon Wafers, Refined Metals, Microchips, Liquid Methane, Liquid Helium, Polymer Film and Cryopumps. A [permanent industrial charter](ORBIT_SETTLEMENTS.md#the-cold-chain) can add a local product to every exchange. **Propellant Cells** occupy cargo space. The separate tank service has its own price and supply.
 
 | Port | Exports / surplus | Imports / shortage | Service identity |
 | --- | --- | --- | --- |
-| Ceres Mining Station One | Water, Propellant Cells, Iron Ore | Food, Machinery, Mail Pods | Cheap water and practical belt logistics |
-| Mars Arcadia Exchange | Propellant Cells, Machinery, Mail Pods | Water, Food, Iron Ore | Competitive fuel and industrial supply |
+| Ceres Mining Station One | Water, Refined Metals, Iron Ore | Food, Machinery, Mail Pods | Cheap water and practical belt logistics |
+| Mars Arcadia Exchange | Propellant Cells, Machinery, Microchips | Water, Food, Silicon Wafers, Refined Metals | Competitive fuel and industrial supply |
 | Earth-Luna Gateway | Food, Machinery, Mail Pods | Water, Propellant Cells, Iron Ore | Stable manufactured goods and expensive services |
 | Mercury Helios Forge | Propellant Cells, Machinery | Water, Food, Iron Ore, Mail Pods | Foundry orders, costly tank propellant and solar industry |
 | Venus Aerostat Exchange | Water, Food, Mail Pods | Propellant Cells, Machinery, Iron Ore | Balanced inner-system services and agricultural supply |
-| Callisto Freeport | Water, Propellant Cells, Iron Ore | Food, Machinery, Mail Pods | Cheap frontier propellant and expensive imports |
+| Vesta Quiet Works | Bearing Sets, Silicon Wafers | Iron Ore, Water | Precision tools for Belt and Martian industry |
+| Callisto Freeport | Water, Propellant Cells, Polymer Film | Food, Machinery, Liquid Methane | Jovian connection to the outer ports |
+| Titan Stillwater | Liquid Methane | Bearing Sets, Liquid Helium, Cryopumps | Cooperative lake works and a Narwhal dealer |
+| Neptune Far Sound | Liquid Helium, Cryopumps | Microchips, Polymer Film, Refined Metals | Seasonal gas contracts and the Leviathan dealer |
 
-Each port defines:
+Each port supplies these parts of the catalog.
 
 - A market rule for every listed commodity.
 - A tank-propellant price.
@@ -86,7 +91,7 @@ minimum and maximum price multipliers
 scarcity sensitivity
 ```
 
-Apply one fixed-point update at every absolute game midnight. Add local production, subtract consumption and add outside freight equal to the target shortfall divided by 365, truncated toward zero. Work in thousandths. Clamp stock to the available warehouse, excluding signed reservations. The integer recurrence can stop once it reaches a fixed point.
+Apply one fixed-point update at every absolute game midnight. Add local production, subtract consumption and add outside freight equal to the target shortfall divided by the local freight horizon (default 365 days), truncated toward zero. [Connected factories](ADDING_ECONOMY.md#settlement-and-forecasts) allocate stock once per day and share it with the market. Work in thousandths. Clamp stock to the available warehouse, excluding signed reservations. The integer recurrence can stop once it reaches a fixed point.
 
 ### Trading
 
@@ -98,7 +103,7 @@ Show the ask and bid, local stock, hold units, local pressure and available rece
 
 Each [freight lane](ADDING_FREIGHT_AND_STORIES.md) has a permanent ID. A posting combines issuer, lane and time. Repricing updates unsigned work only. If approved terms change, the ship stops at the affected berth before spending. The signed manifest holds the original rate, premiums and deadlines through delivery.
 
-The board posts on arrival and every 90 docked days. Signing and departure are atomic. An order needs an eligible hull, sufficient goods aboard, space in the receiving warehouse, an open offer and an achievable deadline. A dedicated bay accepts only its specified cargo. Excess can use general space. A wait advances the board before the player signs. The accepted manifest captures the full terms, cargo costs, expected proceeds, fuel and dates. One job and additional spot goods can share the hold.
+The board posts on arrival and every 90 docked days. Signing and departure are atomic. An order needs an eligible hull, sufficient goods aboard, space in the receiving warehouse, an open offer and an achievable deadline. Ordinary dedicated cargo can overflow into general space. Storage-restricted items must fit together in a compatible bay. Methane and helium share a single cryogenic capacity. The same stowage check covers a manual buy, a scheduled load, a saved manifest and a refit. A wait advances the board before the player signs. The accepted manifest captures the full terms, cargo costs, expected proceeds, fuel and dates. One job and additional spot goods can share the hold.
 
 Settle at the exact intercept after production and before posting new demand. The best eligible bonus is inclusive. A missed deadline leaves the goods aboard for a spot sale. Sales use the oldest cost lots first. The receipt charges the fuel burned at origin replacement cost once and keeps unsold basis with the cargo. Actual fuel purchases appear in the cash ledger.
 
@@ -143,9 +148,9 @@ Pay only on arrival. Through the early deadline, pay the base fare plus each par
 
 ### Ownership and outfitting
 
-The [regional catalog](Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) provides thirteen models from four builders across five price tiers. New hulls arrive empty with full tanks. A seeded [used exchange](Packages/SpaceTraderKit/Sources/GameCore/ShipExchange.swift) offers one surveyed hull per local model every 900 game days. Only an unsold serial can be purchased. The last three unclaimed trade-ins per station survive dealer rotations. The buyer sees the actual fuel, condition, history, offer and cost to restore and fill the tank.
+The [regional catalog](Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) provides fifteen models from four builders across five price tiers. New hulls arrive empty with full tanks. A seeded [used exchange](Packages/SpaceTraderKit/Sources/GameCore/ShipExchange.swift) offers one surveyed hull per local model every 900 game days. Only an unsold serial can be purchased. The last three unclaimed trade-ins per station survive dealer rotations. The buyer sees the actual fuel, condition, history, offer and cost to restore and fill the tank.
 
-A signed captain's first new or used purchase requires 25 paid trips. Count a paid cabin crossing, a signed payment on arrival, a round trip to a Belt claim on return, or the first paid sale of carried cargo on an unsigned or missed delivery. Keep the count after receipt rotation. A signed load with extra goods still counts once. Surrender, sponsored recovery, passage and local stock sales earn no progress. Later purchases have no trip gate. Existing owners retain access.
+A signed captain's first new or used purchase requires 25 paid trips. Count a paid cabin crossing, a signed payment on arrival, a round trip to a Belt claim on return, or the first paid sale of carried cargo on an unsigned or missed delivery. Keep the count after receipt rotation. A signed load with extra goods still counts once. Surrender, sponsored recovery, passage and local stock sales earn no progress. Medium, large and epic licenses require 40, 100 and 200 lifetime paid trips. Specialist purchases also check [endorsements](SHIP_PROGRESSION.md#collecting-and-qualifying). Existing owners retain access.
 
 Buying outright parks the previous ship. Trading requires an empty hold. Revalidate the exact serial, listing, outgoing ship, equipment, station, allowance and wallet before committing. Strip both mounts into the local locker. The hull retains the fuel that fits its stock tank. Boarding is free.
 
@@ -174,7 +179,7 @@ Check all immediate departures and suggested windows against cash, tank size and
 
 ### Starliners
 
-The [passenger planner](Packages/SpaceTraderKit/Sources/GameCore/Starliner.swift) searches eight bidirectional services using Standard transfers and an independent 250-unit tank. Check-in closes at departure. A connection requires at least one day. On each path, consider later sailings that might overtake an earlier one. Choose earliest arrival with fare as the tie-breaker, and cheapest fare with arrival as the tie-breaker.
+The [passenger planner](Packages/SpaceTraderKit/Sources/GameCore/Starliner.swift) searches ten bidirectional services using Standard transfers and an independent 250-unit tank. Check-in closes at departure. A connection requires at least one day. On each path, consider later sailings that might overtake an earlier one. Choose earliest arrival with fare as the tie-breaker, and cheapest fare with arrival as the tie-breaker.
 
 Recompute at booking, reserve every leg, park the active hull and debit the whole fare once. A cancellation before the first departure restores the previous boarding state and the paid amount. Arrive on foot after the last leg. Receipts, cargo and equipment stay with their owners. If a captain has no local ship and cannot afford passage to any owned ship, offer the cheapest such ticket at the remaining wallet balance. The subsidy cannot be withdrawn.
 
@@ -200,7 +205,7 @@ A read-only transfer query accepts origin station, destination station, departur
 
 Keep the planets on their Kepler orbits. The [transfer calculator](Packages/SpaceTraderKit/Sources/OrbitalMechanics/DeterministicTransferCalculator.swift) uses the unassisted Hohmann and Lambert flight to price fuel and search for better departure windows. Alignment, injection and capture effort still matter. A full tank buys range and the choice of a faster burn.
 
-Career ships and liners use fictional sustained ion thrust. Take the square root of the separation in AU at departure, multiply by the ship’s drive factor and the burn multiplier, then add two days for departure and capture. Economy uses 1.15, Standard 1 and Express 0.78. A loaded bulk freighter slows down. A packet holds its schedule and spends more fuel as cargo comes aboard. Tune the hull and parts in the [ship catalog](ADDING_SHIPS.md).
+Career ships and liners use fictional sustained ion thrust. Use separation at departure in AU through 8.6 AU. For longer legs use the effective span `8.6 + 0.65 × ln(distance / 8.6)` to model a long continuous burn. Multiply the square root of the effective span by the ship’s drive factor and the burn multiplier, then add two days for departure and capture. This keeps older schedules intact and places a full Ceres–Neptune ore flight near one game year. Economy uses 1.15, Standard 1 and Express 0.78. A loaded bulk freighter slows down. A packet holds its schedule and spends more fuel as cargo comes aboard. Tune the hull and parts in the [ship catalog](ADDING_SHIPS.md).
 
 At the quoted arrival, sample the destination again. The [trajectory](Packages/SpaceTraderKit/Sources/OrbitalMechanics/TransferTrajectory.swift) takes the shorter arc of the minimum-energy Lambert ellipse between those two positions and scales flight along it to the promised time. The map and speed readout follow that same curve. The unassisted reference still solves the elliptic transfer using [Izzo’s formulation](https://arxiv.org/pdf/1403.2705). Keep the stations and timestamps of a signed journey through reloads and balance changes.
 
@@ -273,7 +278,7 @@ The contract task establishes these concepts before parallel mechanics work begi
 - `BurnProfile`
 - `TransferRequest`, `TransferQuote`, `TransferFeasibility`, and warning/alignment values
 - `MarketRule` and `StationServiceDefinition`
-- Seven complete station definitions and market states
+- Nine complete station definitions and market states
 - An expanded `ActiveJourney` that records the accepted quote essentials
 - Fuel, departure, sign-and-depart, sponsored flight, sell-arrival, surrender, refit and time commands
 - Order quotes, dated terms, immutable flight manifests, voyage receipts and cumulative cash flow
@@ -301,7 +306,7 @@ Each station has a dedicated environment and authority portrait. Ceres retains i
 A reviewer must be able to complete this scenario from a fresh game without developer state editing:
 
 1. Sign a license and start docked at Ceres with the [ship for that background](SHIPS_AND_STARLINERS.md#first-ships), cargo, credits and a partly filled tank.
-2. Inspect all seven moving bodies and six outbound destinations, then see transfer results change after waiting.
+2. Inspect all nine moving bodies and eight outbound destinations, then see transfer results change after waiting.
 3. Trade and refuel at Ceres.
 4. Choose a burn profile, depart for Mars, observe transit at multiple clock speeds, and arrive exactly once.
 5. Sell at least one cargo for a useful margin in Mars's distinct market.
@@ -353,6 +358,6 @@ These are valuable, but none is required to determine whether orbital timing plu
 
 ## Implementation record
 
-The seven ports support spot trading, posted deliveries, fractional stock flows, immediate and future transfer quotes, explicit refuelling, sponsored recovery and two stored utility fittings. [Scheduled solo trading](ECONOMY_PLAN.md#trading-while-away) and manual play share the market, event calendar and delivery ledger. One captain travels on a powered interplanetary arc or a [local Ceres round trip](MAIN_BELT.md). Transit offers ×1, ×4, ×10 and ×100. Uncommitted dock time runs at real time. At ×1, one real second advances one game day of travel.
+The nine ports support spot trading, posted deliveries, fractional stock flows, immediate and future transfer quotes, explicit refuelling, sponsored recovery and two stored utility fittings. [Scheduled solo trading](ECONOMY_PLAN.md#trading-while-away) and manual play share the market, event calendar and delivery ledger. One captain travels on a powered interplanetary arc or a [local Ceres round trip](MAIN_BELT.md). Transit offers ×1, ×4, ×10 and ×100. Uncommitted dock time runs at real time. At ×1, one real second advances one game day of travel.
 
 The [captain and events plan](CAPTAINS_AND_EVENTS.md) records the ship and passenger designs and the next proposed simulation milestones. The [economy guide](ECONOMY_PLAN.md) records the first two trading decisions, assumptions and ten-year survey. The [build guide](BUILDING.md) covers isolated native tests and extended package checks. The [destination notes](DESTINATION_STORIES.md) describe Mercury, Venus and Callisto.

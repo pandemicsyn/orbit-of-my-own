@@ -15,6 +15,59 @@ private let chips = CommodityID(rawValue: "commodity.chips")
 private let food = CommodityID(rawValue: "commodity.food")
 
 struct EconomyModuleTests {
+    @Test func gasStorageComesFromDataAndGeneralTrialsCannotLoadItByMistake() throws {
+        let catalog = GameContent.coreLoop.catalog
+        let id = CommodityID(rawValue: "commodity.argon")
+        let listings = catalog.stations.keys.map {
+            #"{"station":"\#($0.rawValue)","price":45,"opening":40,"supply":8,"demand":7}"#
+        }.joined(separator: ",")
+        let module = """
+        {"schemaVersion":1,"id":"test.argon","products":[
+          {"id":"commodity.argon","name":"Argon","detail":"Cold purge gas","space":2,"storage":"cryogenic",
+           "target":44,"capacity":60,"markets":[\(listings)]}
+        ],"recipes":[],"customers":[]}
+        """
+        let mounted = try catalog.addingEconomy(Data(module.utf8))
+        let packet = try #require(mounted.hulls[.pipit])
+        let hauler = try #require(mounted.hulls[.init(rawValue: "hull.narwhal")])
+        let left = try #require(mounted.trialCargo(for: packet))
+        #expect(mounted.commodities[left]?.storage == nil)
+        #expect(mounted.trialCargo(for: hauler) == .methane)
+        #expect(!mounted.accepts(id, in: packet.bay) && mounted.accepts(id, in: hauler.bay))
+        var ship = hauler.stockShip(id: .init(rawValue: "ship.gas"), serial: 1)
+        ship.lots = [.init(commodity: id, quantity: 21, unitCost: 40)]
+        #expect(mounted.availableVolume(on: ship, for: .helium) == 42)
+        #expect(mounted.availableVolume(on: ship, for: .film) == 28)
+        var dry = catalog
+        dry.hulls = dry.hulls.filter { !$0.value.capabilities.contains(.cryogenic) }
+        #expect(throws: ContentError.self) { try dry.addingEconomy(Data(module.utf8)) }
+        let typo = module.replacingOccurrences(of: "cryogenic", with: "cyrogenic")
+        #expect(throws: (any Error).self) { try catalog.addingEconomy(Data(typo.utf8)) }
+        #expect(catalog.commodities[id] == nil)
+    }
+
+    @Test func aNewPortCanOnlyOpenOnceWithAllOfItsListings() throws {
+        var catalog = GameContent.coreLoop.catalog
+        let port = StationID(rawValue: "station.neptune-far-sound")
+        catalog.stations[port]?.marketRules.removeAll()
+        let listings = catalog.commodities.keys.map {
+            #"{"item":"\#($0.rawValue)","price":20,"opening":30,"target":50,"capacity":610,"supply":32,"demand":12}"#
+        }
+        func module(_ rows: [String]) -> Data {
+            Data("""
+            {"id":"test.port","schemaVersion":1,"products":[],"recipes":[],"customers":[],
+             "ports":[{"station":"station.neptune-far-sound","listings":[\(rows.joined(separator: ","))]}]}
+            """.utf8)
+        }
+        let missing = Array(listings.dropLast())
+        #expect(throws: ContentError.self) { try catalog.addingEconomy(module(missing)) }
+        #expect(throws: ContentError.self) { try catalog.addingEconomy(module(missing + [listings[0]])) }
+        #expect(throws: ContentError.self) { try GameContent.coreLoop.catalog.addingEconomy(module(listings)) }
+        let result = try catalog.addingEconomy(module(listings))
+        #expect(result.expansions.last?.opening[port]?.count == catalog.commodities.count)
+        #expect(catalog.stations[port]?.marketRules.isEmpty == true)
+    }
+
     @Test func marginalSizingFindsThePeakOfTheWholeOrderCurve() throws {
         let scenario = GameContent.coreLoop
         let book = try scenario.initialState.pricing(at: works, for: silicon, catalog: scenario.catalog)

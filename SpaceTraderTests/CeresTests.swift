@@ -12,8 +12,15 @@ struct CeresTests {
     private let ore = BerthState.ore
     private let size = CGSize(width: 1_210, height: 640)
 
-    private func game() -> GameStore {
+    private func game(localStrike: Bool = false) -> GameStore {
         var scenario = GameContent.coreLoop
+        if localStrike {
+            // Exercise the actual Ceres edition independently of how many
+            // other stations are eligible for a walkout in this build.
+            scenario.catalog.stories.removeAll { story in
+                story.kind == .strike && !story.impacts.contains { $0.station == port }
+            }
+        }
         scenario.initialState.player.credits = (scenario.catalog.hulls[.init(rawValue: "hull.massif")]?.price ?? 0) + 22_300
         scenario.initialState.worldSeed = 11
         return GameStore(scenario: scenario, repository: nil, clock: SystemUnixWallClock(), gameSecondsPerRealSecond: 0)
@@ -181,7 +188,7 @@ struct CeresTests {
 extension CeresTests {
     @Test
     func localArrivalOfFlareDrivesShuttersAndStrikeStopsFreight() throws {
-        let game = game()
+        let game = game(localStrike: true)
         let mars = StationID(rawValue: "station.mars-arcadia-exchange")
         let ship = try #require(game.state.player.boardedShip?.id)
         let order = try #require(game.state.board.offers.first { $0.destination == mars && $0.commodity == water })

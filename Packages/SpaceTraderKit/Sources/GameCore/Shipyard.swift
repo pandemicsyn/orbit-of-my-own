@@ -17,7 +17,7 @@ public struct Shipbuilder: RawRepresentable, Codable, Hashable, Sendable {
 /// Certifications are independent of model, manufacturer, and free space.
 /// The bay and volume checks still apply to each load.
 public enum ShipCapability: String, CaseIterable, Codable, Sendable {
-    case secureMail, refrigeration, bulkCells, passengerBerth, externalLift, oreBins
+    case secureMail, refrigeration, bulkCells, passengerBerth, externalLift, oreBins, cryogenic
 
     public var title: String {
         switch self {
@@ -27,6 +27,7 @@ public enum ShipCapability: String, CaseIterable, Codable, Sendable {
         case .passengerBerth: "Passenger berth"
         case .externalLift: "External lift frame"
         case .oreBins: "Returnable ore bins"
+        case .cryogenic: "Cryogenic tanks"
         }
     }
 }
@@ -37,8 +38,9 @@ public extension Set where Element == ShipCapability {
     }
 }
 
-/// A reserved bay accepts one kind of cargo. That commodity can also spill
-/// into the general hold. Utility fittings change only the general space.
+/// The reference product specifies a single commodity or an entire class
+/// of tank cargo. Only loose freight can overflow into the general hold.
+/// Utility fittings change only the general space.
 public struct CargoBay: Codable, Equatable, Sendable {
     public let commodity: CommodityID
     public let capacity: Int

@@ -1,0 +1,570 @@
+{
+  "schemaVersion": 1,
+  "id": "outer.gas",
+  "ports": [
+    {
+      "station": "station.titan-stillwater",
+      "listings": [
+        { "item": "commodity.ore", "price": 29, "opening": 212, "target": 300, "capacity": 610, "supply": 80, "demand": 225 },
+        { "item": "commodity.mail", "price": 50, "opening": 72, "target": 65, "capacity": 155, "supply": 88, "demand": 53 },
+        { "item": "commodity.water", "price": 39, "opening": 89, "target": 120, "capacity": 245, "supply": 45, "demand": 108 },
+        { "item": "commodity.fuel", "price": 33, "opening": 164, "target": 122, "capacity": 264, "supply": 270, "demand": 115 },
+        { "item": "commodity.food", "price": 64, "opening": 61, "target": 120, "capacity": 240, "supply": 25, "demand": 165 },
+        { "item": "commodity.machinery", "price": 318, "opening": 34, "target": 90, "capacity": 185, "supply": 21, "demand": 137 },
+        { "item": "commodity.bearings", "price": 124, "opening": 47, "target": 90, "capacity": 189, "supply": 12, "demand": 68, "freightDays": 640 },
+        { "item": "commodity.silicon", "price": 86, "opening": 65, "target": 82, "capacity": 185, "supply": 0, "demand": 47 },
+        { "item": "commodity.metals", "price": 72, "opening": 61, "target": 95, "capacity": 200, "supply": 25, "demand": 65 },
+        { "item": "commodity.chips", "price": 218, "opening": 42, "target": 80, "capacity": 166, "supply": 15, "demand": 78 }
+      ]
+    },
+    {
+      "station": "station.neptune-far-sound",
+      "listings": [
+        { "item": "commodity.ore", "price": 31, "opening": 217, "target": 310, "capacity": 630, "supply": 45, "demand": 266 },
+        { "item": "commodity.mail", "price": 43, "opening": 90, "target": 62, "capacity": 148, "supply": 128, "demand": 54 },
+        { "item": "commodity.water", "price": 36, "opening": 153, "target": 121, "capacity": 250, "supply": 195, "demand": 103 },
+        { "item": "commodity.fuel", "price": 37, "opening": 150, "target": 128, "capacity": 258, "supply": 186, "demand": 131 },
+        { "item": "commodity.food", "price": 66, "opening": 53, "target": 120, "capacity": 250, "supply": 14, "demand": 183 },
+        { "item": "commodity.machinery", "price": 355, "opening": 32, "target": 92, "capacity": 188, "supply": 23, "demand": 164 },
+        { "item": "commodity.bearings", "price": 129, "opening": 45, "target": 92, "capacity": 188, "supply": 0, "demand": 77 },
+        { "item": "commodity.silicon", "price": 95, "opening": 57, "target": 82, "capacity": 185, "supply": 0, "demand": 61 },
+        { "item": "commodity.metals", "price": 79, "opening": 49, "target": 95, "capacity": 200, "supply": 0, "demand": 82 },
+        { "item": "commodity.chips", "price": 240, "opening": 41, "target": 90, "capacity": 190, "supply": 0, "demand": 58, "freightDays": 920 }
+      ]
+    }
+  ],
+  "products": [
+    {
+      "id": "commodity.methane",
+      "name": "Liquid Methane",
+      "detail": "Stillwater chills lake gas for Callisto’s polymer works. Load it in a gas carrier. It shares insulated tank space with liquid helium.",
+      "space": 1,
+      "target": 265,
+      "capacity": 610,
+      "storage": "cryogenic",
+      "markets": [
+        { "station": "station.mercury-helios-forge", "price": 77, "opening": 223, "supply": 10, "demand": 102 },
+        { "station": "station.venus-aerostat-exchange", "price": 78, "opening": 202, "supply": 0, "demand": 133 },
+        { "station": "station.earth-luna-gateway", "price": 67, "opening": 211, "supply": 20, "demand": 100 },
+        { "station": "station.mars-arcadia-exchange", "price": 82, "opening": 193, "supply": 0, "demand": 161 },
+        { "station": "station.vesta-quiet-works", "price": 72, "opening": 224, "supply": 15, "demand": 136 },
+        { "station": "station.ceres-mining-one", "price": 78, "opening": 196, "supply": 0, "demand": 131 },
+        { "station": "station.callisto-freeport", "price": 90, "opening": 96, "supply": 0, "demand": 120, "freightDays": 920 },
+        { "station": "station.titan-stillwater", "price": 59, "opening": 432, "supply": 0, "demand": 48 },
+        { "station": "station.neptune-far-sound", "price": 86, "opening": 114, "supply": 0, "demand": 338 }
+      ]
+    },
+    {
+      "id": "commodity.helium",
+      "name": "Liquid Helium",
+      "detail": "Far Sound separates helium for Titan’s cold plant and the lithography shops. Loads share the gas carrier’s insulated tanks with methane.",
+      "space": 1,
+      "target": 250,
+      "capacity": 575,
+      "storage": "cryogenic",
+      "markets": [
+        { "station": "station.mercury-helios-forge", "price": 114, "opening": 186, "supply": 0, "demand": 158 },
+        { "station": "station.venus-aerostat-exchange", "price": 109, "opening": 200, "supply": 0, "demand": 130 },
+        { "station": "station.earth-luna-gateway", "price": 111, "opening": 195, "supply": 0, "demand": 136 },
+        { "station": "station.mars-arcadia-exchange", "price": 134, "opening": 132, "supply": 0, "demand": 237 },
+        { "station": "station.vesta-quiet-works", "price": 113, "opening": 202, "supply": 0, "demand": 86 },
+        { "station": "station.ceres-mining-one", "price": 118, "opening": 163, "supply": 0, "demand": 194 },
+        { "station": "station.callisto-freeport", "price": 122, "opening": 110, "supply": 0, "demand": 306 },
+        { "station": "station.titan-stillwater", "price": 125, "opening": 99, "supply": 0, "demand": 213, "freightDays": 850 },
+        { "station": "station.neptune-far-sound", "price": 73, "opening": 476, "supply": 0, "demand": 63 }
+      ]
+    },
+    {
+      "id": "commodity.film",
+      "name": "Polymer Film",
+      "detail": "Callisto turns Titan methane into rolls of filter membrane. A dry hold can supply Far Sound’s helium separators or the shore crews at Stillwater.",
+      "space": 2,
+      "target": 100,
+      "capacity": 220,
+      "markets": [
+        { "station": "station.mercury-helios-forge", "price": 121, "opening": 72, "supply": 0, "demand": 52 },
+        { "station": "station.venus-aerostat-exchange", "price": 125, "opening": 55, "supply": 0, "demand": 81 },
+        { "station": "station.earth-luna-gateway", "price": 108, "opening": 65, "supply": 6, "demand": 70 },
+        { "station": "station.mars-arcadia-exchange", "price": 118, "opening": 68, "supply": 0, "demand": 73 },
+        { "station": "station.vesta-quiet-works", "price": 119, "opening": 71, "supply": 0, "demand": 88 },
+        { "station": "station.ceres-mining-one", "price": 128, "opening": 59, "supply": 0, "demand": 82 },
+        { "station": "station.callisto-freeport", "price": 99, "opening": 149, "supply": 0, "demand": 35 },
+        { "station": "station.titan-stillwater", "price": 126, "opening": 50, "supply": 0, "demand": 98 },
+        { "station": "station.neptune-far-sound", "price": 140, "opening": 48, "supply": 0, "demand": 90, "freightDays": 930 }
+      ]
+    },
+    {
+      "id": "commodity.pumps",
+      "name": "Cryopumps",
+      "detail": "Triton engineers assemble pumps from helium and refined metal at Far Sound. Ship these sealed cases to Titan or the Jovian yard in an ordinary hold.",
+      "space": 3,
+      "target": 66,
+      "capacity": 155,
+      "markets": [
+        { "station": "station.mercury-helios-forge", "price": 219, "opening": 51, "supply": 0, "demand": 40 },
+        { "station": "station.venus-aerostat-exchange", "price": 230, "opening": 46, "supply": 0, "demand": 55 },
+        { "station": "station.earth-luna-gateway", "price": 215, "opening": 54, "supply": 12, "demand": 45 },
+        { "station": "station.mars-arcadia-exchange", "price": 223, "opening": 48, "supply": 0, "demand": 49 },
+        { "station": "station.vesta-quiet-works", "price": 228, "opening": 40, "supply": 0, "demand": 69 },
+        { "station": "station.ceres-mining-one", "price": 223, "opening": 41, "supply": 0, "demand": 60 },
+        { "station": "station.callisto-freeport", "price": 243, "opening": 31, "supply": 0, "demand": 85 },
+        { "station": "station.titan-stillwater", "price": 250, "opening": 28, "supply": 0, "demand": 91 },
+        { "station": "station.neptune-far-sound", "price": 193, "opening": 108, "supply": 0, "demand": 16 }
+      ]
+    }
+  ],
+  "recipes": [
+    {
+      "id": "outer.stillwater",
+      "name": "Kraken Mare cold plant",
+      "station": "station.titan-stillwater",
+      "inputs": [
+        { "item": "commodity.helium", "units": 2 },
+        { "item": "commodity.bearings", "units": 1 }
+      ],
+      "output": { "item": "commodity.methane", "units": 12 },
+      "batchesMilliPerDay": 45
+    },
+    {
+      "id": "outer.membrane",
+      "name": "Freeport polymer works",
+      "station": "station.callisto-freeport",
+      "inputs": [
+        { "item": "commodity.methane", "units": 4 }
+      ],
+      "output": { "item": "commodity.film", "units": 2 },
+      "batchesMilliPerDay": 85
+    },
+    {
+      "id": "outer.separation",
+      "name": "Far Sound separators",
+      "station": "station.neptune-far-sound",
+      "inputs": [
+        { "item": "commodity.film", "units": 1 },
+        { "item": "commodity.chips", "units": 1 }
+      ],
+      "output": { "item": "commodity.helium", "units": 12 },
+      "batchesMilliPerDay": 52
+    },
+    {
+      "id": "outer.pumps",
+      "name": "Triton pump bench",
+      "station": "station.neptune-far-sound",
+      "inputs": [
+        { "item": "commodity.helium", "units": 3 },
+        { "item": "commodity.metals", "units": 2 }
+      ],
+      "output": { "item": "commodity.pumps", "units": 4 },
+      "batchesMilliPerDay": 25
+    }
+  ],
+  "customers": [
+    {
+      "id": "outer.bearings",
+      "name": "Stillwater pump bearings",
+      "from": "station.vesta-quiet-works",
+      "to": "station.titan-stillwater",
+      "cargo": "commodity.bearings",
+      "quantity": 6,
+      "reserve": 94,
+      "payment": 2090,
+      "days": 242,
+      "earlyDays": 133,
+      "bonus": 455
+    },
+    {
+      "id": "outer.races",
+      "name": "Spindle seals",
+      "from": "station.callisto-freeport",
+      "to": "station.vesta-quiet-works",
+      "cargo": "commodity.film",
+      "quantity": 21,
+      "reserve": 141,
+      "payment": 5540,
+      "days": 248,
+      "earlyDays": 149,
+      "bonus": 920
+    },
+    {
+      "id": "outer.pump",
+      "name": "Intake impellers",
+      "from": "station.callisto-freeport",
+      "to": "station.titan-stillwater",
+      "cargo": "commodity.machinery",
+      "quantity": 2,
+      "reserve": 119,
+      "payment": 2100,
+      "days": 250,
+      "earlyDays": 133,
+      "bonus": 435
+    },
+    {
+      "id": "outer.repair",
+      "name": "Kraken jetty repairs",
+      "from": "station.ceres-mining-one",
+      "to": "station.titan-stillwater",
+      "cargo": "commodity.metals",
+      "quantity": 22,
+      "reserve": 124,
+      "payment": 4480,
+      "days": 349,
+      "earlyDays": 191,
+      "bonus": 1040
+    },
+    {
+      "id": "outer.filters",
+      "name": "Jetty membranes",
+      "from": "station.callisto-freeport",
+      "to": "station.titan-stillwater",
+      "cargo": "commodity.film",
+      "quantity": 10,
+      "reserve": 117,
+      "payment": 2465,
+      "days": 288,
+      "earlyDays": 117,
+      "bonus": 510
+    },
+    {
+      "id": "outer.stores",
+      "name": "Skimmer mess stores",
+      "from": "station.titan-stillwater",
+      "to": "station.neptune-far-sound",
+      "cargo": "commodity.food",
+      "quantity": 4,
+      "reserve": 144,
+      "payment": 2250,
+      "days": 223,
+      "earlyDays": 137,
+      "bonus": 380
+    },
+    {
+      "id": "outer.crates",
+      "name": "Far Sound provisions",
+      "from": "station.earth-luna-gateway",
+      "to": "station.titan-stillwater",
+      "cargo": "commodity.food",
+      "quantity": 14,
+      "reserve": 139,
+      "payment": 3630,
+      "days": 298,
+      "earlyDays": 158,
+      "bonus": 655
+    },
+    {
+      "id": "outer.pressure",
+      "name": "Skimmer regulators",
+      "from": "station.mars-arcadia-exchange",
+      "to": "station.neptune-far-sound",
+      "cargo": "commodity.chips",
+      "quantity": 10,
+      "reserve": 126,
+      "payment": 3900,
+      "days": 260,
+      "earlyDays": 134,
+      "bonus": 705
+    },
+    {
+      "id": "outer.polymer",
+      "name": "Far Sound filter rolls",
+      "from": "station.callisto-freeport",
+      "to": "station.neptune-far-sound",
+      "cargo": "commodity.film",
+      "quantity": 14,
+      "reserve": 119,
+      "payment": 3790,
+      "days": 348,
+      "earlyDays": 176,
+      "bonus": 745
+    },
+    {
+      "id": "outer.rolls",
+      "name": "Triton spares depot",
+      "from": "station.callisto-freeport",
+      "to": "station.neptune-far-sound",
+      "cargo": "commodity.film",
+      "quantity": 35,
+      "reserve": 147,
+      "payment": 8850,
+      "days": 390,
+      "earlyDays": 252,
+      "bonus": 1710
+    },
+    {
+      "id": "outer.skiff",
+      "name": "Intake service reels",
+      "from": "station.titan-stillwater",
+      "to": "station.neptune-far-sound",
+      "cargo": "commodity.fuel",
+      "quantity": 22,
+      "reserve": 205,
+      "payment": 3020,
+      "days": 344,
+      "earlyDays": 191,
+      "bonus": 800
+    },
+    {
+      "id": "outer.belt-pumps",
+      "name": "Belt vacuum retrofit",
+      "from": "station.neptune-far-sound",
+      "to": "station.ceres-mining-one",
+      "cargo": "commodity.pumps",
+      "quantity": 32,
+      "reserve": 133,
+      "payment": 17250,
+      "days": 390,
+      "earlyDays": 278,
+      "bonus": 2450
+    },
+    {
+      "id": "outer.luna",
+      "name": "Luna circulation pumps",
+      "from": "station.neptune-far-sound",
+      "to": "station.earth-luna-gateway",
+      "cargo": "commodity.pumps",
+      "quantity": 12,
+      "reserve": 105,
+      "payment": 5140,
+      "days": 317,
+      "earlyDays": 192,
+      "bonus": 685
+    },
+    {
+      "id": "outer.head",
+      "name": "Pier vacuum pumps",
+      "from": "station.neptune-far-sound",
+      "to": "station.titan-stillwater",
+      "cargo": "commodity.pumps",
+      "quantity": 4,
+      "reserve": 93,
+      "payment": 2380,
+      "days": 235,
+      "earlyDays": 85,
+      "bonus": 460
+    },
+    {
+      "id": "outer.spares",
+      "name": "Cold store rebuild",
+      "from": "station.neptune-far-sound",
+      "to": "station.callisto-freeport",
+      "cargo": "commodity.pumps",
+      "quantity": 9,
+      "reserve": 104,
+      "payment": 3670,
+      "days": 310,
+      "earlyDays": 189,
+      "bonus": 715
+    },
+    {
+      "id": "outer.metal",
+      "name": "Compressor castings",
+      "from": "station.ceres-mining-one",
+      "to": "station.neptune-far-sound",
+      "cargo": "commodity.metals",
+      "quantity": 14,
+      "reserve": 124,
+      "payment": 3330,
+      "days": 303,
+      "earlyDays": 171,
+      "bonus": 725
+    },
+    {
+      "id": "outer.samples",
+      "name": "Triton sample post",
+      "from": "station.neptune-far-sound",
+      "to": "station.callisto-freeport",
+      "cargo": "commodity.mail",
+      "quantity": 7,
+      "reserve": 89,
+      "payment": 1910,
+      "days": 189,
+      "earlyDays": 60,
+      "bonus": 355
+    },
+    {
+      "id": "outer.telemetry",
+      "name": "Flight recorder priority",
+      "from": "station.neptune-far-sound",
+      "to": "station.titan-stillwater",
+      "cargo": "commodity.mail",
+      "quantity": 10,
+      "reserve": 123,
+      "payment": 2180,
+      "days": 80,
+      "earlyDays": 46,
+      "bonus": 710,
+      "requires": [
+        "secureMail"
+      ]
+    },
+    {
+      "id": "outer.survey",
+      "name": "Mare survey bags",
+      "from": "station.titan-stillwater",
+      "to": "station.callisto-freeport",
+      "cargo": "commodity.mail",
+      "quantity": 6,
+      "reserve": 93,
+      "payment": 1710,
+      "days": 213,
+      "earlyDays": 75,
+      "bonus": 310
+    },
+    {
+      "id": "outer.tugs",
+      "name": "Freeport tug reserve",
+      "from": "station.titan-stillwater",
+      "to": "station.callisto-freeport",
+      "cargo": "commodity.fuel",
+      "quantity": 24,
+      "reserve": 210,
+      "payment": 3040,
+      "days": 303,
+      "earlyDays": 175,
+      "bonus": 675
+    },
+    {
+      "id": "outer.cold",
+      "name": "Stillwater cooling loop",
+      "from": "station.neptune-far-sound",
+      "to": "station.titan-stillwater",
+      "cargo": "commodity.helium",
+      "quantity": 78,
+      "reserve": 340,
+      "payment": 15320,
+      "days": 327,
+      "earlyDays": 201,
+      "bonus": 2550,
+      "requires": [
+        "cryogenic"
+      ]
+    },
+    {
+      "id": "outer.accumulator",
+      "name": "Winter refrigeration reserve",
+      "from": "station.neptune-far-sound",
+      "to": "station.titan-stillwater",
+      "cargo": "commodity.helium",
+      "quantity": 202,
+      "reserve": 491,
+      "payment": 42400,
+      "days": 418,
+      "earlyDays": 281,
+      "bonus": 6050,
+      "requires": [
+        "cryogenic"
+      ]
+    },
+    {
+      "id": "outer.etching",
+      "name": "Arcadia chip line coolant",
+      "from": "station.neptune-far-sound",
+      "to": "station.mars-arcadia-exchange",
+      "cargo": "commodity.helium",
+      "quantity": 68,
+      "reserve": 331,
+      "payment": 15430,
+      "days": 326,
+      "earlyDays": 182,
+      "bonus": 3025,
+      "requires": [
+        "cryogenic"
+      ]
+    },
+    {
+      "id": "outer.yard",
+      "name": "Jovian cold storage",
+      "from": "station.neptune-far-sound",
+      "to": "station.callisto-freeport",
+      "cargo": "commodity.helium",
+      "quantity": 184,
+      "reserve": 475,
+      "payment": 41700,
+      "days": 403,
+      "earlyDays": 265,
+      "bonus": 5520,
+      "requires": [
+        "cryogenic"
+      ]
+    },
+    {
+      "id": "outer.poly-feed",
+      "name": "Freeport polymer feed",
+      "from": "station.titan-stillwater",
+      "to": "station.callisto-freeport",
+      "cargo": "commodity.methane",
+      "quantity": 80,
+      "reserve": 329,
+      "payment": 13000,
+      "days": 312,
+      "earlyDays": 197,
+      "bonus": 1860,
+      "requires": [
+        "cryogenic"
+      ]
+    },
+    {
+      "id": "outer.poly-season",
+      "name": "Jovian cracking season",
+      "from": "station.titan-stillwater",
+      "to": "station.callisto-freeport",
+      "cargo": "commodity.methane",
+      "quantity": 210,
+      "reserve": 490,
+      "payment": 37600,
+      "days": 413,
+      "earlyDays": 283,
+      "bonus": 4780,
+      "requires": [
+        "cryogenic"
+      ]
+    },
+    {
+      "id": "outer.buffer",
+      "name": "Freeport methane relay",
+      "from": "station.callisto-freeport",
+      "to": "station.neptune-far-sound",
+      "cargo": "commodity.methane",
+      "quantity": 78,
+      "reserve": 333,
+      "payment": 15400,
+      "days": 372,
+      "earlyDays": 213,
+      "bonus": 2190,
+      "requires": [
+        "cryogenic"
+      ]
+    },
+    {
+      "id": "outer.reserve",
+      "name": "Skimmer propellant feed",
+      "from": "station.titan-stillwater",
+      "to": "station.neptune-far-sound",
+      "cargo": "commodity.methane",
+      "quantity": 76,
+      "reserve": 326,
+      "payment": 12140,
+      "days": 318,
+      "earlyDays": 195,
+      "bonus": 2590,
+      "requires": [
+        "cryogenic"
+      ]
+    },
+    {
+      "id": "outer.skimmer",
+      "name": "Triton winter reserve",
+      "from": "station.titan-stillwater",
+      "to": "station.neptune-far-sound",
+      "cargo": "commodity.methane",
+      "quantity": 190,
+      "reserve": 472,
+      "payment": 35720,
+      "days": 420,
+      "earlyDays": 269,
+      "bonus": 4600,
+      "requires": [
+        "cryogenic"
+      ]
+    }
+  ]
+}

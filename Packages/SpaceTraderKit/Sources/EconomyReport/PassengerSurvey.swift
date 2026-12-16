@@ -35,7 +35,7 @@ private struct PassengerSample {
     }
 }
 
-private extension Playthrough {
+extension Playthrough {
     mutating func board(_ model: ShipHullDefinition, at port: StationID, seed: UInt64, fitted: Bool = false) {
         state.worldSeed = seed
         state.player.currentStation = port

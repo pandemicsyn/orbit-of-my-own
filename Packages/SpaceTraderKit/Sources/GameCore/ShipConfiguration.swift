@@ -66,6 +66,8 @@ public extension ShipState {
         if let bay = configuration.bay {
             guard catalog.commodities[bay.commodity] != nil, (1...cargoCapacity).contains(bay.capacity) else { return false }
         }
+        guard (catalog.storage(of: configuration.bay) == .cryogenic) == model.capabilities.contains(.cryogenic)
+        else { return false }
         return true
     }
 

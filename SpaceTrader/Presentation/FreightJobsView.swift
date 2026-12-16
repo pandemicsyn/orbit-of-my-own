@@ -221,6 +221,12 @@ struct OpeningDispatch: View {
             ("machinery", "The forge ships four hold units to a crate. Check the weight before you load.")
         case "station.venus-aerostat-exchange":
             ("food", "Cloud-farm pallets go down on the same lifts that bring up our spare parts.")
+        case "station.titan-stillwater":
+            ("methane", "Our cold plant runs on Far Sound helium and Vesta bearings. Callisto buys the methane.")
+        case "station.neptune-far-sound":
+            ("pumps", "Triton crews use our helium to test the pumps. They ship dry, even on a packet.")
+        case "station.vesta-quiet-works":
+            ("bearings", "The spindle turns out close-tolerance bearings for the cold plants and shipyards.")
         case "station.callisto-freeport":
             ("fuel", "Out here the ice crews pack propellant for the long haul back to the Belt.")
         default:

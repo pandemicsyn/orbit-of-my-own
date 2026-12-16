@@ -29,6 +29,20 @@ extension ShippingNetwork {
     /// warehouse reserves only the freight. The ship supplies the cabin.
     var cabinAndLiftJobs: [FreightLane] {
         [
+            FreightLane("The deep intake", id: "cabin.deep-intake", from: titan, to: callisto, cargo: cells,
+                        quantity: 8, reserve: 208, payment: 1_735, days: 221, earlyDays: 87, earlyBonus: 285,
+                        priorityDays: 49, priorityBonus: 495, passenger: .init(
+                            .julesOrtiz, fare: 655,
+                            request: "The tug that laid our intake pipe is going back under the ice. I need a lift to Freeport with eight cells for her.",
+                            arrival: "See the little red light blinking under that jetty? She’s already waiting for us."
+                        )),
+            FreightLane("Weather glass", id: "cabin.weather-glass", from: neptune, to: titan, cargo: mail,
+                        quantity: 5, reserve: 109, payment: 1_860, days: 224, earlyDays: 99, earlyBonus: 265,
+                        priorityDays: 58, priorityBonus: 510, passenger: .init(
+                            .miraSen, fare: 730,
+                            request: "Five pods of recordings from the skimmer. Will you take me to Titan before the next lake crossing?",
+                            arrival: "That first sharp turn in the wind is in every recording. Reva, listen to this."
+                        )),
             FreightLane("Relief engineer", id: .reliefEngineer, from: ceres, to: mars, cargo: water,
                         quantity: 6, reserve: 138, payment: 1_040, days: 158, earlyDays: 40, earlyBonus: 125,
                         priorityDays: 30, priorityBonus: 270, passenger: .init(

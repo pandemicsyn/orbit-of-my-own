@@ -77,7 +77,7 @@ struct FlightDisplay {
         for lot in cargo.cargo {
             let units = (catalog.commodities[lot.commodity]?.cargoUnitsPerItem ?? 1) * lot.quantity
             volume += units
-            if lot.commodity == bay?.commodity { reserved += units }
+            if catalog.accepts(lot.commodity, in: bay) { reserved += units }
         }
         aboard = volume
         dedicated = min(reserved, bay?.capacity ?? 0)
@@ -117,7 +117,7 @@ struct DeckStrip: View {
             if let ship = display.ship, let model = display.model {
                 line(model.displayName, display.assignment)
                 if let bay = ship.configuration.bay {
-                    line(catalog.good(bay.commodity), "\(display.dedicated)/\(bay.capacity)")
+                    line(catalog.bayLabel(bay), "\(display.dedicated)/\(bay.capacity)")
                 } else if model.passengerSeats > 0 {
                     line("Cabin", "\(load.passengerCount)/\(model.passengerSeats)")
                 }

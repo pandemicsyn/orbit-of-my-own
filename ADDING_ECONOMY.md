@@ -26,12 +26,23 @@ Start with [the Arcadia module](Packages/SpaceTraderKit/Sources/GameContent/Reso
 
 ## Install and validate
 
-1. Place a file named like **Economy-020-Castings.json** next to Arcadia. The package discovers prefixed JSON resources in lexical order. Give the module a new ID. Use lowercase letters, digits, dots and hyphens. References must resolve in this file or earlier content.
+1. Place a file named like **Economy-030-Castings.json** next to Arcadia. The package discovers prefixed JSON resources in lexical order. Give the module a new ID. Use lowercase letters, digits, dots and hyphens. References must resolve in this file or earlier content.
 2. Add products, producers and buyers independently. All three arrays must be present. Omit unused optional fields. Empty modules, unknown keys, duplicate IDs, missing ports, circular single recipes, invalid storage and incompatible jobs fail validation. [GameCatalog.addingEconomy](Packages/SpaceTraderKit/Sources/GameCore/EconomyModule.swift) accepts data and returns a validated copy. A failed mount leaves the original catalog unchanged.
-3. Ship additive releases in order. A module that adds goods records a warehouse expansion for new and existing careers. Keep previously published expansion order, IDs and meanings stable. Price and rate edits apply to live stock. Opening quantities seed only a new listing. Changing these quantities never refills an established warehouse. A rename, removal or changed expansion order needs a migration.
+3. Ship additive releases in order. A module that adds goods or ports records a warehouse expansion for new and existing careers. Keep previously published expansion order, IDs and meanings stable. Price and rate edits apply to live stock. Opening quantities seed only a new listing. Changing these quantities never refills an established warehouse. A rename, removal or changed expansion order needs a migration.
 4. Run the checks below. Inspect **Exchange → Supply chain** and the relevant freight boards. New products can use the shared charter crate. A custom image belongs in the asset catalog and [icon map](Packages/SpaceTraderKit/Sources/GameContent/AssetManifest.swift).
 
 These are bundled game definitions. To add a permanent business in one running career, use the bounded [industry charter](ORBIT_SETTLEMENTS.md#the-cold-chain) and the existing rehearsal and approval tools. A player save or an MCP connection cannot load arbitrary executable code through this interface.
+
+## Add a port or a tank product
+
+[Economy-020-Outer.json](Packages/SpaceTraderKit/Sources/GameContent/Resources/Economy-020-Outer.json) opens Titan and Neptune together. It has two jobs in sequence.
+
+1. Register the destination, orbit, services and artwork in GameContent. Leave the station’s market rules empty. In the module’s optional **ports** array, supply its station ID and exactly one **listings** row per existing product. Every row specifies item, price, opening, target, capacity, supply, demand and optionally freightDays. A station enters circulation at this step. Earlier files stay unchanged.
+2. List each new product in **products** with one price and flow for every open station, including the ones just opened. Then add its recipes and customers. On an old save, [MarketExpansion](Packages/SpaceTraderKit/Sources/GameCore/MarketExpansion.swift) applies only the missing revisions. A product already introduced by the captain’s own industrial charter also gets inventory at the new port.
+
+**Storage.** Omit `storage` for ordinary cargo. Use `"storage": "cryogenic"` for a product that needs an insulated bay. The gas carriers use methane as their reference product. The game matches every product sharing that storage type, counts the sum of their volumes and keeps all of it out of general space. For a new gas, reuse this type. For a different physical constraint, add a storage type and compatible equipment before authoring new missions.
+
+**Authoring checks.** [EconomyModuleTests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/EconomyModuleTests.swift) adds a two-unit test gas using data alone and rejects a misspelled type, a fleet without tanks and duplicate or missing listing rows. [OuterSystemTests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/OuterSystemTests.swift) covers overlapping tanks, signed flights, automatic trading, old careers and a stalled separator.
 
 ## Units
 
@@ -49,11 +60,12 @@ Event boundaries, stock watches, settlement inspections, travel forecasts and of
 ## Reproduce the checks
 
 ~~~sh
-swift test --package-path Packages/SpaceTraderKit --filter 'EconomyModuleTests|StandingOrdersTests|MarketClearingTests'
+swift test --package-path Packages/SpaceTraderKit --filter 'EconomyModuleTests|StandingOrdersTests|MarketClearingTests|OuterSystemTests'
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --supply
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --standing
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --outer
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --network --events
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression --worlds 3
 ~~~
 
-The supply survey prints all ports on five dates. Flow columns use thousandths per game day. The standing survey starts signed careers, completes the opening delivery, grants a 50-flight limit, then reconciles 14 real days from a local checkpoint. It reports interruptions alongside completions. Neither command reads a player’s save.
+The supply survey prints all ports on five dates. Flow columns use thousandths per game day. The standing survey starts signed careers, completes the opening delivery, grants a 50-flight limit, then reconciles 14 real days from a local checkpoint. It reports interruptions alongside completions. The outer survey checks loaded timetables on 142 dates, then flies both carriers from both ports in six worlds of different ages. The report uses disposable checkpoints throughout.

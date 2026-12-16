@@ -57,6 +57,13 @@ extension MarketState {
     }
 }
 
+/// Local to one comparison of unsigned loads from a fixed game snapshot.
+/// A cargo change can move the intercept even on the same route.
+struct SpotArrival: Hashable {
+    let port: StationID
+    let departure, arrival: GameTime
+}
+
 public extension GameState {
     func arrivalBids(catalog: GameCatalog) throws -> [CargoSale] {
         guard let last = dockedReceipt, last.journey.destination == player.currentStation,
@@ -70,6 +77,15 @@ public extension GameState {
     func forecast(
         _ quote: TransferQuote, catalog: GameCatalog, offer: FreightOffer? = nil, cabin: CabinReservation? = nil,
         keepCargo: Bool = false
+    ) throws -> VoyageForecast {
+        var arrivals: [SpotArrival: MarketState]?
+        return try forecast(quote, catalog: catalog, offer: offer, cabin: cabin, keepCargo: keepCargo,
+                            spotArrivals: &arrivals)
+    }
+
+    internal func forecast(
+        _ quote: TransferQuote, catalog: GameCatalog, offer: FreightOffer?, cabin: CabinReservation? = nil,
+        keepCargo: Bool = false, spotArrivals: inout [SpotArrival: MarketState]?
     ) throws -> VoyageForecast {
         let departure = GameTime(elapsedSeconds: quote.departureElapsedSeconds)
         let arrival = GameTime(elapsedSeconds: quote.arrivalElapsedSeconds)
@@ -100,34 +116,11 @@ public extension GameState {
         var sales: [CargoSale] = []
         // A passenger-only flight leaves the destination warehouse untouched.
         if !keepCargo || offer != nil {
-            let changes = announcedChanges(through: arrival, excluding: offer, catalog: catalog)
-            var warehouse = try target.projected(to: departure, changes: changes, catalog: catalog, events: liveEvents)
-            if let offer {
-                do {
-                    var projected = self
-                    projected.markets[destination] = warehouse
-                    if let pickup = markets[origin], !changes.isEmpty || pickup.settlement?.nextReview != nil {
-                        projected.markets[origin] = try pickup.projected(to: departure, changes: changes, catalog: catalog, events: liveEvents)
-                    }
-                    guard offer.destination == destination else {
-                        throw CommandRejection(.offerUnavailable, "This job is bound for another port.")
-                    }
-                    try projected.checkReservation(offer, at: departure, catalog: catalog)
-                    guard arrival <= offer.dueAt else {
-                        throw CommandRejection(.deadlineMissed, "This flight would miss the delivery deadline.")
-                    }
-                    contract = offer
-                } catch let error as CommandRejection {
-                    issue = error
-                }
-            }
-            let pending = contract == nil && offer != nil
-                ? announcedChanges(through: arrival, excluding: nil, catalog: catalog) : changes
-            if contract == nil && offer != nil && changes != pending {
-                warehouse = try target.projected(to: departure, changes: pending, catalog: catalog, events: liveEvents)
-            }
-            warehouse = try warehouse.projected(to: arrival, changes: pending, catalog: catalog,
-                                                reservation: contract, events: liveEvents)
+            let buyer = try projectedBuyer(at: target, from: origin, departure: departure, arrival: arrival,
+                                           offer: offer, catalog: catalog, spotArrivals: &spotArrivals)
+            var warehouse = buyer.market
+            contract = buyer.contract
+            issue = buyer.issue
             if let delivery = try warehouse.deliver(contract, from: &ship, catalog: catalog) { sales.append(delivery) }
             if !keepCargo {
                 sales += try warehouse.spotSales(from: ship, upTo: ship.cargo, catalog: catalog)
@@ -152,5 +145,49 @@ public extension GameState {
             elapsedSeconds: arrival.elapsedSeconds - currentTime.elapsedSeconds, contractIssue: issue,
             singleSpotListing: singleSpotListing
         )
+    }
+
+    private func projectedBuyer(
+        at target: MarketState, from origin: StationID, departure: GameTime, arrival: GameTime,
+        offer: FreightOffer?, catalog: GameCatalog, spotArrivals: inout [SpotArrival: MarketState]?
+    ) throws -> (market: MarketState, contract: FreightOffer?, issue: CommandRejection?) {
+        // A contract can change both the industry calendar and the space reserved
+        // at the buyer. Only spot loads share the unmodified arrival inventory.
+        let destination = target.station
+        let key = SpotArrival(port: destination, departure: departure, arrival: arrival)
+        if offer == nil, let buyer = spotArrivals?[key] { return (buyer, nil, nil) }
+
+        var contract: FreightOffer?
+        var issue: CommandRejection?
+        let changes = announcedChanges(through: arrival, excluding: offer, catalog: catalog)
+        var warehouse = try target.projected(to: departure, changes: changes, catalog: catalog, events: liveEvents)
+        if let offer {
+            do {
+                var projected = self
+                projected.markets[destination] = warehouse
+                if let pickup = markets[origin], !changes.isEmpty || pickup.settlement?.nextReview != nil {
+                    projected.markets[origin] = try pickup.projected(to: departure, changes: changes, catalog: catalog, events: liveEvents)
+                }
+                guard offer.destination == destination else {
+                    throw CommandRejection(.offerUnavailable, "This job is bound for another port.")
+                }
+                try projected.checkReservation(offer, at: departure, catalog: catalog)
+                guard arrival <= offer.dueAt else {
+                    throw CommandRejection(.deadlineMissed, "This flight would miss the delivery deadline.")
+                }
+                contract = offer
+            } catch let error as CommandRejection {
+                issue = error
+            }
+        }
+        let pending = contract == nil && offer != nil
+            ? announcedChanges(through: arrival, excluding: nil, catalog: catalog) : changes
+        if contract == nil && offer != nil && changes != pending {
+            warehouse = try target.projected(to: departure, changes: pending, catalog: catalog, events: liveEvents)
+        }
+        warehouse = try warehouse.projected(to: arrival, changes: pending, catalog: catalog,
+                                            reservation: contract, events: liveEvents)
+        if offer == nil { spotArrivals?[key] = warehouse }
+        return (warehouse, contract, issue)
     }
 }

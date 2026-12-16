@@ -27,7 +27,7 @@ struct HoldList: View {
             ResourceGauge(value: volume, capacity: dock.ship.cargoCapacity, color: PortPalette.good)
             if let bay = dock.ship.configuration.bay {
                 AccountLine("General space free", "\(dock.catalog.availableVolume(on: dock.ship)) units")
-                AccountLine("\(dock.catalog.good(bay.commodity)) only", "\(bay.capacity) units reserved")
+                AccountLine("\(dock.catalog.bayLabel(bay)) only", "\(bay.capacity) units reserved")
             }
             if dock.seats > 0 {
                 Button { dock.show(.cabin) } label: {

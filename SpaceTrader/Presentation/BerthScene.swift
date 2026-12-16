@@ -83,9 +83,9 @@ final class BerthArt {
             return texture(AssetManifest.ceresHoist, CGRect(x: 23, y: 921, width: 1208, height: 307))
         }
         if let cached = loads[item] { return cached }
+        if let cases = AssetManifest.cargoCases[item] { return texture(cases) }
         let corner: (CGFloat, CGFloat)
         switch item.rawValue {
-        case CommodityID.bearings.rawValue: return texture(AssetManifest.bearingCases)
         case "commodity.water": corner = (37, 73)
         case "commodity.fuel": corner = (779, 73)
         case "commodity.food": corner = (37, 379)

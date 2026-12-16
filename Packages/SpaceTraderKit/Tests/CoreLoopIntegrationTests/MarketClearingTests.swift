@@ -107,9 +107,12 @@ struct MarketClearingTests {
                 if listing.stock == 0 { exhausted.append(port.rawValue + "/" + good.rawValue) }
             }
         }
-        // Arcadia intentionally uses wafers faster than background freight.
-        // Every other listing should still have a full unit on the shelf.
-        #expect(exhausted == ["station.mars-arcadia-exchange/commodity.silicon"])
+        // These four factories use an input faster than outside freight
+        // replaces it. All other listings should retain a whole unit.
+        #expect(exhausted.sorted() == [
+            "station.callisto-freeport/commodity.methane", "station.mars-arcadia-exchange/commodity.silicon",
+            "station.neptune-far-sound/commodity.film", "station.titan-stillwater/commodity.helium"
+        ])
         let distant = handler.transition(for: .advanceTime(to: GameTime(elapsedSeconds: .max)), from: pieces, catalog: scenario.catalog)
         #expect(distant.result.wasAccepted)
         #expect(distant.state.currentTime.elapsedSeconds == Int64.max)

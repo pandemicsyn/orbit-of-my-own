@@ -1,8 +1,8 @@
 # The civilian fleet
 
-Open [the configurator](index.html) in a browser with this checkout intact. It starts on the Pelagic Petrel. The offline viewer covers the 13 factory hulls. The [Vesper](#export-one-wire-design) is a separate optional design in the game. Open **Ship plans** from the Hangar or Shipyard for the native inspector. The offline viewer also works without the game.
+Open [the configurator](index.html) in a browser with this checkout intact. It starts on the Pelagic Petrel. The offline viewer covers the 15 factory hulls. The [Vesper](#export-one-wire-design) is a separate optional design in the game. Open **Ship plans** from the Hangar or Shipyard for the native inspector. The offline viewer also works without the game.
 
-[![Thirteen civilian ship profiles grouped by builder](Fleet.png)](index.html)
+[![Fifteen civilian ship profiles grouped by builder](Fleet.png)](index.html)
 
 ## Reviewing a ship
 
@@ -31,6 +31,8 @@ The **Petrel** is a touring cutter. Its raised wheelhouse looks over the lounge.
 
 The [Tern](../Tern/README.md) carries four local passengers. The Manta has eight passenger bunks in two facing banks, a lounge and a clear space between its booms. Its system rides on the upper boom and the utility follows the gallery sill. The Skiff puts its sample bench above the sealed cold store. The Sounding keeps both crew decks forward of the four carriers and suspends the utility below the bow.
 
+[Narwhal and Leviathan](OUTER.md) carry two grades of cryogenic cargo. Narwhal keeps the long vacuum jackets low over the keel. Leviathan suspends five vertical cassettes under a transfer deck. Each has its own pressure section, power hardware, attachment points and utilities.
+
 ### Caldera Heavy Industries
 
 The Yoke leaves the entire sling open between its jaws. The Gantry keeps both traveling skips under the beam. Their fixed equipment rides to either side of the moving load. The Massif carries the system below the aft bin and the utility below the forward bin. All three bin mouths stay clear. The Massif uses the loaded stock painting for this study.
@@ -38,7 +40,7 @@ The Yoke leaves the entire sling open between its jaws. The Gantry keeps both tr
 ## Files and assumptions
 
 - [The catalog](catalog.js) freezes the values in [ShippingNetwork](../../../Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift), [ShipSystems](../../../Packages/SpaceTraderKit/Sources/GameCore/ShipSystems.swift), [PortServices](../../../Packages/SpaceTraderKit/Sources/GameCore/PortServices.swift) and [Shipyard](../../../Packages/SpaceTraderKit/Sources/GameCore/Shipyard.swift). The quote covers a first installation with new parts at list price. The hull, discounts and owned equipment are excluded. Hold includes reserved space. Fuel rate is relative to the stock hull. Availability, career gates, cargo and tank fill are outside the study. The Cicada shows current Meridian equipment. Its retained legacy parts are excluded.
-- [Art](Art) contains 46 factory PNGs and four Vesper drawings generated with OpenAI ImageGen. [The prompt log](prompts.json) records each selected prompt and the ordered references relative to the project root. The key is the path under `Art` without `.png`. The Manta and Massif use their [archived stock drawings](../../Archive/Hulls) directly. The approved Tern uses its original [drawings and prompts](../Tern/PROMPTS.md) and renderer.
+- [Art](Art) contains 54 factory PNGs and four Vesper drawings generated with OpenAI ImageGen. [The prompt log](prompts.json) records each selected prompt and the ordered references relative to the project root. The `drawing` field gives the path under `Art` without `.png`. The Manta and Massif use their [archived stock drawings](../../Archive/Hulls) directly. The approved Tern uses its original [drawings and prompts](../Tern/PROMPTS.md) and renderer.
 - Each new `stock.png` is the fixed reference. `a.png` supplies the first builder system and freight hardware. `b.png` supplies the second system and auxiliary tank. Each includes the surrounding ship so the artist can follow the perspective and light. `deck.png` shows the inhabited section. The full donor images are working drawings. View the assembled results in the configurator.
 - [Registration and room coordinates](plates.js) use untrimmed stock pixels. Each layer has a source, scale in X and Y, translation in X and Y, and one or more outlines on the stock drawing. [The renderer](renderer.js) replaces only these regions. The fixed frame allows projecting parts while the pressure section stays within the silhouette. [Ceres](ceres.js) uses the framed coordinates for the support heads at Mining One.
 
@@ -79,4 +81,4 @@ node verify.mjs
 node sheets.mjs
 ```
 
-The WebP build keeps the original dimensions. `--inline` makes a smaller, theme-aware copy for an embedded reader. Pass a specific bundled HTML path to `verify.mjs` to check that edition. It checks each of the 117 combinations, pressure sections, independent mount masks, room selection, dock contacts, price displays, navigation and six viewport widths. The [sheet exporter](sheets.mjs) writes `Fleet.png` and a linked 14-page `Fleet-sheets.pdf`.
+The WebP build keeps the original dimensions. `--inline` makes a smaller, theme-aware copy for an embedded reader. Pass a specific bundled HTML path to `verify.mjs` to check that edition. It checks each of the 135 combinations, pressure sections, independent mount masks, room selection, dock contacts, price displays, navigation and six viewport widths. The [sheet exporter](sheets.mjs) writes `Fleet.png` and a linked 16-page `Fleet-sheets.pdf`.

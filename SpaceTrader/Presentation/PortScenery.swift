@@ -19,6 +19,8 @@ extension PortInterior {
         case .aerostat: SKColor(red: 0.88, green: 0.49, blue: 0.17, alpha: 1)
         case .helios: SKColor(red: 0.77, green: 0.28, blue: 0.045, alpha: 1)
         case .quiet: SKColor(red: 0.37, green: 0.24, blue: 0.52, alpha: 1)
+        case .stillwater: SKColor(red: 0.87, green: 0.34, blue: 0.08, alpha: 1)
+        case .farSound: SKColor(red: 0.16, green: 0.27, blue: 0.76, alpha: 1)
         case .freeport: SKColor(red: 0.06, green: 0.36, blue: 0.67, alpha: 1)
         }
     }
@@ -46,6 +48,17 @@ extension PortInterior {
             return city.opening([[(283, 193), (346, 133), (1594, 133), (1657, 193),
                                   (1657, 436), (1597, 495), (345, 495), (283, 436)]],
                                 depth: 1, name: "basin")
+        case .stillwater:
+            return city.opening([[(160, 209), (204, 132), (249, 107), (1637, 107), (1643, 194),
+                                  (1610, 260), (1504, 298), (1504, 450), (1450, 488), (585, 488),
+                                  (160, 400)]], depth: 1, name: "refinery")
+        case .farSound:
+            return city.opening([[(274, 166), (360, 87), (546, 87), (546, 104), (646, 104),
+                                  (646, 87), (766, 87), (766, 108), (858, 108), (858, 87),
+                                  (1154, 88), (1154, 115), (1255, 115), (1255, 93), (1547, 100),
+                                  (1648, 156), (1709, 260), (1730, 371), (1701, 473),
+                                  (1640, 541), (301, 541), (229, 469), (218, 335)]],
+                                depth: 1, name: "collectionBay")
         case .freeport:
             return city.opening([[(421, 190), (561, 118), (680, 44), (1371, 44), (1568, 181),
                                   (1575, 253), (1374, 384), (591, 350), (402, 244)]],
@@ -99,6 +112,8 @@ final class PortScenery {
         case .aerostat: Aerostat(art: art, city: city, exterior: exterior)
         case .helios: Helios(art: art, city: city)
         case .quiet: QuietWorks(art: art, city: city, exterior: exterior)
+        case .stillwater: Stillwater(art: art, city: city)
+        case .farSound: FarSound(art: art, city: city, exterior: exterior)
         case .freeport: Freeport(art: art, city: city, exterior: exterior)
         }
         traffic = PortTraffic(art: art, exterior: exterior, interior: interior)
@@ -112,6 +127,8 @@ final class PortScenery {
         case .aerostat: (405, 1370)
         case .helios: (93, 1550)
         case .quiet: (405, 1420)
+        case .stillwater: (405, 1610)
+        case .farSound: (716, 1560)
         case .freeport: (93, 1390)
         case .ceres: (93, 1270)
         }
@@ -132,7 +149,7 @@ final class PortScenery {
                           CGRect(x: 0, y: 369, width: 602, height: 518)
         let right = mine ? CGRect(x: 972, y: 345, width: 564, height: 484) :
                            CGRect(x: 1122, y: 369, width: 652, height: 518)
-        let guardRail = interior == .quiet
+        let guardRail = [.quiet, .stillwater, .farSound].contains(interior)
         nearLeft = art.sprite(interior.wings, guardRail ? CGRect(x: 0, y: 445, width: 683, height: 442) : left, width: mine ? 402 : 360,
                               parent: foreground, depth: 0, name: "foreground.left")
         nearLeft.anchorPoint = CGPoint(x: 0, y: 0)

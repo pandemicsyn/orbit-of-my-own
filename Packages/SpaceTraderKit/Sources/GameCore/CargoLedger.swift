@@ -23,28 +23,62 @@ public struct CargoBasis: Codable, Equatable, Sendable {
 }
 
 extension GameCatalog {
-    func checkedVolume(of ship: ShipState) throws -> Int {
-        var volume = 0
+    public func storage(of bay: CargoBay?) -> CargoStorage? {
+        bay.flatMap { commodities[$0.commodity]?.storage }
+    }
+
+    public func bayLabel(_ bay: CargoBay) -> String {
+        storage(of: bay)?.title ?? commodities[bay.commodity]?.displayName ?? "Cargo"
+    }
+
+    /// Checks the required equipment regardless of remaining volume.
+    /// A ship can carry dry cargo even if it has no dedicated bay.
+    public func hasStorage(for item: CommodityID, in bay: CargoBay?) -> Bool {
+        guard let good = commodities[item] else { return false }
+        return good.storage == nil || good.storage == storage(of: bay)
+    }
+
+    public func accepts(_ item: CommodityID, in bay: CargoBay?) -> Bool {
+        guard let bay else { return false }
+        if let type = storage(of: bay) { return commodities[item]?.storage == type }
+        return bay.commodity == item
+    }
+
+    /// The same split controls spot trades, loading orders, route trials,
+    /// cabin baggage, rescue capacity and the signed flight's manifest.
+    public struct Stowage: Equatable, Sendable {
+        public let units, reserved, generalFree, reservedFree: Int
+    }
+
+    public func stowage(of ship: ShipState) throws -> Stowage {
         let bay = ship.configuration.bay
-        var general = 0
-        var value = 0
+        let limit = bay?.capacity ?? 0
+        var total = 0, dedicated = 0, value = 0
         for lot in ship.lots {
             guard let item = commodities[lot.commodity], item.id == lot.commodity,
                   item.cargoUnitsPerItem > 0, lot.quantity > 0, lot.unitCost >= 0 else {
                 throw CommandRejection(.invalidState, "Invalid cargo lot or item size.")
             }
-            volume = try checkedCredits(Int128(volume) + Int128(item.cargoUnitsPerItem) * Int128(lot.quantity))
-            if lot.commodity != bay?.commodity {
-                general = try checkedCredits(Int128(general) + Int128(item.cargoUnitsPerItem) * Int128(lot.quantity))
+            let units = Int128(item.cargoUnitsPerItem) * Int128(lot.quantity)
+            total = try checkedCredits(Int128(total) + units)
+            if accepts(item.id, in: bay) {
+                dedicated += Int(units)
+            } else if item.storage != nil {
+                throw CommandRejection(.invalidState, "This ship cannot store \(item.displayName).")
             }
             value = try checkedCredits(Int128(value) + Int128(lot.unitCost) * Int128(lot.quantity))
         }
-        let reserved = bay?.capacity ?? 0
-        guard volume <= ship.cargoCapacity, reserved >= 0, general <= ship.cargoCapacity - reserved else {
+        let reserved = min(limit, dedicated)
+        guard (0...max(0, ship.cargoCapacity)).contains(limit), total <= ship.cargoCapacity,
+              total - reserved <= ship.cargoCapacity - limit,
+              dedicated <= limit || storage(of: bay) == nil else {
             throw CommandRejection(.invalidState, "The hold is over capacity.")
         }
-        return volume
+        return .init(units: total, reserved: reserved, generalFree: ship.cargoCapacity - limit - (total - reserved),
+                     reservedFree: limit - reserved)
     }
+
+    func checkedVolume(of ship: ShipState) throws -> Int { try stowage(of: ship).units }
 
     /// Can this configuration take this job after unloading? Inventory,
     /// cash, distance and deadlines are checked against the live market.
@@ -58,12 +92,12 @@ extension GameCatalog {
 
     /// Passing nil asks for general space (including space for a sealed crate).
     public func availableVolume(on ship: ShipState, for item: CommodityID? = nil) -> Int {
-        guard let used = try? checkedVolume(of: ship) else { return 0 }
-        let free = ship.cargoCapacity - used
-        guard let bay = ship.configuration.bay, bay.commodity != item,
-              let definition = commodities[bay.commodity] else { return free }
-        let filled = ship.cargo[bay.commodity, default: 0] * definition.cargoUnitsPerItem
-        return free - max(0, bay.capacity - filled)
+        guard let used = try? stowage(of: ship) else { return 0 }
+        guard let item else { return used.generalFree }
+        guard hasStorage(for: item, in: ship.configuration.bay) else { return 0 }
+        if commodities[item]?.storage != nil { return used.reservedFree }
+        let compatible = accepts(item, in: ship.configuration.bay)
+        return used.generalFree + (compatible ? used.reservedFree : 0)
     }
 }
 

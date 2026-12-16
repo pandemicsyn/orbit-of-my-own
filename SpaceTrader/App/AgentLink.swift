@@ -200,6 +200,7 @@ final class AgentLink {
                                      "supplyMilliPerDay": book.rule.productionMilliPerDay,
                                      "demandMilliPerDay": book.rule.consumptionMilliPerDay,
                                      "warehouseRoom": book.warehouseRoom, "freightDays": book.rule.freightDays ?? 365]
+                price["storage"] = catalog.commodities[item]?.storage?.rawValue
                 price["baseSupplyMilliPerDay"] = station.marketRules[item]?.productionMilliPerDay
                 price["baseDemandMilliPerDay"] = station.marketRules[item]?.consumptionMilliPerDay
                 price["ask"] = book.ask
@@ -257,7 +258,10 @@ final class AgentLink {
             record["cabin"] = model.design.cabin.rawValue
             record["metres"] = model.design.plan?.metres
             if let bay = model.bay {
-                record["reservedBay"] = ["commodity": bay.commodity.rawValue, "capacity": bay.capacity]
+                var area: Object = ["commodity": bay.commodity.rawValue, "capacity": bay.capacity]
+                area["storage"] = catalog.storage(of: bay)?.rawValue
+                area["accepts"] = catalog.commodities.keys.filter { catalog.accepts($0, in: bay) }.map(\.rawValue).sorted()
+                record["reservedBay"] = area
             }
             record["parts"] = model.systems.map { part -> Object in
                 ["id": part.rawValue, "price": part.spec.price,

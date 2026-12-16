@@ -95,6 +95,30 @@ The dock is a cooperative machine room carved through blue-black ice. Patched st
 
 Palette: midnight navy, glacial cyan, oxidized steel, faded ochre, small red work lamps, cream-and-rust Jupiter bands.
 
+## Titan Stillwater
+
+The tide office has a white line painted across its windows. When the black water reaches it, everyone on the lower piers gets a bunk upstairs. The water is methane and ethane. [Titan’s hydrocarbon seas and orange haze](https://science.nasa.gov/saturn/moons/titan/facts/) give the shore crews a living and make the last minutes of a landing almost blind.
+
+**Tidekeeper Reva Das** represents the crews who own the pumps along Kraken Mare. She used to walk the intake pipe at shift change. She can still tell from a vibration under her boots which impeller is going. She will take a ship with six replacement bearings ahead of a passenger liner. “The lake can wait. That seal won’t.”
+
+Stillwater separates liquid methane for the plastics works on Callisto. The pumps need machinery, the cold plant buys helium and nobody grows a decent tomato here. Returning captains can bring membrane stock from Jupiter. Port fuel comes from a different meter than the bulk loading arm.
+
+The berth is a floodlit pier inside a pressure lock. A black mirror of a sea runs past copper distillation columns into saffron fog. Lamps follow the intake pipe out to the floats. Thick ribbed hose and gray-green ceramic fittings carry the cold liquid behind the deck. The gas plant works while the ship is tied up. In a walkout the hose stays in its cradle.
+
+## Neptune Far Sound
+
+A skimmer can put a tonne of gas in orbit and still go bankrupt looking for someone to cool it. The Far Sound partnership holds the compressors, the crews on [Triton](https://science.nasa.gov/neptune/moons/triton/) own the return craft and neither side can raise the other’s fees without a vote. Ships dock above [Neptune’s hydrogen and helium atmosphere](https://science.nasa.gov/neptune/neptune-facts/). Nobody lands on Neptune.
+
+**Receiver Nilo Serrat** is the elected skimmer dispatcher. A broken separator once kept his brother’s crew at Triton for a winter. He counts available scrubbers before he counts beds. “Before you book the next shift, tell me what you’ve got for the one still out there.”
+
+The station sells liquid helium to the refrigeration crews at Titan and the fabrication lines farther in. It needs replacement membranes, processors, food and skilled hands. A fast packet can earn passage money on the relief roster. A large carrier can take a season’s draw in a single loading. At the fuel kiosk the price includes the lift into orbit.
+
+The compressor hall is a long enamel-white and plum pressure gallery with a bank of magnetic catches and frost on the couplings. The thin bright limb of Neptune cuts diagonally across an ink-black window. Small survey lamps offset the deep marine light. An unmanned collector returns to its cradle between transfers. The ships at Freeport look out from under the ice. At Far Sound the planet fills the view below the floor.
+
+### Navigation
+
+Callisto, Titan and Far Sound use the heliocentric orbits of Jupiter, Saturn and Neptune. A scheduled gate or contract includes the local transfer. The surface lifts, skimmer legs and flights from Triton belong to the local economy. The captain flies one solar intercept per port. The orbital shapes and approximate periods use JPL’s [planetary elements](https://ssd.jpl.nasa.gov/planets/approx_pos.html) and [sidereal periods](https://ssd.jpl.nasa.gov/planets/phys_par.html). The starting longitudes belong to the game.
+
 ## Vesta · Quiet Works
 
 [Vesta Quiet Works art and prompts](ArtSource/VESTA.md)
@@ -111,7 +135,7 @@ Vesta follows a separate solar ellipse. The [JPL Small-Body Database record for 
 
 ## Live berths
 
-The [live scenes](ArtSource/PORTS.md) at all seven stations share the same physical ship fittings and commodity containers. Local work sets the tempo of each room. Helios moves castings through a shielded furnace and vents coolant under heat stress. Venus winds produce gondolas through the cloud layer, ties them off during a lift closure and lights the gardens for the festival. Callisto runs ice sleds between the cutting face and the cracking plant, adding a second shift when a seam opens. At Ceres the rail traffic, hoist and bucket lines remain underground.
+The [live scenes](ArtSource/PORTS.md) at all nine stations share the same physical ship fittings and commodity containers. Local work sets the tempo of each room. Helios moves castings through a shielded furnace and vents coolant under heat stress. Venus winds produce gondolas through the cloud layer, ties them off during a lift closure and lights the gardens for the festival. Callisto runs ice sleds between the cutting face and the cracking plant, adding a second shift when a seam opens. At Ceres the rail traffic, hoist and bucket lines remain underground.
 
 The original 16:9 destination paintings below establish the places. The live stage has a wider field of view so the cranes, landing pads, windows and independent traffic can share the same horizon. These are the same destinations, markets, authorities and flight times. Callisto still follows Jupiter on the system map.
 

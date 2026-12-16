@@ -1,12 +1,27 @@
 import Foundation
 import OrbitalMechanics
 
+/// Commodities in a storage class must remain inside compatible tanks.
+/// Ordinary freight can still use general space and single-product bays.
+public enum CargoStorage: String, Codable, Sendable {
+    case cryogenic
+
+    public var title: String {
+        switch self {
+        case .cryogenic: "Cryogenic gas"
+        }
+    }
+}
+
 public struct CommodityDefinition: Codable, Equatable, Sendable {
     public var id: CommodityID
     public var displayName: String
     public var cargoUnitsPerItem: Int
 
-    public init(id: CommodityID, displayName: String, cargoUnitsPerItem: Int) {
+    public var storage: CargoStorage?
+
+    public init(id: CommodityID, displayName: String, cargoUnitsPerItem: Int, storage: CargoStorage? = nil) {
+        self.storage = storage
         self.id = id
         self.displayName = displayName
         self.cargoUnitsPerItem = cargoUnitsPerItem

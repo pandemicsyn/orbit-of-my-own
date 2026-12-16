@@ -1,6 +1,6 @@
 # Making a living with freight
 
-Seven working ports trade ten standard commodities. The 99 standing contracts include fifteen passenger charters and four external lift jobs. [Cabin](SHIPS_AND_STARLINERS.md#run-a-passenger-service) adds independent group bookings on fourteen two-way routes. [Vesta Quiet Works](ORBIT_SETTLEMENTS.md) supplies bearings to new factories. Each workshop can open or retire specific orders, and a permanent [industrial charter](ORBIT_SETTLEMENTS.md#the-cold-chain) can add a new commodity. [North Cut](#north-cut-refinery) adds an export after construction. [System Wire](WORLD_EVENTS.md) adds temporary orders when stock and transfer windows permit. One captain can own and park [thirteen types of ship](SHIPS_AND_STARLINERS.md) and travel between them by Starliner.
+Nine working ports trade fourteen standard commodities. The 130 standing contracts include seventeen passenger charters and four external lift jobs. [Cabin](SHIPS_AND_STARLINERS.md#run-a-passenger-service) adds independent group bookings on seventeen two-way routes. [Vesta Quiet Works](ORBIT_SETTLEMENTS.md) supplies bearings to new factories. Each workshop can open or retire specific orders, and a permanent [industrial charter](ORBIT_SETTLEMENTS.md#the-cold-chain) can add a new commodity. [North Cut](#north-cut-refinery) adds an export after construction. [System Wire](WORLD_EVENTS.md) adds temporary orders when stock and transfer windows permit. One captain can own and park [fifteen types of ship](SHIPS_AND_STARLINERS.md) and travel between them by Starliner.
 
 ## Starting wallets
 
@@ -60,24 +60,34 @@ Open **Jobs** or **Ledger → Loads**. Each card shows the destination, elapsed 
 
 [TradeAdvice](Packages/SpaceTraderKit/Sources/GameCore/TradeAdvice.swift) compares funded, feasible quotes and shows a second buyer when one is available. A break-even or losing quote ranks below a profitable one. A full hold after a buyer closes can still get a least-loss exit. No card automatically moves money.
 
+Within one spot comparison the [freight desk](Packages/SpaceTraderKit/Sources/GameCore/FreightDesk.swift) checks the affordable quantity of each good once per fuel purchase. Loads with the same destination and exact departure and arrival times can share the projected warehouse. Each load gets its own fuel, price and sales calculation. Signed reservations run separately. Opening a fresh comparison discards the earlier projections. The [regression test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/OuterSystemTests.swift) compares grouped and independent quotes at different ports, with identical arrival dates and with mass-dependent crossings.
+
 **Beta 15 calibration.** Fly the authored dispatch for each of six origins with seeds 1, 31, 812 and 998. Fit the starter when affordable, keep the same workshop reserve and execute the first card on trips 2 through 25. The [survey](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.swift) counts both directions of a corridor together. The older contract-first ranking chose Ceres–Vesta on 508 of 576 trips. Mix chose it 289 times, used nine corridors, accepted 61 spot loads, and realized 786,182 cr with no losing trips. Per day made 28.94 cr per game day against 25.27 for Mix. These results describe that build and sample. They are not guaranteed returns.
 
 **Beta 16 calibration.** In the same 576 flights the revised Mix chose 238 Ceres–Vesta trips across nine corridors, including 75 open-market departures across the network. All 576 realized a positive net for a combined 808,521 cr. The desk checks the marginal spread on an empty hold and requotes a smaller load if the last unit ceases to earn money. The final decision still includes fuel, duration, storage and published news.
 
+**Beta 18 calibration.** With the outer ports open, Mix chose Ceres–Vesta 236 times and ten corridors in all. The same test settled 510 freight contracts and 66 market loads. All 576 voyages earned positive net, totaling 832,221 cr or 26.92 cr per game day.
+
 ## Reading the supply chain
 
-Pick a commodity in **Market**, then **Supply chain**. The table shows stock, the price of the next unit and net local flow across the network. Positive flow means local production exceeds local use. The price depends on what is still on the shelf. Select an ingredient or output to follow it to another port. **Trade** opens the ticket at the current dock without submitting it.
+Pick a commodity in **Market**, then **Supply chain**. The table shows stock, the price of the next unit and net local flow across the network. Positive flow means local production exceeds local use. The price depends on what is still on the shelf. Select an ingredient or output to follow it to another port. **Trade** opens the ticket at the current dock without submitting it. When your ship lacks the required tanks, **View** opens the local listing, price alerts and a link to a compatible ship.
 
 | Source | Output | Inputs per batch | Full output per 100 days | Buyers to try |
 | --- | --- | --- | ---: | --- |
 | Earth-Luna growers | Food | Primary producer | 18 extra | Ceres, Vesta and Callisto |
 | Vesta wafer saws | Silicon Wafers | Primary producer | 22 | Mars |
 | Ceres rolling mill | Refined Metals | 2 Iron Ore | 17 | Mars |
-| Arcadia Lithography, Mars | Microchips | 2 Silicon Wafers and 1 Refined Metals | 10 | Earth-Luna, Mercury and Callisto |
+| Arcadia Lithography, Mars | Microchips | 2 Silicon Wafers and 1 Refined Metals | 10 | Earth-Luna, Mercury, Callisto and Neptune |
+| Kraken Mare cold plant, Titan | Liquid Methane | 2 Liquid Helium and 1 Bearing Set | 54 | Neptune and Callisto |
+| Freeport polymer works, Callisto | Polymer Film | 4 Liquid Methane | 17 | Neptune |
+| Far Sound separators, Neptune | Liquid Helium | 1 Polymer Film and 1 Microchip | 62.4 | Titan and Callisto |
+| Triton pump bench, Neptune | Cryopumps | 3 Liquid Helium and 2 Refined Metals | 10 | Titan, Callisto, Earth-Luna and Ceres |
 
 Earth-Luna opens with a food surplus of 34 per 100 days across all producers. Ceres and Callisto supply ore. Venus still produces food and water. Mars and Mercury build machinery. Bearings, mail and fuel cells give smaller ships other ways to earn a return.
 
 A chip line with no wafers must wait for a delivery. Background carriers eventually keep Arcadia running at about 31% of capacity in the quiet scenario. [A test flight](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/EconomyModuleTests.swift) brings eight cases to the short line. Over the next 50 days the fab uses more metal, produces more than three extra cases of chips and lowers the chip asking price. If the output warehouse fills instead, try buying chips for export. A shortage is a lead, never a guaranteed margin.
+
+**Read both ends of the line.** On day 5,000 of the idle survey, four of the 126 listings had no whole item for sale. Mars needed wafers, Callisto needed methane, Neptune needed film and Titan needed helium. The plants still used the fractions arriving by background freight. At Neptune this supported 20.4 units of helium per 100 days against a potential 62.4. A dry ship can deliver film to raise throughput. A [gas carrier](SHIPS_AND_STARLINERS.md#haul-gas-between-titan-and-neptune) can take the output back to Titan. If Callisto receives a big methane shipment, the same stock can supply its polymer works or a 78-unit relay to Neptune. A captain who picks up the relay removes those units from the local factory’s supply.
 
 [Add another supply chain](ADDING_ECONOMY.md) or run the stock and flow survey with **EconomyReport --supply**.
 
@@ -92,7 +102,7 @@ Unload cargo you want to handle personally, then open **Orders → Standing**. S
 - Approve 1–365 landings within 50 game years. At ×1, **Normal** advances one game day per second, **Overnight** one per minute and **Long run** one every five minutes. The chosen base pace continues while away. Higher speed multipliers apply while playing. At completion the clock pauses. An interruption returns the captain to real-time dock speed. No other ship moves.
 - The live summary counts landings, cash change, service and net even after the oldest entries rotate out. The next visit can reuse the terms for review. Only a new signature restarts an ended run.
 
-**Beta 16 sample.** Six captain backgrounds with seed 31 used a 50-flight maximum, 20 cr minimum net, 6,000 cr spending limit, 200 cr cash reserve, two units of fuel in reserve, 30 days of waiting and optional service. Over 14 real days at Long run, all six using mixed work and balanced ranking completed every flight. Market-only runs across the three rankings stopped after a median of five flights. A restrictive mandate can leave a ship waiting for instructions.
+**Beta 18 sample.** Six captain backgrounds with seed 31 used a 50-flight maximum, 20 cr minimum net, 6,000 cr spending limit, 200 cr cash reserve, two units of fuel in reserve, 30 days of waiting and optional service. Over 14 real days at Long run, five captains using mixed work and balanced ranking completed 50 flights. The sixth was still trading after 40. Market-only runs across the three rankings reached a median of five flights. A restrictive mandate can leave a ship waiting for instructions.
 
 
 ## Trading while away
@@ -126,9 +136,9 @@ stockMilli = clamp(stockMilli + producedMilli − consumedMilli + freight,
                    0, 1,000 × (capacity − reserved))
 ```
 
-A port’s pressure label describes the local rate before freight. [Event flows](Packages/SpaceTraderKit/Sources/GameCore/EventMarkets.swift) change production and consumption before the stock update. A local dock strike also sets outside freight to zero for Iron Ore and Machinery during the walkout. A delivery changes the immediate bid, then its effect decays. In the idle fixture all 49 listings still have whole stock and room after 5,000 days.
+A port’s pressure label describes the local rate before freight. [Event flows](Packages/SpaceTraderKit/Sources/GameCore/EventMarkets.swift) change production and consumption before the stock update. A local dock strike also sets outside freight to zero for Iron Ore and Machinery during the walkout. A delivery changes the immediate bid, then its effect decays. After 5,000 quiet days, 122 of 126 listings have whole stock and room. The other four need [factory inputs](#reading-the-supply-chain).
 
-The tuned base prices are 60 for Mars water, 328 for Venus machinery and 123 for Mercury food. Mercury charges 20 cr per tank unit. This keeps a full Cicada of machinery viable on the cheaper Venus window after a signed job has closed. The [scenario](Packages/SpaceTraderKit/Sources/GameContent/CeresTradingRoom.swift) defines the original six goods and fourteen general requests. The [shipping network](Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) adds nineteen requests, thirteen ship models and eight scheduled Starliner services. [StartingShips.swift](Packages/SpaceTraderKit/Sources/GameContent/StartingShips.swift) adds fourteen charters and two lift orders. [Vesta](Packages/SpaceTraderKit/Sources/GameContent/Vesta.swift) adds Bearing Sets at two hold units per set and nine standing jobs including a passenger charter.
+The tuned base prices are 60 for Mars water, 328 for Venus machinery and 123 for Mercury food. Mercury charges 20 cr per tank unit. This keeps a full Cicada of machinery viable on the cheaper Venus window after a signed job has closed. The [scenario](Packages/SpaceTraderKit/Sources/GameContent/CeresTradingRoom.swift) defines the original six goods and fourteen general requests. The [shipping network](Packages/SpaceTraderKit/Sources/GameContent/ShippingNetwork.swift) adds nineteen requests, fifteen ship models and ten scheduled Starliner services. [StartingShips.swift](Packages/SpaceTraderKit/Sources/GameContent/StartingShips.swift) adds sixteen charters and two lift orders. [Vesta](Packages/SpaceTraderKit/Sources/GameContent/Vesta.swift) adds Bearing Sets at two hold units per set and nine standing jobs including a passenger charter. The [Arcadia](Packages/SpaceTraderKit/Sources/GameContent/Resources/Economy-010-Arcadia.json) and [outer](Packages/SpaceTraderKit/Sources/GameContent/Resources/Economy-020-Outer.json) modules add 12 and 29 freight orders respectively.
 
 Iron Ore and Mail Pods each occupy one unit. Ore production at Ceres and Callisto supports refinery and drydock orders of up to 240 units. The Swift, Skiff and Sounding have designated mail, cold-chain and tanker work. Ordinary spot markets stay open to any ship with suitable space. The ship’s loaded mass affects the actual fuel bill. A loaded freighter can also need a longer flight, so check the arrival bonus after choosing the load.
 
@@ -197,39 +207,41 @@ The [network survey](Packages/SpaceTraderKit/Sources/EconomyReport/NetworkSurvey
 | Ceres | 122 | 122 | 122 | 122 | 122 |
 | Mars | 122 | 122 | 122 | 122 | 122 |
 | Vesta | 122 | 122 | 122 | 122 | 122 |
-| Earth-Luna | 122 | 122 | 122 | 111 | 122 |
+| Earth-Luna | 122 | 122 | 122 | 117 | 122 |
 | Venus | 122 | 57 | 102 | 36 | 122 |
 | Mercury | 88 | 30 | 71 | 0 | 122 |
 | Callisto | 122 | 122 | 122 | 122 | 122 |
+| Titan | 122 | 122 | 122 | 122 | 122 |
+| Neptune | 122 | 122 | 122 | 122 | 122 |
 
-The second pass considers suggested windows, pairs of goods sharing a hold and spare space on signed jobs. It executes the highest positive net/day plan through production commands and checks the receipt. All 854 visits have a profitable option now or at a window. Mercury is the tightest departure. The Cicada can leave immediately on 88 dates and earn an immediate profit on 71. On other dates check the Venus window and machinery, cell and manifest orders.
+The second pass considers suggested windows, pairs of goods sharing a hold and spare space on signed jobs. It executes the highest positive net/day plan through production commands and checks the receipt. All 1,098 visits have a profitable option now or at a window. Mercury is the tightest departure. The Cicada can leave immediately on 88 dates and earn an immediate profit on 71. On other dates check the Venus window and machinery, cell and manifest orders.
 
-A separate twelve-leg run carries the wallet, inventory and fuel forward. It starts with Arcadia coolant and buys a rack after the second delivery. From leg three, the best return per day in this sample came from working the Ceres–Vesta corridor. The captain earned 27.19 cr/day and 42.93 cr per occupied hold unit with no waits, empty legs or sponsorship. Supplying Ceres for [several years](ORBIT_SETTLEMENTS.md) can eventually retire the replacement machinery job used on legs ten and twelve.
+A separate twelve-leg run carries the wallet, inventory and fuel forward. It starts with Arcadia coolant and buys a rack after the second delivery. The next ten legs worked the Ceres–Vesta and Vesta–Mars corridors. The captain earned 26.84 cr/day and 43.64 cr per occupied hold unit with no waits, empty legs or sponsorship. Supplying Ceres for [several years](ORBIT_SETTLEMENTS.md) can eventually retire the replacement machinery job used on legs ten and twelve.
 
 ### Buying and returning to ships
 
-The dealer survey uses a full tank and 10,000 cr after purchase at 41 dates per model and yard. Every one of the 861 visits found a profitable load. A second check at the pickup ports allows 12,000 cr and equips cargo gear where the full shipment needs it. It posts, flies and settles all 87 standing contracts profitably at least once. The [cabin tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) also exercise all fifteen charters on each starter model, including an outfitted Swift.
+The dealer survey uses a full tank and 10,000 cr after purchase at 41 dates per model and yard. Every one of the 984 visits found a profitable load. A second check at the pickup ports allows 12,000 cr and equips cargo gear where the full shipment needs it. It posts, flies and settles all 130 standing contracts profitably at least once. The [cabin tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/StartingShipTests.swift) also exercise all seventeen charters on each starter model, including an outfitted Swift.
 
 The [career report](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.swift) starts a Dockworker in world 31. It buys parts, refuels, pays for service, visits local dealers, trades in the empty hull and keeps cash for the next load. These are lifetime paid trips at each purchase. The figures in the final column are credits immediately after purchase on the two-mount path.
 
 | Purchase | Stock | Builder only | Both mounts | Cash left |
 | --- | ---: | ---: | ---: | ---: |
-| Mule | 26 | 26 | 25 | 9,238 cr |
-| Caravel | 117 | 113 | 76 | 11,077 cr |
-| Gantry | 289 | 238 | 179 | 14,201 cr |
-| Massif | 667 | 545 | 379 | 22,880 cr |
+| Mule | 26 | 27 | 25 | 21,901 cr |
+| Caravel | 94 | 77 | 73 | 17,724 cr |
+| Gantry | 226 | 205 | 168 | 14,766 cr |
+| Massif | 551 | 481 | 373 | 27,419 cr |
 
 Compare this example with the [multi-world medians and class plan](SHIP_PROGRESSION.md). The Swift can reach a new Caravel in less elapsed time even when it takes many more paid trips. Standby, liner travel and buying a hull do not create paid trips. A separate [career test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/MerchantCareerTests.swift) keeps a packet, pays to return to it by Starliner and completes a private charter.
 
-The [verification instructions](BUILDING.md) cover orbital sweeps and empty-wallet recovery at all seven ports across stock and chartered hulls, including worn ships with both mounts in use. Tests also exercise order sizes across all 49 listings, inclusive deadlines, mixed old and new lots, overflow, partial sales, gate refunds, through tickets, stored parts, save restoration and speed changes.
+The [verification instructions](BUILDING.md) cover orbital sweeps and empty-wallet recovery at all nine ports across stock and chartered hulls, including worn ships with both mounts in use. Tests also exercise order sizes across the full market, inclusive deadlines, mixed old and new lots, overflow, partial sales, gate refunds, through tickets, stored parts, save restoration and speed changes.
 
 ### System Wire sample
 
-The [event survey](Packages/SpaceTraderKit/Sources/EconomyReport/EventSurvey.swift) starts four new careers with fixed seeds and runs 96 announcements in each after the Mars delivery. It leaves the underlying markets alone and tests each funded order separately in a copy. All 380 posted orders in this sample had a profitable direct flight on at least one stock hull 15 days after filing. The test assumes the captain is at the origin with an empty hold, a full tank and 10,000 cr. It excludes the trip to the origin. A particular captain can still be out of range, short of cash or too late.
+The [event survey](Packages/SpaceTraderKit/Sources/EconomyReport/EventSurvey.swift) starts four new careers with fixed seeds and runs 96 announcements in each after the Mars delivery. It leaves the underlying markets alone and tests each funded order separately in a copy. All 381 posted orders in this sample had a profitable direct flight on at least one stock hull 15 days after filing. The test assumes the captain is at the origin with an empty hold, a full tank and 10,000 cr. It excludes the trip to the origin. A particular captain can still be out of range, short of cash or too late.
 
-Each breakthrough uses the first listed port’s actual bids at local onset and 45 days later. Median changes were −54% for turbine printing, +135% for lattice casting and −57% for orbital orchards. The flare sample includes 11 minor, 7 strong, 16 severe and 14 extreme alerts.
+Each breakthrough uses the first listed port’s actual bids at local onset and 45 days later. Median changes were −54% for turbine printing, +136% for lattice casting and −57% for orbital orchards. The flare sample includes 11 minor, 7 strong, 16 severe and 14 extreme alerts.
 
-For the first occurrence of each story the survey compares every stock hull at all seven ports during forecast, disruption and recovery. These 4,368 visits use ordinary flight and freight estimates, including upcoming windows. Some hull and date combinations lack a profitable single load. All 4,368 separate empty-tank and zero-credit visits retained a sponsored departure. The Tern and Manta led on net per day in 141 and 155 of the 336 comparisons, respectively. The Swift, Skiff, Caravel, Gantry and Massif also led in at least one market. [Repeated trading and passenger careers](SHIP_PROGRESSION.md#passenger-service) include return flights, wear and thin demand.
+For the first occurrence of each story the survey compares every stock hull at all nine ports during forecast, disruption and recovery. These 6,480 visits use ordinary flight and freight estimates, including upcoming windows. A profitable single load was available in 6,420 visits. All 6,480 separate empty-tank and zero-credit visits retained a sponsored departure. The Tern and Manta led on net per day in 143 and 239 of the 432 comparisons, respectively. The Swift, Skiff, Caravel, Gantry, Narwhal and Massif also led in at least one market. [Repeated trading and passenger careers](SHIP_PROGRESSION.md#passenger-service) include return flights, wear and thin demand.
 
 ## Art
 

@@ -192,8 +192,9 @@ struct StandingTradeDesk: View {
                         WorldBadge(port: first.leg.destination, catalog: catalog, size: 37)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(catalog.portName(first.leg.destination) + " · " + load(first)).font(.headline)
-                            let seconds = first.plan.forecast.elapsedSeconds * line.pace.secondsPerDay / 86_400
-                            let duration = seconds >= 60 ? "\(seconds / 60) min" : "\(seconds) sec"
+                            let rate = CoreLoopCommandHandler.gameDaySeconds / line.pace.secondsPerDay
+                            let seconds = (first.plan.forecast.elapsedSeconds + rate - 1) / rate
+                            let duration = GameTimeText.wallCountdown(seconds)
                             Text("Spend \(first.spent.credits) · About \(duration) at ×1").orderHint()
                         }
                     }

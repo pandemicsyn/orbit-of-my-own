@@ -89,7 +89,7 @@ struct ShipWorkshop: View {
                     AccountLine("Specialist work", hull.equipmentLabel)
                 }
                 if let bay = ship.configuration.bay {
-                    AccountLine("Reserved for \(catalog.good(bay.commodity))", "\(bay.capacity) units")
+                    AccountLine("Reserved for \(catalog.bayLabel(bay))", "\(bay.capacity) units")
                 }
                 if !ship.lots.isEmpty {
                     ForEach((try? ship.manifest()) ?? [], id: \.commodity) { lot in

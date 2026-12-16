@@ -11,6 +11,16 @@ public struct DealerTrial: Equatable, Sendable {
     public let forecast: VoyageForecast?
 }
 
+extension GameCatalog {
+    /// Prefer the hull's own draw-off point. A general freighter needs
+    /// unrestricted cargo even if a new specialty good sorts first.
+    public func trialCargo(for model: ShipHullDefinition) -> CommodityID? {
+        model.bay?.commodity ?? commodities.values.lazy
+            .filter { $0.storage == nil && $0.cargoUnitsPerItem == 1 }
+            .map(\.id).min { $0.rawValue < $1.rawValue }
+    }
+}
+
 public extension GameState {
     /// Use the same people, posted rates, connection times and dock news
     /// the buyer would see after boarding a new, fully fueled ship.

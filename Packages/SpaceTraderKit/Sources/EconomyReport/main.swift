@@ -16,6 +16,7 @@ let day = CoreLoopCommandHandler.gameDaySeconds
 enum ProbeError: Error {
     case rejected(GameCommand, CommandRejection)
     case missingContent
+    case unknownHull(String)
     case inconsistentForecast
     case networkThreshold(StationID)
     case unservedOrders([String])
@@ -142,6 +143,14 @@ func report() throws {
 do {
     if CommandLine.arguments.contains("--supply") {
         try surveySupply()
+        exit(0)
+    }
+    if CommandLine.arguments.contains("--collection") {
+        try surveyCollection()
+        exit(0)
+    }
+    if CommandLine.arguments.contains("--outer") {
+        try surveyOuter()
         exit(0)
     }
     if CommandLine.arguments.contains("--standing") {

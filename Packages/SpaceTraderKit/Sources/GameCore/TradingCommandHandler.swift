@@ -62,6 +62,12 @@ extension GameState {
                 throw CommandRejection(.insufficientStock, "Only \(book.listing.stock) available at this port.")
             }
             let available = catalog.availableVolume(on: ship, for: commodity)
+            if let storage = item.storage, orderSize > available {
+                let reason = catalog.storage(of: ship.configuration.bay) == storage
+                    ? "Only \(available) compatible tank units free. General racks cannot hold liquid gas."
+                    : "\(item.displayName) requires \(storage.title.lowercased()) tanks. Look for a gas carrier."
+                throw CommandRejection(.cargoFull, reason)
+            }
             guard orderSize <= available else {
                 throw CommandRejection(.cargoFull, "Free \(orderSize - available) hold units to load this order.")
             }

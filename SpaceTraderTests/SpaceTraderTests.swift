@@ -503,11 +503,11 @@ struct SpaceTraderTests {
         ) < 0.001)
     }
 
-    @Test @MainActor
-    func outerTransferKeepsScaleAndLabelsStableOnPhone() throws {
+    @Test(arguments: ["callisto-freeport", "titan-stillwater", "neptune-far-sound"]) @MainActor
+    func outerTransferKeepsScaleAndLabelsStableOnPhone(_ name: String) throws {
         let store = makeStore()
-        let callisto = StationID(rawValue: "station.callisto-freeport")
-        let target = try #require(store.catalog.stations[callisto]?.body)
+        let port = StationID(rawValue: "station." + name)
+        let target = try #require(store.catalog.stations[port]?.body)
         let scene = SystemMapScene(size: CGSize(width: 375, height: 256))
         let bounds = CGRect(x: -187.5, y: -128, width: 375, height: 256)
         var firstPlanet: SKNode?
@@ -515,12 +515,12 @@ struct SpaceTraderTests {
         for day: Int64 in [12, 4_942, 4_943] {
             let time = GameTime(elapsedSeconds: day * 86_400)
             let quote = try store.transferPlanner.quote(
-                destination: callisto, burnProfile: .economy, ship: shipID,
+                destination: port, burnProfile: .economy, ship: shipID,
                 state: store.state, catalog: store.catalog, departure: time
             )
             scene.configure(
                 catalog: store.catalog, elapsedSeconds: time.elapsedSeconds, origin: ceres,
-                destination: callisto, quote: quote
+                destination: port, quote: quote
             )
             let planet = try #require(scene.childNode(withName: SystemMapScene.bodyNodeName(target)))
             let orbit = try #require(scene.childNode(withName: SystemMapScene.orbitNodeName(target)) as? SKShapeNode)
@@ -541,7 +541,8 @@ struct SpaceTraderTests {
                 let label = try #require(scene.childNode(withName: SystemMapScene.bodyLabelNodeName(id)))
                 if id == target {
                     #expect(!label.isHidden)
-                    #expect(scene.station(at: label.position) == callisto)
+                    #expect((label as? SKLabelNode)?.text == store.catalog.chartName(port))
+                    #expect(scene.station(at: label.position) == port)
                 }
                 guard !label.isHidden else { continue }
                 let box = label.calculateAccumulatedFrame()

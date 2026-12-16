@@ -38,11 +38,14 @@ Declare the capabilities on the hull. For example, add `capabilities: [.secureMa
 | `.secureMail` | Sealed mail vault | Swift |
 | `.refrigeration` | Refrigerated hold | Skiff |
 | `.bulkCells` | Bulk cell handling | Sounding |
+| `.cryogenic` | Insulated holds shared by liquid gases | Narwhal, Leviathan |
 | `.passengerBerth` | One private berth or a public cabin | Pipit, Petrel, Swift, Tern, Manta |
 | `.externalLift` | External machinery sling | Yoke |
 | `.oreBins` | Returnable ore bins and mine spares | Massif |
 
 A [freight lane](ADDING_FREIGHT_AND_STORIES.md) can require several capabilities. A ship needs all of them, a hold that fits the load and a feasible transfer. A bulk certification and a cargo bay are separate. A dedicated bay still reserves physical space for its cargo.
+
+For liquid gases use an insulated bay (Narwhal has `bay: .init(.methane, capacity: 84)`) and include `.cryogenic`. [CargoLedger](Packages/SpaceTraderKit/Sources/GameCore/CargoLedger.swift) uses the reference product's storage class, so future [cryogenic products](ADDING_ECONOMY.md) can share the bay without listing each ship. A hold of 112 leaves 28 units for ordinary cargo. A rack adds dry volume. Test a mixed load, an excess unit and a reload. Equipment validation checks that the certification and the bay agree.
 
 [ShipConfiguration](Packages/SpaceTraderKit/Sources/GameCore/ShipConfiguration.swift) derives hold, tank and flight effects from the model, builder system and utility fitting. Use `ship.configured(system:)` and `ship.configured(with:)` for previews. Applying them in either order produces the same ship. On restore, stock, parked, fitted and traded ships all take the current model dimensions. A capacity reduction that leaves too much cargo or fuel rejects the checkpoint and preserves the original file.
 

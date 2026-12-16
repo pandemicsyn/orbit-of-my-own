@@ -34,6 +34,8 @@ Look at a silhouette and a shared graphite repaint before choosing factory color
 - **Mounts.** Rime adds radiator fins on a structural pad or replaces an existing chiller. Hadal locks pressure cells into the same engineering bay. Fit auxiliary tanks or a freight drawer to a separate solid boom, keel or trunk. A structural conversion can project beyond the hull from a reinforced seat. Keep the transfer door, docking collar and windows usable.
 - **Study** `ship.tern.docked` and `ship.manta.docked` for passenger service, `ship.sounding.docked` for tank supports, `ship.skiff.docked` for insulation and the [Petrel](../../../../ArtSource/Studies/Fleet/README.md#pelagic-orbital) for the touring cruiser. Use its raised wheelhouse and continuous pressure hull for new concepts. Leave the old rotating ring out. A Pelagic clipper might use a long insulated gallery with an aft refrigeration plant and separated feed booms.
 
+- **Gas carriers** use the [Pelagic tank studies](../../../../ArtSource/Studies/Fleet/OUTER.md). The 57 m Narwhal runs two longitudinal dewars behind a short wedge. The 88 m Leviathan carries five cassettes on a deep keel. A protected crew passage links the bridge to the service end. Keep refits clear of the feed trunks, insulated shells, pressure spaces and windows. Place the utility rack on a dry freight support and the builder assembly at the plant or drive it serves.
+
 ### Northlight Works
 
 - **Construction.** A tall single radiator carries heat out of an uninterrupted pressure hull. The spine runs past the bunks to a low wedge of forward glazing. Give the fin a braced root, visible return lines and an open sightline from the bridge.
@@ -58,6 +60,8 @@ Use these as starting proportions for new art. Width is the untrimmed **dock sce
 | Heavy lift or sling carrier | 825–1,020 | 60–125 hold, often reserved | Negative space is working volume. Locate everything on the fixed frame and check cargo at both ends of its travel. |
 | Mega ore hauler | 1,120–1,300 | 180–300 hold | Tiny elevated bridge, multiple open bins, long reinforced keel, clusters of engines. Slow bulk service. Put fittings below the bin pivots. Massif has 240 hold, including 216 dedicated units. |
 | Cold-chain packet or tanker | 740–1,060 | 24–80 hold, specialty bays possible | Refrigeration housing for food or collared spheres around a long service spine for cells. Leave the pressure vessels and fuel socket clear. |
+| Fast gas carrier | 990–1,100 | 84 insulated units and a dry hold | Give the longitudinal dewar pair its own mountings. The 1,056-wide Narwhal takes one drive-shelf plant and one attachment on its forward keel shoes. |
+| Heavy gas carrier | 1,150–1,300 | 200–250 insulated units and a dry hold | Short vertical cassettes hang from a transfer deck. On the 1,190-wide Leviathan, keep refits on the aft machinery deck and forward sill. Leave room for the crane to reach the access hatch. |
 
 The public **Starliner** that carries captains is a scheduled service. The player-operated Starline Shuttle and Starline Jumper sell seats. Keep their scale and names distinct.
 

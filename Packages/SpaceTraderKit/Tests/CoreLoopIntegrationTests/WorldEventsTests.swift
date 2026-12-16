@@ -197,8 +197,10 @@ struct WorldEventsTests {
         try run.start()
         let storm = try run.next(.storm)
         #expect(storm.scope == .system)
-        #expect(storm.impacts.map(\.station) == [mercury, venus, earth, mars, StationID(rawValue: "station.vesta-quiet-works"), ceres, callisto])
-        #expect(storm.impacts.count == 7)
+        #expect(storm.impacts.map(\.station) == [mercury, venus, earth, mars, StationID(rawValue: "station.vesta-quiet-works"), ceres,
+                                                  callisto, StationID(rawValue: "station.titan-stillwater"),
+                                                  StationID(rawValue: "station.neptune-far-sound")])
+        #expect(storm.impacts.count == 9)
         #expect(storm.orders.count == 2)
         for (near, far) in zip(storm.impacts, storm.impacts.dropFirst()) {
             #expect(near.demand > far.demand)

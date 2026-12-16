@@ -32,15 +32,17 @@ const Fleet = (() => {
     hull('Swift', 'kite', 'Priority courier', 'small', 14, 94, 1, 23500, 23, 'Sealed mail vault'),
     hull('Cicada', 'meridian', 'Light freighter', 'starter', 24, 80, 0, 3000, 18, 'Outboard lockers'),
     hull('Mule', 'meridian', 'Small freighter', 'small', 40, 88, 0, 21500, 29, 'Single cargo deck'),
-    hull('Caravel', 'meridian', 'Medium freighter', 'medium', 76, 116, 0, 128000, 43, 'Twin cargo decks'),
+    hull('Caravel', 'meridian', 'Medium freighter', 'medium', 76, 116, 0, 142000, 43, 'Twin cargo decks'),
     hull('Petrel', 'pelagic', 'Touring cruiser', 'starter', 20, 108, 1, 3000, 23, 'Private charters'),
     hull('Tern', 'pelagic', 'Starline Shuttle', 'small', 5, 76, 4, 24500, 19, 'Local service only'),
     hull('Manta', 'pelagic', 'Starline Jumper', 'medium', 6, 136, 8, 139000, 34, 'Long-haul service'),
     hull('Skiff', 'pelagic', 'Cold-chain packet', 'medium', 28, 104, 0, 120000, 28, 'Refrigerated hold'),
     hull('Sounding', 'pelagic', 'Outer-system tanker', 'medium', 60, 175, 0, 142000, 45, '36 reserved for cells'),
+    hull('Narwhal', 'pelagic', 'Fast gas carrier', 'large', 112, 204, 0, 510000, 57, '84 reserved for liquids'),
+    hull('Leviathan', 'pelagic', 'Heavy gas carrier', 'epic', 250, 276, 0, 1920000, 88, '210 reserved for liquids'),
     hull('Yoke', 'caldera', 'Sling carrier', 'medium', 72, 122, 0, 125000, 37, '48 reserved for machinery'),
-    hull('Gantry', 'caldera', 'Industrial carrier', 'large', 96, 134, 0, 385000, 53, 'Suspended skips'),
-    hull('Massif', 'caldera', 'Deep-space ore hauler', 'epic', 240, 220, 0, 1480000, 78, '216 reserved for ore')
+    hull('Gantry', 'caldera', 'Industrial carrier', 'large', 96, 134, 0, 470000, 53, 'Suspended skips'),
+    hull('Massif', 'caldera', 'Deep-space ore hauler', 'epic', 240, 220, 0, 1610000, 78, '216 reserved for ore')
   ];
   const byId = Object.fromEntries(models.map(model => [model.id, model]));
   const rig = { starter:[0,0], small:[1600,800], medium:[9200,4800],

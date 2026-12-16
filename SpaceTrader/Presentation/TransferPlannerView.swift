@@ -268,32 +268,42 @@ struct TransferPlannerView: View {
     }
 
     private var destinationsStrip: some View {
-        HStack(spacing: 5) {
-            ForEach(destinations, id: \.id) { station in
-                let selected = station.id == destination
-                Button { select(station.id) } label: {
-                    VStack(spacing: 4) {
-                        if let icon = station.visualIdentity.mapIconAssetName {
-                            Image(icon).resizable().interpolation(.none).scaledToFit()
-                                .frame(width: 31, height: 31)
-                        }
-                        Text(store.catalog.portName(station.id))
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(selected ? PortPalette.brass : PortPalette.ink)
-                            .lineLimit(1).minimumScaleFactor(0.75)
-                    }
-                    .padding(.vertical, 7)
-                    .frame(maxWidth: .infinity)
-                    .background(selected ? PortPalette.selected : PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 7))
-                    .overlay { RoundedRectangle(cornerRadius: 7).stroke(selected ? PortPalette.brass : PortPalette.seam) }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(station.displayName)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .help(station.displayName)
+        let ports = destinations
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 5) {
+                ForEach(ports, id: \.id) { destinationKey($0, inline: false) }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 5)], spacing: 5) {
+                ForEach(ports, id: \.id) { destinationKey($0, inline: true) }
             }
         }
+    }
+
+    private func destinationKey(_ station: StationDefinition, inline: Bool) -> some View {
+        let selected = station.id == destination
+        let layout = inline ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 4))
+        let side: CGFloat = inline ? 22 : 31
+        return Button { select(station.id) } label: {
+            layout {
+                if let icon = station.visualIdentity.mapIconAssetName {
+                    Image(icon).resizable().interpolation(.none).scaledToFit()
+                        .frame(width: side, height: side)
+                }
+                Text(store.catalog.chartName(station.id))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(selected ? PortPalette.brass : PortPalette.ink)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+            }
+            .padding(.vertical, 7)
+            .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
+            .background(selected ? PortPalette.selected : PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 7))
+            .overlay { RoundedRectangle(cornerRadius: 7).stroke(selected ? PortPalette.brass : PortPalette.seam) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(station.displayName)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(station.displayName)
     }
 
     private func profiles(_ plans: [TransferQuote]) -> some View {

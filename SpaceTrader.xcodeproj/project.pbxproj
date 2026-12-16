@@ -73,6 +73,7 @@
 		B00000000000000000000240 /* WireView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000140 /* WireView.swift */; };
 		5A897523E51B8084B7E5C101 /* WireLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */; };
 		C254BB6AEB6EB695E82E9123 /* CommissionDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */; };
+		76247375379EA9CF8FC6C2D8 /* OuterPorts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58FD5FB6E7B030472125C3F7 /* OuterPorts.swift */; };
 		2FA9AFD584E93FD31F33CDC1 /* FlightDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB3418E9B2490FEBDD2E63BF /* FlightDisplay.swift */; };
 		404E35A1F008950905958AC1 /* CareerDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D8F7DEA09C71ACD11739AB /* CareerDesk.swift */; };
 		FF6CD2502CBE873E52357F97 /* StandingTradeDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75D9D315F62EA7E6C169A592 /* StandingTradeDesk.swift */; };
@@ -199,6 +200,7 @@
 		B00000000000000000000140 /* WireView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireView.swift; sourceTree = "<group>"; };
 		0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireLibrary.swift; sourceTree = "<group>"; };
 		2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommissionDesk.swift; sourceTree = "<group>"; };
+		58FD5FB6E7B030472125C3F7 /* OuterPorts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OuterPorts.swift; sourceTree = "<group>"; };
 		CB3418E9B2490FEBDD2E63BF /* FlightDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightDisplay.swift; sourceTree = "<group>"; };
 		62D8F7DEA09C71ACD11739AB /* CareerDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CareerDesk.swift; sourceTree = "<group>"; };
 		75D9D315F62EA7E6C169A592 /* StandingTradeDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandingTradeDesk.swift; sourceTree = "<group>"; };
@@ -384,6 +386,7 @@
 				B00000000000000000000140 /* WireView.swift */,
 				0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */,
 				2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */,
+				58FD5FB6E7B030472125C3F7 /* OuterPorts.swift */,
 				CB3418E9B2490FEBDD2E63BF /* FlightDisplay.swift */,
 				62D8F7DEA09C71ACD11739AB /* CareerDesk.swift */,
 				75D9D315F62EA7E6C169A592 /* StandingTradeDesk.swift */,
@@ -618,6 +621,7 @@
 				B00000000000000000000240 /* WireView.swift in Sources */,
 				5A897523E51B8084B7E5C101 /* WireLibrary.swift in Sources */,
 				C254BB6AEB6EB695E82E9123 /* CommissionDesk.swift in Sources */,
+				76247375379EA9CF8FC6C2D8 /* OuterPorts.swift in Sources */,
 				2FA9AFD584E93FD31F33CDC1 /* FlightDisplay.swift in Sources */,
 				404E35A1F008950905958AC1 /* CareerDesk.swift in Sources */,
 				FF6CD2502CBE873E52357F97 /* StandingTradeDesk.swift in Sources */,

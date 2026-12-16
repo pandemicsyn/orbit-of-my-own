@@ -13,6 +13,8 @@ extension PortInterior {
         case .helios: STHelios
         case .freeport: STFreeport
         case .quiet: STQuietWorks
+        case .stillwater: STStillwater
+        case .farSound: STFarSound
         }
     }
 
@@ -25,6 +27,8 @@ extension PortInterior {
         case .helios: STHeliosCall
         case .freeport: STFreeportCall
         case .quiet: STQuietWorksCall
+        case .stillwater: STStillwaterCall
+        case .farSound: STFarSoundCall
         }
     }
 
@@ -37,6 +41,8 @@ extension PortInterior {
         case .aerostat: "Aerostat Control. Lines secure above the clouds."
         case .helios: "Helios Control. Sunshields locked. You’re clear to disembark."
         case .quiet: "Vesta Gauge House. Cut the drive, please. We’re taking a reading."
+        case .stillwater: "Stillwater tide desk. You’re on the sheltered side. Keep the intake lane clear."
+        case .farSound: "Far Sound receiving. Lock confirmed. The skimmers have the upper rail."
         case .freeport: "Freeport receiving. Welcome to Callisto. The ice crews have the line."
         }
     }
@@ -67,6 +73,8 @@ extension ShipHullDefinition {
         case .openFrame: STOpenFrame
         case .shuttle: STShuttle
         case .jumper: STJumper
+        case .gasCarrier: STGasCarrier
+        case .gasDepot: STGasDepot
         case .builder: (introduction?.cabinBuilder ?? builder).cabin
         }
     }

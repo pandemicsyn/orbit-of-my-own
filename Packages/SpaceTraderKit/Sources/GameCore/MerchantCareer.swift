@@ -57,7 +57,7 @@ public extension ShipHullDefinition {
     /// The reference hull hands these capabilities to new series and charters.
     var endorsement: MerchantEndorsement? {
         if capabilities.contains(.oreBins) { return .bulkOre }
-        if capabilities.contains(.bulkCells) { return .tank }
+        if !capabilities.isDisjoint(with: [.bulkCells, .cryogenic]) { return .tank }
         if passengerSeats >= 5 { return .passenger }
         return nil
     }

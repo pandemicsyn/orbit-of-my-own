@@ -159,7 +159,11 @@ struct StationView: View {
     private func workspace(_ dock: Dock) -> some View {
         Group {
             switch tab {
-            case .market: MarketView(dock: dock, ticket: $navigation.ticket)
+            case .market:
+                MarketView(dock: dock, ticket: $navigation.ticket) { model in
+                    changeTab(.hangar)
+                    navigation.showDealer(model)
+                }
             case .jobs: FreightJobsView(dock: dock, selected: $navigation.selectedJob)
             case .ship: ShipyardView(dock: dock, service: $navigation.service)
             case .ledger: VoyageLedgerView(dock: dock)
@@ -206,6 +210,17 @@ struct GameTimeText {
         if hours > 0 { return "\(hours)h \(remaining % 3_600 / 60)m" }
         if remaining >= 60 { return "\(remaining / 60)m" }
         return "\(remaining)s"
+    }
+
+    /// Wall time uses hours, including overnight crossings. Game time
+    /// remains in days so the two clocks are distinguishable in transit.
+    static func wallCountdown(_ seconds: Int64) -> String {
+        let remaining = max(0, seconds)
+        if remaining < 60 { return "\(remaining)s" }
+        if remaining < 3_600 {
+            return String(format: "%lldm %02llds", remaining / 60, remaining % 60)
+        }
+        return String(format: "%lldh %02lldm", remaining / 3_600, remaining / 60 % 60)
     }
 
     static func stamp(_ time: GameTime) -> String {
