@@ -330,9 +330,17 @@ extension RadioTests {
         }
         expected.insert("story.claim")
         for name in ["latch", "jaw", "tiedown", "tank", "aisle", "murmur"] { expected.insert("fx." + name) }
+        let lessons = GuideLesson.allCases.map(\.clipID)
+        expected.formUnion(lessons)
         #expect(Set(library.clips.keys) == expected)
+        #expect(lessons.count == 9)
+        for id in lessons {
+            let clip = try #require(library.clips[id])
+            #expect(clip.speaker == "Bill" && (5...13).contains(clip.duration))
+            #expect(RadioPlayback.voice(clip).bus == STNarration)
+        }
         let speech = library.clips.values.filter { !$0.id.hasPrefix("fx.") }
-        #expect(Set(speech.map(\.text)).count == 221)
+        #expect(Set(speech.map(\.text)).count == 221 + lessons.count)
         #expect(Set(speech.map(\.speaker)).count == 20)
         #expect(library.message("an.unrecorded.story", origin: .corporate) == nil)
 
@@ -390,5 +398,70 @@ extension RadioTests {
         #expect(sound.caption(window: window)?.background == true)
         sound.settings.radio.activity = .off
         #expect(sound.radio.playingID == nil)
+    }
+}
+
+extension RadioTests {
+    @Test func lessonsHaveAnIndependentFaderAndOnlyClaimPlaybackInTheFocusedCareer() throws {
+        let game = game()
+        let guide = game.guide
+        let sound = receiver(game)
+        defer { sound.release(window: window); UserDefaults.standard.removePersistentDomain(forName: suite) }
+        guide.restart()
+        let before = game.state
+        sound.settings.radio.voices = 0
+        sound.settings.radio.chatter = 0
+        sound.settings.narration = 0
+        sound.introduce(.dispatch, guide: guide, requiring: .dispatch, window: window)
+        #expect(speech.isEmpty && guide.canIntroduce(.dispatch))
+        sound.settings.narration = 0.35
+        #expect(output.mix.narration == 0.35 && output.mix.voices == 0)
+        sound.introduce(.dispatch, guide: guide, requiring: .dispatch, window: UUID())
+        sound.introduce(.dispatch, guide: PortGuide(), requiring: .dispatch, window: window)
+        #expect(speech.isEmpty)
+        sound.introduce(.dispatch, guide: guide, requiring: .dispatch, window: window)
+        #expect(output.recordings.last?.bus == STNarration)
+        #expect(sound.caption(window: window) == nil && sound.lesson(window: window) == .dispatch)
+        #expect(sound.lesson(window: UUID()) == nil)
+        sound.settings.ambience = 0.7
+        #expect(sound.radio.lesson == .dispatch)
+        sound.stopIntroduction(.dispatch, window: window)
+        sound.introduce(.dispatch, guide: guide, requiring: .dispatch, window: window)
+        #expect(speech == ["guide.dispatch"] && sound.radio.playingID == nil)
+        guide.setEnabled(false)
+        sound.listen("guide.dispatch", channel: "Replay", window: window)
+        #expect(speech.count == 2)
+        sound.stopIntroduction(.dispatch, window: window)
+        #expect(sound.radio.lesson == .dispatch)
+        sound.settings.narration = 0
+        #expect(sound.radio.lesson == nil)
+        sound.settings.narration = 0.7
+        sound.settings.quiet = true
+        sound.listen("guide.dispatch", channel: "Replay", window: window)
+        #expect(output.mix.narration == 0 && speech.count == 2)
+        sound.settings.quiet = false
+        sound.settings.muted = true
+        sound.listen("guide.dispatch", channel: "Replay", window: window)
+        #expect(output.mix.narration == 0 && speech.count == 2 && game.state == before)
+    }
+
+    @Test func lessonsYieldToRealCallsAndDoNotStartDuringFinalApproach() throws {
+        let game = game()
+        let sound = receiver(game)
+        defer { sound.release(window: window); UserDefaults.standard.removePersistentDomain(forName: suite) }
+        game.guide.restart()
+        let trip = try depart(game)
+        let trigger = GuideTrigger.flight(trip.id)
+        sound.introduce(.time, guide: game.guide, requiring: trigger, window: window)
+        #expect(speech == ["depart.ceres.1"] && sound.radio.lessonDelay > 0)
+        #expect(game.guide.canIntroduce(.time, requiring: trigger))
+        clock.now += 12
+        #expect(!sound.radio.introduce(.time, settings: sound.settings, before: 3))
+        sound.introduce(.time, guide: game.guide, requiring: trigger, window: window)
+        #expect(speech == ["depart.ceres.1", "guide.time"])
+        try #require(game.send(.setPaused(true)).wasAccepted)
+        #expect(sound.radio.lesson == nil)
+        sound.introduce(.route, guide: game.guide, requiring: nil, window: window)
+        #expect(sound.radio.lesson == nil && game.guide.canIntroduce(.route))
     }
 }

@@ -10,7 +10,7 @@ private final class Flight {
     private let file: AVAudioFile
     private let pcm: AVAudioPCMBuffer
     private var mix = STMix(space: STSilence, master: 1, ambience: 0.60, effects: 0.52, signals: 0.64,
-                            music: 0, airflow: 0.56, machinery: false, cabinTones: true, voices: 0.52, chatter: 0.20)
+                            music: 0, airflow: 0.56, machinery: false, cabinTones: true, voices: 0.52, chatter: 0.20, narration: 0.54)
     private var position = 0
 
     private init(_ name: String, library: RadioLibrary, folder: URL) throws {
@@ -107,6 +107,24 @@ private final class Flight {
             try t.until(42)
             t.dock(STArcadia, STArcadiaCall)
             try t.finish(46)
+        }
+        // Audition every lesson at the shipping gain against a real room
+        // or cabin. Follow the bank order and leave space between lines.
+        do {
+            let t = try Flight("Captains-Notes", library: bank, folder: folder)
+            let lessons = bank.clips.values.filter { $0.id.hasPrefix("guide.") }.sorted { $0.first < $1.first }
+            precondition(!lessons.isEmpty)
+            var clock = 0.8
+            t.mix.space = STCeres
+            for lesson in lessons {
+                if lesson.id == "guide.time" { t.mix.space = STPacket }
+                if lesson.id == "guide.arrival" { t.mix.space = STArcadia }
+                try t.until(clock)
+                t.play(lesson.id)
+                clock += lesson.duration + 0.9
+                try t.until(clock - 0.6)
+            }
+            try t.finish(clock)
         }
         // Condensed comparison with short gaps to check voice levels.
         do {

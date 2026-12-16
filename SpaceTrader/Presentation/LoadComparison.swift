@@ -46,7 +46,7 @@ struct LoadComparison: View {
                 Button(action: inspect) {
                     summary(original, proposed, port: destination, item: item, profile: profile)
                 }
-                .buttonStyle(.plain).accessibilityIdentifier("refit.trial")
+                .buttonStyle(.console).accessibilityIdentifier("refit.trial")
                 .accessibilityHint("Edit the trial route and compare both loads")
             } else {
                 VStack(alignment: .leading, spacing: 10) {

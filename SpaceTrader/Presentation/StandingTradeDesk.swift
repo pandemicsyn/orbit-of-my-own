@@ -138,6 +138,7 @@ struct StandingTradeDesk: View {
                 Text("\(line.pace.detail), including while away. The clock pauses at completion. An interruption returns to dock time.").orderHint()
                 Toggle("Service below \(ShipWear.reserve)%", isOn: $line.service)
                     .font(.body.weight(.medium)).toggleStyle(.switch).accessibilityIdentifier("standing.service")
+                    .consoleHelp("Allow the route to pay for servicing within its limits.")
                 Text("Service counts toward both the spending cap and your minimum net.").orderHint()
                 if let target = state.savings(in: catalog), !target.funded {
                     Toggle("Pause at \((line.stopAtCash ?? target.goal).credits)", isOn: Binding(
@@ -159,6 +160,9 @@ struct StandingTradeDesk: View {
                     .buttonStyle(StationKeyStyle(primary: true, height: 49))
                     .disabled(result?.terms != line || (result?.quote == nil && result?.canWait != true))
                     .accessibilityIdentifier("standing.start")
+                    .consoleHelp(result?.terms != line ? "Checking available work against your limits." :
+                                    result?.quote == nil && result?.canWait != true ? "No qualifying departure. Check the forecast and adjust the limits." :
+                                    "Approve recurring trade within these budget and stop conditions.")
             }
         }.task(id: line) { await forecast(line) }
     }

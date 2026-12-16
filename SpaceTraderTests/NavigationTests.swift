@@ -76,4 +76,33 @@ struct NavigationTests {
         #expect(!navigation.reconcile(NavigationContext(game)))
         #expect(navigation.tab == .market)
     }
+
+    @Test func nestedChartsPreserveTheTicketAndNeverTrapTheCaptain() {
+        let nav = GameNavigation()
+        let order = MarketTicket(item: water, side: .buy, count: 4, editing: true, showBuyers: true)
+        nav.ticket = order
+        nav.plan(.init(destination: mars))
+        let first = nav.planID
+        #expect(nav.backDestination == "Buyers")
+        nav.openBelt()
+        #expect(nav.backDestination == "flight plan")
+        nav.back()
+        #expect(nav.planID == first && nav.surface == .planner)
+        nav.openBelt()
+        nav.plan(.init(destination: mars))
+        #expect(nav.backDestination == "Main Belt" && nav.planID != first)
+        nav.back()
+        #expect(nav.surface == .belt && nav.backDestination == "Buyers")
+        nav.back()
+        #expect(nav.surface == .port && nav.ticket == order)
+        nav.tab = .ledger
+        nav.enterHarbor()
+        #expect(nav.stationTab == .ledger)
+        nav.harborDesk = .dealers
+        nav.plan(.init(destination: mars))
+        #expect(nav.backDestination == "Shipyard")
+        nav.back()
+        nav.leaveHarbor(nav.stationTab)
+        #expect(nav.tab == .ledger && nav.path.isEmpty)
+    }
 }

@@ -37,12 +37,13 @@ struct BeltPosting: View {
             }
             .padding(.vertical, 9).padding(.horizontal, 16)
             .background(PortPalette.selected.opacity(0.42))
-        }.buttonStyle(.plain).accessibilityIdentifier("jobs.belt")
+        }.buttonStyle(.console).accessibilityIdentifier("jobs.belt")
     }
 }
 
 struct BeltDesk: View {
     let store: GameStore
+    var returnTo = "Market"
     let close: () -> Void
     let plan: (PlannerIntent) -> Void
     @State private var sellAtClaim = false
@@ -95,7 +96,7 @@ struct BeltDesk: View {
                 .onChange(of: burn) { _, _ in message = nil }
                 .onChange(of: sellAtClaim) { _, _ in message = nil }
             } else {
-                Button("Back to port", action: close).buttonStyle(StationKeyStyle())
+                BackKey(destination: returnTo, action: close)
             }
         }
         .foregroundStyle(PortPalette.ink)
@@ -105,11 +106,8 @@ struct BeltDesk: View {
 
     private func heading(_ vessel: ShipState, width: CGFloat) -> some View {
         HStack(spacing: 13) {
-            Button(action: close) {
-                Label("Ceres", systemImage: "chevron.left").font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(PortPalette.keyLight).frame(minHeight: 44)
-            }
-            .buttonStyle(.plain).keyboardShortcut(.cancelAction)
+            BackKey(destination: returnTo, action: close)
+                .accessibilityIdentifier("belt.back")
             Rectangle().fill(PortPalette.seam).frame(width: 1, height: 21)
             Text("Main Belt").font(.system(size: 18, weight: .bold))
             if width >= 680 {
@@ -368,7 +366,7 @@ struct BeltDesk: View {
                             Text("Markets, events and unsigned freight deadlines will advance.")
                         }
                 } else {
-                    Button("Back to Ceres", action: close).buttonStyle(StationKeyStyle(height: 48))
+                    Button("Back to \(returnTo)", action: close).buttonStyle(StationKeyStyle(height: 48))
                 }
             }
             .lineLimit(1).minimumScaleFactor(0.68).frame(maxWidth: 810)

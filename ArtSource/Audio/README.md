@@ -10,6 +10,7 @@ Open **Sound mix** from the speaker on the license or the clock strip, or press 
 | --- | --- |
 | Ambience | Cabin or port, including working equipment, mooring gear, cargo and aisle sounds |
 | Voices | Port control, the Starliner PA, passengers and personal messages |
+| Narrator | The first voyage and short lessons in the flight guide, including manual replay |
 | Chatter | Overheard crews and spoken System Wire reports |
 | Radio traffic | Off, Sparse, Normal or Busy. Changes the frequency of chatter. Direct calls still use Voices |
 | Captions | Off, Calls for direct speech, or All to include background radio |
@@ -27,7 +28,7 @@ Levels persist on this device independently of the captain's save. No sound chan
 
 Choose **Control**, **Traffic** or **Liner** in **Sound mix** to hear a short sample. Press the same button to stop it. The waveform beside a message in the captain’s log plays the matching recording. Previews and replays leave the flight, purchases and call rotation alone.
 
-The [performance list](Performances.json) has 221 different lines from 20 voices and six physical sounds. ElevenLabs generated the speech and effects during production. The game bundles the processed clips and captions and plays them locally. No account, microphone, model, online generation or API key is involved in play.
+The [performance list](Performances.json) has 230 different lines from 20 voices and six physical sounds. ElevenLabs generated the speech and effects during production. The game bundles the processed clips and captions and plays them locally. No account, microphone, model, online generation or API key is involved in play.
 
 | Channel | Lines | When you can hear them |
 | --- | ---: | --- |
@@ -37,6 +38,11 @@ The [performance list](Performances.json) has 221 different lines from 20 voices
 | System Wire | 19 | Local active reports, including four flare strengths. One broadcast per event, after the wave reaches the relevant station |
 | Passengers | 14 | A named guest actually on board. At most one guest per leg and one aside per person per career |
 | Personal | 14 | Six origins and eight story callbacks, including the first kept ore and a repair the captain helped finish |
+| Captain’s notes | 9 | Finding work, loading, planning, time, arrival, trading margins, refits, routes and the Wire |
+
+Open **?** to turn automatic narration and its subtitles on or off per captain. Play any recorded topic with the triangle beside its duration. A stop key silences the current lesson. The **Narrator** slider in **Sound mix** sets playback volume across captains. **Quiet mode** and **Mute all** also silence lessons. Automatic playback yields to VoiceOver.
+
+Bill’s recordings use a wider frequency range than port calls, with no radio squelch. Each lesson introduces a decision. The changing quantities, prices and deadlines remain in the game’s interface. The game tracks first listens independently of dismissed text hints and drops any delayed lesson when its screen closes.
 
 Normal traffic waits 14–24 seconds before the first opportunity. Further contacts are 38–65 seconds apart and the interval expands by 75% in deep space. Sparse uses 32–55 seconds then 90–145. Busy uses 7–13 seconds then 16–32. Timing follows a real clock. An accelerated trip may have time for only the data burst. Returning from offline play never produces a queue of missed calls. Each captain keeps a separate local history. Deleting the save removes that history.
 
@@ -48,7 +54,7 @@ A ship can inherit a maker’s cabin sound or select another preset in its desig
 
 ## Listening copies
 
-Run from the repository root using Xcode's command-line tools. The first command uses the game's radio loader, bus gains and stereo renderer to write three WAVs. The remaining commands render the original synthesis in isolation. They write files without acquiring the audio device.
+Run from the repository root using Xcode's command-line tools. The first command uses the game's radio loader, bus gains and stereo renderer to write four WAVs. The remaining commands render the original synthesis in isolation. They write files without acquiring the audio device.
 
 ```sh
 ArtSource/Audio/render-flights.sh
@@ -62,6 +68,7 @@ xcrun clang++ -std=c++17 -O3 -I"$src/include" \
 | --- | --- |
 | `Mining-One-to-Arcadia.wav` | 98 seconds. Departure at 3 s, the tug exchange at 19 s, a distant fragment at 63 s and docking at 89 s |
 | `Starliner.wav` | 46 seconds. Aisle wheels, the captain, a quiet cabin, approach and the terminal |
+| `Captains-Notes.wav` | All nine lessons in order, with the sounds of Ceres, a packet in transit and Arcadia underneath |
 | `Radio-Sampler.wav` | 40 seconds. A compressed comparison of a gas carrier, overheard crew, flare bulletin, passenger, liner PA and repair crew |
 | `Cruise.wav` | 45 seconds aboard the Cicada at the default mix. Listen for a pair of bleeps near 9 seconds and a single bleep near 40 seconds |
 | `Engine-and-Air.wav` | The same flight with Idle bleeps off |

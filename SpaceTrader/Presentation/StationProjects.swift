@@ -121,7 +121,7 @@ struct ProjectLink: View {
             }
             .padding(.vertical, 8).frame(minHeight: 48).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityHint("Open project on System Wire")
+        .buttonStyle(.console).accessibilityHint("Open project on System Wire")
         .accessibilityIdentifier("project." + brief.id)
     }
 }
@@ -362,7 +362,7 @@ private struct ProjectOperations: View {
                 let side: OrderSide = input && dock.ship.cargo[id, default: 0] > 0 ? .sell : .buy
                 dock.trade(MarketTicket(item: id, side: side))
             } label: { label }
-            .buttonStyle(.plain).accessibilityHint("Trade " + catalog.good(id))
+            .buttonStyle(.console).accessibilityHint("Trade " + catalog.good(id))
             .accessibilityIdentifier("project.market." + id.rawValue)
         } else {
             label.accessibilityElement(children: .combine)

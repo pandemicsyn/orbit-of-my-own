@@ -204,7 +204,7 @@ struct WireReport: View {
                 .padding(.vertical, 10).frame(minHeight: 56).contentShape(Rectangle())
                 if canVisit {
                     Button { visit(item) } label: { row }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.console)
                         .accessibilityHint(item.station == local ? "Open exchange" : request.dock != nil ? "Plot a flight" : "Check Starliners")
                         .accessibilityIdentifier("wire.market.\(item.station.rawValue).\(item.commodity.rawValue)")
                 } else {

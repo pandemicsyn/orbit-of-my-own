@@ -76,11 +76,13 @@ struct FlightOrderDesk: View {
                 if count > 1 {
                     Button { route.remove() } label: { Label("Remove last", systemImage: "minus.circle") }
                         .buttonStyle(StationKeyStyle()).accessibilityIdentifier("orders.removeLeg")
+                        .consoleHelp("Remove the last leg from this draft.")
                 }
                 if count < TradeInstruction.maximumLegs {
                     Button { route.add() } label: { Label("Add leg", systemImage: "plus.circle.fill") }
                         .buttonStyle(StationKeyStyle()).disabled(!route.canAdd)
                         .accessibilityIdentifier("orders.addLeg")
+                        .consoleHelp("Plan another leg starting at the last destination.")
                 }
             }
             if let first = route.rows.first {
@@ -313,8 +315,10 @@ struct FlightOrderDesk: View {
                 Spacer()
                 Button("Match quote") { route.current.matchQuote() }
                     .font(.callout.bold()).foregroundStyle(PortPalette.instrumentBlue)
-                    .buttonStyle(.plain).disabled(forecast == nil)
+                    .buttonStyle(.console).disabled(forecast == nil)
                     .accessibilityIdentifier("orders.match")
+                    .consoleHelp(forecast == nil ? "Resolve the route issue to get a quote." :
+                                    "Use the current quote to set this leg’s trade limits.")
             }
             if let buy = leg.purchases.first {
                 let info = forecast?.purchases.first.map { "\($0.quantity) × \(catalog.good($0.commodity)) · last \($0.lastUnitPrice.credits)" } ?? "Every unit"
@@ -376,6 +380,8 @@ struct FlightOrderDesk: View {
                 .frame(maxWidth: narrow ? 152 : 214)
                 .disabled(forecast == nil || step.issue != nil)
                 .accessibilityIdentifier("orders.approve")
+                .consoleHelp(forecast == nil || step.issue != nil ? "Review the flagged leg before approving." :
+                                "Authorize this itinerary and its spending limits, including while you’re away.")
         }
         .padding(.horizontal, narrow ? 12 : 20).padding(.vertical, 11)
         .background(PortPalette.instrument)

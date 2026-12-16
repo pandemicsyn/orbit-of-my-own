@@ -22,7 +22,7 @@ struct RadioPlayback {
 
     static func voice(_ clip: RadioClip, delay: Double = 0, background: Bool = false,
                       distant: Bool = false, pan: Float = 0) -> Self {
-        Self(clip: clip, bus: background ? STTraffic : STAnnouncement,
+        Self(clip: clip, bus: clip.id.hasPrefix("guide.") ? STNarration : background ? STTraffic : STAnnouncement,
              gain: background ? (distant ? 0.44 : 0.57) : 0.78,
              pan: pan, delay: delay, distant: distant)
     }

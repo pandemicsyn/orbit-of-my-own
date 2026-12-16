@@ -95,6 +95,7 @@ struct OrbitalMapView: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     @AppStorage("showJupiterTrojans") private var trojans = true
+    @Environment(\.isEnabled) private var enabled
     @State private var scene: SystemMapScene?
 
     private struct Inputs: Equatable {
@@ -118,7 +119,7 @@ struct OrbitalMapView: View {
         GeometryReader { proxy in
             ZStack {
                 if let scene {
-                    SpriteView(scene: scene, preferredFramesPerSecond: 60)
+                    SpriteView(scene: scene, isPaused: !enabled, preferredFramesPerSecond: 60)
                         .allowsHitTesting(false)
                 } else {
                     Color.clear
@@ -126,8 +127,14 @@ struct OrbitalMapView: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                if enabled, selectStation != nil, case .active(let location) = phase {
+                    scene?.point(at: CGPoint(x: location.x - proxy.size.width / 2, y: proxy.size.height / 2 - location.y))
+                } else { scene?.point(at: nil) }
+            }
+            .onChange(of: enabled && selectStation != nil) { scene?.point(at: nil) }
             .onTapGesture { location in
-                guard let scene, let selectStation else { return }
+                guard enabled, let scene, let selectStation else { return }
                 let point = CGPoint(x: location.x - proxy.size.width / 2, y: proxy.size.height / 2 - location.y)
                 if let station = scene.station(at: point) { selectStation(station) }
             }
@@ -166,6 +173,7 @@ struct FlightPreviewBar: View {
                         Image(systemName: playing ? "pause.fill" : fraction >= 1 ? "arrow.counterclockwise" : "play.fill")
                             .frame(width: 32, height: 40)
                     }
+                    .help(playing ? "Pause rehearsal" : fraction >= 1 ? "Replay the route" : "Continue rehearsal")
                     .accessibilityLabel(playing ? "Pause preview" : fraction >= 1 ? "Replay flight" : "Play preview")
                     Slider(value: Binding(
                         get: { fraction },
@@ -180,6 +188,7 @@ struct FlightPreviewBar: View {
                     Button("Live") { self.preview = nil }
                         .frame(minWidth: 42, minHeight: 40)
                         .accessibilityLabel("Return to live positions")
+                        .help("End the preview and return to your live flight plan. · Esc")
                 } else {
                     Label("Live orbits", systemImage: "circle.fill")
                         .font(.caption.weight(.semibold))
@@ -191,13 +200,15 @@ struct FlightPreviewBar: View {
                         Label("Preview flight", systemImage: "play.circle.fill")
                             .frame(minHeight: 40)
                     }
+                    .consoleHelp("Rehearse the flight without spending fuel or advancing game time.")
+                    .accessibilityIdentifier("flight.preview")
                 }
             }
             .onChange(of: fraction >= 1) { _, ended in
                 if ended, (preview?.clock.rate ?? 0) > 0 { seek(1, playing: false) }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .font(.callout.weight(.semibold))
         .foregroundStyle(PortPalette.brass)
         .padding(.horizontal, 16)

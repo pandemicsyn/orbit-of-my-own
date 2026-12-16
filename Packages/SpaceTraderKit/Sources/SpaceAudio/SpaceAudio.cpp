@@ -59,7 +59,7 @@ struct RecordingVoice {
         retiring = false;
     }
 
-    void mix(Stereo& out, float speech, float traffic, float bed) {
+    void mix(Stereo& out, float speech, float traffic, float guide, float bed) {
         static_assert(rate == STRecordingRate * 2);
         if (retiring) {
             release -= 1.f / 480;
@@ -74,7 +74,8 @@ struct RecordingVoice {
             low += .32f * (s - low);
             s = low;
         }
-        const float volume = bus == STFixture ? bed : bus == STTraffic ? traffic : speech;
+        const float volume = bus == STFixture ? bed : bus == STTraffic ? traffic :
+                             bus == STNarration ? guide : speech;
         const float sample = (s / 32768.f) * volume * release;
         out.l += sample * l;
         out.r += sample * r;
@@ -185,7 +186,7 @@ struct STMixer {
     RecordingVoice playback[4]{};
     Voice voices[16]{};
     Atmosphere rooms[STSpaceCount]{};
-    Level master, bed, effects, signals, music, airflow, work, speech, traffic;
+    Level master, bed, effects, signals, music, airflow, work, speech, traffic, narration;
     Score score;
     CabinConsole console;
 
@@ -201,6 +202,7 @@ struct STMixer {
             if (!v.data) continue;
             if (lastGeneration != stamp || lastRecordingGeneration != current || !target.master ||
                 (v.bus == STAnnouncement && !target.voices) ||
+                (v.bus == STNarration && !target.narration) ||
                 (v.bus == STTraffic && !target.chatter) || (v.bus == STFixture && !target.ambience))
                 v.retiring = true;
         }
@@ -258,6 +260,7 @@ struct STMixer {
             auto call = signals.to(target.signals);
             auto spoken = speech.to(target.voices);
             auto radio = traffic.to(target.chatter);
+            auto guide = narration.to(target.narration);
             auto pad = music.to(silent ? 0.f : target.music, silent ? .00065f : .00018f);
             auto colour = airflow.to(target.airflow, .00047f);
             auto tools = work.to(target.machinery ? 1.f : 0.f, .00078f);
@@ -285,7 +288,7 @@ struct STMixer {
             for (auto& voice : voices)
                 if (voice.clip) voice.mix(out, roomGain, fx, call, tools);
             for (auto& v : playback)
-                if (v.data) v.mix(out, spoken, radio, roomGain);
+                if (v.data) v.mix(out, spoken, radio, guide, roomGain);
             left[i] = limit(out.l * gain * 1.72f);
             right[i] = limit(out.r * gain * 1.72f);
         }
@@ -310,6 +313,7 @@ void STSetMix(STMixer *mixer, STMix mix) {
     mix.airflow = unit(mix.airflow);
     mix.voices = unit(mix.voices);
     mix.chatter = unit(mix.chatter);
+    mix.narration = unit(mix.narration);
     mixer->mix.publish(mix);
 }
 
@@ -331,7 +335,7 @@ bool STPlay(STMixer *mixer, STCue cue, float gain, float pan) {
 bool STPlayRecording(STMixer *mixer, STRecording clip) {
     if (!clip.count || clip.count > STRecordingRate * 30u ||
         uint64_t(clip.first) + clip.count > mixer->recordings.size() ||
-        unsigned(clip.bus) > STFixture || !std::isfinite(clip.pan) ||
+        unsigned(clip.bus) > STNarration || !std::isfinite(clip.pan) ||
         !std::isfinite(clip.delaySeconds) || clip.delaySeconds < 0 || clip.delaySeconds > 10) return false;
     clip.gain = unit(clip.gain);
     clip.pan = std::clamp(clip.pan, -1.f, 1.f);

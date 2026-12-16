@@ -37,6 +37,7 @@
 		BE1C85728FAF7439F70AE886 /* AgentLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E599DE07C020B0B1B35ED0A /* AgentLink.swift */; };
 		26A2CAE82A4BBAD080C060E7 /* TradingForecasts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59443494DE1C2193350E3283 /* TradingForecasts.swift */; };
 		24701433E7C64773B060E5AC /* PortGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01F87EAAABAC481F8E9E538A /* PortGuide.swift */; };
+		07BB12F298DBFA7E588A2913 /* FirstVoyage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7CC7994B74A9206CC544F8D /* FirstVoyage.swift */; };
 		E00000000000000000000207 /* GameCompanion.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000107 /* GameCompanion.swift */; };
 		A00000000000000000000207 /* StationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000109 /* StationView.swift */; };
 		673ED1C47C712E340A2D84E6 /* BeltFlightView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 541730559111653B9EEF0851 /* BeltFlightView.swift */; };
@@ -61,6 +62,8 @@
 		3AAABDFD5274348C25914E79 /* AccountsDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 718D7BB7D3DA966C15698C86 /* AccountsDashboard.swift */; };
 		277D7B51966C3BFB9D4B26E0 /* GameNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD5D7BC771B0AE72407B0FF2 /* GameNavigation.swift */; };
 		D896AD599BD745A18D4BD4FC /* GuideControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43C860CC1A85487CBAC9134E /* GuideControls.swift */; };
+		D5F01F6D1D90017ED667C9D2 /* GuideNarration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B76964BD17ED0329515BA55 /* GuideNarration.swift */; };
+		DE800690350989F4E2265F87 /* VoyageGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1032CF09E8C92B916C3C2742 /* VoyageGuide.swift */; };
 		C000000000000000000002EB /* ShipPlanDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = C000000000000000000001EB /* ShipPlanDrawing.swift */; };
 		B00000000000000000000229 /* ShipDealerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000129 /* ShipDealerView.swift */; };
 		B00000000000000000000230 /* StarlinerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000130 /* StarlinerView.swift */; };
@@ -110,6 +113,7 @@
 		B00000000000000000000261 /* DockTour.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000161 /* DockTour.swift */; };
 		B00000000000000000000276 /* HullGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000176 /* HullGallery.swift */; };
 		B00000000000000000000227 /* StationControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000127 /* StationControls.swift */; };
+		94ECF51AE3C0C9CB15F6D40F /* ConsoleControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52CA646D20CA82413CBBC3B5 /* ConsoleControls.swift */; };
 		B00000000000000000000223 /* ShipyardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000123 /* ShipyardView.swift */; };
 		B00000000000000000000222 /* FreightJobsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000122 /* FreightJobsView.swift */; };
 		B00000000000000000000221 /* MarketView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000121 /* MarketView.swift */; };
@@ -174,6 +178,7 @@
 		1E599DE07C020B0B1B35ED0A /* AgentLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentLink.swift; sourceTree = "<group>"; };
 		59443494DE1C2193350E3283 /* TradingForecasts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TradingForecasts.swift; sourceTree = "<group>"; };
 		01F87EAAABAC481F8E9E538A /* PortGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortGuide.swift; sourceTree = "<group>"; };
+		F7CC7994B74A9206CC544F8D /* FirstVoyage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstVoyage.swift; sourceTree = "<group>"; };
 		E00000000000000000000107 /* GameCompanion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCompanion.swift; sourceTree = "<group>"; };
 		A00000000000000000000109 /* StationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StationView.swift; sourceTree = "<group>"; };
 		541730559111653B9EEF0851 /* BeltFlightView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeltFlightView.swift; sourceTree = "<group>"; };
@@ -193,6 +198,8 @@
 		718D7BB7D3DA966C15698C86 /* AccountsDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsDashboard.swift; sourceTree = "<group>"; };
 		DD5D7BC771B0AE72407B0FF2 /* GameNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameNavigation.swift; sourceTree = "<group>"; };
 		43C860CC1A85487CBAC9134E /* GuideControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideControls.swift; sourceTree = "<group>"; };
+		6B76964BD17ED0329515BA55 /* GuideNarration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideNarration.swift; sourceTree = "<group>"; };
+		1032CF09E8C92B916C3C2742 /* VoyageGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyageGuide.swift; sourceTree = "<group>"; };
 		C000000000000000000001EB /* ShipPlanDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShipPlanDrawing.swift; sourceTree = "<group>"; };
 		B00000000000000000000129 /* ShipDealerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShipDealerView.swift; sourceTree = "<group>"; };
 		B00000000000000000000130 /* StarlinerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StarlinerView.swift; sourceTree = "<group>"; };
@@ -242,6 +249,7 @@
 		B00000000000000000000161 /* DockTour.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockTour.swift; sourceTree = "<group>"; };
 		B00000000000000000000176 /* HullGallery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HullGallery.swift; sourceTree = "<group>"; };
 		B00000000000000000000127 /* StationControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StationControls.swift; sourceTree = "<group>"; };
+		52CA646D20CA82413CBBC3B5 /* ConsoleControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleControls.swift; sourceTree = "<group>"; };
 		B00000000000000000000123 /* ShipyardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShipyardView.swift; sourceTree = "<group>"; };
 		B00000000000000000000122 /* FreightJobsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FreightJobsView.swift; sourceTree = "<group>"; };
 		B00000000000000000000121 /* MarketView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketView.swift; sourceTree = "<group>"; };
@@ -356,6 +364,7 @@
 				1E599DE07C020B0B1B35ED0A /* AgentLink.swift */,
 				59443494DE1C2193350E3283 /* TradingForecasts.swift */,
 				01F87EAAABAC481F8E9E538A /* PortGuide.swift */,
+				F7CC7994B74A9206CC544F8D /* FirstVoyage.swift */,
 				CEBD2BE517034559AF151011 /* MacUpdates.swift */,
 				CEBD2BE517034559AF151012 /* MacUpdates.plist */,
 				CEBD2BE517034559AF151013 /* MacUpdates.entitlements */,
@@ -385,6 +394,8 @@
 				718D7BB7D3DA966C15698C86 /* AccountsDashboard.swift */,
 				DD5D7BC771B0AE72407B0FF2 /* GameNavigation.swift */,
 				43C860CC1A85487CBAC9134E /* GuideControls.swift */,
+				6B76964BD17ED0329515BA55 /* GuideNarration.swift */,
+				1032CF09E8C92B916C3C2742 /* VoyageGuide.swift */,
 				C000000000000000000001EB /* ShipPlanDrawing.swift */,
 				B00000000000000000000129 /* ShipDealerView.swift */,
 				B00000000000000000000130 /* StarlinerView.swift */,
@@ -435,6 +446,7 @@
 				B00000000000000000000161 /* DockTour.swift */,
 				B00000000000000000000176 /* HullGallery.swift */,
 				B00000000000000000000127 /* StationControls.swift */,
+				52CA646D20CA82413CBBC3B5 /* ConsoleControls.swift */,
 				B00000000000000000000123 /* ShipyardView.swift */,
 				B00000000000000000000122 /* FreightJobsView.swift */,
 				B00000000000000000000121 /* MarketView.swift */,
@@ -608,6 +620,7 @@
 				BE1C85728FAF7439F70AE886 /* AgentLink.swift in Sources */,
 				26A2CAE82A4BBAD080C060E7 /* TradingForecasts.swift in Sources */,
 				24701433E7C64773B060E5AC /* PortGuide.swift in Sources */,
+				07BB12F298DBFA7E588A2913 /* FirstVoyage.swift in Sources */,
 				CEBD2BE517034559AF151111 /* MacUpdates.swift in Sources */,
 				E00000000000000000000207 /* GameCompanion.swift in Sources */,
 				A00000000000000000000207 /* StationView.swift in Sources */,
@@ -628,6 +641,8 @@
 				3AAABDFD5274348C25914E79 /* AccountsDashboard.swift in Sources */,
 				277D7B51966C3BFB9D4B26E0 /* GameNavigation.swift in Sources */,
 				D896AD599BD745A18D4BD4FC /* GuideControls.swift in Sources */,
+				D5F01F6D1D90017ED667C9D2 /* GuideNarration.swift in Sources */,
+				DE800690350989F4E2265F87 /* VoyageGuide.swift in Sources */,
 				C000000000000000000002EB /* ShipPlanDrawing.swift in Sources */,
 				B00000000000000000000229 /* ShipDealerView.swift in Sources */,
 				B00000000000000000000230 /* StarlinerView.swift in Sources */,
@@ -678,6 +693,7 @@
 				B00000000000000000000261 /* DockTour.swift in Sources */,
 				B00000000000000000000276 /* HullGallery.swift in Sources */,
 				B00000000000000000000227 /* StationControls.swift in Sources */,
+				94ECF51AE3C0C9CB15F6D40F /* ConsoleControls.swift in Sources */,
 				B00000000000000000000223 /* ShipyardView.swift in Sources */,
 				B00000000000000000000222 /* FreightJobsView.swift in Sources */,
 				B00000000000000000000221 /* MarketView.swift in Sources */,

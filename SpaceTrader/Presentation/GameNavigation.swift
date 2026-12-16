@@ -44,8 +44,22 @@ struct NavigationContext: Equatable {
 /// One per game window. Keeps browsing and unapproved work out of the save.
 @MainActor @Observable
 final class GameNavigation {
-    private(set) var surface = GameSurface.port
-    private var plannerReturn = GameSurface.port
+    // Port is the permanent root. At most one chart and one Belt desk
+    // can cover it. Returning never recreates a ticket or flight draft.
+    private(set) var path: [GameSurface] = []
+    private(set) var planID = UUID()
+    var surface: GameSurface { path.last ?? .port }
+    var stationTab: DockTab { tab == .hangar ? refitReturn ?? .market : tab }
+    var backDestination: String {
+        switch path.dropLast().last ?? .port {
+        case .belt: return "Main Belt"
+        case .planner: return "flight plan"
+        case .port:
+            if tab == .hangar { return harborDesk.rawValue }
+            if tab == .market && ticket.showBuyers { return "Buyers" }
+            return tab.rawValue
+        }
+    }
     private(set) var intent = PlannerIntent()
     var tab = DockTab.market
     var ticket = MarketTicket(item: CommodityID(rawValue: "commodity.water"))
@@ -60,9 +74,7 @@ final class GameNavigation {
     var dealerFocus: DealerFocus?
 
     func showDealer(_ model: ShipHullID, listing: ShipID? = nil) {
-        surface = .port
-        tab = .hangar
-        refitReturn = nil
+        enterHarbor()
         harborDesk = .dealers
         dealerFocus = DealerFocus(model: model, listing: listing)
     }
@@ -74,6 +86,28 @@ final class GameNavigation {
     private var berth: (port: StationID, ship: ShipID)?
     private var prior: NavigationContext?
 
+    private(set) var guidanceVisit = 0
+    var showFirstReceipt = false
+
+    func follow(_ step: VoyageStep, in store: GameStore) {
+        guard step != .travel else { return }
+        path = []
+        guidanceVisit += 1
+        switch step {
+        case .find, .load, .plan:
+            store.guide.reviewedDispatch()
+            selectedJob = store.state.firstDispatch(in: store.catalog)?.id
+            tab = .jobs
+        case .receipt:
+            showFirstReceipt = true
+            tab = .ledger
+        case .next:
+            selectedJob = nil
+            tab = .jobs
+        case .travel: break
+        }
+    }
+
     func prepare(port: StationID, ship: ShipID, featured: CommodityID) {
         guard berth?.port != port || berth?.ship != ship else { return }
         berth = (port, ship)
@@ -84,14 +118,28 @@ final class GameNavigation {
     }
 
     func plan(_ request: PlannerIntent) {
-        if surface != .planner { plannerReturn = surface }
-        if request.cabin != nil { tab = .cabin }
+        // A new quote from the Belt replaces any chart we got there
+        // from. Keep the Belt under it, never create a back-button loop.
+        path.removeAll { $0 == .planner }
         intent = request
-        surface = .planner
+        planID = UUID()
+        path.append(.planner)
     }
 
-    func openBelt() { surface = .belt }
-    func back() { surface = surface == .planner ? plannerReturn : .port }
+    func openBelt() {
+        if path.contains(.belt) { path = [.belt] }
+        else { path.append(.belt) }
+    }
+
+    func back() {
+        _ = path.popLast()
+    }
+
+    func enterHarbor() {
+        if tab != .hangar { refitReturn = tab }
+        tab = .hangar
+        path = []
+    }
 
     func selectShip(_ ship: ShipID?) {
         selectedShip = ship
@@ -111,13 +159,11 @@ final class GameNavigation {
     func outfit(_ id: ShipID, fit: ShipPlanFit? = nil, in state: GameState) {
         guard let ship = state.player.ownedShips[id], let port = state.player.currentStation,
               state.position(of: id)?.station == port else { return }
-        if tab != .hangar { refitReturn = tab }
+        enterHarbor()
         if selectedShip != id { selectShip(id) }
         if let fit { propose(fit, on: ship) }
-        tab = .hangar
         harborDesk = .hangar
         workshop = .refit
-        surface = .port
     }
 
     func leaveHarbor(_ next: DockTab) {
@@ -139,6 +185,7 @@ final class GameNavigation {
         let signed = next.scheduled && old?.scheduled != true
         if moved || arrival || returned {
             berth = nil
+            showFirstReceipt = false
             intent = PlannerIntent()
             linerDestination = nil
             dealerFocus = nil
@@ -147,17 +194,17 @@ final class GameNavigation {
             harborDesk = .hangar
         }
         if next.travelling || signed {
-            surface = .port
+            path = []
         } else if arrival || (old?.flight != nil && !next.scheduled) {
             tab = .ledger
-            surface = .port
+            path = []
         } else if returned && next.ship != nil && !next.scheduled {
-            surface = .belt
+            path = [.belt]
         } else if old?.passage != nil || (next.ship == nil && next.port != nil) {
             tab = .hangar
-            surface = .port
+            path = []
         } else if moved {
-            surface = .port
+            path = []
         }
         return moved || signed || arrival || returned || old?.flight != next.flight || old?.shift != next.shift
     }

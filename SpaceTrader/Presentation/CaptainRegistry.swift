@@ -59,6 +59,7 @@ struct CaptainRegistry: View {
                             .buttonStyle(StationKeyStyle(expand: false))
                             .keyboardShortcut(.cancelAction)
                             .accessibilityIdentifier("license.cancel")
+                            .consoleHelp("Discard this unsigned draft and return to your captains.")
                             Spacer(minLength: 0)
                             if width >= 460 {
                                 Text(narrow ? "Unsigned" : "Your new captain is saved when you sign.")
@@ -161,6 +162,7 @@ struct CaptainRegistry: View {
                 .buttonStyle(StationKeyStyle(expand: false))
                 .accessibilityLabel("Randomize captain")
                 .accessibilityIdentifier("license.randomize")
+                .consoleHelp("Generate a different captain and background before signing.")
             }
         }
         .padding(.horizontal, narrow ? 14 : 26)
@@ -207,10 +209,11 @@ struct CaptainRegistry: View {
                                         }
                                     }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.console)
                             .accessibilityLabel(portrait.description)
                             .accessibilityAddTraits(selected ? .isSelected : [])
                             .accessibilityIdentifier("license.portrait.\(portrait.rawValue)")
+                            .consoleHelp("Use this portrait on your license.")
                         }
                     }
                 }
@@ -245,9 +248,10 @@ struct CaptainRegistry: View {
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.console)
                             .accessibilityAddTraits(chosen ? .isSelected : [])
                             .accessibilityIdentifier("license.story.\(story.rawValue)")
+                            .consoleHelp("Preview this history and its starting ship.")
                         }
                     }
                     .background(PortPalette.deepSteel, in: ClippedPlate(cut: 4))
@@ -339,6 +343,7 @@ struct CaptainRegistry: View {
                     .buttonStyle(RegistryChoice(selected: chosen))
                     .accessibilityAddTraits(chosen ? .isSelected : [])
                     .accessibilityIdentifier("license.background.\(option.trade)")
+                    .consoleHelp("Choose a background to preview your ship, credits and first job.")
                 }
             }
         }
@@ -385,13 +390,13 @@ struct CaptainRegistry: View {
             }
             let actions = narrow ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 24))
             actions {
-                Toggle("Port control hints", isOn: $hints)
+                Toggle("Guided first voyage", isOn: $hints)
                     .toggleStyle(.switch)
                     .font(.callout.weight(.semibold))
                     .fixedSize(horizontal: !narrow, vertical: true)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("license.hints")
-                    .accessibilityHint("Show one optional hint the first time you use a control.")
+                    .consoleHelp("Follow your first job from purchase to payment, with optional voice tips. Skip or restart from the flight guide.")
                 Button(action: sign) {
                     HStack(spacing: 12) {
                         Text("Sign license").font(.system(size: 17, weight: .bold))
@@ -401,6 +406,7 @@ struct CaptainRegistry: View {
                 .buttonStyle(StationKeyStyle(primary: true, height: 50))
                 .frame(maxWidth: narrow ? .infinity : 214)
                 .accessibilityIdentifier("license.sign")
+                .consoleHelp("Start this career at Ceres with the ship and balance shown here. · ⌘Return")
                 .keyboardShortcut(.return, modifiers: .command)
             }
         }
@@ -432,6 +438,7 @@ private struct RegistryChoice: ButtonStyle {
                 if selected { Rectangle().fill(PortPalette.keyLight).frame(width: 20, height: 3) }
             }
             .contentShape(Rectangle())
+            .modifier(ConsoleLight(pressed: configuration.isPressed))
             .opacity(configuration.isPressed ? 0.66 : 1)
     }
 }

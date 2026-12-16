@@ -157,6 +157,7 @@ struct StationKeyStyle: ButtonStyle {
                                    startPoint: .top, endPoint: .bottom), lineWidth: 1)
             }
             .contentShape(Rectangle())
+            .modifier(ConsoleLight(brass: brass, pressed: pressed))
             .offset(y: pressed && !reduceMotion ? 1 : 0)
             .opacity(enabled ? (pressed ? 0.78 : 1) : 0.48)
             .onChange(of: pressed) { if pressed { console(STKey) } }
@@ -189,7 +190,7 @@ struct Selector<Key: Hashable>: View {
                         }
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.console)
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
@@ -239,17 +240,15 @@ struct Workbench<List: View, Detail: View>: View {
 
 struct SelectionRow: ViewModifier {
     let selected: Bool
-    @State private var hovering = false
 
     func body(content: Content) -> some View {
         content
-            .background(selected ? PortPalette.selected : hovering ? PortPalette.keyBase : .clear)
+            .background(selected ? PortPalette.selected : .clear)
             .overlay(alignment: .leading) {
                 if selected { Rectangle().fill(PortPalette.brass).frame(width: 4) }
             }
             .overlay(alignment: .bottom) { DockRule() }
             .contentShape(Rectangle())
-            .onHover { hovering = $0 }
     }
 }
 
@@ -257,13 +256,7 @@ struct PanelBack: View {
     let label: String
     let action: () -> Void
     var body: some View {
-        Button(action: action) {
-            Label(label, systemImage: "chevron.left")
-                .font(.callout.bold()).foregroundStyle(PortPalette.brass)
-                .frame(minHeight: 44).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut(.cancelAction)
+        BackKey(destination: label, action: action)
     }
 }
 
@@ -310,10 +303,11 @@ struct StationInstruments: View {
                             InstrumentLabel("Hull  \(dock.ship.condition)%")
                             Text(dock.ship.displayName).font(.system(size: 18, weight: .bold, design: .default))
                         }
+                        disclosure
                     }
                     .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                 }
-                .accessibilityHint("Open outfitting")
+                .consoleHelp("Preview upgrades and servicing for your active ship.")
                 seam
             }
             Button { accounts.open() } label: {
@@ -329,12 +323,13 @@ struct StationInstruments: View {
                             .contentTransition(reduced ? .identity : .numericText())
                             .animation(reduced ? nil : .easeOut(duration: 0.18), value: dock.state.player.credits)
                     }
+                    if !density { disclosure }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }
             .accessibilityHint("Open financial dashboard")
             .accessibilityIdentifier("balance.open")
-            .help("Open accounts")
+            .help("Inspect cash flow, cargo value and savings goals. · ⌘L")
             seam
             meter("Hold", symbol: "shippingbox.fill", value: hold, limit: dock.ship.cargoCapacity,
                   color: hold >= dock.ship.cargoCapacity ? PortPalette.brass : PortPalette.good, page: .cargo)
@@ -343,7 +338,7 @@ struct StationInstruments: View {
                   color: dock.ship.fuel * 5 < dock.ship.fuelCapacity ? PortPalette.warning : PortPalette.instrumentBlue,
                   page: .fuel)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .lineLimit(1).minimumScaleFactor(0.7)
         .padding(.horizontal, density ? 0 : 12)
         .frame(maxWidth: 1_460)
@@ -352,6 +347,12 @@ struct StationInstruments: View {
                                    startPoint: .top, endPoint: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.23)).frame(height: 1) }
         .overlay(alignment: .bottom) { Rectangle().fill(.black).frame(height: 2) }
+    }
+
+    private var disclosure: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 11, weight: .bold)).foregroundStyle(PortPalette.brass)
+            .accessibilityHidden(true)
     }
 
     private var seam: some View {
@@ -370,6 +371,7 @@ struct StationInstruments: View {
                     Spacer(minLength: 0)
                     Text("\(value)/\(limit)").font(.system(size: density ? 14 : 16, weight: .semibold, design: .monospaced))
                         .layoutPriority(1)
+                    if !density { disclosure }
                 }
                 ResourceGauge(value: value, capacity: limit, color: color)
             }
@@ -378,7 +380,8 @@ struct StationInstruments: View {
             .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("\(name), \(value) of \(limit)")
-        .accessibilityHint(page == .fuel ? "Open fuel pump" : "Inspect hold")
+        .consoleHelp(page == .fuel ? "Open the fuel pump. Reserve is what remains after landing." :
+                        "Inspect cargo, cost and available space. A single item may take several units.")
     }
 }
 
@@ -390,7 +393,8 @@ struct StationKeys: View {
     let layout: StationLayout
 
     var body: some View {
-        let short = layout.compact && !layout.sideBySide
+        // Portrait can fit the full desk, but eight horizontal key labels would truncate.
+        let short = layout.compact || (!layout.sideBySide && layout.berthWidth < 980)
         let height = layout.keyHeight - (layout.compact && layout.sideBySide ? 7 : 14)
         let axis = short ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 10))
         HStack(spacing: short ? 5 : 10) {
@@ -413,23 +417,25 @@ struct StationKeys: View {
                 }
                 .buttonStyle(StationKeyStyle(selected: selected, height: height))
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                .consoleHelp(item.help)
                 .keyboardShortcut(KeyEquivalent(item == .cabin ? "c" : Character("\(item == .hangar ? 6 : index + 1)")),
                                   modifiers: item == .cabin ? [.command, .shift] : .command)
                 .accessibilityIdentifier("dock.\(item.rawValue.lowercased())")
             }
             if !layout.compact, dock.port == dock.catalog.belt?.hub {
                 Button { openBelt() } label: {
-                    HStack(spacing: 7) {
+                    axis {
                         Image(systemName: "circle.hexagongrid")
+                            .font(.system(size: short ? 16 : 17, weight: .medium))
                         Text("Belt")
+                            .font(.system(size: short ? 12 : 16, weight: .semibold))
                     }
-                    .font(.system(size: 16, weight: .semibold))
                     .frame(maxWidth: .infinity, minHeight: height)
                 }
                 .buttonStyle(StationKeyStyle(height: height))
                 .keyboardShortcut("b", modifiers: .command)
                 .accessibilityIdentifier("dock.belt")
-                .help("Ceres approaches and supply runs")
+                .consoleHelp("Inspect local supply runs and the next ore claim. · ⌘B")
             }
             let assigned = dock.state.orders.active != nil
             Button {
@@ -443,10 +449,12 @@ struct StationKeys: View {
                         .font(.system(size: short ? 12 : 16, weight: .bold))
                 }.frame(maxWidth: .infinity)
             }
-            .buttonStyle(StationKeyStyle(primary: true, height: height))
+            .buttonStyle(StationKeyStyle(primary: !dock.guidingDispatch, height: height))
             .accessibilityLabel(assigned ? "Review orders" : "Plan flight")
             .keyboardShortcut("5", modifiers: .command)
             .accessibilityIdentifier("dock.plan")
+            .consoleHelp(assigned ? "Review the orders controlling this ship. · ⌘5" :
+                            "Compare routes, fuel and arrival times before departing. · ⌘5")
         }
         .lineLimit(1).minimumScaleFactor(0.75)
         .padding(.horizontal, short ? 7 : 18)

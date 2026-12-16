@@ -204,7 +204,7 @@ struct WireButton: View {
             .frame(minWidth: 41, minHeight: 44, alignment: keycap ? .bottom : .center)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .keyboardShortcut("7", modifiers: .command)
         .accessibilityLabel("System Wire, \(count) live reports")
         .accessibilityValue(localReport?.title(at: state.currentTime) ?? "")
@@ -244,7 +244,7 @@ struct WireDispatch: View {
             }
             .multilineTextAlignment(.leading).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityIdentifier("wire.dispatch")
+        .buttonStyle(.console).accessibilityIdentifier("wire.dispatch")
     }
 }
 
@@ -302,7 +302,7 @@ struct WireAdvisory: View {
                     Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
                 }
                 .frame(minHeight: 44).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("wire.advisory")
+            }.buttonStyle(.console).accessibilityIdentifier("wire.advisory")
         }
         if withinTank, let next = state.world?.nextAnnouncement, arrival >= next {
             Text(passenger ? "More reports may change work at arrival. Your fare is fixed when paid."
@@ -330,7 +330,7 @@ struct TravelRadio: View {
                         .foregroundStyle(PortPalette.keyLight).frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityIdentifier("wire.incoming")
+                .buttonStyle(.console).accessibilityIdentifier("wire.incoming")
                 .accessibilityHint("Read incoming report")
             } else {
                 Label(name, systemImage: symbol).foregroundStyle(PortPalette.brass)

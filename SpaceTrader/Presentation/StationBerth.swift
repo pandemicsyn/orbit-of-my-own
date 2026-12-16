@@ -8,6 +8,7 @@ struct StationBerth: View {
     let layout: StationLayout
     let feedback: GameFeedback?
     let flagAssistance: Bool
+    let returnTo: String
     let toggleExpansion: () -> Void
     let toggleFold: () -> Void
 
@@ -18,6 +19,12 @@ struct StationBerth: View {
         case .window: return "Flight window"
         case nil: return nil
         }
+    }
+    // On a shallow berth, keep the dock, Wire and fold keys uncovered
+    // by using the station name's space for the duration of the lesson.
+    private var captionInHeader: Bool {
+        !layout.sideBySide && !layout.expanded && layout.pictureHeight < 206 &&
+            console.window.flatMap { GameSound.shared.lesson(window: $0) } != nil
     }
     private var canFold: Bool { layout.compact && !layout.sideBySide }
     private var narrowPicture: Bool { layout.canExpand && layout.berthWidth < 520 }
@@ -51,7 +58,7 @@ struct StationBerth: View {
                     }
                 }
                 if feedback == nil && dock.store.persistenceNotice == nil {
-                    location
+                    location.padding(.top, layout.expanded ? 44 : 0)
                 } else if layout.roomForCaptain {
                     HStack {
                         Spacer()
@@ -83,24 +90,34 @@ struct StationBerth: View {
                             .frame(minHeight: 44, alignment: .bottom)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Open hangar, ship dealers and Starliners")
+                        .buttonStyle(.console)
+                        .consoleHelp("Open hangar, ship dealers and Starliners. · ⌘6")
                     }
                     .padding(.leading, layout.compact ? 12 : 22)
                     .padding(.bottom, layout.compact ? 9 : 15)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .overlay(alignment: .topLeading) {
+                if layout.expanded {
+                    BackKey(destination: returnTo, action: toggleExpansion)
+                        .padding(.horizontal, 16).padding(.top, 6)
+                        .accessibilityIdentifier("dock.return")
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 if !layout.folded {
                     HStack(alignment: .bottom, spacing: 9) {
-                        if layout.canExpand { expandButton }
+                        if layout.canExpand && !layout.expanded { expandButton }
                         WireButton(state: dock.state, dock: dock,
                                    small: narrowPicture || layout.compact && layout.sideBySide, keycap: true)
                     }
                     .padding(.trailing, layout.compact ? 12 : 22)
                     .padding(.bottom, layout.compact ? 9 : 15)
                 }
+            }
+            .overlay {
+                if !captionInHeader { GuideSubtitle() }
             }
             if layout.radioHeight > 0 {
                 StationRadio(dock: dock, condensed: true)
@@ -115,8 +132,7 @@ struct StationBerth: View {
 
     private var expandButton: some View {
         Button(action: toggleExpansion) {
-            Label(layout.expanded ? "Return" : "Dock view",
-                  systemImage: layout.expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+            Label("Dock view", systemImage: "arrow.up.left.and.arrow.down.right")
                 .textCase(.uppercase)
                 .font(.system(size: 12, weight: .bold, design: .monospaced))
                 .foregroundStyle(PortPalette.ink)
@@ -126,11 +142,11 @@ struct StationBerth: View {
                 .frame(minHeight: 44, alignment: .bottom)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .keyboardShortcut("8", modifiers: .command)
         .accessibilityIdentifier("dock.expand")
-        .accessibilityLabel(layout.expanded ? "Return to station" : "Expand dock view")
-        .help(layout.expanded ? "Return to station · ⌘8" : "Expand dock view · ⌘8")
+        .accessibilityLabel("Expand dock view")
+        .help("Expand the dock and show quick trading controls. · ⌘8")
     }
 
     private func assistanceButton(_ message: String) -> some View {
@@ -140,8 +156,8 @@ struct StationBerth: View {
                 .padding(.horizontal, 10).frame(minHeight: 44)
                 .background(PortPalette.deepSteel.opacity(0.94), in: ClippedPlate())
         }
-        .buttonStyle(.plain)
-        .accessibilityHint("View dispatch in Market")
+        .buttonStyle(.console)
+        .consoleHelp("Review the available departure assistance in Market.")
     }
 
     private var foldButton: some View {
@@ -150,26 +166,31 @@ struct StationBerth: View {
                 .font(.system(size: 15, weight: .bold))
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .accessibilityLabel(layout.folded ? "Show berth" : "Collapse berth")
+        .consoleHelp(layout.folded ? "Restore the dock view." : "Collapse the dock to make more room for this desk.")
     }
 
     private var location: some View {
         let small = layout.compact || layout.pictureHeight < 220 || narrowPicture
         let size: CGFloat = layout.folded ? 20 : small ? 31 : 46
         return HStack(alignment: layout.folded ? .center : .top, spacing: 6) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title.uppercased())
-                    .font(.system(size: size, weight: .heavy).width(.condensed))
-                    .tracking(size * 0.022).foregroundStyle(.white)
-                if !layout.folded {
-                    Text(subtitle)
-                        .font(.system(size: small ? 13 : 16, weight: .semibold))
-                        .foregroundStyle(.white)
+            if captionInHeader {
+                GuideSubtitle(compact: true)
+            } else {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title.uppercased())
+                        .font(.system(size: size, weight: .heavy).width(.condensed))
+                        .tracking(size * 0.022).foregroundStyle(.white)
+                    if !layout.folded {
+                        Text(subtitle)
+                            .font(.system(size: small ? 13 : 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 CaptainKey(record: dock.state.captain, dock: dock, compact: small || layout.berthWidth < 555)
@@ -180,6 +201,7 @@ struct StationBerth: View {
                 if canFold { foldButton }
             }
             .padding(.top, layout.folded || small ? 0 : 7)
+            .layoutPriority(1)
         }
         .lineLimit(1).minimumScaleFactor(0.65)
         .shadow(color: .black.opacity(0.9), radius: 4, y: 1)
@@ -225,42 +247,13 @@ struct StationRadio: View {
     var condensed = false
 
     var body: some View {
-        let opening = OpeningDispatch(dock: dock, condensed: true, highlighted: true)
-        let available = dock.guideOpening && dock.store.guide.enabled && dock.assistance == nil &&
-            dock.state.orders.active == nil && dock.store.arrivalSummary == nil && dock.dispatch == nil
-        GuideReceiver(hint: available ? opening.hint : nil, automatic: .dispatch) { callout in
-            if let callout {
-                if dock.compact {
-                    guided(callout, opening)
-                } else if dock.layout.pinDispatchKeys {
-                    opening.withPinnedKeys(below: callout)
-                        .padding(.horizontal, 12).padding(.vertical, 5)
-                        .background(PortPalette.instrument)
-                } else {
-                    WorkPane { guided(callout, opening) }
-                        .background(PortPalette.instrument)
-                }
-            } else {
-                regular
-            }
+        if dock.guideOpening || dock.guidedJob != nil,
+           let step = dock.store.firstVoyage, dock.assistance == nil,
+           let job = dock.openingJob, dock.guideOpening || dock.guidedJob == job.id {
+            VoyageDispatch(dock: dock, job: job, step: step)
+        } else {
+            regular
         }
-    }
-
-    // A portrait iPad has a shallow radio strip. Put the controller's
-    // message beside the live offer so its action stays in view.
-    private func guided(_ callout: GuideCallout, _ opening: OpeningDispatch) -> some View {
-        let strip = dock.layout.radioHeight > 0 && !dock.layout.sideBySide
-        let layout = strip ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(spacing: 12))
-        return layout {
-            HStack(spacing: 10) {
-                portrait(size: strip ? 68 : 48)
-                callout
-            }
-            .frame(maxWidth: strip ? dock.layout.berthWidth * 0.46 : .infinity)
-            opening
-        }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(PortPalette.instrument)
     }
 
     @ViewBuilder private var regular: some View {

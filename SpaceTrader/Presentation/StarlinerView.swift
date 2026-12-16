@@ -70,7 +70,7 @@ struct StarlinerView: View {
                 }
                 .padding(.horizontal, 15).padding(.vertical, 13).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.console)
             .modifier(SelectionRow(selected: !harbor.narrow && id == current))
             .accessibilityIdentifier("starliner.\(id.rawValue)")
             DockRule()
@@ -165,6 +165,7 @@ private struct TicketDesk: View {
                 }
                 .buttonStyle(StationKeyStyle(primary: true, height: 46))
                 .disabled(!ticket.affordable).accessibilityIdentifier("starliner.review")
+                .consoleHelp(ticket.affordable ? "Review passage for your captain. Your ship stays where it is." : "You need more credits for this fare.")
             }
         }
         .alert("Confirm passage?", isPresented: Binding(

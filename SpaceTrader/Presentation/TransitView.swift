@@ -89,6 +89,7 @@ struct TransitView: View {
                     DeckStrip(display: display, catalog: store.catalog, compact: compact)
                 }
             }
+            .overlay { GuideSubtitle(forLesson: .time) }
         }
     }
 
@@ -329,6 +330,7 @@ struct TravelSpeed: View {
             }
             .labelsHidden()
             .pickerStyle(.segmented)
+            .consoleHelp("Change how quickly time passes during this flight. Fuel use and arrival date stay the same.")
             Text(store.state.orders.active == nil ? "Returns to ×1 at docking. Offline travel runs at ×1."
                  : "Applies through this route. Offline travel runs at ×1.")
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk)

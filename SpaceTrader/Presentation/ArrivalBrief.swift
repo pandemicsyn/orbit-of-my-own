@@ -105,10 +105,18 @@ struct ArrivalBrief: View {
                     .font(.callout.bold()).foregroundStyle(PortPalette.good)
             }
             Button(action: showReceipt) {
-                TripTotals(proceeds: receipt.proceeds, net: receipt.realizedNet, linked: true)
+                VStack(spacing: 6) {
+                    TripTotals(proceeds: receipt.proceeds, net: receipt.realizedNet, linked: true)
+                    if dock.store.firstVoyage == .receipt {
+                        Label("Read your first receipt", systemImage: "receipt")
+                            .font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .background(PortPalette.keyBase, in: ClippedPlate(cut: 5))
+                    }
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityHint("Open itemized receipt")
+            .buttonStyle(.console)
+            .consoleHelp("Open itemized receipt")
             .accessibilityIdentifier("arrival.receipt")
             .portHint(dock.store.arrivalSummary?.arrivedAt == receipt.journey.arrivesAt &&
                       dock.store.persistenceNotice == nil ? PortHint.arrival(report) : nil, automatic: .flight(receipt.id))
@@ -176,11 +184,12 @@ struct ArrivalBrief: View {
                 }
                     .buttonStyle(StationKeyStyle(selected: keeping))
                     .accessibilityAddTraits(keeping ? .isSelected : [])
-                    .accessibilityHint(keeping ? "Preview next loads after the sale" : "Find loads that fit without selling anything")
+                    .consoleHelp(keeping ? "Preview next loads after the sale" : "Find loads that fit without selling anything")
                     .accessibilityIdentifier("arrival.keep")
                 Button("Sell \(report.offered) · \(report.bidTotal.credits)") { dock.send(report.sale) }
                     .buttonStyle(StationKeyStyle(primary: !keeping && report.bidMargin >= 0))
                     .accessibilityIdentifier("arrival.sell")
+                    .consoleHelp("Sell the quoted cargo at the current bid. Signed freight has already cleared.")
             }
         }
     }

@@ -17,11 +17,13 @@ final class RadioDirector {
     private var currentLine: RadioCaption?
     private var captionMode: RadioCaptions = .calls
     var caption: RadioCaption? {
-        guard let line = currentLine, captionMode == .all || (captionMode == .calls && !line.background)
+        guard lesson == nil, let line = currentLine, captionMode == .all || (captionMode == .calls && !line.background)
         else { return nil }
         return line
     }
     private(set) var playingID: String?
+    var lesson: GuideLesson? { playingID.flatMap(GuideLesson.init(clipID:)) }
+    var lessonDelay: TimeInterval { max(0, max(clearAt, quietUntil) - now()) }
     private let output: any SoundOutput
     private let defaults: UserDefaults
     private let library: RadioLibrary
@@ -95,8 +97,9 @@ final class RadioDirector {
     func settingsChanged(from old: SoundSettings, to mix: SoundSettings) {
         captionMode = mix.radio.captions
         let trafficOff = mix.radio.chatter == 0 || mix.radio.activity == .off
+        let voiceOff = lesson == nil ? mix.radio.voices == 0 : mix.narration == 0
         if mix.muted || mix.quiet || (currentLine?.background == true && trafficOff)
-            || (playingID != nil && currentLine?.background != true && mix.radio.voices == 0) {
+            || (playingID != nil && currentLine?.background != true && voiceOff) {
             silence()
         }
         if trafficOff { reply = nil }
@@ -126,8 +129,9 @@ final class RadioDirector {
     /// User-initiated playback doesn't consume a rotation or affect the trip.
     func audition(_ id: String, channel: String, settings: SoundSettings) {
         let ambient = id.hasPrefix("traffic.")
+        let volume = GuideLesson(clipID: id) == nil ? settings.radio.voices : settings.narration
         guard !settings.muted, !settings.quiet,
-              ambient ? settings.radio.chatter > 0 && settings.radio.activity != .off : settings.radio.voices > 0
+              ambient ? settings.radio.chatter > 0 && settings.radio.activity != .off : volume > 0
         else { return }
         let stopping = playingID == id
         silence()
@@ -135,6 +139,18 @@ final class RadioDirector {
     }
 
     func endAudition() { if auditioning { silence() } }
+
+    /// A real port call takes precedence. Don't queue a lesson across a
+    /// screen change or cut into a boarding call, alert, or landing.
+    func introduce(_ topic: GuideLesson, settings: SoundSettings, before: Double) -> Bool {
+        guard settings.canNarrate, lessonDelay == 0, !auditioning else { return false }
+        reply = nil
+        return speak(topic.clipID, "Captain’s notes", settings, before: before)
+    }
+
+    func stopIntroduction(_ topic: GuideLesson) {
+        if !auditioning && lesson == topic { silence() }
+    }
 
     @discardableResult
     private func speak(_ id: String, _ channel: String, _ settings: SoundSettings, background: Bool = false,

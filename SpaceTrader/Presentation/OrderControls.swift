@@ -22,6 +22,7 @@ extension EnvironmentValues {
 struct OrderControls: View {
     let store: GameStore
     var openCaptains: (() -> Void)?
+    var followGuide: (() -> Void)?
     let openGuide: () -> Void
     @Environment(\.openOrders) private var open
     @Environment(\.openAccounts) private var accounts
@@ -46,7 +47,7 @@ struct OrderControls: View {
                     .background(state.isPaused ? PortPalette.keyLight : PortPalette.keyTop, in: ClippedPlate(cut: 4))
                     .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.console)
                 .keyboardShortcut("p", modifiers: .command)
                 .accessibilityLabel(state.isPaused ? "Resume simulation" : "Pause simulation")
                 .accessibilityIdentifier("clock.toggle")
@@ -64,22 +65,28 @@ struct OrderControls: View {
                                 .foregroundStyle(state.isPaused ? PortPalette.keyLight : PortPalette.ink)
                             Rectangle().fill(PortPalette.seam).frame(width: 1, height: 20)
                         }
-                        Button { open(.desk) } label: {
-                            HStack(spacing: 8) {
-                                if !compact {
-                                    Image(systemName: statusIcon).font(.system(size: 14, weight: .medium))
+                        if let followGuide, let step = store.firstVoyage, orders.unread == 0,
+                           !state.isPaused, store.persistenceNotice == nil, !store.isReviewingOrders {
+                            VoyageKey(step: step, compact: compact, action: followGuide)
+                        } else {
+                            Button { open(.desk) } label: {
+                                HStack(spacing: 8) {
+                                    if !compact {
+                                        Image(systemName: statusIcon).font(.system(size: 14, weight: .medium))
+                                    }
+                                    Text(status(compact: compact, at: date))
+                                        .font(.system(size: compact ? 12 : 14, weight: .medium))
+                                        .lineLimit(1).truncationMode(.tail)
                                 }
-                                Text(status(compact: compact, at: date))
-                                    .font(.system(size: compact ? 12 : 14, weight: .medium))
-                                    .lineLimit(1).truncationMode(.tail)
+                                .foregroundStyle(stopped ? PortPalette.warning :
+                                                    orders.unread > 0 ? PortPalette.keyLight : PortPalette.secondaryInk)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
-                            .foregroundStyle(stopped ? PortPalette.warning :
-                                                orders.unread > 0 ? PortPalette.keyLight : PortPalette.secondaryInk)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.console)
+                            .accessibilityIdentifier("orders.status")
+                            .consoleHelp("Review the current orders, reports and interruptions.")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("orders.status")
                     }
                 }
                 if proxy.size.width >= 490 {
@@ -89,11 +96,11 @@ struct OrderControls: View {
                             .font(.system(size: 17, weight: .semibold))
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.console)
                     .accessibilityLabel("Accounts")
                     .accessibilityIdentifier("accounts.open")
                     .keyboardShortcut("l", modifiers: .command)
-                    .help("Accounts · ⌘L")
+                    .help("Inspect cash flow, cargo value and savings goals. · ⌘L")
                 }
                 if store.canSave && (openCaptains == nil || proxy.size.width >= 470) {
                     SaveKey(store: store, compact: proxy.size.width < 700)
@@ -124,6 +131,7 @@ struct OrderControls: View {
                     .menuStyle(.borderlessButton).fixedSize()
                     .accessibilityLabel("Travel speed \(store.clockSpeed.label)")
                     .accessibilityIdentifier("clock.speed")
+                    .consoleHelp("Change the travel rate while playing. Away from the game, travel runs at ×1.")
                 }
                 Button { open(.desk) } label: {
                     HStack(spacing: 7) {
@@ -141,10 +149,11 @@ struct OrderControls: View {
                     .foregroundStyle(PortPalette.keyLight).frame(minHeight: 44)
                     .padding(.horizontal, 5).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.console)
                 .fixedSize(horizontal: true, vertical: false)
                 .keyboardShortcut("o", modifiers: .command)
                 .accessibilityIdentifier("orders.open")
+                .consoleHelp("Plan a route, trade while away or set a price alert. · ⌘O")
             }
             .lineLimit(1)
             .padding(.horizontal, compact ? 7 : 15)
@@ -247,7 +256,7 @@ struct SaveKey: View {
             .frame(width: compact ? 44 : 98, height: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .accessibilityIdentifier("game.save")
         .accessibilityLabel("Save now")
         .accessibilityValue(saved ? "Saved" : "")

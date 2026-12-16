@@ -42,7 +42,7 @@ struct ContentView: View {
             if !store.needsLicense {
                 // A paused clock cannot invalidate stale iPad accessibility
                 // targets after the mixer closes. Refresh just this strip.
-                OrderControls(store: store, openCaptains: captainsAction) {
+                OrderControls(store: store, openCaptains: captainsAction, followGuide: followGuide) {
                     if case .guide = panel { closePanel() }
                     else { console(STOpen); panel = .guide }
                 }
@@ -133,6 +133,21 @@ struct ContentView: View {
             }
     }
 
+    private func followGuide() {
+        guard let step = store.firstVoyage else { return }
+        console(STOpen)
+        if step == .travel || (step == .plan && navigation.surface == .planner) {
+            panel = .guide
+            return
+        }
+        panel = nil
+        if step == .next {
+            store.guide.finishVoyage()
+            store.dismissArrivalSummary()
+        }
+        navigate { navigation.follow(step, in: store) }
+    }
+
     private func openCaptains() {
         guard captains?.store === store else { return }
         console(STOpen)
@@ -151,6 +166,38 @@ struct ContentView: View {
         store.endOrderReview(windowID)
     }
 
+    // Keep a covered desk mounted so scroll positions, filters and
+    // uncommitted choices survive a trip to the chart or the hangar.
+    @ViewBuilder private var docked: some View {
+        let harbor = navigation.tab == .hangar || store.state.player.activeShip == nil
+        if store.state.player.activeShip != nil {
+            StationView(store: store, navigation: navigation, openPlanner: openPlanner, expanded: startInDock)
+                .coveredDesk(harbor || navigation.surface != .port)
+        }
+        if harbor, let port = store.state.player.currentStation, let station = store.catalog.stations[port] {
+            HarborView(store: store, station: station, navigation: navigation, plan: openPlanner)
+                .coveredDesk(navigation.surface != .port)
+                .transition(surfaceTransition)
+        }
+        if navigation.path.contains(.belt) {
+            BeltDesk(store: store, returnTo: navigation.backDestination, close: returnToDesk, plan: openPlanner)
+                .coveredDesk(navigation.surface != .belt)
+                .transition(surfaceTransition)
+        }
+        if navigation.path.contains(.planner) {
+            TransferPlannerView(store: store, intent: navigation.intent, returnTo: navigation.backDestination,
+                                goBack: returnToDesk)
+                .id(navigation.planID)
+                .coveredDesk(navigation.surface != .planner)
+                .transition(surfaceTransition)
+        }
+    }
+
+    private func returnToDesk() {
+        console(STClose)
+        navigate { navigation.back() }
+    }
+
     private var game: some View {
         ZStack {
             if store.needsLicense, let registry = store.catalog.registry {
@@ -166,30 +213,7 @@ struct ContentView: View {
                 TransitView(store: store, journey: journey)
                     .transition(surfaceTransition)
             } else {
-                switch navigation.surface {
-                case .port:
-                    if let port = store.state.player.currentStation,
-                       let station = store.catalog.stations[port],
-                       navigation.tab == .hangar || store.state.player.activeShip == nil {
-                        HarborView(store: store, station: station, navigation: navigation, plan: openPlanner)
-                            .transition(surfaceTransition)
-                    } else {
-                        StationView(store: store, navigation: navigation, openPlanner: openPlanner, expanded: startInDock)
-                            .transition(surfaceTransition)
-                    }
-                case .belt:
-                    BeltDesk(store: store, close: {
-                        console(STClose)
-                        navigate { navigation.back() }
-                    }, plan: openPlanner)
-                    .transition(surfaceTransition)
-                case .planner:
-                    TransferPlannerView(store: store, intent: navigation.intent) {
-                        console(STClose)
-                        navigate { navigation.back() }
-                    }
-                    .transition(surfaceTransition)
-                }
+                docked
             }
         }
         .background(Color(red: 0.012, green: 0.028, blue: 0.038))
@@ -204,7 +228,8 @@ struct ContentView: View {
         .environment(\.openRefit, RefitOpener { id, fit in
             navigate { navigation.outfit(id, fit: fit, in: store.state) }
         })
-        .environment(\.berthObscured, panel != nil || orders != nil || showingSound || showingCaptains || store.state.isPaused)
+        .environment(\.berthObscured, navigation.surface != .port || navigation.tab == .hangar ||
+                     panel != nil || orders != nil || showingSound || showingCaptains || store.state.isPaused)
         .disabled(panel != nil)
         .accessibilityHidden(panel != nil)
         .overlay {
@@ -262,6 +287,15 @@ struct ContentView: View {
 
     private func navigate(_ change: () -> Void) {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2), change)
+    }
+}
+
+private extension View {
+    func coveredDesk(_ covered: Bool) -> some View {
+        opacity(covered ? 0 : 1)
+            .disabled(covered)
+            .allowsHitTesting(!covered)
+            .accessibilityHidden(covered)
     }
 }
 

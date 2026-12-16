@@ -78,7 +78,7 @@ struct CareerDesk: View {
                         }
                         ProgressView(value: target.progress).tint(PortPalette.brass)
                     }.font(.callout).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(.console)
                     .accessibilityLabel("Review savings for \(target.model.displayName), \(target.needed.credits) remaining")
             }
         }
@@ -131,7 +131,7 @@ struct CareerDesk: View {
                         .background(selected ? PortPalette.keyTop : PortPalette.instrument, in: ClippedPlate())
                         .overlay { ClippedPlate().stroke(selected ? PortPalette.brass : PortPalette.seam, lineWidth: selected ? 1.6 : 1) }
                         .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.console)
                         .accessibilityAddTraits(selected ? [.isSelected] : [])
                         .accessibilityIdentifier("career.model." + model.id.rawValue)
                 }

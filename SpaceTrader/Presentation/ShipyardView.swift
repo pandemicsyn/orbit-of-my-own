@@ -72,8 +72,8 @@ struct HoldList: View {
                     }
                     .frame(minHeight: 48).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Review sale or surrender")
+                .buttonStyle(.console)
+                .consoleHelp("Review sale or surrender")
                 DockRule()
             }
             if !cargo.isEmpty {
@@ -121,6 +121,7 @@ struct FuelPump: View {
                 .buttonStyle(StationKeyStyle(primary: true, height: 46))
                 .disabled(amount > available)
                 .accessibilityIdentifier("ship.refuel")
+                .consoleHelp(amount > available ? "Reduce the amount to fit your tank and balance." : "Buy fuel for your ship’s tank now.")
             } else {
                 Text(room == 0 ? "Tank full" : "Insufficient funds for tank fuel.")
                     .font(.callout).foregroundStyle(PortPalette.secondaryInk)
@@ -153,6 +154,7 @@ struct ShipyardView: View {
                     }
                     .buttonStyle(StationKeyStyle()).frame(maxWidth: 161)
                     .accessibilityIdentifier("ship.outfitter")
+                    .consoleHelp("Preview the effect of equipment and repairs before paying.")
                 }
                 .padding(.horizontal, 14).padding(.top, 9)
                 WorkPane {

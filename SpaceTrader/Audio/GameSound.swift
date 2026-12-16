@@ -15,6 +15,12 @@ struct SoundSettings: Codable, Equatable {
 
     // Older saved mixes have no preference. Preserve their mute and levels.
     private var cabinTonePreference: Bool?
+    private var guideLevel: Float?
+    var narration: Float {
+        get { guideLevel ?? 0.54 }
+        set { guideLevel = newValue }
+    }
+    var canNarrate: Bool { !muted && !quiet && narration > 0 }
     private var receiver: RadioSettings?
     var radio: RadioSettings {
         get { receiver ?? RadioSettings() }
@@ -31,7 +37,7 @@ struct SoundSettings: Codable, Equatable {
         guard let data = defaults.data(forKey: key),
               let saved = try? JSONDecoder().decode(Self.self, from: data),
               [saved.ambience, saved.effects, saved.alerts, saved.music, saved.airflow,
-               saved.radio.voices, saved.radio.chatter]
+               saved.radio.voices, saved.radio.chatter, saved.narration]
                 .allSatisfy({ (0...1).contains($0) }) else { return Self() }
         return saved
     }
@@ -47,7 +53,8 @@ struct SoundSettings: Codable, Equatable {
                      signals: quiet ? 0 : alerts, music: quiet ? 0 : music, airflow: airflow,
                      machinery: !quiet && !preview && scene.working,
                      cabinTones: cabinTones && !quiet, voices: quiet ? 0 : radio.voices,
-                     chatter: quiet || radio.activity == .off ? 0 : radio.chatter)
+                     chatter: quiet || radio.activity == .off ? 0 : radio.chatter,
+                     narration: quiet ? 0 : narration)
     }
 }
 
@@ -157,6 +164,24 @@ final class GameSound {
     func listen(_ clip: String, channel: String, window id: UUID) {
         guard window == id else { return }
         radio.audition(clip, channel: channel, settings: settings)
+    }
+
+    func introduce(_ lesson: GuideLesson, guide: PortGuide, requiring trigger: GuideTrigger?, window id: UUID) {
+        guard id == window, let store, store.guide === guide, !previewing, !store.state.isPaused,
+              guide.canIntroduce(lesson, requiring: trigger) else { return }
+        let flight = RadioFlight(store.state, catalog: store.catalog, rate: store.audioFlightRate(for: store.state))
+        if radio.introduce(lesson, settings: settings, before: flight?.remaining ?? .infinity) {
+            guide.heard(lesson)
+        }
+    }
+
+    func stopIntroduction(_ lesson: GuideLesson, window id: UUID) {
+        if id == window { radio.stopIntroduction(lesson) }
+    }
+
+    func lesson(window id: UUID) -> GuideLesson? {
+        let current = radio.lesson
+        return window == id ? current : nil
     }
 
     func endAudition(window id: UUID) {

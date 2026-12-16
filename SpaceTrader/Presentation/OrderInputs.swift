@@ -35,6 +35,7 @@ struct OrderNumber: View {
             Button { change(value - step) } label: { Image(systemName: "minus").frame(width: 30) }
                 .accessibilityLabel("Decrease \(title)").accessibilityIdentifier("\(key).minus")
                 .disabled(value <= bounds.lowerBound)
+                .help(value <= bounds.lowerBound ? "Minimum \(bounds.lowerBound)" : "Decrease \(title) by \(step)")
             TextField(title, text: Binding(
                 get: { focused ? entry : String(value) },
                 set: { input in
@@ -69,6 +70,7 @@ struct OrderNumber: View {
             Button { change(value + step) } label: { Image(systemName: "plus").frame(width: 30) }
                 .accessibilityLabel("Increase \(title)").accessibilityIdentifier("\(key).plus")
                 .disabled(value >= bounds.upperBound)
+                .help(value >= bounds.upperBound ? "Maximum \(bounds.upperBound)" : "Increase \(title) by \(step)")
         }
         .buttonStyle(StationKeyStyle(height: 40, expand: false))
         .fixedSize()
@@ -103,7 +105,7 @@ struct OrderMenu<Content: View>: View {
             .background(PortPalette.selected.opacity(0.6), in: ClippedPlate())
             .overlay { ClippedPlate().stroke(PortPalette.seam) }.contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .menuStyle(.button).buttonStyle(.console).menuIndicator(.hidden)
         .accessibilityIdentifier(key)
     }
 }

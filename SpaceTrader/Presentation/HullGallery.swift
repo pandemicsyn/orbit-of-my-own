@@ -111,7 +111,7 @@ struct HullGalleryRow: View {
                         }
                         .frame(width: 246, height: 150)
                         .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.console)
                         .accessibilityLabel("\(model.displayName), \(sample.paint.title), \(sample.part?.spec.name ?? "Factory"), \(sample.utility?.title ?? "No utility")")
                         .help("Load \(model.displayName) · \(sample.paint.title) at the dock")
                 }

@@ -38,7 +38,7 @@ struct ShipPlansButton: View {
                 .overlay { ClippedPlate(cut: 5).stroke(PortPalette.instrumentBlue.opacity(0.48)) }
                 .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.console)
             .accessibilityLabel("Inspect \(hull.displayName) ship plans")
             .accessibilityIdentifier("plans.open")
             .help("Compare builds and explore the \(hull.displayName) cutaway")
@@ -187,7 +187,7 @@ struct ShipPlans: View {
                     .frame(minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .menuStyle(.button).buttonStyle(.console).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("Ship model, \(model.displayName)")
                 Spacer(minLength: 2)
                 if compact { close }
@@ -200,13 +200,8 @@ struct ShipPlans: View {
     }
 
     private var close: some View {
-        Button { dismiss() } label: {
-            Image(systemName: "xmark").font(.body.bold()).frame(width: 44, height: 44)
-                .foregroundStyle(PortPalette.secondaryInk)
-                .background(PortPalette.deepSteel, in: Circle()).contentShape(Circle())
-        }
-        .buttonStyle(.plain).keyboardShortcut(.cancelAction)
-        .accessibilityLabel("Close ship plans").accessibilityIdentifier("plans.close")
+        CloseKey(handlesEscape: room == nil, panel: "ship plans", action: { dismiss() })
+            .accessibilityIdentifier("plans.close")
     }
 
     private func detail(_ plan: ShipDesign.Plan, compact: Bool, size: CGSize) -> some View {
@@ -268,7 +263,8 @@ struct ShipPlans: View {
                 }
                 .overlay(alignment: .top) { DockRule() }.contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel(label)
+        .buttonStyle(.console).accessibilityLabel(label)
+        .help(showDeck ? "Inspect the rooms on this deck." : "See the exterior with the same fittings.")
     }
 
     private func drawingTools(_ plan: ShipDesign.Plan, compact: Bool) -> some View {
@@ -308,7 +304,7 @@ struct ShipPlans: View {
                 .background(PortPalette.deepSteel.opacity(0.92), in: ClippedPlate(cut: 4))
                 .overlay { ClippedPlate(cut: 4).stroke(PortPalette.seam) }
                 .frame(minHeight: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.console)
     }
 
     private func performance(_ plan: ShipDesign.Plan, compact: Bool) -> some View {
@@ -449,8 +445,9 @@ struct ShipPlans: View {
                         .background(room == item ? PortPalette.selected : PortPalette.deepSteel, in: ClippedPlate(cut: 4))
                         .overlay { ClippedPlate(cut: 4).stroke(room == item ? PortPalette.brass : PortPalette.seam) }
                         .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.console)
                         .accessibilityIdentifier("plans.room.\(index)")
+                        .consoleHelp(room == item ? "Return to the full deck." : item.note)
                         .accessibilityAddTraits(room == item ? .isSelected : [])
                 }
             }

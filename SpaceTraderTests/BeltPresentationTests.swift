@@ -59,6 +59,14 @@ struct BeltPresentationTests {
         let body = try #require(store.catalog.stations[mars]?.body)
         let planet = try #require(scene.childNode(withName: SystemMapScene.bodyNodeName(body)))
         #expect(scene.station(at: planet.position) == mars)
+        scene.point(at: planet.position)
+        #expect(scene.pointedPort == nil)
+        let other = try #require(store.catalog.stations.values.first { $0.id != hub && $0.id != mars })
+        let target = try #require(scene.childNode(withName: SystemMapScene.bodyNodeName(other.body)))
+        scene.point(at: target.position)
+        #expect(scene.pointedPort == scene.station(at: target.position) && scene.pointedPort != nil)
+        scene.point(at: nil)
+        #expect(scene.pointedPort == nil)
         for id in store.catalog.bodies.keys {
             let label = try #require(scene.childNode(withName: SystemMapScene.bodyLabelNodeName(id)))
             if !label.isHidden {

@@ -37,6 +37,7 @@ struct ShipPlanDrawing: View {
     let paint: ShipLivery
     let cutaway: Bool
     @Binding var room: ShipDesign.Room?
+    @State private var hoveredRoom: ShipDesign.Room?
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.consoleSound) private var console
 
@@ -58,6 +59,8 @@ struct ShipPlanDrawing: View {
                     Button { console(); room = nil } label: {
                         Color.clear.contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel("Return to full deck")
+                    .help("Return to the full deck. · Esc")
+                    .keyboardShortcut(.cancelAction)
                 } else {
                     ruler(pixelsPerMetre: frame.scale * plan.span / CGFloat(plan.metres))
                         .position(x: 72, y: size.height - 19)
@@ -91,12 +94,19 @@ struct ShipPlanDrawing: View {
         let rooms = plan.rooms
         let interval = min(125, size.width / CGFloat(max(1, rooms.count)))
         let positions = rooms.map { frame.point($0) }
+        let hit: (CGPoint) -> ShipDesign.Room? = { point in
+            let distance = { (p: CGPoint) in hypot(point.x - p.x, point.y - p.y) }
+            guard let index = positions.indices.min(by: { distance(positions[$0]) < distance(positions[$1]) }),
+                  distance(positions[index]) < max(24, frame.bounds.width * 0.065) else { return nil }
+            return rooms[index]
+        }
         let center = positions.map(\.x).reduce(0, +) / CGFloat(max(1, rooms.count))
         let radius = interval * CGFloat(rooms.count) / 2
         let left = min(size.width - radius, max(radius, center)) - radius
         let y = size.height - 26
         ForEach(rooms.indices, id: \.self) { index in
             let start = positions[index]
+            let lit = hoveredRoom == rooms[index]
             let x = left + interval * (CGFloat(index) + 0.5)
             Canvas { context, _ in
                 var leader = Path()
@@ -105,7 +115,8 @@ struct ShipPlanDrawing: View {
                 leader.addLine(to: CGPoint(x: x, y: y - 21))
                 leader.addLine(to: CGPoint(x: x, y: y))
                 context.stroke(leader, with: .color(.black.opacity(0.86)), lineWidth: 3)
-                context.stroke(leader, with: .color(PortPalette.keyLight.opacity(0.84)), lineWidth: 1)
+                context.stroke(leader, with: .color(lit ? PortPalette.instrumentBlue : PortPalette.keyLight.opacity(0.84)),
+                               lineWidth: lit ? 2 : 1)
                 let dot = Path(ellipseIn: CGRect(x: start.x - 3.5, y: start.y - 3.5, width: 7, height: 7))
                 context.stroke(dot, with: .color(.black), lineWidth: 2)
                 context.fill(dot, with: .color(PortPalette.keyLight))
@@ -113,24 +124,29 @@ struct ShipPlanDrawing: View {
             Button { console(); room = rooms[index] } label: {
                 Text("\(index + 1)").font(.system(.callout, design: .monospaced, weight: .bold))
                     .frame(width: 27, height: 27)
-                    .foregroundStyle(PortPalette.keyLight)
-                    .background(PortPalette.deepSteel, in: Circle())
+                    .foregroundStyle(lit ? PortPalette.actionInk : PortPalette.keyLight)
+                    .background(lit ? PortPalette.instrumentBlue : PortPalette.deepSteel, in: Circle())
                     .overlay { Circle().stroke(PortPalette.brass.opacity(0.82)) }
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.console)
             .position(x: x, y: y)
             .accessibilityLabel("Inspect \(rooms[index].title)")
+            .consoleHelp("Zoom in on \(rooms[index].title).")
         }
         // Small or vertically stacked rooms still have independent 44 pt
         // callouts. A tap on the drawing itself chooses the nearest center.
         Color.clear.frame(height: max(1, y - 23)).contentShape(Rectangle())
+            .onContinuousHover { phase in
+                if case .active(let point) = phase { hoveredRoom = hit(point) }
+                else { hoveredRoom = nil }
+            }
+            .onDisappear { hoveredRoom = nil }
+            .help(hoveredRoom.map { "Zoom in on \($0.title)." } ?? "Choose a numbered room to inspect it.")
             .onTapGesture { point in
-                let distance = { (p: CGPoint) in hypot(point.x - p.x, point.y - p.y) }
-                if let index = positions.indices.min(by: { distance(positions[$0]) < distance(positions[$1]) }),
-                   distance(positions[index]) < max(24, frame.bounds.width * 0.065) {
+                if let target = hit(point) {
                     console()
-                    room = rooms[index]
+                    room = target
                 }
             }.accessibilityHidden(true)
     }
@@ -201,7 +217,7 @@ struct ShipBuildGrid: View {
                             .overlay { ClippedPlate(cut: 8).stroke(active ? PortPalette.brass : PortPalette.seam) }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.console)
                         .accessibilityAddTraits(active ? .isSelected : [])
                         .accessibilityHint("View exterior")
                     }
@@ -251,7 +267,7 @@ struct FleetScale: View {
                                     .background(active ? PortPalette.selected.opacity(0.74) : .clear)
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).id(hull.id)
+                                .buttonStyle(.console).id(hull.id)
                                 .accessibilityAddTraits(active ? .isSelected : [])
                                 DockRule()
                             }

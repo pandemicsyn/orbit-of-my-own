@@ -19,10 +19,13 @@ final class PortGuide {
     private var defaults: UserDefaults?
     private var preference: Bool?
     private var seen: Set<String>
+    private(set) var voyage: VoyageProgress?
     private var source: UUID?
     private(set) var current: GuideTopic?
     private(set) var replay = 0
-    @ObservationIgnored private var live: GuideTrigger?
+    private(set) var live: GuideTrigger?
+    var automaticVoice = true { didSet { save() } }
+    var subtitles = true { didSet { save() } }
 
     private static func key(for captain: UUID?) -> String {
         "spaceTrader.portGuide.v1" + (captain.map { "." + $0.uuidString } ?? "")
@@ -42,6 +45,9 @@ final class PortGuide {
         self.defaults = defaults
         let record = defaults?.dictionary(forKey: key)
         preference = record?["enabled"] as? Bool
+        automaticVoice = record?["voice"] as? Bool ?? true
+        subtitles = record?["subtitles"] as? Bool ?? true
+        voyage = (record?["voyage"] as? String).flatMap(VoyageProgress.init)
         seen = Set(record?["seen"] as? [String] ?? [])
     }
 
@@ -56,6 +62,7 @@ final class PortGuide {
 
     func restart(at trigger: GuideTrigger = .dispatch) {
         seen.removeAll()
+        voyage = trigger == .dispatch ? .offered : .underway
         live = trigger
         setEnabled(true)
         replay += 1
@@ -66,14 +73,37 @@ final class PortGuide {
         guard case .accepted(let receipt) = result else { return }
         switch receipt {
         case .licenseSigned:
-            if preference == nil { setEnabled(true) }
+            voyage = .offered
+            setEnabled(preference ?? true)
             live = .dispatch
         case .bought, .sold:
             live = .dispatch
         case .departed(let journey, _, _, _, _):
             live = .flight(journey)
+            if voyage == .offered || voyage == .reviewed { advance(to: .underway) }
+            else if voyage == .readReceipt || voyage == .underway { finishVoyage() }
         default: break
         }
+    }
+
+    private func advance(to progress: VoyageProgress) {
+        voyage = progress
+        save()
+    }
+
+    func reviewedDispatch() {
+        guard enabled, voyage == .offered else { return }
+        advance(to: .reviewed)
+    }
+
+    func readReceipt() {
+        guard enabled, voyage == .underway else { return }
+        advance(to: .readReceipt)
+    }
+
+    func finishVoyage() {
+        guard voyage != nil, voyage != .finished else { return }
+        advance(to: .finished)
     }
 
     func suspend() {
@@ -90,6 +120,16 @@ final class PortGuide {
         save()
     }
 
+    // Keep playback and hint delivery independent. A muted device, a
+    // fast dismissal or a busy radio must never spend a first listen.
+    func canIntroduce(_ lesson: GuideLesson, requiring trigger: GuideTrigger? = nil) -> Bool {
+        enabled && automaticVoice && (trigger == nil || trigger == live) && !seen.contains(lesson.clipID)
+    }
+
+    func heard(_ lesson: GuideLesson) {
+        if seen.insert(lesson.clipID).inserted { save() }
+    }
+
     func dismiss(from id: UUID) {
         if source == id { current = nil }
     }
@@ -99,16 +139,22 @@ final class PortGuide {
     }
 
     private func save() {
-        defaults?.set(["enabled": enabled, "seen": seen.sorted()], forKey: key)
+        var record: [String: Any] = ["enabled": enabled, "seen": seen.sorted()]
+        record["voice"] = automaticVoice
+        record["subtitles"] = subtitles
+        record["voyage"] = voyage?.rawValue
+        defaults?.set(record, forKey: key)
     }
 }
 
 /// Stable topic IDs also index the always-available captain's handbook.
 enum GuideTopic: String, CaseIterable {
-    case spare, load, plan, margin, reserve, time, arrival, refit, route, limit
+    case dispatch, spare, load, plan, margin, reserve, time, arrival, refit, route, limit, wire
 
     var title: String {
         switch self {
+        case .dispatch: "Your first job"
+        case .wire: "System Wire"
         case .spare: "Make room"
         case .load: "Load the job"
         case .plan: "Check the contract"
@@ -124,6 +170,8 @@ enum GuideTopic: String, CaseIterable {
 
     var symbol: String {
         switch self {
+        case .dispatch: "person.text.rectangle"
+        case .wire: "antenna.radiowaves.left.and.right"
         case .spare: "shippingbox"
         case .load: "shippingbox.and.arrow.backward"
         case .plan: "doc.text"
@@ -139,10 +187,14 @@ enum GuideTopic: String, CaseIterable {
 
     var briefing: String {
         switch self {
+        case .dispatch:
+            "At Ceres, review the first job from Port Control or find other work in Jobs. Check what the buyer pays, what you need to load and when it’s due. Looking costs nothing."
+        case .wire:
+            "Open the Wire to check disruptions, shortages and new work. A higher bid can disappear before you land. Check the dates and your fuel cost before changing course."
         case .spare:
-            "At Ceres, port control offers work for your ship. Selling the spare machine frees hold space. You can keep it and review other work in Jobs."
+            "Cargo uses different amounts of space. Count the units needed for the missing goods. Keep spare machinery if the delivery fits, or review a sale in Ship → Cargo."
         case .load:
-            "Load buys the missing goods immediately. The job stays unsigned until departure. Extra cargo travels at your risk and may fetch a different price when you land."
+            "Buying cargo fills your hold immediately. The job stays unsigned until departure. Extra cargo travels at your risk and may fetch a different price when you land."
         case .plan:
             "Compare burns before you sign. Check the signing cutoff and the time left at arrival. A faster burn can earn a bonus, but it also burns more fuel. Sign & depart commits the flight."
         case .margin:
@@ -179,7 +231,7 @@ struct PortHint: Equatable {
         if let order = job.purchase {
             let aboard = job.offer.quantity - order.quantity
             let cargo = catalog.good(order.commodity).lowercased()
-            return Self(.load, "\(aboard) \(cargo) aboard. Load buys the missing \(order.quantity) for \(order.total.credits). Extras need a spot buyer.")
+            return Self(.load, "\(aboard) \(cargo) aboard. Buy the missing \(order.quantity) for \(order.total.credits). Extras need a spot buyer.")
         }
         let destination = catalog.portName(plan.destination)
         return Self(.plan, "Cargo ready for \(destination). Compare burns for free. You sign the job when you depart.")
@@ -211,7 +263,7 @@ struct PortHint: Equatable {
 
     static func arrival(_ report: ArrivalReport) -> Self {
         if report.offered > 0 {
-            return Self(.arrival, "Taking this bid would bring trip net to \(report.netAfterSale.netText). Choose Keep aboard to compare loads without selling.")
+            return Self(.arrival, "You cleared \(report.receipt.realizedNet.netText). The forecast includes optional sales. Selling at this bid would bring the trip to \(report.netAfterSale.netText).")
         }
         return Self(.arrival, "Trip net is \(report.receipt.realizedNet.netText) after the cost of cleared goods, fuel and fees. Open the receipt for details.")
     }

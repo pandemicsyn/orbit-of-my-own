@@ -16,7 +16,7 @@ struct CaptainsKey: View {
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .fixedSize()
         .accessibilityLabel("Captains")
         .accessibilityHint("Start a new captain, switch saves or delete a captain.")
@@ -147,13 +147,8 @@ struct CaptainsPanel: View {
             }
             Spacer(minLength: 0)
             if !compact { newCaptain.frame(width: 184) }
-            Button(action: close) {
-                Image(systemName: "xmark").frame(width: 35)
-            }
-            .buttonStyle(StationKeyStyle(expand: false))
-            .keyboardShortcut(.cancelAction)
-            .accessibilityLabel("Close captains")
-            .accessibilityIdentifier("captains.close")
+            CloseKey(panel: "captains", action: close)
+                .accessibilityIdentifier("captains.close")
         }
         .padding(.horizontal, inset).padding(.vertical, compact ? 10 : 14)
         .background(LinearGradient(colors: [PortPalette.selected, PortPalette.instrument],
@@ -243,7 +238,7 @@ struct CaptainsPanel: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .accessibilityLabel("Delete \(captain.license.name), \(captain.license.callsign), \(captain.license.origin.title), \(captain.location)")
         .accessibilityIdentifier("captains.delete.\(captain.id.filename)")
         .help("Delete \(captain.license.callsign)…")

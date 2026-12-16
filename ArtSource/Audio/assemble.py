@@ -56,6 +56,10 @@ def produce(row, path):
     key = row["id"]
     rng = np.random.default_rng(zlib.crc32(key.encode()))
     x = read(path)
+    if key.startswith("guide."):
+        # A close voice in the cabin, independent of the narrowband receiver.
+        voice = level(band(x, 74, 9600), -18)
+        return level(taper(np.tanh(1.25 * voice) / 1.25), -21)
     if key.startswith("fx."):
         bed = key == "fx.murmur"
         return level(taper(band(x, 52, 8100), .32 if bed else .004, .45 if bed else .085), -21)

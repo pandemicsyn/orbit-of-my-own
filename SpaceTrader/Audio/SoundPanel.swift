@@ -40,7 +40,7 @@ struct SoundKey: View {
                                     mix.quiet ? PortPalette.instrumentBlue : PortPalette.secondaryInk)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .keyboardShortcut(",", modifiers: .command)
         .accessibilityLabel("Sound mix")
         .accessibilityValue(mix.muted ? "Muted" : mix.quiet ? "Ambience only" : "On")
@@ -62,7 +62,7 @@ struct SoundPanel: View {
             let split = proxy.size.width >= 740 || (proxy.size.width >= 650 && proxy.size.height < 505)
             let width = min(split ? 896 : 526, max(260, proxy.size.width - 24))
             let narrow = split || width < 440
-            let height = min(split ? 462 : 875, max(180, proxy.size.height - 26))
+            let height = min(split ? 518 : 931, max(180, proxy.size.height - 26))
             let trim = split ? CGFloat(4) : min(7, max(0, (556 - height) / 8))
             let arrangement = split ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             let inset: CGFloat = narrow ? 14 : 22
@@ -133,18 +133,12 @@ struct SoundPanel: View {
                     .font(.system(size: 14, weight: .medium))
                     .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.console)
             .foregroundStyle(PortPalette.secondaryInk)
             .accessibilityLabel("Reset sound mix")
             .accessibilityIdentifier("sound.reset")
-            Button(action: close) {
-                Image(systemName: "xmark").font(.system(size: 16, weight: .bold))
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.cancelAction)
-            .accessibilityLabel("Close sound mix")
-            .accessibilityIdentifier("sound.close")
+            CloseKey(panel: "sound mix", action: close)
+                .accessibilityIdentifier("sound.close")
         }
         .padding(.leading, narrow ? 14 : 22).padding(.trailing, 7)
         .frame(height: 60)
@@ -244,6 +238,9 @@ struct SoundPanel: View {
         VStack(spacing: 0) {
             level("Ambience", "wind", $sound.settings.ambience, narrow, false)
             level("Voices", "mic", $sound.settings.radio.voices, narrow, mix.quiet)
+                .help("Port calls, passengers and Starliner announcements.")
+            level("Narrator", "book.closed", $sound.settings.narration, narrow, mix.quiet)
+                .help("Voice lessons and handbook replay. Set to zero to silence the narrator.")
             level("Chatter", "waveform", $sound.settings.radio.chatter, narrow, mix.quiet || mix.radio.activity == .off)
             level("Interface", "switch.2", $sound.settings.effects, narrow, mix.quiet)
             level("Alerts", "antenna.radiowaves.left.and.right", $sound.settings.alerts, narrow, mix.quiet)
@@ -386,6 +383,8 @@ private struct SoundFader: View {
         }
         .frame(height: 44)
         .focusable()
+        .modifier(ConsoleLight())
+        .help("Adjust \(label.lowercased()) by dragging or using the arrow keys.")
         .onKeyPress(.leftArrow) { nudge(-1); return .handled }
         .onKeyPress(.rightArrow) { nudge(1); return .handled }
         .accessibilityElement(children: .ignore)

@@ -127,6 +127,8 @@ struct WireView: View {
             let current = rows.first(where: { $0.id == selected }) ?? rows.first
             VStack(spacing: 0) {
                 masthead(wide: wide, short: short)
+                    .guideVoice(channel == .live || channel == .guide ? .wire : nil)
+                GuideSubtitle(forLesson: .wire)
                 if channel == .live, let run = state.correspondence.first, run.active != nil {
                     CampaignLink(run: run, catalog: store.catalog) {
                         selected = run.id
@@ -259,7 +261,7 @@ struct WireView: View {
                         }
                         #endif
                 }
-                .buttonStyle(.plain).foregroundStyle(PortPalette.keyLight)
+                .buttonStyle(.console).foregroundStyle(PortPalette.keyLight)
                 .accessibilityLabel("Wire library").accessibilityIdentifier("wire.library")
                 #if os(macOS)
                 .accessibilityValue(store.agentLink.proposal == nil ? "" : "New pack awaiting review")
@@ -267,14 +269,8 @@ struct WireView: View {
                 #else
                 .help("Wire library · Story packs and surprises")
                 #endif
-                Button(action: close) {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .bold))
-                        .frame(width: 36, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("Close System Wire")
-                .accessibilityIdentifier("wire.close")
+                CloseKey(panel: "System Wire", action: close)
+                    .accessibilityIdentifier("wire.close")
             }
             .lineLimit(1).minimumScaleFactor(0.72)
             .frame(minHeight: wide && !short ? 63 : 47)
@@ -324,7 +320,7 @@ struct WireView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.console)
                 .accessibilityAddTraits(active ? .isSelected : [])
                 .accessibilityIdentifier("wire.\(item.rawValue.lowercased())")
             }
@@ -387,7 +383,7 @@ struct WireView: View {
             .overlay(alignment: .bottom) { if wide { DockRule() } }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityIdentifier("wire.story.\(row.kind.rawValue)")
         .id(row.id)
@@ -543,7 +539,7 @@ private struct WireTicker: View {
                         }
                         .frame(minHeight: 44).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.console)
                     .accessibilityHint("Read dispatch")
                     .accessibilityIdentifier("wire.move.\(move.id)")
                 }

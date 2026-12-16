@@ -82,7 +82,7 @@ Beta.12 loads one save. If you’re still playing that version, you can keep an 
 1. Choose **Pause**, press **⌘S** and confirm the game shows **Saved**. Quit with **⌘Q**. Closing the window leaves Orbit running in the menu bar.
 2. In Finder, press **⇧⌘G** and enter `~/Library/Containers/com.pandemicsyn.SpaceTrader/Data/Library/Application Support/SpaceTrader/`.
 3. Rename `captain-v5.json` to a unique name such as `captain-v5-original.json`. Keep that file. If you cannot find the active save or a backup already uses that name, stop before replacing anything.
-4. Reopen Orbit. Sign a new license to start a fresh universe. Use **? → Restart hints** to repeat the tutorial. Hints are stored separately.
+4. Reopen Orbit. Sign a new license to start a fresh universe. Use **? → Restart guide** to repeat the tutorial. Hints are stored separately.
 5. To return, pause, save and quit again. Give the new save a different name before restoring the first file to `captain-v5.json`. The first universe stays paused until you resume it.
 
 ## Save recovery
@@ -126,11 +126,12 @@ swift test --package-path Packages/SpaceTraderKit --filter MerchantCareerTests
 
 Use the isolated, silent build above. The guide keeps a separate preference and history for each captain. The first captain keeps the original preference key. An existing signed captain without those preferences starts with hints off. Temporary captains have independent, in-memory progress.
 
-1. With **Port control hints** on, sign at Ceres. Compare the highlighted spare sale with the hold. Sell the spare, load the job and compare burns. Change burns and check the reserve against the quote. Only the trade and departure keys should commit anything.
-2. Schedule a route, check the cap and close without approving. Depart manually, change speed, then compare the arrival hint to the receipt. Try a second run with extra cargo. Check the warehouse bid and **Keep aboard** before selling.
-3. On a fresh run, dismiss one hint and revisit its desk. Select a commodity, open **Limit buy**, and visit **Ship → Outfitter**. Check that only one hint shows at a time. **Skip guide** and relaunch. Open **?** or **⌘/**, read each chapter, switch hints back on and check that dismissed topics stay quiet. **Restart hints** should bring back the current topic without changing the draft or balance.
-4. Turn off hints for one captain. Sign another license with hints enabled, switch between the two and relaunch. Confirm each keeps their choice. With hints enabled, suspend during flight and return after docking. Check that the offline report takes priority and no hint plays on resume.
-5. Repeat on Mac, portrait and landscape iPad, and a compact window. Check keyboard navigation, VoiceOver labels, large text and Reduce Motion. The brackets should never intercept input or pulse.
+1. Leave **Guided first voyage** on and sign an **Under My Own Name** license. Review the job at Ceres. The Pipit already carries two Water. Load the four missing units and check that the machinery still fits. Compare the sign-by time, arrival margin and fuel reserve for each burn. No money should move when opening the chart or changing a burn.
+2. Preview the flight. Try **Back to live plan**, then **Back to Jobs**. Repeat using **Esc**. Check that the selection, cargo, buyer comparison and any unfinished refit survive a round trip through the chart. Review scheduled work without approving it.
+3. Sign and depart, change speed and compare the receipt with the forecast. Check the bid for the spare machinery. Reading the receipt and choosing the next job should leave the machinery aboard. Repeat with another origin and a partial load.
+4. Open a market ticket, try **Limit buy**, visit **Hangar → Refit**, and open the Wire. Dismiss a hint, revisit the control and confirm that it stays quiet. Test hover, blocked actions, the visible exit and Escape at each level. Try Reduce Motion, increased contrast, VoiceOver and a compact window. Verify that highlights never intercept input.
+5. Use **?** or **⌘/** to replay and stop a lesson. Check **Hints**, **Narrator**, **Subtitles** and the separate narrator fader in **Sound mix**. In a silent test build, check captions and playback IDs. Direct radio calls have priority. Close the panel or change captains during a line. No audio or subtitles should follow you to the new screen.
+6. **Skip guide**, relaunch and confirm the choice persists for this captain. **Restart guide** should bring back help without changing the simulation or spending credits. With guidance enabled, suspend during flight and return after docking. Check that the offline report takes priority and no missed narration plays on resume.
 
 ## Campaign playtest
 
@@ -220,7 +221,7 @@ SPACE_TRADER_SOUND_SWEEP=1 swift test -c release --package-path Packages/SpaceTr
 
 The standard tests check for excessive treble, long console tails, changes in bleep timing with buffer size and background sounds competing with alerts. The opt-in run renders 30 minutes per station and cabin in memory. It checks peak level, one-second power variation, mono compatibility and DC offset. The [native tests](SpaceTraderTests/SoundTests.swift) also exercise the Apple audio graph offline at 44.1 kHz, cargo handling, a connecting Starliner, a two-leg trade with a price alert, pause, window focus and overnight return.
 
-The [radio tests](SpaceTraderTests/RadioTests.swift) decode the entire bundled AAC file and verify the ranges, levels, cast, text, port rotation, passenger eligibility, local news, PA handoff, pause and focus behavior. Run them in the isolated app host even when the sound device is disabled. Use `ArtSource/Audio/render-flights.sh` to write the [three radio listening copies](ArtSource/Audio/README.md#listening-copies) without opening the game.
+The [radio tests](SpaceTraderTests/RadioTests.swift) decode the entire bundled AAC file and verify the ranges, levels, cast, text, port rotation, passenger eligibility, local news, PA handoff, pause and focus behavior. Run them in the isolated app host even when the sound device is disabled. Use `ArtSource/Audio/render-flights.sh` to write the [radio and narrator listening copies](ArtSource/Audio/README.md#listening-copies) without opening the game.
 
 1. Open **Sound mix** on the license. Choose **Preview cabin** and drag **Engine ↔ Airflow**. Let the cabin run for 15 seconds, then switch off **Idle bleeps**. Try all six sample keys. Lower **Chatter** and verify that **Control** still plays at the original level. Try **Captions → All** and confirm the Traffic caption follows the words. Switch on **Quiet mode**. Check that only continuous air and drive remain. Mute, relaunch, confirm the saved levels, then reset.
 2. At Ceres buy and sell water. Listen for the spreader at the deck and hatch. A quote, the dealer view and a static Reduced Motion dock should never trigger a lift. Check a strike and a refinery shift in Dock Tour.

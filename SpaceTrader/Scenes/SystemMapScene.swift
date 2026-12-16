@@ -57,6 +57,8 @@ final class SystemMapScene: SKScene {
     private var beltLayer: BeltLayer?
     private var showTrojans = true
     private var bodies: [Body] = []
+    private let pointerRing = SKShapeNode()
+    private(set) var pointedPort: StationID?
     private var routeNodes: [SKNode] = []
     private var flight: ProjectedFlight?
     private var interceptLabel: Label?
@@ -155,6 +157,24 @@ final class SystemMapScene: SKScene {
         return catalog?.stations.values.first { $0.body == selected.definition.id }?.id
     }
 
+    /// Reuse the chart's label and planet hit testing. The ring belongs to
+    /// the sprite so that a moving preview cannot leave it behind in space.
+    func point(at location: CGPoint?) {
+        let next = location.flatMap { station(at: $0) }
+        let port = next == destination ? nil : next
+        guard port != pointedPort else { return }
+        pointerRing.removeFromParent()
+        pointedPort = port
+        guard let port, let body = bodies.first(where: { $0.definition.id == bodyID(port) }) else { return }
+        let radius = body.radius + 4
+        pointerRing.path = CGPath(ellipseIn: CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius),
+                                  transform: nil)
+        pointerRing.strokeColor = Self.teal
+        pointerRing.lineWidth = 1.8
+        pointerRing.zPosition = 1
+        body.sprite.addChild(pointerRing)
+    }
+
     private func distance(_ body: Body, _ point: CGPoint) -> CGFloat {
         hypot(point.x - body.sprite.position.x, point.y - body.sprite.position.y)
     }
@@ -177,6 +197,7 @@ final class SystemMapScene: SKScene {
         let previous = projection
         projection = OrbitMapProjection(size: size, outerAU: extent)
         if replaceMap {
+            point(at: nil)
             removeAllChildren()
             previousSignal = [:]
             signalDate = nil

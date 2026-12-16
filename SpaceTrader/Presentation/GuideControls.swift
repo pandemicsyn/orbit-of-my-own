@@ -55,7 +55,7 @@ struct GuideReceiver<Content: View>: View {
         // A signature or sale can mount the next control before its window
         // is active. Retry that offer on focus without dismissing an existing
         // hint. PortGuide still rejects past deliveries and suspended trips.
-        let signal = Signal(topic: hint?.topic, replay: guide?.replay ?? 0, ready: enabled && active && phase == .active)
+        let signal = Signal(topic: hint?.topic, replay: guide?.replay ?? 0, ready: enabled && active && phase == .active && guide?.enabled == true)
         content(callout)
             .onChange(of: signal, initial: true) { previous, next in
                 guard let guide else { return }
@@ -108,18 +108,7 @@ struct GuideCallout: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilitySortPriority(2)
                 Spacer(minLength: 0)
-                Button {
-                    console()
-                    guide.setEnabled(false)
-                } label: {
-                    Text("Skip guide").font(.system(size: 13, weight: .semibold))
-                        .frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .foregroundStyle(PortPalette.secondaryInk)
-                .fixedSize()
-                .accessibilityHint("Switch off hints. You can restart them in the flight guide.")
-                .accessibilityIdentifier("guide.skip")
-                .help("Switch off all hints")
+                SkipGuideKey(guide: guide)
                 Button {
                     console()
                     guide.dismiss(from: source)
@@ -131,7 +120,7 @@ struct GuideCallout: View {
                 .accessibilityIdentifier("guide.dismiss")
                 .help("Dismiss this hint")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.console)
             .lineLimit(1)
             Text(hint.text)
                 .font(.system(size: messageSize, weight: .medium))
@@ -139,6 +128,9 @@ struct GuideCallout: View {
                 .padding(.trailing, 12).padding(.bottom, 11)
                 .accessibilitySortPriority(1)
                 .accessibilityIdentifier("guide.\(hint.topic.rawValue)")
+            if hint.topic == .refit || hint.topic == .route {
+                GuideSubtitle(forLesson: GuideLesson(hint: hint.topic)).padding(.trailing, 12)
+            }
         }
         .padding(.leading, 12)
         .foregroundStyle(PortPalette.ink)
@@ -148,6 +140,7 @@ struct GuideCallout: View {
         .transition(.identity)
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { guide.dismiss(from: source) }
+        .guideVoice(GuideLesson(hint: hint.topic))
     }
 }
 
@@ -161,7 +154,7 @@ struct GuideKey: View {
                 .foregroundStyle(PortPalette.instrumentBlue)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .accessibilityLabel("Flight guide")
         .accessibilityIdentifier("guide.open")
         .help("Flight guide · ⌘/")
@@ -179,9 +172,9 @@ struct GuidePanel: View {
 
         var topics: [GuideTopic] {
             switch self {
-            case .cargo: [.spare, .load, .margin]
+            case .cargo: [.dispatch, .load, .spare, .margin]
             case .flight: [.plan, .reserve, .time]
-            case .port: [.arrival, .refit]
+            case .port: [.arrival, .refit, .wire]
             case .orders: [.route, .limit]
             }
         }
@@ -193,6 +186,9 @@ struct GuidePanel: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var bodySize = 16.0
     private var guide: PortGuide { store.guide }
+    @Environment(\.consoleSound) private var console
+    @Environment(\.isEnabled) private var enabled
+    private var playing: GuideLesson? { console.window.flatMap { GameSound.shared.lesson(window: $0) } }
     private var station: StationDefinition? {
         let port = store.state.player.currentStation ?? store.state.activeJourney?.origin
         return port.flatMap { store.catalog.stations[$0] }
@@ -201,7 +197,7 @@ struct GuidePanel: View {
     init(store: GameStore, close: @escaping () -> Void) {
         self.store = store
         self.close = close
-        let topic = store.guide.current ?? .spare
+        let topic = store.guide.current ?? store.firstVoyage?.topic ?? .dispatch
         _chapter = State(initialValue: Chapter.allCases.first { $0.topics.contains(topic) } ?? .cargo)
     }
 
@@ -210,7 +206,7 @@ struct GuidePanel: View {
             let compact = proxy.size.width < 620 || proxy.size.height < 460
             let inset: CGFloat = compact ? 12 : 22
             let margin: CGFloat = compact ? 16 : 48
-            let maxHeight: CGFloat = typeSize.isAccessibilitySize ? .infinity : compact ? 700 : 566
+            let maxHeight: CGFloat = typeSize.isAccessibilitySize ? .infinity : compact ? 725 : 644
             let height = max(0, min(maxHeight, proxy.size.height - margin))
             VStack(spacing: 0) {
                 masthead(short: height < 400, inset: inset)
@@ -227,10 +223,21 @@ struct GuidePanel: View {
                                     .frame(width: 26).foregroundStyle(PortPalette.instrumentBlue)
                                     .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text(topic.title)
-                                        .font(.system(size: bodySize + 2, weight: .bold))
-                                        .foregroundStyle(PortPalette.keyLight)
-                                        .accessibilityAddTraits(.isHeader)
+                                    let lesson = GuideLesson(rawValue: topic.rawValue)
+                                    HStack(spacing: 6) {
+                                        Text(topic.title)
+                                            .font(.system(size: bodySize + 2, weight: .bold))
+                                            .foregroundStyle(PortPalette.keyLight)
+                                            .accessibilityAddTraits(.isHeader)
+                                        Spacer(minLength: 0)
+                                        if let lesson { GuidePlaybackKey(lesson: lesson, title: topic.title) }
+                                    }
+                                    if let lesson, playing == lesson, guide.subtitles,
+                                       let clip = RadioLibrary.shared.clips[lesson.clipID] {
+                                        Text(clip.text).italic().foregroundStyle(PortPalette.instrumentBlue)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .accessibilityIdentifier("guide.transcript")
+                                    }
                                     Text(topic.briefing)
                                         .font(.system(size: bodySize))
                                         .fixedSize(horizontal: false, vertical: true)
@@ -242,23 +249,22 @@ struct GuidePanel: View {
                 }
                 .id(chapter)
                 DockRule()
-                HStack(spacing: 14) {
-                    Toggle("Hints", isOn: Binding(get: { guide.enabled }, set: guide.setEnabled))
-                        .toggleStyle(.switch)
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(minHeight: 44)
-                        .accessibilityLabel("Port control hints")
-                        .accessibilityHint("Keeps your place when you switch hints off.")
-                        .accessibilityIdentifier("guide.enabled")
-                    Spacer(minLength: 0)
-                    Button("Restart hints") {
+                let actions = proxy.size.width < 580 ? AnyLayout(VStackLayout(spacing: 2)) :
+                    AnyLayout(HStackLayout(spacing: 12))
+                actions {
+                    HStack(spacing: compact ? 10 : 18) {
+                        preferences(compact: compact)
+                    }
+                    if proxy.size.width >= 580 { Spacer(minLength: 0) }
+                    Button("Restart guide") {
                         let journey = store.state.activeJourney?.id ?? store.state.dockedReceipt?.id
                         guide.restart(at: journey.map(GuideTrigger.flight) ?? .dispatch)
                         close()
                     }
-                    .buttonStyle(StationKeyStyle(primary: true))
-                    .frame(maxWidth: 204)
-                    .accessibilityHint("Turn hints on and show each one again as you use its controls.")
+                    .buttonStyle(StationKeyStyle())
+                    .frame(maxWidth: 159)
+                    .help("Show hints and first listens again without resetting your career.")
+                    .accessibilityHint("Restart guidance at your current step without changing this career or spending credits.")
                     .accessibilityIdentifier("guide.restart")
                 }
                 .padding(.horizontal, inset).padding(.vertical, height < 400 ? 4 : 12)
@@ -272,6 +278,35 @@ struct GuidePanel: View {
         .foregroundStyle(PortPalette.ink)
         .background { Color.black.opacity(0.72).ignoresSafeArea().onTapGesture(perform: close) }
         .accessibilityAction(.escape, close)
+        .onChange(of: chapter) { endLesson() }
+        .onChange(of: enabled) { if !enabled { endLesson() } }
+        .onDisappear { endLesson() }
+    }
+
+    @ViewBuilder private func preferences(compact: Bool) -> some View {
+        @Bindable var guide = guide
+        Group {
+            Toggle("Hints", isOn: Binding(get: { guide.enabled }, set: guide.setEnabled))
+                .accessibilityLabel("Port control hints")
+                .accessibilityIdentifier("guide.enabled")
+                .consoleHelp("Show first voyage objectives and contextual hints. Switching off keeps your place.")
+            Toggle("Narrator", isOn: $guide.automaticVoice)
+                .disabled(!guide.enabled)
+                .accessibilityIdentifier("guide.voice")
+                .consoleHelp("Play short voice lessons once as you learn. You can always replay them here.")
+            Toggle("Subtitles", isOn: $guide.subtitles)
+                .accessibilityIdentifier("guide.subtitles")
+                .consoleHelp("Show captions for the narrator. Radio captions have their own setting in Sound mix.")
+        }
+        .toggleStyle(.switch)
+        .controlSize(compact ? .small : .regular)
+        .font(.system(size: compact ? 13 : 15, weight: .semibold))
+        .frame(minHeight: 44)
+        .lineLimit(1).minimumScaleFactor(0.76)
+    }
+
+    private func endLesson() {
+        if let window = console.window, playing != nil { GameSound.shared.endAudition(window: window) }
     }
 
     private func masthead(short: Bool, inset: CGFloat) -> some View {
@@ -297,13 +332,8 @@ struct GuidePanel: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer(minLength: 0)
-            Button(action: close) {
-                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.cancelAction)
-            .accessibilityLabel("Close flight guide")
-            .accessibilityIdentifier("guide.close")
+            CloseKey(panel: "flight guide", action: close)
+                .accessibilityIdentifier("guide.close")
         }
         .padding(.horizontal, inset).padding(.vertical, short ? 0 : 14)
         .background {

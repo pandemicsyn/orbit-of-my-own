@@ -113,7 +113,7 @@ struct ShipyardLink: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
             }.padding(.vertical, 9).frame(minHeight: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityIdentifier("wire.shipyard." + line.id)
+        }.buttonStyle(.console).accessibilityIdentifier("wire.shipyard." + line.id)
     }
 }
 
@@ -256,7 +256,7 @@ struct ShipBulletins: View {
                     }
                     if store.state.player.currentStation != nil { Image(systemName: "chevron.right") }
                 }.frame(maxWidth: .infinity, minHeight: 55, alignment: .leading).contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(store.state.player.currentStation == nil)
+            }.buttonStyle(.console).disabled(store.state.player.currentStation == nil)
                 .accessibilityIdentifier("yard.change." + hull.id.rawValue)
             DockRule()
         }
@@ -325,7 +325,7 @@ struct ShipBulletins: View {
                     .lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(PortPalette.good)
                     .frame(minHeight: 44).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.console)
                 .accessibilityLabel("Inspect used \(model.displayName), \(local.ship.condition)% condition, \(local.price.credits)")
                 .accessibilityIdentifier(successor ? "yard.usedSuccessor" : "yard.usedOriginal")
             } else {

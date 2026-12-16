@@ -6,7 +6,6 @@ struct MarketView: View {
     @Binding var ticket: MarketTicket
     let dealer: (ShipHullID) -> Void
     @State private var surrender: MarketTicket?
-    @State private var showBuyers = false
     @State private var showSupply = false
     @Environment(\.openWire) private var openWire
     @Environment(\.openOrders) private var openOrders
@@ -53,11 +52,23 @@ struct MarketView: View {
                                           station: dock.port, ship: dock.ship.id, catalog: dock.catalog)
             }
             VStack(spacing: 0) {
+                if ticket.showBuyers && !dock.layout.extended && canCarry {
+                    PanelBack(label: "order ticket") { ticket.showBuyers = false }
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14)
+                    DockRule()
+                } else if dock.compact {
+                    HStack {
+                        PanelBack(label: "Market") { ticket.editing = false }
+                        Spacer()
+                        if canCarry { buyerLink }
+                    }.padding(.horizontal, 14)
+                    DockRule()
+                }
                 WorkPane {
                     VStack(alignment: .leading, spacing: pinOrder ? 6 : 10) {
                         if let definition = dock.catalog.commodities[ticket.item],
                            let book = try? dock.state.pricing(at: dock.port, for: ticket.item, catalog: dock.catalog) {
-                            if canCarry && showBuyers && !dock.layout.extended {
+                            if canCarry && ticket.showBuyers && !dock.layout.extended {
                                 buyers
                             } else {
                                 order(definition, book, quote: quote)
@@ -72,8 +83,8 @@ struct MarketView: View {
                     .padding(.top, dock.compact ? 0 : pinOrder ? 6 : 12)
                     .padding(.bottom, 16)
                 }
-                .id(showBuyers ? "buyers" : ticket.item.rawValue)
-                if pinOrder && !showBuyers && dock.state.orders.active == nil, case .success(let order) = quote,
+                .id(ticket.showBuyers ? "buyers" : ticket.item.rawValue)
+                if pinOrder && !ticket.showBuyers && dock.state.orders.active == nil, case .success(let order) = quote,
                    let item = dock.catalog.commodities[ticket.item] {
                     confirm(order, item: item)
                         .padding(.horizontal, 20).padding(.vertical, 6)
@@ -81,8 +92,8 @@ struct MarketView: View {
                 }
             }
         }
-        .onChange(of: ticket.item) { showBuyers = false }
-        .onChange(of: ticket.editing) { if !ticket.editing { showBuyers = false } }
+        .onChange(of: ticket.item) { ticket.showBuyers = false }
+        .onChange(of: ticket.editing) { if !ticket.editing { ticket.showBuyers = false } }
         .sheet(isPresented: $showSupply) {
             SupplyChainView(dock: dock, item: ticket.item) { item in
                 ticket = MarketTicket(item: item, side: dock.ship.cargo[item, default: 0] > 0 ? .sell : .buy, editing: true)
@@ -106,10 +117,10 @@ struct MarketView: View {
         HStack(spacing: dock.compact ? 4 : 8) {
             Text("Exchange").font(.system(size: dock.compact ? 18 : 21, weight: .bold))
             Spacer(minLength: 0)
-            column("Stock")
-            column("Buy")
-            column("Sell")
-            column("Held")
+            column("Stock").help("How many items the station has for sale.")
+            column("Buy").help("What you pay for the next item. Buying more can raise the price.")
+            column("Sell").help("What the station pays for the next item. Selling more can lower the bid.")
+            column("Held").help("Items aboard your active ship, including opening cargo.")
         }
         .padding(.leading, dock.compact ? 13 : 21)
         .padding(.trailing, dock.compact ? 13 : 22)
@@ -138,7 +149,7 @@ struct MarketView: View {
         let importing = book.pressureMilliPerDay < 0
         let signal = dock.state.news(at: dock.port, commodity: good.id).first
         return Button {
-            showBuyers = false
+            ticket.showBuyers = false
             ticket = MarketTicket(item: good.id, side: ticket.side == .sell && held > 0 ? .sell : .buy, editing: true)
         } label: {
             HStack(spacing: dock.compact ? 4 : 8) {
@@ -179,10 +190,11 @@ struct MarketView: View {
             .frame(minHeight: dock.layout.marketRowHeight)
             .modifier(SelectionRow(selected: selected))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .accessibilityLabel("\(good.displayName), \(book.listing.stock) in stock, buy \(book.ask.map(String.init) ?? "unavailable"), sell \(book.bid.map(String.init) ?? "unavailable"), \(held) aboard. \(signal?.headline ?? "")")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("exchange.\(good.id.rawValue)")
+        .consoleHelp("Review prices and quantities for \(good.displayName). Opening the ticket costs nothing.")
     }
 
     @ViewBuilder private func order(_ item: CommodityDefinition, _ book: MarketPricing,
@@ -190,13 +202,6 @@ struct MarketView: View {
         let held = dock.ship.cargo[item.id, default: 0]
         let maxOrder = dock.state.maximumOrder(ticket.side, for: item.id, catalog: dock.catalog)
         let limit = ticket.side == .sell && book.warehouseRoom == 0 ? held : maxOrder
-        if dock.compact {
-            HStack {
-                PanelBack(label: "Exchange") { ticket.editing = false }
-                Spacer()
-                if canCarry { buyerLink }
-            }
-        }
         HStack(spacing: 11) {
             CommodityIcon(id: item.id, size: 47)
             VStack(alignment: .leading, spacing: 2) {
@@ -229,7 +234,7 @@ struct MarketView: View {
                     Image(systemName: "chevron.right").font(.caption.bold())
                 }
                 .foregroundStyle(PortPalette.keyLight).frame(minHeight: 35).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("wire.exchange")
+            }.buttonStyle(.console).accessibilityIdentifier("wire.exchange")
         }
         if let market = dock.state.markets[dock.port], let site = market.industrySite(in: dock.catalog),
            item.id == site.input || item.id == site.output, let notice = market.industry {
@@ -250,7 +255,7 @@ struct MarketView: View {
                 Label(mill.name + " · " + dock.catalog.good(mill.recipe.input) + " → " + dock.catalog.good(mill.recipe.output),
                       systemImage: "gearshape.2.fill")
                     .font(.callout.bold()).foregroundStyle(PortPalette.keyLight).frame(minHeight: 38)
-            }.buttonStyle(.plain).accessibilityIdentifier("works.mill")
+            }.buttonStyle(.console).accessibilityIdentifier("works.mill")
         }
         let pressure = Double(abs(book.pressureMilliPerDay)) / 1_000
         let pressureValue = pressure.formatted(.number.precision(.fractionLength(2...3)))
@@ -268,7 +273,8 @@ struct MarketView: View {
             }
             .multilineTextAlignment(.leading).foregroundStyle(PortPalette.instrumentBlue)
             .frame(minHeight: 40).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityIdentifier("exchange.supply")
+        }.buttonStyle(.console).accessibilityIdentifier("exchange.supply")
+            .consoleHelp("Trace the ingredients, products and local demand behind this price.")
         // Leave the projected balance and hold in view above the pinned key.
         let flowBelow = pinOrder && dock.store.guide.current == .margin
         if !flowBelow { marketFlow }
@@ -284,7 +290,7 @@ struct MarketView: View {
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(brief.flow?.status == .running ? PortPalette.instrumentBlue : PortPalette.warning)
                 .frame(minHeight: 35).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("exchange.project")
+            }.buttonStyle(.console).accessibilityIdentifier("exchange.project")
         }
         if let bay = dock.ship.configuration.bay, let hold = try? dock.catalog.stowage(of: dock.ship) {
             Text("\(hold.generalFree) general free  ·  \(dock.catalog.bayLabel(bay)) · \(hold.reservedFree)/\(bay.capacity) free")
@@ -294,7 +300,7 @@ struct MarketView: View {
             Button { dock.service(.fuel) } label: {
                 Label("Cells are cargo. Use the pump for tank fuel.", systemImage: "fuelpump.fill")
                     .font(.callout.weight(.medium)).foregroundStyle(PortPalette.brass)
-            }.buttonStyle(.plain)
+            }.buttonStyle(.console)
         }
         DockRule()
         if dock.state.orders.active != nil {
@@ -302,6 +308,7 @@ struct MarketView: View {
                 .font(.callout).foregroundStyle(PortPalette.secondaryInk)
             Button("Review active orders") { openOrders(.desk) }
                 .buttonStyle(StationKeyStyle()).accessibilityIdentifier("exchange.orders")
+                .consoleHelp("View the instructions reserving your hold.")
         } else if let required = item.storage, !canCarry {
             storageNotice(required)
         } else {
@@ -332,16 +339,18 @@ struct MarketView: View {
             Button { openOrders(.alert(ticket)) } label: {
                 Label("Price alert", systemImage: "bell.badge").frame(minHeight: 40)
             }.accessibilityIdentifier("exchange.alert")
+                .consoleHelp("Get a report when the market meets your price. Alerts spend nothing.")
             if canCarry, ticket.side == .buy, dock.state.orders.active == nil {
                 Button { openOrders(.purchase(ticket)) } label: {
                     Label("Limit buy", systemImage: "clock.badge.checkmark").frame(minHeight: 40)
                 }.accessibilityIdentifier("exchange.limit")
+                    .consoleHelp("Set a maximum price and budget for an automatic purchase. Review before approving.")
             }
         }
-        .buttonStyle(.plain).font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
+        .buttonStyle(.console).font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
         if dock.state.orders.active == nil, ticket.side == .sell, held >= ticket.count, book.warehouseRoom == 0 {
             Button("Surrender \(ticket.count) for 0 cr…") { surrender = ticket }
-                .buttonStyle(.plain).font(.callout).foregroundStyle(PortPalette.warning).frame(minHeight: 44)
+                .buttonStyle(.console).font(.callout).foregroundStyle(PortPalette.warning).frame(minHeight: 44)
         }
     }
 
@@ -396,8 +405,9 @@ struct MarketView: View {
             }
             .padding(.horizontal, 8)
         }
-        .buttonStyle(StationKeyStyle(primary: true, height: 46))
+        .buttonStyle(StationKeyStyle(primary: !dock.guidingDispatch, height: 46))
         .accessibilityIdentifier("exchange.commit")
+        .consoleHelp(order.side == .buy ? "Spend \(order.total.credits) now and load \(order.quantity) aboard. No flight is booked." : "Sell the oldest \(order.quantity) now for \(order.total.credits).")
     }
 
     private func projection(_ title: String, _ amount: String) -> some View {
@@ -418,7 +428,7 @@ struct MarketView: View {
     }
 
     private var buyerLink: some View {
-        Button { showBuyers = true } label: {
+        Button { ticket.showBuyers = true } label: {
             HStack(spacing: 6) {
                 Image(systemName: "point.3.connected.trianglepath.dotted")
                 Text("Buyers")
@@ -428,15 +438,16 @@ struct MarketView: View {
             .font(.system(size: 14, weight: .bold))
             .frame(minHeight: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .accessibilityLabel("Preview reachable buyers")
+        .accessibilityIdentifier("exchange.buyers")
+        .consoleHelp("Compare reachable buyers and estimated profit after cargo and fuel. You won’t spend anything.")
     }
 
     @ViewBuilder private var buyers: some View {
         let count = ticket.side == .buy && dock.state.maximumOrder(.buy, for: ticket.item, catalog: dock.catalog) >= ticket.count
             ? ticket.count : 0
         let held = dock.ship.cargo[ticket.item, default: 0]
-        if !dock.layout.extended { PanelBack(label: "Order ticket") { showBuyers = false } }
         if count + held > 0 {
             let buyers = dock.desk.buyers(for: ticket.item, buying: count)
             VStack(alignment: .leading, spacing: 10) {
@@ -468,7 +479,7 @@ struct MarketView: View {
                             Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
                         }
                         .frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.console)
                 }
             }
         } else {
@@ -533,10 +544,11 @@ struct DockCounter: View {
             .frame(minWidth: 196, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain)
+        .menuStyle(.button).buttonStyle(.console)
         .menuIndicator(.hidden)
         .accessibilityLabel("Select cargo, \(name), \(held) aboard, \(stock) in stock")
         .accessibilityIdentifier("dock.cargo")
+        .consoleHelp("Choose cargo for the dockside order ticket.")
     }
 
     @ViewBuilder private var submit: some View {
@@ -564,6 +576,8 @@ struct DockCounter: View {
         .disabled(quote == nil)
         .frame(minWidth: 175, maxWidth: 300)
         .accessibilityIdentifier("dock.commit")
+        .consoleHelp(quote == nil ? "Check available cargo, storage and credits." :
+                        "Trade the quoted quantity now at this station.")
     }
 
     private func reason(for error: Error) -> String {
@@ -596,6 +610,7 @@ struct DockCounter: View {
         .disabled(units <= 0 || bill > dock.state.player.credits)
         .frame(width: 173)
         .accessibilityIdentifier("dock.fill")
+        .consoleHelp(units <= 0 ? "The tank is full." : bill > dock.state.player.credits ? "You need more credits for a full tank." : "Buy enough fuel to fill the tank now.")
     }
 }
 

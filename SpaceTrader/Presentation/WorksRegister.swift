@@ -89,7 +89,7 @@ struct WorksLink: View {
             }
             .frame(minHeight: 48).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .accessibilityHint("Open the works register")
         .accessibilityIdentifier("works.link." + report.id)
     }
@@ -175,7 +175,7 @@ struct WorksRegister: View {
                         }.padding(.horizontal, 16).frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .menuStyle(.button)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.console)
                     DockRule()
                 }
                 ScrollView {
@@ -204,7 +204,7 @@ struct WorksRegister: View {
             .background(active ? PortPalette.selected.opacity(0.72) : .clear)
             .overlay(alignment: .leading) { if active { Rectangle().fill(PortPalette.brass).frame(width: 3) } }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityIdentifier("works.site." + site.id)
     }

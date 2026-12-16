@@ -67,25 +67,23 @@ struct ShipRefit: View {
 
     var body: some View {
         harbor.panelLayout {
-            WorkPane {
+            VStack(spacing: 0) {
                 if showTrial {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Button { showTrial = false } label: {
-                                Label("Back to refit", systemImage: "chevron.left")
-                                    .foregroundStyle(PortPalette.brass).font(.callout.bold())
-                                    .frame(minHeight: 44)
-                            }.buttonStyle(.plain).accessibilityIdentifier("refit.back")
-                            Spacer()
-                            ShipPortrait(finish: ShipFinish(hull, ship: preview)).frame(width: 77, height: 43)
-                            Text(previewTitle).font(.headline)
-                        }
-                        comparison(summary: false)
-                    }.padding(harbor.inset)
-                } else {
-                    workbench
+                    HStack {
+                        BackKey(destination: "refit") { showTrial = false }
+                            .accessibilityIdentifier("refit.back")
+                            .preference(key: HarborDepth.self, value: 2)
+                        Spacer()
+                        ShipPortrait(finish: ShipFinish(hull, ship: preview)).frame(width: 77, height: 43)
+                        Text(previewTitle).font(.headline)
+                    }.padding(.horizontal, harbor.inset)
+                    DockRule()
                 }
-            }.id(showTrial)
+                WorkPane {
+                    if showTrial { comparison(summary: false).padding(harbor.inset) }
+                    else { workbench }
+                }.id(showTrial)
+            }
             HarborAction(harbor: harbor) { controls }
         }
         .onChange(of: fit) { _, next in
@@ -158,7 +156,8 @@ struct ShipRefit: View {
                     Label("Reset", systemImage: "arrow.counterclockwise").font(.callout.bold())
                         .foregroundStyle(PortPalette.instrumentBlue).frame(minHeight: 44)
                 }
-                .buttonStyle(.plain).accessibilityIdentifier("refit.reset")
+                .buttonStyle(.console).accessibilityIdentifier("refit.reset")
+                .consoleHelp("Discard the preview and restore the installed equipment.")
             }
         }
         .padding(.horizontal, harbor.inset).padding(.vertical, 4)
@@ -422,6 +421,9 @@ struct ShipRefit: View {
             }
             .disabled(locked || balance < 0)
             .buttonStyle(StationKeyStyle(primary: true, height: 46)).accessibilityIdentifier("refit.review")
+            .consoleHelp(locked ? "This ship is committed to an order. Review its orders before fitting parts." :
+                            balance < 0 ? "You need \((-balance).credits) more for this work." :
+                            "Review the price and changes to cargo, fuel and performance.")
         case .failure(let error):
             let issue = error as? CommandRejection
             let complete = issue?.reason == .serviceUnavailable || (rack != .service && fit == ShipPlanFit(ship))

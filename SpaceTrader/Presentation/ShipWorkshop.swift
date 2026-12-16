@@ -74,6 +74,7 @@ struct ShipWorkshop: View {
                         }
                         .buttonStyle(StationKeyStyle()).frame(maxWidth: 208)
                         .accessibilityIdentifier("hangar.service")
+                        .consoleHelp("Inspect the cost of restoring hull condition.")
                     }
                 }
                 if !here, let ticket = harbor.options[station.id]?.cheapest {
@@ -116,6 +117,7 @@ struct ShipWorkshop: View {
                     Button("Park ship") { _ = harbor.send(.park(ship: ship.id)) }
                         .buttonStyle(StationKeyStyle()).disabled(locked)
                         .accessibilityIdentifier("hangar.park")
+                        .consoleHelp("Leave this ship here with its fuel and cargo. You can travel by Starliner.")
                     Button("Return to ship") { harbor.leave(.market) }
                         .buttonStyle(StationKeyStyle(primary: true))
                 }
@@ -125,10 +127,12 @@ struct ShipWorkshop: View {
                         harbor.leave(harbor.state.dockedReceipt?.remaining.isEmpty == false ? .ledger : .market)
                     }
                 }.buttonStyle(StationKeyStyle(primary: true)).disabled(locked).accessibilityIdentifier("hangar.board")
+                    .consoleHelp(locked ? "Finish or cancel active orders before switching ships." : "Make this your active ship at this port.")
             } else if let ticket = harbor.options[station.id]?.cheapest {
                 Button("\(ticket.standby ? "Standby" : "Book passage") to \(name) · \(ticket.charge.credits)") {
                     harbor.passage(station.id)
                 }.buttonStyle(StationKeyStyle(primary: true)).accessibilityIdentifier("hangar.passage")
+                    .consoleHelp("Find a passenger service to this ship’s station.")
             }
         }
     }
@@ -272,7 +276,7 @@ private struct LiveryEditor: View {
                             Button { name = ""; typing = true } label: {
                                 Image(systemName: "xmark.circle.fill").foregroundStyle(PortPalette.secondaryInk)
                                     .frame(width: 42, height: 44)
-                            }.buttonStyle(.plain).accessibilityLabel("Clear ship name")
+                            }.buttonStyle(.console).accessibilityLabel("Clear ship name")
                         }.padding(.leading, 12)
                             .background(PortPalette.deepSteel, in: ClippedPlate(cut: 5))
                             .overlay { ClippedPlate(cut: 5).stroke(typing ? PortPalette.brass : PortPalette.seam) }
@@ -311,6 +315,7 @@ private struct LiveryEditor: View {
                         Label(applied && !changed ? "Saved" : "Apply · Free", systemImage: "checkmark")
                     }.buttonStyle(StationKeyStyle(primary: true))
                         .accessibilityIdentifier("hangar.apply")
+                        .consoleHelp("Register your new name and paint scheme.")
                         .disabled(!changed || valid == nil || locked)
                 }
             }
@@ -347,7 +352,7 @@ private struct LiveryEditor: View {
                 .overlay { ClippedPlate(cut: 5).stroke(chosen ? PortPalette.brass : PortPalette.seam) }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel(option.title)
+        .buttonStyle(.console).accessibilityLabel(option.title)
         .accessibilityIdentifier("paint.\(option.rawValue)")
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
@@ -422,7 +427,7 @@ struct InspectionBay: View {
                                 .padding(.vertical, 12)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.console)
                         .padding(.vertical, -12)
                         .help(showSite ? "Hide the hardpoint markers" : "Show the hardpoint on the ship")
                         .accessibilityLabel("Locate \(site.name)")

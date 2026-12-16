@@ -142,6 +142,7 @@ struct ShipDealerView: View {
             .fixedSize(horizontal: true, vertical: false)
             .tint(PortPalette.brass)
             .accessibilityIdentifier("dealer.sort")
+            .consoleHelp("Reorder the catalog to compare ships.")
         }
         .padding(.horizontal, 15).frame(minHeight: 44)
         .overlay(alignment: .bottom) { DockRule() }
@@ -188,7 +189,7 @@ struct ShipDealerView: View {
                     if harbor.narrow { Image(systemName: "chevron.right").font(.caption).foregroundStyle(PortPalette.brass) }
                 }.padding(.horizontal, 13).padding(.vertical, 12).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).modifier(SelectionRow(selected: !harbor.narrow && selected))
+            .buttonStyle(.console).modifier(SelectionRow(selected: !harbor.narrow && selected))
             .accessibilityIdentifier("used.\(sale.id.rawValue)")
             DockRule()
         }
@@ -232,9 +233,10 @@ struct ShipDealerView: View {
                 .padding(.horizontal, 13).padding(.vertical, 10)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.console)
             .modifier(SelectionRow(selected: !harbor.narrow && current?.id == hull.id))
             .accessibilityIdentifier("dealer.\(hull.id.rawValue)")
+            .consoleHelp("Inspect specifications, local stock and purchase requirements.")
             DockRule()
         }
         .id(GameNavigation.DealerFocus(model: hull.id, listing: nil))
@@ -407,6 +409,7 @@ private struct DealerSheet: View {
                         Button("Starliner to \(catalog.portName(dealer))") { harbor.passage(dealer) }
                             .buttonStyle(StationKeyStyle(primary: true))
                             .accessibilityIdentifier("dealer.starliner")
+                            .consoleHelp("Check fares to a station that sells this ship.")
                     }
                 }
             }
@@ -491,6 +494,7 @@ private struct DealerSheet: View {
         Button { page = .record } label: {
             Label("History · \(ship.record.lifetime.voyages) flights", systemImage: "clock.arrow.circlepath")
         }.buttonStyle(StationKeyStyle()).accessibilityIdentifier("dealer.history")
+            .consoleHelp("Review this ship’s operating record before buying.")
     }
 
     private func spec(_ title: String, _ value: String, _ color: Color) -> some View {
@@ -518,7 +522,7 @@ private struct DealerSheet: View {
                     Text("Empty \(active.displayName) for \(old.tradeValue(at: active.condition, on: now).credits) trade credit.")
                         .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                     Spacer(minLength: 3)
-                    Button("Cargo") { harbor.leave(.ship) }.buttonStyle(.plain).font(.callout.bold())
+                    Button("Cargo") { harbor.leave(.ship) }.buttonStyle(.console).font(.callout.bold())
                         .foregroundStyle(PortPalette.brass)
                 }
             }
@@ -550,6 +554,7 @@ private struct DealerSheet: View {
             .buttonStyle(StationKeyStyle(primary: true, height: 46))
             .disabled(!quote.canPurchase)
             .accessibilityIdentifier("dealer.review")
+            .consoleHelp("Review the final price and any trade-in before purchase.")
         }
     }
 

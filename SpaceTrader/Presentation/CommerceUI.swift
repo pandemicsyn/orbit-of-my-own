@@ -11,6 +11,17 @@ enum DockTab: String, CaseIterable {
     case hangar = "Hangar"
     case cabin = "Cabin"
 
+    var help: String {
+        switch self {
+        case .market: "Check prices and trade cargo at this station. · ⌘1"
+        case .jobs: "Find contracts and compare payments, cargo and deadlines. · ⌘2"
+        case .ship: "Inspect your cargo, refuel or open the outfitter. · ⌘3"
+        case .ledger: "Review receipts, trip profit and possible next loads. · ⌘4"
+        case .hangar: "Manage your ships, visit dealers or travel by Starliner. · ⌘6"
+        case .cabin: "Check passenger groups, fares and baggage space. · ⇧⌘C"
+        }
+    }
+
     var icon: String {
         switch self {
         case .market: "shippingbox.fill"
@@ -57,6 +68,7 @@ struct MarketTicket: Equatable {
     var side: OrderSide = .buy
     var count = 1
     var editing = false
+    var showBuyers = false
 
     // On a two-column desk the default ticket is already visible. The
     // captain can adjust it without ever selecting a commodity row.
@@ -83,6 +95,7 @@ struct Dock {
     var cabinOpen = false
     var cabinSelection: CabinReservation?
     var guideOpening = false
+    var guidedJob: String?
 
     var authority: CharacterDefinition? { catalog.characters.values.first { $0.station == port } }
     var catalog: GameCatalog { store.catalog }
@@ -324,6 +337,7 @@ struct QuantityControl: View {
                 Image(systemName: "minus").frame(width: 34)
             }
             .disabled(count <= 1).accessibilityLabel("Decrease quantity")
+            .help(count <= 1 ? "The minimum quantity is one." : "Remove one from the quote.")
             Text(count.formatted()).font(.system(size: 19, weight: .bold, design: .monospaced))
                 .lineLimit(1).minimumScaleFactor(0.75)
                 .frame(minWidth: 36).monospacedDigit().contentTransition(.numericText())
@@ -332,11 +346,13 @@ struct QuantityControl: View {
                 Image(systemName: "plus").frame(width: 34)
             }
             .disabled(count >= limit).accessibilityLabel("Increase quantity")
+            .help(count >= limit ? "This quote is at its limit." : "Add one to the quote.")
             Button { count = max(1, limit) } label: {
                 Text("Max").font(.system(size: 14, weight: .bold)).foregroundStyle(PortPalette.brass)
                     .frame(minWidth: 35)
             }
             .disabled(limit <= 0 || limit == count).accessibilityLabel("Maximum quantity, \(limit)")
+            .help(limit <= 0 ? "No units available." : "Quote the maximum available quantity (\(limit)).")
         }
         .buttonStyle(StationKeyStyle(expand: false))
         .buttonRepeatBehavior(.enabled)

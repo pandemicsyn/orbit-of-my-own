@@ -115,7 +115,7 @@ struct MenuBarDashboard: View {
                     .contentShape(Rectangle())
                 }
                 .font(.system(size: 13))
-                .buttonStyle(.plain)
+                .buttonStyle(.console)
                 .foregroundStyle(PortPalette.keyLight)
                 .disabled(!updates.canCheck)
                 .accessibilityIdentifier("menu.update")
@@ -127,7 +127,7 @@ struct MenuBarDashboard: View {
                 Button { NSApp.terminate(nil) } label: {
                     Label("Quit", systemImage: "power").frame(minHeight: 26)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.console)
                 .help("Quit An Orbit of My Own")
                 .accessibilityIdentifier("menu.quit")
             }
@@ -340,7 +340,7 @@ struct MenuBarDashboard: View {
             .padding(.horizontal, 14).padding(.vertical, 12)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .help("Review orders in the game")
         .accessibilityIdentifier("menu.orders")
     }

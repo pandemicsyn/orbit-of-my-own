@@ -59,7 +59,7 @@ struct OrderDesk: View {
                         Text(error).font(.callout)
                         Spacer()
                         Button { self.error = nil } label: { Image(systemName: "xmark").frame(width: 38, height: 38) }
-                            .buttonStyle(.plain).accessibilityLabel("Dismiss")
+                            .buttonStyle(.console).accessibilityLabel("Dismiss")
                     }
                     .foregroundStyle(PortPalette.warning).padding(.horizontal, 14)
                     .background(PortPalette.deepSteel)
@@ -115,9 +115,7 @@ struct OrderDesk: View {
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         .foregroundStyle(PortPalette.secondaryInk)
                 }
-                Button(action: close) { Image(systemName: "xmark").frame(width: 35) }
-                    .buttonStyle(StationKeyStyle(expand: false))
-                    .keyboardShortcut(.cancelAction).accessibilityLabel("Close orders")
+                CloseKey(panel: "orders", action: close)
                     .accessibilityIdentifier("orders.close")
             }
             if !single { tabs }
@@ -257,6 +255,7 @@ struct OrderDesk: View {
                     .orderHint()
                 Button("Cancel pending orders") { confirmCancel = true }
                     .buttonStyle(StationKeyStyle()).accessibilityIdentifier("orders.cancel")
+                    .consoleHelp("Review cancellation of pending work. A flight already underway keeps its terms.")
             } else {
                 let last = state.orders.entries.first { $0.kind != .price }
                 if let last {
@@ -350,7 +349,7 @@ struct OrderDesk: View {
                         Text(entry.message).font(.system(size: 15, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                         if let signal = entry.signal {
                             Button("Review price target") { editingWatch = signal; page = .alerts }
-                                .buttonStyle(.plain).font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
+                                .buttonStyle(.console).font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
                                 .frame(minHeight: 35)
                         }
                     }

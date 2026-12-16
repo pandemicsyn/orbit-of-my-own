@@ -268,7 +268,10 @@ struct PortGuideTests {
         let port = try #require(store.catalog.stations[offer.origin])
 
         let initial = store.state
-        #expect(try opening(store).topic == .spare)
+        let required = try #require(store.catalog.commodities[offer.commodity]?.cargoUnitsPerItem)
+        let missing = offer.quantity - ship.cargo[offer.commodity, default: 0]
+        let needsSpace = missing * required > store.catalog.availableVolume(on: ship, for: offer.commodity)
+        #expect(try opening(store).topic == (needsSpace ? .spare : .load))
         let spare = try initial.orderQuote(.sell, commodity: machinery, quantity: 1, station: port.id,
                                            ship: ship.id, catalog: store.catalog)
         let cost = try ship.basis(of: machinery, quantity: 1).cost
@@ -293,5 +296,107 @@ struct PortGuideTests {
         let fuel = try #require(PortHint.reserve(flight, fuel: ship.fuel))
         #expect(fuel.topic == .reserve && fuel.text.contains(flight.burnProfile.rawValue.capitalized))
         #expect(store.state == loaded && store.state.activeJourney == nil && store.state.orders.active == nil)
+    }
+
+    @Test(arguments: CaptainOrigin.allCases)
+    func firstVoyageFollowsTheRealContractFromReviewThroughPayment(_ origin: CaptainOrigin) throws {
+        let store = game()
+        try sign(store, as: origin)
+        let nav = GameNavigation()
+        nav.reconcile(NavigationContext(store))
+        let initial = store.state
+        let offer = try #require(initial.firstDispatch(in: store.catalog))
+        let ship = try #require(initial.player.boardedShip)
+        #expect(store.firstVoyage == .find)
+        nav.follow(.find, in: store)
+        #expect(nav.tab == .jobs && nav.selectedJob == offer.id)
+        #expect(store.firstVoyage == .load)
+        #expect(store.state == initial)
+
+        if try opening(store).topic == .spare {
+            try #require(store.send(.sell(commodity: machinery, quantity: 1, station: offer.origin, ship: ship.id)).wasAccepted)
+        }
+        let job = try #require(store.forecasts.jobs(to: offer.destination).first { $0.id == offer.id })
+        let order = try #require(job.purchase)
+        let balance = store.state.player.credits
+        try #require(store.send(.buy(commodity: order.commodity, quantity: order.quantity,
+                                     station: offer.origin, ship: ship.id)).wasAccepted)
+        #expect(store.state.player.credits == balance - order.total)
+        #expect(store.firstVoyage == .plan && store.state.activeJourney == nil)
+        let loaded = try #require(store.forecasts.jobs(to: offer.destination).first { $0.id == offer.id })
+        let flight = try #require(loaded.options.first { $0.departureElapsedSeconds == store.state.currentTime.elapsedSeconds })
+        if flight.fuelRequired > ship.fuel {
+            try #require(store.send(.refuel(units: flight.fuelRequired - ship.fuel, station: offer.origin, ship: ship.id)).wasAccepted)
+        }
+        try #require(store.send(.signAndDepart(offer: offer.id, burnProfile: flight.burnProfile, ship: ship.id)).wasAccepted)
+        let trip = try #require(store.state.activeJourney)
+        #expect(store.firstVoyage == .travel)
+        nav.reconcile(NavigationContext(store))
+        try #require(store.send(.advanceTime(to: trip.arrivesAt)).wasAccepted)
+        nav.reconcile(NavigationContext(store))
+        #expect(store.firstVoyage == .receipt && nav.tab == .ledger)
+        let delivered = store.state
+        let receipt = try #require(delivered.dockedReceipt)
+        #expect(receipt.deliveryPayment > 0 && receipt.realizedNet > 0)
+        nav.follow(.receipt, in: store)
+        #expect(nav.showFirstReceipt)
+        store.guide.readReceipt()
+        #expect(store.firstVoyage == .next)
+        store.guide.finishVoyage()
+        #expect(store.firstVoyage == nil && store.guide.enabled)
+        #expect(store.state == delivered)
+    }
+
+    @Test func firstVoyagePersistsIndependentlyOfPopupDismissalAndResumesByCaptain() throws {
+        let suite = "VoyageTests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let id = UUID()
+        let guide = PortGuide(defaults: defaults, captain: id)
+        let store = game(guide)
+        try sign(store)
+        let before = store.state
+        guide.reviewedDispatch()
+        guide.offer(.load, from: source)
+        guide.dismiss(from: source)
+        #expect(guide.current == nil && store.firstVoyage == .load)
+        guide.setEnabled(false)
+        #expect(store.firstVoyage == nil)
+        let restored = PortGuide(defaults: defaults, captain: id)
+        #expect(!restored.enabled && restored.voyage == .reviewed)
+        #expect(PortGuide(defaults: defaults, captain: UUID()).voyage == nil)
+        guide.setEnabled(true)
+        #expect(store.firstVoyage == .load)
+        guide.restart()
+        #expect(store.firstVoyage == .find)
+        #expect(store.state == before)
+        PortGuide.forget(captain: id, in: defaults)
+        #expect(PortGuide(defaults: defaults, captain: id).voyage == nil)
+    }
+}
+
+extension PortGuideTests {
+    @Test func aLessonIsHeardOncePerCaptainAndReplayPreferencesSurviveRestart() throws {
+        let suite = UUID().uuidString
+        let prefs = try #require(UserDefaults(suiteName: suite))
+        defer { prefs.removePersistentDomain(forName: suite) }
+        let captain = UUID()
+        let guide = PortGuide(defaults: prefs, captain: captain)
+        guide.restart()
+        guide.heard(.dispatch)
+        guide.subtitles = false
+        guide.automaticVoice = false
+        let saved = PortGuide(defaults: prefs, captain: captain)
+        #expect(saved.enabled && !saved.subtitles && !saved.automaticVoice)
+        #expect(!saved.canIntroduce(.load))
+        saved.automaticVoice = true
+        #expect(!saved.canIntroduce(.dispatch))
+        #expect(saved.canIntroduce(.load) && !saved.canIntroduce(.load, requiring: .dispatch))
+        saved.restart()
+        #expect(!saved.subtitles && saved.canIntroduce(.dispatch, requiring: .dispatch))
+        let other = PortGuide(defaults: prefs, captain: UUID())
+        #expect(!other.enabled && other.subtitles)
+        saved.suspend()
+        #expect(!saved.canIntroduce(.dispatch, requiring: .dispatch))
     }
 }

@@ -4,6 +4,7 @@ import SwiftUI
 
 struct VoyageLedgerView: View {
     let dock: Dock
+    @Binding var showFirstReceipt: Bool
     private enum Page: String { case arrival = "Arrival", receipt = "Receipt", loads = "Loads", history = "History" }
     @State private var history: JourneyID?
     @Environment(\.openCaptain) private var openCaptain
@@ -35,6 +36,19 @@ struct VoyageLedgerView: View {
                         case .history: previous
                         }
                     }.id(page)
+                    if dock.store.firstVoyage == .next {
+                        DockRule()
+                        Button {
+                            dock.store.guide.finishVoyage()
+                            dock.show(.jobs)
+                        } label: {
+                            Label("Find your next job", systemImage: "arrow.right.circle")
+                        }
+                        .buttonStyle(StationKeyStyle(primary: true, height: 46))
+                        .accessibilityIdentifier("voyage.next")
+                        .consoleHelp("Finish the first voyage and browse jobs here. The flight guide stays available.")
+                        .padding(.horizontal, 16).padding(.vertical, 9)
+                    }
                 }
             } else {
                 WorkPane {
@@ -59,6 +73,14 @@ struct VoyageLedgerView: View {
                     firstVoyage
                 }
             }
+        }
+        .onChange(of: showFirstReceipt, initial: true) { _, requested in
+            guard requested else { return }
+            if dock.store.firstVoyage == .receipt { page = .receipt }
+            showFirstReceipt = false
+        }
+        .onChange(of: page) { _, next in
+            if next == .receipt, dock.store.firstVoyage == .receipt { dock.store.guide.readReceipt() }
         }
         .onChange(of: dock.desk.arrival?.id) {
             page = .arrival
@@ -105,7 +127,7 @@ struct VoyageLedgerView: View {
                             .font(.system(size: 15, weight: .bold, design: .monospaced))
                         Image(systemName: history == voyage.id ? "chevron.up" : "chevron.down").font(.caption)
                     }.frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(.console)
                 if history == voyage.id { breakdown(voyage) }
             }
         }.padding(16)
@@ -187,7 +209,7 @@ struct VoyageLedgerView: View {
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(PortPalette.brass)
                     }.frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(.console)
                 if order.rateBonus > 0 {
                     Text("\(order.premiumDescription) · \(order.rateBonus.credits) included in base pay")
                         .font(.callout).foregroundStyle(PortPalette.good)
@@ -214,7 +236,7 @@ struct VoyageLedgerView: View {
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
                     }.frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("wire.arrival")
+                }.buttonStyle(.console).accessibilityIdentifier("wire.arrival")
             }
             if ledger.serviceTrips >= UtilityFitting.requiredJobs, ledger.fittings.isEmpty {
                 Button("Utility slot unlocked · Visit outfitter") { dock.service(.outfit) }
@@ -248,6 +270,13 @@ struct VoyageLedgerView: View {
                     Text(receipt.realizedNet.netText).font(.system(size: 20, weight: .bold, design: .monospaced))
                         .foregroundStyle(receipt.realizedNet.netColor)
                 }
+            }
+            if dock.store.firstVoyage == .next {
+                Label("First voyage logged", systemImage: "checkmark.seal.fill")
+                    .font(.headline).foregroundStyle(PortPalette.good)
+                Text("Net counts the cost of goods sold, fuel and fees. Anything still in your hold carries its original cost into the next run.")
+                    .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let inspection = receipt.inspection {
                 AccountLine(inspection.name + " · " + inspection.registration,
@@ -370,6 +399,7 @@ struct CaptainCashFlow: View {
                 Label("Compare trips and assets", systemImage: "chart.bar.xaxis")
             }
             .buttonStyle(StationKeyStyle()).accessibilityIdentifier("ledger.accounts")
+            .consoleHelp("Check spending, earnings and progress toward your next ship.")
         }.padding(16)
     }
 }
@@ -411,6 +441,7 @@ struct NextLoads: View {
                     .font(.callout).fixedSize().tint(PortPalette.brass)
                     .accessibilityHint("Only show departures without a wait")
                     .accessibilityIdentifier("trading.immediate")
+                    .consoleHelp("Show only departures you can make now.")
             }
             Picker("Rank loads by", selection: $priority) {
                 ForEach(TradePriority.allCases, id: \.self) { option in
@@ -419,6 +450,7 @@ struct NextLoads: View {
             }
             .pickerStyle(.segmented).labelsHidden().selectionSound(priority)
             .accessibilityIdentifier("trading.priority")
+            .consoleHelp("Rank suggested loads by earnings, time or spot trade.")
             Text(priority.explanation)
                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
@@ -449,8 +481,9 @@ struct NextLoads: View {
                     Button { dock.plan(PlannerIntent(plan)) } label: {
                         summary(plan)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.console)
                     .accessibilityIdentifier("trading.load.\(index)")
+                    .consoleHelp("Preview the recommended load and route without committing credits.")
                     .accessibilityHint("Review the quote in Flight Plan")
                 }
             }

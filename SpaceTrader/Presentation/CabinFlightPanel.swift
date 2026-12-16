@@ -61,7 +61,7 @@ struct CabinFlightPanel: View {
                         } label: {
                             Label("Add to route orders", systemImage: "calendar.badge.plus")
                                 .frame(maxWidth: .infinity, minHeight: 38)
-                        }.buttonStyle(.plain).foregroundStyle(PortPalette.brass)
+                        }.buttonStyle(.console).foregroundStyle(PortPalette.brass)
                     }
                 }
                 .padding(16)
@@ -142,7 +142,7 @@ struct CabinFlightPanel: View {
                     .overlay(ClippedPlate().stroke(selected ? PortPalette.brass : PortPalette.seam))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).disabled(preview != nil)
+                .buttonStyle(.console).disabled(preview != nil)
                 .accessibilityIdentifier("cabin.burn." + quote.burnProfile.rawValue)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }

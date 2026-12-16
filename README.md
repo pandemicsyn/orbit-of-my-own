@@ -14,11 +14,18 @@ Choose **Check for Updates…** in the app menu or **Settings** to change channe
 
 Choose **Under My Own Name** to pilot a Pipit or **Dockworker** for a Cicada.
 
-Leave **Port control hints** on for a guided first run. Each hint appears once
-beside the relevant controls. Use **×** to dismiss it or **Skip guide** to
-silence the rest. Open **?** beside Sound (**⌘/** on a keyboard) to read the
-flight guide, switch hints back on or **Restart hints** from your current
-situation. You still choose what to buy, sell, fly or schedule.
+Leave **Guided first voyage** on to learn by flying a paying job. Follow the
+blue objective beside the clock or explore on your own. **Review first job**
+shows what’s aboard and the cost of the missing goods. Buying loads the hold
+immediately. **Sign & depart** commits the flight. At the next port, compare
+the receipt with the forecast before deciding what else to sell.
+
+Hover over controls on Mac to see what they do. **Back** returns to the
+previous desk, **×** closes a panel and **Esc** backs out one level.
+Open **?** or press **⌘/** for the flight guide. You can keep hints on and
+silence the **Narrator**, toggle **Subtitles** or replay individual lessons.
+**Skip guide** turns off automatic help. **Restart guide** picks up from your
+current situation without changing the save.
 
 At Ceres, open [Belt](MAIN_BELT.md) for a local supply run or take a
 [delivery to Mars](ECONOMY_PLAN.md#play-the-first-two-deliveries).

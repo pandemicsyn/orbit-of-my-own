@@ -225,5 +225,14 @@
   {"id": "fx.jaw", "text": "Deep mooring jaw release, slow heavy steel movement through an insulated deck.", "speaker": "Effects", "take": 2},
   {"id": "fx.tiedown", "text": "Single cargo tie-down taking weight with a muted creak in a closed hold.", "speaker": "Effects", "take": 3},
   {"id": "fx.tank", "text": "A cryogenic pipe quietly ticking as it contracts behind an insulated cabin wall.", "speaker": "Effects", "take": 4},
-  {"id": "fx.aisle", "text": "Soft rubber wheels crossing a ribbed floor joint in a carpeted passenger aisle.", "speaker": "Effects", "take": 4}
+  {"id": "fx.aisle", "text": "Soft rubber wheels crossing a ribbed floor joint in a carpeted passenger aisle.", "speaker": "Effects", "take": 4},
+  {"id": "guide.dispatch", "text": "Welcome to Ceres, Captain. My first skipper taught me to find a buyer before I filled the hold. Port Control's got a job worth a look.", "speaker": "Bill", "take": 1},
+  {"id": "guide.load", "text": "Check what's already aboard. You only need to buy the difference. The cargo's yours as soon as you pay, but you sign the job at departure.", "speaker": "Bill", "take": 1},
+  {"id": "guide.plan", "text": "I once spent twice the bonus getting there early. Check the deadline, the fuel bill, and what'll be left in the tank when you land.", "speaker": "Bill", "take": 1},
+  {"id": "guide.time", "text": "You've got the watch, Captain. Speed up the crossing, or let the ship fly while you're away. If you pause, the clock stops until you come back and resume.", "speaker": "Bill", "take": 2},
+  {"id": "guide.arrival", "text": "The receipt tells you what actually cleared. Your forecast may have counted on selling the rest of the cargo. That choice is still yours.", "speaker": "Bill", "take": 2},
+  {"id": "guide.margin", "text": "A good price on the first crate doesn't mean they'll take a hundred at that rate. Check the whole load, then subtract the cost of the run.", "speaker": "Bill", "take": 1},
+  {"id": "guide.refit", "text": "I like to test a refit on a route I know. A bigger hold is handy, right up until you lose the range to reach your buyer.", "speaker": "Bill", "take": 1},
+  {"id": "guide.route", "text": "Before you leave a standing order, decide what you're willing to spend and when the ship should stop. A good route can turn sour while you're asleep.", "speaker": "Bill", "take": 2},
+  {"id": "guide.wire", "text": "A strike can leave one port short of supplies and another buried in them. When you read the Wire, check the dates against your arrival.", "speaker": "Bill", "take": 1}
 ]

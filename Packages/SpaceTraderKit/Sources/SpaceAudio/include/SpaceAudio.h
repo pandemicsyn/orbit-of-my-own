@@ -34,10 +34,10 @@ typedef struct {
     float airflow; // 0 = drive rumble, 1 = air circulation
     bool machinery;
     bool cabinTones; // Occasional idle instruments during cruise
-    float voices, chatter;
+    float voices, chatter, narration;
 } STMix;
 
-typedef enum { STAnnouncement, STTraffic, STFixture } STRecordingBus;
+typedef enum { STAnnouncement, STTraffic, STFixture, STNarration } STRecordingBus;
 
 // One span of an immutable mono bank, in source frames. All timing is
 // measured on the audio clock, including the gap before a radio reply.

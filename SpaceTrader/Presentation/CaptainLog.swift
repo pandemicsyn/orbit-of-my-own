@@ -48,11 +48,11 @@ struct CaptainKey: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.console)
             .keyboardShortcut("k", modifiers: .command)
             .accessibilityLabel(record.hasMail ? "Captain’s log, new mail" : "Captain’s log")
             .accessibilityIdentifier("captain.log")
-            .help("Captain’s log")
+            .help("Read messages, relationships and career history. · ⌘K")
         }
     }
 }
@@ -101,10 +101,7 @@ struct CaptainLog: View {
                     RegistrySeal().frame(width: 38, height: 38)
                     Text("Captain’s log").font(.system(size: 26, weight: .heavy).width(.condensed))
                     Spacer()
-                    Button(action: close) {
-                        Image(systemName: "xmark").frame(width: 35)
-                    }.buttonStyle(StationKeyStyle(expand: false))
-                        .keyboardShortcut(.cancelAction).accessibilityLabel("Close captain’s log")
+                    CloseKey(panel: "captain’s log", action: close)
                         .accessibilityIdentifier("captain.close")
                 }
                 .padding(.horizontal, 18).padding(.vertical, 9)
@@ -237,7 +234,7 @@ struct CaptainLog: View {
                                 Image(systemName: playing ? "stop.fill" : "waveform")
                                     .frame(width: 36, height: 36).contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.console)
                             .foregroundStyle(PortPalette.instrumentBlue)
                             .disabled(GameSound.shared.settings.quiet || GameSound.shared.settings.muted ||
                                       GameSound.shared.settings.radio.voices == 0)

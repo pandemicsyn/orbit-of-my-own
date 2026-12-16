@@ -18,7 +18,7 @@ struct SupplyLink: View {
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
             }.padding(.vertical, 9).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityIdentifier("wire.supplier." + entry.id)
+        .buttonStyle(.console).accessibilityIdentifier("wire.supplier." + entry.id)
     }
 
     private var status: String {

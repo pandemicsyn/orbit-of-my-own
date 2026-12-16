@@ -90,13 +90,8 @@ struct AccountsDashboard: View {
             if width >= 573 {
                 InstrumentLabel("\(book.paidTrips) paid \(book.paidTrips == 1 ? "trip" : "trips")", tone: PortPalette.instrumentBlue)
             }
-            Button(action: close) {
-                Image(systemName: "xmark").font(.headline)
-                    .frame(width: 44, height: 44)
-                    .background(PortPalette.instrument, in: Circle())
-            }
-            .buttonStyle(.plain).keyboardShortcut(.cancelAction)
-            .accessibilityLabel("Close accounts").accessibilityIdentifier("accounts.close")
+            CloseKey(panel: "accounts", action: close)
+                .accessibilityIdentifier("accounts.close")
         }
         .padding(.vertical, 9)
     }
@@ -367,7 +362,7 @@ private struct RunChart: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.console)
                 .accessibilityLabel("\(run.route(in: catalog)), \(GameTimeText.day(run.arrived))")
                 .accessibilityValue("\(run.net.netText), \(run.netPerDay.rateText)")
                 .accessibilityHint("Show this run’s costs")

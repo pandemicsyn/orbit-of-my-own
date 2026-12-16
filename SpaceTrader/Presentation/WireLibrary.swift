@@ -74,9 +74,7 @@ struct WireLibrary: View {
                 Image(systemName: "books.vertical.fill").foregroundStyle(PortPalette.brass)
                 Text("WIRE LIBRARY").font(.system(size: 18, weight: .bold).width(.condensed)).tracking(1)
                 Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").frame(width: 38, height: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close library")
+                CloseKey(panel: "library") { dismiss() }
             }
             .padding(.horizontal, 18).padding(.vertical, 6).background(PortPalette.instrument)
             DockRule()
@@ -145,10 +143,10 @@ struct WireLibrary: View {
                                 } else if let first = pin.industryCharter?.bids.first,
                                           let plan = store.catalog.settlements[first.port] {
                                     Button("View in Works") { readWorks?(plan.id) }
-                                        .buttonStyle(.plain).foregroundStyle(PortPalette.brass)
+                                        .buttonStyle(.console).foregroundStyle(PortPalette.brass)
                                 } else if pin.hasFiling && pin.headlines.count == 1 {
                                     Button("View in Yards") { readProduction?(pin.id) }
-                                        .buttonStyle(.plain).foregroundStyle(PortPalette.brass)
+                                        .buttonStyle(.console).foregroundStyle(PortPalette.brass)
                                 } else {
                                     Toggle("Enable " + pin.title, isOn: Binding(
                                         get: { pin.enabled }, set: { change(pin.id, enabled: $0) }
@@ -209,7 +207,7 @@ struct WireLibrary: View {
                 Image(systemName: "chevron.right").foregroundStyle(PortPalette.brass)
             }.padding(10).background(PortPalette.instrument, in: ClippedPlate())
                 .overlay { ClippedPlate().stroke(PortPalette.seam) }.contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityIdentifier("wire.family")
+        }.buttonStyle(.console).accessibilityIdentifier("wire.family")
     }
 
     private static let northlight: Image? = {
@@ -245,7 +243,7 @@ struct WireLibrary: View {
                 Image(systemName: "chevron.right").foregroundStyle(PortPalette.brass)
             }.padding(10).background(PortPalette.instrument, in: ClippedPlate())
                 .overlay { ClippedPlate().stroke(PortPalette.seam) }.contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityIdentifier("wire." + id)
+        }.buttonStyle(.console).accessibilityIdentifier("wire." + id)
     }
 
     private var actions: some View {

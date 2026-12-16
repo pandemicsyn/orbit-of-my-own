@@ -99,6 +99,7 @@ struct LimitPurchaseDesk: View {
                         cap = quote.total
                         capPinned = false
                     }.buttonStyle(StationKeyStyle()).accessibilityIdentifier("orders.useQuote")
+                        .consoleHelp("Set limits from the current market quote.")
                 }
             }
         } right: {
@@ -134,6 +135,9 @@ struct LimitPurchaseDesk: View {
                     approve(.purchase(.init(station: port, buy: buy, maximumSpend: cap, through: state.currentTime.addingDays(days))))
                 }.buttonStyle(StationKeyStyle(primary: true)).disabled(count > capacity)
                     .accessibilityIdentifier("limit.approve")
+                    .consoleHelp(count > capacity ? "Only \(capacity) fit in the hold. Reduce the quantity or free some space." :
+                                    state.isPaused ? "Authorize this purchase. The first check runs when you resume." :
+                                    "Authorize an automatic purchase up to both limits. It can fill immediately.")
                 if state.isPaused { Text("The first check runs when you resume.").orderHint() }
             }
         }
@@ -242,7 +246,7 @@ struct MarketWatches: View {
                             .font(.system(size: 15, weight: .medium, design: .monospaced))
                             .padding(.horizontal, 8).frame(minHeight: 49)
                             .modifier(SelectionRow(selected: port == watch.station))
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.console)
                             .accessibilityIdentifier("watch.\(port.rawValue)")
                     }
                 }
@@ -262,6 +266,7 @@ struct MarketWatches: View {
                      : "One in-game notice when the price is reached, including while away. A watch never places a trade.").orderHint()
                 Button(editing ? "Update price alert" : "Set price alert") { send(.watch(watch)) }
                     .buttonStyle(StationKeyStyle(primary: true)).accessibilityIdentifier("watch.save")
+                    .consoleHelp("Save an alert. The game will report a matching price without buying or selling.")
                 DockRule()
                 InstrumentLabel("Watching · \(active.count) / \(CaptainOrders.maximumWatches)")
                 if active.isEmpty { Text("No active alerts. Triggered prices go to the order log.").orderHint() }
@@ -275,7 +280,7 @@ struct MarketWatches: View {
                                     Text("\(tracked.comparison) \(tracked.target.credits)").orderHint()
                                 }
                             }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.console)
                         Button { send(.removeWatch(tracked)) } label: {
                             Image(systemName: "bell.slash").frame(width: 34)
                         }.buttonStyle(StationKeyStyle(expand: false)).accessibilityLabel("Remove alert")

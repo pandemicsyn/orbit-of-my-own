@@ -153,7 +153,7 @@ struct PassengerBoardView: View {
                             .frame(minHeight: dock.layout.extended ? 80 : 63)
                             .modifier(SelectionRow(selected: active == route.id))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.console)
                         .accessibilityAddTraits(active == route.id ? .isSelected : [])
                         .accessibilityIdentifier("cabin.route." + route.id.rawValue)
                     }
@@ -305,9 +305,9 @@ private struct BookingPanel: View {
             .overlay(ClippedPlate().stroke(active ? PortPalette.brass : PortPalette.seam, lineWidth: 1))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.console)
         .accessibilityAddTraits(active ? .isSelected : [])
-        .accessibilityHint(edited ? "Restore the suggested groups for this departure" : "Select the suggested groups for this departure")
+        .consoleHelp(edited ? "Restore the suggested groups for this departure" : "Select the suggested groups for this departure")
         .accessibilityIdentifier(wait ? "cabin.next" : "cabin.now")
     }
 
@@ -358,10 +358,11 @@ private struct BookingPanel: View {
             .background(included ? PortPalette.selected.opacity(0.32) : .clear)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(!available)
+        .buttonStyle(.console).disabled(!available)
         .accessibilityLabel("\(party.lead.name), \(status), \(party.seats) seats, \(party.baggage) hold, \(party.fare.credits) base fare")
         .accessibilityAddTraits(included ? .isSelected : [])
         .accessibilityIdentifier("cabin.party.\(party.id)")
+        .consoleHelp("Change who travels together on this flight. Bookings are confirmed at departure.")
     }
 
     private func note(_ text: String, color: Color = PortPalette.secondaryInk) -> some View {
@@ -386,8 +387,9 @@ private struct BookingPanel: View {
                         Text("Clear").font(.caption.bold()).padding(.horizontal, 4)
                             .foregroundStyle(PortPalette.keyLight).contentShape(Rectangle().inset(by: -6))
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Clear all passengers")
+                    .buttonStyle(.console).accessibilityLabel("Clear all passengers")
                     .accessibilityIdentifier("cabin.clear")
+                    .consoleHelp("Remove the selected parties from this draft.")
                 }
             }.font(.caption.monospacedDigit()).foregroundStyle(PortPalette.secondaryInk)
             HStack(spacing: 10) {
@@ -407,6 +409,7 @@ private struct BookingPanel: View {
                     Button("Fly without passengers") { dock.plan(PlannerIntent(destination: route.id)) }
                         .buttonStyle(StationKeyStyle(expand: false)).disabled(active)
                         .accessibilityIdentifier("cabin.reposition")
+                        .consoleHelp("Compare the route with no passengers booked.")
                 } else {
                     Button {
                         if let plan { dock.plan(PlannerIntent(plan)) }
@@ -415,6 +418,7 @@ private struct BookingPanel: View {
                     }
                     .buttonStyle(StationKeyStyle(primary: true, expand: false)).disabled(plan == nil || active)
                     .accessibilityIdentifier("cabin.review")
+                    .consoleHelp("Review fares, baggage and fuel before departure.")
                 }
             }
         }

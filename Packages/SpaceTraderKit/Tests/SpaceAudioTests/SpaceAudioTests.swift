@@ -12,7 +12,7 @@ private final class Synth {
         }
     }
     var mix = STMix(space: STPacket, master: 1, ambience: 0.6, effects: 0.52, signals: 0.64,
-                    music: 0, airflow: 0.56, machinery: true, cabinTones: true, voices: 0.6, chatter: 0.22)
+                    music: 0, airflow: 0.56, machinery: true, cabinTones: true, voices: 0.6, chatter: 0.22, narration: 0.54)
     deinit { STDestroy(handle) }
 
     func render(_ count: Int, block: Int = 480) -> Stereo {
@@ -328,5 +328,21 @@ extension SpaceAudioTests {
         #expect(c.render(rate).rms > 0.005)
         c.mix.chatter = 0
         #expect(c.render(600).left.suffix(80).allSatisfy { $0 == 0 })
+
+        // The narrator has an independent fader on the same receiver.
+        var lesson = speech
+        lesson.bus = STNarration
+        let d = fresh()
+        d.mix.voices = 0
+        d.mix.chatter = 0
+        #expect(STPlayRecording(d.handle, lesson))
+        #expect(d.render(rate).rms > 0.03)
+        d.mix.narration = 0
+        #expect(d.render(600).left.suffix(80).allSatisfy { $0 == 0 })
+        d.mix.voices = 0.6
+        #expect(STPlayRecording(d.handle, lesson))
+        #expect(d.render(rate).peak == 0)
+        #expect(STPlayRecording(d.handle, speech))
+        #expect(d.render(rate).rms > 0.04)
     }
 }

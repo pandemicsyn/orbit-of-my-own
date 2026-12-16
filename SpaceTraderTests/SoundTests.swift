@@ -224,7 +224,7 @@ struct SoundTests {
             return peaks
         }
         var mix = STMix(space: STPacket, master: 1, ambience: 0.6, effects: 0.52, signals: 0.64,
-                        music: 0, airflow: 0.56, machinery: false, cabinTones: true, voices: 0.6, chatter: 0.22)
+                        music: 0, airflow: 0.56, machinery: false, cabinTones: true, voices: 0.6, chatter: 0.22, narration: 0.54)
         audio.update(mix)
         let cruise = try peaks(130)
         #expect(cruise.0 > 0.05 && cruise.1 > 0.05)

@@ -45,7 +45,7 @@ struct IndustryLink: View {
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(notice.change.status == .closed ? PortPalette.warning : PortPalette.instrumentBlue)
                 .frame(minHeight: 40).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(.console)
         }
     }
 }
@@ -97,7 +97,7 @@ struct CampaignLink: View {
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
                 }.padding(.vertical, 9).frame(minHeight: 44).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("wire.letter." + run.id)
+            }.buttonStyle(.console).accessibilityIdentifier("wire.letter." + run.id)
         }
     }
 }

@@ -8,6 +8,15 @@ enum HarborDesk: String, CaseIterable {
     case liners = "Starliners"
     case reports = "Reports"
 
+    var help: String {
+        switch self {
+        case .hangar: "Locate your ships, change livery and preview refits."
+        case .dealers: "Inspect local new and used ships or compare models across the system."
+        case .liners: "Travel as a passenger. Your ships and their cargo stay where you parked them."
+        case .reports: "Review activity across your ships."
+        }
+    }
+
     var icon: String {
         switch self {
         case .hangar: "building.2.fill"
@@ -76,6 +85,7 @@ struct HarborView: View {
     private var desk: HarborDesk { navigation.harborDesk }
     @Environment(\.openAccounts) private var accounts
     @State private var problem: String?
+    @State private var depth = 0
     @Environment(\.dynamicTypeSize) private var textSize
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -125,6 +135,7 @@ struct HarborView: View {
         .foregroundStyle(PortPalette.ink)
         .tint(PortPalette.brass)
         .background(PortPalette.deepSteel.ignoresSafeArea())
+        .onPreferenceChange(HarborDepth.self) { [binding = $depth] in binding.wrappedValue = $0 }
         .selectionSound(desk)
         .selectionSound(navigation.linerDestination)
         .sensoryFeedback(.selection, trigger: desk)
@@ -147,15 +158,11 @@ struct HarborView: View {
     private func header(_ h: Harbor) -> some View {
         HStack(spacing: h.landscape ? 4 : h.narrow ? 8 : 18) {
             if let ship = h.player.boardedShip {
-                Button { navigation.leaveHarbor(navigation.refitReturn ?? .market) } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.left").foregroundStyle(PortPalette.brass)
-                        Text(h.narrow ? h.location : station.displayName).font(.headline)
-                    }.frame(minHeight: 44).contentShape(Rectangle())
+                BackKey(destination: navigation.stationTab.rawValue, handlesEscape: depth == 0) {
+                    navigation.leaveHarbor(navigation.stationTab)
                 }
-                .buttonStyle(.plain).keyboardShortcut(.cancelAction)
-                .accessibilityLabel("Back to station")
                 .accessibilityIdentifier("harbor.back")
+                if !h.narrow { Text(h.location).font(.headline) }
                 if !h.narrow {
                     Label(ship.displayName, systemImage: "location.north.fill")
                         .font(.callout.bold()).foregroundStyle(PortPalette.good)
@@ -173,7 +180,7 @@ struct HarborView: View {
                     Text(h.player.credits, format: .number.notation(.compactName))
                 }.frame(minHeight: 44).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).help("Open accounts")
+            .buttonStyle(.console).help("Open accounts")
             .font(.system(size: h.narrow ? 15 : 20, weight: .bold, design: .monospaced))
             .foregroundStyle(PortPalette.brass)
             .accessibilityLabel("Balance \(h.player.credits.credits)").accessibilityHint("Open accounts")
@@ -198,6 +205,7 @@ struct HarborView: View {
                 .buttonStyle(StationKeyStyle(selected: desk == item, height: h.narrow ? 51 : 44))
                 .accessibilityAddTraits(desk == item ? .isSelected : [])
                 .accessibilityIdentifier("harbor.\(item.rawValue.lowercased())")
+                .consoleHelp(item.help)
             }
         }
         .padding(.horizontal, h.narrow ? 7 : 15).padding(.vertical, h.landscape ? 4 : 8)
@@ -206,7 +214,15 @@ struct HarborView: View {
     }
 }
 
+/// A route check covers a ship detail, which on a narrow desk covers
+/// the ship list. Only the deepest visible Back key can own Escape.
+struct HarborDepth: PreferenceKey {
+    static let defaultValue = 0
+    static func reduce(value: inout Int, nextValue: () -> Int) { value = max(value, nextValue()) }
+}
+
 struct HarborSplit<List: View, Detail: View>: View {
+    @State private var depth = 0
     let harbor: Harbor
     let detailOpen: Bool
     let back: () -> Void
@@ -218,16 +234,14 @@ struct HarborSplit<List: View, Detail: View>: View {
             if detailOpen {
                 VStack(spacing: 0) {
                     HStack {
-                        Button(action: back) {
-                            Label("Back to list", systemImage: "chevron.left")
-                                .font(.callout.bold()).frame(minHeight: 44)
-                        }
-                        .buttonStyle(.plain).foregroundStyle(PortPalette.brass)
-                        .accessibilityIdentifier("harbor.list")
+                        BackKey(destination: "list", handlesEscape: depth < 2, action: back)
+                            .preference(key: HarborDepth.self, value: 1)
+                            .accessibilityIdentifier("harbor.list")
                         Spacer()
                     }.padding(.horizontal, harbor.inset)
                     DockRule()
                     detail()
+                        .onPreferenceChange(HarborDepth.self) { [binding = $depth] in binding.wrappedValue = $0 }
                 }.background(PortPalette.instrument)
             } else {
                 WorkPane { list() }
@@ -544,7 +558,7 @@ private struct HangarView: View {
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.console)
                     .modifier(SelectionRow(selected: !harbor.narrow && ship.id == selection?.id))
                     .accessibilityIdentifier("hangar.\(ship.id.rawValue)")
                     DockRule()

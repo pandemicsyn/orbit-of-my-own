@@ -54,8 +54,7 @@ struct SupplyChainView: View {
                         Text(catalog.good(item)).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.75)
                     }.menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                Button("Done") { dismiss() }.buttonStyle(StationKeyStyle(height: 36, expand: false))
-                    .keyboardShortcut(.cancelAction)
+                CloseKey(panel: "supply chain") { dismiss() }
             }.padding(.horizontal, 17).padding(.vertical, 12).background(PortPalette.instrument)
             DockRule()
             ScrollView {
@@ -149,7 +148,7 @@ struct SupplyChainView: View {
             if item == amount.item {
                 row.accessibilityElement(children: .combine).accessibilityAddTraits(.isSelected)
             } else {
-                Button { item = amount.item } label: { row }.buttonStyle(.plain)
+                Button { item = amount.item } label: { row }.buttonStyle(.console)
             }
         }.accessibilityIdentifier("supply." + amount.item.rawValue)
     }

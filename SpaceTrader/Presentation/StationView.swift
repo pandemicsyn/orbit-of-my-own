@@ -6,7 +6,7 @@ import SwiftUI
 struct StationView: View {
     let store: GameStore
     @Bindable var navigation: GameNavigation
-    private var tab: DockTab { navigation.tab }
+    private var tab: DockTab { navigation.stationTab }
     let openPlanner: (PlannerIntent) -> Void
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -30,6 +30,7 @@ struct StationView: View {
                     assistance: store.forecasts.assistance,
                     show: changeTab, service: openService,
                     reviewJob: { offer in
+                        if offer.id == store.state.firstDispatch(in: store.catalog)?.id { store.guide.reviewedDispatch() }
                         changeTab(.jobs)
                         navigation.selectedJob = offer.id
                     },
@@ -41,7 +42,9 @@ struct StationView: View {
                     plan: openPlanner, feedback: { feedback = $0 },
                     cabinOpen: tab == .cabin && !layout.counter, cabinSelection: navigation.cabin,
                     guideOpening: tab == .market && !navigation.ticket.reviewing && !layout.expanded &&
-                        store.persistenceNotice == nil
+                        store.persistenceNotice == nil,
+                    guidedJob: tab == .jobs && store.firstVoyage != nil &&
+                        navigation.selectedJob == store.state.firstDispatch(in: store.catalog)?.id ? navigation.selectedJob : nil
                 )
                 VStack(spacing: 0) {
                     // Keep one live SKView across window changes and Dock view.
@@ -61,15 +64,16 @@ struct StationView: View {
                     }
                     if !layout.counter { StationKeys(dock: dock, tab: tab, layout: layout) }
                 }
+                .onChange(of: navigation.guidanceVisit) { expanded = false }
                 .onChange(of: layout.canExpand) { if !layout.canExpand { expanded = false } }
                 #if os(macOS)
                 .background {
-                    if layout.counter {
-                        // The visible Return key already owns Command–8.
-                        // Give Escape a window shortcut independent of focus.
+                    if layout.expanded {
+                        // The visible Back key handles Escape. Keep the dock
+                        // toggle shortcut available in both orientations.
                         Button { expanded = false } label: { EmptyView() }
-                            .buttonStyle(.plain)
-                            .keyboardShortcut(.cancelAction)
+                            .buttonStyle(.console)
+                            .keyboardShortcut("8", modifiers: .command)
                             .accessibilityHidden(true)
                     }
                 }
@@ -103,7 +107,7 @@ struct StationView: View {
         let clearance: CGFloat = layout.roomForCaptain && dock.state.captain != nil ? 60 : layout.folded ? 42 : 0
         return StationBerth(dock: dock, layout: layout, feedback: feedback,
                      flagAssistance: tab != .market || navigation.ticket.editing,
-                     toggleExpansion: { expanded.toggle() }) {
+                     returnTo: tab.rawValue, toggleExpansion: { expanded.toggle() }) {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
                 folded.toggle()
             }
@@ -116,7 +120,7 @@ struct StationView: View {
                 .frame(maxWidth: layout.canExpand ? 310 : 510)
                 .padding(.horizontal, 10)
                 .padding(.trailing, layout.radioWidth + clearance)
-                .padding(.top, layout.folded ? 0 : 9)
+                .padding(.top, layout.expanded ? 52 : layout.folded ? 0 : 9)
                 .fixedSize(horizontal: false, vertical: true)
                 .task(id: feedback.id) {
                     AccessibilityNotification.Announcement("\(feedback.title). \(feedback.message)").post()
@@ -131,7 +135,7 @@ struct StationView: View {
                     .frame(maxWidth: layout.canExpand ? 320 : 660)
                     .padding(.horizontal, 8)
                     .padding(.trailing, layout.radioWidth + clearance)
-                    .padding(.top, layout.folded ? 0 : 8)
+                    .padding(.top, layout.expanded ? 52 : layout.folded ? 0 : 8)
             }
         }
         .zIndex(1)
@@ -153,7 +157,8 @@ struct StationView: View {
         if tab == .ledger, newTab != tab { store.dismissArrivalSummary() }
         if newTab == .market { navigation.ticket.editing = false }
         if newTab == .jobs { navigation.selectedJob = nil }
-        navigation.tab = newTab
+        if newTab == .hangar { navigation.enterHarbor() }
+        else { navigation.tab = newTab }
     }
 
     private func workspace(_ dock: Dock) -> some View {
@@ -161,12 +166,11 @@ struct StationView: View {
             switch tab {
             case .market:
                 MarketView(dock: dock, ticket: $navigation.ticket) { model in
-                    changeTab(.hangar)
                     navigation.showDealer(model)
                 }
             case .jobs: FreightJobsView(dock: dock, selected: $navigation.selectedJob)
             case .ship: ShipyardView(dock: dock, service: $navigation.service)
-            case .ledger: VoyageLedgerView(dock: dock)
+            case .ledger: VoyageLedgerView(dock: dock, showFirstReceipt: $navigation.showFirstReceipt)
             case .hangar: EmptyView()
             case .cabin:
                 PassengerBoardView(dock: dock, returning: navigation.intent)
@@ -290,7 +294,7 @@ struct FeedbackView: View {
             if let dismiss {
                 Button(action: dismiss) {
                     Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Dismiss transaction")
+                }.buttonStyle(.console).accessibilityLabel("Dismiss transaction").help("Dismiss this transaction notice.")
             }
         }
         .padding(.leading, 11)
