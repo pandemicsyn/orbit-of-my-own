@@ -4,6 +4,7 @@ import SwiftUI
 struct OrderDesk: View {
     enum Page: String, CaseIterable {
         case route = "Route"
+        case standing = "Standing"
         case buy = "Limit buy"
         case alerts = "Alerts"
         case log = "Log"
@@ -97,7 +98,7 @@ struct OrderDesk: View {
     }
 
     private func header(width: CGFloat) -> some View {
-        let single = width >= 740
+        let single = width >= 810
         return VStack(spacing: 5) {
             HStack(spacing: width > 880 ? 18 : 9) {
                 HStack(spacing: 10) {
@@ -106,7 +107,7 @@ struct OrderDesk: View {
                     Text("Orders").font(.system(size: 26, weight: .heavy).width(.condensed))
                 }
                 Spacer(minLength: 0)
-                if single { tabs.frame(maxWidth: 478) }
+                if single { tabs.frame(maxWidth: 552) }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 4) {
                     InstrumentLabel(state.isPaused ? "Paused" : "Clock held", tone: PortPalette.keyLight)
@@ -152,6 +153,9 @@ struct OrderDesk: View {
                     .font(.callout).foregroundStyle(PortPalette.secondaryInk).multilineTextAlignment(.center)
                 Button("Set price alert") { page = .alerts }.buttonStyle(StationKeyStyle()).frame(maxWidth: 235)
             }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if page == .standing, let port = state.player.currentStation {
+            StandingTradeDesk(store: store, port: port, narrow: narrow, approve: approve)
+                .id(state.currentTime)
         } else if page == .buy {
             LimitPurchaseDesk(store: store, ticket: ticket, narrow: narrow, revision: revisedBuy, approve: approve)
         } else if let route = Binding($route) {
@@ -192,6 +196,20 @@ struct OrderDesk: View {
                     Text(ship.displayName).font(.title2.bold())
                 }
                 switch active.instruction {
+                case .standing(let line):
+                    if let report = state.orders.standing {
+                        StandingStatus(summary: report, catalog: catalog)
+                    }
+                    if let date = active.retryDeparture {
+                        AccountLine("Recheck", GameTimeText.stamp(date))
+                        if let entry = state.orders.entries.first(where: { $0.kind == .waiting }) {
+                            Text(entry.message).orderHint()
+                        }
+                    } else if let flight = state.activeJourney {
+                        AccountLine("En route", catalog.portName(flight.destination))
+                        AccountLine("Arrive", GameTimeText.stamp(flight.arrivesAt))
+                    }
+                    Text("Spend up to \(line.maximumSpend.credits) per run. Keep \(line.cashReserve.credits) and \(line.fuelReserve) fuel. Minimum net \(line.minimumNet.credits).").orderHint()
                 case .purchase(let order):
                     HStack {
                         CommodityIcon(id: order.buy.item, size: 55)
@@ -256,7 +274,7 @@ struct OrderDesk: View {
                             AccountLine("Realized net", net.netText, color: net.netColor)
                         }
                         AccountLine("Cash change", report.cashChange.netText, color: report.cashChange.netColor)
-                        if report.net != nil {
+                        if report.net != nil && state.orders.standing?.end?.id != last.id {
                             Text("Net deducts the cost of delivered goods and fuel burned. Cash counts payments and purchases.").orderHint()
                         }
                     }
@@ -293,6 +311,12 @@ struct OrderDesk: View {
                             .buttonStyle(StationKeyStyle(primary: true)).accessibilityIdentifier("orders.revise")
                             Text("Review the previous limits and choose a new expiry.").orderHint()
                         }
+                    }
+                    if let record = state.orders.standing, record.end?.id == last?.id {
+                        AccountLine("Service included", record.serviceCost.credits)
+                        Text("Net includes authorized service and settled cargo. Unsold cargo stays in the hold.").orderHint()
+                        Button("Review standing orders") { page = .standing }
+                            .buttonStyle(StationKeyStyle(primary: true)).accessibilityIdentifier("standing.again")
                     }
                     Button("Plan a route") { startRoute(); page = .route }
                         .buttonStyle(StationKeyStyle(primary: state.orders.revision == nil))

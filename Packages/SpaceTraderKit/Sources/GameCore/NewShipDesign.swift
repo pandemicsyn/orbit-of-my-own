@@ -82,7 +82,7 @@ extension GameCatalog {
               Int128(date.elapsedSeconds) + Int128(draft.launchInDays) * Int128(CoreLoopCommandHandler.gameDaySeconds) <= Int128(Int64.max) else {
             throw ContentError("shipDesign.launchInDays", "Allow 1–3650 days before the opening.")
         }
-        try draft.checkPerformance(against: reference, systems: technology.systems)
+        try draft.checkPerformance(against: reference, list: pin.listPrice(for: reference), systems: technology.systems)
         let appearance = try draft.drawing.makeDesign(in: pin, systems: technology.systems,
                                                       plating: draft.plating, cabin: draft.cabin ?? reference.design.cabin)
         var model = ShipHullDefinition(
@@ -101,11 +101,11 @@ extension GameCatalog {
 }
 
 private extension NewShipDesign {
-    func checkPerformance(against base: ShipHullDefinition, systems: [ShipSystem]) throws {
+    func checkPerformance(against base: ShipHullDefinition, list: Int, systems: [ShipSystem]) throws {
         func within(_ value: Int, _ reference: Int, _ delta: Int) -> Bool {
             abs(Int128(value) - Int128(reference)) * 100 <= Int128(reference) * Int128(delta)
         }
-        guard price >= base.price, within(price, base.price, 25) else {
+        guard price >= list, within(price, list, 25) else {
             throw ContentError("shipDesign.price", "Stay between class list price and 125% of list.")
         }
         guard hold > 4, hold - 4 >= (base.bay?.capacity ?? 0), within(hold, base.hold, 20),
@@ -121,7 +121,7 @@ private extension NewShipDesign {
         let capacity = Double(hold + largestRack) / Double(base.hold + oldRack)
         let efficiency = Double(driveRating) / Double(dryMass) * Double(base.dryMass) / Double(base.driveRating)
         let endurance = Double(tank) / Double(base.tank)
-        let premium = Double(price) / Double(base.price) - 1
+        let premium = Double(price) / Double(list) - 1
         let gain = max(0, capacity - 1) * 0.35 + max(0, endurance - 1) * 0.25 + max(0, efficiency - 1) * 0.60
         guard gain <= premium + 0.005 else {
             throw ContentError("shipDesign.price", "Raise the premium or reduce the fitted hold, range or drive advantage.")

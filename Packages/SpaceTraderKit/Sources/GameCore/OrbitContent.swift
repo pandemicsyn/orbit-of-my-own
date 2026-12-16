@@ -83,6 +83,18 @@ public struct ContentPin: Codable, Equatable, Sendable, Identifiable {
     /// Set by the game when the captain accepts a launch. An author can
     /// specify relative lead times, never backdate a factory announcement.
     public internal(set) var announcedAt: GameTime?
+    /// Set by the game alongside the announcement, outside the author's JSON.
+    /// A pre-price-book save used the class's original list.
+    var filedListPrice: Int?
+
+    func listPrice(for model: ShipHullDefinition) throws -> Int {
+        let price = filedListPrice ?? model.earlierLists?.first ?? model.price
+        guard price > 0, price == model.price || model.earlierLists?.contains(price) == true else {
+            throw ContentError(id, "The filed reference price does not belong to this model.")
+        }
+        return price
+    }
+
     public var shipLaunch: ShipLaunch? { document.shipLaunch }
     public var shipDesign: NewShipDesign? { document.shipDesign }
     public var builderChange: BuilderChange? { document.builderChange }

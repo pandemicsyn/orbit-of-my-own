@@ -1,6 +1,6 @@
 /// A ranking changes the shortlist only. It cannot authorize a purchase,
 /// advance time, replace a contract or adjust a price.
-public enum TradePriority: String, CaseIterable, Sendable {
+public enum TradePriority: String, Codable, CaseIterable, Sendable {
     case balanced, daily, perTrip, spot
 }
 

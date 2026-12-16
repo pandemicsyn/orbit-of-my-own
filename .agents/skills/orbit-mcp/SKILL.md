@@ -27,6 +27,12 @@ Use the live tool schemas (MCP `tools/list`) for supported fields. A tool can be
 
 Read only what answers the question. `ports[].market` has stock, warehouse room and optional quotes. A captain buys at the ask and sells at the bid. Missing quotes are unavailable. A spread excludes fuel, time, handling and destination movement. Check `routes[].withdrawn` and distinguish base pay from a live offer. `industries` distinguishes rated capacity from current throughput. `news`, `supplyPrograms`, `packs`, `hulls` and `shipyards` describe the public world. You cannot infer this captain's cash, private schedule, ship or future news.
 
+## Inspect a production chain
+
+Use the public `factories` array where present. Each factory reports the full recipe, actual output, missing inputs and storage limits. Market rows include the current shift, so adding the ingredients and outputs to those flows again would double-count them. Check local `freightDays` before estimating recovery. A longer horizon means independent carriers replace missing stock more slowly.
+
+An order comparison with `windowDays` covers only that many days from the baseline. Report the limit. If the experiment starts beyond it, the standing-order result can be absent. Do not infer that a route is safe from a missing result. The tools cannot change the captain’s orders.
+
 ## Inspect workshops and draft a new market
 
 When available, read `workshops` for fixed mills and `settlements` for rival bids. Resolve the lane IDs in `routes`. A withdrawn construction or export order may be waiting for a specific phase. Compare `creditedThisYear`, `shortfall` and the next review with the actual bid, stocks and `passengerRoutes`. Check `starliners` for travel without a ship. The base supply and demand fields exclude temporary events. Use `currentInputMilliPerDay` and `currentOutputMilliPerDay` for real throughput. A quiet plant can still have full installed capacity.

@@ -185,6 +185,12 @@ struct OrderControls: View {
         if let run = orders.active {
             let prefix = state.isPaused && !compact ? "Paused · " : ""
             switch run.instruction {
+            case .standing(let terms):
+                let destination = state.activeJourney.map { store.catalog.portName($0.destination) }
+                let action = destination ?? (run.retryDeparture != nil ? "Waiting for work" : "Ready")
+                let total = orders.standing?.net.netText ?? ""
+                if compact { return "\(run.index)/\(terms.trips) · \(action)" }
+                return "\(prefix)Standing · \(run.index)/\(terms.trips) landed · \(total) · \(action)"
             case .purchase(let order):
                 let left = GameTimeText.interval(order.through.elapsedSeconds - date.elapsedSeconds)
                 if compact { return "Buy \(store.catalog.good(order.buy.item)) · \(left)" }

@@ -10,12 +10,18 @@ After that, the yard checks the quote and the captain’s funds. You can save pa
 
 | Purchase | New list price | Target trips on previous ship | Measured median | Observed range | Median lifetime trips | Cash to keep |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Small · Mule | 21,500 cr | 25 or more | 25.5 | 25–26 | 25.5 | 3,500 cr |
-| Medium · Caravel | 128,000 cr | 50 | 52.5 | 45–65 | 78 | 8,000 cr |
-| Large · Gantry | 385,000 cr | 100 | 104 | 94–110 | 181 | 12,000 cr |
-| Epic · Massif | 1,480,000 cr | 200 | 201 | 186–228 | 383 | 20,000 cr |
+| Small · Mule | 21,500 cr | 25 or more | 25 | 25–26 | 25 | 3,500 cr |
+| Medium · Caravel | 142,000 cr | 50 | 52.5 | 46–59 | 77.5 | 8,000 cr |
+| Large · Gantry | 425,000 cr | 100 | 95 | 90–102 | 173.5 | 12,000 cr |
+| Epic · Massif | 1,610,000 cr | 200 | 211 | 177–217 | 382 | 20,000 cr |
 
-These are 60 careers buying new, taking a local trade-in and fitting both mounts as funds and parts allow. The last column is the minimum cash the **test captain** keeps after buying. A player can choose how much to set aside. Price, condition, the captain’s background and the cost of the next load all matter.
+The beta 16 survey follows 18 careers across six backgrounds and three seeds, buying new, taking a local trade-in and fitting both mounts as funds and parts allow. The last column is the minimum cash the **test captain** keeps after buying. A player can choose how much to set aside. Price, condition, the captain’s background and the cost of the next load all matter.
+
+Reproduce this table with `--progression --worlds 3 --track freight`. Each column has its own median. The revised prices account for higher revenue from the new supply routes. In separate checks every one of the 99 contracts had a profitable flight, and all 576 early recommendations earned positive voyage net.
+
+## Earlier balance studies
+
+The comparisons below use the seven-good economy before Arcadia Lithography and the beta 16 price changes. They record how fitting and different jobs affected a career under the previous rules. Use the table above for current purchase timing.
 
 ### How much do upgrades help?
 
@@ -105,7 +111,7 @@ On Venus–Earth-Luna, the Tern averaged 814 cr per leg over 18 days and the Swi
 
 ## Reproducing the measurements
 
-Run the [economy report](BUILDING.md#economy-report) with `--progression --worlds 10` for purchases and `--earnings` for sustained trading. Use `--passengers` for the matched routes, live services and nine careers above. [CareerSurvey.swift](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.swift) uses the live quotes, recommendations and game commands. Results reflect this trading strategy and this catalog.
+Run the [economy report](BUILDING.md#economy-report) with `--progression --worlds 10` for purchases and `--earnings` for sustained trading. Use `--passengers` for the matched routes, live services and nine careers above. [CareerSurvey.swift](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.swift) uses the live quotes, recommendations and game commands. Use the same seeds and strategy when comparing catalog versions.
 
 - **300 careers.** Six origins, ten world seeds and five strategies. Four strategies follow the full freight path. The courier comparison stops at the Caravel. All 300 completed their routes, making 1,080 purchases on 124,329 paid trips.
 - **Starting out.** Sign the license, sell the spare, fly the dispatch and keep 1,150 cr on hand when fitting the starter. Buy parts incrementally. Service at or below 55% condition when the reserve allows.

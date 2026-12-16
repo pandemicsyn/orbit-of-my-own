@@ -31,6 +31,15 @@ At arrival, check the warehouse bid against the cost of the goods you still carr
 Choose **Keep aboard** to see which jobs fit alongside them. Select your balance
 or press **⌘L** to [compare runs](CORE_LOOP_SPEC.md#arrival-and-accounts) by profit or by flight day.
 
+Open **Market → Supply chain** to compare prices, warehouse stock and factories.
+Try hauling silicon wafers from Vesta or refined metals from Ceres to the
+chip works on Mars. Earth-Luna exports food to the Belt and Callisto.
+
+With an empty hold, open [**Orders → Standing**](ECONOMY_PLAN.md#standing-orders)
+to fly a regular line or choose a profitable load at each stop. Set the work,
+clock, spending limit, minimum profit and reserve cash. Your captain can keep
+trading while you’re away. A failed sale leaves the cargo aboard.
+
 The game saves as you play. Use **Save now** (⌘S) to take an extra checkpoint
 or **Pause** (⌘P) to freeze time, even while away. On Mac, close the game
 window and follow the flight from the [menu bar](MENU_BAR.md).

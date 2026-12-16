@@ -1,6 +1,6 @@
 # Making a living with freight
 
-Seven working ports trade seven standard commodities. The 87 standing contracts include fifteen passenger charters and four external lift jobs. [Cabin](SHIPS_AND_STARLINERS.md#run-a-passenger-service) adds independent group bookings on fourteen two-way routes. [Vesta Quiet Works](ORBIT_SETTLEMENTS.md) supplies bearings to new factories. Each workshop can open or retire specific orders, and a permanent [industrial charter](ORBIT_SETTLEMENTS.md#the-cold-chain) can add a new commodity. [North Cut](#north-cut-refinery) adds an export after construction. [System Wire](WORLD_EVENTS.md) adds temporary orders when stock and transfer windows permit. One captain can own and park [thirteen types of ship](SHIPS_AND_STARLINERS.md) and travel between them by Starliner.
+Seven working ports trade ten standard commodities. The 99 standing contracts include fifteen passenger charters and four external lift jobs. [Cabin](SHIPS_AND_STARLINERS.md#run-a-passenger-service) adds independent group bookings on fourteen two-way routes. [Vesta Quiet Works](ORBIT_SETTLEMENTS.md) supplies bearings to new factories. Each workshop can open or retire specific orders, and a permanent [industrial charter](ORBIT_SETTLEMENTS.md#the-cold-chain) can add a new commodity. [North Cut](#north-cut-refinery) adds an export after construction. [System Wire](WORLD_EVENTS.md) adds temporary orders when stock and transfer windows permit. One captain can own and park [thirteen types of ship](SHIPS_AND_STARLINERS.md) and travel between them by Starliner.
 
 ## Starting wallets
 
@@ -62,6 +62,39 @@ Open **Jobs** or **Ledger → Loads**. Each card shows the destination, elapsed 
 
 **Beta 15 calibration.** Fly the authored dispatch for each of six origins with seeds 1, 31, 812 and 998. Fit the starter when affordable, keep the same workshop reserve and execute the first card on trips 2 through 25. The [survey](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.swift) counts both directions of a corridor together. The older contract-first ranking chose Ceres–Vesta on 508 of 576 trips. Mix chose it 289 times, used nine corridors, accepted 61 spot loads, and realized 786,182 cr with no losing trips. Per day made 28.94 cr per game day against 25.27 for Mix. These results describe that build and sample. They are not guaranteed returns.
 
+**Beta 16 calibration.** In the same 576 flights the revised Mix chose 238 Ceres–Vesta trips across nine corridors, including 75 open-market departures across the network. All 576 realized a positive net for a combined 808,521 cr. The desk checks the marginal spread on an empty hold and requotes a smaller load if the last unit ceases to earn money. The final decision still includes fuel, duration, storage and published news.
+
+## Reading the supply chain
+
+Pick a commodity in **Market**, then **Supply chain**. The table shows stock, the price of the next unit and net local flow across the network. Positive flow means local production exceeds local use. The price depends on what is still on the shelf. Select an ingredient or output to follow it to another port. **Trade** opens the ticket at the current dock without submitting it.
+
+| Source | Output | Inputs per batch | Full output per 100 days | Buyers to try |
+| --- | --- | --- | ---: | --- |
+| Earth-Luna growers | Food | Primary producer | 18 extra | Ceres, Vesta and Callisto |
+| Vesta wafer saws | Silicon Wafers | Primary producer | 22 | Mars |
+| Ceres rolling mill | Refined Metals | 2 Iron Ore | 17 | Mars |
+| Arcadia Lithography, Mars | Microchips | 2 Silicon Wafers and 1 Refined Metals | 10 | Earth-Luna, Mercury and Callisto |
+
+Earth-Luna opens with a food surplus of 34 per 100 days across all producers. Ceres and Callisto supply ore. Venus still produces food and water. Mars and Mercury build machinery. Bearings, mail and fuel cells give smaller ships other ways to earn a return.
+
+A chip line with no wafers must wait for a delivery. Background carriers eventually keep Arcadia running at about 31% of capacity in the quiet scenario. [A test flight](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/EconomyModuleTests.swift) brings eight cases to the short line. Over the next 50 days the fab uses more metal, produces more than three extra cases of chips and lowers the chip asking price. If the output warehouse fills instead, try buying chips for export. A shortage is a lead, never a guaranteed margin.
+
+[Add another supply chain](ADDING_ECONOMY.md) or run the stock and flow survey with **EconomyReport --supply**.
+
+## Standing orders
+
+Unload cargo you want to handle personally, then open **Orders → Standing**. Select both ends of a regular line or allow a new destination after each landing. The fixed line shows a possible return at today's public terms. Approval of the line authorizes a fresh search at every stop. It reserves neither the buyer nor the price in advance.
+
+- Choose freight contracts, public cabins, the open market or all three. Only eligible public work qualifies. Private jobs, named story decisions, event responses, construction commitments, Belt shifts, sponsor flights, fitting and buying ships remain manual.
+- Rank by a mix of profit and time, profit per game day or net per flight. Only immediate departures compete. A regular line must fly to the other endpoint each time. It never flies empty just to return home.
+- Limit each departure’s total cash outlay, protect a cash balance and set minimum fuel on arrival. Optional service below 90% counts against both the cap and the profit floor. A failed departure spends nothing. The selected wait checks terms again every six game days and once at the exact deadline. Set it to zero to stop immediately.
+- A contract or passenger settles under the signed terms. For market cargo the ship checks a sale of the entire hold at landing. A shock that breaks the profit floor leaves the cargo aboard. Cancel in flight to finish only that flight and its signed obligations.
+- Approve 1–365 landings within 50 game years. At ×1, **Normal** advances one game day per second, **Overnight** one per minute and **Long run** one every five minutes. The chosen base pace continues while away. Higher speed multipliers apply while playing. At completion the clock pauses. An interruption returns the captain to real-time dock speed. No other ship moves.
+- The live summary counts landings, cash change, service and net even after the oldest entries rotate out. The next visit can reuse the terms for review. Only a new signature restarts an ended run.
+
+**Beta 16 sample.** Six captain backgrounds with seed 31 used a 50-flight maximum, 20 cr minimum net, 6,000 cr spending limit, 200 cr cash reserve, two units of fuel in reserve, 30 days of waiting and optional service. Over 14 real days at Long run, all six using mixed work and balanced ranking completed every flight. Market-only runs across the three rankings stopped after a median of five flights. A restrictive mandate can leave a ship waiting for instructions.
+
+
 ## Trading while away
 
 Open **Orders** (⌘O) to [schedule a trip](BUILDING.md#scheduled-trading-checks), or take the current proposal from **Plan flight → Schedule route**. The flight plan uses the ship you’re aboard. It can wait for an efficient window, buy cargo and fuel, deliver a signed load and repeat for up to three legs. A planned job has no reserved buyer until departure. Forecasts include published news only.
@@ -85,10 +118,10 @@ bid    = floor(0.97 × mid(n + 0.5))
 
 Move stock by one and repeat. Splitting an order gives the same total. A reverse trade crosses the same midpoints with the spread in the opposite direction. Eight water at Ceres cost 128 cr and return 113 cr immediately. The earlier prototype made 16 cr on that reversal.
 
-At each absolute game midnight ordinary outside freight offsets part of the local surplus or deficit. Production, consumption and storage all use fixed-point integers.
+At each absolute game midnight ordinary outside freight offsets part of the local surplus or deficit. The default carrier horizon is 365 days. Mars uses 1,095 days for silicon and metals. Production, consumption and storage all use fixed-point integers.
 
 ```text
-freight = truncateTowardZero((1,000 × target − stockMilli) / 365)
+freight = truncateTowardZero((1,000 × target − stockMilli) / freightDays)
 stockMilli = clamp(stockMilli + producedMilli − consumedMilli + freight,
                    0, 1,000 × (capacity − reserved))
 ```

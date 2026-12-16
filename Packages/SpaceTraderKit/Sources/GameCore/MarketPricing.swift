@@ -68,6 +68,21 @@ public struct MarketPricing: Sendable {
         return try checkedCredits(numerator / divisor + (side == .buy && remainder != 0 ? 1 : 0))
     }
 
+    /// On one board, marginal bids only fall and asks only rise. Stop at
+    /// the first unit that adds no spread. Fuel and time need a new quote.
+    func profitableUnits(of purchase: OrderQuote) throws -> Int {
+        var count = 0
+        for lot in purchase.lots {
+            for _ in 0..<lot.quantity {
+                guard count < warehouseRoom, try price(stock: listing.stock + count, side: .sell) > lot.unitCost else {
+                    return count
+                }
+                count += 1
+            }
+        }
+        return count
+    }
+
     public func order(_ side: OrderSide, commodity: CommodityID, quantity: Int) throws -> OrderQuote {
         guard quantity > 0 else { throw CommandRejection(.invalidQuantity, "Choose at least one item.") }
         if side == .buy && listing.stock < quantity {

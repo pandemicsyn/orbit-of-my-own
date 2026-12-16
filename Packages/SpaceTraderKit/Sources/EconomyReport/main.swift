@@ -140,6 +140,14 @@ func report() throws {
 }
 
 do {
+    if CommandLine.arguments.contains("--supply") {
+        try surveySupply()
+        exit(0)
+    }
+    if CommandLine.arguments.contains("--standing") {
+        try surveyStanding()
+        exit(0)
+    }
     if CommandLine.arguments.contains("--recommendations") {
         try surveyRecommendations()
         exit(0)

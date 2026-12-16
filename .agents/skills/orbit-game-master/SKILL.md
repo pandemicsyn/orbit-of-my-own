@@ -30,6 +30,10 @@ Use the live tool list. With Game Master access, read `get_game_master` with `{}
 - **Original.** A draft passed to a tool is visible to the client. Try [The cold reserve](references/reserve.json) for an energy example. Use exactly one temporary System story with no supplier award, dependencies, assets, campaigns or filings. Respect the live theme’s commodities, flow caps, ports and timing. Use 2–5 impacts across at least two ports, no batches and one zero-delay impact. Validate and simulate on the same public baseline. Check recovery and any interruption to planned trading. For an authorized booking, add the rehearsed `pack` to the same episode request. An accepted issue uses one already paid slot without a second review.
 - **Retries.** Keep the original career, ID, topic and pack identical. A retry is valid even with a reservation pending. A confirmed queued receipt is a booking. Do not poll to discover the hidden date. External writers only run when their own host invokes them. The local Wire can fill unassigned slots when the captain permits it. No model payment or external scheduling is included.
 
+## Follow a shortage through production
+
+Read the live factory recipe before choosing the affected goods. If Mars lacks silicon, a wafer delay can slow chip production while leaving unused refined metals in storage. Rehearse the supplier, factory and buyer. A full chip warehouse needs an export opportunity. An empty input bin needs an inbound one. Give a specialist a reason to visit and preserve a way home for a small ship. An order stop can be an intended consequence. Compare the control run and explain the recovery path for open work. Keep sealed work secret.
+
 ## Build a visible story
 
 1. Read the current `get_universe` and live input schemas. Look for a credible dependency in ports, prices, production, workshop reviews, freight, issued licenses, shipyards and published news. Respect the current owner and capacity. A closed plant cannot casually announce overtime. If there is no public evidence of a past choice, avoid claiming one.

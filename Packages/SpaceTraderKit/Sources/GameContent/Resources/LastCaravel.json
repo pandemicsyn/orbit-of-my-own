@@ -8,7 +8,7 @@
     "baseHull": "hull.caravel",
     "series": "Reach",
     "summary": "Meridian kept the six cargo bays and rebuilt the feed system behind the drive stack. Eight extra units of fuel and a more efficient drive give the Reach longer legs under load.",
-    "price": 136000,
+    "price": 150000,
     "tank": 124,
     "driveRating": 180,
     "paint": "glacier",

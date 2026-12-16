@@ -1306,6 +1306,38 @@ extension SpaceTraderTests {
     }
 
     @Test @MainActor
+    func standingOrderPaceAndReturnRecapUseTheAuthorizedClock() throws {
+        let store = try firstWire(in: GameContent.newCareer)
+        let home = try #require(store.state.player.currentStation)
+        let ship = try #require(store.state.player.activeShip)
+        let line = StandingOrders(home: home, work: .mixed, pace: .longRun, trips: 4, maximumSpend: 6_000,
+                                  cashReserve: 250, fuelReserve: 2, minimumNet: 20, service: true)
+        try #require(store.send(.schedule(.standing(line), ship: ship)).wasAccepted)
+        let start = store.state
+        #expect(store.paceLabel == "1 day/5 min")
+        #expect(start.schedule.baseRate == 288)
+        store.setClockSpeed(.x4)
+        #expect(store.paceLabel == "1 day/5 min ×4")
+        store.setClockSpeed(.x1)
+        let day = start.currentTime.addingDays(1_500)
+        try #require(store.send(.advanceTime(to: day)).wasAccepted)
+        let summary = try #require(store.state.orders.standing)
+        #expect(summary.arrived == 4 && summary.net > 0)
+        #expect(store.paceLabel == "Paused")
+        let detail = ReturnReport(state: store.state, catalog: store.catalog, report: store.lastReport,
+                                  projects: [], expansion: nil, yards: nil)
+        let elapsed = store.state.currentTime.elapsedSeconds - start.currentTime.elapsedSeconds
+        guard case .offlineProgress(_, _, let text) = detail.notice(since: start, seconds: elapsed, capped: false) else {
+            Issue.record("Missing overnight receipt")
+            return
+        }
+        #expect(text?.contains("4 landings") == true)
+        #expect(text?.contains(summary.net.netText) == true)
+        try #require(store.send(.setPaused(false)).wasAccepted)
+        #expect(store.paceLabel == "Real time")
+    }
+
+    @Test @MainActor
     func routeDeskOffersAnExplicitAlternativeAndSharesTheCaptainsLimits() throws {
         let store = try firstWire()
         let original = store.state

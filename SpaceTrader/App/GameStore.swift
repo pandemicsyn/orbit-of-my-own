@@ -61,6 +61,10 @@ final class GameStore {
     private var retired = false
     var paceLabel: String {
         if state.isPaused { return "Paused" }
+        if let pace = state.orders.active?.standing?.pace, pace != .flight {
+            let base = pace == .overnight ? "1 day/min" : "1 day/5 min"
+            return clockSpeed == .x1 ? base : base + " " + clockSpeed.label
+        }
         if canCompress { return clockSpeed == .x1 ? "1 day/sec" : "\(clockSpeed.rawValue) days/sec" }
         return "Real time"
     }

@@ -8,6 +8,9 @@ public struct VoyageForecast: Equatable, Sendable {
     public let topUpCost: Int
     public let elapsedSeconds: Int64
     public let contractIssue: CommandRejection?
+    // Reuse the projected buyer's stock for marginal sizing. This is a
+    // transient market snapshot, never a price guarantee on a signed flight.
+    let singleSpotListing: MarketListing?
     public var net: Int { manifest.forecastNet }
     public var ratePerDay: Double { Double(net) * Double(CoreLoopCommandHandler.gameDaySeconds) / Double(elapsedSeconds) }
     public var unsold: Int { manifest.quantity - manifest.forecastQuantity }
@@ -93,6 +96,7 @@ public extension GameState {
         let cargo = try ship.manifest()
         var contract: FreightOffer?
         var issue: CommandRejection?
+        var singleSpotListing: MarketListing?
         var sales: [CargoSale] = []
         // A passenger-only flight leaves the destination warehouse untouched.
         if !keepCargo || offer != nil {
@@ -125,7 +129,12 @@ public extension GameState {
             warehouse = try warehouse.projected(to: arrival, changes: pending, catalog: catalog,
                                                 reservation: contract, events: liveEvents)
             if let delivery = try warehouse.deliver(contract, from: &ship, catalog: catalog) { sales.append(delivery) }
-            if !keepCargo { sales += try warehouse.spotSales(from: ship, upTo: ship.cargo, catalog: catalog) }
+            if !keepCargo {
+                sales += try warehouse.spotSales(from: ship, upTo: ship.cargo, catalog: catalog)
+                if offer == nil, cargo.count == 1, let item = cargo.first?.commodity {
+                    singleSpotListing = warehouse.listings[item]
+                }
+            }
         }
         let total = sales.reduce(Int128(cabin?.payout(at: arrival) ?? 0)) { $0 + Int128($1.proceeds) }
         _ = try checkedCredits(total)
@@ -140,7 +149,8 @@ public extension GameState {
         )
         return VoyageForecast(
             quote: quote, manifest: manifest, fuelToBuy: units, topUpCost: topUp,
-            elapsedSeconds: arrival.elapsedSeconds - currentTime.elapsedSeconds, contractIssue: issue
+            elapsedSeconds: arrival.elapsedSeconds - currentTime.elapsedSeconds, contractIssue: issue,
+            singleSpotListing: singleSpotListing
         )
     }
 }

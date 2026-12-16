@@ -18,6 +18,9 @@ public extension GameCatalog {
     func installingContent(_ data: Data, at now: GameTime = .zero) throws -> Self {
         var pin = try ContentPin(data)
         if pin.hasFiling || pin.industryCharter != nil { pin.announcedAt = now }
+        if let base = pin.shipDesign?.classHull ?? pin.shipLaunch?.baseHull {
+            pin.filedListPrice = hulls[ShipHullID(rawValue: base)]?.price
+        }
         guard !pin.isBundled else { throw ContentError("namespace", "The orbit namespace belongs to the game.") }
         let candidate = try adding(pin)
         if let charter = pin.industryCharter { try candidate.certifyCharter(charter) }

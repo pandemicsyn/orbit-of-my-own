@@ -75,9 +75,9 @@ struct ShippingNetwork {
             ShipHullDefinition(
                 id: .init(rawValue: "hull.caravel"), displayName: "Caravel", builder: .meridian,
                 tier: .medium, role: "Medium freighter", description: "Pair a Stacker and rack for 96 units. Carry condenser towers to Venus and haul water back to Earth.",
-                hold: 76, tank: 116, price: 128_000, dealers: [venus, earth],
+                hold: 76, tank: 116, price: 142_000, dealers: [venus, earth],
                 dryMass: 156, driveRating: 168, coastBias: 0.44, expressCost: 1.15,
-                design: .init(plan: .caravel, plating: .cobalt, cabin: .medium)
+                design: .init(plan: .caravel, plating: .cobalt, cabin: .medium), earlierLists: [128_000]
             ),
             ShipHullDefinition(
                 id: .yoke, displayName: "Yoke", builder: .caldera,
@@ -90,9 +90,9 @@ struct ShippingNetwork {
             ShipHullDefinition(
                 id: .init(rawValue: "hull.gantry"), displayName: "Gantry", builder: .caldera,
                 tier: .large, role: "Industrial carrier", description: "Slow, high-paying industrial loads. Fit Saddle pods and a rack for 124 units. No Express burns.",
-                hold: 96, tank: 134, price: 385_000, dealers: [mercury, ceres], burns: [.economy, .standard],
+                hold: 96, tank: 134, price: 425_000, dealers: [mercury, ceres], burns: [.economy, .standard],
                 dryMass: 218, driveRating: 188, coastBias: 0.65,
-                design: .init(plan: .gantry, plating: .industrial, cabin: .carrier)
+                design: .init(plan: .gantry, plating: .industrial, cabin: .carrier), earlierLists: [385_000]
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.sounding"), displayName: "Sounding", builder: .pelagic,
@@ -104,9 +104,10 @@ struct ShippingNetwork {
             ShipHullDefinition(
                 id: .init(rawValue: "hull.massif"), displayName: "Massif", builder: .caldera,
                 tier: .epic, role: "Deep-space ore hauler", description: "Move ore out of Ceres or Callisto. Take mine spares back in the general hold. Economy only.",
-                hold: 240, tank: 220, price: 1_480_000, dealers: [ceres, callisto], bay: CargoBay(ore, capacity: 216), capabilities: [.oreBins],
+                hold: 240, tank: 220, price: 1_610_000, dealers: [ceres, callisto], bay: CargoBay(ore, capacity: 216), capabilities: [.oreBins],
                 burns: [.economy], dryMass: 340, driveRating: 271, coastBias: 1,
-                design: .init(plan: .massif, plating: .industrial, rig: .oreBins, landed: AssetManifest.massifLanded.rawValue)
+                design: .init(plan: .massif, plating: .industrial, rig: .oreBins, landed: AssetManifest.massifLanded.rawValue),
+                earlierLists: [1_480_000]
             )
         ]
     }

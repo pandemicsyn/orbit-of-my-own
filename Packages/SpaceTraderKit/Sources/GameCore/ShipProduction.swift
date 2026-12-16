@@ -130,7 +130,8 @@ extension GameCatalog {
             throw ContentError("shipLaunch.series", "Choose a distinct short series name.")
         }
         guard stations[station] != nil else { throw ContentError("shipLaunch.servicePort", "Unknown service port.") }
-        guard draft.price > model.price, Int128(draft.price) * 100 <= Int128(model.price) * 115 else {
+        let list = try pin.listPrice(for: model)
+        guard draft.price > list, Int128(draft.price) * 100 <= Int128(list) * 115 else {
             throw ContentError("shipLaunch.price", "Charge above list price and at most 15% more.")
         }
         guard draft.tank >= model.tank, Int128(draft.tank) * 10 <= Int128(model.tank) * 11 else {

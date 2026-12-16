@@ -373,7 +373,7 @@ struct CaptainCashFlow: View {
     }
 }
 
-private extension TradePriority {
+extension TradePriority {
     var label: String {
         switch self {
         case .balanced: "Mix"

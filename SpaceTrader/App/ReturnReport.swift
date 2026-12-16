@@ -53,7 +53,15 @@ struct ReturnReport {
             let cash = state.player.credits - saved.player.credits
             let change = cash == 0 ? nil : "Cash \(cash > 0 ? "+" : "")\(cash.formatted()) cr."
             let action = newItems.first(where: { $0.kind != .price })?.message ?? "Orders still active."
-            return [action, change, update, award, expansion, construction, yards, notice].compactMap { $0 }.joined(separator: " ")
+            var earnings: String?
+            if saved.orders.active?.standing != nil, let old = saved.orders.standing, let latest = state.orders.standing {
+                let flights = latest.arrived - old.arrived
+                let net = Int(clamping: Int128(latest.net) - Int128(old.net))
+                if flights > 0 || net != 0 {
+                    earnings = "\(flights) \(flights == 1 ? "landing" : "landings") while away · \(net.netText) net after service."
+                }
+            }
+            return [action, earnings, change, update, award, expansion, construction, yards, notice].compactMap { $0 }.joined(separator: " ")
         }
         let parts = [tradeRecap(since: saved), update, award, expansion, construction, yards, notice].compactMap { $0 }
         if update != nil || award != nil || expansion != nil { return parts.joined(separator: " ") }

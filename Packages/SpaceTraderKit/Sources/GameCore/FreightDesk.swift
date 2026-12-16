@@ -161,19 +161,28 @@ public struct FreightDesk: Sendable {
     /// expensive fuel, and newly acquired lots change the recommendation.
     public func singleLoads() -> [LoadPlan] { singleLoads(using: jobs) }
 
-    private func singleLoads(using jobs: [JobPreview]) -> [LoadPlan] {
+    func singleLoads(using jobs: [JobPreview], spot: Bool = true, cabins: Bool = true,
+                     includeSingleSeat: Bool = false, reserve: Int = 0) -> [LoadPlan] {
         guard let origin = state.player.currentStation, let ship = state.player.boardedShip else { return [] }
         let goods = catalog.commodities.keys.sorted { $0.rawValue < $1.rawValue }
         var plans: [LoadPlan] = []
-        for flight in flights {
+        for flight in flights where spot {
             var budget = state
-            let units = max(0, flight.fuelRequired - ship.fuel)
+            guard flight.fuelRequired <= ship.fuelCapacity - reserve else { continue }
+            let units = max(0, flight.fuelRequired + reserve - ship.fuel)
             if units > 0, (try? budget.refuel(units, at: origin, ship: ship.id, catalog: catalog)) == nil { continue }
             for good in goods {
                 var count = budget.maximumOrder(.buy, for: good, catalog: catalog)
                 guard count > 0 else { continue }
                 func priced(_ quantity: Int) -> LoadPlan? {
-                    try? state.loadPlan(for: flight, buying: [good: quantity], catalog: catalog, planner: planner)
+                    guard let plan = try? state.loadPlan(for: flight, buying: [good: quantity], catalog: catalog, planner: planner),
+                          plan.forecast.quote.fuelRequired <= ship.fuelCapacity - reserve else { return nil }
+                    if reserve > 0 {
+                        let fuel = max(0, plan.forecast.quote.fuelRequired + reserve - ship.fuel)
+                        let price = catalog.stations[origin]?.services.propellantUnitPrice ?? 0
+                        guard Int128(fuel) * Int128(price) <= Int128(state.player.credits - plan.cost) else { return nil }
+                    }
+                    return plan
                 }
                 var plan = priced(count)
                 // A full load can need more fuel than the empty quote. Search
@@ -195,7 +204,21 @@ public struct FreightDesk: Sendable {
                     guard count > 0 else { continue }
                     plan = priced(count)
                 }
-                if let plan, plan.affordable { plans.append(plan) }
+                guard let full = plan, full.affordable else { continue }
+                // A smaller load can earn more than filling the ship. Re-fly
+                // the candidate at its actual mass. Different geometry, fuel
+                // or arrival news can still favor the original quantity.
+                if ship.lots.isEmpty, let buy = full.purchases.first,
+                   let listing = full.forecast.singleSpotListing,
+                   let rule = catalog.stations[full.destination]?.marketRules[good],
+                   let book = try? MarketPricing(rule: rule, listing: listing),
+                   let units = try? book.profitableUnits(of: buy), units > 0, units < buy.quantity,
+                   let smaller = priced(units), smaller.affordable, smaller.forecast.unsold == 0,
+                   smaller.forecast.net >= full.forecast.net {
+                    plans.append(smaller)
+                } else {
+                    plans.append(full)
+                }
             }
         }
         for job in jobs where job.loadingIssue == nil {
@@ -207,7 +230,7 @@ public struct FreightDesk: Sendable {
         }
         // Public cabins compete with freight on passenger ships. Private
         // berths still lead with charter work and can take singles in Cabin.
-        if let hull = catalog.hulls[ship.hull], hull.passengerSeats > 1 {
+        if cabins, let hull = catalog.hulls[ship.hull], hull.passengerSeats > (includeSingleSeat ? 0 : 1) {
             let cabin = PassengerDesk(state: state, catalog: catalog, planner: planner)
             let burns = profiles.filter(hull.burns.contains)
             for offer in cabin.offers where ports.contains(offer.id) {

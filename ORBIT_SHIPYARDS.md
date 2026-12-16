@@ -26,7 +26,7 @@ Purchases settle immediately. An unconfirmed quote can expire at a withdrawal, c
 
 ## Last of the Line
 
-Meridian Freight is taking final orders for the Caravel. Its replacement, the **Caravel Reach**, carries the same 76 units of cargo. A revised fuel feed and drive raise tank capacity from 116 to 124 and drive rating from 168 to 180. A captain can pay 136,000 cr for a new Reach, keep working the original, or buy a retired hull that already has a builder system installed.
+Meridian Freight is taking final orders for the Caravel. Its replacement, the **Caravel Reach**, carries the same 76 units of cargo. A revised fuel feed and drive raise tank capacity from 116 to 124 and drive rating from 168 to 180. A captain can pay 150,000 cr for a new Reach, keep working the original, or buy a retired hull that already has a builder system installed.
 
 ## Try the change
 
@@ -36,9 +36,9 @@ For a quick trial, open the [temporary Mac captain](BUILDING.md#shipyard-playtes
 
 | Days since approval | Change | What a captain can do |
 | --- | --- | --- |
-| 0 | Meridian announces the Reach. | Test routes on the prototype. The original stays in production at 128,000 cr. |
-| 180 | Both models sell at Venus and Earth–Luna. | Order either one. Original hull valuations drop by 6,400 cr. |
-| 1,080 | Factory sales of the original end. | Look for a second listing with a fitted builder system. The original's total markdown is now 15,360 cr. Meridian still supplies service. |
+| 0 | Meridian announces the Reach. | Test routes on the prototype. The original stays in production at 142,000 cr. |
+| 180 | Both models sell at Venus and Earth–Luna. | Order either one. Original hull valuations drop by 7,100 cr. |
+| 1,080 | Factory sales of the original end. | Look for a second listing with a fitted builder system. The original's total markdown is now 17,040 cr. Meridian still supplies service. |
 | 2,880 | Callisto Rebuild Co-op takes over support. | Buy parts and secondhand originals at Callisto too. An overhaul of the original costs 15% more, rounded up, at any port. |
 
 The dates use the game clock. Pausing freezes the schedule. An offline return uses the same time limits as other business. A change of phase appears in the return report. The Wire keeps the dated record and points to the dealer. A quote that no longer matches the inventory or appraisal needs a fresh confirmation.
@@ -126,7 +126,7 @@ python3 script/check_orbit_mcp.py
 
 The career survey starts three Dockworkers on seeds 1, 31 and 999. Each earns a Mule, then the game branches from that same moment. Two branches retain the original market. Three approve the launch. Each captain keeps 8,000 cr on buying a medium and 12,000 cr on trading up to a new Gantry. The survey checks jobs and passenger demand at Earth–Luna on the retirement date. It measures net per flight day aboard the medium, reports workshop service separately and checks the cash ledger after purchase.
 
-### Observed progression
+### Observed progression before the beta 16 price changes
 
 These are medians for the seven-port network across the three seeds. All captains bought their first Mule on paid trip 25. Compare each column independently. The final column uses each captain's actual total.
 

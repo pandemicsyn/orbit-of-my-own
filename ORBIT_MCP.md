@@ -137,6 +137,14 @@ python3 .agents/skills/orbit-mcp/scripts/rehearse.py "$DRAFT" --game "$ORBIT_GAM
 
 Add `--validate-only` to check just the filing. To compare a revision, keep the same time settings and add `--baseline-id` with the previous `simulation.baselineId`. Open the result locally to inspect routes without putting encoded images into a prompt.
 
+## Inspect a supply chain
+
+Use **get_universe** to read the public `factories` array. Each record includes a station, inputs with quantities per batch and consumption in thousandths per day, an output, capacity and actual output in thousandths per day, limiting inputs in `missing` and a `storageLimited` flag. Planetary `market` rows already include those flows. Avoid counting them twice. `freightDays` gives the stock correction horizon for background carriers.
+
+For example, inspect `arcadia.fab` before changing wafer demand. A low chip output can reflect a shortage of metals instead. Rehearse both the input and the finished product. The [economy guide](ADDING_ECONOMY.md) covers the game definitions.
+
+An order impact comparison for standing instructions includes `windowDays`. It observes up to 365 game days from the snapshot to bound the work. A later event can have no order comparison at all. A clean year does not guarantee a clean career. Only aggregate waits, stops, diversions and completed legs are disclosed.
+
 ## Propose a permanent market
 
 Mac beta.13 adds [industrial charters](ORBIT_SETTLEMENTS.md#the-cold-chain). Check `tools/list` for `industryCharter` and read `get_universe`. The `workshops` array lists fixed mills, `settlements` lists rival bids, `passengerRoutes` gives public demand including next-shift parties, and `starliners` gives scheduled travel without a ship. Each settlement lists its `fullShiftLanes`. Match these IDs against `routes` and check `withdrawn` before suggesting a bulk run. Each market shows cargo size, warehouse target and capacity. Compare `baseSupplyMilliPerDay` and `baseDemandMilliPerDay` with the current rates to distinguish a structural shortage from a temporary event.

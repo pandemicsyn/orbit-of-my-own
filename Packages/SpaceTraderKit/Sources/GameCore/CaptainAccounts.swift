@@ -112,6 +112,9 @@ public struct CaptainAccounts: Equatable, Sendable {
         // include the departure that was already paid when boarding.
         if let run = state.orders.active {
             switch run.instruction {
+            case .standing(let terms):
+                let remaining = terms.trips - run.index - (run.journey == nil ? 0 : 1)
+                orderLimit = Int(clamping: Int128(remaining) * Int128(terms.maximumSpend))
             case .purchase(let order):
                 orderLimit = order.maximumSpend
             case .route(let legs):

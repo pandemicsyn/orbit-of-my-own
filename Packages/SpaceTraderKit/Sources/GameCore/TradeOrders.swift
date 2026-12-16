@@ -116,6 +116,7 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
 public enum TradeInstruction: Codable, Equatable, Sendable {
     case purchase(LimitOrder)
     case route([ScheduledLeg])
+    indirect case standing(StandingOrders)
 
     public static let maximumLegs = 3
     public static let maximumBuyDays = 365
@@ -129,6 +130,7 @@ public struct OrderRun: Codable, Equatable, Sendable {
     public internal(set) var index = 0
     public internal(set) var journey: JourneyID?
 
+    public internal(set) var waitingSince: GameTime?
     public internal(set) var retryDeparture: GameTime?
     public internal(set) var usedAlternate: Bool?
     public internal(set) var retrySale: GameTime?
@@ -148,6 +150,7 @@ public struct OrderRun: Codable, Equatable, Sendable {
     mutating func moveToNextLeg() {
         index += 1
         journey = nil
+        waitingSince = nil
         retryDeparture = nil
         usedAlternate = nil
         retrySale = nil
@@ -155,6 +158,7 @@ public struct OrderRun: Codable, Equatable, Sendable {
 
     public var nextCheck: GameTime? {
         switch instruction {
+        case .standing: journey == nil ? retryDeparture ?? issued : nil
         case .purchase(let limit): limit.through
         case .route: journey == nil ? (retrySale ?? leg?.departure) : nil
         }
@@ -184,6 +188,7 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
     static let historyLimit = 48
     public internal(set) var paused = false
     public internal(set) var active: OrderRun?
+    public internal(set) var standing: StandingReport?
     /// A failed, uncommitted instruction may be edited while stopped at
     /// this berth. It has no authority to move cargo or advance time.
     public internal(set) var revision: OrderRun?
@@ -196,6 +201,12 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
     /// Distinguish changes to the wallet from profit on goods actually
     /// delivered. The summary is immutable even if the hold is sold later.
     public var lastReport: OrderReport? {
+        if active == nil, let summary = standing, let end = summary.end,
+           entries.first(where: { $0.kind != .price })?.id == end.id {
+            return OrderReport(last: end, duration: end.date.elapsedSeconds - summary.started.elapsedSeconds,
+                               cashChange: summary.cashChange, legs: summary.arrived,
+                               net: summary.arrived == 0 ? nil : summary.net)
+        }
         guard active == nil, let end = entries.firstIndex(where: { $0.kind != .price }),
               let start = entries.firstIndex(where: { $0.kind == .approved }), start > end else { return nil }
         let actions = entries[end...start]
@@ -216,11 +227,12 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
         entries.insert(OrderEntry(id: id, date: date, kind: kind, message: message,
                                   credits: credits, signal: signal, realizedNet: realizedNet,
                                   usedAlternate: kind == .departed ? active?.usedAlternate : nil), at: 0)
+        if let entry = entries.first { standing?.account(entry) }
         if entries.count > Self.historyLimit { entries.removeLast() }
     }
 
     mutating func stop(at date: GameTime, _ message: String, credits: Int = 0, realizedNet: Int? = nil) {
-        if let active, active.journey == nil, active.retrySale == nil {
+        if let active, active.standing == nil, active.journey == nil, active.retrySale == nil {
             revision = active
         }
         // A local limit buy ends at an explicit decision point. A route
@@ -295,12 +307,16 @@ extension ScheduledLeg {
 }
 
 extension OrderRun {
-    func check(in state: GameState, catalog: GameCatalog, revision: Bool = false) throws {
+    func check(in state: GameState, catalog: GameCatalog, revision: Bool = false, approving: Bool = false) throws {
         guard let vessel = state.player.boardedShip, vessel.id == ship, state.passage == nil,
               issued >= .zero, issued <= state.currentTime else {
             throw CommandRejection(.unknownShip, "The captain must be aboard the assigned ship.")
         }
+        guard standing != nil || waitingSince == nil else { throw CommandRejection.arithmetic }
         switch instruction {
+        case .standing(let terms):
+            guard !revision else { throw CommandRejection.arithmetic }
+            try checkStanding(terms, in: state, catalog: catalog, vessel: vessel, approving: approving)
         case .purchase(let order):
             try order.buy.check(at: order.station, for: vessel, catalog: catalog)
             guard index == 0, journey == nil, retrySale == nil, retryDeparture == nil, usedAlternate == nil, !state.isTravelling, order.station == state.player.currentStation,
@@ -370,6 +386,7 @@ public extension GameState {
     /// simulation command would otherwise run.
     func checkOrders(catalog: GameCatalog) throws {
         try orders.active?.check(in: self, catalog: catalog)
+        try orders.standing?.check(in: self, catalog: catalog)
         if let revision = orders.revision {
             guard orders.active == nil, !isTravelling, revision.journey == nil else {
                 throw CommandRejection(.invalidState, "The stopped order does not belong to this berth.")

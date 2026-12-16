@@ -15,6 +15,23 @@ private let chips = CommodityID(rawValue: "commodity.chips")
 private let food = CommodityID(rawValue: "commodity.food")
 
 struct EconomyModuleTests {
+    @Test func marginalSizingFindsThePeakOfTheWholeOrderCurve() throws {
+        let scenario = GameContent.coreLoop
+        let book = try scenario.initialState.pricing(at: works, for: silicon, catalog: scenario.catalog)
+        let buyer = try scenario.initialState.pricing(at: ceres, for: silicon, catalog: scenario.catalog)
+        let limit = min(book.listing.stock, buyer.warehouseRoom)
+        let purchase = try book.order(.buy, commodity: silicon, quantity: limit)
+        let sized = try buyer.profitableUnits(of: purchase)
+        func gross(_ units: Int) throws -> Int {
+            try buyer.order(.sell, commodity: silicon, quantity: units).total
+                - book.order(.buy, commodity: silicon, quantity: units).total
+        }
+        let value = try gross(sized)
+        #expect(sized > 0 && sized < limit)
+        #expect(value > (try gross(limit)))
+        for n in 1...limit { #expect(try gross(n) <= value) }
+    }
+
     @Test func newProductsHaveSuppliersPhysicalDemandAndReachableCustomers() throws {
         let scenario = GameContent.coreLoop
         let catalog = scenario.catalog, state = scenario.initialState

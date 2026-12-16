@@ -407,6 +407,13 @@ private struct PendingDispatch: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             switch run.instruction {
+            case .standing(let line):
+                Label("Standing orders · \(run.index) of \(line.trips) landed", systemImage: "repeat")
+                    .font(.headline).foregroundStyle(PortPalette.keyLight)
+                if let date = run.retryDeparture {
+                    Text("Checking for eligible work on \(GameTimeText.stamp(date))").orderHint()
+                }
+                Text("\(line.work.title) · Keep \(line.cashReserve.credits) and \(line.fuelReserve) fuel").orderHint()
             case .purchase(let order):
                 Label("Limit buy · \(dock.catalog.good(order.buy.item))", systemImage: "shippingbox.fill")
                     .font(.headline).foregroundStyle(PortPalette.keyLight)

@@ -5,9 +5,15 @@ extension CoreLoopCommandHandler {
         _ instruction: TradeInstruction, ship: ShipID, in state: inout GameState, catalog: GameCatalog
     ) throws {
         let run = OrderRun(ship: ship, issued: state.currentTime, instruction: instruction)
-        try run.check(in: state, catalog: catalog)
+        try run.check(in: state, catalog: catalog, approving: true)
         let message: String
         switch instruction {
+        case .standing(let terms):
+            guard state.player.credits >= terms.cashReserve else {
+                throw CommandRejection(.insufficientCredits, "The cash reserve exceeds your balance.")
+            }
+            state.orders.standing = StandingReport(terms: terms, ship: ship, started: state.currentTime)
+            message = "Standing orders · Up to \(terms.trips) flights. Spend ≤ \(terms.maximumSpend) cr per stop. Keep \(terms.cashReserve) cr."
         case .purchase(let order):
             let vessel = try state.dockedShip(ship, at: order.station)
             guard let size = catalog.commodities[order.buy.item]?.cargoUnitsPerItem,
@@ -49,6 +55,8 @@ extension CoreLoopCommandHandler {
         _ run: OrderRun, after flight: ActiveJourney?, in state: inout GameState, catalog: GameCatalog
     ) throws {
         switch run.instruction {
+        case .standing(let terms):
+            try processStanding(run, terms: terms, after: flight, in: &state, catalog: catalog)
         case .purchase(let order):
             try fill(order, ship: run.ship, in: &state, catalog: catalog)
         case .route(let legs):

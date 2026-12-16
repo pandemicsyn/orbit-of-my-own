@@ -10,13 +10,14 @@ public struct SimulationSchedule: Equatable, Sendable {
     public let displayLimit: GameTime?
     public let nextBoundary: GameTime?
     public let decision: GameTime?
-    public var baseRate: Int64 { accelerated ? CoreLoopCommandHandler.gameDaySeconds : 1 }
+    public let baseRate: Int64
 
     fileprivate init(_ state: GameState) {
         now = state.currentTime
         paused = state.isPaused
         let orders = state.orders.active
         accelerated = state.isTravelling || orders != nil
+        baseRate = accelerated ? CoreLoopCommandHandler.gameDaySeconds / (orders?.standing?.pace.secondsPerDay ?? 1) : 1
         decision = orders == nil ? state.bookedArrival : nil
         displayLimit = state.bookedArrival ?? orders?.nextCheck
         if let shift = state.beltFlight {

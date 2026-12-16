@@ -11,8 +11,12 @@ public struct OrderImpact: Encodable, Sendable {
 
     public let baseline, proposed: Result
     public let interrupted: Bool
+    /// Standing work has a much longer authorization than an itinerary.
+    /// Limit the rehearsal, and tell the author where observations end.
+    public let windowDays: Int?
 
-    init(baseline: Result, proposed: Result) {
+    init(baseline: Result, proposed: Result, windowDays: Int? = nil) {
+        self.windowDays = windowDays
         self.baseline = baseline
         self.proposed = proposed
         interrupted = proposed.stopped && !baseline.stopped
@@ -22,7 +26,12 @@ public struct OrderImpact: Encodable, Sendable {
 extension GameState {
     func replayOrders(startInDays: Int, catalog: GameCatalog, proposedCatalog: GameCatalog? = nil,
                       inject: (inout GameState) throws -> Void) throws -> OrderImpact? {
-        guard let run = orders.active, case .route = run.instruction else { return nil }
+        guard let run = orders.active else { return nil }
+        if case .purchase = run.instruction { return nil }
+        let window = run.standing == nil ? nil : 365
+        if let window, startInDays > window { return nil }
+        let horizon = min(run.issued.addingDays(TradeInstruction.maximumRouteDays),
+                          currentTime.addingDays(window ?? TradeInstruction.maximumRouteDays))
         let engine = CoreLoopCommandHandler(transferQuoting: DeterministicTransferCalculator())
         var start = self
         start.commissions = nil
@@ -35,8 +44,12 @@ extension GameState {
         func follow(_ sample: GameState, using catalog: GameCatalog) throws -> OrderImpact.Result {
             var test = sample
             if test.orders.active != nil {
-                _ = try engine.advanceSimulation(to: run.issued.addingDays(TradeInstruction.maximumRouteDays),
+                _ = try engine.advanceSimulation(to: horizon,
                                                  in: &test, catalog: catalog)
+            }
+            if let previous = orders.standing, previous.end == nil, let current = test.orders.standing {
+                return .init(stopped: current.end?.kind == .stopped, waited: current.waits > previous.waits,
+                             diverted: false, completedLegs: current.arrived - previous.arrived)
             }
             let entries = test.orders.entries.filter { $0.id > old }
             return .init(stopped: entries.contains { $0.kind == .stopped },
@@ -46,7 +59,7 @@ extension GameState {
         }
         let baseline = try follow(start, using: catalog)
         if start.orders.active != nil { try inject(&start) }
-        return .init(baseline: baseline, proposed: try follow(start, using: proposedCatalog ?? catalog))
+        return .init(baseline: baseline, proposed: try follow(start, using: proposedCatalog ?? catalog), windowDays: window)
     }
 }
 

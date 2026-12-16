@@ -3,6 +3,7 @@
 Click the orbit beside the clock. **Open game** brings a game window forward, restores a minimized one or opens a new one for the same captain. An unsigned captain sees **Open license office**. Time and saving begin with the signature.
 
 - Check the berth or destination, ship, balance, hold and fuel. On a [cabin flight](SHIPS_AND_STARLINERS.md#run-a-passenger-service) the heading shows the number of passengers aboard. A booking or pending order adds its deadline, progress and speed controls.
+- [**Standing orders**](ECONOMY_PLAN.md#standing-orders) show completed landings, the approved trip count and net earnings after service. Check the Orders log for the latest interruption or the next check for work.
 - **Orders** opens the game’s orders desk. An open desk holds the live quote. **Pause** also freezes time while away and through a relaunch.
 - Closing the last window leaves the orbit available. **Quit** exits the app. **Launch at login** is optional and uses macOS Login Items. Silent preview builds disable registration.
 

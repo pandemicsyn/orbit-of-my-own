@@ -350,6 +350,10 @@ struct MenuBarDashboard: View {
         if store.isReviewingOrders { return "Return to the open orders desk" }
         if let run = orders.active {
             switch run.instruction {
+            case .standing(let terms):
+                let outcome = orders.standing?.net.netText ?? ""
+                let activity = run.retryDeparture == nil ? "Standing" : "Waiting"
+                return "\(activity) · \(run.index)/\(terms.trips) landed · \(outcome)"
             case .purchase(let order):
                 return "Buy \(order.buy.quantity) × \(store.catalog.good(order.buy.item)) up to \(order.buy.unitCeiling.credits) each"
             case .route(let legs):

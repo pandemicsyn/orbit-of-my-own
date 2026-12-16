@@ -64,11 +64,11 @@ Open **Shipyard → All models** to browse the four builders. Switch **By builde
 | Small | Pelagic Orbital | Tern | 5 | 76 | 24,500 cr | Venus | Four-seat Starline Shuttle for local routes |
 | Medium | Pelagic Orbital | Skiff | 28 | 104 | 120,000 cr | Venus | Refrigerated orders and tight delivery bonuses |
 | Medium | Caldera Heavy Industries | Yoke | 72 | 122 | 125,000 cr | Mercury, Mars | 48 units reserved for machinery and 24 general. Economy and Standard |
-| Medium | Meridian Freight | Caravel | 76 | 116 | 128,000 cr | Venus, Earth-Luna | Mixed freight and industrial orders |
+| Medium | Meridian Freight | Caravel | 76 | 116 | 142,000 cr | Venus, Earth-Luna | Mixed freight and industrial orders |
 | Medium | Pelagic Orbital | Manta | 6 | 136 | 139,000 cr | Callisto | Eight-seat Starline Jumper for local and long routes |
 | Medium | Pelagic Orbital | Sounding | 60 | 175 | 142,000 cr | Callisto | 36 units reserved for cells and 24 general |
-| Large | Caldera Heavy Industries | Gantry | 96 | 134 | 385,000 cr | Mercury, Ceres | Heavy machinery and ore. Economy and Standard |
-| Epic | Caldera Heavy Industries | Massif | 240 | 220 | 1,480,000 cr | Ceres, Callisto | 216 units reserved for ore and 24 general. Economy only |
+| Large | Caldera Heavy Industries | Gantry | 96 | 134 | 425,000 cr | Mercury, Ceres | Heavy machinery and ore. Economy and Standard |
+| Epic | Caldera Heavy Industries | Massif | 240 | 220 | 1,610,000 cr | Ceres, Callisto | 216 units reserved for ore and 24 general. Economy only |
 
 Reserved goods fill their own bays first and can use the general hold too. The Yoke carries 12 machinery crates in its sling and up to six more inside. Its frame fills as the dock loads the ship. Try **Arcadia pump skids** from Mars to Ceres or **Aerostat truss** from Mercury to Venus.
 

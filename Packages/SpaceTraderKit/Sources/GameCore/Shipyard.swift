@@ -90,6 +90,9 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
     public let hold: Int
     public let tank: Int
     public let price: Int
+    /// Earlier factory lists, oldest first. Only signed shipyard filings
+    /// can cite these. New quotes always use the current price.
+    let earlierLists: [Int]?
     public let dealers: [StationID]
     public let bay: CargoBay?
     public let capabilities: Set<ShipCapability>
@@ -127,7 +130,7 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
         passengerSeats: Int = 0, localServiceOnly: Bool = false, burns: [BurnProfile] = BurnProfile.allCases,
         dryMass: Int = 0, driveRating: Int = 0, coastBias: Double = 0, expressCost: Double = 1,
         asset: String? = nil, design: ShipDesign = .init(), systems: [ShipSystem]? = nil,
-        retainedSystems: Set<ShipSystem> = []
+        retainedSystems: Set<ShipSystem> = [], earlierLists: [Int]? = nil
     ) {
         self.id = id
         self.displayName = displayName
@@ -138,6 +141,7 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
         self.hold = hold
         self.tank = tank
         self.price = price
+        self.earlierLists = earlierLists
         self.dealers = dealers
         self.bay = bay
         self.passengerSeats = max(passengerSeats, capabilities.contains(.passengerBerth) ? 1 : 0)

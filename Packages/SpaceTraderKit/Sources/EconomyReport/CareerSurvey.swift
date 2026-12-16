@@ -160,6 +160,12 @@ func surveyCareer(_ track: CareerTrack, origin: CaptainOrigin, seed: UInt64) thr
 
 func surveyProgression() throws {
     print("Career\tOrigin\tSeed\tFrom\tTo\tPaid trips\tTotal\tBoth slots\tDays\tPrice\tTrade-in\tCash left")
+    var tracks = CareerTrack.allCases
+    if let index = CommandLine.arguments.firstIndex(of: "--track") {
+        guard CommandLine.arguments.indices.contains(index + 1),
+              let selected = CareerTrack(rawValue: CommandLine.arguments[index + 1]) else { throw ProbeError.missingContent }
+        tracks = [selected]
+    }
     if let index = CommandLine.arguments.firstIndex(of: "--worlds") {
         guard CommandLine.arguments.indices.contains(index + 1),
               let count = UInt64(CommandLine.arguments[index + 1]), count > 0 else {
@@ -175,13 +181,13 @@ func surveyProgression() throws {
         guard start <= UInt64.max - (count - 1) else { throw ProbeError.missingContent }
         for seed in start...(start + (count - 1)) {
             for origin in CaptainOrigin.allCases {
-                for track in CareerTrack.allCases {
+                for track in tracks {
                     try surveyCareer(track, origin: origin, seed: seed)
                 }
             }
         }
     } else {
-        for track in CareerTrack.allCases {
+        for track in tracks {
             try surveyCareer(track, origin: .dockworker, seed: 31)
         }
     }
@@ -604,4 +610,60 @@ func surveyRecommendations() throws {
     print("Top corridor \(leader) · \(lanes[leader]!)/\(total) trips across \(lanes.count) corridors")
     print("Freight \(jobs) · Cabins \(cabins) · Spot \(total - jobs - cabins) · Nonpositive \(losses)")
     print("Realized \(net) cr · \(net / total) cr/trip · \(String(format: "%.2f", Double(net) / days)) cr/day")
+}
+
+/// Authorize the same run a player can sign and let the normal offline
+/// reconciler settle it. No synthetic cargo, refunds, or automatic rescues.
+func surveyStanding() throws {
+    struct Clock: UnixWallClock { func nowUnixSeconds() -> Int64 { 14 * 86_400 } }
+    print("Origin\tWork\tPriority\tLegs\tNet\tService\tWallet change\tWaits\tDays\tOutcome")
+    for origin in CaptainOrigin.allCases {
+        let (career, _) = try launchCareer(origin: origin, seed: 31)
+        guard let port = career.state.player.currentStation, let ship = career.state.player.boardedShip else {
+            throw ProbeError.missingContent
+        }
+        for work in StandingOrders.Work.allCases {
+            if work == .passengers && (career.catalog.hulls[ship.hull]?.passengerSeats ?? 0) < 1 { continue }
+            for priority in [TradePriority.balanced, .daily, .perTrip] {
+                var game = career
+                let line = StandingOrders(home: port, work: work, priority: priority, pace: .longRun, trips: 50,
+                                          maximumSpend: 6_000, cashReserve: 200, fuelReserve: 2,
+                                          minimumNet: 20, waitDays: 30, service: true)
+                try game.send(.schedule(.standing(line), ship: game.ship))
+                let snapshot = SaveEnvelope(savedAtUnixSeconds: 0, state: game.state, catalog: game.catalog)
+                let summary = try OfflineReconciler(clock: Clock()).reconcile(snapshot, catalog: game.catalog,
+                                                                             commandHandler: game.handler)
+                let result = summary.state
+                guard let report = result.orders.standing,
+                      report.cashChange == result.player.credits - career.state.player.credits,
+                      result.player.credits >= line.cashReserve, report.arrived <= line.trips,
+                      (result.orders.active == nil) == (report.end != nil) else { throw ProbeError.inconsistentForecast }
+                try result.checkOrders(catalog: game.catalog)
+                let days = (result.currentTime.elapsedSeconds - career.state.currentTime.elapsedSeconds) / day
+                let outcome = report.end?.kind.rawValue ?? "active"
+                print([origin.rawValue, work.rawValue, priority.rawValue, String(report.arrived), String(report.net),
+                       String(report.serviceCost), String(report.cashChange), String(report.waits), String(days),
+                       outcome].joined(separator: "\t"))
+            }
+        }
+    }
+}
+
+func surveySupply() throws {
+    let game = Playthrough()
+    print("Day\tStation\tCommodity\tStock\tBuy\tSell\tProduced\tUsed\tNet flow\tCarrier horizon")
+    for days in [0, 180, 365, 1_825, 5_000] {
+        var sample = game
+        if days != 0 { try sample.send(.advanceTime(to: game.state.currentTime.addingDays(days))) }
+        for port in sample.catalog.stations.keys.sorted(by: { $0.rawValue < $1.rawValue }) {
+            for item in sample.catalog.commodities.keys.sorted(by: { $0.rawValue < $1.rawValue }) {
+                let book = try sample.state.pricing(at: port, for: item, catalog: sample.catalog)
+                let row = [String(days), port.rawValue, item.rawValue, String(book.listing.stock),
+                           book.ask.map(String.init) ?? "-", book.bid.map(String.init) ?? "-",
+                           String(book.rule.productionMilliPerDay), String(book.rule.consumptionMilliPerDay),
+                           String(book.pressureMilliPerDay), String(book.rule.freightDays ?? 365)]
+                print(row.joined(separator: "\t"))
+            }
+        }
+    }
 }

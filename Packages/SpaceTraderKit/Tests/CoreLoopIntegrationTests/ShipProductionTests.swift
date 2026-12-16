@@ -48,6 +48,23 @@ private func launchData(_ updates: [String: Any], namespace: String = "meridian.
 }
 
 struct ShipProductionTests {
+    @Test func aPreviouslyFiledSeriesRetainsItsPriceBookAcrossAnIncrease() throws {
+        let catalog = GameContent.coreLoop.catalog
+        let old = try launchData(["baseHull": "hull.gantry", "tank": 138, "driveRating": 195, "price": 405_000],
+                                 namespace: "caldera.depth")
+        #expect(throws: ContentError.self) { try catalog.installingContent(old) }
+        var pin = try ContentPin(old)
+        pin.announcedAt = .zero
+        let resumed = try catalog.resolving(catalog.contentPacks + [pin])
+        #expect(resumed.hulls[ShipHullID(rawValue: "hull.series.caldera.depth")]?.price == 405_000)
+        pin.filedListPrice = 391_111
+        #expect(throws: ContentError.self) { try catalog.resolving(catalog.contentPacks + [pin]) }
+        let fresh = try launchData(["baseHull": "hull.gantry", "tank": 138, "driveRating": 195, "price": 440_000],
+                                   namespace: "caldera.depth")
+        let installed = try catalog.installingContent(fresh)
+        #expect(installed.contentPacks.first(where: { $0.id == "caldera.depth" })?.filedListPrice == 425_000)
+    }
+
     @Test func newAndRetiredShipsRespectTheLicenseAndFittedReturnsCannotBeFlippedForProfit() throws {
         let start = GameContent.newCareer
         var yard = Yard()
@@ -92,11 +109,11 @@ struct ShipProductionTests {
         #expect(oldAsk.price == sale.price)
         try yard.send(.advanceTime(to: line.launch))
         let lower = try yard.state.purchaseQuote(listing: sale.id, catalog: yard.catalog)
-        #expect(lower.price == sale.price - 6_400)
+        #expect(lower.price == sale.price - stock.price / 20)
         yard.reject(.purchase(oldAsk), .staleQuote)
         let reach = try yard.state.purchaseQuote(for: line.successor, catalog: yard.catalog)
-        #expect(reach.price == 136_000 && reach.ship.fuel == 124)
-        #expect(try yard.offer("caravel").price == 128_000)
+        #expect(reach.price == 150_000 && reach.ship.fuel == 124)
+        #expect(try yard.offer("caravel").price == 142_000)
         #expect(yard.listing(line.successor).isEmpty)
         try yard.send(.advanceTime(to: .init(elapsedSeconds: line.retirement.elapsedSeconds - 1)))
         let retiring = try yard.offer("caravel")
@@ -106,7 +123,7 @@ struct ShipProductionTests {
         yard.reject(.purchase(retiring), .dealerUnavailable)
         let inventory = yard.listing(baseID)
         #expect(inventory.count == 2 && yard.listing(line.successor).count == 1)
-        #expect(inventory.first?.price == returned.price - 8_960)
+        #expect(inventory.first?.price == returned.price - stock.price * 7 / 100)
         #expect(inventory.last?.ship.system != nil)
         #expect(try yard.state.purchaseQuote(for: line.successor, catalog: yard.catalog).ship.livery == .glacier)
         var other = yard
@@ -171,7 +188,8 @@ struct ShipProductionTests {
         let bare = try yard.state.purchaseQuote(for: line.successor, trading: old.id, catalog: yard.catalog)
         let fitted = try yard.state.purchaseQuote(for: line.successor, trading: old.id, includingEquipment: true, catalog: yard.catalog)
         let current = CaptainAccounts(state: yard.state, catalog: yard.catalog)
-        #expect(before.assets - current.assets == 15_360)
+        let price = try #require(yard.catalog.hulls[baseID]?.price)
+        #expect(before.assets - current.assets == price * 12 / 100)
         #expect(current.holdings.first { $0.id == old.id }?.tradeValue == bare.allowance)
         #expect(fitted.allowance - bare.allowance == old.fittedCredit && fitted.equipmentCredit > 0)
         var storage = yard
@@ -213,8 +231,8 @@ struct ShipProductionTests {
         let initial = yard.catalog
         for bad: [String: Any] in [
             ["baseHull": "hull.cicada"], ["baseHull": "hull.no-such-ship"], ["asset": "../other.png"],
-            ["servicePort": "station.no-such-port"], ["hold": 99], ["series": "  "], ["price": 128_000],
-            ["price": 147_201], ["tank": 128], ["tank": 115], ["driveRating": 168], ["driveRating": 185],
+            ["servicePort": "station.no-such-port"], ["hold": 99], ["series": "  "], ["price": 142_000],
+            ["price": 163_301], ["tank": 128], ["tank": 115], ["driveRating": 168], ["driveRating": 185],
             ["launchInDays": 0], ["overlapDays": 89], ["serviceDays": Int.max], ["paint": "unknown"],
             ["announcedAt": 12], ["burns": ["express"]], ["passengerSeats": 9]
         ] {
@@ -278,7 +296,8 @@ struct ShipProductionTests {
         let test = try #require(reports.first?.shipLaunch)
         let replay = try state.simulateContent(data, catalog: yard.catalog)
         #expect(replay.first?.shipLaunch == test)
-        #expect(test.originalUsedBefore - test.originalUsedAfter == 15_360)
+        let price = try #require(yard.catalog.hulls[baseID]?.price)
+        #expect(test.originalUsedBefore - test.originalUsedAfter == price * 12 / 100)
         #expect(!test.profitable.isEmpty && test.premium == 8000)
         #expect(test.crossings.allSatisfy { $0.successor.net >= $0.original.net && $0.successor.fuel <= $0.original.fuel })
         #expect(test.crossings.contains { ($0.withDrive?.fuel ?? .max) < $0.successor.fuel })
