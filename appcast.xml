@@ -6,6 +6,25 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <link>https://github.com/pandemicsyn/orbit-of-my-own/releases</link>
         <sparkle:bundleIdentifier>com.pandemicsyn.SpaceTrader</sparkle:bundleIdentifier>
         <item>
+            <title>An Orbit of My Own 0.1.0-beta.20</title>
+            <sparkle:version>68</sparkle:version>
+            <sparkle:shortVersionString>0.1.0-beta.20</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <pubDate>Wed, 16 Dec 2026 17:08:14 GMT</pubDate>
+            <sparkle:fullReleaseNotesLink>https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.20</sparkle:fullReleaseNotesLink>
+            <description sparkle:format="markdown">## First voyage
+
+New captains can take a paying job from Ceres with Port Control alongside. The blue objective follows the cargo in your hold, the flight plan and your arrival receipt. Compare the deadline and fuel bill, then see how much you earned and what you still have aboard.
+
+- Hover over buttons, market rows, instruments and ship compartments to see what you can use. Tooltips explain the action, shortcuts and common reasons a control is unavailable.
+- Follow the labeled **Back** control or press **Esc** to return one level. Comparing a flight from Buyers keeps your market ticket and quantity intact.
+- Hear nine short, optional lessons from a veteran captain. Replay them from **?** or **⌘/**, turn **Narrator** or **Subtitles** off separately, or change the narration level in Sound.
+- **Skip guide** silences automatic guidance. Returning captains can use **Restart guide** without changing their career. For the whole first voyage, open **Captains → New Captain** and leave **Guided first voyage** on.</description>
+            <enclosure url="https://github.com/pandemicsyn/orbit-of-my-own/releases/download/v0.1.0-beta.20/An-Orbit-of-My-Own-0.1.0-beta.20-macOS.dmg" type="application/octet-stream" length="182655364" sparkle:edSignature="gwk/YQZGEHSYdoRLu9i83U6fhQZ0h8seu1KkozCWizeFspAdQMKBqq0SMQJk0KQrXCSxE8VmD1bVxX3Sic6PAA=="></enclosure>
+        </item>
+        <item>
             <title>An Orbit of My Own 0.1.0-beta.19</title>
             <sparkle:version>67</sparkle:version>
             <sparkle:shortVersionString>0.1.0-beta.19</sparkle:shortVersionString>
@@ -130,6 +149,6 @@ If you’re running beta.15 or earlier, choose **Quit** from Orbit’s menu bar 
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: UnpM82Rx3rL/As1+aQu2HS/WSOLmyjsvYSqbSHeAW2r16Oh0enC0dhtv72mcCWx0L+DjHVroGxhfWOotD/EjDg==
-length: 12606
+edSignature: rH7sbxs8DgnEUCFjIBB/pa+CJsMChYOumNUuCNMP3qvkXyorgbDde5qqLlV5kM95iQwCaXh9wtqmbzn1iTQTCQ==
+length: 14663
 -->
