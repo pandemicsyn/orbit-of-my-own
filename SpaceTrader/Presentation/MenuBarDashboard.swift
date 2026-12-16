@@ -77,6 +77,8 @@ struct MenuBarReadout {
 struct MenuBarDashboard: View {
     let currentStore: () -> GameStore
     private var store: GameStore { currentStore() }
+    let updates: MacUpdates
+    let reviewUpdate: () -> Void
     let showGame: (_ orders: Bool) -> Void
     private var state: GameState { store.state }
 
@@ -99,6 +101,25 @@ struct MenuBarDashboard: View {
                     .padding(.horizontal, 14).padding(.bottom, 10)
             }
             controls
+            if let version = updates.availableVersion {
+                DockRule()
+                Button(action: reviewUpdate) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.down.circle.fill")
+                        Text("Update to \(version)").fontWeight(.semibold)
+                        Spacer()
+                        Text("Review").foregroundStyle(PortPalette.secondaryInk)
+                        Image(systemName: "chevron.right")
+                    }
+                    .padding(.horizontal, 15).padding(.vertical, 11)
+                    .contentShape(Rectangle())
+                }
+                .font(.system(size: 13))
+                .buttonStyle(.plain)
+                .foregroundStyle(PortPalette.keyLight)
+                .disabled(!updates.canCheck)
+                .accessibilityIdentifier("menu.update")
+            }
             DockRule()
             HStack(spacing: 12) {
                 LoginItemControl()

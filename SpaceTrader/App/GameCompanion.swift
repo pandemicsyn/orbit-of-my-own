@@ -11,6 +11,7 @@ final class GameCompanion: NSObject, NSPopoverDelegate {
     enum Request { case orders, captains }
     private let currentStore: () -> GameStore
     var store: GameStore { currentStore() }
+    let updates: MacUpdates
     private let links = NSHashTable<CompanionWindow.Link>.weakObjects()
     private var item: NSStatusItem?
     private let panel = NSPopover()
@@ -25,6 +26,7 @@ final class GameCompanion: NSObject, NSPopoverDelegate {
 
     init(currentStore: @escaping () -> GameStore) {
         self.currentStore = currentStore
+        updates = MacUpdates(currentStore: currentStore)
         super.init()
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(refresh), name: NSWindow.didChangeOcclusionStateNotification, object: nil)
@@ -40,12 +42,14 @@ final class GameCompanion: NSObject, NSPopoverDelegate {
         active = phase == .active
         if item == nil {
             let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-            status.button?.image = Self.insignia
-            status.button?.toolTip = "An Orbit of My Own"
-            status.button?.setAccessibilityLabel("An Orbit of My Own")
+            updates.onReminder = { [weak self] version in
+                self?.showUpdateIndicator(version)
+            }
             status.button?.target = self
             status.button?.action = #selector(toggleDashboard)
             item = status
+            showUpdateIndicator(nil)
+            updates.start()
             panel.behavior = .transient
             panel.animates = false
             panel.delegate = self
@@ -54,11 +58,28 @@ final class GameCompanion: NSObject, NSPopoverDelegate {
         refresh()
     }
 
+    private func showUpdateIndicator(_ version: String?) {
+        let label = "An Orbit of My Own" + (version.map { " · Update to \($0) available" } ?? "")
+        item?.button?.image = version == nil ? Self.insignia : Self.updateInsignia
+        item?.button?.toolTip = label
+        item?.button?.setAccessibilityLabel(label)
+    }
+
+    private func reviewUpdate() {
+        panel.close()
+        DispatchQueue.main.async { [weak self] in
+            NSApp.activate(ignoringOtherApps: true)
+            self?.updates.check()
+        }
+    }
+
     @objc private func toggleDashboard(_ button: NSStatusBarButton) {
         guard !sleeping else { return }
         guard !panel.isShown else { panel.close(); return }
         store.startClock()
-        let dashboard = MenuBarDashboard(currentStore: currentStore) { [weak self] orders in
+        let dashboard = MenuBarDashboard(currentStore: currentStore, updates: updates, reviewUpdate: { [weak self] in
+            self?.reviewUpdate()
+        }) { [weak self] orders in
             self?.showGame(orders ? .orders : nil)
         }
         let host = NSHostingController(rootView: dashboard)
@@ -156,6 +177,18 @@ final class GameCompanion: NSObject, NSPopoverDelegate {
             openWindow?(id: Self.gameID)
         }
     }
+
+    static let updateInsignia: NSImage = {
+        let base = insignia
+        let image = NSImage(size: NSSize(width: 23, height: 18), flipped: false) { _ in
+            base.draw(at: .zero, from: .zero, operation: .sourceOver, fraction: 1)
+            NSColor.black.set()
+            NSBezierPath(ovalIn: NSRect(x: 17, y: 1, width: 5, height: 5)).fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
 
     /// The orbit and outbound Swift from the Independent Wings pin, reduced
     /// to a single ink for both light and dark menu bars.

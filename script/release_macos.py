@@ -13,12 +13,12 @@ import subprocess
 import sys
 import tempfile
 
+if __package__:
+    from .mac_appcast import BUNDLE_ID, MacFeed, REPO, ROOT, TITLE
+else:
+    from mac_appcast import BUNDLE_ID, MacFeed, REPO, ROOT, TITLE
 
-ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "build" / "releases"
-REPO = "pandemicsyn/orbit-of-my-own"
-TITLE = "An Orbit of My Own"
-BUNDLE_ID = "com.pandemicsyn.SpaceTrader"
 
 
 def run(*command, **options):
@@ -45,22 +45,39 @@ def signing_identity():
 def build_app(work, version, team, identity):
     archive = work / "Game.xcarchive"
     build_number = read("git", "rev-list", "--count", "HEAD")
+    numeric_version = version.split("-")[0]
     print(f"Archiving {TITLE} {version} (build {build_number}) for Apple silicon…", flush=True)
     run("xcodebuild", "-quiet", "-project", "SpaceTrader.xcodeproj", "-scheme", "SpaceTrader",
         "-configuration", "Release", "-destination", "generic/platform=macOS",
         "-derivedDataPath", work / "DerivedData", "-archivePath", archive,
-        "ARCHS=arm64", "ONLY_ACTIVE_ARCH=NO", f"MARKETING_VERSION={version}",
+        "-onlyUsePackageVersionsFromResolvedFile",
+        "ARCHS=arm64", "ONLY_ACTIVE_ARCH=NO", f"MARKETING_VERSION={numeric_version}",
+        f"ORBIT_RELEASE_VERSION={version if team else ''}",
         f"CURRENT_PROJECT_VERSION={build_number}", "ENABLE_HARDENED_RUNTIME=YES",
         "CODE_SIGN_STYLE=Manual", f"CODE_SIGN_IDENTITY={identity}", f"DEVELOPMENT_TEAM={team}",
         *(["OTHER_CODE_SIGN_FLAGS=--timestamp"] if team else []), "archive")
 
     # The scheme keeps its internal name even when the game's display name changes.
-    apps = list((archive / "Products" / "Applications").glob("*.app"))
+    folder = archive / "Products" / "Applications"
+    if team:
+        # Xcode signs nested Sparkle executables and preserves the XPC helpers'
+        # entitlements during distribution export. Signing the outer app alone
+        # leaves ad hoc signatures inside the framework.
+        folder = work / "Export"
+        options = work / "ExportOptions.plist"
+        options.write_bytes(plistlib.dumps({
+            "method": "developer-id", "signingStyle": "manual", "teamID": team,
+            "signingCertificate": identity, "manageAppVersionAndBuildNumber": False,
+        }))
+        run("xcodebuild", "-quiet", "-exportArchive", "-archivePath", archive,
+            "-exportOptionsPlist", options, "-exportPath", folder)
+    apps = list(folder.glob("*.app"))
     if len(apps) != 1:
         sys.exit(f"Expected one archived Mac app, found {len(apps)}.")
     app = apps[0]
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-    if info["CFBundleIdentifier"] != BUNDLE_ID or info["CFBundleShortVersionString"] != version:
+    if (info["CFBundleIdentifier"] != BUNDLE_ID or info["CFBundleShortVersionString"] != numeric_version
+            or info["CFBundleVersion"] != build_number or info.get("OrbitReleaseVersion") != (version if team else "")):
         sys.exit("Unexpected app identifier or version in the archive.")
     executable = app / "Contents/MacOS" / info["CFBundleExecutable"]
     slices = read("lipo", "-archs", executable).split()
@@ -69,10 +86,14 @@ def build_app(work, version, team, identity):
     print(f"Archived {app.name} ({', '.join(slices)}).", flush=True)
     run("codesign", "--verify", "--deep", "--strict", app)
     if team:
-        sign_info = run("codesign", "-dvvv", app, stderr=subprocess.PIPE).stderr
-        if not all(field in sign_info for field in ("Authority=Developer ID Application:",
-                                                    f"TeamIdentifier={team}", "Timestamp=", "runtime")):
-            sys.exit("Expected a timestamped Developer ID app signature with hardened runtime.")
+        framework = app / "Contents/Frameworks/Sparkle.framework"
+        for component in (app, framework, framework / "Versions/Current/Autoupdate",
+                          framework / "Versions/Current/Updater.app",
+                          framework / "XPCServices/Installer.xpc", framework / "XPCServices/Downloader.xpc"):
+            sign_info = run("codesign", "-dvvv", component, stderr=subprocess.PIPE).stderr
+            if not all(field in sign_info for field in ("Authority=Developer ID Application:",
+                                                        f"TeamIdentifier={team}", "Timestamp=", "runtime")):
+                sys.exit(f"Expected timestamped Developer ID signing and hardened runtime on {component.name}.")
     return app, info["LSMinimumSystemVersion"], archive / "dSYMs"
 
 
@@ -85,6 +106,8 @@ def package(work, app, filename, identity):
     licenses.mkdir()
     for name in ("LICENSE.md", "ARTWORK-LICENSE.md"):
         shutil.copyfile(ROOT / name, licenses / name)
+    shutil.copyfile(work / "DerivedData/SourcePackages/artifacts/sparkle/Sparkle/LICENSE",
+                    licenses / "Sparkle-LICENSE.txt")
     dmg = work / filename
     print(f"Creating {filename}…", flush=True)
     run("hdiutil", "create", "-quiet", "-volname", TITLE, "-fs", "HFS+", "-format", "UDZO",
@@ -161,6 +184,8 @@ def upload(action, commit, tag, dmg, checksum, minimum, work, playtest_notes):
         (playtest_notes + "\n\n" if playtest_notes else "") +
         f"**macOS {minimum} or later · Apple silicon**\n\n"
         f"Download `{dmg.name}`, open the disk image and drag the game into Applications.\n\n"
+        "Once installed, choose **Check for Updates…** in the app menu. "
+        "Use **Settings** to choose Stable or Beta.\n\n"
         f"[Software license](https://github.com/{REPO}/blob/{tag}/LICENSE.md) · "
         f"[Artwork license](https://github.com/{REPO}/blob/{tag}/ARTWORK-LICENSE.md)\n"
     )
@@ -180,7 +205,8 @@ def main():
         ("local", "build an ad hoc DMG from the working tree (default)"),
         ("notarize", "sign and notarize the DMG without uploading to GitHub"),
         ("draft", "sign, notarize and create an unpublished GitHub release"),
-        ("publish", "sign, notarize and publicly release on GitHub"),
+        ("publish", "sign, notarize, publish on GitHub and announce to installed Macs"),
+        ("publish-feed", "announce an already published build using its local signed files"),
     ):
         actions.add_argument("--" + flag, dest="action", action="store_const", const=flag, help=description)
     parser.set_defaults(action="local")
@@ -195,17 +221,26 @@ def main():
     if args.notes_file and not github:
         parser.error("--notes-file requires --draft or --publish")
     playtest_notes = args.notes_file.read_text(encoding="utf-8").strip() if args.notes_file else ""
+    output = OUTPUT / (tag + label)
+    if args.action == "publish-feed":
+        if not (output / filename).is_file() or not (output / filename).with_suffix(".xml").is_file():
+            parser.error(f"Expected the signed disk image and update XML in {output}.")
+        with tempfile.TemporaryDirectory(prefix="orbit-feed-") as tmp:
+            work = Path(tmp)
+            run("xcodebuild", "-quiet", "-resolvePackageDependencies", "-onlyUsePackageVersionsFromResolvedFile",
+                "-project", "SpaceTrader.xcodeproj", "-scheme", "SpaceTrader", "-derivedDataPath", work / "DerivedData")
+            MacFeed(work).publish(output / filename, args.version)
+        return
     commit = read("git", "rev-parse", "HEAD")
     if github:
         check_source(commit, tag)
     team, identity = ("", "-") if local else signing_identity()
     with tempfile.TemporaryDirectory(prefix="orbit-mac-") as tmp:
         work = Path(tmp)
-        app, minimum, symbols = build_app(work, args.version.split("-")[0], team, identity)
+        app, minimum, symbols = build_app(work, args.version, team, identity)
         dmg = package(work, app, filename, identity)
         if not local:
             notarize(dmg)
-        output = OUTPUT / (tag + label)
         output.mkdir(parents=True, exist_ok=True)
         checksum = output / (filename + ".sha256")
         digest = read("shasum", "-a", "256", dmg).split()[0]
@@ -218,7 +253,14 @@ def main():
         if symbols.is_dir():
             run("ditto", "-c", "-k", "--keepParent", symbols, output / f"{tag}.dSYM.zip")
         if github:
+            feed = MacFeed(work)
+            info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+            feed.prepare(output / filename, args.version, info["CFBundleVersion"], minimum, playtest_notes)
             upload(args.action, commit, tag, output / filename, checksum, minimum, work, playtest_notes)
+            print(f"To announce this build after publication or retry a feed update, run "
+                  f"./script/release_macos.py {args.version} --publish-feed", flush=True)
+            if args.action == "publish":
+                feed.publish(output / filename, args.version)
 
 
 if __name__ == "__main__":

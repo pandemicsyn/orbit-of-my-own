@@ -43,6 +43,14 @@ struct SpaceTraderApp: App {
         }
         .defaultSize(width: 1_140, height: 780)
         .commands {
+            CommandGroup(after: .appInfo) {
+                if companion.updates.version != nil {
+                    Button(companion.updates.availableVersion.map { "Update to \($0)…" } ?? "Check for Updates…") {
+                        companion.updates.check()
+                    }
+                    .disabled(!companion.updates.canCheck)
+                }
+            }
             CommandGroup(after: .appSettings) {
                 Button("Captains…") { companion.showGame(.captains) }
                     .keyboardShortcut("k", modifiers: [.command, .option])
@@ -58,6 +66,10 @@ struct SpaceTraderApp: App {
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             companion.update(phase: phase, openWindow: openWindow)
+        }
+
+        Settings {
+            UpdateSettings(updates: companion.updates)
         }
 
         #if DOCK_TOUR

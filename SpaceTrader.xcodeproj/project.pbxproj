@@ -113,6 +113,10 @@
 		D00000000000000000000203 /* SoundPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000103 /* SoundPanel.swift */; };
 		D00000000000000000000204 /* DockSound.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000104 /* DockSound.swift */; };
 		D00000000000000000000205 /* SoundTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000105 /* SoundTests.swift */; };
+		CEBD2BE517034559AF151002 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = CEBD2BE517034559AF151001 /* Sparkle */; };
+		CEBD2BE517034559AF151111 /* MacUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEBD2BE517034559AF151011 /* MacUpdates.swift */; platformFilters = (macos, ); };
+		CEBD2BE517034559AF151114 /* UpdateSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEBD2BE517034559AF151014 /* UpdateSettings.swift */; platformFilters = (macos, ); };
+		CEBD2BE517034559AF151115 /* MacUpdateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEBD2BE517034559AF151015 /* MacUpdateTests.swift */; platformFilters = (macos, ); };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -229,6 +233,11 @@
 		D00000000000000000000103 /* SoundPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundPanel.swift; sourceTree = "<group>"; };
 		D00000000000000000000104 /* DockSound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockSound.swift; sourceTree = "<group>"; };
 		D00000000000000000000105 /* SoundTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundTests.swift; sourceTree = "<group>"; };
+		CEBD2BE517034559AF151011 /* MacUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUpdates.swift; sourceTree = "<group>"; };
+		CEBD2BE517034559AF151012 /* MacUpdates.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = MacUpdates.plist; sourceTree = "<group>"; };
+		CEBD2BE517034559AF151013 /* MacUpdates.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacUpdates.entitlements; sourceTree = "<group>"; };
+		CEBD2BE517034559AF151014 /* UpdateSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateSettings.swift; sourceTree = "<group>"; };
+		CEBD2BE517034559AF151015 /* MacUpdateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUpdateTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -236,6 +245,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CEBD2BE517034559AF151002 /* Sparkle in Frameworks */,
 				A00000000000000000000211 /* GamePersistence in Frameworks */,
 				D00000000000000000000212 /* SpaceAudio in Frameworks */,
 				A00000000000000000000209 /* GameContent in Frameworks */,
@@ -292,6 +302,7 @@
 			children = (
 				A00000000000000000000105 /* SpaceTraderTests.swift */,
 				43883BB248BF957535FDD3D0 /* AgentLinkTests.swift */,
+				CEBD2BE517034559AF151015 /* MacUpdateTests.swift */,
 				E00000000000000000000109 /* MenuBarTests.swift */,
 				89F593DD2F9822CDDF320B69 /* BeltPresentationTests.swift */,
 				A00000000000000000000165 /* CeresTests.swift */,
@@ -319,6 +330,9 @@
 				1E599DE07C020B0B1B35ED0A /* AgentLink.swift */,
 				59443494DE1C2193350E3283 /* TradingForecasts.swift */,
 				01F87EAAABAC481F8E9E538A /* PortGuide.swift */,
+				CEBD2BE517034559AF151011 /* MacUpdates.swift */,
+				CEBD2BE517034559AF151012 /* MacUpdates.plist */,
+				CEBD2BE517034559AF151013 /* MacUpdates.entitlements */,
 				E00000000000000000000107 /* GameCompanion.swift */,
 			);
 			path = App;
@@ -364,6 +378,7 @@
 				9F3B11A5D0E744478276E25D /* CaptainsPanel.swift */,
 				B00000000000000000000182 /* CaptainLog.swift */,
 				C00000000000000000000183 /* OrderControls.swift */,
+				CEBD2BE517034559AF151014 /* UpdateSettings.swift */,
 				E00000000000000000000108 /* MenuBarDashboard.swift */,
 				C00000000000000000000184 /* OrderDesk.swift */,
 				C00000000000000000000185 /* RouteDraft.swift */,
@@ -436,6 +451,7 @@
 			);
 			name = SpaceTrader;
 			packageProductDependencies = (
+				CEBD2BE517034559AF151001 /* Sparkle */,
 				A00000000000000000000901 /* GameCore */,
 				A00000000000000000000902 /* GameContent */,
 				A00000000000000000000903 /* OrbitalMechanics */,
@@ -493,6 +509,7 @@
 			);
 			mainGroup = A00000000000000000000002;
 			packageReferences = (
+				CEBD2BE517034559AF151000 /* XCRemoteSwiftPackageReference "Sparkle" */,
 				A00000000000000000000801 /* XCLocalSwiftPackageReference "Packages/SpaceTraderKit" */,
 			);
 			productRefGroup = A00000000000000000000003 /* Products */;
@@ -550,6 +567,7 @@
 				BE1C85728FAF7439F70AE886 /* AgentLink.swift in Sources */,
 				26A2CAE82A4BBAD080C060E7 /* TradingForecasts.swift in Sources */,
 				24701433E7C64773B060E5AC /* PortGuide.swift in Sources */,
+				CEBD2BE517034559AF151111 /* MacUpdates.swift in Sources */,
 				E00000000000000000000207 /* GameCompanion.swift in Sources */,
 				A00000000000000000000207 /* StationView.swift in Sources */,
 				673ED1C47C712E340A2D84E6 /* BeltFlightView.swift in Sources */,
@@ -588,6 +606,7 @@
 				8DE3F64121FE4A2CB56343D3 /* CaptainsPanel.swift in Sources */,
 				B00000000000000000000282 /* CaptainLog.swift in Sources */,
 				C00000000000000000000283 /* OrderControls.swift in Sources */,
+				CEBD2BE517034559AF151114 /* UpdateSettings.swift in Sources */,
 				E00000000000000000000208 /* MenuBarDashboard.swift in Sources */,
 				C00000000000000000000284 /* OrderDesk.swift in Sources */,
 				C00000000000000000000285 /* RouteDraft.swift in Sources */,
@@ -626,6 +645,7 @@
 			files = (
 				A00000000000000000000205 /* SpaceTraderTests.swift in Sources */,
 				222BE944952D75EC29D2756E /* AgentLinkTests.swift in Sources */,
+				CEBD2BE517034559AF151115 /* MacUpdateTests.swift in Sources */,
 				E00000000000000000000209 /* MenuBarTests.swift in Sources */,
 				D1F87E1FF60D1F2D0ED4BEFE /* BeltPresentationTests.swift in Sources */,
 				A00000000000000000000265 /* CeresTests.swift in Sources */,
@@ -759,7 +779,9 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = SpaceTrader/App/MacUpdates.entitlements;
 				"ENABLE_APP_SANDBOX[sdk=macosx*]" = YES;
+				"INFOPLIST_FILE[sdk=macosx*]" = SpaceTrader/App/MacUpdates.plist;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				"ENABLE_USER_SELECTED_FILES[sdk=macosx*]" = readonly;
@@ -773,6 +795,7 @@
 				"INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone[sdk=iphone*]" = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pandemicsyn.SpaceTrader;
@@ -797,7 +820,9 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = SpaceTrader/App/MacUpdates.entitlements;
 				"ENABLE_APP_SANDBOX[sdk=macosx*]" = YES;
+				"INFOPLIST_FILE[sdk=macosx*]" = SpaceTrader/App/MacUpdates.plist;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				"ENABLE_USER_SELECTED_FILES[sdk=macosx*]" = readonly;
@@ -811,6 +836,7 @@
 				"INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone[sdk=iphone*]" = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pandemicsyn.SpaceTrader;
@@ -906,6 +932,17 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		CEBD2BE517034559AF151000 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = exactVersion;
+				version = 2.11.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		A00000000000000000000901 /* GameCore */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -931,6 +968,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A00000000000000000000801 /* XCLocalSwiftPackageReference "Packages/SpaceTraderKit" */;
 			productName = SpaceAudio;
+		};
+		CEBD2BE517034559AF151001 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CEBD2BE517034559AF151000 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
