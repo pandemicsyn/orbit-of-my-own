@@ -6,6 +6,25 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <link>https://github.com/pandemicsyn/orbit-of-my-own/releases</link>
         <sparkle:bundleIdentifier>com.pandemicsyn.SpaceTrader</sparkle:bundleIdentifier>
         <item>
+            <title>An Orbit of My Own 0.1.0-beta.22</title>
+            <sparkle:version>74</sparkle:version>
+            <sparkle:shortVersionString>0.1.0-beta.22</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <pubDate>Wed, 16 Dec 2026 19:54:47 GMT</pubDate>
+            <sparkle:fullReleaseNotesLink>https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.22</sparkle:fullReleaseNotesLink>
+            <description sparkle:format="markdown">## More room at the station
+
+- Automatic interface scaling keeps controls legible on large and ultrawide displays. Choose a fixed scale from 100% to 200% in Settings → Display. Your current trade stays open when you resize the window.
+- In a large window, see all 14 goods in the Exchange alongside your trade, reachable buyers and cargo hold. Smaller interface scales leave room to compare more buyers.
+- Open Ship to explore your current deck and check fuel requirements for direct Economy flights with your actual load. Select a destination to review the plan before departure.
+- Click a planet or its name to plan a flight, even when bringing the game window into focus. Hover over a destination for its orbital period. During a preview the tooltip also shows how many degrees it travels over the full trip.
+
+Orbit now targets Apple silicon Macs running macOS 15 or later. Existing Mac careers carry over.</description>
+            <enclosure url="https://github.com/pandemicsyn/orbit-of-my-own/releases/download/v0.1.0-beta.22/An-Orbit-of-My-Own-0.1.0-beta.22-macOS.dmg" type="application/octet-stream" length="182627375" sparkle:edSignature="8ckNP3R78nENTvD7YUF/xX2VfzoyQYb9zCVSY3OEMckQ8YwdNorlj2NvcaPB40s6Tr+gJiBaoDJp2HEKe7YgAg=="></enclosure>
+        </item>
+        <item>
             <title>An Orbit of My Own 0.1.0-beta.21</title>
             <sparkle:version>73</sparkle:version>
             <sparkle:shortVersionString>0.1.0-beta.21</sparkle:shortVersionString>
@@ -190,6 +209,6 @@ If you’re running beta.15 or earlier, choose **Quit** from Orbit’s menu bar 
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 5VFTckTY/dNl36dlVzbfEMLF3cleEWZpdr1N0pd65lJ25MJKoH8BoRZzpQD3O8wu3rabfpn7HRxOHQyTM7zCAg==
-length: 17842
+edSignature: rdf83dujtuianFRVxqCVLAU6oU+g8XHPsX/aOLJuaiTkEfX8R/VgEpFZT/mArsGTRM1eMPGPOBS0p60aBTaHBA==
+length: 19788
 -->
