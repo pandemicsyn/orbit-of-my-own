@@ -159,12 +159,13 @@ public enum CommandResult: Codable, Equatable, Sendable {
 public struct CommandTransition: Equatable, Sendable {
     public var state: GameState
     public var result: CommandResult
-    public var events: [GameEvent]
+    public internal(set) var report: SimulationReport
+    public var events: [GameEvent] { report.arrivals }
 
     public init(state: GameState, result: CommandResult, events: [GameEvent] = []) {
         self.state = state
         self.result = result
-        self.events = events
+        self.report = SimulationReport(arrivals: events)
     }
 }
 

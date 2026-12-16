@@ -148,7 +148,12 @@ struct SpaceTraderTests {
         #expect(report.dueAt == nil)
         let paid = game.preview(report.sale)
         #expect(paid.result.wasAccepted)
-        let after = desk.afterSelling(report.id) { paid }
+        let after = desk.afterSelling(report.id) { paid }.shortlist()
+        let alternate = desk.afterSelling(report.id) {
+            Issue.record("Changing the ranking unexpectedly ran the sale again")
+            return paid
+        }.shortlist(.spot)
+        #expect(alternate.allSatisfy { $0.isSpot && $0.affordable })
         let retained = desk.recommendations
         #expect(after == FreightDesk(state: paid.state, catalog: game.catalog, planner: game.transferPlanner).recommendations)
         #expect(retained == FreightDesk(state: before, catalog: game.catalog, planner: game.transferPlanner).recommendations)

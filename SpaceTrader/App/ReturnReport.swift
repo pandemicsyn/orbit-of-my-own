@@ -1,0 +1,131 @@
+import Foundation
+import GameCore
+import GamePersistence
+
+/// Text for one completed catch-up. Evaluate against a snapshot before
+/// another tick or a sale can change bids, receipts or the news feed.
+@MainActor
+struct ReturnReport {
+    let state: GameState
+    let catalog: GameCatalog
+    let report: SimulationReport
+    let projects: [ProjectBrief]
+    let expansion: String?
+    let yards: String?
+
+    func notice(since saved: GameState, seconds: Int64, capped: Bool) -> StorePersistenceNotice? {
+        guard seconds > 0,
+              report.warrantsSummary || saved.isTravelling || saved.orders.active != nil ||
+              report.contains(.boardRefreshed) || yards != nil || expansion != nil ||
+              seconds >= CoreLoopCommandHandler.gameDaySeconds else { return nil }
+        return .offlineProgress(gameSeconds: seconds, wasCapped: capped, recap: offlineRecap(since: saved))
+    }
+
+    /// Describe changes at reconciliation, before the next dock tick or sale.
+    private func offlineRecap(since saved: GameState) -> String? {
+        let award = state.supplyDecisions.first { !saved.supplyDecisions.contains($0) }.map { entry in
+            (entry.route.map { $0.name + " won the contract." } ?? "A supplier decision is waiting.") + " See Wire → Awards."
+        }
+        let correspondence = state.correspondence.filter { !saved.campaigns.contains($0) }
+        let update = correspondence.first.flatMap { run -> String? in
+            guard let arc = catalog.campaign(run.source) else { return nil }
+            let site = catalog.industries.first { site in
+                guard let notice = state.markets[site.station]?.industry else { return false }
+                return notice.source == run.source && notice != saved.markets[site.station]?.industry
+            }
+            let headline: String
+            if let site, let change = state.markets[site.station]?.industry?.change {
+                headline = site.name + " · " + change.description
+            } else if let visit = run.active {
+                headline = arc.title + " · Due " + GameTimeText.day(visit.deadline)
+            } else {
+                headline = arc.title + " · Decision filed"
+            }
+            return headline + ". See Wire → Inbox."
+        }
+        let newItems = report.notices
+        let signals = newItems.filter { $0.kind == .price }
+        let notice = signals.count > 1 ? "\(signals.count) price alerts in Orders." : signals.first?.message
+        let construction = projects.first { brief in
+            brief.hasNewReport(since: saved)
+        }?.announcement
+        if saved.orders.active != nil {
+            let cash = state.player.credits - saved.player.credits
+            let change = cash == 0 ? nil : "Cash \(cash > 0 ? "+" : "")\(cash.formatted()) cr."
+            let action = newItems.first(where: { $0.kind != .price })?.message ?? "Orders still active."
+            return [action, change, update, award, expansion, construction, yards, notice].compactMap { $0 }.joined(separator: " ")
+        }
+        let parts = [tradeRecap(since: saved), update, award, expansion, construction, yards, notice].compactMap { $0 }
+        if update != nil || award != nil || expansion != nil { return parts.joined(separator: " ") }
+        let base = parts.isEmpty ? nil : parts.joined(separator: " ")
+        let history = state.world?.history ?? []
+        let changed = history.filter { event in
+            event.announcedAt > saved.currentTime ||
+            event.phase(at: saved.currentTime) != event.phase(at: state.currentTime) ||
+            event.deliveries.contains { $0.deliveredAt > saved.currentTime }
+        }
+        let port = state.player.currentStation ?? state.activeJourney?.destination ?? state.passage?.ticket.destination
+        let local = changed.first { story in
+            guard let port else { return false }
+            return story.affects(port) || story.openOrders.contains { $0.origin == port }
+        }
+        let contribution = changed.first { $0.deliveries.contains { $0.deliveredAt > saved.currentTime } }
+        guard let event = contribution ?? local ?? changed.first else { return base }
+        let response = event.deliveries.first { $0.deliveredAt > saved.currentTime }
+        let status = response.map { $0.daysSaved > 0 ? "Recovery advanced by \($0.daysSaved) days" : "Order filled" }
+            ?? event.phase(at: state.currentTime).rawValue
+        let title = response == nil ? event.title(at: state.currentTime) : event.headline
+        return [base, "\(title) · \(status)."].compactMap { $0 }.joined(separator: " ")
+    }
+
+    private func tradeRecap(since saved: GameState) -> String? {
+        if let run = saved.beltFlight {
+            if state.beltFlight != nil { return "\(run.name) · Returns to Ceres \(GameTimeText.stamp(run.arrival))." }
+            return "\(run.name) paid \(run.proceeds.credits). " + (run.keptOre > 0
+                ? "\(run.keptOre) Iron Ore aboard at Ceres." : "Your ore share went to the local buyer.")
+        }
+        if let trip = saved.passage {
+            if state.passage == nil {
+                let name = catalog.stations[trip.ticket.destination]?.displayName ?? "the destination"
+                return "Starliner arrived at \(name). Your ships are in their original berths."
+            }
+            if let now = state.passage, now.legIndex > trip.legIndex {
+                return "Connection secured. Leg \(now.legIndex + 1) of \(now.ticket.legs.count)."
+            }
+        }
+        if let flight = saved.activeJourney, let receipt = state.ledger.latest, receipt.id == flight.id {
+            let port = catalog.stations[flight.destination]?.displayName ?? "the destination"
+            var recap = "Docked at \(port)."
+            if receipt.deliveryPayment > 0 {
+                recap += " Received \(receipt.deliveryPayment.formatted()) cr."
+                if let cabin = receipt.manifest.passengers?.booking {
+                    recap += " \(cabin.seatLabel) disembarked."
+                } else if let guest = receipt.manifest.passenger {
+                    recap += " \(guest.name) disembarked. Fare included."
+                }
+            } else if receipt.late {
+                recap += receipt.manifest.passengers == nil ? " Delivery deadline missed." : " Connection missed. Fares refunded."
+            }
+            let left = receipt.remaining.values.reduce(0, +)
+            if left > 0 { recap += " \(left) unsold item\(left == 1 ? "" : "s") aboard." }
+            return recap
+        }
+        guard let port = state.player.currentStation, saved.player.currentStation == port else { return nil }
+        var changes: [String] = []
+        if report.contains(.boardRefreshed) { changes.append("The freight board refreshed.") }
+        let bids = catalog.commodities.keys.sorted { $0.rawValue < $1.rawValue }.compactMap { item -> (String, Int)? in
+            guard let name = catalog.commodities[item]?.displayName,
+                  let old = try? saved.pricing(at: port, for: item, catalog: catalog).bid,
+                  let new = try? state.pricing(at: port, for: item, catalog: catalog).bid, old != new else { return nil }
+            let source = state.world?.history.first {
+                event in event.endsAt > saved.currentTime && event.impacts.contains {
+                    $0.station == port && $0.commodity == item && event.begins($0) < state.currentTime
+                }
+            }
+            let credit = source.map { " (\($0.recapName))" } ?? ""
+            return ("The \(name.lowercased()) bid moved from \(old.formatted()) to \(new.formatted()) cr\(credit).", abs(new - old))
+        }
+        if let largest = bids.max(by: { $0.1 < $1.1 }) { changes.append(largest.0) }
+        return changes.isEmpty ? nil : changes.joined(separator: " ")
+    }
+}

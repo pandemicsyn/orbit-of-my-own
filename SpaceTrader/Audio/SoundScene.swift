@@ -99,31 +99,20 @@ struct SoundScene: Equatable {
 
     // One notification per transition. In particular an instant connection
     // cannot play three departures or compete with a failed order for attention.
-    static func cues(from old: GameState, to change: CommandTransition, catalog: GameCatalog) -> [STCue] {
+    static func cues(for change: CommandTransition, catalog: GameCatalog) -> [STCue] {
         guard case .accepted(let receipt) = change.result else { return [STReject] }
         let next = change.state
-        let reports = next.orders.entries.prefix { $0.id > (old.orders.latest?.id ?? 0) }
-        if reports.contains(where: { $0.kind == .stopped }) { return [STStopped] }
-        if reports.contains(where: { $0.kind == .filled }) { return [STTrade] }
-
-        let before = SoundScene(old, catalog)
-        let after = SoundScene(next, catalog)
-        if next.activeJourney != nil, next.activeJourney?.id != old.activeJourney?.id {
-            return next.isPaused ? [STConfirm] : [STDeparture]
-        }
-        if let run = next.beltFlight {
-            if old.beltFlight == nil { return next.isPaused ? [STConfirm] : [STDeparture] }
-            if old.currentTime < run.loaded, next.currentTime >= run.loaded { return [STTrade] }
-        }
-        if let booking = next.passage, next.currentTime >= booking.leg.departure,
-           old.passage?.leg != booking.leg || old.currentTime < booking.leg.departure {
-            return [STDeparture]
-        }
-        if let port = after.port,
-           !change.events.isEmpty || (old.passage != nil && next.passage != nil && before.port != after.port) {
+        let report = change.report
+        if report.reported(.stopped) { return [STStopped] }
+        if report.reported(.filled) { return [STTrade] }
+        if report.contains(.departed) { return next.isPaused ? [STConfirm] : [STDeparture] }
+        if report.contains(.oreLoaded) { return [STTrade] }
+        if report.contains(.passageDeparted) { return [STDeparture] }
+        let connection = report.contains(.passageChanged) && (next.passage?.legIndex ?? 0) > 0
+        if !report.arrivals.isEmpty || connection, let port = SoundScene(next, catalog).port {
             return [STDocking, port.call]
         }
-        if reports.contains(where: { $0.kind == .price }) { return [STPrice] }
+        if report.reported(.price) { return [STPrice] }
         switch receipt {
         case .bought, .sold, .soldManifest: return [STTrade]
         case .clockPaused(let paused): return [paused ? STPause : STResume]
@@ -133,24 +122,11 @@ struct SoundScene: Equatable {
         case .parked, .boarded: return [STSelect]
         case .postcardSent: return [STTransmit]
         case .timeAdvanced:
-            if next.captain?.log.count != old.captain?.log.count ||
-                (next.campaigns != old.campaigns && next.correspondence != old.correspondence) { return [STMessage] }
-            if let news = next.world?.history.first, news.id != old.world?.history.first?.id {
-                let destination = next.activeJourney?.destination ?? next.passage?.leg.destination ?? next.player.currentStation
-                if news.scope == .system || news.impacts.contains(where: { $0.station == destination }) {
-                    return [STWire]
-                }
-            }
+            if report.contains(.captainLog) || report.contains(.correspondence) { return [STMessage] }
+            if report.contains(.localNews) { return [STWire] }
             return []
         case .supplyUpdated: return [STMessage]
         case .departed, .shiftStarted, .ordersRead, .logRead: return []
         }
-    }
-
-    static func needsSummary(from old: GameState, to next: GameState, events: [GameEvent]) -> Bool {
-        !events.isEmpty || old.orders.latest?.id != next.orders.latest?.id ||
-        old.captain?.log.count != next.captain?.log.count || (old.campaigns != next.campaigns && old.correspondence != next.correspondence) ||
-        old.world?.history.first?.id != next.world?.history.first?.id ||
-        old.activeJourney?.id != next.activeJourney?.id || old.passage?.legIndex != next.passage?.legIndex
     }
 }

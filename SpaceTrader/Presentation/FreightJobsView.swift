@@ -353,7 +353,7 @@ struct FreightJobsView: View {
                         HoldList(dock: dock)
                     }
                     if dock.compact && jobs.isEmpty {
-                        NextLoads(dock: dock, plans: desk.recommendations, afterSale: false)
+                        NextLoads(dock: dock, advice: desk.advice, afterSale: false)
                     }
                 }
             }
@@ -371,7 +371,7 @@ struct FreightJobsView: View {
                         }
                     }
                 } else {
-                    NextLoads(dock: dock, plans: desk.recommendations, afterSale: false)
+                    NextLoads(dock: dock, advice: desk.advice, afterSale: false)
                 }
             }.id(current?.id)
         }

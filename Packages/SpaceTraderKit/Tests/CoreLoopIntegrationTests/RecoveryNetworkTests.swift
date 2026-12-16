@@ -151,6 +151,8 @@ struct RecoveryNetworkTests {
         let returnLoad = try #require(desk.recommendations.first)
         #expect(returnLoad.offer == nil)
         #expect(returnLoad.waitSeconds > 0)
+        let immediate = desk.advice(using: desk.jobs).shortlist(.spot, immediate: true)
+        #expect(immediate.allSatisfy { $0.waitSeconds == 0 && $0.forecast.net <= 0 })
         #expect(returnLoad.forecast.net > 0)
         #expect(returnLoad.purchases.first?.commodity == CommodityID(rawValue: "commodity.machinery"))
         #expect(returnLoad.purchases.first?.quantity == 6)

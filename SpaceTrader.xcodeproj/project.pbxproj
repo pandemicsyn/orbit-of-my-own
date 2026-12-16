@@ -25,6 +25,9 @@
 		43643539F6F84B80834E1D66 /* CaptainLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D418AFD37942C09B9A06F1 /* CaptainLibraryTests.swift */; };
 		A00000000000000000000266 /* PortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000166 /* PortTests.swift */; };
 		A00000000000000000000206 /* GameStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000108 /* GameStore.swift */; };
+		FF043A8BC8FE89BCE3F88285 /* ReturnReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FA419BA1794FDB62FF1D462 /* ReturnReport.swift */; };
+		12D138A529C2A500F0B0D32F /* CareerCheckpoints.swift in Sources */ = {isa = PBXBuildFile; fileRef = 803C9BAE46A787D201622C6A /* CareerCheckpoints.swift */; };
+		944B47C0EAAED86C3661E18C /* GameTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76EFAEDF047C9125296AD2E7 /* GameTimeline.swift */; };
 		E0434A15DFD34C3CBC7CC9D9 /* CaptainLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AE1A146C66544DF8A70ADA9 /* CaptainLibrary.swift */; };
 		A38CD73FE0C2490C39A1CC15 /* WireSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4E1724F7B5A991615791434 /* WireSocket.swift */; };
 		A1AAA0BA87B3FEDE303EC401 /* OrbitMCP.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F557B61C9DF06B60E262FA /* OrbitMCP.swift */; };
@@ -143,6 +146,9 @@
 		A00000000000000000000106 /* An Orbit of My Own.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "An Orbit of My Own.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000107 /* SpaceTraderTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpaceTraderTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000108 /* GameStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStore.swift; sourceTree = "<group>"; };
+		9FA419BA1794FDB62FF1D462 /* ReturnReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReturnReport.swift; sourceTree = "<group>"; };
+		803C9BAE46A787D201622C6A /* CareerCheckpoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CareerCheckpoints.swift; sourceTree = "<group>"; };
+		76EFAEDF047C9125296AD2E7 /* GameTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameTimeline.swift; sourceTree = "<group>"; };
 		5AE1A146C66544DF8A70ADA9 /* CaptainLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptainLibrary.swift; sourceTree = "<group>"; };
 		D4E1724F7B5A991615791434 /* WireSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireSocket.swift; sourceTree = "<group>"; };
 		F6F557B61C9DF06B60E262FA /* OrbitMCP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMCP.swift; sourceTree = "<group>"; };
@@ -303,6 +309,9 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000108 /* GameStore.swift */,
+				9FA419BA1794FDB62FF1D462 /* ReturnReport.swift */,
+				803C9BAE46A787D201622C6A /* CareerCheckpoints.swift */,
+				76EFAEDF047C9125296AD2E7 /* GameTimeline.swift */,
 				5AE1A146C66544DF8A70ADA9 /* CaptainLibrary.swift */,
 				D4E1724F7B5A991615791434 /* WireSocket.swift */,
 				F6F557B61C9DF06B60E262FA /* OrbitMCP.swift */,
@@ -531,6 +540,9 @@
 				D00000000000000000000203 /* SoundPanel.swift in Sources */,
 				D00000000000000000000204 /* DockSound.swift in Sources */,
 				A00000000000000000000206 /* GameStore.swift in Sources */,
+				FF043A8BC8FE89BCE3F88285 /* ReturnReport.swift in Sources */,
+				12D138A529C2A500F0B0D32F /* CareerCheckpoints.swift in Sources */,
+				944B47C0EAAED86C3661E18C /* GameTimeline.swift in Sources */,
 				E0434A15DFD34C3CBC7CC9D9 /* CaptainLibrary.swift in Sources */,
 				A38CD73FE0C2490C39A1CC15 /* WireSocket.swift in Sources */,
 				A1AAA0BA87B3FEDE303EC401 /* OrbitMCP.swift in Sources */,

@@ -142,18 +142,18 @@ final class GameSound {
         emit(cue, gain: gain, pan: pan)
     }
 
-    func consume(from old: GameState, to change: CommandTransition, catalog: GameCatalog) {
+    func consume(_ change: CommandTransition, catalog: GameCatalog) {
         if change.result.wasAccepted {
             let next = SoundScene(change.state, catalog)
             if next != scene {
-                if next.paused && !old.isPaused { output.clear() }
+                if next.paused && change.report.contains(.pauseChanged) { output.clear() }
                 if scene?.space != next.space || scene?.paused != next.paused { previewing = false }
                 scene = next
                 update()
             }
         }
         guard !settings.muted, !settings.quiet else { return }
-        for cue in SoundScene.cues(from: old, to: change, catalog: catalog) { emit(cue) }
+        for cue in SoundScene.cues(for: change, catalog: catalog) { emit(cue) }
     }
 
     private func update() {

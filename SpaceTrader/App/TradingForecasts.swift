@@ -22,7 +22,8 @@ final class TradingForecasts {
     private(set) lazy var passengers = PassengerDesk(state: state, catalog: catalog, planner: planner)
     private(set) lazy var departures = passengers.departures
     private(set) lazy var jobs = freight.jobs
-    private(set) lazy var recommendations = freight.recommendations(using: jobs)
+    private(set) lazy var advice = freight.advice(using: jobs)
+    private(set) lazy var recommendations = advice.shortlist()
 
     // A dispatch card should only solve its own routes, even when the full
     // board hasn't been opened. Preserve authored offer order across ports.
@@ -47,14 +48,15 @@ final class TradingForecasts {
         return plans
     }
 
-    private var sold: (journey: JourneyID, plans: [LoadPlan])?
-    func afterSelling(_ journey: JourneyID, preview: () -> CommandTransition) -> [LoadPlan] {
-        if let sold, sold.journey == journey { return sold.plans }
+    private var sold: (journey: JourneyID, advice: TradeAdvice)?
+    func afterSelling(_ journey: JourneyID, preview: () -> CommandTransition) -> TradeAdvice {
+        if let sold, sold.journey == journey { return sold.advice }
         let result = preview()
-        guard result.result.wasAccepted else { return [] }
-        let plans = FreightDesk(state: result.state, catalog: catalog, planner: planner).recommendations
-        sold = (journey, plans)
-        return plans
+        guard result.result.wasAccepted else { return TradeAdvice([], ledger: state.ledger) }
+        let desk = FreightDesk(state: result.state, catalog: catalog, planner: planner)
+        let advice = desk.advice(using: desk.jobs)
+        sold = (journey, advice)
+        return advice
     }
 
     private var draft: FlightProjections?

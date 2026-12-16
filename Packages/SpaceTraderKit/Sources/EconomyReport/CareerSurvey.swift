@@ -559,3 +559,49 @@ func firstFreighter(in career: Playthrough) throws -> (trips: Int, days: Int, ca
     }
     throw ProbeError.inconsistentForecast
 }
+
+/// Follow the first card, including forecast misses. Count two directions
+/// together to catch a desk that sends every origin down one corridor.
+func surveyRecommendations() throws {
+    let immediate = CommandLine.arguments.contains("--immediate")
+    var priority = TradePriority.balanced
+    if let index = CommandLine.arguments.firstIndex(of: "--priority") {
+        guard CommandLine.arguments.indices.contains(index + 1),
+              let selected = TradePriority(rawValue: CommandLine.arguments[index + 1]) else { throw ProbeError.missingContent }
+        priority = selected
+    }
+    var lanes: [String: Int] = [:]
+    var net = 0, days = 0.0, jobs = 0, cabins = 0, losses = 0
+    print("Origin\tSeed\tTrip\tCorridor\tMode\tForecast\tRealized\tDays\tCash")
+    for seed: UInt64 in [1, 31, 812, 998] {
+        for origin in CaptainOrigin.allCases {
+            var (game, _) = try launchCareer(origin: origin, seed: seed)
+            for trip in 2...25 {
+                try game.maintain(track: .freight, reserve: 1_150)
+                let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: navigation)
+                let start = game.state.currentTime
+                guard let plan = desk.advice(using: desk.jobs).shortlist(priority, immediate: immediate).first, let port = game.state.player.currentStation else {
+                    throw ProbeError.missingContent
+                }
+                let lane = [port.rawValue, plan.destination.rawValue].sorted().joined(separator: "/")
+                let mode = plan.offer != nil ? "freight" : plan.cabin != nil ? "cabin" : "spot"
+                try game.execute(plan)
+                guard let receipt = game.state.ledger.latest else { throw ProbeError.missingContent }
+                let elapsed = Double(game.state.currentTime.elapsedSeconds - start.elapsedSeconds) / Double(day)
+                days += elapsed
+                net += receipt.realizedNet
+                if receipt.realizedNet <= 0 { losses += 1 }
+                lanes[lane, default: 0] += 1
+                jobs += plan.offer == nil ? 0 : 1
+                cabins += plan.cabin == nil ? 0 : 1
+                print([origin.rawValue, String(seed), String(trip), lane, mode, String(plan.forecast.net),
+                       String(receipt.realizedNet), String(elapsed), String(game.state.player.credits)].joined(separator: "\t"))
+            }
+        }
+    }
+    let total = lanes.values.reduce(0, +)
+    let leader = lanes.keys.sorted().max { lanes[$0]! < lanes[$1]! }!
+    print("Top corridor \(leader) · \(lanes[leader]!)/\(total) trips across \(lanes.count) corridors")
+    print("Freight \(jobs) · Cabins \(cabins) · Spot \(total - jobs - cabins) · Nonpositive \(losses)")
+    print("Realized \(net) cr · \(net / total) cr/trip · \(String(format: "%.2f", Double(net) / days)) cr/day")
+}

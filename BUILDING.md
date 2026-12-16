@@ -40,6 +40,7 @@ Run the read-only [economy scenarios](ECONOMY_PLAN.md) from the repository root.
 ```sh
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --network --ships --events
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --recommendations
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --earnings
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --passengers
@@ -47,6 +48,8 @@ swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --ship
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --builders
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --settlements
 ```
+
+Use [`--recommendations`](ECONOMY_PLAN.md#comparing-the-next-loads) to test the first card across all six backgrounds. The optional `--priority` takes `balanced`, `daily`, `perTrip` or `spot`. Add `--immediate` to exclude waits. Track the number of nonpositive trips and compare realized earnings with the forecast. The probe deliberately takes the top card even during a shortage.
 
 The [career report](SHIP_PROGRESSION.md) starts with an issued license and plays through real dealer visits. Add `--worlds 10` to `--progression` for all six backgrounds, five strategies and seeds 1–10. To replay just one world, use `--worlds 1 --first-seed 7`. Expect a longer run for the full set. The tab-separated output includes trips since the last purchase, lifetime paid trips, days and cash after trade-in. A Wire bulletin between launch and arrival can change what a spot buyer pays.
 

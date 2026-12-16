@@ -88,6 +88,36 @@ private struct Run {
 }
 
 struct FreightVoyageTests {
+    @Test
+    func rankingDoesNotRewritePricesAndTheDeskCanPutASpotLoadAheadOfAJob() throws {
+        var run = Run()
+        try run.load()
+        try run.sign()
+        try run.arrive()
+        let snapshot = run.state
+        let desk = FreightDesk(state: snapshot, catalog: run.catalog, planner: planner)
+        let advice = desk.advice(using: desk.jobs)
+        let spot = advice.shortlist(.spot)
+        let daily = try #require(advice.shortlist(.daily).first)
+        let payout = try #require(advice.shortlist(.perTrip).first)
+        #expect(!spot.isEmpty && spot.allSatisfy { $0.isSpot && $0.affordable })
+        #expect(advice.shortlist() == desk.recommendations)
+        #expect(advice.shortlist().contains { $0.isSpot && $0.forecast.net > 0 })
+        #expect(payout.forecast.net == advice.candidates.map(\.forecast.net).max())
+        #expect(daily.forecast.ratePerDay == advice.candidates.map(\.forecast.ratePerDay).max())
+        #expect(payout.forecast.net > daily.forecast.net)
+        #expect(daily.forecast.ratePerDay > payout.forecast.ratePerDay)
+        for priority in TradePriority.allCases {
+            let plans = advice.shortlist(priority)
+            #expect(plans == advice.shortlist(priority))
+            let immediate = advice.shortlist(priority, immediate: true)
+            #expect(!immediate.isEmpty && immediate.allSatisfy { $0.waitSeconds == 0 })
+            #expect(Set(plans.map(\.destination)).count == 2)
+            #expect(plans.allSatisfy { advice.candidates.contains($0) && $0.outlay <= snapshot.player.credits })
+        }
+        #expect(run.state == snapshot)
+    }
+
     @Test(arguments: BurnProfile.allCases)
     func starterQuoteSettlementAndSaveAgree(_ profile: BurnProfile) throws {
         var run = Run()
@@ -367,7 +397,8 @@ struct LedgerAndFittingTests {
         try run.arrive()
         run.reject(.refit(.auxiliaryTank, ship: run.ship), .fittingLocked)
         let desk = FreightDesk(state: run.state, catalog: run.catalog, planner: planner)
-        let options = desk.recommendations
+        let advice = desk.advice(using: desk.jobs)
+        let options = advice.shortlist(.daily)
         #expect(options.count == 2)
         #expect(Set(options.map(\.destination)) == [ceres, earth])
         #expect(options.allSatisfy { $0.affordable && $0.forecast.net > 0 })

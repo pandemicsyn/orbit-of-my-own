@@ -47,6 +47,21 @@ For another choice at the same berth, compare a [supply run in the Belt](MAIN_BE
 
 After an Economy delivery with no remaining cargo, **Belt Three spares** offers a one-time repair run from Mars. Four Machinery and an Express burn earn 1,234 cr net in the reference run. Delivering in time cuts 120 days from the scheduled Ceres shutdown. **Mine overhaul** remains a separate six-machine order worth 1,231 cr net on Express. **Lunar tug reserve** sends twenty Propellant Cells to Earth-Luna, earning 644 cr net in about 62 days on Standard. The [first ship exchange](SHIPS_AND_STARLINERS.md#the-first-upgrade) uses Economy to Earth-Luna and trades the empty Cicada for a Mule.
 
+### Comparing the next loads
+
+Open **Jobs** or **Ledger → Loads**. Each card shows the destination, elapsed time including waits, estimated net after fuel and cargo costs, credits per day and immediate outlay. A signed buyer locks in the contract price at departure. The price of a spare lot on the spot market may move during the flight. **Leave now** removes future departures. Use it with any ranking.
+
+| Setting | How the desk chooses |
+| --- | --- |
+| Mix | Prefer bookable work. Score 60% by share of the best net and 40% by share of the best rate. After a round trip a new market within 10% may lead if it wins on one of those measures. |
+| Per day | Maximize net divided by elapsed time. Include time before boarding or departure. |
+| Per trip | Maximize total net. A much longer wait can buy a small increase in payout. |
+| Spot | Rank only open-market loads and resale of goods aboard. Balance profit against time. |
+
+[TradeAdvice](Packages/SpaceTraderKit/Sources/GameCore/TradeAdvice.swift) compares funded, feasible quotes and shows a second buyer when one is available. A break-even or losing quote ranks below a profitable one. A full hold after a buyer closes can still get a least-loss exit. No card automatically moves money.
+
+**Beta 15 calibration.** Fly the authored dispatch for each of six origins with seeds 1, 31, 812 and 998. Fit the starter when affordable, keep the same workshop reserve and execute the first card on trips 2 through 25. The [survey](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.swift) counts both directions of a corridor together. The older contract-first ranking chose Ceres–Vesta on 508 of 576 trips. Mix chose it 289 times, used nine corridors, accepted 61 spot loads, and realized 786,182 cr with no losing trips. Per day made 28.94 cr per game day against 25.27 for Mix. These results describe that build and sample. They are not guaranteed returns.
+
 ## Trading while away
 
 Open **Orders** (⌘O) to [schedule a trip](BUILDING.md#scheduled-trading-checks), or take the current proposal from **Plan flight → Schedule route**. The flight plan uses the ship you’re aboard. It can wait for an efficient window, buy cargo and fuel, deliver a signed load and repeat for up to three legs. A planned job has no reserved buyer until departure. Forecasts include published news only.

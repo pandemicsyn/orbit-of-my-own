@@ -16,8 +16,8 @@ Build a fortune, acquire every ship and keep a reason to take the next trip. Tra
 
 ### Release order
 
-1. **[Ongoing Game Master](ORBIT_EVOLUTION_ROADMAP.md#7-offer-an-optional-ongoing-game-master).** One optional agreement per career. Give the captain control of pace, themes, intensity, agent access and cost. Preserve signed work and permanent decisions.
-2. **Simulation and recommendations.** Give saves, menus, sound and the offline recap one account of what happened. Separate the game session from the view and score alternatives by what the captain wants to achieve. Check the first 25 trips across all backgrounds.
+1. **Shipped in beta 14 · [Ongoing Game Master](ORBIT_EVOLUTION_ROADMAP.md#7-offer-an-optional-ongoing-game-master).** One optional agreement per career. Give the captain control of pace, themes, intensity, agent access and cost. Preserve signed work and permanent decisions.
+2. **Beta 15 · [Simulation and recommendations](CORE_LOOP_SPEC.md#simulation-reports).** A command and an offline catch-up report the same milestones. Compare jobs, passenger fares and spot trades by net per trip or per game day. [Replay the first 25 trips](ECONOMY_PLAN.md#comparing-the-next-loads) across all backgrounds.
 3. **A solo trading business.** Make a regular run worth learning, then let captains leave standing instructions with a budget, a profit floor and a clear stop. Track the cost of a round trip. Follow a food shipment from Earth and a shipment of silicon and metals from the Belt to a chip works on Mars. Define goods, recipes, ports and customers in validated data so new supply chains can join the same economy.
 4. **Career and [flight deck](FLIGHT_DECK.md).** Collect models, save for a target hull and build net worth. Teach specialist work with paid qualifying runs. Keep previously earned ships useful. Use three bridges sized for the vessel with instruments that reflect the actual job.
 5. **Outer ports and gas carriers.** Extend the Jovian market at Callisto with Saturn and Neptune trade. Give a gas carrier an expensive cryogenic hold, paying return freight, a local fuel supply and a path back to ordinary work.

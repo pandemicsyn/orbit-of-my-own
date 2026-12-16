@@ -225,7 +225,7 @@ public struct FreightDesk: Sendable {
         // A buyer can close while a load is in transit. A full hold
         // rules out buying more, but we can still find another bidder
         // for the existing lots, even when the least loss is a loss.
-        if plans.isEmpty && !ship.lots.isEmpty {
+        if !ship.lots.isEmpty {
             for flight in flights {
                 if let plan = try? state.loadPlan(for: flight, buying: [:], catalog: catalog, planner: planner),
                    plan.affordable, !plan.forecast.manifest.forecastSales.isEmpty {
@@ -236,23 +236,10 @@ public struct FreightDesk: Sendable {
         return plans
     }
 
-    public var recommendations: [LoadPlan] { recommendations(using: jobs) }
+    public var recommendations: [LoadPlan] { advice(using: jobs).shortlist() }
 
-    /// Reuse the jobs already evaluated for this desk's market and departure time.
-    public func recommendations(using jobs: [JobPreview]) -> [LoadPlan] {
-        // Feature the viable signed work first so the short and long jobs
-        // at Mars remain visible as live spot estimates change underfoot.
-        let options = singleLoads(using: jobs).sorted(by: Self.preferred)
-        let signed = options.filter { ($0.cabin != nil || ($0.offer != nil && $0.waitSeconds == 0)) && $0.forecast.net > 0 }
-        var seen: Set<StationID> = []
-        let buyers = (signed + options).filter { seen.insert($0.destination).inserted }
-        if buyers.count >= 2 || options.count < 2 { return Array(buyers.prefix(2)) }
-        guard let first = buyers.first else { return [] }
-        let alternate = options.first {
-            $0.purchases != first.purchases || $0.offer != first.offer || $0.cabin != first.cabin ||
-                $0.forecast.quote.burnProfile != first.forecast.quote.burnProfile
-        }
-        return [first] + [alternate].compactMap { $0 }
+    public func advice(using jobs: [JobPreview]) -> TradeAdvice {
+        TradeAdvice(singleLoads(using: jobs), ledger: state.ledger)
     }
 
     private static func distinctBuyers(_ plans: [LoadPlan]) -> [LoadPlan] {
@@ -265,9 +252,7 @@ public struct FreightDesk: Sendable {
         if (a.forecast.net > 0) != (b.forecast.net > 0) { return a.forecast.net > 0 }
         // Next-shift seats can be reserved immediately. Their quoted rate
         // already includes time spent waiting for check-in.
-        let readyA = a.waitSeconds == 0 || a.cabin != nil
-        let readyB = b.waitSeconds == 0 || b.cabin != nil
-        if readyA != readyB { return readyA }
+        if a.readyToBook != b.readyToBook { return a.readyToBook }
         if a.forecast.net <= 0 && a.forecast.net != b.forecast.net { return a.forecast.net > b.forecast.net }
         return a.forecast.ratePerDay > b.forecast.ratePerDay
     }

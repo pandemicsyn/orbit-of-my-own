@@ -342,10 +342,10 @@ struct VoyageLedgerView: View {
 
     private func nextLeg(_ report: ArrivalReport) -> some View {
         let afterSale = !report.bids.isEmpty && !keeping
-        let plans = afterSale ? dock.desk.afterSelling(report.id) {
+        let advice = afterSale ? dock.desk.afterSelling(report.id) {
             dock.store.preview(report.sale)
-        } : dock.desk.recommendations
-        return NextLoads(dock: dock, plans: plans, afterSale: afterSale, keeping: keeping && report.aboard > 0)
+        } : dock.desk.advice
+        return NextLoads(dock: dock, advice: advice, afterSale: afterSale, keeping: keeping && report.aboard > 0)
     }
 
     private var cashFlow: some View {
@@ -373,60 +373,129 @@ struct CaptainCashFlow: View {
     }
 }
 
+private extension TradePriority {
+    var label: String {
+        switch self {
+        case .balanced: "Mix"
+        case .daily: "Per day"
+        case .perTrip: "Per trip"
+        case .spot: "Spot"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .balanced: "Balances net per trip and per day. Close calls can favor a new market."
+        case .daily: "Highest net per day, including the wait to depart."
+        case .perTrip: "Largest payout after cargo costs and fuel."
+        case .spot: "Open market only. Bids may change before you land."
+        }
+    }
+}
+
 struct NextLoads: View {
     let dock: Dock
-    let plans: [LoadPlan]
+    let advice: TradeAdvice
     let afterSale: Bool
     var keeping = false
+    @AppStorage("orbit.trade.priority") private var priority = TradePriority.balanced
+    @AppStorage("orbit.trade.immediate") private var immediate = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            SectionLabel("Next loads", detail: afterSale ? "After cargo sale" : keeping ? "Keeping cargo" : "Fuel budgeted")
+        let plans = advice.shortlist(priority, immediate: immediate)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                SectionLabel("Next loads")
+                Toggle("Leave now", isOn: $immediate)
+                    .font(.callout).fixedSize().tint(PortPalette.brass)
+                    .accessibilityHint("Only show departures without a wait")
+                    .accessibilityIdentifier("trading.immediate")
+            }
+            Picker("Rank loads by", selection: $priority) {
+                ForEach(TradePriority.allCases, id: \.self) { option in
+                    Text(option.label).tag(option)
+                }
+            }
+            .pickerStyle(.segmented).labelsHidden().selectionSound(priority)
+            .accessibilityIdentifier("trading.priority")
+            Text(priority.explanation)
+                .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
             if afterSale {
                 Text("Preview only. Sell the quoted cargo or choose Keep aboard to plan your next flight.")
-                    .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
+                    .font(.system(size: 13)).foregroundStyle(PortPalette.brass)
+            } else if keeping {
+                Text("Keeping cargo aboard").font(.caption.bold()).foregroundStyle(PortPalette.brass)
             }
             if plans.isEmpty {
-                Text("No new load fits the hold and fuel budget. Check the cargo already aboard or visit the pump.")
-                    .font(.callout).foregroundStyle(PortPalette.secondaryInk)
-                Button("Visit ship") { dock.service(.cargo) }.buttonStyle(StationKeyStyle())
+                if immediate && !advice.shortlist(priority).isEmpty {
+                    Text("The next feasible load requires a wait.").font(.callout)
+                    Button("Include later departures") { immediate = false }.buttonStyle(StationKeyStyle())
+                } else if priority == .spot && !advice.candidates.isEmpty {
+                    Text("No spot load fits. Check contracts or cabin fares.").font(.callout)
+                    Button("See all work") { priority = .balanced }.buttonStyle(StationKeyStyle())
+                } else {
+                    Text("No load fits the hold and fuel budget. Check the cargo aboard or visit the pump.")
+                        .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                    Button("Visit ship") { dock.service(.cargo) }.buttonStyle(StationKeyStyle())
+                }
             }
-            ForEach(Array(plans.enumerated()), id: \.offset) { _, plan in
+            ForEach(Array(plans.enumerated()), id: \.offset) { index, plan in
                 DockRule()
                 if afterSale {
                     summary(plan)
                 } else {
                     Button { dock.plan(PlannerIntent(plan)) } label: {
                         summary(plan)
-                    }.buttonStyle(.plain)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("trading.load.\(index)")
+                    .accessibilityHint("Review the quote in Flight Plan")
                 }
             }
         }.padding(16)
     }
 
     private func summary(_ plan: LoadPlan) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(dock.catalog.portName(plan.destination)).font(.system(size: 17, weight: .bold))
-                Spacer()
-                Text(plan.forecast.net.netText)
-                    .font(.system(size: 15, weight: .bold, design: .monospaced))
-                    .foregroundStyle(plan.forecast.net.netColor)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                if let icon = dock.catalog.stations[plan.destination]?.visualIdentity.mapIconAssetName {
+                    Image(icon).resizable().interpolation(.none).scaledToFit().frame(width: 34, height: 34)
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(dock.catalog.portName(plan.destination)).font(.system(size: 16, weight: .bold))
+                    Text(GameTimeText.interval(plan.forecast.elapsedSeconds))
+                        .font(.system(size: 12, design: .monospaced)).foregroundStyle(PortPalette.secondaryInk)
+                }
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(plan.forecast.net.netText)
+                        .font(.system(size: 15, weight: .bold, design: .monospaced))
+                        .foregroundStyle(plan.forecast.net.netColor)
+                    Text(plan.forecast.ratePerDay.rateText)
+                        .font(.system(size: 12, design: .monospaced)).foregroundStyle(PortPalette.secondaryInk)
+                }.fixedSize(horizontal: true, vertical: false)
                 if !afterSale { Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass) }
             }
             if let purchase = plan.purchases.first {
-                Text("Load \(purchase.quantity) × \(dock.catalog.good(purchase.commodity)) · \(plan.cost.credits)")
+                Text("Load \(purchase.quantity) × \(dock.catalog.good(purchase.commodity)) · \(plan.outlay.credits) up front")
                     .font(.callout)
             } else if let cabin = plan.cabin {
                 Text("\(cabin.seatLabel) · \(cabin.baggageLabel)").font(.callout)
             } else if plan.offer == nil {
                 Text("Find a buyer for cargo aboard").font(.callout)
             }
-            Text("\(plan.offer?.lane.name ?? (plan.cabin == nil ? "Spot" : "Cabin")) · \(plan.forecast.quote.burnProfile.rawValue.capitalized) · \(plan.forecast.ratePerDay.rateText)")
+            Text("\(plan.offer?.lane.name ?? (plan.cabin == nil ? "Spot estimate" : "Cabin")) · \(plan.forecast.quote.burnProfile.rawValue.capitalized)")
                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
             if plan.waitSeconds > 0 {
                 Text("Wait \(GameTimeText.interval(plan.waitSeconds)) before departure")
                     .font(.caption).foregroundStyle(PortPalette.brass)
+            }
+            if plan.forecast.net <= 0 {
+                Text(plan.forecast.net < 0 ? "Projected loss" : "Break-even only").font(.caption.bold()).foregroundStyle(PortPalette.warning)
+            } else if plan.forecast.unsold > 0 {
+                Text("\(plan.forecast.unsold) stay aboard at this bid.").font(.caption).foregroundStyle(PortPalette.brass)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())

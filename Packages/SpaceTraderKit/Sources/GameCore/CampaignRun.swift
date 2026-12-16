@@ -201,3 +201,18 @@ extension GameState {
         if !catalog.stories.isEmpty { try beginCampaigns(catalog: catalog) }
     }
 }
+
+public extension GameState {
+    /// Show only published letters. Sort urgent work ahead of the archive.
+    var correspondence: [CampaignRun] {
+        campaigns.filter { !$0.visits.isEmpty }.sorted { lhs, rhs in
+            if let first = lhs.active, let second = rhs.active, first.deadline != second.deadline {
+                return first.deadline < second.deadline
+            }
+            if (lhs.active != nil) != (rhs.active != nil) { return lhs.active != nil }
+            let left = lhs.visits.last?.decision?.at ?? lhs.eligibleAt
+            let right = rhs.visits.last?.decision?.at ?? rhs.eligibleAt
+            return left == right ? lhs.id < rhs.id : left > right
+        }
+    }
+}

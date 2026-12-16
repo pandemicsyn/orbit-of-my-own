@@ -121,6 +121,16 @@ Settle at the exact intercept after production and before posting new demand. Th
 
 Merge the eight most recent voyage and shift receipts by arrival time, then show the last eight in chronological order. Omit commercial tickets, which are personal transport expenses. The register uses each ship’s career record. Trade-ins can leave a past voyage in the chart after its ship leaves the register.
 
+### Simulation reports
+
+Each successful [command](Packages/SpaceTraderKit/Sources/GameCore/CoreLoopCommandHandler.swift) produces a state, a receipt and a [report](Packages/SpaceTraderKit/Sources/GameCore/SimulationReport.swift) after reservations and watches have settled. A rejected transaction keeps the old state and an empty report. A preview returns the same values without sending notifications or writing a file.
+
+- Keep every journey, ticket and tender arrival in chronological order. Read new order messages from the bounded captain’s log. Coalesce other changes to a set of signals, including departures, correspondence, local news and the individual settlements that changed.
+- [Offline reconciliation](Packages/SpaceTraderKit/Sources/GamePersistence/OfflineReconciler.swift) uses the restored save as its baseline. It includes any dock time left after an interrupted route. Saving that result and reopening at the same wall time emits nothing.
+- [GameTimeline](SpaceTrader/App/GameTimeline.swift) owns the foreground timer, interpolation and window holds. It asks the store to advance the simulation through commands and respects the actual stopping time. The store publishes accepted state and hands important crossings to [CareerCheckpoints](SpaceTrader/App/CareerCheckpoints.swift), which owns the writable slot, recovery copy and error notices.
+- [ReturnReport](SpaceTrader/App/ReturnReport.swift) composes the recap from the saved and final snapshots. Audio chooses one cue independently. An order stop takes priority over a purchase, departure or price alert. Silencing the game cannot affect progress or the recap.
+- [TradingForecasts](SpaceTrader/App/TradingForecasts.swift) owns one read-only set of opportunities per revision and a separate set for a previewed arrival sale. Ranking them again requires no new orders or orbit calculations. A successful edit invalidates both.
+
 ### Public cabin service
 
 [Passenger routes](Packages/SpaceTraderKit/Sources/GameContent/PassengerRoutes.swift) use the port, world seed, current shift and live events to post groups. Each has a contact, purpose, seat and luggage requirements, check-in window, fare and early bonus. A quiet gate can open with a relief crew due on the next shift. A port's only local connection always has an immediate posting. The ship and wallet affect feasibility, never the posted price.

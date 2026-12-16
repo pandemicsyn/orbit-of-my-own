@@ -49,7 +49,7 @@ struct OrderTestRun {
         let reply = engine.transition(for: command, from: state, catalog: catalog)
         #expect(!reply.result.wasAccepted, sourceLocation: location)
         #expect(reply.state == state, sourceLocation: location)
-        #expect(reply.events.isEmpty, sourceLocation: location)
+        #expect(reply.report == SimulationReport(), sourceLocation: location)
     }
 
     func sleep(_ seconds: Int64 = 28_800, cap: Int64? = nil) throws -> OfflineReconciliationSummary {
@@ -80,6 +80,26 @@ struct OrderTestRun {
 }
 
 struct ScheduledTradingTests {
+    @Test func ordinaryTicksDoNotCheckpointAndOfflineNoticesMatchTheAuthoritativeAdvance() throws {
+        var game = try OrderTestRun()
+        let quiet = try game.send(.advanceTime(to: GameTime(elapsedSeconds: game.now.elapsedSeconds + 1)))
+        #expect(quiet.report.signals == [.clockChanged])
+        #expect(!quiet.report.needsCheckpoint && !quiet.report.warrantsSummary)
+        game.reject(.cancelOrders)
+        let leg = try game.first(wait: 3)
+        let authorization = try game.send(.schedule(.route([leg]), ship: game.ship))
+        #expect(authorization.report.reported(.approved))
+        #expect(authorization.report.resetsClock && authorization.report.needsCheckpoint)
+        let overnight = try game.sleep()
+        let advance = try game.send(.advanceTime(to: .zero.addingDays(10_000)))
+        #expect(overnight.report == advance.report)
+        #expect(advance.report.arrivals.count == 1)
+        #expect(advance.report.notices.map(\.kind) == [.arrived, .departed])
+        #expect(advance.report.contains(.ordersChanged) && advance.report.contains(.pauseChanged))
+        #expect(advance.report.needsCheckpoint && advance.report.warrantsSummary)
+        #expect(try game.sleep().report == SimulationReport())
+    }
+
     @Test func aFittedShipKeepsItsCrewRecordAndWearOfflineExactlyOnce() throws {
         var game = try OrderTestRun(origin: .ownName)
         try game.send(.customize(ship: game.ship, name: "Firefly", livery: .solar))

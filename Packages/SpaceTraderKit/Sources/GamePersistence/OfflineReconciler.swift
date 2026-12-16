@@ -29,7 +29,8 @@ public struct OfflineReconciliationSummary: Equatable, Sendable {
     public var elapsedRealSeconds: Int64
     public var advancedGameSeconds: Int64
     public var wasCapped: Bool
-    public var events: [GameEvent]
+    public var report: SimulationReport
+    public var events: [GameEvent] { report.arrivals }
     public var envelope: SaveEnvelope
     public var catalog: GameCatalog
 
@@ -39,14 +40,14 @@ public struct OfflineReconciliationSummary: Equatable, Sendable {
         elapsedRealSeconds: Int64,
         advancedGameSeconds: Int64,
         wasCapped: Bool,
-        events: [GameEvent],
+        report: SimulationReport,
         envelope: SaveEnvelope,
         catalog: GameCatalog
     ) {
         self.elapsedRealSeconds = elapsedRealSeconds
         self.advancedGameSeconds = advancedGameSeconds
         self.wasCapped = wasCapped
-        self.events = events
+        self.report = report
         self.envelope = envelope
         self.catalog = catalog
     }
@@ -133,7 +134,7 @@ public struct OfflineReconciler: Sendable {
                 elapsedRealSeconds: elapsedRealSeconds,
                 advancedGameSeconds: 0,
                 wasCapped: wasCapped,
-                events: [],
+                report: SimulationReport(),
                 envelope: SaveEnvelope(
                     savedAtUnixSeconds: checkpointUnixSeconds,
                     state: saved, catalog: catalog
@@ -159,6 +160,7 @@ public struct OfflineReconciler: Sendable {
         }
 
         var final = transition.state
+        var arrivals = transition.events
         var capped = wasCapped && !final.isPaused
         if let remainder = schedule.dockRemainder(after: final, elapsed: elapsedRealSeconds, rate: gameSecondsPerRealSecond,
                                                   limit: maxOfflineGameSeconds ?? .max) {
@@ -167,6 +169,7 @@ public struct OfflineReconciler: Sendable {
                 let idle = commandHandler.transition(for: .advanceTime(to: remainder.target), from: final, catalog: catalog)
                 if case .rejected(let issue) = idle.result { throw OfflineReconciliationError.commandRejected(issue) }
                 final = idle.state
+                arrivals.append(contentsOf: idle.events)
             }
         }
         return OfflineReconciliationSummary(
@@ -175,7 +178,7 @@ public struct OfflineReconciler: Sendable {
                 later: final.currentTime.elapsedSeconds, earlier: schedule.now.elapsedSeconds
             ),
             wasCapped: capped,
-            events: transition.events,
+            report: SimulationReport(from: saved, to: final, arrivals: arrivals, catalog: catalog),
             envelope: SaveEnvelope(
                 savedAtUnixSeconds: checkpointUnixSeconds,
                 state: final, catalog: catalog

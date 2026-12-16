@@ -142,7 +142,7 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 transition.state.orders.revision = nil
             }
             transition.state.checkWatches(catalog: catalog)
-            transition.events = events
+            transition.report = SimulationReport(from: state, to: transition.state, arrivals: events, catalog: catalog)
         }
         return transition
     }
