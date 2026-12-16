@@ -228,8 +228,8 @@ The [career report](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.s
 | --- | ---: | ---: | ---: | ---: |
 | Mule | 26 | 27 | 25 | 21,901 cr |
 | Caravel | 94 | 77 | 73 | 17,724 cr |
-| Gantry | 226 | 205 | 168 | 14,766 cr |
-| Massif | 551 | 481 | 373 | 27,419 cr |
+| Gantry | 385 | 359 | 303 | 21,769 cr |
+| Massif | 1,199 | 1,040 | 795 | 24,196 cr |
 
 Compare this example with the [multi-world medians and class plan](SHIP_PROGRESSION.md). The Swift can reach a new Caravel in less elapsed time even when it takes many more paid trips. Standby, liner travel and buying a hull do not create paid trips. A separate [career test](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/MerchantCareerTests.swift) keeps a packet, pays to return to it by Starliner and completes a private charter.
 

@@ -7,10 +7,49 @@ import OrbitalMechanics
 /// Comparable careers start with an issued ship and the same world seed.
 /// All trips, workshop visits and local trades go through the command handler.
 enum CareerTrack: String, CaseIterable {
-    case freight, single, stock, used, courier
+    case freight, single, stock, used, courier, gas, passenger
+
+    var targets: [String] {
+        switch self {
+        case .courier: ["swift", "caravel"]
+        case .gas: ["mule", "caravel", "narwhal", "leviathan"]
+        case .passenger: ["tern", "manta", "leviathan"]
+        case .freight, .single, .stock, .used: ["mule", "caravel", "gantry", "massif"]
+        }
+    }
 }
 
 private let navigation = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
+
+/// Measure the same itinerary under two play styles. This clock only observes
+/// elapsed game time. It never advances the simulation or gates purchases.
+private struct CareerClock {
+    // Rotate each block so the same direction on a two-port line doesn't
+    // always get the speedup. Each block has a 50/20/20/10 percent split.
+    private static let speeds = [1, 4, 10, 1, 1, 100, 1, 10, 4, 1]
+    private static let secondsPerStop = 15
+    private var last: GameTime
+    private var stops = 0
+    private var normalSeconds = 0.0
+    private var mixedSeconds = 0.0
+
+    init(start: GameTime) { last = start }
+
+    mutating func arrive(at time: GameTime) {
+        let seconds = Double(time.elapsedSeconds - last.elapsedSeconds) / Double(day)
+        let block = stops / Self.speeds.count
+        let speed = Self.speeds[(stops + block) % Self.speeds.count]
+        normalSeconds += seconds
+        mixedSeconds += seconds / Double(speed)
+        last = time
+        stops += 1
+    }
+
+    var hours: [String] {
+        [normalSeconds, mixedSeconds, mixedSeconds + Double(stops * Self.secondsPerStop)]
+            .map { String(format: "%.3f", $0 / 3_600) }
+    }
+}
 
 private extension ShipHullDefinition {
     /// Prefer the largest frame for cargo builders, otherwise use the
@@ -25,6 +64,10 @@ private struct PurchaseGoal {
     let reserve: Int
     let track: CareerTrack
     var leaseOnly = false
+
+    // Keep both passenger ships. The captain can leave one at a terminal
+    // and take a Starliner to the next dealer with no trade credit.
+    var keepShip: Bool { track == .passenger && hull.tier != .small }
 
     func listing(in game: Playthrough, at port: StationID) -> UsedShip? {
         game.state.usedShips(at: port, catalog: game.catalog).first {
@@ -48,8 +91,12 @@ private struct PurchaseGoal {
     }
 
     func quote(_ game: Playthrough) throws -> ShipPurchase? {
-        guard let port = game.state.player.currentStation, canTrade(game, at: port),
-              game.state.player.boardedShip?.lots.isEmpty == true else { return nil }
+        guard let port = game.state.player.currentStation else { return nil }
+        if keepShip {
+            guard let list = price(in: game, at: port), game.state.player.credits >= list + reserve else { return nil }
+            return try game.state.purchaseQuote(for: hull.id, catalog: game.catalog)
+        }
+        guard canTrade(game, at: port), game.state.player.boardedShip?.lots.isEmpty == true else { return nil }
         if track == .used {
             guard let item = listing(in: game, at: port) else {
                 throw ProbeError.missingContent
@@ -82,7 +129,38 @@ extension Playthrough {
         }
     }
 
+    /// Count a quiet gate as waiting on the next departure, not a flight.
+    fileprivate mutating func flyNextFare() throws {
+        for _ in 0..<20 {
+            let desk = PassengerDesk(state: state, catalog: catalog, planner: navigation)
+            if let plan = desk.departures.compactMap(\.best).first(where: { $0.affordable }) {
+                return try carry(plan)
+            }
+            guard let shift = desk.offers.first?.nextShift, shift > state.currentTime else { break }
+            try send(.advanceTime(to: shift))
+        }
+        throw ProbeError.missingContent
+    }
+
     fileprivate mutating func earn(toward goal: PurchaseGoal) throws {
+        // Take real cell deliveries for the final tank endorsement whenever
+        // the hold allows, even on the passenger-led route.
+        if goal.track == .passenger, state.qualifyingRuns(.tank, in: catalog) < 3,
+           let job = FreightDesk(state: state, catalog: catalog, planner: navigation)
+               .jobs.first(where: { $0.offer.commodity == cells && $0.best?.affordable == true })?.best {
+            return try execute(job)
+        }
+        if goal.keepShip {
+            let target = state.purchasePrice(for: goal.hull) + goal.reserve
+            if state.player.credits >= target, let dealer = goal.hull.dealers.first,
+               let ticket = navigation.starlinerOptions(for: state, catalog: catalog)[dealer]?.earliest,
+               !ticket.standby, ticket.balance >= target {
+                try send(.book(ticket))
+                try send(.advanceTime(to: ticket.arrival))
+                return
+            }
+            return try flyNextFare()
+        }
         let desk = FreightDesk(state: state, catalog: catalog, planner: navigation)
         let shops = goal.track == .used ? goal.hull.usedPorts(on: state.currentTime) : goal.hull.factoryPorts(on: state.currentTime)
         if shops.contains(where: { goal.canTrade(self, at: $0) }) {
@@ -127,21 +205,25 @@ private func launchCareer(origin: CaptainOrigin, seed: UInt64) throws -> (Playth
 func surveyCareer(_ track: CareerTrack, origin: CaptainOrigin, seed: UInt64) throws -> Playthrough {
     let (career, start) = try launchCareer(origin: origin, seed: seed)
     var game = career
-    var previous = 0, lastTime = GameContent.newCareer.initialState.currentTime, reserve = 1_150
-    let targets = [(track == .courier ? "swift" : "mule", 3_500), ("caravel", 8_000), ("gantry", 12_000), ("massif", 20_000)]
-    for (name, nextReserve) in targets {
-        guard let target = game.catalog.hulls[ShipHullID(rawValue: "hull." + name)] else { throw ProbeError.missingContent }
-        let goal = PurchaseGoal(hull: target, reserve: nextReserve, track: track)
+    var previous = 0, lastTime = GameContent.newCareer.initialState.currentTime
+    var clock = CareerClock(start: lastTime)
+    clock.arrive(at: game.state.currentTime) // Opening dispatch
+    for name in track.targets {
+        guard let target = game.catalog.hulls[ShipHullID(rawValue: "hull." + name)],
+              let source = game.state.player.boardedShip.flatMap({ game.catalog.hulls[$0.hull] }) else {
+            throw ProbeError.missingContent
+        }
+        let goal = PurchaseGoal(hull: target, reserve: target.tier.workingBalance, track: track)
         var attempts = 0, fitted = 0
         while try goal.quote(game) == nil {
-            try game.maintain(track: track, reserve: reserve)
-            if game.state.player.boardedShip?.installedModules.count == 2 { fitted += 1 }
+            try game.maintain(track: track, reserve: source.tier.workingBalance)
             try game.earn(toward: goal)
+            if game.state.player.boardedShip?.installedModules.count == 2 { fitted += 1 }
+            clock.arrive(at: game.state.currentTime)
             attempts += 1
-            guard attempts < 1_000 else { throw ProbeError.inconsistentForecast }
+            guard attempts < 4_000 else { throw ProbeError.inconsistentForecast }
         }
-        guard let terms = try goal.quote(game), terms.canPurchase, terms.balance >= nextReserve,
-              let source = game.state.player.boardedShip.flatMap({ game.catalog.hulls[$0.hull] }) else {
+        guard let terms = try goal.quote(game), terms.canPurchase, terms.balance >= goal.reserve else {
             throw ProbeError.inconsistentForecast
         }
         try game.send(.purchase(terms))
@@ -150,18 +232,18 @@ func surveyCareer(_ track: CareerTrack, origin: CaptainOrigin, seed: UInt64) thr
         try game.state.checkCaptain(catalog: game.catalog)
         guard trips >= GameState.firstPurchaseTrips, game.state.player.credits == start + game.state.ledger.cash.change,
               game.state.player.activeShip == terms.ship.id else { throw ProbeError.inconsistentForecast }
-        print([track.rawValue, origin.rawValue, String(seed), source.displayName, target.displayName, String(trips - previous),
-               String(trips), String(fitted), String(days), String(terms.price), String(terms.allowance), String(terms.balance)].joined(separator: "\t"))
+        let row = [track.rawValue, origin.rawValue, String(seed), source.displayName, target.displayName, String(trips - previous),
+                   String(trips), String(fitted), String(days), String(terms.price), String(terms.allowance), String(terms.balance)]
+        print((row + clock.hours).joined(separator: "\t"))
         lastTime = game.state.currentTime
         previous = trips
-        reserve = nextReserve
-        if track == .courier && target.tier == .medium { break }
     }
     return game
 }
 
 func surveyProgression() throws {
-    print("Career\tOrigin\tSeed\tFrom\tTo\tPaid trips\tTotal\tBoth slots\tDays\tPrice\tTrade-in\tCash left")
+    print("Career\tOrigin\tSeed\tFrom\tTo\tPaid trips\tTotal\tBoth slots\tDays\tPrice\tTrade-in\tCash left" +
+          "\tTotal 1x hours\tTotal mixed flight hours\tTotal mixed hours with stops")
     var tracks = CareerTrack.allCases
     if let index = CommandLine.arguments.firstIndex(of: "--track") {
         guard CommandLine.arguments.indices.contains(index + 1),
@@ -278,21 +360,14 @@ func surveyPassengerCareer() throws {
         let started = game.state.currentTime.elapsedSeconds
         var trade: (trips: Int, days: Int64, allowance: Int)?
         let target = game.state.purchasePrice(for: jumper) + 8_000
-        var idle = 0
         while game.state.player.credits < target + 1_000 {
             try game.maintain(track: .courier, reserve: 2_000)
             if trade == nil, game.state.player.credits + shuttle.tradeValue(at: 100) >= target,
                let result = try game.exchangeAfterRepositioning(at: dealer, for: jumper, reserve: 8_000) {
                 trade = (game.state.ledger.paidTrips - initial, (result.arrival.elapsedSeconds - started) / day, result.allowance)
             }
-            let desk = PassengerDesk(state: game.state, catalog: game.catalog, planner: navigation)
-            guard game.state.ledger.paidTrips - initial < 400, idle < 20 else { throw ProbeError.inconsistentForecast }
-            if let plan = desk.departures.compactMap(\.best).first(where: { $0.affordable }) {
-                try game.carry(plan)
-            } else if let shift = desk.offers.first?.nextShift {
-                idle += 1
-                try game.send(.advanceTime(to: shift))
-            } else { throw ProbeError.missingContent }
+            guard game.state.ledger.paidTrips - initial < 400 else { throw ProbeError.inconsistentForecast }
+            try game.flyNextFare()
         }
         let trips = game.state.ledger.paidTrips - initial
         let carried = game.state.ledger.passengersCarried - before

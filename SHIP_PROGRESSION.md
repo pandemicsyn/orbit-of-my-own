@@ -8,16 +8,22 @@ Browse the [fifteen ships and their dealers](SHIPS_AND_STARLINERS.md#where-to-bu
 
 The yard checks the quote, license and captain’s funds on both new and secondhand purchases. You can save past a tier, buy used, keep the old ship in port or trade it in locally. A fully equipped ship can carry larger orders, cut its fuel bill or both. That extra income generally makes the next ship affordable sooner. The yard never inspects the mounts to decide whether a captain qualifies.
 
-| Purchase | New list price | Target trips on previous ship | Measured median | Observed range | Median lifetime trips | Cash to keep |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Small · Mule | 21,500 cr | 25 or more | 26 | 25–26 | 26 | 3,500 cr |
-| Medium · Caravel | 142,000 cr | 50 | 49 | 43–59 | 74.5 | 8,000 cr |
-| Large · Gantry | 470,000 cr | 100 | 98 | 89–106 | 174.5 | 12,000 cr |
-| Epic · Massif | 1,610,000 cr | 200 | 199.5 | 170–205 | 372.5 | 20,000 cr |
+The first epic ship is a goal for **roughly 20 hours of play** with a mix of normal flights and fast-forward. There is no timer on a purchase. A captain can earn the money faster by taking shorter jobs, shopping used or running at higher speed. The license requirements below still apply.
 
-The beta 18 survey follows 18 careers across six backgrounds and three seeds, buying new, taking a local trade-in and fitting both mounts as funds and parts allow. The last column is the minimum cash the **test captain** keeps after buying. A player can choose how much to set aside. Price, condition, the captain’s background and the cost of the next load all matter.
+Both test careers start in an issued ship, trade up to a Mule and then a Caravel, and fit both mounts as funds and parts allow. At that point the freight captain buys a Gantry and then a Massif. The gas captain buys a Narwhal and then a Leviathan. Each step trades in the previous hull at its actual condition. The captains keep at least 3,500 cr after a small purchase, 8,000 after a medium, 12,000 after a large and 20,000 after an epic. A player chooses their own reserve.
 
-Reproduce this table with `--progression --worlds 3 --track freight`. Each column has its own median. The revised prices account for higher revenue from the new supply routes. In separate checks every one of the 130 contracts had a profitable flight, and all 576 early recommendations earned positive voyage net.
+| New ship | List price | Trips on previous ship | Lifetime paid trips | Travel at ×1 | Mixed play |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mule | 21,500 cr | 26 | 26 | 31 min | 24 min |
+| Caravel | 142,000 cr | 49 | 74.5 | 1 h 55 min | 1 h 26 min |
+| Gantry | 1,000,000 cr | 227 | 303.5 | 8 h 40 min | 6 h 12 min |
+| Massif | 4,000,000 cr | 493 | 793 | 29 h 47 min | 20 h 18 min |
+| Narwhal | 1,250,000 cr | 290 | 370 | 10 h 22 min | 7 h 24 min |
+| Leviathan | 5,250,000 cr | 574.5 | 939.5 | 32 h 42 min | 22 h 33 min |
+
+Each column is a median over six backgrounds in three worlds. Both time columns start when the captain signs the license. **Mixed play** uses five legs at ×1, two at ×4, two at ×10 and one at ×100 in each group of ten. The sequence rotates to avoid always accelerating the same direction. The report adds 15 real seconds per stop for decisions. This estimate leaves out time spent away at a dock. Standing orders can handle multiple stops without a decision, and Overnight and Long run use slower clocks.
+
+In the 18 fitted freight careers, buying a new Massif took 19.6–20.7 hours of mixed play, including a median 17.0 hours of mixed-speed travel. The previous prices put the same purchase at 9.2 hours. The 18 gas careers reached a new Leviathan in 21.9–23.2 hours, including a median 18.7 hours of travel. To repeat these comparisons with the current catalog, run `--progression --worlds 3` with `--track freight` and `--track gas`.
 
 ## Collecting and qualifying
 
@@ -46,9 +52,9 @@ Training counts from the first paid trip, including earlier careers. Read a qual
 
 ### Keeping all fifteen ships
 
-[One continuous playthrough](Packages/SpaceTraderKit/Sources/EconomyReport/CollectionSurvey.swift) starts as a Dockworker in world 31. The captain trades up to a Massif by paid trip 373, saves a further 3.7 million credits and visits the dealers by Starliner. Three public cabin flights earn the passenger endorsement. After 12 tickets and 658 paid trips, the captain owns all 15 models at once, including replacements for the traded hulls, with 114,573 cr left.
+[One continuous playthrough](Packages/SpaceTraderKit/Sources/EconomyReport/CollectionSurvey.swift) starts as a Dockworker in world 31. The captain trades up to a Massif on paid trip 795, builds a balance of 8,346,500 cr for the other ships and expenses, and visits their dealers by Starliner. Three public cabin flights earn the passenger endorsement. After nine tickets and 1,393 paid trips, the captain owns all 15 models at once, including replacements for the traded hulls, with 111,824 cr left.
 
-A save during a Leviathan run then reloads and finishes four paid legs between Titan and Neptune. All fourteen parked ships retain their location, cargo, condition and fittings. Cash reaches 215,440 cr. Owning every model places no limit on further trading.
+A save during a Leviathan run then reloads and finishes four paid legs between Titan and Neptune. All fourteen parked ships retain their location, cargo, condition and fittings. Cash reaches 212,723 cr. Owning every model places no limit on further trading.
 
 ### Starting a gas service
 
@@ -56,8 +62,8 @@ The [carrier trial](Packages/SpaceTraderKit/Sources/EconomyReport/OuterSurvey.sw
 
 | Carrier | List price | Net per 20 flights | Game days | Net per day |
 | --- | ---: | ---: | ---: | ---: |
-| Narwhal | 510,000 cr | 211,580 cr | 3,844 | 55.66 cr |
-| Leviathan | 1,920,000 cr | 459,628 cr | 6,714 | 68.12 cr |
+| Narwhal | 1,250,000 cr | 211,580 cr | 3,844 | 55.66 cr |
+| Leviathan | 5,250,000 cr | 459,628 cr | 6,714 | 68.12 cr |
 
 The Narwhal covers the line sooner and costs less to put into service. The Leviathan can take seasonal loads beyond its smaller sibling's tank capacity. In both cases, review [the buyer and the return supply](SHIPS_AND_STARLINERS.md#haul-gas-between-titan-and-neptune). The dates, stock and work restrictions can change the outcome.
 
@@ -67,14 +73,14 @@ These comparisons follow the same six backgrounds and three seeds as the purchas
 
 ### How much do upgrades help?
 
-| Buying and fitting strategy | To Mule | To Caravel | To Gantry | To Massif | Total to Massif |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Both mounts, new | 26 | 49 | 98 | 199.5 | 372.5 |
-| Builder mount only, new | 26.5 | 53 | 117.5 | 273.5 | 471.5 |
-| Factory equipment, new | 26 | 68.5 | 121.5 | 322 | 531.5 |
-| Both mounts, used | 26 | 43.5 | 89.5 | 179.5 | 342 |
+| Buying and fitting strategy | To Mule | To Caravel | To Gantry | To Massif | Total paid trips | Mixed play |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both mounts, new | 26 | 49 | 227 | 493 | 793 | 20 h 18 min |
+| Builder mount only, new | 26.5 | 53 | 271 | 677.5 | 1,029.5 | 29 h 18 min |
+| Factory equipment, new | 26 | 68.5 | 286 | 799 | 1,186.5 | 31 h 26 min |
+| Both mounts, used | 26 | 43.5 | 206.5 | 431.5 | 709 | 17 h 58 min |
 
-Each column is a separate median in paid trips. The first purchase takes about the same number of trips in all four groups. Larger jobs open up as a captain fits more cargo gear. Equipping both mounts saved 159 trips to a new Massif compared with flying each ship stock. These captains store removed parts in the local locker. Players can also sell a ship with its equipment attached. Rigging is a one-time expense per mount on that particular ship. See [workshop pricing](SHIPS_AND_STARLINERS.md#builder-systems).
+The first four columns after the strategy count paid trips on each ship before moving up. Each column is a separate median. The first purchase takes about the same number of trips in all four groups. Larger jobs open up as a captain fits more cargo gear. Equipping both mounts cut the median time to a new Massif by just over 11 hours compared with flying each ship stock. These captains store removed parts in the local locker. Players can also sell a ship with its equipment attached. Rigging is a one-time expense per mount on that particular ship. See [workshop pricing](SHIPS_AND_STARLINERS.md#builder-systems).
 
 ### Why the factory takes bulk loads
 
@@ -93,7 +99,7 @@ The Swift costs 23,500 cr. It sells speed to priority mail clients and can take 
 
 The Swift reaches the same purchase in about 28 minutes of travel at ×1. The Mule takes about 93 minutes and asks for far fewer departures. This assumes the next load leaves promptly. A longer flight is an advantage for a captain who checks the game between other activities.
 
-Across the full fitted freight career the median was 47,885 game days, about 13 hours and 18 minutes of travel at ×1. Time browsing at a quiet dock passes at real time. The simulation spans roughly 131 game years, a consideration for future character ages and recurring customers. Keep story timing and elapsed flight time in view when extending the map.
+Across the full fitted freight career, the median time to a Massif spans roughly 294 game years. Browsing at a quiet dock passes at real time. Keep this difference in mind when writing recurring customers and stories that depend on a character’s age.
 
 ## When a model goes out of production
 
@@ -140,7 +146,18 @@ Nine seeded captains sold the spare machine, flew Jo Ibarra’s first charter an
 | Fly the empty Tern to the dealer and trade it in | 103 | 90–109 | 1,645 | 27 min 25 s |
 | Park the Tern and ride a Starliner | 116 | 104–124 | 1,838 | 30 min 38 s |
 
-The trade-in was worth a median 16,844 cr after wear. For captains who kept the shuttle, the median passenger count was 379, the median liner fare was 395 cr and the median cash left after purchase was 9,033 cr. Each captain then flew a profitable Manta service. The Tern needed more departures than the Swift to reach its next ship. The 50-trip target above describes the fitted freight path.
+The trade-in was worth a median 16,844 cr after wear. For captains who kept the shuttle, the median passenger count was 379, the median liner fare was 395 cr and the median cash left after purchase was 9,033 cr. Each captain then flew a profitable Manta service. The Tern needed more departures than the Swift to reach its next ship.
+
+### Funding a Leviathan with passenger fares
+
+The `passenger` career takes three propellant cell contracts as space and cash allow to earn the tank endorsement. After trading the starter for a Tern, the captain buys a Manta and then a Leviathan outright. The Tern and Manta stay in the hangar. When the dealer is elsewhere, the captain pays for a Starliner ticket.
+
+| Route to a new Leviathan | Median paid trips | Mixed travel | Mixed play with stops |
+| --- | ---: | ---: | ---: |
+| Tern → Manta → Leviathan | 1,891.5 | 7 h 55 min | 15 h 40 min |
+| Caravel → Narwhal → Leviathan | 939.5 | 18 h 39 min | 22 h 33 min |
+
+Passenger runs work well for a captain who likes frequent departures. The Narwhal earns more per load and leaves longer stretches between decisions. The crossover depends on how long you spend at each stop. These 18 careers per route include all six backgrounds. The separate nine-career shuttle trial above starts with a Pipit and focuses on the trade-in decision.
 
 ### Living on fares
 
@@ -161,10 +178,10 @@ On Venus–Earth-Luna, the Tern averaged 814 cr per leg over 18 days and the Swi
 
 Run the [economy report](BUILDING.md#economy-report) with `--progression --worlds 3` for purchases and `--earnings` for sustained trading. Add `--hull hull.narwhal` to `--earnings` to isolate one model. Use `--passengers` for the matched routes, live services and nine careers above. [CareerSurvey.swift](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.swift) uses the live quotes, recommendations and game commands. Use the same seeds and strategy when comparing catalog versions.
 
-- **90 careers.** Six origins, three world seeds and five strategies. Four strategies follow the full freight path. The courier comparison stops at the Caravel. All 90 completed their routes, making 324 purchases on 32,635 paid trips.
+- **126 careers.** Six origins, three world seeds and seven strategies. Four strategies end at the Massif. The gas and passenger careers reach the Leviathan. The courier comparison stops at the Caravel. All 126 completed their routes, making 450 purchases on 120,384 paid trips.
 - **Starting out.** Sign the license, sell the spare, fly the dispatch and keep 1,150 cr on hand when fitting the starter. Buy parts incrementally. Service at or below 55% condition when the reserve allows.
-- **Choosing work.** Take the first profitable recommendation. When a purchase is in reach, prefer a direct load to a dealer. Poor markets can force a weak repositioning trip or sponsored passage. Settle sales against actual bids, including intervening events.
-- **Interpreting changes.** Compare income per flight and per game day. Track purchases after trade credit, cash remaining, individual losses and failed returns. An exceptional spot price can move one career well ahead of the median. Retest all five strategies whenever a new ship, contract or source of repeatable income lands.
+- **Choosing work.** Take the first profitable recommendation. When a purchase is in reach, prefer a direct load to a dealer. Poor markets can force a weak repositioning trip or sponsored passage. Settle sales against actual bids, including intervening events. The passenger career prioritizes tank training, then takes the first affordable cabin service in the Tern and Manta. It budgets for a Starliner connection to the next dealer.
+- **Interpreting changes.** Compare income per flight and per game day. Track purchases after trade credit, cash remaining, individual losses and failed returns. An exceptional spot price can move one career well ahead of the median. Retest all seven strategies whenever a new ship, contract or source of repeatable income lands.
 
 ## Next hulls
 

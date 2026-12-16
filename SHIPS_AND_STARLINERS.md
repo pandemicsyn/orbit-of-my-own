@@ -67,10 +67,12 @@ Open **Shipyard → All models** to browse the four builders. Switch **By builde
 | Medium | Meridian Freight | Caravel | 76 | 116 | 142,000 cr | Venus, Earth-Luna | Mixed freight and industrial orders |
 | Medium | Pelagic Orbital | Manta | 6 | 136 | 139,000 cr | Callisto | Eight-seat Starline Jumper for local and long routes |
 | Medium | Pelagic Orbital | Sounding | 60 | 175 | 142,000 cr | Callisto | 36 units reserved for cells and 24 general |
-| Large | Caldera Heavy Industries | Gantry | 96 | 134 | 470,000 cr | Mercury, Ceres | Heavy machinery and ore. Economy and Standard |
-| Large | Pelagic Orbital | Narwhal | 112 | 204 | 510,000 cr | Callisto, Titan | 84 cryogenic units and 28 general. All three burns |
-| Epic | Caldera Heavy Industries | Massif | 240 | 220 | 1,610,000 cr | Ceres, Callisto | 216 units reserved for ore and 24 general. Economy only |
-| Epic | Pelagic Orbital | Leviathan | 250 | 276 | 1,920,000 cr | Neptune | 210 cryogenic units and 40 general. Economy and Standard |
+| Large | Caldera Heavy Industries | Gantry | 96 | 134 | 1,000,000 cr | Mercury, Ceres | Heavy machinery and ore. Economy and Standard |
+| Large | Pelagic Orbital | Narwhal | 112 | 204 | 1,250,000 cr | Callisto, Titan | 84 cryogenic units and 28 general. All three burns |
+| Epic | Caldera Heavy Industries | Massif | 240 | 220 | 4,000,000 cr | Ceres, Callisto | 216 units reserved for ore and 24 general. Economy only |
+| Epic | Pelagic Orbital | Leviathan | 250 | 276 | 5,250,000 cr | Neptune | 210 cryogenic units and 40 general. Economy and Standard |
+
+The [career survey](SHIP_PROGRESSION.md#buying-the-next-ship) measures the time from signing a license to buying an epic hull. You can use **Save for** to track a particular ship. If you already own a large or epic ship, the higher list price also raises its trade-in value. A cash stop you set on an existing order keeps its original amount.
 
 Machinery, cells and ore fill their own bays first and can use the general hold too. Liquid gases require insulated tanks. The Yoke carries 12 machinery crates in its sling and up to six more inside. Its frame fills as the dock loads the ship. Try **Arcadia pump skids** from Mars to Ceres or **Aerostat truss** from Mercury to Venus.
 

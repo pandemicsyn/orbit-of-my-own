@@ -46,6 +46,9 @@ swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --reco
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --supply
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --standing
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression --track freight --worlds 3
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression --track gas --worlds 3
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression --track passenger --worlds 3
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --outer
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --collection
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --earnings
@@ -57,7 +60,9 @@ swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --sett
 
 Use [`--recommendations`](ECONOMY_PLAN.md#comparing-the-next-loads) to test the first card across all six backgrounds. The optional `--priority` takes `balanced`, `daily`, `perTrip` or `spot`. Add `--immediate` to exclude waits. Track the number of nonpositive trips and compare realized earnings with the forecast. The probe deliberately takes the top card even during a shortage.
 
-The [career report](SHIP_PROGRESSION.md) starts with an issued license and plays through real dealer visits. Add `--worlds 10` to `--progression` for all six backgrounds, five strategies and seeds 1–10. To replay just one world, use `--worlds 1 --first-seed 7`. Expect a longer run for the full set. The tab-separated output includes trips since the last purchase, lifetime paid trips, days and cash after trade-in. A Wire bulletin between launch and arrival can change what a spot buyer pays.
+The [career report](SHIP_PROGRESSION.md) starts with an issued license and plays through real dealer visits. Add `--worlds 10` to `--progression` for all six backgrounds, seven strategies and seeds 1–10. To replay one world, use `--worlds 1 --first-seed 7`. To run one strategy, pass `--track` with `freight`, `gas`, `passenger`, `used`, `single`, `stock` or `courier`. The courier comparison stops at the Caravel. The gas career trades up through the Narwhal to the Leviathan. The passenger career keeps the Tern and Manta and buys a Leviathan outright. Expect a longer run for the full set.
+
+Each row includes trips and game days since the previous purchase, lifetime paid trips and cash after trade-in. The last three columns measure cumulative hours since license signing. Compare travel at ×1, travel with a mix of speeds, and mixed travel with 15 seconds per stop for decisions. These are estimates based on the simulated legs. The report never reads captain saves or changes the game clock. A Wire bulletin between launch and arrival can change what a spot buyer pays.
 
 Use `--outer` to compare full holds to Neptune and paired carrier services from Titan and Neptune. `--collection` plays through a single signed career, qualifies for all three endorsements, purchases every model, reloads an approved crossing and checks the other fourteen ships stayed parked. Both reports use throwaway careers.
 

@@ -125,7 +125,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 ### Trading up
 
-**Playable.** [Five price tiers](SHIPS_AND_STARLINERS.md#where-to-buy) span an issued packet to the Massif. The first purchase opens after 25 paid trips. New and used yards share that counter. Later jumps aim for another 50, 100 and 200 trips on upgraded freighters. Bigger contracts reward actual space, and the captain can still save for a larger ship without fitting every part. The flight plan shows how much time is left on a contract and its bonuses.
+**Playable.** [Five price tiers](SHIPS_AND_STARLINERS.md#where-to-buy) span an issued packet to the Massif and Leviathan. The first purchase opens after 25 paid trips. New and used yards share that counter. [Late-game prices](SHIP_PROGRESSION.md#buying-the-next-ship) aim for roughly 20 hours of play to a first epic ship with a mix of normal and accelerated flights. A captain can skip tiers, choose a used ship or keep the old one. The flight plan shows how much time is left on a contract and its bonuses.
 
 ### Passenger transport
 

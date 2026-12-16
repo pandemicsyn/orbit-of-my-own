@@ -48,6 +48,28 @@ private func launchData(_ updates: [String: Any], namespace: String = "meridian.
 }
 
 struct ShipProductionTests {
+    @Test func theNewPriceBookCoversFactoryOrdersTradeInsAndTheUsedYard() throws {
+        let game = GameContent.coreLoop
+        let catalog = game.catalog
+        for (name, previous, price) in [
+            ("gantry", 470_000, 1_000_000), ("narwhal", 510_000, 1_250_000),
+            ("massif", 1_610_000, 4_000_000), ("leviathan", 1_920_000, 5_250_000)
+        ] {
+            let model = try #require(catalog.hulls[ShipHullID(rawValue: "hull." + name)])
+            let port = try #require(model.dealers.first)
+            var state = game.initialState
+            state.player.currentStation = port
+            state.player.credits = previous
+            let factory = try state.purchaseQuote(for: model.id, catalog: catalog)
+            let listing = try #require(state.usedShips(at: port, catalog: catalog).first { $0.ship.hull == model.id })
+            let resale = try state.purchaseQuote(listing: listing.id, catalog: catalog)
+            #expect(factory.price == price && !factory.affordable)
+            #expect(!resale.affordable && resale.price < price)
+            #expect(model.tradeValue == price * 7 / 10 && model.tradeValue < resale.price)
+            #expect(model.earlierLists?.last == previous)
+        }
+    }
+
     @Test func aPreviouslyFiledSeriesRetainsItsPriceBookAcrossAnIncrease() throws {
         let catalog = GameContent.coreLoop.catalog
         let old = try launchData(["baseHull": "hull.gantry", "tank": 138, "driveRating": 195, "price": 405_000],
@@ -66,10 +88,18 @@ struct ShipProductionTests {
         #expect(prior.hulls[ShipHullID(rawValue: "hull.series.caldera.depth")]?.price == 440_000)
         pin.filedListPrice = 391_111
         #expect(throws: ContentError.self) { try catalog.resolving(catalog.contentPacks + [pin]) }
-        let fresh = try launchData(["baseHull": "hull.gantry", "tank": 138, "driveRating": 195, "price": 495_000],
+        let priorOffer = try launchData(["baseHull": "hull.gantry", "tank": 138, "driveRating": 195, "price": 495_000],
+                                        namespace: "caldera.depth")
+        var filed = try ContentPin(priorOffer)
+        filed.announcedAt = .zero
+        filed.filedListPrice = 470_000
+        let restored = try catalog.resolving(catalog.contentPacks + [filed])
+        #expect(restored.hulls[ShipHullID(rawValue: "hull.series.caldera.depth")]?.price == 495_000)
+        #expect(throws: ContentError.self) { try catalog.installingContent(priorOffer) }
+        let fresh = try launchData(["baseHull": "hull.gantry", "tank": 138, "driveRating": 195, "price": 1_050_000],
                                    namespace: "caldera.depth")
         let installed = try catalog.installingContent(fresh)
-        #expect(installed.contentPacks.first(where: { $0.id == "caldera.depth" })?.filedListPrice == 470_000)
+        #expect(installed.contentPacks.first(where: { $0.id == "caldera.depth" })?.filedListPrice == 1_000_000)
     }
 
     @Test func newAndRetiredShipsRespectTheLicenseAndFittedReturnsCannotBeFlippedForProfit() throws {

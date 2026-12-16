@@ -126,19 +126,19 @@ python3 script/check_orbit_mcp.py
 
 The career survey starts three Dockworkers on seeds 1, 31 and 999. Each earns a Mule, then the game branches from that same moment. Two branches retain the original market. Three approve the launch. Each captain keeps 8,000 cr on buying a medium and 12,000 cr on trading up to a new Gantry. The survey checks jobs and passenger demand at Earth–Luna on the retirement date. It measures net per flight day aboard the medium, reports workshop service separately and checks the cash ledger after purchase.
 
-### Observed progression before the beta 16 price changes
+### Trading up to a Gantry
 
-These are medians for the seven-port network across the three seeds. All captains bought their first Mule on paid trip 25. Compare each column independently. The final column uses each captain's actual total.
+These are medians for the nine-port network with a 1,000,000 cr Gantry. All captains bought their first Mule on paid trip 25. Compare each column independently. The final column uses each captain's actual total.
 
 | Medium purchased | Trips in Mule | Trips in medium | Medium net per flight day | Total trips to Gantry |
 | --- | ---: | ---: | ---: | ---: |
-| Original market, new Caravel | 50 | 105 | 39.49 cr | 180 |
-| Original market, used Caravel | 43 | 105 | 37.46 cr | 173 |
-| New Reach | 55 | 107 | 40.95 cr | 187 |
-| Retired Caravel | 38 | 114 | 37.33 cr | 176 |
-| Fitted lease return | 38 | 142 | 30.96 cr | 205 |
+| Original market, new Caravel | 48 | 230 | 41.79 cr | 303 |
+| Original market, used Caravel | 41 | 227 | 41.19 cr | 292 |
+| New Reach | 48 | 226 | 43.00 cr | 299 |
+| Retired Caravel | 33 | 235 | 38.64 cr | 293 |
+| Fitted lease return | 33 | 274 | 19.73 cr | 332 |
 
-Buying the retired Caravel saved 12 trips on the way to the medium compared with buying new in the original market. The gap narrowed to four trips at the Gantry. The lease captains kept the supplied builder system. Their medium stage took 107–155 paid trips, and the median captain needed 25 more trips overall than a new Caravel buyer. Compare the system, condition and repair estimate against the work you plan to fly. All 15 careers purchased the Gantry with the required reserve. Posted work and seat demand matched across all five branches for each seed. This is a small sample of one trading strategy.
+Buying the retired Caravel saved 15 trips on the way to the medium compared with buying new in the original market. The gap narrowed to ten trips at the Gantry. The lease captains kept the supplied builder system. Their medium stage took 269–278 paid trips, and the median captain needed 29 more trips overall than a new Caravel buyer. Compare the system, condition and repair estimate against the work you plan to fly. All 15 careers purchased the Gantry with the required reserve. Posted work and seat demand matched across all five branches for each seed. This is a small sample of one trading strategy.
 
 The extended [network tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/HullNetworkTests.swift) cover all 15 factory ships, the Reach and Vesper. [Emergency recovery](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/RecoveryNetworkTests.swift) checks a captain with an empty tank and wallet at every station across dealer exits, closures and launches. The [design tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipMarketTests.swift) exercise all factory class definitions with a synthetic drawing fixture. Each real release still needs its own visual review.
 

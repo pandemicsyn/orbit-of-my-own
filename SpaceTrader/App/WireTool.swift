@@ -30,8 +30,10 @@ enum WireTool: String, CaseIterable, Sendable {
     private static func list(_ item: Object, max: Int, min: Int = 1) -> Object {
         ["type": "array", "items": item, "minItems": min, "maxItems": max]
     }
-    private static func int(_ min: Int, _ max: Int) -> Object {
-        ["type": "integer", "minimum": min, "maximum": max]
+    private static func int(_ min: Int, _ max: Int? = nil) -> Object {
+        var field: Object = ["type": "integer", "minimum": min]
+        if let max { field["maximum"] = max }
+        return field
     }
     private static func text(_ max: Int) -> Object { ["type": "string", "minLength": 1, "maxLength": max] }
 
@@ -56,8 +58,10 @@ enum WireTool: String, CaseIterable, Sendable {
         var design = object([
             "name": text(18), "builder": text(36), "charter": charter,
             "classHull": ["type": "string", "description": "A hull with designClass in get_universe. Inherits tier, handling, bays and work permissions."],
-            "role": text(32), "summary": text(220), "hold": int(5, 288), "tank": int(13, 242),
-            "seats": int(0, 8), "dryMass": int(1, 374), "driveRating": int(1, 298), "price": int(1, 1_850_000),
+            // NewShipDesign checks the upper bounds against the chosen live
+            // class. A fixed ceiling here can exclude an entire new hull.
+            "role": text(32), "summary": text(220), "hold": int(5), "tank": int(13),
+            "seats": int(0, 8), "dryMass": int(1), "driveRating": int(1), "price": int(1),
             "launchInDays": int(1, 3650), "dealers": list(text(64), max: 3), "drawing": drawing,
             "plating": ["type": "string", "enum": ShipDesign.Plating.allCases.map(\.rawValue)],
             "cabin": ["type": "string", "enum": ShipDesign.Cabin.allCases.map(\.rawValue)]

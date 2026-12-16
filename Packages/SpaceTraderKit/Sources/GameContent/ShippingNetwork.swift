@@ -97,9 +97,9 @@ struct ShippingNetwork {
             ShipHullDefinition(
                 id: .init(rawValue: "hull.gantry"), displayName: "Gantry", builder: .caldera,
                 tier: .large, role: "Industrial carrier", description: "Slow, high-paying industrial loads. Fit Saddle pods and a rack for 124 units. No Express burns.",
-                hold: 96, tank: 134, price: 470_000, dealers: [mercury, ceres], burns: [.economy, .standard],
+                hold: 96, tank: 134, price: 1_000_000, dealers: [mercury, ceres], burns: [.economy, .standard],
                 dryMass: 218, driveRating: 188, coastBias: 0.65,
-                design: .init(plan: .gantry, plating: .industrial, cabin: .carrier), earlierLists: [385_000, 425_000]
+                design: .init(plan: .gantry, plating: .industrial, cabin: .carrier), earlierLists: [385_000, 425_000, 470_000]
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.sounding"), displayName: "Sounding", builder: .pelagic,
@@ -111,28 +111,28 @@ struct ShippingNetwork {
             ShipHullDefinition(
                 id: .init(rawValue: "hull.massif"), displayName: "Massif", builder: .caldera,
                 tier: .epic, role: "Deep-space ore hauler", description: "Move ore out of Ceres or Callisto. Take mine spares back in the general hold. Economy only.",
-                hold: 240, tank: 220, price: 1_610_000, dealers: [ceres, callisto], bay: CargoBay(ore, capacity: 216), capabilities: [.oreBins],
+                hold: 240, tank: 220, price: 4_000_000, dealers: [ceres, callisto], bay: CargoBay(ore, capacity: 216), capabilities: [.oreBins],
                 burns: [.economy], dryMass: 340, driveRating: 271, coastBias: 1,
                 design: .init(plan: .massif, plating: .industrial, rig: .oreBins, landed: AssetManifest.massifLanded.rawValue),
-                earlierLists: [1_480_000]
+                earlierLists: [1_480_000, 1_610_000]
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.narwhal"), displayName: "Narwhal", builder: .pelagic,
                 tier: .large, role: "Fast gas carrier",
                 description: "Two insulated lines take methane and helium. Bring spares back in 28 general units. Express can catch the early separator shift.",
-                hold: 112, tank: 204, price: 510_000, dealers: [callisto, titan],
+                hold: 112, tank: 204, price: 1_250_000, dealers: [callisto, titan],
                 bay: CargoBay(.methane, capacity: 84), capabilities: [.cryogenic],
                 dryMass: 244, driveRating: 278, coastBias: 0.24, expressCost: 1.18,
-                design: .init(plan: .narwhal, plating: .enamel, cabin: .gasCarrier)
+                design: .init(plan: .narwhal, plating: .enamel, cabin: .gasCarrier), earlierLists: [510_000]
             ),
             ShipHullDefinition(
                 id: .init(rawValue: "hull.leviathan"), displayName: "Leviathan", builder: .pelagic,
                 tier: .epic, role: "Heavy gas carrier",
                 description: "Carry a season’s draw in 210 insulated units and up to 40 units of dry freight. The big collectors sell only at Far Sound.",
-                hold: 250, tank: 276, price: 1_920_000, dealers: [neptune],
+                hold: 250, tank: 276, price: 5_250_000, dealers: [neptune],
                 bay: CargoBay(.methane, capacity: 210), capabilities: [.cryogenic],
                 burns: [.economy, .standard], dryMass: 389, driveRating: 373, coastBias: 0.84,
-                design: .init(plan: .leviathan, plating: .enamel, cabin: .gasDepot)
+                design: .init(plan: .leviathan, plating: .enamel, cabin: .gasDepot), earlierLists: [1_920_000]
             )
         ]
     }

@@ -8,13 +8,13 @@ struct LicenseTests {
         let career = try OrderTestRun()
         var state = career.state
         let catalog = career.catalog
-        state.player.credits = 3_000_000
         let station = try #require(state.player.currentStation)
         let ore = ShipHullID(rawValue: "hull.massif")
         let heavy = ShipHullID(rawValue: "hull.gantry")
         let jumper = try #require(catalog.hulls[ShipHullID(rawValue: "hull.manta")])
         let medium = try #require(catalog.hulls[ShipHullID(rawValue: "hull.caravel")])
         let mass = try #require(catalog.hulls[ore])
+        state.player.credits = mass.price
         for _ in 0..<40 { try state.ledger.recordOtherPaidTrip() }
         #expect(state.rating(for: medium, in: catalog).qualified)
         let cabins = state.rating(for: jumper, in: catalog)

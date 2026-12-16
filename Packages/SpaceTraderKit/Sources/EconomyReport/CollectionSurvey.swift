@@ -23,7 +23,7 @@ func surveyCollection() throws {
         if game.state.player.credits >= target && !needsCells { break }
         try game.maintain(track: .freight, reserve: 20_000)
         let desk = FreightDesk(state: game.state, catalog: catalog, planner: pilot)
-        let training = needsCells ? desk.jobs.first { $0.offer.commodity == cells && $0.best != nil }?.best : nil
+        let training = needsCells ? desk.jobs.first { $0.offer.commodity == cells && $0.best?.affordable == true }?.best : nil
         guard let plan = training ?? desk.recommendations.first else { throw ProbeError.missingContent }
         try game.execute(plan)
     }

@@ -109,6 +109,28 @@ struct AgentLinkTests {
         return try #require(JSONSerialization.jsonObject(with: response) as? Object)
     }
 
+    @Test func designSchemaAdmitsTheFullRangeOfFactoryClasses() throws {
+        let schema = try #require(WireTool.validate.schema["inputSchema"] as? Object)
+        func fields(_ object: Object) throws -> Object {
+            try #require(object["properties"] as? Object)
+        }
+        let pack = try #require(fields(schema)["pack"] as? Object)
+        let design = try #require(fields(pack)["shipDesign"] as? Object)
+        let limits = try fields(design)
+        for hull in GameContent.coreLoop.catalog.designClasses {
+            let upperBounds = [
+                "hold": hull.hold * 120 / 100, "tank": hull.tank * 110 / 100,
+                "dryMass": hull.dryMass * 110 / 100, "driveRating": hull.driveRating * 110 / 100,
+                "price": hull.price * 125 / 100
+            ]
+            for (key, value) in upperBounds {
+                let field = try #require(limits[key] as? Object)
+                #expect(field["type"] as? String == "integer")
+                #expect((field["maximum"] as? Int ?? .max) >= value)
+            }
+        }
+    }
+
     @Test func roleMatrixAndSafeReads() async throws {
         let store = try open()
         let link = store.agentLink
