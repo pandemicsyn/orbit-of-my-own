@@ -6,6 +6,31 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <link>https://github.com/pandemicsyn/orbit-of-my-own/releases</link>
         <sparkle:bundleIdentifier>com.pandemicsyn.SpaceTrader</sparkle:bundleIdentifier>
         <item>
+            <title>An Orbit of My Own 0.1.0-beta.21</title>
+            <sparkle:version>73</sparkle:version>
+            <sparkle:shortVersionString>0.1.0-beta.21</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <pubDate>Wed, 16 Dec 2026 18:56:06 GMT</pubDate>
+            <sparkle:fullReleaseNotesLink>https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.21</sparkle:fullReleaseNotesLink>
+            <description sparkle:format="markdown">## Saving for a flagship
+
+Your first ship purchase opens after 25 paid trips as before. Starter, small and medium ships keep their prices. The four largest ships now take longer to earn.
+
+- Gantry · 1,000,000 cr
+- Narwhal · 1,250,000 cr
+- Massif · 4,000,000 cr
+- Leviathan · 5,250,000 cr
+
+In our simulations, a captain trading up through fitted freighters reached a new Massif in about 20 hours with a mix of normal and accelerated travel. Your route, ship, trade-ins and time at port all matter. There’s no new timer or trip requirement.
+
+## Continuing a career
+
+You keep your ships, equipment, credits and licenses. Trade-ins, used offers and savings goals reflect the new prices. If a standing order has a cash stop, it still pauses at the amount you approved. Check the goal in Accounts → Career before renewing the order.</description>
+            <enclosure url="https://github.com/pandemicsyn/orbit-of-my-own/releases/download/v0.1.0-beta.21/An-Orbit-of-My-Own-0.1.0-beta.21-macOS.dmg" type="application/octet-stream" length="182652769" sparkle:edSignature="BgjPpkPS0PfLNi2PuP0dsLantIPmJK2RpGwNNZamrLECJnAZNDC4QRZHhEdGgER5E1nNJFLOf5DlAq6sKY/+Aw=="></enclosure>
+        </item>
+        <item>
             <title>An Orbit of My Own 0.1.0-beta.20.1</title>
             <sparkle:version>70</sparkle:version>
             <sparkle:shortVersionString>0.1.0-beta.20.1</sparkle:shortVersionString>
@@ -165,6 +190,6 @@ If you’re running beta.15 or earlier, choose **Quit** from Orbit’s menu bar 
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: OP0+2T9HYT2x/8Nrf1q+DQw9bPdG1l8S+tU+QwUEP/8hwHXTXxKFx4QFmv8R41oguDX8mMxAPAvaeZF094XZDw==
-length: 15973
+edSignature: 5VFTckTY/dNl36dlVzbfEMLF3cleEWZpdr1N0pd65lJ25MJKoH8BoRZzpQD3O8wu3rabfpn7HRxOHQyTM7zCAg==
+length: 17842
 -->
