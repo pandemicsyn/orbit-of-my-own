@@ -163,7 +163,11 @@ struct Atmosphere {
         const float center = tone + core.step(pressure, .87f * air, room.brightness);
         const float sideL = left.step(.28f * pressure, .63f * air, room.brightness);
         const float sideR = right.step(.28f * pressure, .63f * air, room.brightness);
-        return { center + sideL * (1 + .085f * width), center + sideR * (1 - .085f * width) };
+        // Trim the continuous station motor and ventilation by 9 dB before
+        // the crossfade. Dock equipment and cabin audio keep their own levels.
+        constexpr float stationGain = .355f;
+        return { stationGain * (center + sideL * (1 + .085f * width)),
+                 stationGain * (center + sideR * (1 - .085f * width)) };
     }
 };
 

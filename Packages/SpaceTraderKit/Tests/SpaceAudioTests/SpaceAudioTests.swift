@@ -3,6 +3,8 @@ import SpaceAudio
 import Testing
 
 private let rate = Int(STSampleRate)
+// Steady room tone at the default ambience setting, after the dock fades in.
+private let portAmbienceDBFS = -44.0 ... -36.0
 
 private final class Synth {
     let handle: OpaquePointer
@@ -65,12 +67,38 @@ struct SpaceAudioTests {
             let s = Synth()
             s.mix.space = space
             let audio = s.render(rate * 2)
-            #expect(audio.rms > 0.01)
+            if space.rawValue < STPacket.rawValue {
+                let working = s.render(rate)
+                #expect(portAmbienceDBFS.contains(20 * log10(working.rms)))
+                s.mix.machinery = false
+                let idle = s.render(rate)
+                #expect(portAmbienceDBFS.contains(20 * log10(idle.rms)))
+            } else {
+                #expect(audio.rms > 0.01)
+            }
             #expect(audio.peak < 0.48)
             #expect(audio.left != audio.right)
             signatures.insert(Array(audio.left.suffix(24)))
         }
         #expect(signatures.count == all.count)
+    }
+
+    @Test func quieterPortAmbiencePreservesCargoHandlingVolume() {
+        let dock = Synth(), room = Synth(), hoist = Synth()
+        dock.mix.space = STCeres
+        room.mix.space = STCeres
+        hoist.mix.space = STSilence
+        for s in [dock, room, hoist] { _ = s.render(rate * 2) }
+        #expect(STPlay(dock.handle, STHoist, 0.6, 0))
+        #expect(STPlay(hoist.handle, STHoist, 0.6, 0))
+        let combined = dock.render(rate), background = room.render(rate), isolated = hoist.render(rate)
+        #expect(isolated.peak > 0)
+        // Subtract an identical room to recover the sound of the hoist.
+        let matches = combined.left.indices.allSatisfy { i in
+            abs(combined.left[i] - background.left[i] - isolated.left[i]) < 0.000001 &&
+                abs(combined.right[i] - background.right[i] - isolated.right[i]) < 0.000001
+        }
+        #expect(matches)
     }
 
     @Test func mutePauseAndPreviewCancellationSilenceTheRender() {
@@ -262,7 +290,13 @@ struct SpaceAudioTests {
             let variation = 10 * log10(high / low)
             let loss = 10 * log10(mono / sum)
             print("Space \(raw) | peak \(20 * log10(peak)) dBFS | 1 s range \(variation) dB | mono \(loss) dB")
-            #expect(sum.isFinite && low > 0.0001)
+            #expect(sum.isFinite)
+            if raw < STPacket.rawValue {
+                #expect(portAmbienceDBFS.contains(10 * log10(low)))
+                #expect(portAmbienceDBFS.contains(10 * log10(high)))
+            } else {
+                #expect(low > 0.0001)
+            }
             #expect(peak < 0.5)
             #expect(variation < 3.5)
             #expect(loss > -1.1)

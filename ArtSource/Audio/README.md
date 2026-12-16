@@ -22,6 +22,8 @@ Open **Sound mix** from the speaker on the license or the clock strip, or press 
 | Quiet mode | Just the continuous room or cabin. Discrete sounds, speech and music drop out |
 | Mute all | All audio fades out. The levels and quiet preference are retained |
 
+The renderer attenuates the steady motor and ventilation at each port by 9 dB before the crossfade. Cranes, cargo handling and ship cabins keep their own levels. At the default Ambience setting, the steady port sound should measure between −44 and −36 dBFS RMS once the fade ends.
+
 Levels persist on this device independently of the captain's save. No sound changes the outcome of a trade. Arrival messages remain readable in the flight statement or the Starliner concourse. Each port sends a distinct radio data burst paired with written dialogue.
 
 ## Radio and cabin voices
