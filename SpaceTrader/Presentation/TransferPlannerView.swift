@@ -42,13 +42,7 @@ struct TransferPlannerView: View {
         store.state.player.currentStation.flatMap { store.catalog.stations[$0] }
     }
     private var destinations: [StationDefinition] {
-        store.catalog.stations.values
-            .filter { $0.id != store.state.player.currentStation }
-            .sorted { (body($0)?.orbit.semiMajorAxisAU ?? 0) < (body($1)?.orbit.semiMajorAxisAU ?? 0) }
-    }
-
-    private func body(_ station: StationDefinition) -> CelestialBodyDefinition? {
-        store.catalog.bodies[station.body]
+        store.catalog.destinations(from: store.state.player.currentStation)
     }
 
     private func quote(_ id: StationID, _ profile: BurnProfile, at seconds: Int64? = nil) -> TransferQuote? {
@@ -309,7 +303,18 @@ struct TransferPlannerView: View {
         .buttonStyle(.console)
         .accessibilityLabel(station.displayName)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(station.displayName)
+        .help(destinationHelp(station))
+    }
+
+    private func destinationHelp(_ station: StationDefinition) -> String {
+        guard let body = store.catalog.bodies[station.body] else { return station.displayName }
+        let period = body.orbit.periodSeconds
+        let interval = period < 2 * 365 * 86_400
+            ? "\(Int((Double(period) / 86_400).rounded())) days" : GameTimeText.duration(period)
+        let text = "\(station.displayName)\n\(body.displayName) orbits the Sun every \(interval)."
+        guard let degrees = preview?.degreesTravelled(by: body.orbit) else { return text }
+        let movement = degrees < 0.01 ? "<0.01" : degrees.formatted(.number.precision(.fractionLength(2)))
+        return text + "\nOrbital motion during this preview  ·  \(movement)°"
     }
 
     private func profiles(_ plans: [TransferQuote]) -> some View {

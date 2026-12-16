@@ -51,33 +51,17 @@ extension STMix {
 }
 
 /// Own the device only while audible. Leave a short tail for confirmation
-/// tones in paused menus, then release the audio session.
+/// tones in paused menus, then stop the audio engine.
 @MainActor
 final class NativeSoundOutput: NSObject, SoundOutput {
     private var engine: AVAudioEngine?
     private var renderer: SoundRenderer?
     private var mix = STMix()
     private var preparing = false
-    private var interrupted = false
     private var sleepTask: Task<Void, Never>?
     private var pending: (cue: STCue, gain: Float, pan: Float, time: ContinuousClock.Instant)?
     private var pendingRadio: [(RadioPlayback, ContinuousClock.Instant)] = []
     private var keepAlive: ContinuousClock.Instant?
-    #if os(iOS)
-    private let session = AVAudioSession.sharedInstance()
-    private var sessionActive = false
-    #endif
-
-    override init() {
-        super.init()
-        #if os(iOS)
-        let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(interruption(_:)),
-                           name: AVAudioSession.interruptionNotification, object: session)
-        center.addObserver(self, selector: #selector(resetServices),
-                           name: AVAudioSession.mediaServicesWereResetNotification, object: session)
-        #endif
-    }
 
     func update(_ mix: STMix) {
         let wasEnabled = self.mix.master > 0
@@ -96,7 +80,7 @@ final class NativeSoundOutput: NSObject, SoundOutput {
     }
 
     func play(_ cue: STCue, gain: Float, pan: Float) {
-        guard mix.master > 0, !interrupted else { return }
+        guard mix.master > 0 else { return }
         guard let renderer else {
             if pending?.cue != STSummary { pending = (cue, gain, pan, .now) }
             prepare()
@@ -109,7 +93,7 @@ final class NativeSoundOutput: NSObject, SoundOutput {
     }
 
     func play(_ playback: RadioPlayback) {
-        guard mix.master > 0, !interrupted else { return }
+        guard mix.master > 0 else { return }
         guard let renderer else {
             // Allow a latch and one voice to arrive during cold startup.
             if pendingRadio.count < 2 { pendingRadio.append((playback, .now)) }
@@ -162,20 +146,11 @@ final class NativeSoundOutput: NSObject, SoundOutput {
     }
 
     private func start() {
-        guard !interrupted, let renderer else { return }
+        guard let renderer else { return }
         sleepTask?.cancel()
         sleepTask = nil
         guard engine?.isRunning != true else { return }
         do {
-            #if os(iOS)
-            if !sessionActive {
-                // Ambient coexists with a podcast or another music player
-                // and honors the device's silent mode.
-                try session.setCategory(.ambient, mode: .default)
-                try session.setActive(true)
-                sessionActive = true
-            }
-            #endif
             if engine == nil {
                 let graph = AVAudioEngine()
                 renderer.attach(to: graph)
@@ -210,12 +185,6 @@ final class NativeSoundOutput: NSObject, SoundOutput {
             engine.stop()
             self.engine = nil
         }
-        #if os(iOS)
-        if sessionActive {
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            sessionActive = false
-        }
-        #endif
     }
 
     @objc nonisolated private func configurationChanged(_ note: Notification) {
@@ -227,34 +196,4 @@ final class NativeSoundOutput: NSObject, SoundOutput {
             if mix.hasBed { start() }
         }
     }
-
-    #if os(iOS)
-    @objc nonisolated private func interruption(_ note: Notification) {
-        let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-        let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            if type == AVAudioSession.InterruptionType.began.rawValue {
-                interrupted = true
-                sessionActive = false
-                stop()
-            } else if type == AVAudioSession.InterruptionType.ended.rawValue {
-                interrupted = false
-                if AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume), mix.hasBed {
-                    start()
-                }
-            }
-        }
-    }
-
-    @objc nonisolated private func resetServices() {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            interrupted = false
-            sessionActive = false
-            stop()
-            if mix.hasBed { start() }
-        }
-    }
-    #endif
 }

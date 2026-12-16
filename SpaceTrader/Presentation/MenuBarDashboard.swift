@@ -1,4 +1,3 @@
-#if os(macOS)
 import GameContent
 import GameCore
 import ServiceManagement
@@ -442,4 +441,3 @@ private struct LoginItemControl: View {
         status = service.status
     }
 }
-#endif

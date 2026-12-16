@@ -275,10 +275,6 @@ struct CaptainRegistry: View {
             TextField(title, text: value)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(field == .name ? .words : .characters)
-                .submitLabel(field == .name ? .next : .done)
-                #endif
                 .font(.system(size: 17, weight: .semibold, design: field == .name ? .default : .monospaced))
                 .focused($focus, equals: field)
                 .onSubmit { focus = field == .name ? .callsign : nil }

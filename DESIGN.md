@@ -76,9 +76,11 @@ Panels may mechanically reveal or slide into working positions, but repeated tra
 - At 820 points and above with regular horizontal space, put the list beside its detail. Scroll the two surfaces independently. Taller work areas can show the manifest and buyer forecasts inline. Compact screens open one ticket at a time. In portrait, the clock chevron folds the berth. A short landscape screen puts the berth beside the work area.
 - Keep prices and text native. Use nearest-neighbor sampling on inventory icons. The moving parts in the [working docks](ArtSource/PORTS.md) use linear filtering for subpixel travel and rotation. Commit each transaction through the store and show its receipt without moving the controls. Reduce Motion pauses ambient traffic and cargo handoffs while retaining transactions, warnings and the clock.
 
-### Live docks on iPad and Mac
+### Mac windows and live docks
 
-- Design each port for a regular iPad or Mac window first. A tall iPad starting at 744 points wide keeps the two trading columns under a full-width scene and a horizontal dispatch. Short, wide Mac windows place the berth and dispatch beside the exchange. Keep the compact, collapsible berth for phones and narrow windows.
+- Give the station the full width of its window. Tall windows can put dispatch and a two-column exchange beneath a wide scene. Wide windows put the live berth on the left. Keep the collapsible berth for narrow windows.
+- Size the game in window points. Automatic scaling starts beyond 1,920 × 1,080 usable points and preserves the proportions of the scene, labels and hit areas together. Mac Settings offers fixed percentages from 100% to 200%. A smaller window limits the scale before switching to a compact desk.
+- Use space beside the Exchange for the selected ticket, reachable buyers and cargo. Let the number of goods determine row height. Keep longer catalogs scrollable. Ship services can show the fitted cutaway alongside direct flight fuel estimates.
 - Keep cargo and service equipment in the same perspective and light as the ship. A change in warehouse stock, a real trade or a local event should explain what the player sees. Use the timetable for the liner in the upper gallery. Use the actual load for the Massif's three bins.
 - **Dock view** (Command–8) enlarges the local scene. Retain the gauges, trading and radio access. In landscape, replace the full desk with a short trading strip and fuel control. In portrait, leave the trading columns and service keys beneath the picture. Display the active local report on the Wire key while the dispatch panel is hidden.
 
@@ -96,7 +98,7 @@ The [Pipit pilot](FLIGHT_DECK.md) keeps the instruments in place as the player s
 - Keep the [ship’s finish](SpaceTrader/Presentation/ShipFinish.swift) and visible [equipment](ArtSource/SHIP_SYSTEMS.md) consistent from the workshop to the live dock. A preview can change the picture and quote without spending money. The registration number identifies the ship through name changes and sales.
 - Keep the price, trade allowance and resulting balance next to the purchase action. The route check uses local offers and a loaded intercept. Use the real player wallet for the sample shipment in the purchase confirmation.
 - Keep the ticket’s departure, arrival, connection waits and total cost visible on the same itinerary. Show which ship stays behind and what the captain can board on arrival. The passenger map follows each leg in sequence.
-- Use a list and detail at 758 points and above when space allows. On the phone show one at a time. On short landscape screens put the confirmation action beside the scrolled contents.
+- Use a list and detail at 758 points and above when space allows. In narrow windows show one at a time. On short landscape screens put the confirmation action beside the scrolled contents.
 
 All ports use the same component behavior while supplying regional frames, environmental assets, sound, and terminology. Every interactive component must eventually define default, selected, pressed, focused, disabled, loading, warning, and unavailable states where relevant.
 
@@ -109,9 +111,9 @@ Motion is responsive: most direct state transitions should complete in roughly 1
 - **Do** make every port feel like a specific inhabited place.
 - **Do** keep fuel, time, cargo, price, risk, and ship condition readable above decoration.
 - **Do** connect transactions to visible cargo, machinery, ship, inventory, sound, or haptic feedback.
-- **Do** preserve one interaction language across iPhone, iPad, and Mac.
+- **Do** keep the same controls and terminology in windowed and full-screen play.
 - **Do** use native text rendering for important information and pixel art for the world around it.
-- **Do** adapt input feedback: touch and haptics on iPhone; hover, keyboard, menus, and focus on Mac.
+- **Do** make pointer hover, keyboard focus, menus and shortcuts consistent across the Mac app.
 - **Do** use color, shape, label, or icon together for important status differences.
 
 ### Don't:

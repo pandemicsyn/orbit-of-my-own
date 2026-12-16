@@ -10,15 +10,48 @@ private enum GamePanel {
     case guide
 }
 
+/// Limits are in window points. A Retina window and an external display with
+/// the same usable area should show the same amount of the game.
+enum InterfaceScale: Int, CaseIterable {
+    case automatic = 0, native = 100, percent125 = 125, percent150 = 150, percent175 = 175, double = 200
+
+    static let key = "game.interfaceScale"
+
+    var label: String { self == .automatic ? "Automatic" : "\(rawValue)%" }
+
+    func factor(in window: CGSize) -> CGFloat {
+        if self == .automatic {
+            return max(1, min(window.width / 1_920, window.height / 1_080))
+        }
+        // Shrink a requested zoom as the window approaches the regular desk.
+        // The compact layout still works at the app's minimum window size.
+        return max(1, min(CGFloat(rawValue) / 100, window.width / 1_140, window.height / 780))
+    }
+}
+
+private struct GameViewport: ViewModifier {
+    @AppStorage(InterfaceScale.key) private var scale = InterfaceScale.automatic
+
+    func body(content: Content) -> some View {
+        GeometryReader { window in
+            let factor = scale.factor(in: window.size)
+            // Lay out at the visible scale before drawing. Keep a single
+            // content tree so resizing preserves the ticket, map and focus.
+            content
+                .frame(width: window.size.width / factor, height: window.size.height / factor)
+                .scaleEffect(factor)
+                .frame(width: window.size.width, height: window.size.height)
+        }
+    }
+}
+
 struct ContentView: View {
     let store: GameStore
     var captains: CaptainLibrary?
     var startInDock = false
-    #if os(macOS)
     var companion: GameCompanion?
     #if DOCK_TOUR
     var previewShipyard: String?
-    #endif
     #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
@@ -40,13 +73,10 @@ struct ContentView: View {
     private var consoleDeck: some View {
         VStack(spacing: 0) {
             if !store.needsLicense {
-                // A paused clock cannot invalidate stale iPad accessibility
-                // targets after the mixer closes. Refresh just this strip.
                 OrderControls(store: store, openCaptains: captainsAction, followGuide: followGuide) {
                     if case .guide = panel { closePanel() }
                     else { console(STOpen); panel = .guide }
                 }
-                .id(showingSound || showingCaptains)
             }
             game
         }
@@ -101,8 +131,8 @@ struct ContentView: View {
             .overlay(alignment: .bottom) {
                 if !showingCaptains && !showingSound { RadioSubtitle(window: windowID) }
             }
+            .modifier(GameViewport())
             .preferredColorScheme(.dark)
-            #if os(macOS)
             .background {
                 if let companion {
                     CompanionWindow(companion: companion, reviewing: orders != nil) { request in
@@ -114,7 +144,6 @@ struct ContentView: View {
                     }
                 }
             }
-            #endif
             .onChange(of: phase == .active && appearsActive, initial: true) { _, active in
                 if active { GameSound.shared.focus(store, window: windowID) }
                 else { GameSound.shared.release(window: windowID) }
@@ -126,9 +155,7 @@ struct ContentView: View {
             .onDisappear {
                 GameSound.shared.release(window: windowID)
                 orders = nil
-                #if os(macOS)
                 if companion != nil { store.endOrderReview(windowID); return }
-                #endif
                 store.hideWindow(windowID)
             }
     }
@@ -256,13 +283,9 @@ struct ContentView: View {
         .environment(\.openWire, WireOpener { console(STOpen); panel = .wire($0) })
         .preferredColorScheme(.dark)
         .onAppear {
-            #if os(macOS)
             if companion == nil { store.showWindow(windowID) }
             #if DOCK_TOUR
             if let previewShipyard { panel = .wire(WireRequest(productionID: previewShipyard)) }
-            #endif
-            #else
-            store.showWindow(windowID)
             #endif
         }
         .onChange(of: NavigationContext(store), initial: true) { _, next in

@@ -43,7 +43,7 @@ Choose **Provisions**, **Industry** or **Energy** in any combination. Light, sta
 3. Select **Copy MCP configuration**. Add the `orbit` entry to your client's local server configuration. If it asks for individual fields, use the copied `command` as the executable and the single argument `--orbit-mcp`. Keep the path intact, including spaces. Copy again if you move the app.
 4. Connect the client. Try *“Use Orbit to show me today's Machinery prices at Mars and Ceres.”* For a surprise, enable **Game Master** and try *“Ask Orbit for one system event in the next 100 game years. Tell me only whether it was accepted.”*
 
-The game includes the helper. There is no separate server install, account, listening network port or model API key for Orbit. Your MCP client may share the public data it reads with its model provider. Only grant access to clients you trust. The iPad and iPhone game can load story packs and run local commissions. The external connection is Mac-only.
+The game includes the helper. There is no separate server install, account, listening network port or model API key for Orbit. Your MCP client may share the public data it reads with its model provider. Only grant access to clients you trust. The game can also load story packs and run local commissions with agent access off.
 
 | Grant | Available tools | What can change |
 | --- | --- | --- |

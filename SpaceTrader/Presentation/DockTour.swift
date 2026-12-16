@@ -191,7 +191,7 @@ enum FamilyVisit: String, CaseIterable {
 }
 #endif
 
-#if os(macOS) && DOCK_TOUR
+#if DOCK_TOUR
 
 /// Standalone previews have no main career, background companion or save repository.
 struct ShipyardPreviewApp: App {

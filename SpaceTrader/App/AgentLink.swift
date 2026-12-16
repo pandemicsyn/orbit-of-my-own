@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import GameCore
 import Observation
@@ -330,9 +329,7 @@ final class AgentLink {
         ])
     }
 }
-#endif
 
-#if os(macOS)
 private extension FactoryReport {
     var publicRecord: OrbitMCP.Object {
         let ingredients: [OrbitMCP.Object] = recipe.inputs.map {
@@ -395,4 +392,3 @@ private extension SettlementReport {
         return record
     }
 }
-#endif

@@ -44,8 +44,8 @@ struct CeresTests {
     }
 
     @Test
-    func tabletAndMacKeepTradingSpaceInBothViews() {
-        for (width, height) in [(744, 1089), (834, 1160), (1032, 1330), (1133, 700),
+    func resizingTheWindowKeepsTradingSpaceInBothViews() {
+        for (width, height) in [(780, 1000), (904, 1240), (1080, 1440), (1133, 700),
                                 (820, 604), (1140, 780), (1220, 540), (1460, 615), (1728, 850)] {
             let bounds = CGSize(width: width, height: height)
             for expand in [false, true] {
@@ -70,9 +70,9 @@ struct CeresTests {
                 }
             }
         }
-        let phone = StationLayout(size: CGSize(width: 375, height: 647), sizeClass: .compact,
+        let compact = StationLayout(size: CGSize(width: 600, height: 640), sizeClass: .compact,
                                   folded: true, largeText: false, expand: true)
-        #expect(phone.folded && !phone.expanded)
+        #expect(compact.folded && !compact.expanded)
         #expect(!StationLayout(size: size, sizeClass: .regular, folded: false, largeText: true,
                                expand: true).canExpand)
         #expect(StationLayout(size: size, sizeClass: .regular, folded: false, largeText: false).canExpand)

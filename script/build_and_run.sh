@@ -11,7 +11,6 @@ PROJECT="$ROOT_DIR/SpaceTrader.xcodeproj"
 DERIVED_DATA="${TMPDIR%/}/SpaceTraderDerivedData"
 APP_BUNDLE="$DERIVED_DATA/Build/Products/Debug/$APP_NAME.app"
 APP_BINARY="$APP_BUNDLE/Contents/MacOS/$APP_NAME"
-IOS_DERIVED_DATA="${TMPDIR%/}/SpaceTraderDerivedData-iOS"
 
 pkill -x "$APP_NAME" >/dev/null 2>&1 || true
 
@@ -25,17 +24,6 @@ xcodebuild \
 
 open_app() {
   /usr/bin/open -n "$APP_BUNDLE"
-}
-
-build_ios_simulator() {
-  xcodebuild \
-    -project "$PROJECT" \
-    -scheme "$SCHEME" \
-    -configuration Debug \
-    -destination "generic/platform=iOS Simulator" \
-    -derivedDataPath "$IOS_DERIVED_DATA" \
-    CODE_SIGNING_ALLOWED=NO \
-    build
 }
 
 case "$MODE" in
@@ -54,7 +42,6 @@ case "$MODE" in
     /usr/bin/log stream --info --style compact --predicate "subsystem == \"$BUNDLE_ID\""
     ;;
   --verify|verify)
-    build_ios_simulator
     open_app
     sleep 1
     pgrep -x "$APP_NAME" >/dev/null

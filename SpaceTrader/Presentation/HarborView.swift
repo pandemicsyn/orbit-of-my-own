@@ -87,23 +87,14 @@ struct HarborView: View {
     @State private var problem: String?
     @State private var depth = 0
     @Environment(\.dynamicTypeSize) private var textSize
-    #if os(iOS)
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    #endif
 
     var body: some View {
         GeometryReader { proxy in
-            // The software keyboard changes available height. It must not
-            // replace the detail hierarchy and destroy a livery draft.
-            #if os(iOS)
-            let landscape = verticalSizeClass == .compact
-            #else
             let landscape = proxy.size.height < 500
-            #endif
             let narrow = proxy.size.width < 758 || landscape || textSize.isAccessibilitySize
             let harbor = Harbor(
                 store: store, navigation: navigation, station: station, narrow: narrow,
-                width: min(1_460, proxy.size.width), height: proxy.size.height,
+                width: proxy.size.width, height: proxy.size.height,
                 options: store.transferPlanner.starlinerOptions(for: store.state, catalog: store.catalog),
                 show: changeDesk, passage: { navigation.linerDestination = $0; navigation.harborDesk = .liners },
                 leave: navigation.leaveHarbor, plan: plan, send: send, landscape: landscape
@@ -129,7 +120,6 @@ struct HarborView: View {
                 case .reports: HarborReports(harbor: harbor)
                 }
             }
-            .frame(maxWidth: 1_460)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .foregroundStyle(PortPalette.ink)

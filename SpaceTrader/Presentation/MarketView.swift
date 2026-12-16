@@ -31,17 +31,19 @@ struct MarketView: View {
     }
 
     var body: some View {
+        let listings = goods
+        let rowHeight = dock.layout.marketRowHeight(goods: listings.count)
         Workbench(compact: dock.compact, detailOpen: ticket.editing) {
             WorkPane {
                 VStack(spacing: 0) {
                     if dock.compact { StationRadio(dock: dock) }
                     boardHeader
-                    ForEach(goods, id: \.id) { good in
+                    ForEach(listings, id: \.id) { good in
                         if let prices = try? dock.state.pricing(at: dock.port, for: good.id, catalog: dock.catalog) {
-                            row(good, prices)
+                            row(good, prices, height: rowHeight)
                         }
                     }
-                    if dock.layout.extended {
+                    if dock.layout.extended && !dock.layout.tallDesk {
                         HoldList(dock: dock)
                     }
                 }
@@ -65,23 +67,16 @@ struct MarketView: View {
                     DockRule()
                 }
                 WorkPane {
-                    VStack(alignment: .leading, spacing: pinOrder ? 6 : 10) {
-                        if let definition = dock.catalog.commodities[ticket.item],
-                           let book = try? dock.state.pricing(at: dock.port, for: ticket.item, catalog: dock.catalog) {
-                            if canCarry && ticket.showBuyers && !dock.layout.extended {
-                                buyers
-                            } else {
-                                order(definition, book, quote: quote)
-                                if canCarry && dock.layout.extended {
-                                    DockRule().padding(.top, 9)
-                                    buyers
-                                }
-                            }
+                    VStack(alignment: .leading, spacing: 0) {
+                        orderPanel(quote)
+                        if dock.layout.tallDesk {
+                            Spacer(minLength: 0)
+                            DockRule()
+                            HoldList(dock: dock).background(PortPalette.deepSteel)
                         }
                     }
-                    .padding(.horizontal, dock.compact ? 14 : 20)
-                    .padding(.top, dock.compact ? 0 : pinOrder ? 6 : 12)
-                    .padding(.bottom, 16)
+                    .frame(minHeight: dock.layout.tallDesk ? dock.layout.workHeight : nil,
+                           alignment: .topLeading)
                 }
                 .id(ticket.showBuyers ? "buyers" : ticket.item.rawValue)
                 if pinOrder && !ticket.showBuyers && dock.state.orders.active == nil, case .success(let order) = quote,
@@ -111,6 +106,26 @@ struct MarketView: View {
         } message: { request in
             Text("Remove \(request.count) × \(dock.catalog.good(request.item)) from the hold for 0 cr. This cannot be undone.")
         }
+    }
+
+    private func orderPanel(_ quote: Result<OrderQuote, Error>) -> some View {
+        VStack(alignment: .leading, spacing: pinOrder ? 6 : 10) {
+            if let definition = dock.catalog.commodities[ticket.item],
+               let book = try? dock.state.pricing(at: dock.port, for: ticket.item, catalog: dock.catalog) {
+                if canCarry && ticket.showBuyers && !dock.layout.extended {
+                    buyers
+                } else {
+                    order(definition, book, quote: quote)
+                    if canCarry && dock.layout.extended {
+                        DockRule().padding(.top, 9)
+                        buyers
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, dock.compact ? 14 : 20)
+        .padding(.top, dock.compact ? 0 : pinOrder ? 6 : 12)
+        .padding(.bottom, 16)
     }
 
     private var boardHeader: some View {
@@ -143,7 +158,7 @@ struct MarketView: View {
             .monospacedDigit()
     }
 
-    private func row(_ good: CommodityDefinition, _ book: MarketPricing) -> some View {
+    private func row(_ good: CommodityDefinition, _ book: MarketPricing, height: CGFloat) -> some View {
         let selected = !dock.compact && ticket.item == good.id
         let held = dock.ship.cargo[good.id, default: 0]
         let importing = book.pressureMilliPerDay < 0
@@ -153,7 +168,7 @@ struct MarketView: View {
             ticket = MarketTicket(item: good.id, side: ticket.side == .sell && held > 0 ? .sell : .buy, editing: true)
         } label: {
             HStack(spacing: dock.compact ? 4 : 8) {
-                CommodityIcon(id: good.id, size: dock.compact || dock.layout.marketRowHeight < 56 ? 36 : 46)
+                CommodityIcon(id: good.id, size: dock.compact || height < 56 ? 36 : 46)
                     .padding(.trailing, dock.compact ? 1 : 6)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(good.displayName)
@@ -186,8 +201,8 @@ struct MarketView: View {
             }
             .padding(.leading, dock.compact ? 9 : 16)
             .padding(.trailing, dock.compact ? 13 : 22)
-            .padding(.vertical, dock.layout.marketRowHeight <= 48 ? 3 : 5)
-            .frame(minHeight: dock.layout.marketRowHeight)
+            .padding(.vertical, height <= 48 ? 3 : 5)
+            .frame(minHeight: height)
             .modifier(SelectionRow(selected: selected))
         }
         .buttonStyle(.console)
@@ -457,7 +472,7 @@ struct MarketView: View {
                 if buyers.isEmpty {
                     Text("No buyer in tank range. Check Ship for changes to range.").font(.callout)
                 }
-                ForEach(buyers.prefix(3), id: \.destination) { load in
+                ForEach(buyers.prefix(dock.layout.visibleBuyerCount), id: \.destination) { load in
                     DockRule()
                     Button { dock.plan(PlannerIntent(load)) } label: {
                         HStack {

@@ -159,11 +159,121 @@ struct ShipyardView: View {
                 .padding(.horizontal, 14).padding(.top, 9)
                 WorkPane {
                     if dock.compact && service == .fuel { FuelPump(dock: dock) }
-                    else { HoldList(dock: dock) }
+                    else {
+                        VStack(spacing: 0) {
+                            HoldList(dock: dock)
+                            if dock.layout.tallDesk, let hull = dock.catalog.hulls[dock.ship.hull],
+                               let plan = hull.design.plan {
+                                DockRule()
+                                ServiceDeck(dock: dock, hull: hull, plan: plan).id(dock.ship.id)
+                            }
+                        }
+                    }
                 }.id(service)
             }
         } detail: {
-            WorkPane { FuelPump(dock: dock) }
+            WorkPane {
+                VStack(spacing: 0) {
+                    FuelPump(dock: dock)
+                    if dock.layout.tallDesk {
+                        DockRule()
+                        FuelRange(dock: dock)
+                    }
+                }
+            }
         }
+    }
+}
+
+/// Inspect the real fittings and deck while working on the active ship.
+private struct ServiceDeck: View {
+    let dock: Dock
+    let hull: ShipHullDefinition
+    let plan: ShipDesign.Plan
+    @State private var room: ShipDesign.Room?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ShipPlate(hull: hull, name: dock.ship.displayName).padding(16)
+            ShipPlanDrawing(hull: hull, plan: plan, ship: dock.ship, paint: dock.ship.livery,
+                            cutaway: true, room: $room)
+                .frame(height: min(380, dock.layout.workHeight * 0.36))
+                .overlay(alignment: .topLeading) {
+                    if room != nil {
+                        BackKey(destination: "full deck", handlesEscape: false) { room = nil }
+                            .padding(.leading, 12)
+                    } else {
+                        InstrumentLabel("Cutaway  ·  \(plan.metres) m").padding(16)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    ShipPlansButton(hull: hull, ship: dock.ship, catalog: dock.catalog,
+                                    dock: .init(station: dock.station, state: dock.state))
+                        .padding(.trailing, 12)
+                }
+            VStack(alignment: .leading, spacing: 12) {
+                if let room { Text(room.title).font(.headline) }
+                Text(room?.note ?? plan.story).font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                DockRule()
+                AccountLine("Builder mount", dock.ship.system?.spec.name ?? "Factory")
+                AccountLine("Utility slot", dock.ship.fitting?.title ?? "Empty")
+                AccountLine("Hull \(dock.ship.condition)%", dock.ship.efficiencyLabel,
+                            color: dock.ship.fuelPenalty > 0 ? PortPalette.warning : PortPalette.good)
+            }.padding(16)
+        }
+    }
+}
+
+/// Quote the ship as it stands. Only a completed pump order changes the
+/// readings. Opening a route carries its destination and burn to the chart.
+private struct FuelRange: View {
+    let dock: Dock
+
+    var body: some View {
+        let flights = dock.desk.flight(purchase: nil, cabin: nil, preview: dock.store.preview)
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Direct flights", detail: "Economy  ·  Current load")
+            Text(dock.state.orders.active == nil
+                 ? "Fuel needed to leave now. Select a port to review the flight."
+                 : "Fuel needed to leave now. Review active orders before planning another flight.")
+                .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            ForEach(dock.catalog.destinations(from: dock.port), id: \.id) { station in
+                if let flight = flights.quote(station.id, .economy, at: nil), flight.feasibility != .invalidRequest {
+                    DockRule()
+                    route(station, flight)
+                }
+            }
+        }
+        .padding(18)
+    }
+
+    private func route(_ station: StationDefinition, _ flight: TransferQuote) -> some View {
+        let short = flight.fuelRequired - dock.ship.fuel
+        let reserve = !flight.withinTank ? "Beyond tank range" : short > 0 ? "Add \(short) fuel" : "\(-short) left"
+        return Button { dock.plan(PlannerIntent(destination: station.id, burn: flight.burnProfile)) } label: {
+            HStack(spacing: 12) {
+                if let icon = station.visualIdentity.mapIconAssetName {
+                    Image(icon).resizable().interpolation(.none).scaledToFit()
+                        .frame(width: 34, height: 34).accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(dock.catalog.portName(station.id)).font(.headline)
+                    Text(GameTimeText.interval(flight.flightDurationSeconds)).foregroundStyle(PortPalette.secondaryInk)
+                }
+                Spacer(minLength: 4)
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text("\(flight.fuelRequired) fuel").font(.system(.body, design: .monospaced, weight: .bold))
+                    Text(reserve).foregroundStyle(!flight.withinTank ? PortPalette.warning :
+                        short > 0 || flight.warnings.contains(.lowArrivalFuel) ? PortPalette.brass : PortPalette.good)
+                }
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
+            }.font(.callout).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.console)
+        .disabled(dock.state.orders.active != nil)
+        .accessibilityIdentifier("ship.route.\(station.id.rawValue)")
+        .consoleHelp(dock.state.orders.active == nil ? "Review the flight to \(station.displayName) without departing." :
+                         "Review your active orders before planning another flight.")
     }
 }

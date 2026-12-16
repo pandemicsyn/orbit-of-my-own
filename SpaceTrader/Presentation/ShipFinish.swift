@@ -142,11 +142,7 @@ enum ShipPainter {
     private static var tables: [Pigment: Data] = [:]
 
     static func source(_ name: String) -> CGImage? {
-        #if os(macOS)
         NSImage(named: name)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        #else
-        UIImage(named: name)?.cgImage
-        #endif
     }
 
     static func plate(_ data: Data) -> CGImage? {

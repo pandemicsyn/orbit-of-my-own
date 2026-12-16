@@ -1,4 +1,3 @@
-#if os(macOS)
 import GameContent
 import GameCore
 import GamePersistence
@@ -231,4 +230,3 @@ private final class Saves: GameSaveRepository, @unchecked Sendable {
         last = envelope
     }
 }
-#endif

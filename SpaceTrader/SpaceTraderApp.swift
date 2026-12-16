@@ -3,13 +3,11 @@ import SwiftUI
 @main
 enum OrbitLaunch {
     @MainActor static func main() {
-        #if os(macOS)
         if CommandLine.arguments.dropFirst().first == "--orbit-mcp" {
             OrbitMCP.run()
             return
         }
-        #endif
-        #if os(macOS) && DOCK_TOUR && SHIPYARD_PREVIEW
+        #if DOCK_TOUR && SHIPYARD_PREVIEW
         ShipyardPreviewApp.main()
         #else
         SpaceTraderApp.main()
@@ -21,21 +19,16 @@ enum OrbitLaunch {
 struct SpaceTraderApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var captains: CaptainLibrary
-    #if os(macOS)
     @State private var companion: GameCompanion
     @Environment(\.openWindow) private var openWindow
-    #endif
 
     init() {
         let captains = CaptainLibrary()
         _captains = State(initialValue: captains)
-        #if os(macOS)
         _companion = State(initialValue: GameCompanion(currentStore: { captains.store }))
-        #endif
     }
 
     var body: some Scene {
-        #if os(macOS)
         WindowGroup(id: GameCompanion.gameID) {
             ContentView(store: captains.store, captains: captains, companion: companion)
                 .id(ObjectIdentifier(captains.store))
@@ -83,25 +76,6 @@ struct SpaceTraderApp: App {
         }
         .commandsRemoved()
         .defaultSize(width: 1_200, height: 818)
-        #endif
-        #else
-        WindowGroup {
-            ContentView(store: captains.store, captains: captains)
-                .id(ObjectIdentifier(captains.store))
-        }
-        .onChange(of: scenePhase) { _, phase in
-            let store = captains.store
-            switch phase {
-            case .active:
-                store.startClock()
-            case .inactive:
-                store.stopClock()
-            case .background:
-                store.enterBackground()
-            @unknown default:
-                store.saveCurrentState()
-            }
-        }
         #endif
     }
 }

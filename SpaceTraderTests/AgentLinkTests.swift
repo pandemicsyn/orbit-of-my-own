@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import GameContent
 import GameCore
@@ -585,4 +584,3 @@ struct AgentLinkTests {
     }
     #endif
 }
-#endif

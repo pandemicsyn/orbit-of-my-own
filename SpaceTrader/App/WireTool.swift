@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import GameCore
 
@@ -244,4 +243,3 @@ enum OrbitToolRequest: Sendable {
         }
     }
 }
-#endif

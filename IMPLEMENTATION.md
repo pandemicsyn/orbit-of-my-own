@@ -2,7 +2,7 @@
 
 ## Recommendation
 
-Build the first version as a native Apple multiplatform application using Swift, SwiftUI, and SpriteKit.
+Build the first version as a native Apple silicon Mac application using Swift, SwiftUI, and SpriteKit.
 
 - **SwiftUI** owns navigation, trading, contracts, ship management, outfitting, transfer planning, settings, and reports.
 - **SpriteKit** owns the animated solar-system map and ambient port scenes.
@@ -10,7 +10,7 @@ Build the first version as a native Apple multiplatform application using Swift,
 - **OrbitalMechanics** is a standalone pure Swift module for positions, transfer windows, and transfer costs.
 - **Persistence** initially stores a versioned `Codable` snapshot.
 
-The project should have native iOS/iPadOS and macOS targets with shared simulation and presentation code. Platform-specific shells can adapt navigation, menus, keyboard input, hover states, and window layout without changing game behavior.
+The macOS app owns the windows, menu bar companion and native settings. Keep window layout and input handling independent from the simulation.
 
 ## Why native frameworks fit
 
@@ -157,7 +157,6 @@ PortScreen
 │   └── Contextual actions
 └── Feedback
     ├── Sound
-    ├── iPhone haptics
     └── Mac hover and keyboard states
 ```
 
@@ -221,7 +220,7 @@ Examples:
 
 ## Idle and offline simulation
 
-Do not depend on continuous iOS background execution.
+Reconcile elapsed time after Mac sleep, suspension or relaunch.
 
 When the application leaves the foreground, save the current state and timestamp. When it returns:
 
@@ -259,6 +258,6 @@ Build one polished path before expanding the simulation:
 7. Ship mass, credits, hold capacity, and range updates
 8. An Earth–Mars transfer quote and animated intercept
 9. Departure, save, close, reopen, and correct offline arrival resolution
-10. Responsive iPad and macOS layouts with compact iPhone support
+10. Resizable Mac windows from the compact desk to full-screen play
 
 This slice validates the simulation boundary, native presentation, animated art pipeline, persistence, and cross-platform structure.

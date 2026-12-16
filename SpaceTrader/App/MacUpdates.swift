@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import Observation
 import Sparkle
@@ -144,4 +143,3 @@ final class MacUpdates: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStandar
         availableVersion = nil
     }
 }
-#endif

@@ -161,7 +161,7 @@ final class BridgeScene: SKScene {
         let radius = CGFloat(path?.position(atProgress: sample.fraction).radiusAU ?? 2.5)
         let lightScale = 1 / sqrt(max(0.35, radius))
 
-        // Keep the helm and a broad aperture on tall tablets. A very wide
+        // Keep the helm and a broad aperture in tall windows. A very wide
         // view crops some of the lower panel rather than losing the sky.
         deck.size = CGSize(width: max(w, min(w * 1.16, h * 1.42)), height: max(h, min(w * 0.62, h * 1.34)))
         deck.position = CGPoint(x: center.x, y: h - deck.size.height / 2)
@@ -255,14 +255,7 @@ struct BridgeSurface {
     }
 }
 
-#if os(iOS)
-extension BridgeSurface: UIViewRepresentable {
-    func makeUIView(context: Context) -> SceneDisplay { make() }
-    func updateUIView(_ view: SceneDisplay, context: Context) { refresh(view) }
-}
-#else
 extension BridgeSurface: NSViewRepresentable {
     func makeNSView(context: Context) -> SceneDisplay { make() }
     func updateNSView(_ view: SceneDisplay, context: Context) { refresh(view) }
 }
-#endif

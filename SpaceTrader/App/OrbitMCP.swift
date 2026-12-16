@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// This entry point runs before SwiftUI constructs a GameStore. It can
@@ -112,4 +111,3 @@ enum OrbitMCP {
         return encode(["jsonrpc": "2.0", "id": id, "result": result])
     }
 }
-#endif

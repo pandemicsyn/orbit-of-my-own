@@ -16,9 +16,7 @@ struct StoreArrivalSummary: Equatable, Sendable {
 @MainActor
 @Observable
 final class GameStore {
-    #if os(macOS)
     let agentLink = AgentLink()
-    #endif
     private(set) var state: GameState {
         didSet { cachedForecasts = nil }
     }
@@ -258,7 +256,7 @@ final class GameStore {
         resetClock(at: timeline.uptime())
     }
 
-    /// iOS may suspend this process and later reuse it without loading a save.
+    /// A sleeping Mac can resume the current session without loading a save.
     /// Treat that interval like a relaunch, independent of foreground speed.
     func enterBackground() {
         guide.suspend()
@@ -327,7 +325,6 @@ final class GameStore {
         try commitLibrary { try catalog.settingContent(namespace, enabled: enabled) }
     }
 
-    #if os(macOS)
     /// A read while the game is in the menu bar sees current prices without
     /// consuming the catch-up receipt, starting a clock or writing a file.
     func agentSnapshot() throws -> GameState {
@@ -337,7 +334,6 @@ final class GameStore {
         return try checkpoints.reconciler
             .reconcile(envelope, catalog: catalog, commandHandler: commandHandler).state
     }
-    #endif
 
     private func synchronizeForEdit() throws {
         if let saved = checkpoints.suspendedAt {
@@ -411,9 +407,7 @@ final class GameStore {
     /// Old windows can disappear after a new window has already mounted.
     /// Their final callbacks must never write another checkpoint.
     func retire() {
-        #if os(macOS)
         agentLink.revoke()
-        #endif
         guide.retire()
         retired = true
         timeline.foreground = false

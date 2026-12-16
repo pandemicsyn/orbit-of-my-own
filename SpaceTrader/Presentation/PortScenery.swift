@@ -240,7 +240,7 @@ private final class DockStores {
     }
 
     /// Keep manufactured containers square to the crane even when the
-    /// backdrop is compressed slightly to fit a portrait tablet.
+    /// backdrop is compressed slightly to fit a tall window.
     func layout(_ f: BerthFraming) {
         let left = BerthFraming.width - f.pier.x
         for (i, stack) in stacks.enumerated() {

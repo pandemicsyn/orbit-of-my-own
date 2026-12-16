@@ -1,4 +1,3 @@
-#if os(macOS)
 import Darwin
 import Foundation
 
@@ -157,4 +156,3 @@ final class WireListener {
         source.cancel()
     }
 }
-#endif

@@ -52,8 +52,7 @@ extension ButtonStyle where Self == ConsoleButtonStyle {
 }
 
 extension View {
-    /// Native help uses the Mac's dwell preference and works with an iPad
-    /// pointer. Provide the explanation to assistive technology as well.
+    /// Use the Mac's hover delay and expose the same help to assistive technology.
     func consoleHelp(_ explanation: String) -> some View {
         help(Text(explanation)).accessibilityHint(Text(explanation))
     }

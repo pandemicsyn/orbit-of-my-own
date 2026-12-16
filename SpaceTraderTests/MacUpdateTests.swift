@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import GameContent
 import GameCore
@@ -105,4 +104,3 @@ struct MacUpdateTests {
         #expect(GameCompanion.updateInsignia.size.width > GameCompanion.insignia.size.width)
     }
 }
-#endif

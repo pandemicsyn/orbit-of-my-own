@@ -1,11 +1,23 @@
-#if os(macOS)
 import SwiftUI
 
 struct UpdateSettings: View {
     let updates: MacUpdates
+    @AppStorage(InterfaceScale.key) private var scale = InterfaceScale.automatic
 
     var body: some View {
         Form {
+            Section {
+                Picker("Interface scale", selection: $scale) {
+                    ForEach(InterfaceScale.allCases, id: \.self) { option in
+                        Text(option.label).tag(option)
+                    }
+                }
+                .accessibilityIdentifier("display.scale")
+            } header: {
+                Label("Display", systemImage: "display")
+            } footer: {
+                Text("Automatic enlarges the controls in large windows. A fixed scale adjusts down if the window gets too small.")
+            }
             Section {
                 LabeledContent("Installed version") {
                     Text(updates.version ?? "Development build").monospacedDigit()
@@ -58,4 +70,3 @@ struct UpdateSettings: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 }
-#endif

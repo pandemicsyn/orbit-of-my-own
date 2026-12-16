@@ -4,7 +4,7 @@
 
 Trade cargo between ports, take paying passengers and time your departures
 as the planets move. Your captain’s background determines your [first ship
-and opening job](SHIPS_AND_STARLINERS.md#first-ships). The game runs on Apple silicon Macs, iPhone and iPad.
+and opening job](SHIPS_AND_STARLINERS.md#first-ships). The game runs on Apple silicon Macs with macOS 15 or later.
 
 ## First run
 
@@ -25,7 +25,12 @@ shows what’s aboard and the cost of the missing goods. Buying loads the hold
 immediately. **Sign & depart** commits the flight. At the next port, compare
 the receipt with the forecast before deciding what else to sell.
 
-Hover over controls on Mac to see what they do. **Back** returns to the
+**Settings → Display → Interface scale** adapts the game to the window. On
+large displays, Automatic enlarges the text and controls. Pick a percentage
+for a different fit. At a roomy desk, Market shows cargo under the ticket
+and Ship shows the current cutaway and fuel needed to reach each port.
+
+Hover over controls to see what they do. **Back** returns to the
 previous desk, **×** closes a panel and **Esc** backs out one level.
 Open **?** or press **⌘/** for the flight guide. You can keep hints on and
 silence the **Narrator**, toggle **Subtitles** or replay individual lessons.
@@ -38,6 +43,10 @@ On a Pipit or Petrel, open [Cabin](SHIPS_AND_STARLINERS.md#run-a-passenger-servi
 to earn a fare from your first flight. Compare leaving now with waiting for the next shift.
 After [25 paid trips](SHIPS_AND_STARLINERS.md#the-first-upgrade), compare a new or used
 ship with a refit. The [ship progression guide](SHIP_PROGRESSION.md) covers costs and earning paths.
+
+In **Flight**, hover over a destination to see its orbital period. Start a
+preview and hover again to see how far each body moves around the Sun over
+the full trip. Callisto follows Jupiter on this map and Titan follows Saturn.
 
 In flight, switch between [**Deck** and **Chart**](FLIGHT_DECK.md). Check the
 signed payment, delivery margin and reserve on either view.
@@ -144,7 +153,7 @@ packs stay with the captain who approved them.
 ## Play from source
 
 You can build and play for free. Open `SpaceTrader.xcodeproj` in Xcode,
-choose the `SpaceTrader` scheme, select **My Mac** or an iOS simulator, and
+choose the `SpaceTrader` scheme, select **My Mac**, and
 press **⌘R**. See [Building and verification](BUILDING.md) for more options.
 
 Open [**Hangar → Ship plans**](SHIPS_AND_STARLINERS.md#inspect-a-ship) to see how

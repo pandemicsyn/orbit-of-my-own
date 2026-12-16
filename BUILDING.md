@@ -1,14 +1,14 @@
 # Building and verifying An Orbit of My Own
 
-The app is an Xcode multiplatform project with a local Swift package. Keep Xcode
+The app is a native Mac project with a local Swift package. Keep Xcode
 Derived Data in a temporary local directory because the workspace is backed by
 a File Provider.
 
-Mac builds target Apple silicon (arm64). The architecture setting is scoped to the macOS SDK so iOS simulator and device builds use their own defaults.
+The app, tests and release build target Apple silicon (arm64) on macOS 15 or later. Use **My Mac** in Xcode.
 
 The Xcode project, scheme, app module and save directory keep the internal name
 `SpaceTrader`. The product is `An Orbit of My Own.app`. Xcode 26 or newer compiles
-the [Independent Wings icon](ArtSource/APP_ICON.md) for iPhone, iPad and Mac.
+the [Independent Wings icon](ArtSource/APP_ICON.md) for the Mac.
 
 ## Package tests
 
@@ -102,14 +102,14 @@ If the selected career cannot be restored, the license office shows a warning. O
 
 ## Isolated native tests
 
-A separate bundle identifier keeps the test host's save and automatic clock away from the player's sandbox. For iOS, change the destination to an installed simulator and use a separate Derived Data directory.
+A separate bundle identifier keeps the test host's save and automatic clock away from the player's sandbox. Keep it short so the test socket fits the macOS Unix socket path limit.
 
 ```sh
 xcodebuild -project SpaceTrader.xcodeproj -scheme SpaceTrader \
   -configuration Debug -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath "${TMPDIR%/}/SpaceTraderTestsMac" \
   'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) SILENT_PREVIEW' \
-  'PRODUCT_BUNDLE_IDENTIFIER=com.pandemicsyn.EconomyQA.$(PRODUCT_NAME:rfc1034identifier)' test
+  'PRODUCT_BUNDLE_IDENTIFIER=dev.orb.qa.$(PRODUCT_NAME:rfc1034identifier)' test
 ```
 
 ## Captain checks
@@ -183,7 +183,7 @@ For silent native checks, append `SILENT_PREVIEW` to `SWIFT_ACTIVE_COMPILATION_C
 
 1. Start **Dockworker** or **Under My Own Name**. Browse the market for a minute. The clock should advance one minute at the dock. Pause, close and reopen to check that the same time holds.
 2. At Ceres, open **Belt** (⌘B) or use the Jobs posting. In the [opening comparison](MAIN_BELT.md#should-i-take-the-shift), try switching between Economy and Express after selling the Dockworker’s spare machine. Check the bonus and arrival date in both columns.
-3. Sign the supply run. The hold should lose one Food and one Machinery at handoff. Close the window en route and check the countdown in the [Mac dashboard](MENU_BAR.md). Reopen after the return. Inspect the single payment, ore share, fuel and next call. On iPad repeat across a background transition.
+3. Sign the supply run. The hold should lose one Food and one Machinery at handoff. Close the window en route and check the countdown in the [Mac dashboard](MENU_BAR.md). Reopen after the return. Inspect the single payment, ore share, fuel and next call. Repeat across Mac sleep and wake.
 4. In the live planner toggle **Belt → Jupiter Trojans**. Change burn, scrub forward and back and check that the chart, heading and arrival follow the selected trip. The [loaded hull tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/HullNetworkTests.swift) check the stock Swift, Pipit and Massif against their respective targets.
 
 ## Delivery timing
@@ -231,13 +231,13 @@ The [radio tests](SpaceTraderTests/RadioTests.swift) decode the entire bundled A
 1. Open **Sound mix** on the license. Choose **Preview cabin** and drag **Engine ↔ Airflow**. Let the cabin run for 15 seconds, then switch off **Idle bleeps**. Try all six sample keys. Lower **Chatter** and verify that **Control** still plays at the original level. Try **Captions → All** and confirm the Traffic caption follows the words. Switch on **Quiet mode**. Check that only continuous air and drive remain. Mute, relaunch, confirm the saved levels, then reset.
 2. At Ceres buy and sell water. Listen for the spreader at the deck and hatch. A quote, the dealer view and a static Reduced Motion dock should never trigger a lift. Check a strike and a refinery shift in Dock Tour.
 3. Depart for Mars. Check for a single clearance and a long gap before the next exchange. Change from ×1 to ×100. Check the pitch and character of the room stay steady. Pause, resume, switch windows and background the app. Return after arrival and check for at most one summary and a single receipt. Buy a Starliner ticket and listen for the captain at departure. On a later visit to the captain’s log, use the waveform beside a recorded message to replay it.
-4. On an iPad, check the silent switch, an interruption, a headphone change and another audio player. Repeat a flight muted and confirm that the arrival statement, prices and stopped-order details are all visible.
+4. On the Mac, switch between speakers and headphones during a flight, including while another app plays audio. Repeat a flight muted and confirm that the arrival statement, prices and stopped-order details are all visible.
 
 ## Station checks
 
 Use an isolated bundle as above for playtesting. Start from the Ceres fixture and take the [opening delivery](ECONOMY_PLAN.md#play-the-first-two-deliveries). The following checks complement the native layout, asset, cargo handoff and receipt tests.
 
-1. Check a 1,140 × 780 Mac window, a small phone in both orientations and an iPad in portrait. Keep the gauge strip and service keys visible while scrolling. Fold the berth on a phone and return from a buyer preview without losing the ticket quantity.
+1. Check a 1,140 × 780 Mac window and resize it to 600 × 540. Keep the gauge strip and service keys visible while scrolling. Fold the berth in the narrow window and return from a buyer preview without losing the quantity.
 2. Sell the spare machine. In the default Pipit buy six water to bring the total to eight. Compare burns with Jo booked and two drums for spot sale. In the Cicada buy ten for twelve aboard. The crew should move cargo while prices and the balance update immediately. With Reduce Motion enabled, the same commands and receipts remain available.
 3. Sign for Mars, advance at ×100, clear the spot cargo and compare the next loads. Check that the realized net and cash flow account for the original lots and fuel separately. Actual prices and timing depend on time at the dock.
 4. Open the hold, fuel pump and outfitter. Check a range-limited burn before and after selecting the rack. Use the current ship's tank and cargo to validate installation. At a port with no affordable flight, check that sponsored help or a later window is reachable from the market.
@@ -246,8 +246,8 @@ Use an isolated bundle as above for playtesting. Start from the Ceres fixture an
 
 The [nine working docks](ArtSource/PORTS.md) and [ship fittings](ArtSource/CERES.md) ship in the Xcode project. Xcode and its platform SDKs are sufficient.
 
-1. Open any station with a ship. Choose **Dock view** or press **⌘8** on a Mac or iPad keyboard. In landscape, select a good from the lower left, set a quantity and buy or sell. Compare the amount and balance to Market. Try **Fill tank** and look for the blue coupling light. Leave with the same shortcut, **Return** or Escape from the Mac trading strip.
-2. Rotate an iPad into portrait. Check the radio strip and two columns. At 1,460 × 615 on a Mac, the berth and dispatch sit to the left of the two exchange columns. Resize while a pod is in the air. The crane should keep the same load and find the same roof opening.
+1. Open any station with a ship. Choose **Dock view** or press **⌘8** in a wide window. Select a good from the lower left, set a quantity and buy or sell. Compare the amount and balance to Market. Try **Fill tank** and look for the blue coupling light. Leave with the same shortcut, **Return** or Escape from the Mac trading strip.
+2. Resize to a tall window. Check the radio strip and two columns. At 1,460 × 615 on a Mac, the berth and dispatch sit to the left of the two exchange columns. Resize while a pod is in the air. The crane should keep the same load and find the same roof opening.
 3. From a funded career, buy a Massif. Each 80 Iron Ore fills one bin at the standard 240-unit capacity. Sell 80 during the first load. At rest, check two full bins. Visit the hangar and return. Keep a partial load through relaunch. A new dealer hull should be empty.
 4. At an active Ceres strike check the banners, stopped mine train and parked hoist. Buy a spot lot and pump fuel. During a flare compare the shutter position with the class in the Wire. Activate Reduce Motion during a transfer and check that the stock, ship and price all reflect its settled result.
 5. At Mars compare the view through the window in ordinary weather and a dust season. Check the second ring during the Earth-Luna yard project and the passenger line in front of it. On Venus check a festival and a stalled lift separately. Look for cooling steam at Mercury and a second grapple during the Callisto ice rush.
@@ -272,16 +272,16 @@ xcodebuild -project SpaceTrader.xcodeproj -scheme SpaceTrader \
 open "${TMPDIR%/}/SpaceTraderShipworks/Build/Products/Release/An Orbit of My Own.app"
 ```
 
-For the [visit tests](SpaceTraderTests/PortTests.swift), add the same `SWIFT_ACTIVE_COMPILATION_CONDITIONS` argument to the isolated Mac test command. Standard Mac and iOS builds omit both preview windows.
+For the [visit tests](SpaceTraderTests/PortTests.swift), add the same `SWIFT_ACTIVE_COMPILATION_CONDITIONS` argument to the isolated Mac test command. Standard builds omit both preview windows.
 
 ## Ship and passenger checks
 
-In **Hangar → Ship plans**, preview both types of fitting. Compare **Stock** and **At dock**. Open **Cutaway**, select a room and return to the full deck. Pick another configuration in **Builds** and another hull in **To scale**. Close the inspector and confirm the original ship, paint, cargo and credits are unchanged. Check the same views from a dealer listing and in flight. A tall iPad shows both drawings together. Check stand contact, the Yoke with machinery, the Massif with a partial load and the Cicada’s roof during a lift.
+In **Hangar → Ship plans**, preview both types of fitting. Compare **Stock** and **At dock**. Open **Cutaway**, select a room and return to the full deck. Pick another configuration in **Builds** and another hull in **To scale**. Close the inspector and confirm the original ship, paint, cargo and credits are unchanged. Check the same views from a dealer listing and in flight. A tall window shows both drawings together. Check stand contact, the Yoke with machinery, the Massif with a partial load and the Cicada’s roof during a lift.
 
 1. Start as a Dockworker and follow the [first exchange](SHIPS_AND_STARLINERS.md#the-first-upgrade). Check the utility slot after two signed jobs and both yards at 24 and 25 paid trips. An occupied hold should block trade-in. Check the allowance, full tank, stored equipment and available cash before paying. Restore the save and check the register.
 2. Trade a fitted starter for a Mule. Check that local parts cover the hardware and that the one-time rigging charge survives removal, relaunch and buyback. Buy a second ship outright and swap commands. Leave cargo on one, buy fuel on the other and confirm both ships keep their own receipts. Check a distant model via **All models** and the dealer’s passenger shortcut.
 3. Book Mars from Ceres. Cancel at the gate and rebook, then use ×100. Arrive on foot, inspect **Reports** and return to the parked ship. Repeat with exactly 150 cr to exercise standby.
-4. Take the through service from Mercury to Callisto. Relaunch during a connection and verify one 570 cr payment and one completed ticket. On a short landscape phone the action keys should remain accessible while the itinerary scrolls.
+4. Take the through service from Mercury to Callisto. Relaunch during a connection and verify one 570 cr payment and one completed ticket. In a shallow window the action keys should remain accessible while the itinerary scrolls.
 5. At Earth-Luna try a Swift mail order. At Ceres compare the Massif’s capacity for machinery and Iron Ore and fly **Lunar drydocks** with 240 ore. The Massif offers Economy only.
 6. In **Hangar → Livery**, change the active ship’s name and finish. Inspect its plate at the dock, then park, switch ships and return to confirm the paint, serial and inventory stayed together.
 7. On a Pipit or Swift, open **Refit** and compare the Dart and Longwing on the same loaded route. Fit one and check the actual station view, reserve and arrival quote. Check that removing an extra tank with excess fuel is blocked. After two deliveries, try both mounts together.
@@ -302,16 +302,22 @@ The [ownership tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/Shi
 4. Open **Jobs** during a strike and verify that new heavy orders pause. Check a breakthrough’s price chart before and after relaunch, including delayed markets and full warehouses.
 5. Run the [integration tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/WorldEventsTests.swift) for seeded rotations, cargo-driven convoys, regional repairs, large jumps, offline payment and restored state.
 
+## Large Mac windows
+
+1. Start at Ceres with a Pipit. Resize the window from 1,140 × 780 to 1,920 × 1,080, 2,560 × 1,440 and 3,840 × 2,160. Use the window size in points for layout checks. Retina backing pixels can be double those values.
+2. With **Settings → Display → Interface scale → Automatic**, check that the scene, Exchange and ticket meet edge to edge. All 14 goods should fit at these large sizes. The cargo hold sits under the buyers. Change the quantity, resize and verify the order has the same side, item and total.
+3. Open **Ship**. Inspect a cutaway room, return to the full deck and compare direct flight fuel with the Economy quote in Flight. A draft pump quantity should leave the range unchanged. Check that a purchase updates it.
+4. Select Neptune by clicking the planet or its label. Start a preview and hover over the destination buttons to compare orbital motion for the same trip. Scrub the flight forward and back, then use **Back**. Try a fixed scale, shrink the window and return to full screen. Check that each open window fits its own available space.
+
 ## Authoritative app check
 
-The verification script builds the native macOS app and generic iOS Simulator
-app, launches the Mac build, and confirms that its process starts:
+The verification script builds the native Apple silicon app, launches it and checks that it starts. It closes any running copy first. Use the isolated test command above to keep a playing captain undisturbed.
 
 ```sh
 ./script/build_and_run.sh --verify
 ```
 
-## Platform builds
+## Apple silicon build
 
 ```sh
 xcodebuild \
@@ -320,14 +326,5 @@ xcodebuild \
   -configuration Debug \
   -destination "platform=macOS,arch=arm64" \
   -derivedDataPath "${TMPDIR%/}/SpaceTraderDerivedData" \
-  build
-
-xcodebuild \
-  -project SpaceTrader.xcodeproj \
-  -scheme SpaceTrader \
-  -configuration Debug \
-  -destination "generic/platform=iOS Simulator" \
-  -derivedDataPath "${TMPDIR%/}/SpaceTraderDerivedData-iOS" \
-  CODE_SIGNING_ALLOWED=NO \
   build
 ```

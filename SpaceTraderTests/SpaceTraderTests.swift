@@ -503,8 +503,75 @@ struct SpaceTraderTests {
         ) < 0.001)
     }
 
+    @Test @MainActor
+    func previewMovesEvenTheSlowOuterPlanetsOnTheSameClock() throws {
+        let store = makeStore()
+        let original = store.state
+        let neptune = StationID(rawValue: "station.neptune-far-sound")
+        let plan = try store.transferPlanner.quote(
+            destination: neptune, burnProfile: .economy, ship: shipID,
+            state: original, catalog: store.catalog
+        )
+        let month = 30.0 * 86_400
+        try #require(Double(plan.flightDurationSeconds) > month)
+        let scene = SystemMapScene(size: CGSize(width: 1_200, height: 880))
+        let planets = ["jupiter", "saturn", "neptune"].map { CelestialBodyID(rawValue: "body." + $0) }
+        func positions(after elapsed: Double) throws -> [CGPoint] {
+            let preview = FlightPreview(quote: plan, progress: elapsed / Double(plan.flightDurationSeconds), playing: false)
+            scene.configure(catalog: store.catalog, elapsedSeconds: plan.departureElapsedSeconds,
+                            origin: ceres, destination: neptune, quote: plan, clock: preview.clock, preview: true)
+            return try planets.map { id in
+                let sprite = try #require(scene.childNode(withName: SystemMapScene.bodyNodeName(id)))
+                let body = try #require(store.catalog.bodies[id])
+                let position = try #require(OrbitalPositionCalculator.position(
+                    for: body.orbit, atDisplaySeconds: Double(plan.departureElapsedSeconds) + elapsed
+                ))
+                // The map compresses radius but preserves bearing. Even a
+                // sub-icon change in position must track the preview clock.
+                let bearing = atan2(position.yAstronomicalUnits, position.xAstronomicalUnits)
+                // SpriteKit stores node coordinates at single precision.
+                let delta = atan2(sprite.position.y, sprite.position.x) - bearing
+                #expect(abs(atan2(sin(delta), cos(delta))) < 1e-6)
+                return sprite.position
+            }
+        }
+        let start = try positions(after: 0)
+        let later = try positions(after: month)
+        let movement = zip(start, later).map { hypot($0.x - $1.x, $0.y - $1.y) }
+        #expect(movement[0] > movement[1] && movement[1] > movement[2])
+        #expect(movement[2] > 1 && movement[2] < 2)
+        let finish = try positions(after: Double(plan.flightDurationSeconds))
+        let preview = FlightPreview(quote: plan, playing: false)
+        for (index, id) in planets.enumerated() {
+            let orbit = try #require(store.catalog.bodies[id]?.orbit)
+            let travel = try #require(preview.degreesTravelled(by: orbit))
+            let angle = atan2(finish[index].y, finish[index].x) - atan2(start[index].y, start[index].x)
+            #expect(abs(angle * 180 / .pi - travel) < 0.0001)
+        }
+        #expect(try positions(after: 0) == start)
+        #expect(store.state == original)
+    }
+
+    @Test @MainActor
+    func previewCountsCompleteOrbitsAndCrossingsThroughZero() throws {
+        let store = makeStore()
+        var plan = try store.transferPlanner.quote(
+            destination: StationID(rawValue: "station.neptune-far-sound"), burnProfile: .economy,
+            ship: shipID, state: store.state, catalog: store.catalog
+        )
+        let orbit = KeplerOrbit(radiusAstronomicalUnits: 1, periodSeconds: 400, phaseAtEpochRadians: 1.75 * .pi)
+        plan.departureElapsedSeconds = 0
+        for (duration, expected) in [(100, 90.0), (400, 360.0), (900, 810.0)] {
+            plan.flightDurationSeconds = Int64(duration)
+            plan.arrivalElapsedSeconds = Int64(duration)
+            let preview = FlightPreview(quote: plan, progress: 0.25, playing: false)
+            let travel = try #require(preview.degreesTravelled(by: orbit))
+            #expect(abs(travel - expected) < 1e-8)
+        }
+    }
+
     @Test(arguments: ["callisto-freeport", "titan-stillwater", "neptune-far-sound"]) @MainActor
-    func outerTransferKeepsScaleAndLabelsStableOnPhone(_ name: String) throws {
+    func outerTransferKeepsScaleAndLabelsStableInASmallChart(_ name: String) throws {
         let store = makeStore()
         let port = StationID(rawValue: "station." + name)
         let target = try #require(store.catalog.stations[port]?.body)
@@ -860,6 +927,39 @@ struct SpaceTraderTests {
         #expect(PortLayoutPolicy.layout(horizontalSizeClass: .regular, containerWidth: 1_180) == .wide)
     }
 
+    @Test func largeMacWindowsKeepTheWholeMarketBesideTheHold() {
+        let count = GameContent.coreLoop.catalog.commodities.count
+        for window in [CGSize(width: 1_920, height: 1_080), CGSize(width: 2_560, height: 1_440),
+                       CGSize(width: 3_360, height: 1_856), CGSize(width: 3_840, height: 2_160),
+                       CGSize(width: 3_440, height: 1_440), CGSize(width: 5_120, height: 2_880)] {
+            let scale = InterfaceScale.automatic.factor(in: window)
+            let size = CGSize(width: window.width / scale, height: window.height / scale - 44)
+            let desk = StationLayout(size: size, sizeClass: nil, folded: false, largeText: false)
+            #expect(desk.tallDesk)
+            #expect(desk.visibleBuyerCount == 3)
+            #expect(size.width - desk.berthWidth >= 820)
+            #expect(desk.berthWidth >= size.width * 0.42)
+            #expect(abs(desk.marketRowHeight(goods: count) * CGFloat(count) + 51 - desk.workHeight) < 0.01)
+            #expect(desk.marketRowHeight(goods: 100) >= 50)
+            #expect(desk.marketRowHeight(goods: 0).isFinite)
+        }
+        let dense = StationLayout(size: CGSize(width: 2_560, height: 1_396), sizeClass: nil,
+                                  folded: false, largeText: false)
+        #expect(dense.visibleBuyerCount > 3)
+    }
+
+    @Test func interfaceScaleIsPerWindowAndNeverShrinksTheMinimumWindow() {
+        let monitor = CGSize(width: 3_840, height: 2_160)
+        #expect(InterfaceScale.automatic.factor(in: monitor) == 2)
+        #expect(InterfaceScale.native.factor(in: monitor) == 1)
+        #expect(InterfaceScale.percent150.factor(in: monitor) == 1.5)
+        for mode in InterfaceScale.allCases {
+            #expect(mode.factor(in: CGSize(width: 600, height: 540)) == 1)
+            #expect(mode.factor(in: CGSize(width: 1_140, height: 780)) == 1)
+            #expect(mode.factor(in: CGSize(width: 2_560, height: 640)) == 1)
+        }
+    }
+
     @Test
     func stationKeepsControlsVisibleAcrossWindowSizes() {
         let cases: [CGSize] = [
@@ -877,7 +977,7 @@ struct SpaceTraderTests {
             #expect(view.keyHeight >= 44)
             #expect(view.workHeight >= 260)
             if !view.compact {
-                #expect(view.marketRowHeight * 4 + 51 <= view.workHeight)
+                #expect(view.marketRowHeight(goods: 14) * 4 + 51 <= view.workHeight)
             }
             if size.height < 400 { #expect(view.sideBySide) }
         }
@@ -909,11 +1009,7 @@ struct SpaceTraderTests {
     @Test @MainActor
     func allFreightArtworkLoadsFromTheAppBundle() {
         for item in AssetManifest.all {
-            #if os(macOS)
             #expect(NSImage(named: item.rawValue) != nil, "Missing \(item.rawValue)")
-            #elseif os(iOS)
-            #expect(UIImage(named: item.rawValue) != nil, "Missing \(item.rawValue)")
-            #endif
         }
     }
 
@@ -2225,10 +2321,8 @@ struct CabinPlanningTests {
         let proposed = store.preview(.schedule(route.instruction, ship: id))
         #expect(proposed.result.wasAccepted && store.state == before)
         #expect(proposed.state.activeJourney?.manifest.passengers?.booking == plan.cabin)
-        #if os(macOS)
         let readout = MenuBarReadout(state: proposed.state, catalog: store.catalog)
         #expect(readout.heading == plan.cabin?.seatLabel && readout.inSpace)
-        #endif
         let finish = try #require(route.current.projection?.flight.arrivesAt)
         #expect(store.send(.schedule(route.instruction, ship: id)).wasAccepted)
         #expect(store.send(.advanceTime(to: finish)).wasAccepted)

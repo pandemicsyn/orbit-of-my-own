@@ -253,22 +253,16 @@ struct WireView: View {
                 Button { showingLibrary = true } label: {
                     Image(systemName: "books.vertical").font(.system(size: 17, weight: .semibold))
                         .frame(width: 32, height: 44).contentShape(Rectangle())
-                        #if os(macOS)
                         .overlay(alignment: .topTrailing) {
                             if store.agentLink.proposal != nil {
                                 Circle().fill(PortPalette.good).frame(width: 8, height: 8).padding(.top, 6)
                             }
                         }
-                        #endif
                 }
                 .buttonStyle(.console).foregroundStyle(PortPalette.keyLight)
                 .accessibilityLabel("Wire library").accessibilityIdentifier("wire.library")
-                #if os(macOS)
                 .accessibilityValue(store.agentLink.proposal == nil ? "" : "New pack awaiting review")
                 .help("Wire library · Story packs, surprises and agent access")
-                #else
-                .help("Wire library · Story packs and surprises")
-                #endif
                 CloseKey(panel: "System Wire", action: close)
                     .accessibilityIdentifier("wire.close")
             }

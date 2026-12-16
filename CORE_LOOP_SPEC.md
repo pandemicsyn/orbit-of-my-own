@@ -345,7 +345,7 @@ After mechanic review, one UI task integrates the store, live clock, autosave, s
 
 ### Wave 4 — Lead review and completion
 
-The Integrator performs package tests, native tests, Mac and iPhone builds, a fresh-game playthrough, low-resource recovery, and save/relaunch verification. Problems go back to the task that owns the failing layer and are reviewed again before the milestone is called complete.
+The Integrator performs package tests, native tests, Apple silicon Mac builds, a fresh-game playthrough, low-resource recovery, and save/relaunch verification. Problems go back to the task that owns the failing layer and are reviewed again before the milestone is called complete.
 
 ## Explicitly deferred
 

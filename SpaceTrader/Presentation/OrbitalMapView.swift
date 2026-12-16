@@ -65,6 +65,20 @@ struct FlightPreview: Equatable {
         FlightPreview(quote: quote, progress: fraction, playing: playing, comparison: comparison)
     }
 
+    /// The chart compresses distances but preserves angles. Use its actual
+    /// ephemeris, including complete inner orbits on long-haul flights.
+    func degreesTravelled(by orbit: KeplerOrbit) -> Double? {
+        let duration = quote.flightDurationSeconds
+        guard duration > 0, orbit.isValid,
+              let start = OrbitalPositionCalculator.angleRadians(for: orbit, atElapsedSeconds: quote.departureElapsedSeconds),
+              let end = OrbitalPositionCalculator.angleRadians(for: orbit, atElapsedSeconds: quote.arrivalElapsedSeconds)
+        else { return nil }
+        let complete = Double(duration / orbit.periodSeconds) * 360
+        if duration.isMultiple(of: orbit.periodSeconds) { return complete }
+        let arc = end < start ? end - start + 2 * .pi : end - start
+        return complete + arc * 180 / .pi
+    }
+
     /// Compare burns at the same launch date and stage of the flight.
     func changingBurn(
         to plan: TransferQuote, at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime
@@ -138,6 +152,8 @@ struct OrbitalMapView: View {
                 let point = CGPoint(x: location.x - proxy.size.width / 2, y: proxy.size.height / 2 - location.y)
                 if let station = scene.station(at: point) { selectStation(station) }
             }
+            // A first click can select a destination just like the port buttons.
+            .allowsWindowActivationEvents(enabled && selectStation != nil)
             .onChange(of: inputs, initial: true) { _, value in
                 let map = scene ?? SystemMapScene(size: proxy.size)
                 if scene == nil { scene = map }

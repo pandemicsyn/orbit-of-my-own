@@ -175,12 +175,10 @@ struct CaptainsPanel: View {
                   systemImage: "person.2")
             Label("Unpaused careers catch up when you return. Pause before switching to freeze time and orders.",
                   systemImage: "clock")
-            #if os(macOS)
             if library.store.agentLink.access != .off {
                 Label("Switching disconnects agents and clears unapproved proposals.", systemImage: "lock")
                     .foregroundStyle(PortPalette.keyLight)
             }
-            #endif
         }
         .font(.system(size: 14, weight: .medium))
         .foregroundStyle(PortPalette.secondaryInk)

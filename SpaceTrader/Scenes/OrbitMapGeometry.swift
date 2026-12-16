@@ -3,7 +3,7 @@ import Foundation
 import OrbitalMechanics
 
 /// One radial projection for every body, orbit, transfer and marker. The Sun
-/// remains at the focus and angles are preserved even on a narrow phone.
+/// remains at the focus and angles are preserved even on a narrow window.
 struct OrbitMapProjection: Equatable {
     let bounds: CGRect
     let scale: CGFloat

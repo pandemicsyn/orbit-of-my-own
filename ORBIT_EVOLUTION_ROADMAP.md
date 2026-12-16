@@ -65,7 +65,7 @@ Start with bounded stock changes, supply and demand rates, funded response order
 
 ### 3. Commission a surprise from an agent
 
-**Playable.** The [Mac helper](ORBIT_MCP.md#connect-a-mac-agent) speaks Model Context Protocol (MCP) over standard input and output. The running game accepts commands for the selected career and remains the only writer of its save. The shared simulation also runs on iPad and iPhone. All three platforms offer **Wire Library → Surprises** without an agent.
+**Playable.** The [Mac helper](ORBIT_MCP.md#connect-a-mac-agent) speaks Model Context Protocol (MCP) over standard input and output. The running game accepts commands for the selected career and remains the only writer of its save. Captains can use **Wire Library → Surprises** without an agent.
 
 | Access | What the player permits |
 | --- | --- |

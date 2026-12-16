@@ -100,7 +100,6 @@ struct BeltPresentationTests {
         for index in [0, 63, 4032, 4095] { #expect(alpha[index] < 5) }
     }
 
-    #if os(macOS)
     @Test func companionKnowsWhichHalfOfTheShiftIsUnderway() throws {
         let store = makeStore()
         let run = try #require(store.transferPlanner.beltForecast(from: store.state, catalog: store.catalog).shift)
@@ -116,5 +115,4 @@ struct BeltPresentationTests {
         let dock = MenuBarReadout(state: store.state, catalog: store.catalog)
         #expect(!dock.inSpace && dock.port?.id == run.hub && dock.countdown == nil)
     }
-    #endif
 }

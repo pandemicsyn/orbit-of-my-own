@@ -120,7 +120,6 @@ struct CommissionDesk: View {
     }
 }
 
-#if os(macOS)
 struct AgentControls: View {
     let store: GameStore
     let review: (Data) -> Void
@@ -167,7 +166,6 @@ struct AgentControls: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
-#endif
 
 private struct StandingDesk: View {
     let store: GameStore
@@ -227,9 +225,7 @@ private struct StandingDesk: View {
         .confirmationDialog("Stop the Game Master?", isPresented: $stopping, titleVisibility: .visible) {
             Button("Stop and refund unused credits", role: .destructive) {
                 change { state, _ in try state.stopMaster() }
-                #if os(macOS)
                 if failure == nil { store.agentLink.revoke() }
-                #endif
             }
             Button("Keep running", role: .cancel) {}
         } message: {
@@ -280,12 +276,10 @@ private struct StandingDesk: View {
     private var setup: some View {
         VStack(alignment: .leading, spacing: 11) {
             note("Let the Wire disrupt supply and demand occasionally. Signed freight keeps its terms. An unbooked load may have to wait.")
-            #if os(macOS)
             Picker("Editor", selection: $terms.editor) {
                 ForEach(WireMandate.Editor.allCases, id: \.self) { Text($0.title).tag($0) }
             }.pickerStyle(.segmented).labelsHidden()
             if terms.editor != .local { guestNote(terms.editor) }
-            #endif
             HStack(spacing: 6) {
                 ForEach(WireMandate.Theme.allCases, id: \.self) { theme in
                     let selected = terms.themes.contains(theme)

@@ -155,18 +155,12 @@ struct LoadComparison: View {
                 InstrumentLabel(label)
                 HStack(spacing: 4) {
                     Text(name).font(.callout.bold()).foregroundStyle(PortPalette.ink)
-                    #if os(iOS)
-                    Spacer(minLength: 1)
-                    Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(PortPalette.brass)
-                    #endif
                 }.lineLimit(1).minimumScaleFactor(0.66)
             }
             .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading).contentShape(Rectangle())
         }
         .accessibilityLabel(label + " " + name)
-        #if os(macOS)
         .menuStyle(.borderlessButton)
-        #endif
         .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 48)
         .background(PortPalette.deepSteel, in: ClippedPlate(cut: 4))
         .overlay { ClippedPlate(cut: 4).stroke(PortPalette.seam) }

@@ -42,14 +42,10 @@ struct ShipPlansButton: View {
             .accessibilityLabel("Inspect \(hull.displayName) ship plans")
             .accessibilityIdentifier("plans.open")
             .help("Compare builds and explore the \(hull.displayName) cutaway")
-            #if os(macOS)
             .sheet(isPresented: $presented, onDismiss: handOff) {
                 let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1200, height: 860)
                 plans.frame(width: min(1080, screen.width * 0.91), height: min(760, screen.height * 0.86))
             }
-            #else
-            .fullScreenCover(isPresented: $presented, onDismiss: handOff) { plans }
-            #endif
         }
     }
 
@@ -240,7 +236,7 @@ struct ShipPlans: View {
         .id(page)
     }
 
-    // Tall tablets have room for both synchronized sides of the drawing.
+    // Tall windows have room for both synchronized sides of the drawing.
     private func companion(height: CGFloat, showDeck: Bool) -> some View {
         let label = showDeck ? "Explore rooms" : "View exterior"
         return Button {

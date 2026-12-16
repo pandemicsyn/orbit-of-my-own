@@ -1,6 +1,6 @@
 # An Orbit of My Own — Implementation Spec
 
-Status: integrated core-loop milestone approved on 2026-07-22
+The original core loop was approved on 2026-07-22. Historical reviews below describe the targets at that time. Current builds and checks cover Apple silicon Macs only.
 
 This document turns the product, design, art, and architecture notes into work that can be delegated safely across multiple Codex tasks.
 
@@ -23,7 +23,7 @@ Starting all three tracks before the foundation exists would create avoidable di
 
 ## Product target
 
-Build a native, single-player idle space-trading game for iPhone and Mac. The player begins with a small ship, trades between distinct planetary and asteroid economies, upgrades ships, and plans fuel- and time-efficient transfers through a moving semi-realistic solar system.
+Build a native, single-player idle space-trading game for Apple silicon Macs. The player begins with a small ship, trades between distinct planetary and asteroid economies, upgrades ships, and plans fuel- and time-efficient transfers through a moving semi-realistic solar system.
 
 The interface should feel like an authored indie management game, not a collection of standard app forms. SwiftUI provides the application shell and port interfaces; SpriteKit provides animated space scenes, maps, docks, and other layered presentation.
 
@@ -273,14 +273,13 @@ Deliverables:
 - Add the deterministic `ceresTradingRoom` fixture.
 - Establish the semantic asset manifest.
 - Create app folders for presentation code and SpriteKit scenes.
-- Document the commands used to test the package and both app platforms.
-- Preserve the currently supported iOS and macOS deployment targets.
+- Document the commands used to test the package and the Mac app.
+- Target macOS 15 or later on Apple silicon.
 
 Exit criteria:
 
 - `swift test --package-path Packages/SpaceTraderKit` passes.
 - The Mac app builds.
-- The iOS Simulator app builds.
 - The app can display a textual summary of the fixture through the real store boundary.
 - No business rules live in SwiftUI or SpriteKit.
 
@@ -308,7 +307,7 @@ Simulation deliverables:
 UI deliverables:
 
 - Build the port shell, trade screen, ship status, cargo transfer interaction, and authority-character treatment.
-- Adapt composition for compact iPhone and resizable Mac windows.
+- Adapt composition for compact, tall and full-screen Mac windows.
 - Add purposeful transitions and feedback for successful or rejected transactions.
 - Work with placeholder assets through semantic identifiers.
 
@@ -325,7 +324,7 @@ Exit criteria:
 - A player can repeatedly buy and sell without invalid state.
 - The screen feels like a game scene with controls embedded into it.
 - Core trading tests are deterministic.
-- The complete loop works on iPhone and Mac.
+- The complete loop works on Apple silicon Macs.
 
 ### Milestone 2 — Orbital map and transfer planning
 
@@ -440,7 +439,7 @@ Verification:
 
 - Run package tests.
 - Run the existing project verification script.
-- Build for Mac and an iOS Simulator destination.
+- Build for an Apple silicon Mac.
 
 Do not build the complete trading UI, orbital model, or final art in this task.
 
@@ -495,12 +494,12 @@ Deliverables:
 - Trade screen and cargo-transfer interaction.
 - Ship, credits, cargo, and fuel status.
 - Authority-character panel.
-- Responsive iPhone and Mac layouts.
+- Responsive Mac layouts.
 - Transaction feedback and accessible controls.
 
 Verification:
 
-- Build the app for Mac and iOS Simulator.
+- Build the Mac app.
 - Exercise previews or UI tests with `ceresTradingRoom`.
 - Confirm a complete buy/sell flow through the real store interface.
 
@@ -533,7 +532,7 @@ Deliverables:
 Verification:
 
 - Confirm every required semantic asset identifier resolves.
-- Inspect assets at native iPhone scale and in a resizable Mac window.
+- Inspect assets at native scale and in a resizable Mac window.
 - Confirm transparent assets have clean edges and pixel treatment remains consistent.
 
 ### Task D — Integration and QA
@@ -551,14 +550,14 @@ Deliverables:
 - Resolve contract mismatches centrally.
 - Replace UI placeholders with delivered semantic assets.
 - Verify complete transactions and failure states.
-- Check iPhone portrait, iPhone landscape where applicable, and resizable Mac layouts.
+- Check compact, tall, wide and full-screen Mac windows.
 - Record deferred issues rather than expanding the milestone silently.
 
 Verification:
 
 - Run all package tests.
 - Run the project verification script.
-- Build and exercise Mac and iOS Simulator versions.
+- Build and exercise the Apple silicon version.
 
 ## Verification commands
 
@@ -578,7 +577,7 @@ The verification script should remain the authoritative app build check for both
 A milestone is complete when:
 
 - Required behavior is available in the app, not only in isolated code.
-- Mac and iOS Simulator builds pass.
+- The Apple silicon build passes.
 - Package unit tests pass and are deterministic.
 - UI presentation uses the shared state and command boundaries.
 - Core modules have no UI-framework dependencies.

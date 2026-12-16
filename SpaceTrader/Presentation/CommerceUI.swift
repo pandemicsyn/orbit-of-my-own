@@ -126,6 +126,15 @@ struct Dock {
 }
 
 extension GameCatalog {
+    /// Keep the fuel desk and flight planner in the same Sun-outward order.
+    func destinations(from origin: StationID?) -> [StationDefinition] {
+        stations.values.filter { $0.id != origin }.sorted {
+            let a = bodies[$0.body]?.orbit.semiMajorAxisAU ?? 0
+            let b = bodies[$1.body]?.orbit.semiMajorAxisAU ?? 0
+            return a == b ? $0.id.rawValue < $1.id.rawValue : a < b
+        }
+    }
+
     /// Demonstrate the ship's opening job at its home port. Then prefer
     /// specialist work and larger loads. Flights and prices are checked separately.
     func suggestedLane(

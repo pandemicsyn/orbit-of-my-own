@@ -64,9 +64,6 @@ struct OrderNumber: View {
                 }
             }
             .onSubmit { focused = false }
-            #if os(iOS)
-            .keyboardType(.numberPad)
-            #endif
             Button { change(value + step) } label: { Image(systemName: "plus").frame(width: 30) }
                 .accessibilityLabel("Increase \(title)").accessibilityIdentifier("\(key).plus")
                 .disabled(value >= bounds.upperBound)

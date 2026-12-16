@@ -4,7 +4,6 @@ import SpriteKit
 import Testing
 @testable import SpaceTrader
 
-#if os(macOS)
 @MainActor
 private final class TestDockWindow: NSWindow {
     private var uncovered = true
@@ -15,7 +14,6 @@ private final class TestDockWindow: NSWindow {
         NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: self)
     }
 }
-#endif
 
 @MainActor
 extension SpaceTraderTests {
@@ -24,7 +22,6 @@ extension SpaceTraderTests {
         try #require(BerthState(station: station, asset: asset, ship: state.player.boardedShip, state: state))
     }
 
-    #if os(macOS)
     @Test
     func coveredMacWindowsPauseIndependentlyOfTheWireAndKeepTheSameScene() throws {
         let scenario = GameContent.coreLoop
@@ -50,7 +47,6 @@ extension SpaceTraderTests {
         window.contentView = nil
         #expect(view.isPaused)
     }
-    #endif
 
     @Test
     func arcadiaCraneHandsOffCargoAcrossResizeAndSuspension() throws {
@@ -389,7 +385,7 @@ extension SpaceTraderTests {
     }
 }
 
-#if os(macOS) && DOCK_TOUR
+#if DOCK_TOUR
 @MainActor
 extension SpaceTraderTests {
     @Test func tryingAnotherOriginKeepsTheSignedCaptainSeparate() throws {

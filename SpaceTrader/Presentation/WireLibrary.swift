@@ -52,9 +52,7 @@ private struct PackReview {
 struct WireLibrary: View {
     private enum Page: Hashable {
         case packs, commissions
-        #if os(macOS)
         case agents
-        #endif
     }
 
     let store: GameStore
@@ -82,9 +80,7 @@ struct WireLibrary: View {
                 Picker("Wire library", selection: $page) {
                     Text("Story packs").tag(Page.packs)
                     Text("Surprises").tag(Page.commissions)
-                    #if os(macOS)
                     Text(store.agentLink.proposal == nil ? "Agents" : "Agents • 1").tag(Page.agents)
-                    #endif
                 }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 18).padding(.top, 14)
                     .onChange(of: page) { receipt = nil; failure = nil }
             }
@@ -155,7 +151,6 @@ struct WireLibrary: View {
                             }
                         }
                     }
-                    #if os(macOS)
                     if page == .agents, review == nil {
                         AgentControls(store: store) { data in
                             do {
@@ -164,7 +159,6 @@ struct WireLibrary: View {
                             } catch { failure = error.localizedDescription }
                         }
                     }
-                    #endif
                     if let receipt { Label(receipt, systemImage: "checkmark.circle").foregroundStyle(PortPalette.good) }
                     if let failure { Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(PortPalette.warning) }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
@@ -181,9 +175,7 @@ struct WireLibrary: View {
             do { review = try PackReview(selection.get(), catalog: store.catalog, now: store.state.currentTime) }
             catch { failure = error.localizedDescription }
         }
-        #if os(macOS)
         .frame(width: 546, height: min(748, (NSScreen.main?.visibleFrame.height ?? 860) * 0.88))
-        #endif
     }
 
     private var familyBusiness: some View {
@@ -252,15 +244,11 @@ struct WireLibrary: View {
                 Button("Cancel") { self.review = nil; failure = nil }.buttonStyle(StationKeyStyle())
                 Button(review.previous == nil ? "Install pack" : "Install update") {
                     do {
-                        #if os(macOS)
                         if page == .agents && store.agentLink.proposal?.data != review.data {
                             throw ContentError("Library", "This proposal has been withdrawn.")
                         }
-                        #endif
                         try store.installContent(review.data)
-                        #if os(macOS)
                         if page == .agents { store.agentLink.dismissProposal() }
-                        #endif
                         self.review = nil
                         failure = nil
                         receipt = "\(review.pin.title) saved with this career."

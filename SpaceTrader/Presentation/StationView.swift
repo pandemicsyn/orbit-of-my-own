@@ -66,7 +66,6 @@ struct StationView: View {
                 }
                 .onChange(of: navigation.guidanceVisit) { expanded = false }
                 .onChange(of: layout.canExpand) { if !layout.canExpand { expanded = false } }
-                #if os(macOS)
                 .background {
                     if layout.expanded {
                         // The visible Back key handles Escape. Keep the dock
@@ -77,7 +76,6 @@ struct StationView: View {
                             .accessibilityHidden(true)
                     }
                 }
-                #endif
                 .onChange(of: ship.id, initial: true) {
                     if tab == .cabin && dock.seats == 0 { navigation.tab = .market }
                     navigation.prepare(port: port, ship: ship.id, featured: dock.featuredCargo)
@@ -179,8 +177,7 @@ struct StationView: View {
                     }
             }
         }
-        .frame(maxWidth: 1_460, maxHeight: .infinity, alignment: .topLeading)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(PortPalette.deepSteel)
     }
 }

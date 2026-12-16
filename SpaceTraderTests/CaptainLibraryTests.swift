@@ -405,7 +405,6 @@ extension CaptainLibraryTests {
         #expect(open().current == signed)
     }
 
-    #if os(macOS)
     @Test func dashboardFollowsTheSelectionAndAgentWorkExpiresEvenWithTheSameCatalog() async throws {
         defer { cleanup() }
         let library = open()
@@ -454,7 +453,6 @@ extension CaptainLibraryTests {
         companion.updateClock(gameVisible: false, dashboardVisible: true)
         #expect(library.store.state.currentTime.elapsedSeconds == game.state.currentTime.elapsedSeconds + 37)
     }
-    #endif
 }
 
 extension CaptainLibraryTests {
@@ -506,11 +504,9 @@ extension CaptainLibraryTests {
         let outgoing = library.store
         outgoing.guide.setEnabled(false)
         outgoing.beginOrderReview(UUID())
-        #if os(macOS)
         let companion = GameCompanion(currentStore: { library.store })
         let socket = NSHomeDirectory() + "/." + UUID().uuidString.prefix(8)
         try outgoing.agentLink.change(to: .builder, store: outgoing, path: socket)
-        #endif
         wall.now += 300
         try library.delete(try active(library))
         #expect(library.current == nil && library.returnTo == nil && library.store.needsLicense)
@@ -519,10 +515,8 @@ extension CaptainLibraryTests {
         outgoing.enterBackground()
         outgoing.guide.setEnabled(false)
         #expect(PortGuide(defaults: defaults, captain: second.id).offerOnSigning)
-        #if os(macOS)
         #expect(companion.store.needsLicense && outgoing.agentLink.access == .off)
         #expect(!FileManager.default.fileExists(atPath: socket))
-        #endif
         #expect(try library.files.load(second) == nil)
         #expect(try library.files.selected() == nil)
         let relaunched = open()
@@ -596,7 +590,6 @@ extension CaptainLibraryTests {
         #expect(library.current == second && library.rosterRevision == 0)
     }
 
-    #if os(macOS)
     @Test func protectedFileRestoresLaunchChoiceIfRemovalFails() throws {
         defer { cleanup() }
         let library = open()
@@ -615,7 +608,6 @@ extension CaptainLibraryTests {
         #expect(library.store === game && game.canSave && game.isClockRunning)
         #expect(library.rosterRevision == 0)
     }
-    #endif
 
     @Test func failedDeletionPreservesTheActiveCaptainAndGuide() throws {
         defer { cleanup() }

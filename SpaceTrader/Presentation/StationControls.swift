@@ -31,15 +31,28 @@ struct StationLayout: Equatable {
     let workHeight: CGFloat
     let short: Bool
     var extended: Bool { !compact && workHeight >= 510 }
-    var marketRowHeight: CGFloat {
+    var tallDesk: Bool { sideBySide && !compact && workHeight >= 800 }
+
+    // Keep room for the trade ticket and hold. At smaller interface scales
+    // use the extra height to compare more destinations for the same load.
+    var visibleBuyerCount: Int {
+        guard tallDesk else { return 3 }
+        return 3 + max(0, Int((workHeight - 920) / 72))
+    }
+
+    func marketRowHeight(goods: Int) -> CGFloat {
         if compact { return short ? 54 : 60 }
+        if tallDesk {
+            // Leave the header visible above the whole book when possible.
+            // A larger catalog continues to scroll at a legible row height.
+            return min(96, max(50, (workHeight - 51) / CGFloat(max(1, goods))))
+        }
         return min(82, max(45, ((workHeight - 52) / 6).rounded(.down)))
     }
 
     init(size: CGSize, sizeClass: UserInterfaceSizeClass?, folded: Bool, largeText: Bool, topInset: CGFloat = 0,
          expand: Bool = false) {
-        // In portrait an iPad can fit a full-width painting, dispatch strip
-        // and both trading columns, even at the 744-point mini width.
+        // A tall window can stack the berth above a two-column desk.
         let portrait = sizeClass != .compact && size.width >= 744 && size.height > size.width && size.height >= 843
         compact = largeText || (!portrait && PortLayoutPolicy.layout(
             horizontalSizeClass: sizeClass, containerWidth: size.width
@@ -55,11 +68,13 @@ struct StationLayout: Equatable {
         let wideSplit = canExpand && !expanded && size.width >= 1_220 &&
             size.width - dispatchWidth > normalHeight * 3.15
         sideBySide = narrowSplit || wideSplit
-        berthWidth = wideSplit ? min(size.width * 0.42, size.width - 820) :
+        // Give very wide windows a more panoramic dock while keeping enough
+        // width for both the list and the selected order.
+        berthWidth = wideSplit ? min(max(size.width * 0.42, size.width - 1_460), size.width * 0.55, size.width - 820) :
             narrowSplit ? size.width * 0.38 : size.width
         self.folded = folded && compact && !sideBySide
         overhead = self.folded ? 0 : max(0, topInset)
-        let contentWidth = min(1_460, sideBySide ? size.width - berthWidth : size.width)
+        let contentWidth = sideBySide ? size.width - berthWidth : size.width
         columnWidth = compact ? min(72, max(34, (contentWidth * 0.112).rounded(.down))) :
             min(78, max(42, (contentWidth * 0.055).rounded(.down)))
         short = size.height < 720
@@ -341,7 +356,6 @@ struct StationInstruments: View {
         .buttonStyle(.console)
         .lineLimit(1).minimumScaleFactor(0.7)
         .padding(.horizontal, density ? 0 : 12)
-        .frame(maxWidth: 1_460)
         .frame(maxWidth: .infinity, minHeight: layout.instrumentHeight, maxHeight: layout.instrumentHeight)
         .background(LinearGradient(colors: [PortPalette.keyBase, PortPalette.instrument],
                                    startPoint: .top, endPoint: .bottom))
@@ -458,7 +472,6 @@ struct StationKeys: View {
         }
         .lineLimit(1).minimumScaleFactor(0.75)
         .padding(.horizontal, short ? 7 : 18)
-        .frame(maxWidth: 1_460)
         .frame(maxWidth: .infinity, minHeight: layout.keyHeight, maxHeight: layout.keyHeight)
         .background(PortPalette.deepSteel)
         .overlay(alignment: .top) { DockRule() }

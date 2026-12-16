@@ -265,7 +265,6 @@ final class SceneDisplay: SKView {
         didSet { if oldValue != suspended { updatePlayback() } }
     }
 
-    #if os(macOS)
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         let center = NotificationCenter.default
@@ -280,14 +279,9 @@ final class SceneDisplay: SKView {
     @objc private func visibilityChanged(_ notice: Notification) {
         updatePlayback()
     }
-    #endif
 
     private func updatePlayback() {
-        #if os(macOS)
         let hidden = window?.occlusionState.contains(.visible) != true
-        #else
-        let hidden = false
-        #endif
         let pause = suspended || hidden
         if isPaused != pause { isPaused = pause }
     }
@@ -325,14 +319,7 @@ private struct BerthSurface {
     }
 }
 
-#if os(iOS)
-extension BerthSurface: UIViewRepresentable {
-    func makeUIView(context: Context) -> SceneDisplay { make() }
-    func updateUIView(_ view: SceneDisplay, context: Context) { refresh(view) }
-}
-#else
 extension BerthSurface: NSViewRepresentable {
     func makeNSView(context: Context) -> SceneDisplay { make() }
     func updateNSView(_ view: SceneDisplay, context: Context) { refresh(view) }
 }
-#endif

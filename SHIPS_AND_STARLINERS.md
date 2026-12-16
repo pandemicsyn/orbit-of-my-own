@@ -98,7 +98,7 @@ Specialist jobs check the ship’s [certifications](ADDING_SHIPS.md#qualify-a-ne
 Open **Ship plans** from the Hangar, Shipyard, Livery or Refit views. During a flight or belt run use the stacked layers button. The menu beside the model name switches hulls. Each ship keeps its own preview until you close the plans.
 
 - **Exterior** shows the ship with the selected paint and equipment. Change either slot, use **Stock** to compare silhouettes or **Reset** to restore your opening preview. **At dock** shows the build in the displayed station. List costs include new hardware and any first-time rigging.
-- **Cutaway** opens the inhabited deck. Pick a number, a room or its name to inspect it. Tap the detail or **Full deck** to return. In portrait on a tall iPad the second drawing follows the same build.
+- **Cutaway** opens the inhabited deck. Pick a number, a room or its name to inspect it. Click the detail or **Full deck** to return. In a tall window the second drawing follows the same build.
 - **Builds** shows all available combinations. Choose one to inspect it at full size.
 - **To scale** compares factory hulls using estimated lengths. Choose a ship to open its plans.
 

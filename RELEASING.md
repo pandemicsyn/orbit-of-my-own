@@ -112,7 +112,7 @@ for the underlying tools.
 
 Xcode resolves [Sparkle 2](https://sparkle-project.org/documentation/)
 from the app project's pinned Swift package. The Mac target uses its installer
-and downloader services. The iOS target has no Sparkle dependency at runtime.
+and downloader services.
 The release build exports a Developer ID archive and checks the signature,
 timestamp and hardened runtime of each nested executable. Only distribution
 builds set `OrbitReleaseVersion`. Development apps, local DMGs and the

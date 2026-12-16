@@ -93,7 +93,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **Future authored audio.** A new hull can already reuse its maker’s cabin or choose a different preset. [Audio for ships and missions](ArtSource/Audio/CONTENT.md) proposes optional fields for a future content importer and explains when a sound needs new synthesis or a recording.
 
-**Next listening check.** Compare a long cruise on physical iPad speakers and headphones, with another music app playing and after a call. Check that the pressure sound survives at low volume, the captain stays intelligible and distant crews sit behind the drive.
+**Next listening check.** Compare a long cruise on Mac speakers and headphones, with another music app playing and after changing the output device. Check that the pressure sound survives at low volume, the captain stays intelligible and distant crews sit behind the drive.
 
 ## 3. Ships with a history
 
@@ -139,7 +139,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **After the solo game is established.** Pay one person to reach a parked ship by Starliner, load once and fly one approved route. Account for wages, fare, location and reserved cargo. A missed connection or unavailable load should leave a clear request for instructions. Try repeat assignments after [this trial](CAPTAINS_AND_EVENTS.md#5-delivery-sequence-and-tests).
 
-**Throughout.** On iPad and Mac, compare time, cash at risk and net per day alongside the live berth. Let the authority deliver a short transmission at arrival. Put the history in the log. Give each port a recognizable sound and let the machinery reveal which industry is running. Keep essential choices readable on a phone and with audio off.
+**Throughout.** Compare time, cash at risk and net per day alongside the live berth. Let the authority deliver a short transmission at arrival. Put the history in the log. Give each port a recognizable sound and let the machinery reveal which industry is running. Keep essential choices readable on a phone and with audio off.
 
 ## Growing the map
 
@@ -190,4 +190,4 @@ The [ion drives](CORE_LOOP_SPEC.md#transfer-quote) keep the original travel time
 
 ### Before opening a permanent port
 
-Give it a [reason to exist](DESTINATION_STORIES.md), a named contact, an original [working dock](ArtSource/PORTS.md), portrait and map art. Model every commodity, local services and regional reactions to strikes, flares and discoveries. Prove a profitable trade after costs, an affordable route home, recovery from zero credits and a useful reason to come back. Run the [economy and save checks](BUILDING.md) across dates and event phases. Check long absences, map readability and arrival scenes on iPad and Mac.
+Give it a [reason to exist](DESTINATION_STORIES.md), a named contact, an original [working dock](ArtSource/PORTS.md), portrait and map art. Model every commodity, local services and regional reactions to strikes, flares and discoveries. Prove a profitable trade after costs, an affordable route home, recovery from zero credits and a useful reason to come back. Run the [economy and save checks](BUILDING.md) across dates and event phases. Check long absences, map readability and arrival scenes in small Mac windows and full screen.

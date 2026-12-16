@@ -1,4 +1,4 @@
-#if os(macOS) && DOCK_TOUR
+#if DOCK_TOUR
 import GameCore
 import SwiftUI
 

@@ -15,7 +15,7 @@
 
 ## High concept
 
-A small, menu-driven iOS trading game set in a semi-realistic 2D solar system. The player buys cargo, plans orbital transfers, travels between stations, and gradually builds a specialized trading fleet.
+A small, menu-driven Mac trading game set in a semi-realistic 2D solar system. The player buys cargo, plans orbital transfers, travels between stations, and gradually builds a specialized trading fleet.
 
 There is no first-person flying. The central decisions are **where to trade, when to depart, how quickly to travel, and how much fuel or cargo capacity to sacrifice**.
 

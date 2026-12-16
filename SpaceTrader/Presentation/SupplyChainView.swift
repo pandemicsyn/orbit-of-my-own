@@ -84,9 +84,7 @@ struct SupplyChainView: View {
         }
         .foregroundStyle(PortPalette.ink).background(PortPalette.deepSteel.ignoresSafeArea())
         .preferredColorScheme(.dark)
-        #if os(macOS)
         .frame(width: 514, height: 606)
-        #endif
     }
 
     private func rate(_ milli: Int, signed: Bool = false) -> String {

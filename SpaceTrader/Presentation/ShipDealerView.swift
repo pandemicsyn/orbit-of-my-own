@@ -698,19 +698,13 @@ private struct FlightTrialView: View {
             Menu(content: items) {
                 HStack {
                     Text(name).font(.callout.bold()).foregroundStyle(PortPalette.ink)
-                    #if os(iOS)
-                    Spacer(minLength: 1)
-                    Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(PortPalette.brass)
-                    #endif
                 }
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(label + " " + name)
-            #if os(macOS)
             .menuStyle(.borderlessButton)
-            #endif
         }
         .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 48)
         .background(PortPalette.deepSteel, in: ClippedPlate(cut: 4))
