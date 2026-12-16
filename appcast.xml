@@ -6,6 +6,28 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <link>https://github.com/pandemicsyn/orbit-of-my-own/releases</link>
         <sparkle:bundleIdentifier>com.pandemicsyn.SpaceTrader</sparkle:bundleIdentifier>
         <item>
+            <title>An Orbit of My Own 0.1.0-beta.16</title>
+            <sparkle:version>64</sparkle:version>
+            <sparkle:shortVersionString>0.1.0-beta.16</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <pubDate>Wed, 16 Dec 2026 03:28:04 GMT</pubDate>
+            <sparkle:fullReleaseNotesLink>https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.16</sparkle:fullReleaseNotesLink>
+            <description sparkle:format="markdown">## Keep a trading line running
+
+Unload at a station, open **Orders → Standing**, then choose a regular two-port line or let your captain look for work across the system. Set a trip count, preferred work, minimum earnings, reserves, service budget and wait limit. Choose **Overnight** or **Long run** for a slower clock while you’re away. The order log tracks the whole run. If a buyer falls short of your minimum, the cargo stays aboard for your decision.
+
+## Follow the cargo
+
+Open **Market → Supply chain** to trace Earth’s food exports, Vesta’s silicon wafers and the Ceres smelter. The chip works on Mars needs both wafers and refined metal. Shortages slow the line, and delivering the missing input can bring it back up to speed. Three illustrated goods and twelve new contracts join the network.
+
+Higher-tier ships have new list prices. Across 18 fitted freight careers the median steps took 25, 52.5, 95 and 211 paid trips. Existing ships and filed shipyard changes carry over.
+
+**Apple silicon Mac.** Beta 15.1 and newer can use Check for Updates. Earlier builds can install the DMG below. Your captains continue in place.</description>
+            <enclosure url="https://github.com/pandemicsyn/orbit-of-my-own/releases/download/v0.1.0-beta.16/An-Orbit-of-My-Own-0.1.0-beta.16-macOS.dmg" type="application/octet-stream" length="154077018" sparkle:edSignature="im0c53UPw/ThxKhG+hy8QUnLBiCJwT6EQIIgNtaMx9pNILmyiN7h/h3Gc2wDGIy2PnQg50+MXea8BMtCsypqAg=="></enclosure>
+        </item>
+        <item>
             <title>An Orbit of My Own 0.1.0-beta.15.1</title>
             <sparkle:version>62</sparkle:version>
             <sparkle:shortVersionString>0.1.0-beta.15.1</sparkle:shortVersionString>
@@ -25,6 +47,6 @@ If you’re running beta.15 or earlier, choose **Quit** from Orbit’s menu bar 
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: ljlLXmG+zSA/mDNDYeNJ0fK++v2eZxxLX2q0pIbtGyKg4UOzp99mwZyKrQNlNB6247xDdlHmkovZl3OxIOk9Cw==
-length: 2243
+edSignature: cXIOKHNcZxCKOmdNzaAuMZxTGfTQYi16/4656yr2cBGKMLOimTwrnXfa7pZ+2nwtUYhQoIB7/x6ktzp+cpwSBQ==
+length: 4418
 -->
