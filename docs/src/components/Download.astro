@@ -1,0 +1,9 @@
+---
+import { mac, version } from '../lib/orbit';
+import Icon from './Icon.astro';
+---
+
+<a class="action" href={mac} aria-label={'Download for Mac, Apple silicon DMG, version ' + version}>
+  <Icon name="apple" size={20} />
+  Download for Mac
+</a>

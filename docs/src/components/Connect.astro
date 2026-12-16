@@ -1,0 +1,216 @@
+---
+import { guide } from '../lib/orbit';
+import Icon from './Icon.astro';
+const clients = [
+  {
+    name: 'ChatGPT',
+    lead: 'In the ChatGPT desktop app, open Settings → MCP servers → Add server. Choose STDIO. Name the server orbit, use the command path you copied and add --orbit-mcp as the argument. Save and restart.',
+    link: 'https://learn.chatgpt.com/docs/extend/mcp?surface=desktop',
+  },
+  {
+    name: 'Codex',
+    lead: 'Add Orbit to your local Codex configuration with the command below. Replace the quoted path with the command value from the game. Start a new session.',
+    code: 'codex mcp add orbit -- "/path/from/game" --orbit-mcp',
+    link: 'https://learn.chatgpt.com/docs/extend/mcp?surface=cli',
+  },
+  {
+    name: 'OpenCode',
+    lead: 'Run this in your terminal to add a local server. Replace the quoted path with the command value from the game. Open a new OpenCode session.',
+    code: 'opencode mcp add orbit -- "/path/from/game" --orbit-mcp',
+    link: 'https://opencode.ai/docs/mcp-servers/',
+  },
+];
+---
+
+<button type="button" class="launch inline" aria-haspopup="dialog" aria-controls="connection">
+  Connect your agent <Icon name="next" size={18} />
+</button>
+<dialog id="connection" aria-labelledby="connect-title">
+  <div class="box">
+    <div class="top">
+      <h3 id="connect-title">Connect a Game Master</h3>
+      <button data-dismiss aria-label="Close setup">
+        <Icon name="close" size={23} />
+      </button>
+    </div>
+    <p>
+      Orbit includes a local Model Context Protocol (MCP) server for Mac. Choose a client that supports
+      local tools.
+    </p>
+    <div role="group" aria-label="Choose your agent" class="agents">
+      {clients.map((client, i) => (
+        <button data-client={i} aria-pressed={i === 0 ? 'true' : 'false'}>
+          {client.name}
+        </button>
+      ))}
+    </div>
+    <ol>
+      <li>
+        Open your captain’s game. Go to <strong>System Wire → books icon → Agents</strong>. Choose{' '}
+        <strong>Game Master</strong> to book surprises and test ideas, or <strong>World Builder</strong>{' '}
+        to review proposals for new missions, ships and industries. Choose{' '}
+        <strong>Copy MCP configuration</strong>.
+      </li>
+      <li aria-live="polite">
+        {clients.map((client, i) => (
+          <div data-config={i} hidden={i !== 0}>
+            {client.lead}
+            {client.code && <code>{client.code}</code>}
+            <a href={client.link} target="_blank" rel="noopener" class="inline">
+              {client.name} setup <Icon name="out" size={14} />
+            </a>
+          </div>
+        ))}
+      </li>
+      <li>
+        Keep the game running and try a prompt from this page. Access resets when you quit or switch
+        captains.
+      </li>
+    </ol>
+    <p class="small">
+      Only connect clients you trust. They may share game data with a model provider. You can play the
+      whole game without an agent.
+    </p>
+    <a href={guide} class="inline">
+      MCP guide and optional agent skills <Icon name="out" size={16} />
+    </a>
+  </div>
+</dialog>
+<script>
+  const setup = document.querySelector<HTMLDialogElement>('#connection')!;
+  document
+    .querySelector('[aria-controls="connection"]')!
+    .addEventListener('click', () => setup.showModal());
+  setup.querySelector('[data-dismiss]')!.addEventListener('click', () => setup.close());
+  setup.addEventListener('click', (e) => {
+    if (e.target === setup) setup.close();
+  });
+  const clients = setup.querySelectorAll<HTMLButtonElement>('[data-client]');
+  const configs = setup.querySelectorAll<HTMLElement>('[data-config]');
+  clients.forEach((btn, i) =>
+    btn.addEventListener('click', () => {
+      clients.forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)));
+      configs.forEach((config, j) => (config.hidden = i !== j));
+    }),
+  );
+</script>
+<style>
+  .launch {
+    margin-top: 24px;
+    min-height: 44px;
+    color: var(--hot);
+    font-weight: 640;
+    border-bottom: 1px solid var(--hot);
+  }
+  .launch:hover {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+  dialog {
+    padding: 0;
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    width: min(94vw, 620px);
+    max-height: 92dvh;
+    overscroll-behavior: contain;
+  }
+  dialog::backdrop {
+    background: #010613df;
+  }
+  .box {
+    padding: clamp(21px, 3.5vw, 38px);
+    font: 400 15px/1.55 var(--sans);
+    color: var(--text);
+  }
+  .top,
+  .agents {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .top {
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  h3 {
+    color: var(--ink);
+    font-size: clamp(25px, 3.3vw, 33px);
+    letter-spacing: -0.03em;
+  }
+  [data-dismiss] {
+    padding: 9px;
+  }
+  [data-dismiss]:hover {
+    color: var(--hot);
+  }
+  .agents {
+    margin: 19px 0 24px;
+    border-bottom: 1px solid var(--line);
+    justify-content: start;
+    gap: 24px;
+  }
+  .agents button {
+    font-weight: 620;
+    min-height: 46px;
+    border-bottom: 2px solid transparent;
+  }
+  .agents button:hover {
+    color: var(--ink);
+  }
+  .agents button[aria-pressed='true'] {
+    color: var(--hot);
+    border-color: var(--hot);
+  }
+  ol {
+    padding-left: 23px;
+  }
+  li {
+    margin-bottom: 15px;
+    padding-left: 4px;
+  }
+  li::marker {
+    color: var(--hot);
+    font-family: var(--mono);
+  }
+  strong {
+    color: var(--ink);
+    font-weight: 590;
+  }
+  a {
+    font-weight: 600;
+    color: var(--hot);
+  }
+  li a {
+    margin-left: 6px;
+    font-size: 14px;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+  code {
+    display: block;
+    white-space: pre-wrap;
+    font: 500 13px/1.6 var(--mono);
+    padding: 10px 14px;
+    margin: 10px 0;
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  .small {
+    font-size: 13px;
+    border-top: 1px solid var(--line);
+    padding-top: 16px;
+    margin-bottom: 12px;
+  }
+  @media (max-width: 410px) {
+    .agents {
+      gap: 16px;
+    }
+    .box {
+      font-size: 14px;
+    }
+    .agents button {
+      font-size: 14px;
+    }
+  }
+</style>

@@ -1,0 +1,524 @@
+---
+import { frames, path } from '../lib/orbit';
+import { logbook, chapters } from '../lib/logbook';
+import Icon from './Icon.astro';
+interface Props {
+  mode: 'film' | 'log' | 'print';
+}
+const { mode } = Astro.props;
+const selected =
+  mode === 'print'
+    ? logbook
+    : mode === 'log'
+      ? [frames[2], frames[0], frames[1], frames[3], frames[4]]
+      : frames;
+const pad = (n: number) => String(n + 1).padStart(2, '0');
+---
+
+<section
+  id="screenshots"
+  class:list={['wrap', 'section-pad', 'gallery', mode]}
+  aria-labelledby="gallery-title"
+  data-gallery
+>
+  <div class="gallery-head">
+    <div>
+      <p class="mono kicker">
+        <Icon name={mode === 'print' ? 'flight' : 'star'} size={15} /> Gameplay screenshots
+      </p>
+      <h2 id="gallery-title">
+        {mode === 'film'
+          ? 'Life between ports'
+          : mode === 'log'
+            ? 'From the flight deck'
+            : 'A working ship’s log'}
+      </h2>
+    </div>
+    {mode === 'film' && (
+      <div class="steps">
+        <button aria-label="Previous screenshots" data-step="-1">
+          <Icon name="prev" size={22} />
+        </button>
+        <button aria-label="Next screenshots" data-step="1">
+          <Icon name="next" size={22} />
+        </button>
+      </div>
+    )}
+  </div>
+  {mode === 'print' && (
+    <div class="chapters" role="group" aria-label="Filter screenshots">
+      <button type="button" aria-pressed="true" data-chapter="all">
+        All {logbook.length}
+      </button>
+      {Object.entries(chapters).map(([id, label]) => (
+        <button type="button" aria-pressed="false" data-chapter={id}>
+          {label}
+        </button>
+      ))}
+    </div>
+  )}
+  <div class="reel">
+    {selected.map((frame, i) => (
+      <figure
+        class:list={{ first: i === 0 }}
+        data-category={'chapter' in frame ? frame.chapter : undefined}
+      >
+        <button
+          class="view"
+          aria-label={'Enlarge screenshot — ' + frame.title}
+          data-index={i}
+          data-full={path('screens/' + frame.id + '.webp')}
+        >
+          <img
+            loading="lazy"
+            decoding="async"
+            width="760"
+            height="500"
+            alt={frame.alt}
+            src={path('screens/' + frame.id + '-sm.webp')}
+          />
+          <span class="enlarge">
+            <Icon name="full" size={18} />
+          </span>
+        </button>
+        <figcaption>
+          <span class="mono seq">{pad(i)}</span>
+          <div>
+            <h3>{frame.title}</h3>
+            <p>{frame.description}</p>
+          </div>
+        </figcaption>
+      </figure>
+    ))}
+  </div>
+  <dialog aria-label="Game screenshots">
+    <div class="lightbox">
+      <div class="controls">
+        <span class="mono" data-number></span>
+        <strong data-name></strong>
+        <button aria-label="Previous screenshot" data-prev>
+          <Icon name="prev" />
+        </button>
+        <button aria-label="Next screenshot" data-next>
+          <Icon name="next" />
+        </button>
+        <button aria-label="Close screenshot" data-close autofocus>
+          <Icon name="close" />
+        </button>
+      </div>
+      <img data-large alt="" />
+      <p data-note aria-live="polite"></p>
+    </div>
+  </dialog>
+</section>
+<script>
+  const gallery = document.querySelector<HTMLElement>('[data-gallery]')!;
+  const reel = gallery.querySelector<HTMLElement>('.reel')!;
+  const figures = [...reel.querySelectorAll<HTMLElement>('figure')];
+  const dialog = gallery.querySelector('dialog')!;
+  const big = dialog.querySelector<HTMLImageElement>('[data-large]')!;
+  let visible = figures;
+  const filters = gallery.querySelectorAll<HTMLButtonElement>('[data-chapter]');
+  filters.forEach((button) =>
+    button.addEventListener('click', () => {
+      const chapter = button.dataset.chapter;
+      filters.forEach((filter) => filter.setAttribute('aria-pressed', String(filter === button)));
+      for (const el of figures) el.hidden = chapter !== 'all' && el.dataset.category !== chapter;
+      visible = figures.filter((el) => !el.hidden);
+      reel.classList.toggle('filtered', chapter !== 'all');
+    }),
+  );
+  let index = 0;
+  function show(i: number) {
+    index = (i + visible.length) % visible.length;
+    const el = visible[index];
+    big.src = el.querySelector<HTMLButtonElement>('.view')!.dataset.full!;
+    big.alt = el.querySelector('img')!.alt;
+    dialog.querySelector('[data-name]')!.textContent = el.querySelector('h3')!.textContent;
+    dialog.querySelector('[data-note]')!.textContent = el.querySelector('p')!.textContent;
+    dialog.querySelector('[data-number]')!.textContent = index + 1 + ' / ' + visible.length;
+  }
+  figures.forEach((el) =>
+    el.querySelector('.view')!.addEventListener('click', () => {
+      show(visible.indexOf(el));
+      dialog.showModal();
+    }),
+  );
+  dialog.querySelector('[data-close]')!.addEventListener('click', () => dialog.close());
+  dialog.querySelector('[data-prev]')!.addEventListener('click', () => show(index - 1));
+  dialog.querySelector('[data-next]')!.addEventListener('click', () => show(index + 1));
+  dialog.addEventListener('click', (e) => {
+    if (e.target === dialog) dialog.close();
+  });
+  dialog.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      show(index + (e.key === 'ArrowLeft' ? -1 : 1));
+    }
+  });
+  gallery.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const dir = Number(btn.dataset.step);
+      const max = reel.scrollWidth - reel.clientWidth;
+      const distance = figures[1].offsetLeft - figures[0].offsetLeft;
+      const target =
+        dir > 0 && reel.scrollLeft >= max - 2
+          ? 0
+          : dir < 0 && reel.scrollLeft <= 2
+            ? max
+            : (Math.round(reel.scrollLeft / distance) + dir) * distance;
+      reel.scrollTo({
+        left: target,
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      });
+    }),
+  );
+</script>
+<style>
+  .gallery-head,
+  .steps,
+  .kicker,
+  .controls,
+  figcaption {
+    display: flex;
+    align-items: center;
+  }
+  .gallery-head {
+    justify-content: space-between;
+    align-items: end;
+    margin-bottom: clamp(26px, 3.5vw, 54px);
+    gap: 12px;
+  }
+  .kicker {
+    gap: 12px;
+    color: var(--hot);
+    margin-bottom: 15px;
+  }
+  .steps,
+  .controls {
+    gap: 10px;
+  }
+  .steps button,
+  .controls button {
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    padding: 12px;
+    color: var(--ink);
+  }
+  .steps button:hover,
+  .controls button:hover {
+    color: var(--on-hot);
+    background: var(--hot);
+    border-color: var(--hot);
+  }
+  .reel {
+    --gap: clamp(15px, 1.8vw, 30px);
+    display: grid;
+    gap: var(--gap);
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .film .reel {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    margin: -8px;
+    padding: 8px;
+    scroll-padding: 8px;
+  }
+  .film figure {
+    flex: 0 0 calc((100% - 2 * var(--gap)) / 3);
+    scroll-snap-align: start;
+  }
+  .view {
+    position: relative;
+    width: 100%;
+    display: block;
+    overflow: hidden;
+    background: #08131d;
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+  }
+  .view:hover {
+    border-color: var(--hot);
+  }
+  .view img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1.55;
+    object-fit: contain;
+    transition: transform 0.4s;
+  }
+  .view:hover img {
+    transform: scale(1.025);
+  }
+  .enlarge {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    padding: 9px;
+    background: #09121de6;
+    color: white;
+    border: 1px solid #ffffff55;
+    border-radius: 50%;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .view:is(:hover, :focus-visible) .enlarge {
+    opacity: 1;
+  }
+  figcaption {
+    align-items: start;
+    gap: 15px;
+    margin-top: 22px;
+  }
+  h3 {
+    font-size: clamp(20px, 1.6vw, 27px);
+    line-height: 1.1;
+    letter-spacing: -0.026em;
+  }
+  figcaption p,
+  .lightbox p {
+    color: var(--text);
+    font-size: 15px;
+    line-height: 1.6;
+    margin-top: 9px;
+    text-wrap: pretty;
+  }
+  .seq {
+    color: var(--hot);
+    margin-top: 3px;
+  }
+  .log .reel {
+    grid-template-columns: 1.6fr 1fr;
+    align-items: start;
+    gap: 0 5vw;
+  }
+  .log .view {
+    width: clamp(100px, 9vw, 148px);
+    flex: none;
+  }
+  .log figure {
+    grid-column: 2;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    border-top: 1px solid var(--line);
+    padding-block: 20px;
+  }
+  .log .first {
+    grid-row: 1/5;
+    grid-column: 1;
+    display: block;
+    padding: 0;
+    border: none;
+  }
+  .log .first .view {
+    width: 100%;
+  }
+  .log figure:not(.first) figcaption {
+    margin: 0;
+    gap: 10px;
+  }
+  .log figure:not(.first) p {
+    display: none;
+  }
+  .log figure:not(.first) h3 {
+    font-size: clamp(17px, 1.4vw, 21px);
+  }
+  .log h3 {
+    font-weight: 550;
+  }
+  .chapters {
+    display: flex;
+    align-items: stretch;
+    margin: -6px 0 30px;
+    border: 1.5px solid var(--ink);
+    width: fit-content;
+  }
+  .chapters button {
+    font-weight: 660;
+    font-size: clamp(13px, 1.1vw, 16px);
+    padding: 6px clamp(18px, 1.8vw, 35px);
+    min-height: 44px;
+  }
+  .chapters button + button {
+    border-left: 1.5px solid var(--ink);
+  }
+  .chapters button:hover {
+    background: var(--hover-paper);
+  }
+  .chapters button[aria-pressed='true'] {
+    color: var(--paper);
+    background: var(--ink);
+  }
+  .chapters button:focus-visible {
+    outline-offset: -5px;
+  }
+  .print .reel {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 44px;
+    column-gap: clamp(24px, 2.45vw, 40px);
+  }
+  @media (min-width: 1101px) {
+    .print .reel.filtered {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 1100px) {
+    .print .reel {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 740px) {
+    .chapters {
+      width: 100%;
+      margin-bottom: 24px;
+    }
+    .chapters button {
+      flex: 1 0 auto;
+      padding-inline: 6px;
+      font-size: clamp(11px, 3vw, 14px);
+    }
+  }
+  .print .view {
+    border: 2px solid var(--ink);
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+  .print .view:hover {
+    box-shadow: 5px 5px 0 var(--hot);
+  }
+  .print .seq {
+    border: 1px solid currentColor;
+    padding: 4px 6px;
+    font-size: 14px;
+  }
+  .print h2 {
+    font-size: clamp(46px, 5vw, 80px);
+  }
+  dialog {
+    width: min(92vw, 1460px);
+    padding: 0;
+    border: 1px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
+    border-radius: var(--radius);
+    max-height: 95dvh;
+  }
+  dialog::backdrop {
+    background: #010409ed;
+  }
+  :global(html:has(dialog[open])) {
+    overflow: hidden;
+  }
+  .lightbox {
+    padding: 12px 18px 16px;
+  }
+  .controls {
+    padding-bottom: 10px;
+  }
+  .controls strong {
+    margin-right: auto;
+    font-size: 16px;
+  }
+  .controls button {
+    padding: 9px;
+  }
+  [data-number] {
+    color: var(--hot);
+    margin-right: 10px;
+  }
+  [data-large] {
+    max-height: 70dvh;
+    margin: auto;
+    object-fit: contain;
+  }
+  .lightbox p {
+    text-align: center;
+  }
+  @media (max-width: 1050px) {
+    .film figure {
+      flex-basis: calc((100% - var(--gap)) / 2);
+    }
+    .log .reel {
+      grid-template-columns: 1fr 1fr;
+      gap: 28px;
+    }
+    .log figure,
+    .log .first {
+      grid-column: auto;
+      grid-row: auto;
+      display: block;
+      padding: 0;
+      border: 0;
+    }
+    .log .view {
+      width: 100%;
+    }
+    .log figure:not(.first) figcaption {
+      margin-top: 18px;
+      gap: 15px;
+    }
+    .log figure:not(.first) p {
+      display: block;
+    }
+    .log figure:last-child {
+      grid-column: 1/-1;
+      max-width: 70%;
+    }
+  }
+  @media (max-width: 740px) {
+    .gallery-head {
+      align-items: start;
+      position: relative;
+    }
+    .film .kicker {
+      margin-bottom: 28px;
+    }
+    .steps {
+      position: absolute;
+      top: -12px;
+      right: 0;
+      gap: 6px;
+    }
+    .steps button {
+      padding: 9px;
+    }
+    .film figure {
+      flex-basis: 94%;
+    }
+    .print .reel,
+    .log .reel {
+      grid-template-columns: 1fr;
+      row-gap: 32px;
+    }
+    .log figure:last-child {
+      max-width: none;
+    }
+    figcaption {
+      margin-top: 18px;
+      gap: 13px;
+    }
+    .lightbox {
+      padding: 10px;
+    }
+    .lightbox p {
+      font-size: 13px;
+    }
+    .controls {
+      gap: 6px;
+    }
+    .controls strong {
+      font-size: 13px;
+    }
+    [data-number] {
+      display: none;
+    }
+    .controls button {
+      padding: 8px;
+    }
+    [data-large] {
+      max-height: 64dvh;
+    }
+  }
+</style>

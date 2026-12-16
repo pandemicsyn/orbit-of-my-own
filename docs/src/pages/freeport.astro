@@ -1,0 +1,532 @@
+---
+import Site from '../layouts/Site.astro';
+import Gallery from '../components/Gallery.astro';
+import GameMaster from '../components/GameMaster.astro';
+import Footer from '../components/Footer.astro';
+import Download from '../components/Download.astro';
+import Icon from '../components/Icon.astro';
+import { repo, path } from '../lib/orbit';
+---
+
+<Site design="freeport">
+  <link slot="head" rel="preload" as="image" href={path('art/freeport.webp')} />
+  <main id="main">
+    <section id="top" class="cover" aria-labelledby="title">
+      <img
+        class="art"
+        src={path('art/freeport.webp')}
+        fetchpriority="high"
+        width="1881"
+        height="836"
+        alt="A captain watches a Manta rise above the docks of Callisto in the glow of Jupiter."
+      />
+      <header class="wrap">
+        <a href="#top" aria-label="An Orbit of My Own home" class="crest">
+          <svg viewBox="0 0 98 52" width="83" height="46" aria-hidden="true" fill="currentColor">
+            <path d="M0 12h27l4 6H6zm8 9h24l3 6H15zm10 9h16l5 6H25zm80-18H71l-4 6h25zm-8 9H66l-3 6h20zm-10 9H64l-5 6h14z" />
+            <circle cx="49" cy="24" r="18" stroke="#ffae4d" stroke-width="3" fill="#081321" />
+            <path fill="#ffae4d" d="m49 10 3 10 10 4-10 3-3 11-3-11-10-3 10-4Z" />
+            <ellipse
+              cx="49"
+              cy="24"
+              rx="28"
+              ry="5"
+              transform="rotate(-32 49 24)"
+              stroke="#ffae4d"
+              stroke-width="2.2"
+              fill="none"
+            />
+          </svg>
+        </a>
+        <nav aria-label="Main" class="navlinks">
+          <a href="#screenshots">Screenshots</a>
+          <a href="#game-master">
+            Game Master <span class="tag">MCP</span>
+          </a>
+          <a href={repo} class="github">
+            GitHub <Icon name="out" size={15} />
+          </a>
+        </nav>
+      </header>
+      <div class="wrap field">
+        <div class="copy">
+          <p class="mono eyebrow">
+            <i aria-hidden="true"></i> An idle space trading game
+          </p>
+          <h1 id="title">
+            <span>An Orbit</span> <span>of My Own</span>
+          </h1>
+          <p class="intro">
+            One ship and a hold full of possibilities. Haul freight, take passengers and build a life
+            between worlds.
+          </p>
+          <div class="actions">
+            <Download />
+            <button id="tune" aria-controls="radio" aria-pressed="false">
+              <span class="wave">
+                <Icon name="signal" size={22} />
+              </span>
+              <span id="tune-label">Hear port control</span>
+            </button>
+            <audio id="radio" preload="none" src={path('freeport.wav')}></audio>
+          </div>
+          <p class="platform">
+            Public beta <span>·</span> Apple silicon <span>·</span> macOS 15+
+          </p>
+          <p id="caption" role="status"></p>
+        </div>
+      </div>
+      <div class="tail wrap mono">
+        <a class="pitch" href="#game-master">
+          <Icon name="star" size={18} /> Make ChatGPT, Codex or OpenCode your Game Master{' '}
+          <Icon name="down" size={15} />
+        </a>
+        <div class="location">
+          <Icon name="target" size={18} /> Callisto Freeport <span>/</span> Jupiter
+        </div>
+      </div>
+    </section>
+    <Gallery mode="film" />
+    <GameMaster mode="film" />
+  </main>
+  <Footer />
+</Site>
+<script>
+  const radio = document.querySelector<HTMLAudioElement>('#radio')!;
+  const tune = document.querySelector<HTMLButtonElement>('#tune')!;
+  const caption = document.querySelector<HTMLElement>('#caption')!;
+  const label = document.querySelector<HTMLElement>('#tune-label')!;
+  function state(playing: boolean) {
+    tune.setAttribute('aria-pressed', String(playing));
+    label.textContent = playing ? 'Stop playback' : 'Hear port control';
+    caption.textContent = playing
+      ? '“Freeport receiving. Welcome to Callisto. The ice crews have the line.”'
+      : '';
+  }
+  tune.addEventListener('click', async () => {
+    if (!radio.paused) {
+      radio.pause();
+      return;
+    }
+    radio.currentTime = 0;
+    try {
+      await radio.play();
+    } catch {
+      caption.textContent =
+        'Radio offline. “Freeport receiving. Welcome to Callisto. The ice crews have the line.”';
+    }
+  });
+  radio.addEventListener('play', () => state(true));
+  radio.addEventListener('pause', () => state(false));
+  window.addEventListener('pagehide', () => radio.pause());
+</script>
+<style>
+  :global(.freeport) {
+    --ink: #fff5e2;
+    --paper: #06101c;
+    --hot: #ffaf4b;
+    --text: #bcc9d6;
+    --line: #283849;
+    --radius: 5px;
+  }
+  .cover {
+    isolation: isolate;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: clamp(700px, 95svh, 68vw);
+    overflow: hidden;
+    background: #040b14;
+  }
+  .art,
+  .cover::before,
+  .cover::after {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .art {
+    z-index: -3;
+    object-fit: cover;
+    object-position: 69% 50%;
+  }
+  .cover::before,
+  .cover::after {
+    content: '';
+    z-index: -1;
+  }
+  .cover::before {
+    background: linear-gradient(
+      90deg,
+      rgba(1, 8, 18, 0.8) 0%,
+      rgba(1, 8, 18, 0.81) 27%,
+      rgba(1, 9, 20, 0.56) 42%,
+      transparent 62%
+    );
+  }
+  .cover::after {
+    background: linear-gradient(
+      180deg,
+      #020811a3 0%,
+      #02081112 14%,
+      transparent 30%,
+      transparent 69%,
+      #02071266 86%,
+      var(--paper) 100%
+    );
+  }
+  header,
+  .tail,
+  .location,
+  .tail a,
+  .actions,
+  .eyebrow,
+  #tune {
+    display: flex;
+    align-items: center;
+  }
+  header,
+  .tail {
+    justify-content: space-between;
+  }
+  header {
+    height: clamp(80px, 7vw, 110px);
+  }
+  .crest {
+    color: var(--ink);
+  }
+  .crest:hover {
+    color: var(--hot);
+  }
+  .navlinks {
+    font-size: 15px;
+    text-shadow: 0 1px 5px #000a;
+  }
+  .tag {
+    font: 500 10px/1.15 var(--mono);
+    padding: 3px 5px;
+    letter-spacing: 0.07em;
+    border: 1px solid #ffbc6ba3;
+    border-radius: 3px;
+    color: #ffbf74;
+    background: #03102194;
+  }
+  .github {
+    border: 1px solid #fff8e694;
+    border-radius: var(--radius);
+    padding: 0 16px;
+    background: #02101b5c;
+  }
+  .github:hover {
+    border-color: var(--hot);
+    background: #06101c;
+  }
+  .field {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    padding-block: clamp(54px, 6vw, 100px) clamp(68px, 7.2vw, 122px);
+  }
+  .copy {
+    position: relative;
+  }
+  .eyebrow {
+    gap: 13px;
+    color: var(--hot);
+    font-size: clamp(11px, 0.92vw, 15px);
+    letter-spacing: 0.15em;
+    margin-bottom: clamp(23px, 1.95vw, 34px);
+  }
+  .eyebrow i {
+    width: 35px;
+    height: 10px;
+    background: repeating-linear-gradient(90deg, currentColor 0 8px, transparent 8px 12px);
+    transform: skew(-25deg);
+  }
+  h1 {
+    font-weight: 900;
+    line-height: 0.84;
+    text-transform: uppercase;
+    font-size: clamp(70px, 8.9vw, 155px);
+    letter-spacing: -0.048em;
+    word-spacing: 0.096em;
+    font-variation-settings:
+      'wdth' 83,
+      'wght' 900;
+    transform: skew(-8deg);
+    width: max-content;
+    margin-left: 0.03em;
+    filter: drop-shadow(0 4px 14px #01102140);
+  }
+  h1 span {
+    display: block;
+  }
+  h1 span + span {
+    font-size: 0.851em;
+    line-height: 0.9;
+    color: var(--hot);
+    margin-top: 0.05em;
+  }
+  .intro {
+    font-size: clamp(17px, 1.35vw, 23px);
+    line-height: 1.57;
+    max-width: min(35vw, 560px);
+    margin: clamp(24px, 2.25vw, 38px) 0;
+    color: #f3f2ec;
+    letter-spacing: -0.015em;
+    text-wrap: pretty;
+    text-shadow: 0 1px 9px #01050b;
+  }
+  .actions {
+    gap: clamp(18px, 2.3vw, 45px);
+  }
+  .actions :global(.action) {
+    font-size: clamp(16px, 1.1vw, 20px);
+    box-shadow: 0 2px 0 #c06717;
+    background-image: linear-gradient(180deg, #ffc164, transparent);
+  }
+  #tune {
+    min-height: 48px;
+    gap: 11px;
+    font-weight: 570;
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  #tune:hover,
+  #tune[aria-pressed='true'],
+  .tail a:hover {
+    color: var(--hot);
+  }
+  .wave {
+    color: var(--hot);
+  }
+  #tune[aria-pressed='true'] .wave {
+    animation: transmit 0.48s ease-in-out infinite alternate;
+  }
+  @keyframes transmit {
+    from {
+      transform: scaleY(0.45);
+    }
+    to {
+      transform: scaleY(1.15);
+    }
+  }
+  .platform {
+    font-family: var(--mono);
+    letter-spacing: 0;
+    display: flex;
+    gap: 10px;
+    color: #c1c9d5;
+  }
+  #caption {
+    position: absolute;
+    top: calc(100% + 14px);
+    font-size: 14px;
+    max-width: 410px;
+    text-wrap: pretty;
+  }
+  .tail {
+    padding: 0 0 31px;
+    font-size: 11px;
+    color: #c2cddb;
+  }
+  .tail a,
+  .location {
+    gap: 13px;
+  }
+  .tail a {
+    min-height: 44px;
+  }
+  .tail .pitch {
+    font: 550 clamp(13px, 1vw, 17px)/1.5 var(--sans);
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--ink);
+  }
+  .tail .pitch:hover {
+    color: var(--hot);
+  }
+  .tail :global(svg),
+  .location span {
+    color: var(--hot);
+  }
+  @media (min-aspect-ratio: 21/10) and (min-width: 1050px) {
+    .cover {
+      min-height: 44vw;
+    }
+  }
+  @media (max-width: 1100px) {
+    .intro {
+      max-width: 390px;
+    }
+    .cover::before {
+      background: linear-gradient(90deg, #020917da, #020a15d1 30%, #030b1680 53%, transparent 75%);
+    }
+    .navlinks {
+      font-size: 14px;
+    }
+    .actions {
+      gap: 18px;
+    }
+  }
+  @media (max-width: 875px) {
+    .actions {
+      gap: 15px;
+    }
+    .actions :global(.action) {
+      min-height: 52px;
+      padding: 0 17px;
+      font-size: 15px;
+    }
+    #tune {
+      font-size: 14px;
+      gap: 7px;
+    }
+    .intro {
+      max-width: 343px;
+    }
+    .art {
+      object-position: 71% center;
+    }
+    .field {
+      padding-block: 70px;
+    }
+    .location {
+      font-size: 10px;
+      gap: 7px;
+    }
+    .cover {
+      min-height: 675px;
+    }
+  }
+  @media (max-width: 740px) {
+    .cover {
+      min-height: 0;
+      background: linear-gradient(180deg, #041021, var(--paper));
+    }
+    header {
+      height: 66px;
+    }
+    .crest :global(svg) {
+      width: 58px;
+    }
+    .navlinks {
+      font-size: 13px;
+      gap: 18px;
+    }
+    .github {
+      display: none;
+    }
+    .tag {
+      font-size: 9px;
+    }
+    .art {
+      height: clamp(358px, 85vw, 510px);
+      object-position: 83% 50%;
+      top: 0;
+    }
+    .cover::before {
+      background: linear-gradient(
+        180deg,
+        #010815c7,
+        transparent 95px,
+        transparent 47%,
+        #04102044 60%,
+        var(--paper) 100%
+      );
+      height: clamp(359px, 85vw, 511px);
+    }
+    .cover::after,
+    .location {
+      display: none;
+    }
+    .tail {
+      padding: 8px 0 14px;
+    }
+    .tail .pitch {
+      gap: 10px;
+      font-size: 14px;
+      max-width: 365px;
+    }
+    .field {
+      padding-top: clamp(183px, calc(64vw - 43px), 315px);
+      padding-bottom: 21px;
+    }
+    .field:has(#caption:not(:empty)) {
+      padding-bottom: 66px;
+    }
+    .copy {
+      width: 100%;
+    }
+    h1 {
+      font-size: clamp(58px, 16.8vw, 104px);
+      text-shadow: 0 2px 25px #041020;
+      letter-spacing: -0.045em;
+    }
+    .eyebrow {
+      margin-bottom: 16px;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-shadow: 0 1px 5px #06101c;
+    }
+    .intro {
+      margin: 21px 0 23px;
+      font-size: 16px;
+      max-width: 440px;
+    }
+    .actions {
+      gap: 20px;
+    }
+    .platform {
+      font-size: 11px;
+    }
+    #caption {
+      font-size: 13px;
+    }
+    .cover + :global(.gallery) {
+      padding-top: 26px;
+    }
+  }
+  @media (max-width: 396px) {
+    .actions {
+      gap: 12px;
+    }
+    .actions :global(.action) {
+      padding-inline: 12px;
+      font-size: 14px;
+      gap: 7px;
+    }
+    #tune {
+      font-size: 13px;
+      gap: 6px;
+    }
+    .navlinks {
+      gap: 14px;
+    }
+    .platform {
+      gap: 6px;
+    }
+  }
+  @media (max-width: 349px) {
+    .actions {
+      flex-direction: column;
+      align-items: start;
+      gap: 4px;
+    }
+    .platform {
+      gap: 4px;
+      font-size: 10px;
+    }
+    .tag {
+      display: none;
+    }
+    .actions :global(.action) {
+      width: 100%;
+    }
+    #tune {
+      align-self: center;
+    }
+  }
+</style>

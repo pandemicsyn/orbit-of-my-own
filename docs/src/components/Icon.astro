@@ -1,0 +1,66 @@
+---
+const paths = {
+  moon: 'M20.9 13.7A9.25 9.25 0 1 1 10.3 3.1a7.5 7.5 0 0 0 10.6 10.6Z',
+  sun: 'M16.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0ZM12 1v2m0 18v2M1 12h2m18 0h2M4.2 4.2l1.5 1.5m12.6 12.6 1.5 1.5m-15.6 0 1.5-1.5M18.3 5.7l1.5-1.5',
+  next: 'M4 12h16m-7-7 7 7-7 7',
+  prev: 'M20 12H4m7 7-7-7 7-7',
+  close: 'M5 5l14 14M19 5 5 19',
+  out: 'M5 19 19 5M6 5h13v13',
+  down: 'M12 3v17m-7-7 7 7 7-7',
+  full: 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M3 3l7 7m11 11-7-7',
+  download: 'M12 2v13m-6-6 6 6 6-6M3 15v5h18v-5',
+  copy: 'M8 8h12v13H8zM4 16H3V3h12v1',
+  play: 'M6 4l13 8-13 8z',
+  pause: 'M7 5v14M17 5v14',
+  check: 'm3 12 6 6L21 5',
+  signal: 'M2 10v4m4-8v12m4-15v18m4-14v10m4-12v14m4-9v4',
+  target: 'M12 1v6m0 10v6M1 12h6m10 0h6M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+};
+interface Props {
+  name: keyof typeof paths | 'apple' | 'brand' | 'star' | 'flight';
+  size?: number;
+}
+const { name, size = 20 } = Astro.props;
+---
+
+{name === 'brand' ? (
+  <svg
+    aria-hidden="true"
+    width={size * 1.4}
+    height={size}
+    viewBox="0 0 66 46"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2.8"
+  >
+    <circle cx="33" cy="23" r="17.5" />
+    <ellipse cx="33" cy="23" rx="33" ry="7.75" transform="rotate(-29 33 23)" />
+    <path d="M43 6c6 0 9-3 9-6 0 3 2 6 8 6-6 0-8 3-8 8 0-5-3-8-9-8" fill="currentColor" stroke="none" />
+  </svg>
+) : name === 'flight' ? (
+  <svg aria-hidden="true" width={size * 1.6} height={size} viewBox="0 0 65 40" fill="currentColor">
+    <path d="M1 9h20l9 7H9zm7 11h14l8 7H16zm55-11H43l-9 7h21zm-7 11H42l-8 7h14zM32 0q1.5 10 10 11-9 1-10 10-2-9-10-10Q30 10 32 0zM23 30h18l-9 8z" />
+  </svg>
+) : name === 'star' ? (
+  <svg aria-hidden="true" viewBox="0 0 24 24" width={size} height={size} fill="currentColor">
+    <path d="M12 0c1.3 9 3 10.8 12 12-9 1.2-10.7 3-12 12C10.7 15 9 13.2 0 12 9 10.8 10.7 9 12 0" />
+  </svg>
+) : name === 'apple' ? (
+  <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M17.1 0q.39 2-1.45 4.08-1.58 1.75-3.55 1.68-.2-1.91 1.37-3.72Q14.95.34 17.1 0M20.88 8q-2.8 1.77-2.77 4.69c.01 2.63 1.65 4.05 3.46 4.85-.5 1.46-1.07 2.54-1.92 3.73-1.1 1.53-2.08 2.73-3.63 2.73-1.43 0-2.15-.98-4.02-.98-1.85 0-2.76.97-4.05.97-1.5 0-2.65-1.5-3.57-2.78C2.36 18.4.8 12.94 2.9 9.35 3.99 7.45 5.96 6.23 8.09 6.2c1.55 0 3.06 1.05 4.03 1.05.95 0 2.79-1.3 4.71-1.1q2.41.15 4.05 1.85" />
+  </svg>
+) : (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    width={size}
+    height={size}
+    stroke="currentColor"
+    fill="none"
+    stroke-width={name === 'pause' ? 3 : 1.8}
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  >
+    <path d={paths[name]} />
+  </svg>
+)}

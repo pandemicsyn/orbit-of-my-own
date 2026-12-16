@@ -1,0 +1,618 @@
+---
+import Site from '../layouts/Site.astro';
+import Icon from '../components/Icon.astro';
+import Gallery from '../components/Gallery.astro';
+import GameMaster from '../components/GameMaster.astro';
+import Footer from '../components/Footer.astro';
+import Download from '../components/Download.astro';
+import { title, path } from '../lib/orbit';
+const planets = [
+  {
+    id: 'saturn',
+    name: 'Saturn',
+    station: 'Titan Stillwater',
+    info: 'Load liquid methane for the long run to Neptune.',
+  },
+  {
+    id: 'neptune',
+    name: 'Neptune',
+    station: 'Far Sound',
+    info: 'Fly weather records back to Titan with Mira.',
+  },
+  {
+    id: 'jupiter',
+    name: 'Jupiter',
+    station: 'Callisto Freeport',
+    info: 'Deliver food from Earth to the ice crews.',
+  },
+];
+---
+
+<Site design="atlas">
+  <main id="main">
+    <section id="top" class="orbit" aria-labelledby="headline">
+      <div class="scene" aria-hidden="true">
+        <img
+          id="poster"
+          alt=""
+          src={path('art/saturn.webp')}
+          fetchpriority="high"
+          width="1640"
+          height="920"
+        />
+        <canvas id="sphere"></canvas>
+      </div>
+      <header class="wrap">
+        <a href="#top" class="home inline">
+          <Icon name="brand" size={34} />
+          {title}
+        </a>
+        <nav class="navlinks" aria-label="Main">
+          <a href="#screenshots">Screenshots</a>
+          <a href="#game-master">
+            Game Master <span class="mono">MCP</span>
+          </a>
+        </nav>
+      </header>
+      <div class="wrap copy">
+        <div>
+          <h1 id="headline">
+            A solar system
+            <br />
+            <em>with a memory.</em>
+          </h1>
+          <p>
+            An idle space trading game for Mac. Make ChatGPT, Codex or OpenCode your Game Master. Ask for
+            a fuel crisis on your favorite route.
+          </p>
+          <div class="ctas">
+            <Download />
+            <a class="inline more" href="#game-master">
+              Try a prompt <Icon name="down" size={16} />
+            </a>
+          </div>
+          <div class="platform">
+            Apple silicon <span>·</span> macOS 15+ <span>·</span> Public beta
+          </div>
+        </div>
+      </div>
+      <div class="navigator wrap">
+        <div class="selectors" role="group" aria-label="Explore the outer planets">
+          {planets.map((body, i) => (
+            <button
+              data-body={body.id}
+              data-image={path('art/' + body.id + '.webp')}
+              aria-pressed={i === 0 ? 'true' : 'false'}
+            >
+              <span class="planet" aria-hidden="true"></span>
+              <span class="word">{body.name}</span>
+            </button>
+          ))}
+        </div>
+        <div class="reading" aria-live="polite">
+          {planets.map((body, i) => (
+            <div data-station={body.id} hidden={i !== 0}>
+              <div class="mono inline">
+                <Icon name="target" size={16} /> {body.station}
+              </div>
+              <p>{body.info}</p>
+            </div>
+          ))}
+        </div>
+        <button class="motion" hidden type="button" id="motion" aria-label="Pause animation">
+          <span>
+            <Icon name="pause" />
+          </span>
+          <span>
+            <Icon name="play" />
+          </span>
+        </button>
+      </div>
+    </section>
+    <GameMaster mode="log" />
+    <Gallery mode="log" />
+  </main>
+  <Footer />
+</Site>
+<script>
+  const canvas = document.querySelector<HTMLCanvasElement>('#sphere')!;
+  const poster = document.querySelector<HTMLImageElement>('#poster')!;
+  const motion = document.querySelector<HTMLButtonElement>('#motion')!;
+  const tabs = [...document.querySelectorAll<HTMLButtonElement>('[data-body]')];
+  const stations = document.querySelectorAll<HTMLElement>('[data-station]');
+  let planet = 0;
+  let atlas: ReturnType<typeof import('../scripts/orrery').mountAtlas> | undefined;
+  function motionChanged(paused: boolean) {
+    const label = paused ? 'Play animation' : 'Pause animation';
+    motion.title = label;
+    motion.setAttribute('aria-label', label);
+    motion.dataset.paused = String(paused);
+  }
+  function select(i: number) {
+    planet = i;
+    tabs.forEach((btn, j) => btn.setAttribute('aria-pressed', String(i === j)));
+    stations.forEach((el, j) => (el.hidden = i !== j));
+    poster.src = tabs[i].dataset.image!;
+    atlas?.select(i);
+  }
+  tabs.forEach((btn, i) => btn.addEventListener('click', () => select(i)));
+  async function boot() {
+    // The initial poster is a capture of this same scene. It also serves browsers
+    // with WebGL disabled, even after the visitor selects a different planet.
+    if (
+      !window.WebGL2RenderingContext ||
+      !canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'low-power' })
+    )
+      return;
+    try {
+      const { mountAtlas } = await import('../scripts/orrery');
+      atlas = mountAtlas(canvas, motionChanged);
+      atlas.select(planet);
+      motion.hidden = false;
+      motion.addEventListener('click', () => atlas?.toggle());
+    } catch {
+      canvas.parentElement!.removeAttribute('data-ready');
+    }
+  }
+  boot();
+</script>
+<style>
+  @font-face {
+    font-family: Space;
+    src: url('@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2')
+      format('woff2');
+    font-weight: 300 700;
+    font-display: swap;
+  }
+  :global(.atlas) {
+    --display: Space, Inter, sans-serif;
+    --paper: #03090f;
+    --hot: #97f7e2;
+    --ink: #f3faff;
+    --on-hot: #031b20;
+    --text: #b6c6d2;
+    --line: #263640;
+    --radius: 34px;
+    --gutter: clamp(24px, 5.7vw, 160px);
+  }
+  :global(.atlas h2) {
+    font-weight: 480;
+    letter-spacing: -0.068em;
+  }
+  :global(.atlas .view),
+  :global(.atlas dialog) {
+    border-radius: 10px;
+  }
+  :global(.atlas .action) {
+    letter-spacing: -0.02em;
+    font-weight: 640;
+  }
+  .orbit {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: clamp(680px, 100svh, 77vw);
+    background: #03070c;
+  }
+  .scene,
+  .scene::after,
+  .scene canvas,
+  .scene img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .scene {
+    z-index: -1;
+    background: radial-gradient(ellipse 56% 77% at 75% 36%, #112836 0%, #07111a 48%, transparent 88%);
+  }
+  .scene::after {
+    content: '';
+    background:
+      linear-gradient(90deg, #03070cea, #03070ca8 27%, #03070c91 41%, transparent 56%),
+      linear-gradient(0deg, #03070c 0%, transparent 24%);
+  }
+  .scene:not([data-ready]) canvas,
+  .scene[data-ready] img {
+    visibility: hidden;
+  }
+  .scene img {
+    object-fit: cover;
+    object-position: 75% center;
+  }
+  header,
+  .navigator,
+  .ctas,
+  .selectors,
+  .selectors button,
+  .reading p {
+    display: flex;
+    align-items: center;
+  }
+  header {
+    height: clamp(84px, 7.6vw, 125px);
+    justify-content: space-between;
+  }
+  .home {
+    font: 610 clamp(19px, 1.65vw, 28px)/1 var(--display);
+    letter-spacing: -0.052em;
+    gap: 13px;
+  }
+  .home :global(svg),
+  .mono,
+  .home:hover {
+    color: var(--hot);
+  }
+  .navlinks {
+    font-size: 15px;
+    font-weight: 500;
+    gap: 38px;
+  }
+  .navlinks span {
+    font-size: 10px;
+    letter-spacing: 0.03em;
+    border: 1px solid #94f6ee66;
+    padding: 3px 7px;
+    border-radius: 5px;
+  }
+  .copy {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    padding-block: clamp(48px, 5vh, 90px) clamp(58px, 5vh, 90px);
+  }
+  h1 {
+    font: 460 clamp(65px, 6.45vw, 119px)/0.99 var(--display);
+    letter-spacing: -0.072em;
+    word-spacing: 0.04em;
+  }
+  h1 em {
+    font-style: normal;
+    color: var(--hot);
+  }
+  .copy p {
+    font-size: clamp(17px, 1.36vw, 23px);
+    max-width: min(34vw, 580px);
+    line-height: 1.61;
+    letter-spacing: -0.02em;
+    margin: clamp(24px, 2.2vw, 41px) 0 clamp(28px, 2.45vw, 50px);
+    color: #cad7df;
+    text-wrap: pretty;
+  }
+  .ctas {
+    gap: clamp(22px, 2vw, 40px);
+  }
+  .more {
+    font-size: 15px;
+    font-weight: 540;
+    min-height: 42px;
+  }
+  .more:hover {
+    color: var(--hot);
+  }
+  .platform {
+    letter-spacing: 0.02em;
+    color: #97aab9;
+    padding-left: 5px;
+    font-size: 13px;
+  }
+  .platform span {
+    margin-inline: 5px;
+  }
+  .navigator {
+    position: relative;
+    border-top: 1px solid #c0eaff38;
+    gap: 4vw;
+    min-height: clamp(120px, 10vw, 165px);
+  }
+  .selectors {
+    gap: clamp(24px, 3vw, 54px);
+    align-self: stretch;
+  }
+  .selectors button {
+    position: relative;
+    gap: 16px;
+    isolation: isolate;
+    height: 100%;
+    color: #a2b7c3;
+    font: 460 clamp(18px, 1.5vw, 25px)/1.2 var(--display);
+    letter-spacing: -0.035em;
+  }
+  .selectors button[aria-pressed='true']::before {
+    content: '';
+    position: absolute;
+    top: -1px;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: var(--hot);
+    box-shadow: 0 0 19px #95fde5aa;
+  }
+  .selectors button[aria-pressed='true'],
+  .selectors button:hover {
+    color: var(--ink);
+  }
+  .planet {
+    position: relative;
+    display: block;
+    width: 30px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: linear-gradient(150deg, #c9eccf, #8ca5a5 45%, #19354d 62%, #050810 80%);
+    box-shadow:
+      -1px -1px 2px #fff9,
+      0 0 0 1px #9ac8e73d;
+    filter: saturate(0.5);
+    transition: transform 0.3s;
+  }
+  [data-body='saturn'] .planet {
+    margin-inline: 6px;
+  }
+  [data-body='saturn'] .planet::after {
+    content: '';
+    position: absolute;
+    inset: 33% -35%;
+    border: 2px solid #e0d8b7;
+    border-top-width: 1px;
+    transform: rotate(-28deg);
+    border-radius: 50%;
+  }
+  [data-body='neptune'] .planet {
+    background: radial-gradient(at 16% 15%, #aacffe, #498aff 36%, #092e76 64%, #040619 77%);
+  }
+  [data-body='jupiter'] .planet {
+    background:
+      radial-gradient(at 30% 34%, transparent 5%, #10060d44 45%, #02050a 74%),
+      repeating-linear-gradient(196deg, #e8c8a7 0 4px, #b67159 5px 8px, #ecdac7 9px 10px);
+  }
+  .selectors button:hover .planet,
+  .selectors button[aria-pressed='true'] .planet {
+    transform: scale(1.08);
+    filter: saturate(1.15);
+  }
+  .reading {
+    flex: 1;
+    text-align: right;
+  }
+  .reading .mono {
+    font-size: 12px;
+    gap: 10px;
+    letter-spacing: 0.12em;
+  }
+  .reading p {
+    margin-top: 3px;
+    display: block;
+    font-size: 14px;
+    line-height: 1.4;
+    color: var(--text);
+  }
+  .motion {
+    padding: 13px;
+    border: 1px solid #53707d;
+    border-radius: 50%;
+    flex: none;
+  }
+  .motion:hover {
+    background: var(--hot);
+    color: var(--on-hot);
+    border-color: var(--hot);
+  }
+  .motion[data-paused='true'] span:first-child,
+  .motion[data-paused='false'] span:last-child {
+    display: none;
+  }
+  @media (min-width: 1061px) and (max-height: 800px) {
+    .copy {
+      padding-block: 36px 44px;
+    }
+    .navigator {
+      min-height: 108px;
+    }
+    .copy p {
+      margin: 23px 0 28px;
+    }
+    header {
+      height: 84px;
+    }
+    h1 {
+      font-size: min(6.45vw, 12vh);
+    }
+  }
+  @media (max-width: 1060px) {
+    .copy p {
+      max-width: 390px;
+      font-size: 17px;
+    }
+    h1 {
+      font-size: 6.9vw;
+    }
+    .selectors button {
+      gap: 9px;
+    }
+    .navigator {
+      gap: 25px;
+    }
+    .reading p {
+      font-size: 13px;
+    }
+    .navlinks {
+      gap: 26px;
+    }
+  }
+  @media (max-width: 900px) {
+    .copy p {
+      max-width: 340px;
+      font-size: 16px;
+    }
+    .selectors {
+      gap: 16px;
+    }
+    .selectors button {
+      font-size: 17px;
+    }
+    .planet {
+      width: 21px;
+    }
+    .ctas .more {
+      font-size: 14px;
+    }
+    .ctas {
+      gap: 16px;
+    }
+    .ctas :global(.action) {
+      font-size: 15px;
+      padding: 0 20px;
+      min-height: 52px;
+    }
+    .motion {
+      padding: 10px;
+    }
+    .scene::after {
+      background: linear-gradient(90deg, #03070cd6, #03070cbb 35%, #03070c77 46%, transparent 60%);
+    }
+    .scene img {
+      width: 134%;
+      max-width: none;
+      left: -23%;
+      object-fit: contain;
+    }
+  }
+  @media (max-width: 740px) {
+    :global(.atlas) {
+      --gutter: clamp(18px, 5.5vw, 38px);
+    }
+    .orbit {
+      min-height: 0;
+    }
+    header {
+      height: 70px;
+    }
+    .home {
+      font-size: 17px;
+      gap: 7px;
+    }
+    .home :global(svg) {
+      width: 32px;
+    }
+    .navlinks {
+      font-size: 12px;
+      gap: 14px;
+      white-space: nowrap;
+    }
+    .navlinks span {
+      display: none;
+    }
+    .home {
+      white-space: nowrap;
+    }
+    .scene {
+      height: clamp(330px, 95vw, 535px);
+      top: 0;
+    }
+    .scene::after {
+      background: linear-gradient(180deg, #03070c66, transparent 27%, transparent 68%, #03070c);
+    }
+    .scene img {
+      width: 100%;
+      left: 0;
+      object-fit: cover;
+      object-position: 89% 50%;
+    }
+    .copy {
+      padding-block: clamp(188px, calc(80vw - 68px), 355px) 34px;
+    }
+    h1 {
+      font-size: clamp(41px, 11.4vw, 75px);
+      line-height: 1.02;
+    }
+    .copy p {
+      max-width: 475px;
+      margin: 18px 0 23px;
+      font-size: 16px;
+    }
+    .ctas {
+      gap: 17px;
+    }
+    .ctas :global(.action) {
+      padding-inline: 17px;
+    }
+    .more {
+      font-size: 13px;
+      gap: 5px;
+    }
+    .platform {
+      margin-top: 11px;
+      letter-spacing: 0;
+      font-size: 12px;
+      padding-left: 0;
+    }
+    .navigator {
+      align-items: start;
+      flex-direction: column;
+      gap: 6px;
+      padding-bottom: 28px;
+    }
+    .selectors {
+      height: 70px;
+      justify-content: space-between;
+    }
+    .reading {
+      text-align: left;
+      min-height: 57px;
+      padding-right: 50px;
+    }
+    .reading .mono {
+      font-size: 11px;
+    }
+    .motion {
+      position: absolute;
+      bottom: 38px;
+      right: 0;
+    }
+    .reading p {
+      font-size: 13px;
+      margin-top: 0;
+    }
+  }
+  @media (max-width: 445px) {
+    .navlinks a:first-child {
+      display: none;
+    }
+  }
+  @media (max-width: 380px) {
+    .selectors {
+      gap: 6px;
+    }
+    .selectors button {
+      font-size: 15px;
+      gap: 8px;
+    }
+    .planet {
+      width: 17px;
+    }
+    .ctas {
+      gap: 11px;
+    }
+    .ctas :global(.action) {
+      padding-inline: 12px;
+      font-size: 14px;
+      gap: 6px;
+    }
+    .ctas .more {
+      font-size: 12px;
+    }
+    .copy p {
+      font-size: 15px;
+    }
+    .home {
+      font-size: 16px;
+    }
+    .navlinks a:first-child {
+      display: none;
+    }
+  }
+</style>

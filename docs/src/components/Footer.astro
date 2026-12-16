@@ -1,0 +1,91 @@
+---
+import { repo, guide, releases, version } from '../lib/orbit';
+import Icon from './Icon.astro';
+import Download from './Download.astro';
+---
+
+<footer>
+  <div class="wrap">
+    <div class="finish">
+      <a href="#top" class="home">
+        <Icon name="brand" size={38} />
+        An Orbit of My Own
+      </a>
+      <Download />
+    </div>
+    <div class="fine">
+      <span>
+        © 2026 pandemicsyn <span aria-hidden="true">·</span> Apple silicon{' '}
+        <span aria-hidden="true">·</span> macOS 15+
+      </span>
+      <nav aria-label="More information">
+        <a href={releases}>
+          Releases <span>v{version}</span>
+        </a>
+        <a href={guide}>MCP guide</a>
+        <a href={repo}>
+          GitHub <Icon name="out" size={14} />
+        </a>
+      </nav>
+    </div>
+  </div>
+</footer>
+<style>
+  footer {
+    border-top: 1px solid var(--line);
+    padding-block: 54px 32px;
+  }
+  .finish,
+  .fine,
+  nav,
+  .home,
+  nav a {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+  }
+  .finish,
+  .fine {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .home {
+    font: 740 clamp(21px, 2vw, 35px)/1.1 var(--display);
+    gap: 15px;
+    letter-spacing: -0.035em;
+  }
+  .home :global(svg),
+  .home:hover,
+  nav a:hover {
+    color: var(--hot);
+  }
+  .fine {
+    margin-top: 40px;
+    color: var(--text);
+    font-size: 13px;
+  }
+  nav {
+    gap: 22px;
+    flex-wrap: wrap;
+  }
+  nav a {
+    gap: 5px;
+    min-height: 40px;
+  }
+  nav span {
+    font: 11px var(--mono);
+  }
+  @media (max-width: 660px) {
+    footer {
+      padding-block: 35px 24px;
+    }
+    .fine {
+      margin-top: 28px;
+      gap: 10px;
+      font-size: 12px;
+    }
+    nav {
+      gap: 5px 14px;
+    }
+  }
+</style>

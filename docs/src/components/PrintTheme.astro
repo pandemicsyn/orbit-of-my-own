@@ -1,0 +1,100 @@
+---
+import Icon from './Icon.astro';
+---
+
+<button
+  type="button"
+  class="theme-switch"
+  aria-label="Switch to dark mode"
+  title="Switch color theme"
+  data-theme-toggle
+>
+  <span class="day">
+    <Icon name="moon" size={19} /> <span>Dark</span>
+  </span>
+  <span class="night">
+    <Icon name="sun" size={19} /> <span>Light</span>
+  </span>
+</button>
+<script>
+  const root = document.documentElement;
+  const toggle = document.querySelector<HTMLButtonElement>('[data-theme-toggle]')!;
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const storageKey = 'orbit-site-theme';
+  const reflectTheme = () => {
+    const dark = root.dataset.theme === 'dark';
+    toggle.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    toggle.setAttribute('aria-label', toggle.title);
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', dark ? '#0b1a1d' : '#f5f1df');
+  };
+  function setTheme(choice?: string | null) {
+    if (choice === 'dark' || choice === 'light') {
+      root.dataset.theme = choice;
+      root.dataset.manualTheme = '';
+    } else {
+      root.dataset.theme = system.matches ? 'dark' : 'light';
+      delete root.dataset.manualTheme;
+    }
+    reflectTheme();
+  }
+  reflectTheme();
+  toggle.addEventListener('click', () => {
+    setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+    try {
+      localStorage.setItem(storageKey, root.dataset.theme!);
+    } catch {
+      // Keep the switch functional when browser storage is unavailable.
+    }
+  });
+  system.addEventListener('change', () => {
+    if (!('manualTheme' in root.dataset)) setTheme();
+  });
+  window.addEventListener('storage', (event) => {
+    if (event.key === storageKey || event.key === null) setTheme(event.newValue);
+  });
+</script>
+<style>
+  .theme-switch {
+    display: grid;
+    place-items: center;
+    min-width: 88px;
+    min-height: 40px;
+    border: 1.5px solid var(--ink);
+    color: var(--ink);
+  }
+  .theme-switch:hover {
+    color: var(--paper);
+    background: var(--ink);
+  }
+  .day,
+  .night {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .night,
+  :global([data-theme='dark']) .day {
+    display: none;
+  }
+  :global([data-theme='dark']) .night {
+    display: inline-flex;
+  }
+  @media (max-width: 900px) {
+    .theme-switch {
+      min-width: 39px;
+      min-height: 39px;
+    }
+    .theme-switch span span {
+      display: none;
+    }
+  }
+  @media (max-width: 550px) {
+    .theme-switch {
+      min-width: 34px;
+      min-height: 36px;
+      border: 0;
+    }
+  }
+</style>

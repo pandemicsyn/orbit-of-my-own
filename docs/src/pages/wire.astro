@@ -1,0 +1,574 @@
+---
+import Site from '../layouts/Site.astro';
+import Icon from '../components/Icon.astro';
+import Download from '../components/Download.astro';
+import GameMaster from '../components/GameMaster.astro';
+import Gallery from '../components/Gallery.astro';
+import Footer from '../components/Footer.astro';
+import { story } from '../lib/story';
+---
+
+<Site design="wire">
+  <main id="main">
+    <section id="top" aria-labelledby="page-title">
+      <header class="wrap">
+        <a href="#top" class="mark" aria-label="Mac beta — An Orbit of My Own home">
+          <svg
+            viewBox="0 0 48 30"
+            width="56"
+            height="35"
+            fill="currentColor"
+            aria-hidden="true"
+            shape-rendering="crispEdges"
+          >
+            <path d="M14 5h5V2h13v3h5v6h3v10h-4v5h-5v2H19v-3h-5v-5h-3V10h3Z" fill="#ffab54" />
+            <path d="M14 11h4V7h6V5h6v4h-6v3h-4v4h-6Z" fill="#fff4ae" />
+            <path d="M17 21h4v2h7v-3h6v-5h5v7h-3v4h-5v2H19v-3h-2Z" fill="#c25551" />
+            <path d="M1 23v-4h5v-4h6v2H9v4H6v2h7v-2h6v-2h6v-2h6v-3h6v-3h4V8h-5V5h10v5h-3v4h-5v3h-6v3h-7v2h-6v3h-8v2H1Z" />
+          </svg>
+          <span class="mono">Mac beta</span>
+        </a>
+        <nav aria-label="Main" class="navlinks">
+          <a href="#screenshots">Screenshots</a>
+          <a href="#game-master">
+            Game Master <span>· MCP</span>
+          </a>
+        </nav>
+        <Download />
+      </header>
+      <div class="billboard">
+        <div class="marquee">
+          <p class="mono">
+            <Icon name="star" size={14} /> An idle space trading game <Icon name="star" size={14} />
+          </p>
+          <h1 id="page-title">An Orbit of My Own</h1>
+          <p class="tagline">
+            Make <strong>ChatGPT</strong>, <strong>Codex</strong> or <strong>OpenCode</strong> your{' '}
+            <a href="#game-master">Game Master</a>.
+          </p>
+        </div>
+        <div class="visual">
+          <img alt="" id="setting" fetchpriority="high" width="1770" height="760" src={story[0].src} />
+        </div>
+        <div class="stage wrap">
+          <div class="message" id="story">
+            <div class="legend mono">
+              <div class="incoming inline">
+                <span class="lamp"></span> Play a story
+              </div>
+              <span class="feature">The Family Business</span>
+              <button id="rewind" disabled aria-label="Previous choice">
+                <Icon name="prev" size={17} /> Back
+              </button>
+            </div>
+            <div class="words" aria-live="polite" aria-atomic="true">
+              <h2 id="sender">{story[0].sender}</h2>
+              <p id="dialogue">{story[0].text}</p>
+            </div>
+            <div class="answers">
+              <button data-answer="0">
+                <span>A</span>
+                <b>{story[0].choices[0][0]}</b>
+              </button>
+              <button data-answer="1">
+                <span>B</span>
+                <b>{story[0].choices[1][0]}</b>
+              </button>
+              <button id="again" hidden>
+                <Icon name="prev" size={17} /> Play again
+              </button>
+              <a href="#game-master" id="write" hidden>
+                Ask for a new story <Icon name="next" size={17} />
+              </a>
+            </div>
+            <script is:inline type="application/json" id="chapters" set:html={JSON.stringify(story)} />
+          </div>
+          <p class="footnote">A short preview of an in-game campaign. Your choices stay on this page.</p>
+        </div>
+      </div>
+    </section>
+    <GameMaster mode="wire" />
+    <Gallery mode="film" />
+  </main>
+  <Footer />
+</Site>
+<script>
+  interface Scene {
+    sender: string;
+    text: string;
+    src: string;
+    choices: Array<[string, number]>;
+  }
+  const chapters: Scene[] = JSON.parse(document.querySelector('#chapters')!.textContent!);
+  const image = document.querySelector<HTMLImageElement>('#setting')!;
+  const speaker = document.querySelector<HTMLElement>('#sender')!;
+  const line = document.querySelector<HTMLElement>('#dialogue')!;
+  const back = document.querySelector<HTMLButtonElement>('#rewind')!;
+  const again = document.querySelector<HTMLButtonElement>('#again')!;
+  const write = document.querySelector<HTMLAnchorElement>('#write')!;
+  const options = document.querySelectorAll<HTMLButtonElement>('[data-answer]');
+  const trail = [0];
+  function render() {
+    const scene = chapters[trail[trail.length - 1]];
+    speaker.textContent = scene.sender;
+    line.textContent = scene.text;
+    image.src = scene.src;
+    back.disabled = trail.length === 1;
+    options.forEach((button, i) => {
+      const choice = scene.choices[i];
+      button.hidden = !choice;
+      if (choice) button.querySelector('b')!.textContent = choice[0];
+    });
+    const ended = scene.choices.length === 0;
+    write.hidden = again.hidden = !ended;
+    (ended ? again : options[0]).focus({ preventScroll: true });
+  }
+  options.forEach((button, i) =>
+    button.addEventListener('click', () => {
+      const current = chapters[trail[trail.length - 1]];
+      trail.push(current.choices[i][1]);
+      render();
+    }),
+  );
+  back.addEventListener('click', () => {
+    if (trail.length > 1) {
+      trail.pop();
+      render();
+    }
+  });
+  again.addEventListener('click', () => {
+    trail.splice(1);
+    render();
+  });
+</script>
+<style>
+  @font-face {
+    font-family: Jersey;
+    src: url('@fontsource/jersey-10/files/jersey-10-latin-400-normal.woff2') format('woff2');
+    font-weight: 400;
+    font-display: swap;
+  }
+  :global(.wire) {
+    --paper: #100e24;
+    --ink: #fff1d0;
+    --hot: #72f9c2;
+    --text: #cdc9e0;
+    --on-hot: #0e1822;
+    --line: #413952;
+    --radius: 0;
+    --gutter: clamp(22px, 5vw, 120px);
+    --width: 1510px;
+  }
+  :global(.wire h2) {
+    font-family: Jersey, monospace;
+    font-weight: 400;
+    letter-spacing: 0;
+    font-size: clamp(50px, 5.8vw, 90px);
+    line-height: 0.88;
+  }
+  :global(.wire .action) {
+    background: #ffda78;
+    color: #210e25;
+    min-height: 47px;
+    font-size: 15px;
+    box-shadow: 0 4px #ad5842;
+    letter-spacing: -0.02em;
+    padding-inline: 20px;
+    font-weight: 700;
+  }
+  :global(.wire .action:hover) {
+    background: #feecad;
+    transform: translateY(-2px);
+  }
+  :global(.wire .view) {
+    border: 2px solid #5c5375;
+    box-shadow: 4px 4px #070517;
+  }
+  #top {
+    background: #0a0820;
+    overflow: hidden;
+    position: relative;
+    isolation: isolate;
+  }
+  header,
+  .mark,
+  .marquee .mono,
+  .legend,
+  .legend button,
+  .answers,
+  .answers > * {
+    display: flex;
+    align-items: center;
+  }
+  header {
+    justify-content: space-between;
+    min-height: clamp(80px, 6.6vw, 114px);
+    gap: 20px;
+  }
+  .mark {
+    gap: 16px;
+    color: #fff1c3;
+  }
+  .mark span {
+    font-size: 12px;
+    color: #c4bbdb;
+  }
+  .navlinks {
+    font-size: 15px;
+    letter-spacing: -0.012em;
+    gap: 40px;
+  }
+  .navlinks span {
+    color: var(--hot);
+    font: 12px var(--mono);
+  }
+  .billboard {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .marquee {
+    position: relative;
+    z-index: 1;
+    text-align: center;
+    padding: clamp(25px, 2.6vw, 65px) var(--gutter) 0;
+  }
+  .marquee .mono {
+    justify-content: center;
+    color: var(--hot);
+    gap: 18px;
+    letter-spacing: 0.18em;
+    font-size: clamp(11px, 1vw, 16px);
+  }
+  h1 {
+    font:
+      400 clamp(65px, 9.35vw, 178px)/0.89 Jersey,
+      monospace;
+    text-transform: uppercase;
+    letter-spacing: 0;
+    margin-block: 10px 15px;
+    text-shadow:
+      0 4px #faaf55,
+      0 7px #b54f40,
+      0 10px #420e32,
+      4px 10px #230e32;
+    white-space: nowrap;
+  }
+  .tagline {
+    font-size: clamp(16px, 1.3vw, 22px);
+    color: #f5effb;
+    letter-spacing: -0.018em;
+    line-height: 1.5;
+    text-wrap: balance;
+    text-shadow: 0 1px 5px #05041b;
+  }
+  .tagline strong {
+    font-weight: 680;
+  }
+  .tagline a {
+    color: var(--hot);
+    box-shadow: 0 1px #72f9c278;
+    font-weight: 600;
+  }
+  .tagline a:hover {
+    color: #fff;
+  }
+  .visual {
+    position: absolute;
+    inset: clamp(100px, 10.6vw, 194px) 0 auto;
+    width: 100%;
+    height: clamp(480px, 43.15vw, 850px);
+    z-index: -1;
+  }
+  .visual::before,
+  .visual::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+  }
+  .visual::before {
+    background: linear-gradient(
+      #0a0820 0%,
+      #0a0820d6 12%,
+      transparent 34%,
+      transparent 55%,
+      #0a0820 100%
+    );
+  }
+  .visual::after {
+    background: repeating-linear-gradient(0deg, #06061a22 0 1px, transparent 1px 4px);
+  }
+  .visual img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% center;
+  }
+  .stage {
+    margin-top: clamp(170px, 17.5vw, 340px);
+    padding-bottom: 36px;
+  }
+  .message {
+    background: #15142b;
+    color: #fff4dc;
+    max-width: 935px;
+    margin: auto;
+    border: 2px solid #d9caac;
+    box-shadow:
+      0 0 0 5px #09081b,
+      0 0 0 7px #635c78,
+      0 8px 0 7px #080717;
+    position: relative;
+  }
+  .legend {
+    background: #272344;
+    gap: 15px;
+    padding: 0 25px;
+    border-bottom: 2px solid #50456a;
+    font-size: 12px;
+    color: #c1b8d5;
+  }
+  .lamp {
+    width: 8px;
+    height: 8px;
+    background: var(--hot);
+    box-shadow: 0 0 9px #72f9c256;
+    display: inline-block;
+  }
+  .incoming {
+    color: var(--hot);
+  }
+  .feature {
+    padding-left: 17px;
+    border-left: 1px solid #8e819f;
+  }
+  .legend button {
+    min-height: 42px;
+    gap: 6px;
+    color: #eee2ff;
+    margin-left: auto;
+  }
+  .legend button:disabled {
+    visibility: hidden;
+  }
+  .legend button:hover {
+    color: var(--hot);
+  }
+  .words {
+    padding: 20px 28px;
+  }
+  #sender {
+    color: #ffda78;
+    font-size: clamp(28px, 2.2vw, 36px);
+    line-height: 1;
+    letter-spacing: 0.01em;
+  }
+  #dialogue {
+    font-size: clamp(16px, 1.25vw, 20px);
+    font-weight: 450;
+    line-height: 1.45;
+    min-height: 2.9em;
+    letter-spacing: -0.012em;
+    color: #fffaf0;
+    text-wrap: pretty;
+    margin-top: 7px;
+  }
+  .answers {
+    gap: 15px;
+    padding: 0 28px 26px;
+  }
+  .answers > * {
+    text-align: left;
+    flex: 1;
+    justify-content: start;
+    gap: 13px;
+    padding: 12px 16px;
+    background: #292648;
+    color: #f9f2ff;
+    border: 1px solid #786e98;
+    min-height: 52px;
+    box-shadow: 0 3px #060619;
+    line-height: 1.25;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .answers > *[hidden] {
+    display: none;
+  }
+  .answers > *:hover,
+  .answers > *:focus-visible {
+    color: #141727;
+    background: var(--hot);
+    border-color: #92ffdf;
+  }
+  .answers > *:active {
+    transform: translateY(2px);
+  }
+  .answers span {
+    font:
+      400 19px/1 Jersey,
+      monospace;
+    background: #16152e;
+    color: var(--hot);
+    border: 1px solid #a392be;
+    text-align: center;
+    padding: 2px 0;
+    min-width: 25px;
+  }
+  .answers b {
+    font-weight: 570;
+  }
+  .footnote {
+    color: #aca7c2;
+    font-size: 13px;
+    text-align: center;
+    margin-top: 26px;
+    text-wrap: balance;
+  }
+  @media (min-width: 1100px) and (max-height: 850px) {
+    .marquee {
+      padding-top: 18px;
+    }
+    h1 {
+      font-size: min(9.3vw, 15vh);
+    }
+    .stage {
+      margin-top: clamp(170px, 15vw, 290px);
+    }
+    .visual {
+      top: 8vw;
+      height: 40vw;
+    }
+    .words {
+      padding: 16px 24px;
+    }
+  }
+  @media (max-width: 900px) {
+    .mark span {
+      display: none;
+    }
+    .navlinks {
+      gap: 25px;
+    }
+    .stage {
+      margin-top: 198px;
+    }
+    .visual {
+      top: 74px;
+    }
+    .legend {
+      font-size: 11px;
+    }
+    .tagline {
+      max-width: 450px;
+      margin: auto;
+    }
+    .answers > * {
+      font-size: 15px;
+    }
+  }
+  @media (max-width: 740px) {
+    .navlinks a:first-child,
+    .navlinks span {
+      display: none;
+    }
+    .navlinks {
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    header {
+      min-height: 70px;
+      gap: 12px;
+    }
+    .mark svg {
+      width: 44px;
+    }
+    header :global(.action) {
+      font-size: 13px;
+      min-height: 39px;
+      gap: 7px;
+      padding-inline: 12px;
+    }
+    header :global(.action svg) {
+      width: 16px;
+    }
+    .marquee {
+      padding-top: 21px;
+    }
+    .marquee .mono {
+      font-size: 10px;
+      gap: 12px;
+      letter-spacing: 0.12em;
+    }
+    h1 {
+      font-size: 9.88vw;
+      text-shadow:
+        0 2px #faaf55,
+        0 4px #b54f40,
+        2px 5px #230e32;
+      line-height: 1;
+      margin: 9px 0 14px;
+    }
+    .tagline {
+      font-size: 15px;
+      max-width: 370px;
+    }
+    .visual {
+      height: clamp(300px, 66vw, 410px);
+      top: clamp(84px, 16vw, 110px);
+    }
+    .stage {
+      margin-top: clamp(125px, 28vw, 190px);
+      padding-block: 0 28px;
+    }
+    .legend {
+      gap: 12px;
+      font-size: 10px;
+      padding-inline: 16px;
+      letter-spacing: 0.06em;
+    }
+    .feature {
+      display: none;
+    }
+    .words {
+      padding: 16px 17px;
+    }
+    #sender {
+      font-size: 26px;
+    }
+    #dialogue {
+      font-size: 15px;
+    }
+    .answers {
+      padding: 0 17px 19px;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+    }
+    .answers > * {
+      font-size: 14px;
+      padding: 9px 12px;
+      gap: 11px;
+      min-height: 44px;
+    }
+    .footnote {
+      font-size: 12px;
+      margin-top: 25px;
+    }
+  }
+  @media (max-width: 360px) {
+    header {
+      gap: 9px;
+    }
+    .mark svg {
+      width: 32px;
+    }
+    header :global(.action) {
+      padding-inline: 8px;
+    }
+    .navlinks {
+      font-size: 12px;
+    }
+  }
+</style>

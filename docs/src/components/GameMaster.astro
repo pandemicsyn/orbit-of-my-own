@@ -1,0 +1,298 @@
+---
+import Icon from './Icon.astro';
+import { scenarios } from '../lib/prompts';
+import Connect from './Connect.astro';
+interface Props {
+  mode: 'film' | 'log' | 'print' | 'wire';
+}
+const { mode } = Astro.props;
+---
+
+<section id="game-master" aria-labelledby="master-title" class:list={['master', mode]}>
+  <div class="wrap section-pad">
+    <div class="premise">
+      <p class="mono kicker">
+        <Icon name={mode === 'log' ? 'target' : 'star'} size={16} /> Play with AI · Orbit MCP
+      </p>
+      <h2 id="master-title">
+        {mode === 'film'
+          ? 'Bring your own Game Master.'
+          : mode === 'print'
+            ? 'Same ship. Different story.'
+            : mode === 'wire'
+              ? 'Who writes the next chapter?'
+              : 'Your agent, your Game Master.'}
+      </h2>
+      <p>
+        Connect <strong>ChatGPT desktop</strong>, <strong>Codex</strong> or <strong>OpenCode</strong> to
+        the game on your Mac. Ask your agent to write a mission, disrupt a trade route or design a ship.
+      </p>
+      <p>
+        Start twice at Ceres. One captain might save a factory on Mars. Another might sell it to a rival.
+        Each career keeps its history after the agent disconnects.
+      </p>
+      <Connect />
+    </div>
+    <div class="ideas">
+      <div class="choices" role="group" aria-label="Example Game Master prompts">
+        {scenarios.map(({ name }, i) => (
+          <button type="button" aria-pressed={i === 0 ? 'true' : 'false'} data-pick={i}>
+            {name}
+          </button>
+        ))}
+      </div>
+      <div class="example" aria-live="polite">
+        {scenarios.map(({ prompt, outcome, access }, i) => (
+          <div data-idea={i} hidden={i !== 0}>
+            <blockquote>
+              “<span>{prompt}</span>”
+            </blockquote>
+            <p>{outcome}</p>
+            <p class="access">
+              <Icon name="target" size={15} /> {access}
+            </p>
+          </div>
+        ))}
+      </div>
+      <div class="example-foot">
+        <button type="button" data-copy class="inline">
+          <Icon name="copy" size={16} />
+          <span aria-live="polite">Copy prompt</span>
+        </button>
+        <span class="mono">Prompt example</span>
+      </div>
+    </div>
+  </div>
+</section>
+<script>
+  const choices = document.querySelectorAll<HTMLButtonElement>('[data-pick]');
+  const examples = document.querySelectorAll<HTMLElement>('[data-idea]');
+  const copy = document.querySelector<HTMLButtonElement>('[data-copy]')!;
+  const label = copy.querySelector('span')!;
+  let current = 0,
+    timer = 0;
+  function reset() {
+    window.clearTimeout(timer);
+    label.textContent = 'Copy prompt';
+  }
+  choices.forEach((button, i) =>
+    button.addEventListener('click', () => {
+      reset();
+      current = i;
+      choices.forEach((btn, j) => btn.setAttribute('aria-pressed', String(i === j)));
+      examples.forEach((example, j) => (example.hidden = i !== j));
+    }),
+  );
+  copy.addEventListener('click', async () => {
+    const text = examples[current].querySelector('blockquote span')!;
+    try {
+      await navigator.clipboard.writeText(text.textContent!);
+      label.textContent = 'Copied';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      label.textContent = 'Selected — press Copy';
+    }
+    timer = window.setTimeout(reset, 2600);
+  });
+</script>
+<style>
+  .master {
+    background: color-mix(in srgb, var(--paper), var(--ink) 3%);
+    border-top: 1px solid var(--line);
+  }
+  .wrap {
+    display: grid;
+    grid-template-columns: 1fr 1.12fr;
+    gap: 7.2vw;
+    align-items: center;
+  }
+  .kicker,
+  .example-foot button {
+    color: var(--hot);
+  }
+  .kicker {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 22px;
+  }
+  .premise p:not(.kicker),
+  .example p {
+    font-size: clamp(15px, 1.18vw, 18px);
+    line-height: 1.65;
+    color: var(--text);
+    margin-top: 18px;
+    text-wrap: pretty;
+  }
+  .premise strong {
+    color: var(--ink);
+    font-weight: 650;
+  }
+  .example-foot button:hover {
+    color: var(--ink);
+  }
+  .ideas {
+    border-block: 1px solid var(--line);
+  }
+  .choices,
+  .example-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .choices {
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--line);
+  }
+  .choices button {
+    color: var(--text);
+    position: relative;
+    min-height: 64px;
+    font-size: clamp(13px, 1vw, 16px);
+    font-weight: 610;
+  }
+  .choices button:hover {
+    color: var(--ink);
+  }
+  .choices button[aria-pressed='true'] {
+    color: var(--hot);
+  }
+  .choices button[aria-pressed='true']::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 3px;
+    background: currentColor;
+  }
+  .example {
+    display: grid;
+    padding-block: clamp(25px, 2.8vw, 42px) 16px;
+  }
+  .example > div {
+    grid-area: 1/1;
+  }
+  .example > div[hidden] {
+    display: block;
+    visibility: hidden;
+  }
+  blockquote {
+    font: 600 clamp(22px, 2.1vw, 35px)/1.22 var(--display);
+    letter-spacing: -0.025em;
+    text-wrap: pretty;
+  }
+  .example p {
+    font-size: 15px;
+  }
+  .example p.access {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 12px;
+    font-family: var(--mono);
+    color: var(--text);
+  }
+  .example-foot {
+    padding: 8px 0 17px;
+    font-size: 14px;
+  }
+  .example-foot button {
+    font-weight: 580;
+    min-height: 44px;
+  }
+  .example-foot .mono {
+    color: var(--text);
+    font-size: 10px;
+  }
+  .film .ideas {
+    background: #07101c;
+    border: 1px solid #304051;
+    padding-inline: clamp(20px, 2.7vw, 42px);
+    border-radius: var(--radius);
+    box-shadow: inset 4px 0 #ffae46;
+  }
+  .log {
+    background: radial-gradient(ellipse at 85% 0%, #09232c, transparent 65%);
+  }
+  .print {
+    background: transparent;
+    border-top: 2px solid var(--ink);
+  }
+  .print .ideas {
+    border: 2px solid var(--ink);
+    padding-inline: clamp(22px, 2.7vw, 42px);
+    box-shadow: 7px 7px 0 var(--ink);
+    background: var(--sheet, #fcf9ec);
+  }
+  .print blockquote {
+    font:
+      550 clamp(25px, 2.4vw, 39px)/1.2 Fraunces,
+      Georgia,
+      serif;
+  }
+  .print .example-foot {
+    border-top: 2px dashed var(--line);
+    padding: 12px 0;
+  }
+  .print .example {
+    padding-bottom: 32px;
+  }
+  @media (max-width: 1000px) {
+    .wrap {
+      grid-template-columns: 1fr;
+      gap: 40px;
+    }
+    .premise {
+      max-width: 750px;
+    }
+    .choices {
+      gap: 15px;
+    }
+  }
+  @media (max-width: 570px) {
+    .kicker {
+      letter-spacing: 0.055em;
+    }
+    .choices {
+      gap: 0 7px;
+      justify-content: space-between;
+      padding-top: 6px;
+    }
+    .choices button {
+      font-size: clamp(11px, 3.16vw, 14px);
+      min-height: 44px;
+      line-height: 1.25;
+    }
+    .example-foot .mono {
+      display: none;
+    }
+    .example p.access {
+      font-size: 11px;
+    }
+    .example p {
+      font-size: 14px;
+    }
+    .example {
+      padding-block: 25px 12px;
+    }
+  }
+  @media (max-width: 365px) {
+    .choices {
+      gap: 0 15px;
+      justify-content: flex-start;
+    }
+    .choices button {
+      font-size: 13px;
+    }
+    .film .ideas,
+    .print .ideas {
+      padding-inline: 16px;
+    }
+  }
+</style>
