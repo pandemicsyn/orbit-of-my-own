@@ -477,8 +477,13 @@ extension CaptainLibraryTests {
         let before = try library.files.load(second)
         let inactive = try #require(try library.files.list(excluding: second).captains.first)
         #expect(inactive.license == running.state.captain?.license)
+        #expect(running.captainSlot == second)
+        defaults?.set(Data([1]), forKey: RadioHistory.storageKey(for: first))
+        defaults?.set(Data([2]), forKey: RadioHistory.storageKey(for: second))
         wall.now += 80_000
         try library.delete(inactive)
+        #expect(defaults?.data(forKey: RadioHistory.storageKey(for: first)) == nil)
+        #expect(defaults?.data(forKey: RadioHistory.storageKey(for: second)) == Data([2]))
         #expect(library.store === running && running.isClockRunning)
         #expect(library.current == second && library.rosterRevision == 1)
         #expect(try library.files.selected() == second)

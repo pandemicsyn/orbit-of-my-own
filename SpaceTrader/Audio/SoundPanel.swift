@@ -59,17 +59,15 @@ struct SoundPanel: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let split = proxy.size.width >= 650 && proxy.size.height < 505
-            let width = min(split ? 828 : 526, max(260, proxy.size.width - 24))
+            let split = proxy.size.width >= 740 || (proxy.size.width >= 650 && proxy.size.height < 505)
+            let width = min(split ? 896 : 526, max(260, proxy.size.width - 24))
             let narrow = split || width < 440
-            let height = min(split ? 314 : 556, max(180, proxy.size.height - 26))
-            // Keep all five rails and sample keys visible even at the
-            // minimum Mac window height. Shorter screens can still scroll.
-            let trim = split ? CGFloat(4) : min(7, (556 - height) / 8)
+            let height = min(split ? 462 : 875, max(180, proxy.size.height - 26))
+            let trim = split ? CGFloat(4) : min(7, max(0, (556 - height) / 8))
             let arrangement = split ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             let inset: CGFloat = narrow ? 14 : 22
             VStack(spacing: 0) {
-                header(narrow: narrow)
+                header(narrow: width < 440)
                 DockRule()
                 ScrollView {
                     arrangement {
@@ -78,14 +76,23 @@ struct SoundPanel: View {
                             DockRule()
                             cabin(narrow: narrow).padding(.horizontal, inset).padding(.vertical, 12 - trim)
                                 .background(PortPalette.deepSteel)
+                            DockRule()
+                            receiver.padding(.horizontal, inset).padding(.vertical, 14 - trim)
                         }
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         if split { Rectangle().fill(PortPalette.seam).frame(width: 1) }
                         else { DockRule() }
                         VStack(spacing: 0) {
                             levels(narrow: narrow).padding(.horizontal, inset).padding(.vertical, 9 - trim)
                             DockRule()
-                            tests(narrow: narrow).padding(.horizontal, inset).padding(.vertical, 15 - trim)
+                            VStack(spacing: 8) {
+                                tests(narrow: narrow)
+                                HStack(spacing: 8) {
+                                    voiceSample("Control", "depart.shared.1")
+                                    voiceSample("Traffic", "traffic.common.1")
+                                    voiceSample("Liner", "liner.2")
+                                }
+                            }.padding(.horizontal, inset).padding(.vertical, 13 - trim)
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -104,7 +111,10 @@ struct SoundPanel: View {
             Color.black.opacity(0.68).ignoresSafeArea().onTapGesture(perform: close)
         }
         .accessibilityAction(.escape, close)
-        .onDisappear { sound.preview(false, window: window) }
+        .onDisappear {
+            sound.endAudition(window: window)
+            sound.preview(false, window: window)
+        }
     }
 
     private func header(narrow: Bool) -> some View {
@@ -233,10 +243,53 @@ struct SoundPanel: View {
     private func levels(narrow: Bool) -> some View {
         VStack(spacing: 0) {
             level("Ambience", "wind", $sound.settings.ambience, narrow, false)
+            level("Voices", "mic", $sound.settings.radio.voices, narrow, mix.quiet)
+            level("Chatter", "waveform", $sound.settings.radio.chatter, narrow, mix.quiet || mix.radio.activity == .off)
             level("Interface", "switch.2", $sound.settings.effects, narrow, mix.quiet)
             level("Alerts", "antenna.radiowaves.left.and.right", $sound.settings.alerts, narrow, mix.quiet)
             level("Music", "music.note", $sound.settings.music, narrow, mix.quiet)
         }
+    }
+
+    private var receiver: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            InstrumentLabel("Radio traffic", tone: PortPalette.instrumentBlue)
+            Picker("Radio traffic", selection: $sound.settings.radio.activity) {
+                ForEach(RadioActivity.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .accessibilityIdentifier("sound.activity")
+            InstrumentLabel("Captions", tone: PortPalette.instrumentBlue).padding(.top, 3)
+            Picker("Captions", selection: $sound.settings.radio.captions) {
+                ForEach(RadioCaptions.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .accessibilityIdentifier("sound.captions")
+            ZStack(alignment: .topLeading) {
+                let line = sound.caption(window: window)
+                Text("Use Voices for port control, crew and passengers. Use Chatter for nearby ships and Wire reports.")
+                    .foregroundStyle(PortPalette.secondaryInk).opacity(line == nil ? 1 : 0)
+                if let line {
+                    (Text(line.channel + "  ").bold().foregroundColor(PortPalette.keyLight) + Text(line.text))
+                        .accessibilityIdentifier("sound.caption")
+                }
+            }
+            .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .labelsHidden()
+        .pickerStyle(.segmented)
+    }
+
+    private func voiceSample(_ label: String, _ id: String) -> some View {
+        let active = sound.radio.playingID == id
+        let muted = id.hasPrefix("traffic.") ? mix.radio.activity == .off || mix.radio.chatter == 0 : mix.radio.voices == 0
+        return Button { sound.listen(id, channel: label, window: window) } label: {
+            Label(label, systemImage: active ? "stop.fill" : "play.fill")
+                .lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .buttonStyle(StationKeyStyle(selected: active))
+        .disabled(cuesOff || muted)
+        .accessibilityLabel((active ? "Stop " : "Preview ") + label)
+        .accessibilityIdentifier("sound.voice." + id)
     }
 
     private func level(_ label: String, _ symbol: String, _ value: Binding<Float>, _ narrow: Bool,
@@ -348,5 +401,35 @@ private struct SoundFader: View {
 
     private func nudge(_ direction: Float) {
         if enabled { value = min(1, max(0, value + direction * 0.05)) }
+    }
+}
+
+/// Never steal a tap from the ship controls under a brief transmission.
+struct RadioSubtitle: View {
+    let window: UUID
+
+    var body: some View {
+        if let caption = GameSound.shared.caption(window: window) {
+            HStack(spacing: 13) {
+                Image(systemName: "waveform")
+                    .font(.title3)
+                    .foregroundStyle(caption.background ? PortPalette.instrumentBlue : PortPalette.keyLight)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    InstrumentLabel(caption.channel, tone: PortPalette.instrumentBlue)
+                    Text(caption.text).font(.callout.weight(.medium)).foregroundStyle(PortPalette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.vertical, 10).padding(.horizontal, 16)
+            .background(PortPalette.deepSteel.opacity(0.97), in: ClippedPlate(cut: 9))
+            .overlay { ClippedPlate(cut: 9).stroke(PortPalette.instrumentBlue.opacity(0.5)) }
+            .shadow(color: .black.opacity(0.65), radius: 8, y: 3)
+            .frame(maxWidth: 540)
+            .padding(.horizontal, 16).padding(.bottom, 14)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("radio.subtitle")
+        }
     }
 }

@@ -254,7 +254,8 @@ struct VoyageLedgerView: View {
                             "\(inspection.condition)% hull  ·  \(inspection.wear) wear")
             }
             if let port = dock.catalog.stations[receipt.journey.destination]?.interior {
-                Label(port.arrivalCall, systemImage: "waveform")
+                Label(GameSound.shared.radio.arrivalCall(for: receipt, at: port, slot: dock.store.captainSlot),
+                      systemImage: "waveform")
                     .font(.callout).foregroundStyle(PortPalette.instrumentBlue)
             }
             AccountLine("Flight time", GameTimeText.interval(report.duration))

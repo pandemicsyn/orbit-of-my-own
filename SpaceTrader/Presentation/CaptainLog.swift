@@ -80,6 +80,7 @@ struct LicenseLine: View {
 /// again using the active hull, cargo, prices and current departure options.
 struct CaptainLog: View {
     @Environment(\.openWire) private var openWire
+    @Environment(\.consoleSound) private var console
     let store: GameStore
     let record: CaptainRecord
     let registry: MerchantRegistry
@@ -227,6 +228,23 @@ struct CaptainLog: View {
                             Text(note.from).font(.callout.weight(.semibold)).foregroundStyle(PortPalette.instrumentBlue)
                         }
                         Spacer(minLength: 0)
+                        if let window = console.window,
+                           let clip = RadioLibrary.shared.message(entry.id, origin: license.origin) {
+                            let playing = GameSound.shared.radio.playingID == clip.id
+                            Button {
+                                GameSound.shared.listen(clip.id, channel: note.from, window: window)
+                            } label: {
+                                Image(systemName: playing ? "stop.fill" : "waveform")
+                                    .frame(width: 36, height: 36).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(PortPalette.instrumentBlue)
+                            .disabled(GameSound.shared.settings.quiet || GameSound.shared.settings.muted ||
+                                      GameSound.shared.settings.radio.voices == 0)
+                            .help(playing ? "Stop transmission" : "Play voice message")
+                            .accessibilityLabel((playing ? "Stop message from " : "Play message from ") + note.from)
+                            .accessibilityIdentifier("captain.audio." + entry.id.rawValue)
+                        }
                         Text(GameTimeText.day(entry.at)).font(.caption.monospacedDigit())
                             .foregroundStyle(PortPalette.secondaryInk)
                     }

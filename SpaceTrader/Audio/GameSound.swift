@@ -15,6 +15,11 @@ struct SoundSettings: Codable, Equatable {
 
     // Older saved mixes have no preference. Preserve their mute and levels.
     private var cabinTonePreference: Bool?
+    private var receiver: RadioSettings?
+    var radio: RadioSettings {
+        get { receiver ?? RadioSettings() }
+        set { receiver = newValue }
+    }
     var cabinTones: Bool {
         get { cabinTonePreference ?? true }
         set { cabinTonePreference = newValue }
@@ -25,7 +30,8 @@ struct SoundSettings: Codable, Equatable {
     static func load(_ defaults: UserDefaults) -> Self {
         guard let data = defaults.data(forKey: key),
               let saved = try? JSONDecoder().decode(Self.self, from: data),
-              [saved.ambience, saved.effects, saved.alerts, saved.music, saved.airflow]
+              [saved.ambience, saved.effects, saved.alerts, saved.music, saved.airflow,
+               saved.radio.voices, saved.radio.chatter]
                 .allSatisfy({ (0...1).contains($0) }) else { return Self() }
         return saved
     }
@@ -40,7 +46,8 @@ struct SoundSettings: Codable, Equatable {
         return STMix(space: space, master: 1, ambience: ambience, effects: quiet ? 0 : effects,
                      signals: quiet ? 0 : alerts, music: quiet ? 0 : music, airflow: airflow,
                      machinery: !quiet && !preview && scene.working,
-                     cabinTones: cabinTones && !quiet)
+                     cabinTones: cabinTones && !quiet, voices: quiet ? 0 : radio.voices,
+                     chatter: quiet || radio.activity == .off ? 0 : radio.chatter)
     }
 }
 
@@ -55,6 +62,8 @@ final class GameSound {
     private final class SilentOutput: SoundOutput {
         func update(_ mix: STMix) {}
         func play(_ cue: STCue, gain: Float, pan: Float) {}
+        func play(_ playback: RadioPlayback) {}
+        func stopRecordings() {}
         func clear() {}
     }
     static let shared = GameSound(output: SilentOutput(), defaults: .standard)
@@ -63,6 +72,7 @@ final class GameSound {
     #endif
     private let output: any SoundOutput
     private let defaults: UserDefaults
+    let radio: RadioDirector
     @ObservationIgnored private weak var store: GameStore?
     @ObservationIgnored private var window: UUID?
     @ObservationIgnored private var lastPlayed: [UInt32: ContinuousClock.Instant] = [:]
@@ -75,14 +85,17 @@ final class GameSound {
             if settings.muted != oldValue.muted || settings.quiet != oldValue.quiet {
                 output.clear()
             }
+            radio.settingsChanged(from: oldValue, to: settings)
             settings.save(defaults)
             update()
         }
     }
 
-    init(output: any SoundOutput, defaults: UserDefaults) {
+    init(output: any SoundOutput, defaults: UserDefaults,
+         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.output = output
         self.defaults = defaults
+        radio = RadioDirector(output: output, defaults: defaults, now: now)
         settings = .load(defaults)
     }
 
@@ -106,12 +119,14 @@ final class GameSound {
         window = nil
         scene = nil
         previewing = false
+        radio.silence()
         output.clear()
         update()
     }
 
     func restore(_ store: GameStore) {
         scene = SoundScene(store.state, store.catalog)
+        radio.restore(store.state, slot: store.captainSlot, catalog: store.catalog, settings: settings)
         update()
         if store.pendingSoundSummary {
             store.pendingSoundSummary = false
@@ -121,6 +136,7 @@ final class GameSound {
 
     func preview(_ enabled: Bool, window id: UUID) {
         guard window == id, !settings.muted, previewing != enabled else { return }
+        radio.silence()
         previewing = enabled
         update()
     }
@@ -134,7 +150,22 @@ final class GameSound {
     func audition(_ cue: STCue, window id: UUID) {
         guard window == id, !settings.muted, !settings.quiet,
               (cue == STTrade ? settings.effects : settings.alerts) > 0 else { return }
+        radio.interrupt()
         output.play(cue, gain: 1, pan: 0)
+    }
+
+    func listen(_ clip: String, channel: String, window id: UUID) {
+        guard window == id else { return }
+        radio.audition(clip, channel: channel, settings: settings)
+    }
+
+    func endAudition(window id: UUID) {
+        if window == id { radio.endAudition() }
+    }
+
+    func caption(window id: UUID) -> RadioCaption? {
+        let current = radio.caption
+        return window == id ? current : nil
     }
 
     func work(_ cue: STCue, at port: PortInterior, window id: UUID, gain: Float, pan: Float) {
@@ -153,7 +184,12 @@ final class GameSound {
             }
         }
         guard !settings.muted, !settings.quiet else { return }
-        for cue in SoundScene.cues(for: change, catalog: catalog) { emit(cue) }
+        let cues = SoundScene.cues(for: change, catalog: catalog)
+        for cue in cues { emit(cue) }
+        if let store, let scene, !previewing {
+            radio.consume(change, previous: store.state, catalog: catalog,
+                          rate: store.audioFlightRate(for: change.state), settings: settings, scene: scene, cues: cues)
+        }
     }
 
     private func update() {

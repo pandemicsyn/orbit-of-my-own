@@ -7,18 +7,22 @@ import Testing
 @testable import SpaceTrader
 
 @MainActor
-private final class SoundLog: SoundOutput {
+final class SoundLog: SoundOutput {
     var mix = STMix()
     var played = [STCue]()
+    var recordings = [RadioPlayback]()
+    var stops = 0
     var updates = 0
     var clears = 0
 
     func update(_ mix: STMix) { self.mix = mix; updates += 1 }
     func play(_ cue: STCue, gain: Float, pan: Float) { played.append(cue) }
+    func play(_ playback: RadioPlayback) { recordings.append(playback) }
+    func stopRecordings() { stops += 1 }
     func clear() { clears += 1 }
 }
 
-private final class SoundClock: UnixWallClock, @unchecked Sendable {
+final class SoundClock: UnixWallClock, @unchecked Sendable {
     var now: Int64 = 100
     func nowUnixSeconds() -> Int64 { now }
 }
@@ -220,7 +224,7 @@ struct SoundTests {
             return peaks
         }
         var mix = STMix(space: STPacket, master: 1, ambience: 0.6, effects: 0.52, signals: 0.64,
-                        music: 0, airflow: 0.56, machinery: false, cabinTones: true)
+                        music: 0, airflow: 0.56, machinery: false, cabinTones: true, voices: 0.6, chatter: 0.22)
         audio.update(mix)
         let cruise = try peaks(130)
         #expect(cruise.0 > 0.05 && cruise.1 > 0.05)

@@ -46,7 +46,7 @@ struct ArrivalHail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: condensed ? 5 : 9) {
             if let interior = dock.station.interior {
-                Text(interior.arrivalCall)
+                Text(GameSound.shared.radio.arrivalCall(for: report.receipt, at: interior, slot: dock.store.captainSlot))
                     .font(.system(size: condensed ? 14 : 16, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
             }

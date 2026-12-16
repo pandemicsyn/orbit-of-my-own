@@ -98,6 +98,9 @@ struct ContentView: View {
             }
             .environment(\.consoleSound, console)
             .environment(\.portGuide, store.guide)
+            .overlay(alignment: .bottom) {
+                if !showingCaptains && !showingSound { RadioSubtitle(window: windowID) }
+            }
             .preferredColorScheme(.dark)
             #if os(macOS)
             .background {

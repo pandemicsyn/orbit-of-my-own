@@ -30,6 +30,12 @@ ship with a refit. The [ship progression guide](SHIP_PROGRESSION.md) covers cost
 In flight, switch between [**Deck** and **Chart**](FLIGHT_DECK.md). Check the
 signed payment, delivery margin and reserve on either view.
 
+Listen for port control at launch, passing crews in flight and the captain’s
+welcome when you board a Starliner. Open [**Sound mix**](ArtSource/Audio/README.md)
+with the speaker or **⌘,** to preview them. Set **Radio traffic** to **Off**
+to keep direct calls, or choose **Quiet mode** for just the hum and airflow.
+Choose **Captions → All** to read passing traffic too. All recordings play offline.
+
 At arrival, check the warehouse bid against the cost of the goods you still carry.
 Choose **Keep aboard** to see which jobs fit alongside them. Select your balance
 or press **⌘L** to [compare runs](CORE_LOOP_SPEC.md#arrival-and-accounts) by profit or by flight day.

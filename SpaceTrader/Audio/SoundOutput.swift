@@ -5,19 +5,23 @@ import SpaceAudio
 protocol SoundOutput: AnyObject {
     func update(_ mix: STMix)
     func play(_ cue: STCue, gain: Float, pan: Float)
+    func play(_ playback: RadioPlayback)
+    func stopRecordings()
     func clear()
 }
 
 /// A single producer on the main actor and a single consumer in the source
 /// node. The node retains this owner until its last callback has returned.
 final class SoundRenderer: @unchecked Sendable {
-    private let mixer = STCreate()!
+    private let mixer = RadioLibrary.shared.makeMixer()
 
     deinit { STDestroy(mixer) }
 
     @MainActor func update(_ mix: STMix) { STSetMix(mixer, mix) }
     @MainActor func play(_ cue: STCue, gain: Float, pan: Float) { STPlay(mixer, cue, gain, pan) }
     @MainActor func clear() { STClearCues(mixer) }
+    @MainActor func play(_ playback: RadioPlayback) { STPlayRecording(mixer, playback.recording) }
+    @MainActor func stopRecordings() { STStopRecordings(mixer) }
 
     // Construct the render closure outside the main actor. No UI, dispatch,
     // locks or Swift collection allocation in the device callback.
@@ -57,6 +61,8 @@ final class NativeSoundOutput: NSObject, SoundOutput {
     private var interrupted = false
     private var sleepTask: Task<Void, Never>?
     private var pending: (cue: STCue, gain: Float, pan: Float, time: ContinuousClock.Instant)?
+    private var pendingRadio: [(RadioPlayback, ContinuousClock.Instant)] = []
+    private var keepAlive: ContinuousClock.Instant?
     #if os(iOS)
     private let session = AVAudioSession.sharedInstance()
     private var sessionActive = false
@@ -102,8 +108,32 @@ final class NativeSoundOutput: NSObject, SoundOutput {
         if !mix.hasBed { sleepAfter(.seconds(3)) }
     }
 
+    func play(_ playback: RadioPlayback) {
+        guard mix.master > 0, !interrupted else { return }
+        guard let renderer else {
+            // Allow a latch and one voice to arrive during cold startup.
+            if pendingRadio.count < 2 { pendingRadio.append((playback, .now)) }
+            prepare()
+            return
+        }
+        start()
+        guard engine?.isRunning == true else { return }
+        renderer.play(playback)
+        let end = ContinuousClock.now.advanced(by: .seconds(playback.duration + 0.2))
+        keepAlive = max(keepAlive ?? end, end)
+        if !mix.hasBed { sleepAfter(.seconds(1)) }
+    }
+
+    func stopRecordings() {
+        pendingRadio.removeAll(keepingCapacity: true)
+        keepAlive = nil
+        renderer?.stopRecordings()
+    }
+
     func clear() {
         pending = nil
+        pendingRadio.removeAll(keepingCapacity: true)
+        keepAlive = nil
         renderer?.clear()
     }
 
@@ -122,6 +152,11 @@ final class NativeSoundOutput: NSObject, SoundOutput {
                 if key.time.duration(to: .now) < expiry {
                     play(key.cue, gain: key.gain, pan: key.pan)
                 }
+            }
+            let queued = pendingRadio
+            pendingRadio.removeAll()
+            for (clip, sent) in queued where sent.duration(to: .now) < .milliseconds(600) {
+                play(clip)
             }
         }
     }
@@ -158,6 +193,7 @@ final class NativeSoundOutput: NSObject, SoundOutput {
 
     private func sleepAfter(_ delay: Duration) {
         guard engine != nil else { return }
+        let delay = max(delay, keepAlive.map { ContinuousClock.now.duration(to: $0) } ?? .zero)
         sleepTask?.cancel()
         sleepTask = Task { [weak self] in
             do { try await Task.sleep(for: delay) } catch { return }

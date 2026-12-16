@@ -119,7 +119,12 @@
 		D00000000000000000000202 /* GameSound.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000102 /* GameSound.swift */; };
 		D00000000000000000000203 /* SoundPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000103 /* SoundPanel.swift */; };
 		D00000000000000000000204 /* DockSound.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000104 /* DockSound.swift */; };
+		D00000000000000000000209 /* Radio in Resources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000109 /* Radio */; };
+		D00000000000000000000208 /* RadioDirector.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000108 /* RadioDirector.swift */; };
+		D00000000000000000000207 /* RadioProgram.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000107 /* RadioProgram.swift */; };
+		D00000000000000000000206 /* RadioLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000106 /* RadioLibrary.swift */; };
 		D00000000000000000000205 /* SoundTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000105 /* SoundTests.swift */; };
+		D00000000000000000000210 /* RadioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00000000000000000000110 /* RadioTests.swift */; };
 		CEBD2BE517034559AF151002 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = CEBD2BE517034559AF151001 /* Sparkle */; };
 		CEBD2BE517034559AF151111 /* MacUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEBD2BE517034559AF151011 /* MacUpdates.swift */; platformFilters = (macos, ); };
 		CEBD2BE517034559AF151114 /* UpdateSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEBD2BE517034559AF151014 /* UpdateSettings.swift */; platformFilters = (macos, ); };
@@ -246,7 +251,12 @@
 		D00000000000000000000102 /* GameSound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSound.swift; sourceTree = "<group>"; };
 		D00000000000000000000103 /* SoundPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundPanel.swift; sourceTree = "<group>"; };
 		D00000000000000000000104 /* DockSound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockSound.swift; sourceTree = "<group>"; };
+		D00000000000000000000109 /* Radio */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Radio; sourceTree = "<group>"; };
+		D00000000000000000000108 /* RadioDirector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioDirector.swift; sourceTree = "<group>"; };
+		D00000000000000000000107 /* RadioProgram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioProgram.swift; sourceTree = "<group>"; };
+		D00000000000000000000106 /* RadioLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioLibrary.swift; sourceTree = "<group>"; };
 		D00000000000000000000105 /* SoundTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundTests.swift; sourceTree = "<group>"; };
+		D00000000000000000000110 /* RadioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioTests.swift; sourceTree = "<group>"; };
 		CEBD2BE517034559AF151011 /* MacUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUpdates.swift; sourceTree = "<group>"; };
 		CEBD2BE517034559AF151012 /* MacUpdates.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = MacUpdates.plist; sourceTree = "<group>"; };
 		CEBD2BE517034559AF151013 /* MacUpdates.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacUpdates.entitlements; sourceTree = "<group>"; };
@@ -326,6 +336,7 @@
 				97C99FC127684183A14913A8 /* PortGuideTests.swift */,
 				E2D418AFD37942C09B9A06F1 /* CaptainLibraryTests.swift */,
 				D00000000000000000000105 /* SoundTests.swift */,
+				D00000000000000000000110 /* RadioTests.swift */,
 				A00000000000000000000166 /* PortTests.swift */,
 			);
 			path = SpaceTraderTests;
@@ -451,6 +462,10 @@
 				D00000000000000000000102 /* GameSound.swift */,
 				D00000000000000000000103 /* SoundPanel.swift */,
 				D00000000000000000000104 /* DockSound.swift */,
+				D00000000000000000000109 /* Radio */,
+				D00000000000000000000108 /* RadioDirector.swift */,
+				D00000000000000000000107 /* RadioProgram.swift */,
+				D00000000000000000000106 /* RadioLibrary.swift */,
 			);
 			path = Audio;
 			sourceTree = "<group>";
@@ -550,6 +565,7 @@
 			files = (
 				A00000000000000000000204 /* Assets.xcassets in Resources */,
 				A00000000000000000000290 /* AppIcon.icon in Resources */,
+				D00000000000000000000209 /* Radio in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -578,6 +594,9 @@
 				D00000000000000000000202 /* GameSound.swift in Sources */,
 				D00000000000000000000203 /* SoundPanel.swift in Sources */,
 				D00000000000000000000204 /* DockSound.swift in Sources */,
+				D00000000000000000000208 /* RadioDirector.swift in Sources */,
+				D00000000000000000000207 /* RadioProgram.swift in Sources */,
+				D00000000000000000000206 /* RadioLibrary.swift in Sources */,
 				A00000000000000000000206 /* GameStore.swift in Sources */,
 				FF043A8BC8FE89BCE3F88285 /* ReturnReport.swift in Sources */,
 				12D138A529C2A500F0B0D32F /* CareerCheckpoints.swift in Sources */,
@@ -682,6 +701,7 @@
 				15EAC8A5A5DE47D1B29FFAF9 /* PortGuideTests.swift in Sources */,
 				43643539F6F84B80834E1D66 /* CaptainLibraryTests.swift in Sources */,
 				D00000000000000000000205 /* SoundTests.swift in Sources */,
+				D00000000000000000000210 /* RadioTests.swift in Sources */,
 				A00000000000000000000266 /* PortTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

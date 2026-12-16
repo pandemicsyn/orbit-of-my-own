@@ -256,7 +256,7 @@ final class CaptainLibrary {
             var scenario = GameContent.newCareer
             scenario.initialState.worldSeed = UInt64.random(in: .min ... .max)
             let game = GameStore(scenario: scenario, repository: nil, clock: clock,
-                                 guide: PortGuide(defaults: defaults, captain: slot.id), uptime: uptime)
+                                 guide: PortGuide(defaults: defaults, captain: slot.id), captainSlot: slot, uptime: uptime)
             game.registerCaptain = { try files.create($0, in: slot) }
             return game
         }
@@ -312,6 +312,7 @@ final class CaptainLibrary {
             previous = nil
         }
         PortGuide.forget(captain: target.id.id, in: defaults)
+        defaults?.removeObject(forKey: RadioHistory.storageKey(for: target.id))
         rosterRevision += 1
     }
 

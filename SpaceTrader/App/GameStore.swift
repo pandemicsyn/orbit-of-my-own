@@ -37,6 +37,7 @@ final class GameStore {
     }
     let transferPlanner: GameTransferPlanner
     let guide: PortGuide
+    let captainSlot: CaptainSlot
     private(set) var lastResult: CommandResult?
     private(set) var lastReport = SimulationReport()
     var lastEvents: [GameEvent] { lastReport.arrivals }
@@ -72,12 +73,16 @@ final class GameStore {
     @ObservationIgnored weak var sound: GameSound?
     @ObservationIgnored var pendingSoundSummary = false
 
+    // The departure transition reaches audio before the new state is installed.
+    func audioFlightRate(for next: GameState) -> Double { Double(timeline.rate(for: next.schedule)) }
+
     /// Production mechanics with injectable persistence and time seams.
     convenience init(
         scenario: GameScenario,
         repository: (any GameSaveRepository)?,
         clock: any UnixWallClock,
         guide: PortGuide = PortGuide(),
+        captainSlot: CaptainSlot = .original,
         gameSecondsPerRealSecond: Int64? = nil,
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
@@ -89,6 +94,7 @@ final class GameStore {
             repository: repository,
             clock: clock,
             guide: guide,
+            captainSlot: captainSlot,
             gameSecondsPerRealSecond: gameSecondsPerRealSecond,
             uptime: uptime
         )
@@ -101,6 +107,7 @@ final class GameStore {
         repository: (any GameSaveRepository)?,
         clock: any UnixWallClock,
         guide: PortGuide = PortGuide(),
+        captainSlot: CaptainSlot = .original,
         gameSecondsPerRealSecond: Int64? = nil,
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
@@ -109,6 +116,7 @@ final class GameStore {
         self.commandHandler = commandHandler
         self.transferPlanner = transferPlanner
         self.guide = guide
+        self.captainSlot = captainSlot
         timeline = GameTimeline(uptime: uptime, rateOverride: gameSecondsPerRealSecond)
         checkpoints = CareerCheckpoints(repository: repository, clock: clock, rate: timeline.rateOverride)
         checkpoints.restore(reconcile)

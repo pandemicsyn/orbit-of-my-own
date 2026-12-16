@@ -13,8 +13,11 @@ A content author can already give a new ship an engine, ventilation and instrume
 | `lightFreight`, `medium`, `coldChain` | Cicada, Caravel, Skiff |
 | `openFrame`, `carrier` | Yoke, Gantry |
 | `shuttle`, `jumper` | Tern, Manta |
+| `gasCarrier`, `gasDepot` | Narwhal, Leviathan |
 
-[SoundScene](../../SpaceTrader/Audio/SoundScene.swift) resolves what the captain can hear. A ship for sale does not change the room sound. A Starliner passenger hears the terminal until departure and a separate liner cabin while travelling. Each of the seven ports has its own ambience and radio signature.
+[SoundScene](../../SpaceTrader/Audio/SoundScene.swift) resolves what the captain can hear. A ship for sale does not change the room sound. A Starliner passenger hears the terminal until departure and a separate liner cabin while travelling. Each of the nine ports has its own ambience and radio signature.
+
+The [recorded radio](README.md#radio-and-cabin-voices) uses game facts that already exist. An imported hull inherits physical sounds from its cabin and load. The voice library covers the original passengers, named messages and built-in Wire events. A custom industry collapse can reuse the economic effects of a strike without playing a line about crane crews. A character borrowing a passenger portrait gets no private aside under the wrong name. MCP authors do not need an ElevenLabs account or a network connection at playback.
 
 [SpaceAudio](../../Packages/SpaceTraderKit/Sources/SpaceAudio/Atmosphere.hpp) synthesizes the drive, harmonics, filtered pressure noise and stereo ventilation. A Swift drive starts at 73.42 Hz, a Cicada at 55 Hz and a Yoke at 38.89 Hz. Individual profiles also change the motor level, low rumble, air and brightness. The [mixer](../../Packages/SpaceTraderKit/Sources/SpaceAudio/SpaceAudio.cpp) adds occasional instrument sounds and applies the player’s real-time mix. Speeding up a trip leaves the pitch and cadence alone.
 

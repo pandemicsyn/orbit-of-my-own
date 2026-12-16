@@ -5,9 +5,14 @@ import Testing
 private let rate = Int(STSampleRate)
 
 private final class Synth {
-    let handle = STCreate()!
+    let handle: OpaquePointer
+    init(recordings: [Int16] = []) {
+        handle = recordings.withUnsafeBufferPointer {
+            STCreateWithRecordings($0.baseAddress, UInt32($0.count))!
+        }
+    }
     var mix = STMix(space: STPacket, master: 1, ambience: 0.6, effects: 0.52, signals: 0.64,
-                    music: 0, airflow: 0.56, machinery: true, cabinTones: true)
+                    music: 0, airflow: 0.56, machinery: true, cabinTones: true, voices: 0.6, chatter: 0.22)
     deinit { STDestroy(handle) }
 
     func render(_ count: Int, block: Int = 480) -> Stereo {
@@ -263,5 +268,65 @@ struct SpaceAudioTests {
             #expect(loss > -1.1)
             #expect(abs(dc) / Double(rate * 3_600) < 0.0001)
         }
+    }
+}
+
+extension SpaceAudioTests {
+    @Test func recordingSpansAreCheckedBeforeTheyEnterTheAudioThread() {
+        let synth = Synth(recordings: [0, 500, -700, 1024])
+        var clip = STRecording(first: 1, count: 3, bus: STAnnouncement, gain: 0.5,
+                               pan: 0, delaySeconds: 0, distant: false)
+        #expect(STPlayRecording(synth.handle, clip))
+        let empty = Synth()
+        #expect(!STPlayRecording(empty.handle, clip))
+        clip.first = .max
+        #expect(!STPlayRecording(synth.handle, clip))
+        clip.first = 0
+        clip.count = .max
+        #expect(!STPlayRecording(synth.handle, clip))
+        clip.count = 0
+        #expect(!STPlayRecording(synth.handle, clip))
+        clip.count = 1
+        clip.gain = .infinity
+        #expect(!STPlayRecording(synth.handle, clip))
+        clip.gain = 1
+        clip.delaySeconds = .nan
+        #expect(!STPlayRecording(synth.handle, clip))
+    }
+
+    @Test func receiverIsSampleTimedAndDoesNotLeakAcrossFocusOrBusChanges() {
+        let pcm = (0..<24_000).map { Int16(8_000 * sin(Double($0) * 0.2)) }
+        let speech = STRecording(first: 0, count: 24_000, bus: STAnnouncement, gain: 1,
+                                 pan: 0.2, delaySeconds: 0.25, distant: false)
+        func fresh() -> Synth {
+            let synth = Synth(recordings: pcm)
+            synth.mix.ambience = 0
+            synth.mix.effects = 0
+            return synth
+        }
+        let a = fresh(), b = fresh()
+        #expect(STPlayRecording(a.handle, speech))
+        #expect(STPlayRecording(b.handle, speech))
+        let x = a.render(rate, block: 127), y = b.render(rate, block: 512)
+        #expect(x == y)
+        #expect(x.left.prefix(rate / 4).allSatisfy { $0 == 0 })
+        #expect(x.rms > 0.04)
+        STStopRecordings(a.handle)
+        #expect(a.render(600).left.suffix(80).allSatisfy { $0 == 0 })
+        #expect(STPlayRecording(a.handle, speech))
+        STClearCues(a.handle)
+        #expect(a.render(rate).peak == 0)
+        var background = speech
+        background.bus = STTraffic
+        background.distant = true
+        let c = fresh()
+        c.mix.chatter = 0
+        #expect(STPlayRecording(c.handle, background))
+        #expect(c.render(rate).peak == 0)
+        c.mix.chatter = 0.25
+        #expect(STPlayRecording(c.handle, background))
+        #expect(c.render(rate).rms > 0.005)
+        c.mix.chatter = 0
+        #expect(c.render(600).left.suffix(80).allSatisfy { $0 == 0 })
     }
 }

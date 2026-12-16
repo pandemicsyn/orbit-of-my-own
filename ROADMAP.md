@@ -86,11 +86,12 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 - The nine stations have distinct ambience and short radio signatures. Crane pickups, ore pours, pumps, trains and workshop sounds follow the visible work. A passenger hears the terminal while waiting and the liner after boarding.
 - Keys give a short digital tick. Trades, refusals, departures, docking, price alerts, mail and stopped orders have distinct cues. Arrival text appears in the voyage statement or the Starliner concourse. An offline return plays at most one summary.
-- Adjust ambience, interface, alerts and music independently. Music starts off. **Idle bleeps** controls the occasional soft console sounds during cruise. **Quiet mode** leaves the continuous ambience. **Mute all** preserves the mix and silences every channel. Pause fades the room while leaving the controls available.
+- Port controllers and relief crews rotate through 114 departure and docking messages. The radio remembers previous calls for each captain. Passing crews sound further away in deep space. Starliner announcements use one captain per leg. Named travelers, live local events and completed story milestones unlock additional lines.
+- Adjust ambience, voices, chatter, interface, alerts and music independently. Music starts off. **Radio traffic** controls how often you hear passing crews and the Wire. **Captions** can show direct calls or all speech. **Idle bleeps** controls the occasional soft console sounds during cruise. **Quiet mode** leaves the continuous ambience. **Mute all** preserves the mix and silences every channel. Pause fades the room while leaving the controls available.
 
 **Future authored audio.** A new hull can already reuse its maker’s cabin or choose a different preset. [Audio for ships and missions](ArtSource/Audio/CONTENT.md) proposes optional fields for a future content importer and explains when a sound needs new synthesis or a recording.
 
-**Next listening check.** Compare a long cruise on physical iPad speakers and headphones, with another music app playing and after a call. Check that the pressure sound survives at low volume and that repeated alerts stay comfortable. The current radio signatures use sound and text. A voiced arrival remains an optional later pass.
+**Next listening check.** Compare a long cruise on physical iPad speakers and headphones, with another music app playing and after a call. Check that the pressure sound survives at low volume, the captain stays intelligible and distant crews sit behind the drive.
 
 ## 3. Ships with a history
 
