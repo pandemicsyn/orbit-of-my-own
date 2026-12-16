@@ -16,7 +16,7 @@ Open **Jobs** for the buyer’s terms. You can keep the spare machine or sell it
 
 The Pipit, Petrel and Swift each have a berth for **one paying passenger**. Use **Cabin** to find a traveler or **Jobs** for a private charter. A charter combines the named passenger with their consignment. Their seat stays available with a full hold. The quoted payment includes the fare. Speed and reputation bonuses apply to the freight portion. The flight manifest and arrival ledger show the split.
 
-Fourteen passengers have charters across the six ports. On Mars, you can take Jules and his tug cells to Earth-Luna or bring Kofi and his signal relays back to Ceres. On Venus, Mira needs to deliver cloud records to Earth-Luna and Rafi needs a ride to the bakery on Mercury.
+Fourteen passengers have fifteen charters across seven ports. At Vesta, Dev Park needs a ride to Ceres with three matched bearing sets. On Mars, you can take Jules and his tug cells to Earth-Luna or bring Kofi and his signal relays back to Ceres. On Venus, Mira needs to deliver cloud records to Earth-Luna and Rafi needs a ride to the bakery on Mercury.
 
 Jobs appear when the source has stock, the buyer needs the goods and a flight can meet the deadline. **Orders** can fly a charter while you’re away. If the passenger or terms change before departure, the order stops for review. To travel without taking your own ship, [buy a Starliner ticket](#ride-a-starliner).
 
@@ -32,7 +32,7 @@ Choose **Under My Own Name** for a Pipit at Ceres, or **Off Watch** for a Petrel
 
 **When to wait.** Rosters change every six game days. Some parties leave at the shift change and others arrive then. Choose **Next shift** to run the wait on the flight clock. A quiet dock without orders runs in real time. A strike restricts checked baggage at the affected gate to one hold unit. Festivals, migrations and extra shifts can bring larger groups and higher fares. An approved order keeps its fares. If a new strike prevents boarding, the captain stays docked with the fuel money.
 
-**Where to fly.** Both passenger ships can sell seats on Mercury–Venus, Venus–Earth-Luna, Venus–Mars, Earth-Luna–Mars, Earth-Luna–Ceres and Mars–Ceres. The Manta and single-berth packets also have Mercury–Mars, Mercury–Ceres and four links from Callisto to Mercury, Venus, Earth-Luna and Ceres. All twelve routes work in both directions when the ship has the range. A larger tank helps reach distant ports. The Tern’s passenger service stays local.
+**Where to fly.** Both passenger ships can sell seats on Mercury–Venus, Venus–Earth-Luna, Venus–Mars, Earth-Luna–Mars, Earth-Luna–Ceres, Mars–Ceres, Ceres–Vesta and Mars–Vesta. The Manta and single-berth packets also have Mercury–Mars, Mercury–Ceres and four links from Callisto to Mercury, Venus, Earth-Luna and Ceres. All fourteen routes work in both directions when the ship has the range. A larger tank helps reach distant ports. The Tern’s passenger service stays local.
 
 **Moving up.** You can take an empty shuttle to Callisto for a trade-in when the burn is in range. To keep it, park it at a terminal and [ride a Starliner](#ride-a-starliner) to the Manta dealer. Buying a ticket costs credits. Flying passengers earns them. See [measured passenger careers](SHIP_PROGRESSION.md#passenger-service).
 
@@ -158,6 +158,8 @@ Open **Starliners** and select the final destination. Compare **Lowest** and **E
 | Mars ↔ Ceres | 60 days | 150 cr |
 | Earth-Luna ↔ Ceres | 90 days | 165 cr |
 | Ceres ↔ Callisto | 90 days | 230 cr |
+| Ceres ↔ Vesta | 45 days | 115 cr |
+| Mars ↔ Vesta | 60 days | 145 cr |
 
 A single payment reserves the whole trip with at least a day between legs. Your ship parks at check-in. **Cancel** before the first departure for a full refund of what you paid and a return to your previous boarding state. Once underway, connections are automatic. You arrive on foot. Board a local ship, buy one, or take another liner. **Reports** stays available on foot for market prices, jobs, accounts and ticket history.
 

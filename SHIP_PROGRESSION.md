@@ -10,10 +10,10 @@ After that, the yard checks the quote and the captain’s funds. You can save pa
 
 | Purchase | New list price | Target trips on previous ship | Measured median | Observed range | Median lifetime trips | Cash to keep |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Small · Mule | 21,500 cr | 25 or more | 26 | 25–34 | 26 | 3,500 cr |
-| Medium · Caravel | 128,000 cr | 50 | 50 | 45–57 | 76 | 8,000 cr |
-| Large · Gantry | 385,000 cr | 100 | 100 | 91–116 | 176 | 12,000 cr |
-| Epic · Massif | 1,480,000 cr | 200 | 199.5 | 188–214 | 375 | 20,000 cr |
+| Small · Mule | 21,500 cr | 25 or more | 25.5 | 25–26 | 25.5 | 3,500 cr |
+| Medium · Caravel | 128,000 cr | 50 | 52.5 | 45–65 | 78 | 8,000 cr |
+| Large · Gantry | 385,000 cr | 100 | 104 | 94–110 | 181 | 12,000 cr |
+| Epic · Massif | 1,480,000 cr | 200 | 201 | 186–228 | 383 | 20,000 cr |
 
 These are 60 careers buying new, taking a local trade-in and fitting both mounts as funds and parts allow. The last column is the minimum cash the **test captain** keeps after buying. A player can choose how much to set aside. Price, condition, the captain’s background and the cost of the next load all matter.
 
@@ -21,12 +21,16 @@ These are 60 careers buying new, taking a local trade-in and fitting both mounts
 
 | Buying and fitting strategy | To Mule | To Caravel | To Gantry | To Massif | Total to Massif |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Both mounts, new | 26 | 50 | 100 | 199.5 | 375 |
-| Builder mount only, new | 25 | 76 | 125.5 | 310 | 538.5 |
-| Factory equipment, new | 27 | 93 | 155 | 369 | 642.5 |
-| Both mounts, used | 25 | 43 | 89 | 178 | 337.5 |
+| Both mounts, new | 25.5 | 52.5 | 104 | 201 | 383 |
+| Builder mount only, new | 26 | 89 | 134 | 311 | 559.5 |
+| Factory equipment, new | 26 | 94 | 160 | 378 | 658 |
+| Both mounts, used | 25.5 | 45 | 92 | 181 | 345 |
 
-Each column is a separate median in paid trips. Buying hardware can delay the first purchase by a trip or two. Its payoff grows as larger orders come into reach. These captains store removed parts in the local locker. Players can also sell a ship with its equipment attached. Rigging is a one-time expense per mount on that particular ship. See [workshop pricing](SHIPS_AND_STARLINERS.md#builder-systems).
+Each column is a separate median in paid trips. The first purchase takes about the same number of trips in all four groups. Larger jobs open up as a captain fits more cargo gear. Equipping both mounts saved 275 trips to a new Massif compared with flying each ship stock. These captains store removed parts in the local locker. Players can also sell a ship with its equipment attached. Rigging is a one-time expense per mount on that particular ship. See [workshop pricing](SHIPS_AND_STARLINERS.md#builder-systems).
+
+### Why the factory takes bulk loads
+
+Opening [Lantern Toolworks](ORBIT_SETTLEMENTS.md#when-to-bring-a-freighter) retires three machinery runs, including the 60-unit Tunnel pumps order. When only the smaller replacement jobs were available, the median steps to Caravel, Gantry and Massif took 68, 110 and 233 paid trips across the same 60 careers. A captain could help fund the plant before buying a Mule and then miss out on the larger job. A full crew now puts the extra hold to work again with 60 units of food from Mars and 124-unit loads between Ceres and Callisto. The table above includes those contracts. Half shifts leave the smaller orders in place.
 
 ### Swift or Mule?
 
@@ -34,18 +38,18 @@ The Swift costs 23,500 cr. It sells speed to priority mail clients and can take 
 
 | From the small ship to the Caravel | Swift | Mule |
 | --- | ---: | ---: |
-| Paid trips | 95 | 50 |
-| Cash earned per trip after running costs, refits and service | 1,177 cr | 2,261 cr |
-| Game days per paid trip | 13.6 | 96 |
-| Game days to the Caravel | 1,276 | 4,751.5 |
+| Paid trips | 97 | 52.5 |
+| Cash earned per trip after running costs, refits and service | 1,163 cr | 2,200 cr |
+| Game days per paid trip | 14.5 | 93.6 |
+| Game days to the Caravel | 1,488 | 4,770 |
 
-The Swift reaches the same purchase in about 21 minutes of travel at ×1. The Mule takes about 79 minutes and asks for far fewer departures. This assumes the next load leaves promptly. A longer flight is an advantage for a captain who checks the game between other activities.
+The Swift reaches the same purchase in about 25 minutes of travel at ×1. The Mule takes about 80 minutes and asks for far fewer departures. This assumes the next load leaves promptly. A longer flight is an advantage for a captain who checks the game between other activities.
 
-Across the full fitted freight career the median was 38,296.5 game days, about 10 hours and 38 minutes of travel at ×1. Time browsing at a quiet dock passes at real time. The simulation spans roughly 105 game years, a consideration for future character ages and recurring customers. Keep story timing and elapsed flight time in view when extending the map.
+Across the full fitted freight career the median was 38,850 game days, about 10 hours and 48 minutes of travel at ×1. Time browsing at a quiet dock passes at real time. The simulation spans roughly 106 game years, a consideration for future character ages and recurring customers. Keep story timing and elapsed flight time in view when extending the map.
 
 ## When a model goes out of production
 
-The baseline careers use the original catalog. The [shipyard survey](ORBIT_SHIPYARDS.md#reproduce-the-checks) branches at the first Mule purchase and compares a new Reach, a retired Caravel and a fitted lease return against the old market. Lower secondhand prices can bring a medium ship within reach sooner. Lower trade credit and higher upkeep matter on the way to a Gantry.
+The baseline careers include both workshop bids and no optional shipyard bulletins. The [shipyard survey](ORBIT_SHIPYARDS.md#reproduce-the-checks) branches at the first Mule purchase and compares a new Reach, a retired Caravel and a fitted lease return against the old market. Lower secondhand prices can bring a medium ship within reach sooner. Lower trade credit and higher upkeep matter on the way to a Gantry.
 
 ## Can every hull earn a living?
 
@@ -53,21 +57,21 @@ Each setup flew 100 consecutive legs in each of nine worlds, starting at a local
 
 | Hull | Stock net per trip | Fitted net per trip | Fitted days per trip | Fitted net per game day |
 | --- | ---: | ---: | ---: | ---: |
-| Pipit | 579 | 914 | 19.6 | 46.3 |
-| Cicada | 717 | 1,123 | 107.4 | 10.5 |
-| Petrel | 755 | 811 | 83.5 | 10.0 |
-| Swift | 790 | 1,280 | 13.1 | 97.4 |
-| Mule | 1,106 | 2,066 | 103.8 | 20.0 |
-| Tern | 1,159 | 1,249 | 15.2 | 81.5 |
-| Skiff | 1,490 | 1,822 | 20.5 | 88.9 |
-| Yoke | 2,724 | 4,267 | 99.4 | 42.9 |
-| Caravel | 1,919 | 3,014 | 86.0 | 35.0 |
-| Manta | 2,030 | 2,207 | 23.1 | 94.7 |
-| Sounding | 4,036 | 4,517 | 117.2 | 38.6 |
-| Gantry | 3,119 | 5,718 | 115.7 | 49.3 |
-| Massif | 10,228 | 12,099 | 215.1 | 56.9 |
+| Pipit | 788 | 999 | 14.6 | 68.4 |
+| Cicada | 979 | 1,017 | 65.1 | 15.7 |
+| Petrel | 785 | 994 | 71.0 | 13.9 |
+| Swift | 826 | 1,139 | 13.3 | 85.6 |
+| Mule | 1,004 | 1,789 | 80.6 | 21.8 |
+| Tern | 1,316 | 1,368 | 14.6 | 95.1 |
+| Skiff | 1,303 | 1,822 | 20.5 | 88.9 |
+| Yoke | 2,695 | 4,148 | 99.3 | 42.1 |
+| Caravel | 1,825 | 3,012 | 85.0 | 35.3 |
+| Manta | 2,113 | 2,181 | 23.6 | 94.2 |
+| Sounding | 3,891 | 4,517 | 117.2 | 38.6 |
+| Gantry | 3,123 | 5,718 | 115.6 | 49.4 |
+| Massif | 10,206 | 12,220 | 215.0 | 55.2 |
 
-All 234 runs finished with positive voyage net. Of 23,400 individual legs, 24 broke even or lost money. Net is in credits after cargo cost, fuel at replacement value and fees. This test isolates trading income with the equipment already aboard and no workshop visits. The purchase tests above include cash spent on fitting and service. A well-paid outgoing load still needs a viable return.
+All 234 runs finished with positive voyage net. Of 23,400 individual legs, 16 broke even or lost money. Net is in credits after cargo cost, fuel at replacement value and fees. This test isolates trading income with the equipment already aboard and no workshop visits. The purchase tests above include cash spent on fitting and service. A well-paid outgoing load still needs a viable return.
 
 ## Passenger service
 
@@ -75,14 +79,14 @@ At the [Cabin desk](SHIPS_AND_STARLINERS.md#run-a-passenger-service), compare le
 
 ### Under My Own Name
 
-Nine seeded captains sold the spare machine, flew Jo Ibarra’s first charter and worked a Pipit until they could trade it for a new Tern at Venus with 3,500 cr to spare. Each reached the yard in **33 paid trips**. They then flew only passenger services, added Rime and a rack as funds allowed, serviced the ship at 55% condition or below, and saved for a Manta with at least 8,000 cr left.
+Nine seeded captains sold the spare machine, flew Jo Ibarra’s first charter and worked a Pipit until they could trade it for a new Tern at Venus with 3,500 cr to spare. Each reached the yard in **28 paid trips**. They then flew only passenger services, added Rime and a rack as funds allowed, serviced the ship at 55% condition or below, and saved for a Manta with at least 8,000 cr left.
 
 | Getting to Callisto | Median additional paid flights | Range | Median game days including repositioning | Travel at ×1 |
 | --- | ---: | ---: | ---: | ---: |
-| Fly the empty Tern to the dealer and trade it in | 102 | 95–111 | 1,471 | 24 min 31 s |
-| Park the Tern and ride a Starliner | 113 | 106–124 | 1,889 | 31 min 29 s |
+| Fly the empty Tern to the dealer and trade it in | 105 | 99–113 | 1,598 | 26 min 38 s |
+| Park the Tern and ride a Starliner | 118 | 115–128 | 2,014 | 33 min 34 s |
 
-The trade-in was worth a median 16,970 cr after wear. For captains who kept the shuttle, the median passenger count was 379, the median liner fare was 395 cr and the median cash left after purchase was 9,584 cr. Each captain then flew a profitable Manta service. A Tern captain makes about as many departures as a Swift captain. The 50-trip target above describes the fitted freight path.
+The trade-in was worth a median 16,898 cr after wear. For captains who kept the shuttle, the median passenger count was 382, the median liner fare was 485 cr and the median cash left after purchase was 9,052 cr. Each captain then flew a profitable Manta service. A Tern captain makes about as many departures as a Swift captain. The 50-trip target above describes the fitted freight path.
 
 ### Living on fares
 
@@ -90,20 +94,20 @@ Each configuration flew 100 consecutive crossings in each of nine worlds, includ
 
 | Ship | Occupancy | Waited for shift | Nonpositive legs | Net per trip | Days per trip | Net per day |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Tern | 82.1% | 519 | 9 | 1,161 | 15.4 | 75.2 |
-| Tern with Rime and rack | 81.4% | 478 | 6 | 1,232 | 14.8 | 83.1 |
-| Manta | 65.0% | 516 | 6 | 2,055 | 24.3 | 84.7 |
-| Manta with Rime and rack | 68.5% | 602 | 6 | 2,227 | 23.9 | 93.4 |
+| Tern | 80.6% | 561 | 4 | 1,291 | 15.0 | 86.2 |
+| Tern with Rime and rack | 80.4% | 534 | 2 | 1,330 | 14.8 | 89.7 |
+| Manta | 64.7% | 517 | 1 | 2,106 | 24.3 | 86.6 |
+| Manta with Rime and rack | 67.8% | 621 | 2 | 2,199 | 23.2 | 94.9 |
 
-Across 24 starting dates per eligible direction, 861 of 864 starts had a flight in range. Of 857 completed round trips, **848 made a profit**. At 68 return gates nobody could leave immediately. The relief shift can make the return worthwhile. Check Mercury’s fuel cost carefully.
+Across 24 starting dates per eligible direction, 1,053 of 1,056 starts had a flight in range. Of 1,049 completed round trips, **1,040 made a profit**. All 192 return trips involving Vesta were profitable with waiting allowed. At 86 return gates across the network nobody could leave immediately. The relief shift can make the return worthwhile. Check Mercury’s fuel cost carefully.
 
-On Venus–Earth-Luna, the Tern averaged 814 cr per leg over 18 days and the Swift made 550 over 16.9 days. On Callisto–Ceres the Manta averaged 2,257 cr over 29.9 days. Filling a stock Caravel on that same route was a poor trade. Only 12 of 24 round trips made money, averaging 92 cr per leg across all 24. Waiting for an efficient loaded crossing raised average elapsed time to 403 days per leg. A Caravel captain does much better following demand across the system.
+On Venus–Earth-Luna, the Tern averaged 814 cr per leg over 18 days and the Swift made 556 over 16.9 days. On Callisto–Ceres the Manta averaged 2,257 cr over 29.9 days. Filling a stock Caravel on that same route was a poor trade. Only 12 of 24 round trips made money, averaging 92 cr per leg across all 24. Waiting for an efficient loaded crossing raised average elapsed time to 403 days per leg. A Caravel captain does much better following demand across the system.
 
 ## Reproducing the measurements
 
 Run the [economy report](BUILDING.md#economy-report) with `--progression --worlds 10` for purchases and `--earnings` for sustained trading. Use `--passengers` for the matched routes, live services and nine careers above. [CareerSurvey.swift](Packages/SpaceTraderKit/Sources/EconomyReport/CareerSurvey.swift) uses the live quotes, recommendations and game commands. Results reflect this trading strategy and this catalog.
 
-- **300 careers.** Six origins, ten world seeds and five strategies. Four strategies follow the full freight path. The courier comparison stops at the Caravel. All 300 completed their routes, making 1,080 purchases on 121,092 paid trips.
+- **300 careers.** Six origins, ten world seeds and five strategies. Four strategies follow the full freight path. The courier comparison stops at the Caravel. All 300 completed their routes, making 1,080 purchases on 124,329 paid trips.
 - **Starting out.** Sign the license, sell the spare, fly the dispatch and keep 1,150 cr on hand when fitting the starter. Buy parts incrementally. Service at or below 55% condition when the reserve allows.
 - **Choosing work.** Take the first profitable recommendation. When a purchase is in reach, prefer a direct load to a dealer. Poor markets can force a weak repositioning trip or sponsored passage. Settle sales against actual bids, including intervening events.
 - **Interpreting changes.** Compare income per flight and per game day. Track purchases after trade credit, cash remaining, individual losses and failed returns. An exceptional spot price can move one career well ahead of the median. Retest all five strategies whenever a new ship, contract or source of repeatable income lands.

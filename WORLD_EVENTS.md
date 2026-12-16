@@ -38,16 +38,16 @@ A paid delivery into Ceres, including **Belt Three spares**, brings an invitatio
 | Cloud lift outage | Venus and Mercury | Venus exports less food and needs machinery. Mercury’s food squeeze follows 65 days later. Motors can restore both routes up to 280 days sooner. |
 | Blue ice discovery | Callisto | The first cut releases water. The mine keeps selling ice and needs machinery for a second shift. |
 | Ring expansion | Earth-Luna | The yard buys iron for construction and sells surplus tooling. A large truss order can open at Ceres. |
-| Dock worker strike | Mercury, Earth-Luna, Mars, Ceres or Callisto | Crane crews stop. New outbound ore and machinery postings and normal outside transport of these goods pause. Existing offers retain their terms. Spot trades, fuel and passenger service continue. |
-| Relief convoy | Any of the six ports | A food convoy diverts to the lowest eligible pantry below 70% of target. Supplying that port can send the convoy elsewhere. |
+| Dock worker strike | Mercury, Earth-Luna, Mars, Vesta, Ceres or Callisto | Crane crews stop. New outbound ore and machinery postings and normal outside transport of these goods pause. Existing offers retain their terms. Spot trades, fuel and passenger service continue. |
+| Relief convoy | Any of the seven ports | A food convoy diverts to the lowest eligible pantry below 70% of target. Supplying that port can send the convoy elsewhere. |
 | Coolant loss | Mercury | Helios draws down water to keep the foundries online. A tanker from Venus can save 95 days. |
 | Lantern festival | Venus | Visitors buy food and send souvenirs, increasing demand for Mail Pods. |
 | Settlement boom | Mars, Ceres or Callisto | Arriving families draw food and water until the new habitat has a harvest. |
-| Solar flare | All six ports | C, M, X and X+ alerts draw progressively more Propellant Cells. Mercury moves first and hardest. Callisto follows last. The port releases reserves as the alert eases. |
-| Grand Relay | All six ports | Collectors chase postmarks from Mercury outward. Each relay order has its own reward. |
-| Salvage dividend | All six ports | Retired hulls enter the ore market starting at Callisto. The first batch and later output depress bids as the wave moves inward. |
+| Solar flare | All seven ports | C, M, X and X+ alerts draw progressively more Propellant Cells. Mercury moves first and hardest. Callisto follows last. The port releases reserves as the alert eases. |
+| Grand Relay | All seven ports | Collectors chase postmarks from Mercury outward. Each relay order has its own reward. |
+| Salvage dividend | All seven ports | Retired hulls enter the ore market starting at Callisto. The first batch and later output depress bids as the wave moves inward. Careers pinned to the original six-port edition keep that itinerary. |
 | Turbine printing | Venus | A new nozzle makes locally printed machinery cheap. Importers can lose their margin in the first 45 days. |
-| Lattice casting | Mercury and Earth-Luna | Foundries compete for machinery. Mercury starts buying first, then Earth-Luna 65 days later. |
+| Lattice casting | Mercury, Earth-Luna and Vesta | Foundries compete for machinery. Mercury starts buying first, then Earth-Luna 65 days later. Vesta needs bearings on day 110. |
 | Orbital orchards | Ceres and Callisto | A low-gravity citrus crop floods food stores at Ceres and reaches Callisto 90 days later. |
 
 ## Guarantees and timing

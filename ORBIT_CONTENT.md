@@ -36,10 +36,11 @@ Use a UTF-8 JSON file up to 1 MiB. Start with the [example](Examples/ArcadiaNigh
 | `shipLaunch` | One optional [model launch](ORBIT_SHIPYARDS.md#propose-a-series-through-mcp). The captain's approval starts a permanent production schedule. |
 | `shipDesign` | An [original ship](ORBIT_SHIPYARDS.md#propose-an-original-ship) with a class, regional sales, optional manufacturer charter, refits, cutaway and two PNGs. |
 | `builderChange` | A [dealer withdrawal or factory closure](ORBIT_SHIPYARDS.md#propose-a-builder-change) with a replacement parts network. |
+| `industryCharter` | A standalone [product and two rival bids](ORBIT_SETTLEMENTS.md#the-cold-chain). Use `stories: []` and omit other filings, campaigns and illustrations. The charter stays with that career. |
 | `requires` | Optional list of objects with `namespace` and `minimumRevision`. Install dependencies first. A pack cannot depend on itself, directly or through other packs. |
 | `assets` | Up to twelve optional illustrations. Each has an `id`, lowercase hex `sha256` of the image bytes and base64 `png`. Use a still image up to 512 KiB and 2048 pixels per side. |
 
-Use at most one of `shipLaunch`, `shipDesign` and `builderChange` per pack. The Mac beta.12 release accepts `shipLaunch`. Check the running game for the other two. A confirmed schedule, design and service agreement are permanent. Subsequent editions can add stories but cannot replace the signed terms. The game pins the original filing when future stories are disabled.
+Use at most one of `shipLaunch`, `shipDesign` and `builderChange` per pack. Mac beta.12 accepts `shipLaunch`. Mac beta.13 adds original designs, builder changes and industrial charters. Check the running schema before drafting. A confirmed schedule, design and service agreement are permanent. Subsequent editions can add stories but cannot replace the signed terms. The game pins the original filing when future stories are disabled.
 
 IDs start with a lowercase ASCII letter. Use up to 64 lowercase letters, digits, dots or hyphens. Avoid trailing and consecutive dots. A career can hold 32 pinned revisions totaling 4 MiB, including bundled, updated and disabled packs. These limits bound offline validation and checkpoint size.
 

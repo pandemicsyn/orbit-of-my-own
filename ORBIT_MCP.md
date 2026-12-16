@@ -50,6 +50,7 @@ to the game. Follow [the connection steps](#connect-a-mac-agent) for that.
 | [Orbit MCP](.agents/skills/orbit-mcp/SKILL.md) | “Use $orbit-mcp to compare Machinery at Mars and Ceres. Read only.” | Observer can read the available quotes and explain the limits of the spread. |
 | [Orbit MCP](.agents/skills/orbit-mcp/references/rehearsal.md) | “Run the foundry example at both strengths on the same economy. Leave it unsubmitted.” | Game Master can test inventory and stockouts without filing a pack. |
 | [Orbit Game Master](.agents/skills/orbit-game-master/SKILL.md) | “Use $orbit-game-master to rehearse The blue hour. Can a new captain get home? What changes if I decline or miss the deadline? No submission.” | The agent checks all three [outcomes](.agents/skills/orbit-game-master/references/blue-hour.json) and reports the trade-offs. |
+| [Orbit Game Master](.agents/skills/orbit-game-master/references/workshops.md) | “Rehearse The Cold Chain. Slow Earth-Luna from 62 to 40, leave Mercury alone and show me the stock difference. Don’t submit it.” | An agent with Game Master access can compare two bids with independent starter flights and return fuel. |
 | Orbit Game Master | “Book one surprise within 100 game years. Only tell me if it worked.” | **This books a real event.** The game chooses it privately. |
 
 The foundry and Blue Hour examples work with Mac beta.12. In a version with `builderChange`, try “Test The last shift once with only the Mars exit and once with the full closure. Show me what happens to a Mule owner. No submission.” The agent should follow the schema offered by the
@@ -96,7 +97,7 @@ Use [Last of the Line](Packages/SpaceTraderKit/Sources/GameContent/Resources/Las
 
 ### Submit a charter or wind-down
 
-Check `tools/list` for `shipDesign` or `builderChange`. Both are available in source. In beta.12 you can still [test a series](#propose-a-new-model). All three options use the same tools and permissions.
+Check `tools/list` for `shipDesign` or `builderChange`. Both ship in Mac beta.13. In beta.12 you can still [test a series](#propose-a-new-model). All three options use the same tools and permissions.
 
 - For an [original ship](ORBIT_SHIPYARDS.md#propose-an-original-ship), read `builders` and pick a hull with `designClass`. Compare `stories[].shipDesign.reference` with the nine builds. `shipDesigns` reports approved designs, class IDs and dates.
 - For a [regional withdrawal or closure](ORBIT_SHIPYARDS.md#propose-a-builder-change), inspect `builderChanges`, `hulls[].territories`, current `dealers`, `parts` and `serviceProvider`. Compare the dates and coverage under `stories[].builderChange.comparisons`. Read the order impact before recommending a shutdown.
@@ -110,6 +111,14 @@ python3 .agents/skills/orbit-mcp/scripts/rehearse.py "$DRAFT" --game "$ORBIT_GAM
 ```
 
 Add `--validate-only` to check just the filing. To compare a revision, keep the same time settings and add `--baseline-id` with the previous `simulation.baselineId`. Open the result locally to inspect routes without putting encoded images into a prompt.
+
+## Propose a permanent market
+
+Mac beta.13 adds [industrial charters](ORBIT_SETTLEMENTS.md#the-cold-chain). Check `tools/list` for `industryCharter` and read `get_universe`. The `workshops` array lists fixed mills, `settlements` lists rival bids, `passengerRoutes` gives public demand including next-shift parties, and `starliners` gives scheduled travel without a ship. Each settlement lists its `fullShiftLanes`. Match these IDs against `routes` and check `withdrawn` before suggesting a bulk run. Each market shows cargo size, warehouse target and capacity. Compare `baseSupplyMilliPerDay` and `baseDemandMilliPerDay` with the current rates to distinguish a structural shortage from a temporary event.
+
+Use [the example](.agents/skills/orbit-game-master/references/cold-chain.json) as the `pack` in `validate_content` and `simulate_scenario`. Read `stories[0].industryCharter.bids`. The trial assumes the deliveries for backing have been earned. Each lab starts on its own copy, pays a real installation order and waits 180 days before comparison. Check the buyer, supplied input, food and bearings. Compare the economics of construction, supply and export, including `net`, `perFlightDay` and `canReturn`. Each flight is an independent test at its loading port. A market or orbital change can alter the next quote.
+
+Only a World Builder can queue an installation for review. The captain decides whether to adopt it. Acceptance adds a permanent good and two unfunded bids. The register persists with the save. A charter can’t be switched off or replaced. New planets and docks still ship with the game.
 
 ## Rehearse a draft
 

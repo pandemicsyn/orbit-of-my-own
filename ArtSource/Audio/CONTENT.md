@@ -14,7 +14,7 @@ A content author can already give a new ship an engine, ventilation and instrume
 | `openFrame`, `carrier` | Yoke, Gantry |
 | `shuttle`, `jumper` | Tern, Manta |
 
-[SoundScene](../../SpaceTrader/Audio/SoundScene.swift) resolves what the captain can hear. A ship for sale does not change the room sound. A Starliner passenger hears the terminal until departure and a separate liner cabin while travelling. Each of the six ports has its own ambience and radio signature.
+[SoundScene](../../SpaceTrader/Audio/SoundScene.swift) resolves what the captain can hear. A ship for sale does not change the room sound. A Starliner passenger hears the terminal until departure and a separate liner cabin while travelling. Each of the seven ports has its own ambience and radio signature.
 
 [SpaceAudio](../../Packages/SpaceTraderKit/Sources/SpaceAudio/Atmosphere.hpp) synthesizes the drive, harmonics, filtered pressure noise and stereo ventilation. A Swift drive starts at 73.42 Hz, a Cicada at 55 Hz and a Yoke at 38.89 Hz. Individual profiles also change the motor level, low rumble, air and brightness. The [mixer](../../Packages/SpaceTraderKit/Sources/SpaceAudio/SpaceAudio.cpp) adds occasional instrument sounds and applies the player’s real-time mix. Speeding up a trip leaves the pitch and cadence alone.
 

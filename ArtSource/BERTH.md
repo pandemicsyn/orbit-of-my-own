@@ -1,6 +1,6 @@
 # Working berth art
 
-All six stations have [live SpriteKit berths](PORTS.md). The [Ceres mine](CERES.md) established the framing, landing gear, crane and fuel arm. Each port uses its own painting, traffic and foreground, with the captain's [vessel](SHIPS.md) and the local inventory layered into the scene.
+All seven stations have [live SpriteKit berths](PORTS.md). The [Ceres mine](CERES.md) established the framing, landing gear, crane and fuel arm. Each port uses its own painting, traffic and foreground, with the captain's [vessel](SHIPS.md) and the local inventory layered into the scene.
 
 ## [Archived cargo tug](Archive/port.cargo-tug.imageset/port_cargo_tug.png)
 

@@ -1,6 +1,6 @@
 # Core Loop Implementation Spec
 
-The six-port trading game combines a [captain’s career](CAPTAINS_AND_EVENTS.md#captain-registration), orbital transfers, a [freight economy](ECONOMY_PLAN.md), [ship ownership and passenger travel](SHIPS_AND_STARLINERS.md).
+The seven-port trading game combines a [captain’s career](CAPTAINS_AND_EVENTS.md#captain-registration), orbital transfers, a [freight economy](ECONOMY_PLAN.md), [ship ownership and passenger travel](SHIPS_AND_STARLINERS.md).
 
 This milestone turns the Ceres trading-room prototype into a small, complete game loop:
 
@@ -10,9 +10,10 @@ Sign a license at Ceres -> dock -> compare orders and spot buyers -> load cargo 
      -> buy, trade in or park -> take a Starliner -> board a local ship
 ```
 
-The first playable network contains six authored ports with different economic roles:
+Seven ports have distinct economic roles.
 
 - Ceres Mining Station One: gritty belt logistics and water extraction.
+- [Vesta Quiet Works](ORBIT_SETTLEMENTS.md) turns ore into bearings for construction and repairs.
 - Mars Arcadia Exchange: corporate industrial port with military undertones.
 - Earth-Luna Gateway: prosperous, retro-idyllic commercial gateway.
 - Mercury Helios Forge: a solar foundry with strict industrial protocols.
@@ -49,7 +50,7 @@ The planner must show consequences in player language: departure, arrival, fligh
 
 ## Authored content for the first network
 
-The six goods are Water, Food, Machinery, Propellant Cells, Iron Ore and Mail Pods. **Propellant Cells** occupy cargo space. The separate tank service has its own price and supply.
+The seven standard goods are Water, Food, Machinery, Propellant Cells, Iron Ore, Mail Pods and Bearing Sets. A [permanent industrial charter](ORBIT_SETTLEMENTS.md#the-cold-chain) can add a local product to every exchange. **Propellant Cells** occupy cargo space. The separate tank service has its own price and supply.
 
 | Port | Exports / surplus | Imports / shortage | Service identity |
 | --- | --- | --- | --- |
@@ -163,7 +164,7 @@ Check all immediate departures and suggested windows against cash, tank size and
 
 ### Starliners
 
-The [passenger planner](Packages/SpaceTraderKit/Sources/GameCore/Starliner.swift) searches six bidirectional services using Standard transfers and an independent 250-unit tank. Check-in closes at departure. A connection requires at least one day. On each path, consider later sailings that might overtake an earlier one. Choose earliest arrival with fare as the tie-breaker, and cheapest fare with arrival as the tie-breaker.
+The [passenger planner](Packages/SpaceTraderKit/Sources/GameCore/Starliner.swift) searches eight bidirectional services using Standard transfers and an independent 250-unit tank. Check-in closes at departure. A connection requires at least one day. On each path, consider later sailings that might overtake an earlier one. Choose earliest arrival with fare as the tie-breaker, and cheapest fare with arrival as the tie-breaker.
 
 Recompute at booking, reserve every leg, park the active hull and debit the whole fare once. A cancellation before the first departure restores the previous boarding state and the paid amount. Arrive on foot after the last leg. Receipts, cargo and equipment stay with their owners. If a captain has no local ship and cannot afford passage to any owned ship, offer the cheapest such ticket at the remaining wallet balance. The subsidy cannot be withdrawn.
 
@@ -262,7 +263,7 @@ The contract task establishes these concepts before parallel mechanics work begi
 - `BurnProfile`
 - `TransferRequest`, `TransferQuote`, `TransferFeasibility`, and warning/alignment values
 - `MarketRule` and `StationServiceDefinition`
-- Six complete station definitions and market states
+- Seven complete station definitions and market states
 - An expanded `ActiveJourney` that records the accepted quote essentials
 - Fuel, departure, sign-and-depart, sponsored flight, sell-arrival, surrender, refit and time commands
 - Order quotes, dated terms, immutable flight manifests, voyage receipts and cumulative cash flow
@@ -290,7 +291,7 @@ Each station has a dedicated environment and authority portrait. Ceres retains i
 A reviewer must be able to complete this scenario from a fresh game without developer state editing:
 
 1. Sign a license and start docked at Ceres with the [ship for that background](SHIPS_AND_STARLINERS.md#first-ships), cargo, credits and a partly filled tank.
-2. Inspect all six moving bodies and five outbound destinations, then see transfer results change after waiting.
+2. Inspect all seven moving bodies and six outbound destinations, then see transfer results change after waiting.
 3. Trade and refuel at Ceres.
 4. Choose a burn profile, depart for Mars, observe transit at multiple clock speeds, and arrive exactly once.
 5. Sell at least one cargo for a useful margin in Mars's distinct market.
@@ -342,6 +343,6 @@ These are valuable, but none is required to determine whether orbital timing plu
 
 ## Implementation record
 
-The six ports support spot trading, posted deliveries, fractional stock flows, immediate and future transfer quotes, explicit refuelling, sponsored recovery and two stored utility fittings. [Scheduled solo trading](ECONOMY_PLAN.md#trading-while-away) and manual play share the market, event calendar and delivery ledger. One captain travels on a powered interplanetary arc or a [local Ceres round trip](MAIN_BELT.md). Transit offers ×1, ×4, ×10 and ×100. Uncommitted dock time runs at real time. At ×1, one real second advances one game day of travel.
+The seven ports support spot trading, posted deliveries, fractional stock flows, immediate and future transfer quotes, explicit refuelling, sponsored recovery and two stored utility fittings. [Scheduled solo trading](ECONOMY_PLAN.md#trading-while-away) and manual play share the market, event calendar and delivery ledger. One captain travels on a powered interplanetary arc or a [local Ceres round trip](MAIN_BELT.md). Transit offers ×1, ×4, ×10 and ×100. Uncommitted dock time runs at real time. At ×1, one real second advances one game day of travel.
 
 The [captain and events plan](CAPTAINS_AND_EVENTS.md) records the ship and passenger designs and the next proposed simulation milestones. The [economy guide](ECONOMY_PLAN.md) records the first two trading decisions, assumptions and ten-year survey. The [build guide](BUILDING.md) covers isolated native tests and extended package checks. The [destination notes](DESTINATION_STORIES.md) describe Mercury, Venus and Callisto.

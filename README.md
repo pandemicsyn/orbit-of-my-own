@@ -31,11 +31,17 @@ The game saves as you play. Use **Save now** (⌘S) to take an extra checkpoint
 or **Pause** (⌘P) to freeze time, even while away. On Mac, close the game
 window and follow the flight from the [menu bar](MENU_BAR.md).
 
-In a source build, open **⚙ Captains → New Captain** to try another origin.
+Open **⚙ Captains → New Captain** to try another origin.
 Choose **Switch** to return to a [saved captain](CAPTAIN_SAVES.md). The trash
 can lets you [delete a career](CAPTAIN_SAVES.md#delete-a-captain) after confirmation. On Mac,
 **⌥⌘K** opens the same list. Pause first if you want to freeze a career
-while you play another. The [beta.12 download uses one save](BUILDING.md#start-a-new-captain-on-mac).
+while you play another.
+
+**To try the changing economy**, fly **Gauge House · Cooling loop** from
+Ceres to [Vesta Quiet Works](ORBIT_SETTLEMENTS.md). Bring replacement
+machinery back when Ceres is short. Open **System Wire → Works** to see
+how those imports count toward Lantern Toolworks. Mars can open a rival
+shop. If you prefer a passenger ship, watch for the technicians they hire.
 
 Finish a delivery and open **System Wire → books → Surprises**
 to [commission a hidden event](ORBIT_MCP.md). Your response can establish a
@@ -52,9 +58,11 @@ In Mac beta.12 or later, try [Last of the Line](ORBIT_SHIPYARDS.md) from the sam
 Meridian retires a freighter and introduces its successor. Check **Wire → Yards**
 for used prices and the date independent service begins.
 
-The source build also includes [The copper fin](ORBIT_SHIPYARDS.md#the-copper-fin)
+Mac beta.13 adds [The copper fin](ORBIT_SHIPYARDS.md#the-copper-fin)
 and [The last shift](ORBIT_SHIPYARDS.md#the-last-shift). Inspect the Vesper’s
 nine builds or see who keeps Meridian ships flying when the factories close.
+**The Cold Chain** adds [a permanent market and two rival labs](ORBIT_SETTLEMENTS.md#the-cold-chain)
+to the selected career. You can try it with a separate captain.
 
 ## Play with an agent on Mac
 

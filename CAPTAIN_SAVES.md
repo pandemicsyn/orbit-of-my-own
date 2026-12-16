@@ -1,6 +1,6 @@
 # Captains and saved games
 
-Open **Captains** with the gear in the top bar or on the merchant license. On Mac, choose **An Orbit of My Own → Captains…** or press **⌥⌘K**. If you’re on [beta.12](BUILDING.md#only-for-the-beta12-download), the picker is available in the newer source build.
+Open **Captains** with the gear in the top bar or on the merchant license. On Mac, choose **An Orbit of My Own → Captains…** or press **⌥⌘K**. If you’re on [beta.12](BUILDING.md#only-for-the-beta12-download), upgrade to [beta.13 or later](https://github.com/pandemicsyn/orbit-of-my-own/releases) for the picker.
 
 - **New Captain** saves your current run and opens a fresh merchant license at Ceres. Pick a portrait, name, callsign, homeworld and background, then **Sign license**. Each captain gets a separate universe, even if you reuse a name. Different callsigns help you spot similar runs.
 - **Back to [callsign]** cancels an unsigned license. Quitting before you sign also leaves the last signed captain selected.

@@ -14,7 +14,7 @@ the [Independent Wings icon](ArtSource/APP_ICON.md) for iPhone, iPad and Mac.
 swift test --package-path Packages/SpaceTraderKit
 ```
 
-For flight or drive tuning, sample all 30 directed routes at 309 dates. The baseline covers 27,810 quotes for the reference Cicada, including window searches, fuel order and continuous approaches. The hull suite adds 1,946,700 empty and fully loaded flights across thirteen ships, with each builder mount empty and with each compatible part fitted. Regular tests use shorter samples.
+For flight or drive tuning, sample all 42 directed routes at 309 dates. The baseline covers 38,934 quotes for the reference Cicada, including window searches, fuel order and continuous approaches. The hull suite adds empty and fully loaded flights across the base catalog and approved designs, with each builder mount empty and with each compatible part fitted. Regular tests use shorter samples.
 
 ```sh
 SPACE_TRADER_ORBIT_SWEEP=1 swift test -c release --package-path Packages/SpaceTraderKit --filter 'TransferNetworkTests|HullNetworkTests'
@@ -26,7 +26,7 @@ Run [The Family Business survey](ORBIT_CAMPAIGNS.md#reproduce-the-checks) for ma
 
 ## Economy report
 
-Run the read-only [economy scenarios](ECONOMY_PLAN.md) from the repository root. The short report checks starter trades, timed bonuses, return options, immediate resale, idle markets and twelve sequential legs. The network run adds 732 visits, including waits, mixed loads and a replay of selected plans. Add `--ships` to fly all six signed starts, exercise the dealer catalog, replay every freight contract and run the [single-captain career](SHIPS_AND_STARLINERS.md) from the initial wallet. Add `--events` to sample 384 [System Wire](WORLD_EVENTS.md) announcements, replay funded work 15 days after issue, measure breakthrough bids, and check 3,744 ship, market and event combinations. The independent dealer survey starts with 10,000 cr after buying. The career uses ordinary trade proceeds and paid tickets.
+Run the read-only [economy scenarios](ECONOMY_PLAN.md) from the repository root. The short report checks starter trades, timed bonuses, return options, immediate resale, idle markets and twelve sequential legs. The network run adds 854 visits, including waits, mixed loads and a replay of selected plans. Add `--ships` to fly all six signed starts, exercise the dealer catalog, replay every freight contract and run the [single-captain career](SHIPS_AND_STARLINERS.md) from the initial wallet. Add `--events` to sample 384 [System Wire](WORLD_EVENTS.md) announcements, replay funded work 15 days after issue, measure breakthrough bids, and check 4,368 ship, market and event combinations. The independent dealer survey starts with 10,000 cr after buying. The career uses ordinary trade proceeds and paid tickets.
 
 ```sh
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport
@@ -36,15 +36,16 @@ swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --earn
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --passengers
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --shipyards
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --builders
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --settlements
 ```
 
-The [career report](SHIP_PROGRESSION.md) starts with an issued license and plays through real dealer visits. Add `--worlds 10` to `--progression` for all six backgrounds, five strategies and seeds 1–10. Expect a longer run. The tab-separated output includes trips since the last purchase, lifetime paid trips, days and cash after trade-in. A Wire bulletin between launch and arrival can change what a spot buyer pays.
+The [career report](SHIP_PROGRESSION.md) starts with an issued license and plays through real dealer visits. Add `--worlds 10` to `--progression` for all six backgrounds, five strategies and seeds 1–10. To replay just one world, use `--worlds 1 --first-seed 7`. Expect a longer run for the full set. The tab-separated output includes trips since the last purchase, lifetime paid trips, days and cash after trade-in. A Wire bulletin between launch and arrival can change what a spot buyer pays.
 
 The `--earnings` survey flies 100 consecutive legs on every hull, stock and fitted, in nine worlds. It reports net per trip and per game day, counts break-even and losing trips, and fails if any run cannot continue or ends without a profit.
 
 The `--passengers` survey flies 24 dates per licensed direction with returns, compares both passenger hulls with stock cargo and courier ships, and runs 3,600 continuous passenger flights. Nine more careers start on the Pipit and buy both passenger hulls with earned credits. Test the [return and progression figures](SHIP_PROGRESSION.md#passenger-service) after fare or drive changes.
 
-Exercise empty-wallet recovery at every port with all three utility configurations on all thirteen hulls at 122 dates. Test factory ships and worn ships at 36% with each builder option, including the empty mount. These 114,192 cases check fuel, the promised landing, one payment and one entry in the ship’s operating totals. The command also runs the full orbital checks, the 926 scheduled passenger departures through day 3,650 and the ordinary tests.
+Exercise empty-wallet recovery at every port with all three utility configurations on every available hull at 122 dates. Test factory ships and worn ships at 36% with each builder option, including the empty mount. These cases check fuel, the promised landing, one payment and one entry in the ship’s operating totals. The command also runs the full orbital checks, scheduled passenger departures through day 3,650 and the ordinary tests.
 
 ```sh
 SPACE_TRADER_ECONOMY_SWEEP=1 SPACE_TRADER_ORBIT_SWEEP=1 swift test -c release --package-path Packages/SpaceTraderKit
@@ -52,7 +53,7 @@ SPACE_TRADER_ECONOMY_SWEEP=1 SPACE_TRADER_ORBIT_SWEEP=1 swift test -c release --
 
 ## Start a new captain on Mac
 
-In the source build, use [**Captains → New Captain**](CAPTAIN_SAVES.md) from the gear in the game or the license office. On Mac, **⌥⌘K** opens Captains. Sign a license to save the new universe. Use **Switch** to go back. The trash can opens a [permanent deletion confirmation](CAPTAIN_SAVES.md#delete-a-captain) for that career.
+In beta.13 and later, use [**Captains → New Captain**](CAPTAIN_SAVES.md) from the gear in the game or the license office. On Mac, **⌥⌘K** opens Captains. Sign a license to save the new universe. Use **Switch** to go back. The trash can opens a [permanent deletion confirmation](CAPTAIN_SAVES.md#delete-a-captain) for that career.
 
 ### Only for the beta.12 download
 
@@ -66,7 +67,7 @@ Beta.12 loads one save. If you’re still playing that version, you can keep an 
 
 ## Save recovery
 
-The first signature creates `SpaceTrader/captain-v5.json` in Application Support. The source build recognizes that name automatically. Additional captains use separate [local save files](CAPTAIN_SAVES.md#local-saves). Back up the whole `SpaceTrader` folder with the game closed to keep the selection and all careers together. An unsigned draft has no saved balance or running clock.
+The first signature creates `SpaceTrader/captain-v5.json` in Application Support. The game recognizes that name automatically. Additional captains use separate [local save files](CAPTAIN_SAVES.md#local-saves). Back up the whole `SpaceTrader` folder with the game closed to keep the selection and all careers together. An unsigned draft has no saved balance or running clock.
 
 The optional `contentPacks` field pins each career’s [Wire library](ORBIT_CONTENT.md). An existing v5 save acquires the bundled definitions on its next successful checkpoint. Restore validates all pinned revisions before advancing offline time.
 
@@ -130,6 +131,18 @@ In a Mac build with `DOCK_TOUR`, press **⇧⌘K** and choose **Last of the Line
 6. Select **On delivery**. The closure occurred with *Second Shift* on a signed job. Check the deadlines and cargo, resume and count exactly one payment. Each visit uses a disposable career.
 7. In **Vesper**, inspect **Ship plans → Builds** and **Cutaway**. Close the Wire to check the clipper on the stands at Ceres with Longwing and the freight rack. Visit the workshop and change the refit.
 8. In a separate signed test career, install the bulletin, close the app before a production change and advance the test clock across it. Check the offline recap and restore again. The report should appear once. The [shipyard survey](ORBIT_SHIPYARDS.md#reproduce-the-checks) covers earnings and progression.
+
+## Workshop playtest
+
+Run the [settlement survey](ORBIT_SETTLEMENTS.md#the-500-year-check) with `--settlements`. It plays the same three openings across three seeds, compares a direct 500-year catch-up with yearly advances and tests reserves, work, passenger traffic, hull purchases, interrupted departures and restore. Each row reports the clock time for a single leap in milliseconds.
+
+In the [Mac Dock Tour](#optional-dock-tour-for-mac), choose **Window → Try Another Captain → Works**. The eleven stops replay [a short career](Packages/SpaceTraderKit/Sources/GameContent/SettlementVisit.swift) in a temporary window. Pick a new stop to replace the sample.
+
+1. At **Imports**, check Ceres in **Wire → Works**. It should show one year of machinery deliveries. **Vesta order** starts at Vesta with funding earned.
+2. Find **Lantern · Kiln bearings** in Jobs. Preview the flight, schedule a single leg and check the arrival receipt. The installation should draw technicians for 180 days. **Installation** starts after delivery.
+3. Compare **Lantern**, **Needle Hall** and **Two bids**. At Ceres check machinery imports, ore consumption and food orders. Compare the 60-unit and 124-unit bulk orders with the hold on your ship. At Mars compare the original factory with the new shift.
+4. Inspect **Warning**. Wait for the next review with no more competing exports to see recovery. Compare **Half shifts**, **Closure** and **Reopening**. At half shifts the bulk loads should have disappeared and the smaller orders should still be there. Verify that the archive retains the original opening and the rebuild.
+5. At **The Cold Chain**, inspect the Earth-Luna lab and its export receipt. To test approval, use a fresh captain and review the industrial charter in **Wire → books → Story packs**.
 
 ## North Cut checks
 
@@ -203,7 +216,7 @@ Use an isolated bundle as above for playtesting. Start from the Ceres fixture an
 
 ## Live dock checks
 
-The [six working docks](ArtSource/PORTS.md) and [ship fittings](ArtSource/CERES.md) ship in the Xcode project. Xcode and its platform SDKs are sufficient.
+The [seven working docks](ArtSource/PORTS.md) and [ship fittings](ArtSource/CERES.md) ship in the Xcode project. Xcode and its platform SDKs are sufficient.
 
 1. Open any station with a ship. Choose **Dock view** or press **⌘8** on a Mac or iPad keyboard. In landscape, select a good from the lower left, set a quantity and buy or sell. Compare the amount and balance to Market. Try **Fill tank** and look for the blue coupling light. Leave with the same shortcut, **Return** or Escape from the Mac trading strip.
 2. Rotate an iPad into portrait. Check the radio strip and two columns. At 1,460 × 615 on a Mac, the berth and dispatch sit to the left of the two exchange columns. Resize while a pod is in the air. The crane should keep the same load and find the same roof opening.
