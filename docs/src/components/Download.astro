@@ -1,9 +1,11 @@
 ---
-import { mac, version } from '../lib/orbit';
+import { mac } from '../lib/orbit';
 import Icon from './Icon.astro';
+// Static design previews have no local Worker.
+const href = Astro.site ? mac : new URL(mac, 'https://orbitofmyown.com');
 ---
 
-<a class="action" href={mac} aria-label={'Download for Mac, Apple silicon DMG, version ' + version}>
+<a class="action" href={href} aria-label="Download for Mac, latest Apple silicon DMG">
   <Icon name="apple" size={20} />
   Download for Mac
 </a>

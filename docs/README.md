@@ -31,7 +31,15 @@ The tests build the site, check local assets, links and the Mac download target,
 ORBIT_BASE=/orbit-of-my-own npm test
 ```
 
-Set `ORBIT_VERSION` to the published version without the leading v to point at another Mac DMG. The default version and filename live in [src/lib/orbit.ts](src/lib/orbit.ts). The comparison page is the local entry point. The four landing pages are independent Astro routes.
+## Automatic Mac downloads
+
+Share [orbitofmyown.com/download/mac](https://orbitofmyown.com/download/mac). Both buttons and the static design previews use this permanent link. Publishing a Mac release requires no website edits, credentials or redeployment.
+
+The [Worker](worker/download.ts) checks the ten most recent public GitHub releases and selects the newest by publication time with a completed, matching Mac DMG. This includes prereleases and point releases. Keep the tag and file naming convention from the [release script](../script/release_macos.py). A draft, checksum or unfinished upload leaves the previous installer available.
+
+Cloudflare can cache the upstream metadata for two minutes. The temporary redirect uses `no-store` and GitHub serves the installer. If the API is unavailable, the Worker checks the game's Sparkle feed. If neither source yields an installer, it sends visitors to the release list. The page reads [the version and channel](https://orbitofmyown.com/download/mac.json) separately so the download also works without JavaScript.
+
+To check the selected release without downloading the installer, run `curl -I https://orbitofmyown.com/download/mac` and inspect the `Location` header.
 
 ## Deploy First Ship
 

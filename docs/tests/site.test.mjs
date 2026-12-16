@@ -36,15 +36,8 @@ for (const slug of ['', ...concepts]) {
   });
   if (slug)
     test(slug + ' offers the same Mac build, game captures and agent examples', () => {
-      const links = Array.from(html.matchAll(/href="([^"]+\.dmg)"/g), (m) => m[1]);
-      assert.ok(links.length >= 1);
-      const build = links[0].match(
-        /^https:\/\/github\.com\/pandemicsyn\/orbit-of-my-own\/releases\/download\/v([^/]+)\/An-Orbit-of-My-Own-(.+)-macOS\.dmg$/,
-      );
-      assert.ok(build);
-      assert.equal(build[1], build[2]);
-      if (process.env.ORBIT_VERSION) assert.equal(build[1], process.env.ORBIT_VERSION);
-      assert.equal(new Set(links).size, 1);
+      assert.equal((html.match(/href="https:\/\/orbitofmyown\.com\/download\/mac"/g) || []).length, 2);
+      assert.doesNotMatch(html, /\.dmg"|\/releases\/download\/v|data-release=/);
       assert.ok((html.match(/data-full="/g) || []).length >= 4);
       assert.equal((html.match(/data-idea="/g) || []).length, 5);
       for (const client of ['ChatGPT', 'Codex', 'OpenCode']) assert.ok(html.includes(client));

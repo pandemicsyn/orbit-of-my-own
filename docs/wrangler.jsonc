@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "orbit-of-my-own",
+  "main": "./worker/download.ts",
   "compatibility_date": "2026-12-16",
   "workers_dev": true,
   "preview_urls": false,

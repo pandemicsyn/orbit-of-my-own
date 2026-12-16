@@ -1,11 +1,9 @@
 export const title = 'An Orbit of My Own';
-export const repo = 'https://github.com/pandemicsyn/orbit-of-my-own';
+export const repository = 'pandemicsyn/orbit-of-my-own';
+export const repo = 'https://github.com/' + repository;
 export const guide = repo + '/blob/main/ORBIT_MCP.md';
 export const releases = repo + '/releases';
-export const version = import.meta.env.ORBIT_VERSION || '0.1.0-beta.20';
-if (!/^\d+\.\d+\.\d+(?:-beta\.\d+)?$/.test(version))
-  throw Error('Expected a release number like 0.1.0-beta.20');
-export const mac = releases + '/download/v' + version + '/An-Orbit-of-My-Own-' + version + '-macOS.dmg';
+export const mac = '/download/mac';
 export const path = (relative: string) => import.meta.env.BASE_URL.replace(/\/$/, '') + '/' + relative;
 
 export const frames = [

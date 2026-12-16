@@ -1,5 +1,5 @@
 ---
-import { repo, guide, releases, version } from '../lib/orbit';
+import { repo, guide, releases, mac } from '../lib/orbit';
 import Icon from './Icon.astro';
 import Download from './Download.astro';
 ---
@@ -20,7 +20,7 @@ import Download from './Download.astro';
       </span>
       <nav aria-label="More information">
         <a href={releases}>
-          Releases <span>v{version}</span>
+          Releases {Astro.site && <span data-release={mac + '.json'}></span>}
         </a>
         <a href={guide}>MCP guide</a>
         <a href={repo}>
@@ -30,6 +30,24 @@ import Download from './Download.astro';
     </div>
   </div>
 </footer>
+<script>
+  // The install links work even if this optional version label can't load.
+  const label = document.querySelector<HTMLElement>('[data-release]');
+  if (label?.dataset.release) {
+    fetch(label.dataset.release)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((release) => {
+        if (!release?.version) return;
+        label.textContent = 'v' + release.version;
+        const channel = document.querySelector('[data-channel]');
+        if (channel) {
+          channel.textContent = release.channel === 'rc' ? 'Release candidate'
+            : release.channel ? 'Public ' + release.channel : 'Stable';
+        }
+      })
+      .catch(() => {});
+  }
+</script>
 <style>
   footer {
     border-top: 1px solid var(--line);

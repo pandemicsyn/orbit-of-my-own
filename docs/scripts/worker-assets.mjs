@@ -15,6 +15,7 @@ const files = new Set([
   'licenses/ibm-plex-mono.txt',
 ]);
 for (const [, path] of html.matchAll(/\s(?:src|href|data-full)="\/([^"]+)"/g)) {
+  if (path === 'download/mac') continue;
   if (path.startsWith('_astro/')) {
     await stat(join(out, path));
     continue;
@@ -37,7 +38,9 @@ if (
   pages[0] !== 'index.html' ||
   html.includes('<audio') ||
   !html.includes('id="game-master"') ||
-  !html.includes('.dmg"') ||
+  (html.match(/href="\/download\/mac"/g) || []).length !== 2 ||
+  !html.includes('data-release="/download/mac.json"') ||
+  html.includes('/releases/download/') ||
   (html.match(/data-full=/g) || []).length !== 12
 ) {
   throw new Error('Expected only First Ship, with the gallery, Game Master and download.');
