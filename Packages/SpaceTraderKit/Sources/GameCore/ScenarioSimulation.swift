@@ -36,6 +36,7 @@ public struct ScenarioReport: Encodable, Sendable {
     public var shipLaunch: ShipLaunchTrial?
     public var shipDesign: ShipDesignTrial?
     public var builderChange: BuilderTrial?
+    public var industryCharter: CharterTrial?
 }
 
 public extension GameState {
@@ -56,9 +57,14 @@ public extension GameState {
         var base = self
         base.commissions = nil
         base.orders = CaptainOrders()
-        if let arrival = bookedArrival { _ = try base.advanceTravel(to: arrival, catalog: known) }
+        // Price a proposed product from its stated launch day. Before then
+        // use the existing public market, including any signed delivery.
+        var prior = pack.industryCharter == nil ? known : catalog
+        prior.stories = []
+        if let arrival = bookedArrival { _ = try base.advanceTravel(to: arrival, catalog: prior) }
         let start = base.currentTime.addingDays(startInDays)
-        if start > base.currentTime { _ = try base.advanceTravel(to: start, catalog: known) }
+        if start > base.currentTime { _ = try base.advanceTravel(to: start, catalog: prior) }
+        try base.openCharters(from: catalog, in: candidate)
         var results = [ScenarioReport]()
         for story in candidate.stories where story.source?.namespace == pack.id {
             try Task.checkCancellation()
@@ -102,6 +108,10 @@ public extension GameState {
             known.rehearsingCampaign = nil
             results.append(try rehearseChange(change, headline: pack.title, catalog: known, control: catalog,
                                               startInDays: startInDays))
+        }
+        if let charter = pack.industryCharter, let product = pack.newProduct {
+            results.append(try base.rehearseCharter(charter, product: product, title: pack.title,
+                                                    catalog: known, days: observeDays))
         }
         return results
     }

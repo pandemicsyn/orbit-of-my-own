@@ -11,9 +11,9 @@ enum WireTool: String, CaseIterable, Sendable {
 
     private var summary: String {
         switch self {
-        case .observe: "Read public markets, ordinary routes, hulls, shipyard schedules, live news, industries and supported supplier programs."
+        case .observe: "Read public markets, freight, passenger demand, Starliner schedules, hulls, shipyard schedules, live news, industries, workshops, settlement plans, inspection dates, shortages and supported supplier programs."
         case .validate: "Check an open Wire pack against the active catalog. Requires Game Master access or higher."
-        case .simulate: "Compare draft stories, campaigns, original ships, builder changes and series against a copy of the public economy. A design trial compares all refits and a class benchmark. A builder trial compares regional sales, service, parts and used prices. A series replays matched loads. Test every reachable choice, stockouts, starter work, return flights and disruption of approved routes. Use the returned baselineId to retest edits. No future news. Requires Game Master access or higher."
+        case .simulate: "Compare draft stories, campaigns, original ships, builder changes, industrial charters and series against a copy of the public economy. A design trial compares all refits and a class benchmark. A builder trial compares regional sales, service, parts and used prices. A series replays matched loads. Each charter bid assumes funding and tests construction, crew demand, supplies, production and exports on independent copies. Test every reachable choice, stockouts, starter work, return flights and disruption of approved routes. Use the returned baselineId to retest edits. No future news. Requires Game Master access or higher."
         case .propose: "Send one validated pack for in-game review. Only the captain can install it. Requires World Builder access."
         case .commission: "Request one hidden system event from the local generator. The game chooses a scenario and a date. Return only its receipt. Reuse requestId for retries. Requires Game Master access or higher."
         }
@@ -73,6 +73,20 @@ enum WireTool: String, CaseIterable, Sendable {
         return change
     }
 
+    private static var industryCharter: Object {
+        let bid = object([
+            "station": text(64), "name": text(26), "trade": text(46), "installer": text(64),
+            "annualUnits": int(2, 12), "residents": int(12, 96), "unitsIn": int(1, 4),
+            "unitsOut": int(1, 3), "batchesMilliPerDay": int(15, 90)
+        ], required: ["station", "name", "trade", "annualUnits", "residents", "unitsIn", "unitsOut", "batchesMilliPerDay"])
+        var charter = object([
+            "product": text(22), "input": text(64), "supplier": text(64), "buyer": text(64),
+            "cargoUnits": int(1, 3), "basePrice": int(55, 180), "bids": list(bid, max: 2, min: 2)
+        ])
+        charter["description"] = "One permanent new product and two rival workshops. Use empty stories and a fresh namespace of at most 54 characters. Pick a surplus input source, a buyer and two distinct underserved stations with passenger links. Installer defaults to Vesta. The game sets pay and tests starter range. Funding still takes real deliveries."
+        return charter
+    }
+
     private static var pack: Object {
         let string = ["type": "string"]
         let id: Object = ["type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9.-]*$"]
@@ -130,7 +144,7 @@ enum WireTool: String, CaseIterable, Sendable {
         let revision = int(1, 1_000_000)
         return object([
             "schemaVersion": int(1, 1), "namespace": id, "revision": revision, "title": string,
-            "shipDesign": shipDesign, "builderChange": builderChange,
+            "shipDesign": shipDesign, "builderChange": builderChange, "industryCharter": industryCharter,
             "shipLaunch": launch, "stories": list(story, max: 12, min: 0), "campaigns": list(campaign, max: 4, min: 0),
             "assets": list(object(["id": id, "sha256": string, "png": string]), max: 12, min: 0),
             "requires": ["type": "array", "items": object(["namespace": id, "minimumRevision": revision])]

@@ -36,6 +36,7 @@ struct OrbitDocument: Codable, Equatable, Sendable {
     var shipLaunch: ShipLaunch?
     var shipDesign: NewShipDesign?
     var builderChange: BuilderChange?
+    var industryCharter: IndustrialCharter?
 
     var filingCount: Int {
         [shipLaunch != nil, shipDesign != nil, builderChange != nil].filter { $0 }.count
@@ -87,7 +88,7 @@ public struct ContentPin: Codable, Equatable, Sendable, Identifiable {
     public var builderChange: BuilderChange? { document.builderChange }
     public var hasFiling: Bool { document.filingCount > 0 }
     public var headlines: [String] {
-        document.stories.map(\.headline) + campaigns.map(\.title) + (hasFiling ? [title] : [])
+        document.stories.map(\.headline) + campaigns.map(\.title) + (hasFiling || industryCharter != nil ? [title] : [])
     }
     public var campaigns: [Campaign] { document.campaigns ?? [] }
     public var isBundled: Bool { id.hasPrefix("orbit.") }
@@ -181,8 +182,9 @@ extension OrbitDocument {
         guard filingCount <= 1 else {
             throw ContentError("Shipyard", "File each design, series or builder change in its own pack.")
         }
-        guard (1...12).contains(stories.count + (campaigns?.count ?? 0) + filingCount) else {
-            throw ContentError("stories", "Supply 1–12 stories, campaigns and shipyard filings in total.")
+        let items = stories.count + (campaigns?.count ?? 0) + filingCount + (industryCharter == nil ? 0 : 1)
+        guard (1...12).contains(items) else {
+            throw ContentError("stories", "Supply a charter or 1–12 stories, campaigns and shipyard filings.")
         }
         try validateCampaigns(in: catalog)
         guard (assets?.count ?? 0) <= 12 else { throw ContentError("assets", "Use at most 12 illustrations.") }

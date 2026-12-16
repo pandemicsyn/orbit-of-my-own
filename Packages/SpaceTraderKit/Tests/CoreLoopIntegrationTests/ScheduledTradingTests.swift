@@ -53,7 +53,7 @@ struct OrderTestRun {
     }
 
     func sleep(_ seconds: Int64 = 28_800, cap: Int64? = nil) throws -> OfflineReconciliationSummary {
-        let saved = SaveEnvelope(savedAtUnixSeconds: 0, state: state)
+        let saved = SaveEnvelope(savedAtUnixSeconds: 0, state: state, catalog: catalog)
         let copy = try JSONDecoder().decode(SaveEnvelope.self, from: JSONEncoder().encode(saved))
         #expect(saved == copy)
         return try OfflineReconciler(clock: OrderClock(seconds: seconds), maxOfflineGameSeconds: cap)

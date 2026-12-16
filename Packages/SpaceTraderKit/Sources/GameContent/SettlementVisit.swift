@@ -14,6 +14,7 @@ public enum SettlementVisit: String, CaseIterable, Sendable {
     case reduced = "Half shifts"
     case closed = "Closure"
     case reopened = "Reopening"
+    case charter = "The Cold Chain"
 
     public func scenario(seed: UInt64 = 31) throws -> GameScenario {
         var trial = try WorkshopCareer(seed: seed)
@@ -115,9 +116,35 @@ private struct WorkshopCareer {
         try send(.advanceTime(to: opening))
     }
 
+    mutating func openLaboratory() throws {
+        let original = game.catalog
+        let updated = try original.installingContent(GameContent.coldChain(), at: now)
+        try game.initialState.openCharters(from: original, in: updated)
+        game.catalog = updated
+        guard let plant = updated.settlements.values.first(where: { $0.id == "works.gauges.sterile-ice.1" })
+        else { throw Self.missing }
+        try sail(to: needle.station)
+        try sail(to: plant.station)
+        for _ in 0..<5 {
+            try sail(to: plant.feed.origin)
+            try sail(to: plant.station, buying: plant.evidence, units: plant.annualUnits)
+            if state.markets[plant.station]?.settlement?.phase == .funded { break }
+            try send(.advanceTime(to: now.addingDays(SettlementPlan.yearDays)))
+        }
+        try sail(to: needle.station)
+        try sail(to: plant.construction.origin)
+        try run(plant.construction.id)
+        guard let opening = state.markets[plant.station]?.settlement?.nextReview else { throw Self.missing }
+        try send(.advanceTime(to: opening))
+        try run(plant.export.id)
+    }
+
     mutating func play(to visit: SettlementVisit) throws {
-        if visit != .needle { try build(lantern, stoppingAt: visit) }
+        // Start each history with the same two signed jobs so the Wire
+        // calendar, first two arrivals and starting capital agree exactly.
+        try build(lantern, stoppingAt: visit == .needle ? .prospect : visit)
         if [.prospect, .funded, .fitting, .operating].contains(visit) { return }
+        if visit == .charter { return try openLaboratory() }
         try build(needle)
         if visit == .needle || visit == .competing { return }
         try send(.refit(.auxiliaryTank, ship: ship))

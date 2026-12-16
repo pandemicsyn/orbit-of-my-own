@@ -15,7 +15,7 @@ public struct SettlementReport: Identifiable, Sendable {
     public var commission: FreightLane? { phase == .funded ? plan.construction : nil }
     public var currentRequests: [FreightLane] {
         if let commission { return [commission] }
-        return phase.shifts > 0 ? [plan.feed, plan.export] : []
+        return phase.shifts > 0 ? plan.operatingLanes : []
     }
 }
 

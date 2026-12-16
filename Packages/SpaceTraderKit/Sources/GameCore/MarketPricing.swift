@@ -160,7 +160,11 @@ extension MarketState {
         // A shift changes after the old day's receipts have cleared. A
         // projected quote and a long offline interval cross the same dates.
         var market = self
-        while let date = market.settlement?.nextReview, date <= time {
+        while market.settlement != nil {
+            if let first = try market.firstStrain(through: time, catalog: catalog, reservation: reservation, events: events) {
+                market.settlement?.scheduleReview(at: first)
+            }
+            guard let date = market.settlement?.nextReview, date <= time else { break }
             guard date > market.lastUpdatedAt, let plan = catalog.settlements[station] else {
                 throw CommandRejection(.invalidState, "This exchange has an invalid inspection date.")
             }

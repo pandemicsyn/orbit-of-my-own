@@ -1,4 +1,17 @@
 extension GameCatalog {
+    /// Independent freight corrects 1/365 of a deficit per day. Preserve
+    /// at least 20% of each target in steady conditions, including the
+    /// original exchange's own consumption. Storms can still empty a store.
+    static func checkSupplies(_ input: MarketRule, provisions: MarketRule, spares: MarketRule,
+                              consumption: Int, residents: Int, field: String) throws {
+        for (rule, added) in [(input, consumption), (provisions, residents), (spares, residents / 2)] {
+            let draw = Int128(rule.consumptionMilliPerDay) + Int128(added) - Int128(rule.productionMilliPerDay)
+            guard draw * 365 <= Int128(rule.targetStock) * 800 else {
+                throw ContentError(field, "This shift would draw down more than 80% of local reserves. Reduce the workforce or input rate.")
+            }
+        }
+    }
+
     func validateSettlements() throws {
         var ids = Set(industries.map(\.id) + workshops.map(\.id) + projects.values.map(\.id))
         for (port, plan) in settlements {
@@ -15,7 +28,8 @@ extension GameCatalog {
                   line.inputMilliPerDay / line.inputPerBatch >= 2, materials.count == 2,
                   materials.isSubset(of: market.keys), materials.contains(plan.evidence),
                   let stock = market[plan.evidence], (1...10_000).contains(plan.annualUnits),
-                  plan.annualUnits <= stock.targetStock, market[plan.provisions] != nil,
+                  plan.annualUnits <= stock.targetStock, let pantry = market[plan.provisions],
+                  let supplies = market[line.input], let spares = market[build.commodity],
                   !materials.contains(plan.provisions), !materials.contains(build.commodity),
                   plan.provisions != build.commodity, build.destination == port,
                   plan.feed.destination == port, plan.feed.commodity == line.input,
@@ -26,10 +40,13 @@ extension GameCatalog {
                   } }),
                   !workshops.contains(where: { $0.station == port && !materials.isDisjoint(with: [$0.recipe.input, $0.recipe.output]) })
             else { throw invalid }
+            try Self.checkSupplies(supplies, provisions: pantry, spares: spares, consumption: line.inputMilliPerDay,
+                                   residents: plan.residents, field: plan.id)
+            if let lane = plan.canteen, lane.destination != port || lane.commodity != plan.provisions { throw invalid }
             if let project = projects[port], !materials.isDisjoint(with: [project.production.input, project.production.output]) {
                 throw invalid
             }
-            if let host = industries.first(where: { $0.station == port }) {
+            if let host = industries.first(where: { $0.station == port }), !materials.isDisjoint(with: [host.input, host.output]) {
                 guard plan.parent == host.id, host.input == line.input, host.output == line.output,
                       host.unitsIn == line.inputPerBatch, host.unitsOut == line.outputPerInput else { throw invalid }
             } else if plan.parent != nil { throw invalid }
@@ -70,12 +87,16 @@ private extension SettlementProgress {
               (0...Self.salesLimit).contains(localSales), (0...Self.salesLimit).contains(rivalSales),
               phase.shifts > 0 || (localSales == 0 && rivalSales == 0),
               phase.shifts == 0 || openings > 0, phase != .closed || openings > 0,
+              date >= .zero, issued >= .zero,
               periods.count <= SettlementPlan.windowYears, (since == nil) == periods.isEmpty else { return false }
         if let start = since {
             guard start >= issued, start <= date else { return false }
+            if let closure = history.last(where: { $0.phase == .closed }), closure.at > start { return false }
+            let evidenceDate = phase.collecting ? date : history.last(where: { $0.phase == .funded })?.at ?? date
+            guard evidenceDate >= start else { return false }
             var previous = -1
             for period in periods {
-                guard period.year > previous, period.year <= year(at: date), (1...plan.annualUnits).contains(period.units)
+                guard period.year > previous, period.year <= year(at: evidenceDate), (1...plan.annualUnits).contains(period.units)
                 else { return false }
                 previous = period.year
             }
@@ -83,27 +104,52 @@ private extension SettlementProgress {
                   (periods.filter { $0.units == plan.annualUnits }.count >= yearsNeeded) != phase.collecting else { return false }
         } else if phase != .closed { return false }
         if let receipt = built {
+            // Voyage receipts eventually rotate out. Bound the surviving bill
+            // by the same contract, including every possible personal premium.
             guard receipt.at >= issued, receipt.at <= date, receipt.quantity == plan.construction.quantity,
-                  receipt.credits > 0 else { return false }
+                  let highest = FreightOffer(lane: plan.construction, time: .zero, premiums: FreightPremium.allCases),
+                  (plan.construction.payment...highest.payout(at: .zero)).contains(receipt.credits)
+            else { return false }
+            if let install = history.last(where: { $0.phase == .fitting }), install.at != receipt.at { return false }
             if phase == .fitting {
                 guard history.last?.at == receipt.at, nextReview == receipt.at.addingDays(SettlementPlan.installationDays)
                 else { return false }
             } else if receipt.at.addingDays(SettlementPlan.installationDays) > date { return false }
         }
         if let opening = firstOpening {
-            guard opening >= issued, opening <= date, opening <= (history.last?.at ?? .zero) else { return false }
+            guard opening >= issued, opening <= date, opening <= (history.last?.at ?? .zero),
+                  let receipt = built else { return false }
+            let newest = receipt.at.addingDays(SettlementPlan.installationDays)
+            if phase == .fitting {
+                guard opening < receipt.at else { return false }
+            } else {
+                guard openings == 1 ? opening == newest : opening < newest else { return false }
+                if let last = history.last(where: { $0.cause == .opening }), last.at != newest { return false }
+            }
         }
         if let review = nextReview {
             guard review > date, review <= date.addingDays(SettlementPlan.yearDays),
                   phase == .fitting || phase.shifts > 0 else { return false }
+            if phase == .watch || phase == .reduced {
+                guard history.last?.at.addingDays(SettlementPlan.yearDays) == review else { return false }
+            }
         } else if phase == .fitting || ((phase == .watch || phase == .reduced) && date.elapsedSeconds != .max)
                     || localSales > 0 || rivalSales > 0 { return false }
+        if history.count < Self.historyLimit, !history.isEmpty, history.first?.phase != .funded { return false }
         var prior: Notice?
         for event in history {
             guard event.at >= issued, event.at <= date, event.at >= (prior?.at ?? .zero),
                   (0...Self.salesLimit).contains(event.localSales), (0...Self.salesLimit).contains(event.rivalSales)
             else { return false }
             let from = prior?.phase
+            if from == .watch || from == .reduced {
+                guard prior?.at.addingDays(SettlementPlan.yearDays) == event.at else { return false }
+            }
+            if event.cause == .competition {
+                guard event.rivalSales >= event.localSales + SettlementPlan.exportMargin else { return false }
+            } else if event.cause == .shortage || event.cause == .surplus || event.cause == .recovery {
+                guard event.rivalSales < event.localSales + SettlementPlan.exportMargin else { return false }
+            } else if event.localSales != 0 || event.rivalSales != 0 { return false }
             switch (event.phase, event.cause) {
             case (.funded, .imports):
                 if let from, from != .closed { return false }

@@ -23,18 +23,26 @@ struct SettlementTests {
     @Test(arguments: SettlementVisit.allCases)
     func playableCareerRestoresEachMilestone(_ visit: SettlementVisit) throws {
         let game = try OrderTestRun(at: visit)
-        let target = visit == .needle ? needle : lantern
+        let target = visit == .charter ? StationID(rawValue: "station.earth-luna-gateway") : visit == .needle ? needle : lantern
         let progress = try #require(game.state.markets[target]?.settlement)
         let phase: SettlementProgress.Phase = switch visit {
         case .prospect: .prospect
         case .funded: .funded
         case .fitting: .fitting
-        case .operating, .needle, .competing, .reopened: .operating
+        case .operating, .needle, .competing, .reopened, .charter: .operating
         case .warning: .watch
         case .reduced: .reduced
         case .closed: .closed
         }
         #expect(progress.phase == phase)
+        if visit == .charter {
+            let lab = try #require(game.catalog.settlements[target])
+            #expect(game.state.markets[lantern]?.settlement?.phase == .operating)
+            #expect(game.state.player.currentStation == lab.export.destination)
+            #expect(game.state.ledger.latest?.manifest.contract?.lane.id == lab.export.id)
+            #expect(game.state.ledger.latest?.manifest.contract?.commodity == lab.recipe.output)
+            #expect(progress.localSales > 0)
+        }
         if visit == .reopened { #expect(progress.openings == 2) }
         if visit == .competing { #expect(game.state.markets[needle]?.settlement?.phase == .operating) }
         #expect(try game.sleep(0).state == game.state)
@@ -133,11 +141,93 @@ struct SettlementTests {
         let sheet = try #require(live.state.settlementReports(catalog: live.catalog).first { $0.id == plan.id })
         #expect(sheet.shift?.outputMilli == 110)
         #expect(sheet.shift?.inputMilli == 880)
-        #expect(sheet.residents == 84)
+        #expect(sheet.residents == 72)
         #expect(try live.state.pricing(at: lantern, for: plan.recipe.input, catalog: live.catalog).pressureMilliPerDay < 0)
         let ordinary = try #require(live.catalog.stations[lantern]?.marketRules[plan.provisions])
         #expect(open.baseRule(ordinary, for: plan.provisions, in: live.catalog).consumptionMilliPerDay ==
                 ordinary.consumptionMilliPerDay + plan.residents)
+    }
+
+    @Test func aDistantSupplyShockStartsAnInspectionEvenWithoutATrade() throws {
+        let game = try OrderTestRun(at: .operating)
+        let plan = try #require(game.catalog.settlements[lantern])
+        let original = try #require(game.state.markets[lantern])
+        let settled = try original.advanced(to: game.now.addingDays(800), catalog: game.catalog)
+        #expect(settled.settlement?.nextReview == nil)
+        let start = settled.lastUpdatedAt
+        let outage = WorldEvent(id: "long-strike", kind: .strike, scope: .station, headline: "Pits shut down",
+                                report: "No ore.", update: "Still closed.", resolution: "Pits reopened.", intensity: nil,
+                                announcedAt: start, startsAt: start, recoversAt: start.addingDays(2_100),
+                                endsAt: start.addingDays(2_200),
+                                impacts: [.init(lantern, plan.recipe.input, supply: -750, demand: 750)])
+        let whole = try settled.advanced(to: start.addingDays(1_600), catalog: game.catalog, events: [outage])
+        var split = settled
+        for i in 1...160 {
+            split = try split.advanced(to: start.addingDays(i * 10), catalog: game.catalog, events: [outage])
+        }
+        #expect(whole == split)
+        let result = try #require(whole.settlement)
+        #expect(result.phase == .closed)
+        #expect(result.history.suffix(3).allSatisfy { $0.cause == .shortage })
+        let warning = try #require(result.history.first { $0.phase == .watch })
+        #expect(warning.at > start.addingDays(365))
+        let before = try settled.advanced(to: start.addingDays(310), catalog: game.catalog, events: [outage])
+        let saved = try before.advanced(to: start.addingDays(2_100), catalog: game.catalog)
+        #expect(saved.settlement?.phase == .operating)
+    }
+
+    @Test func theCanteenBuysActualFoodOnlyWhileTheShiftsRun() throws {
+        let game = try OrderTestRun(at: .operating)
+        let plan = try #require(game.catalog.settlements[lantern])
+        let contract = try #require(plan.canteen)
+        var sample = game.state
+        sample.markets[lantern]?.listings[plan.provisions] = .init(stock: 5)
+        let dock = sample.publicDock(at: contract.origin, catalog: game.catalog)
+        #expect(dock.board.offers.contains { $0.lane == contract })
+        let starters = game.catalog.hullsByPrice.filter { $0.tier == .starter }
+        var served = false
+        for day in stride(from: 0, through: 365, by: 30) where !served {
+            var opportunity = sample
+            try opportunity.advanceMarkets(to: sample.currentTime.addingDays(day), catalog: game.catalog)
+            for hull in starters {
+                guard let (quote, arrival) = opportunity.trial(hull, budget: 1_600, lane: contract, catalog: game.catalog),
+                      quote.net > 0, quote.canReturn else { continue }
+                #expect(arrival.ledger.latest?.manifest.contract?.lane.id == contract.id)
+                let other = try opportunity.markets[lantern]?.advanced(to: arrival.currentTime, catalog: game.catalog,
+                                                                     events: opportunity.liveEvents)
+                let before = try #require(other?.listings[plan.provisions]?.stockMilli)
+                let after = try #require(arrival.markets[lantern]?.listings[plan.provisions]?.stockMilli)
+                #expect(after == before + contract.quantity * 1_000)
+                served = true
+                break
+            }
+        }
+        #expect(served)
+        let closed = try OrderTestRun(at: .closed)
+        #expect(closed.state.withdrawn(contract, catalog: closed.catalog))
+        let empty = closed.state.publicDock(at: contract.origin, catalog: closed.catalog)
+        #expect(!empty.board.offers.contains { $0.lane.id == contract.id })
+    }
+
+    @Test func onlyRepeatedInspectionsMoveWhenSkippingAWeatherCycle() throws {
+        var whole = try OrderTestRun(at: .competing)
+        let opening = whole.state.markets[needle]?.settlement?.firstOpening
+        var split = whole
+        let end = whole.now.addingDays(1_023_800)
+        try whole.send(.advanceTime(to: end))
+        while split.now < end {
+            try split.send(.advanceTime(to: min(end, split.now.addingDays(60_000))))
+        }
+        #expect(split.state == whole.state)
+        #expect(whole.state.markets[needle]?.settlement?.firstOpening == opening)
+        let far = GameTime(elapsedSeconds: .max)
+        try whole.send(.advanceTime(to: far))
+        try split.send(.advanceTime(to: .init(elapsedSeconds: .max / 2)))
+        try split.send(.advanceTime(to: far))
+        #expect(split.state == whole.state)
+        #expect(try whole.state.restored(in: whole.catalog) == whole.state)
+        #expect(whole.state.markets[needle]?.settlement?.firstOpening == opening)
+        #expect(whole.state.markets.values.allSatisfy { ($0.settlement?.history.count ?? 0) <= SettlementProgress.historyLimit })
     }
 
     @Test func oneBadYearCanRecoverAndOnlyThreeConsecutiveLossesShutterThePlant() throws {
@@ -152,7 +242,7 @@ struct SettlementTests {
         #expect(game.state.markets[lantern]?.settlement?.history.last?.cause == .recovery)
         let reduced = try OrderTestRun(at: .reduced)
         let half = try #require(reduced.state.settlementReports(catalog: reduced.catalog).first { $0.plan.station == lantern })
-        #expect(half.residents == 42)
+        #expect(half.residents == 36)
         #expect(half.shift?.outputMilli == 55)
         let closed = try OrderTestRun(at: .closed)
         let plant = try #require(closed.state.markets[lantern]?.settlement)
@@ -213,9 +303,22 @@ struct SettlementTests {
         #expect(lost.state.withdrawn(plan.export, catalog: game.catalog))
     }
 
+    @Test func aWarningMustMatchTheLostOrdersAndTheAnnouncedReview() throws {
+        let game = try OrderTestRun(at: .warning)
+        let progress = try #require(game.state.markets[lantern]?.settlement)
+        let warning = try #require(progress.history.last)
+        var early = game
+        early.state.markets[lantern]?.settlement?.nextReview = warning.at.addingDays(1)
+        #expect(throws: OfflineReconciliationError.self) { try early.sleep() }
+        var forged = game
+        forged.state.markets[lantern]?.settlement?.history[progress.history.count - 1] = .init(
+            at: warning.at, phase: .watch, cause: .competition, localSales: 3, rivalSales: 2)
+        #expect(throws: OfflineReconciliationError.self) { try forged.sleep() }
+    }
+
     @Test func damagedProgressCannotGrantProductionOrRepeatAConstructionPayment() throws {
         let fixture = try OrderTestRun(at: .operating)
-        for edit in 0..<6 {
+        for edit in 0..<8 {
             var bad = fixture
             switch edit {
             case 0: bad.state.markets[lantern]?.settlement?.built = nil
@@ -223,6 +326,8 @@ struct SettlementTests {
             case 2: bad.state.markets[lantern]?.settlement?.periods = []
             case 3: bad.state.markets[lantern]?.settlement?.history = []
             case 4: bad.state.markets[lantern]?.settlement?.openings = Int.max
+            case 5: bad.state.markets[lantern]?.settlement?.firstOpening = fixture.now.addingDays(-1)
+            case 6: bad.state.markets[lantern]?.settlement?.since = fixture.now
             default: bad.state.markets[lantern]?.settlement = nil
             }
             #expect(throws: OfflineReconciliationError.self) { try bad.sleep() }

@@ -514,6 +514,7 @@ struct FreightJobsView: View {
                     if let plan = job.best {
                         Button("Preview flight") { dock.plan(PlannerIntent(plan)) }
                             .buttonStyle(StationKeyStyle(height: 46))
+                            .accessibilityIdentifier("job.preview")
                     }
                     Button("Load \(purchase.quantity) · \(purchase.total.credits)") {
                         dock.send(.buy(commodity: purchase.commodity, quantity: purchase.quantity,

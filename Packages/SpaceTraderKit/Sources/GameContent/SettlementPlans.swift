@@ -8,7 +8,7 @@ extension ShippingNetwork {
             ceres: SettlementPlan(
                 "lantern.tools", "Lantern Toolworks", trade: "Cast pump heads", at: ceres, rival: mars,
                 recipe: .init(input: ore, output: machinery, inputMilliPerDay: 880, outputPerInput: 1, inputPerBatch: 8),
-                evidence: machinery, annualUnits: 2, residents: 84, provisions: food,
+                evidence: machinery, annualUnits: 2, residents: 72, provisions: food,
                 construction: FreightLane("Lantern · Kiln bearings", id: "lantern.kiln", from: vesta, to: ceres,
                                          cargo: .bearings, quantity: 3, payment: 1_565, days: 205,
                                          earlyDays: 115, earlyBonus: 135, priorityDays: 64, priorityBonus: 285),
@@ -18,12 +18,15 @@ extension ShippingNetwork {
                 export: FreightLane("Lantern · Pump heads", id: "lantern.pumps", from: ceres, to: callisto,
                                     cargo: machinery, quantity: 3, reserve: 105, payment: 2_150, days: 326,
                                     earlyDays: 180, earlyBonus: 250, priorityDays: 105, priorityBonus: 540),
+                canteen: FreightLane("Lantern · Canteen stores", id: "lantern.stores", from: earth, to: ceres,
+                                     cargo: food, quantity: 8, payment: 1_920, days: 240,
+                                     earlyDays: 125, earlyBonus: 260, priorityDays: 72, priorityBonus: 490),
                 substitutes: ["tunnel-pumps", "crusher-relining", "quiet.cutters"]
             ),
             mars: SettlementPlan(
                 "needle.hall", "Needle Hall", trade: "Printed pump heads", at: mars, rival: ceres,
                 parent: "arcadia.works",
-                recipe: .init(input: ore, output: machinery, inputMilliPerDay: 165, outputPerInput: 1, inputPerBatch: 3),
+                recipe: .init(input: ore, output: machinery, inputMilliPerDay: 132, outputPerInput: 1, inputPerBatch: 3),
                 evidence: ore, annualUnits: 10, residents: 60, provisions: food,
                 construction: FreightLane("Needle Hall · Print bed", id: "needle.bed", from: vesta, to: mars,
                                          cargo: .bearings, quantity: 3, payment: 1_490, days: 188,

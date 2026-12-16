@@ -60,6 +60,7 @@ struct WireLibrary: View {
     let store: GameStore
     var readCampaign: ((String) -> Void)? = nil
     var readProduction: ((String) -> Void)? = nil
+    var readWorks: ((String) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var picking = false
     @State private var review: PackReview?
@@ -102,6 +103,16 @@ struct WireLibrary: View {
                         if !store.catalog.currentPacks.contains(where: { $0.id == "arcadia.family" }) {
                             familyBusiness
                         }
+                        if !store.catalog.currentPacks.contains(where: { $0.id == "gauges.sterile-ice" }),
+                           !store.catalog.settlements.keys.contains(where: {
+                               ["station.earth-luna-gateway", "station.mercury-helios-forge"].contains($0.rawValue)
+                           }) {
+                            sampleFiling("The Cold Chain", id: "ice", section: "Industrial charter",
+                                         description: "Two labs compete for Venus’s sterile ice contract. Review their bids and the new trade in water.",
+                                         data: GameContent.coldChain) {
+                                CommodityIcon(id: .init(rawValue: "commodity.gauges.sterile-ice"), size: 58)
+                            }
+                        }
                         if store.catalog.hulls[ShipHullID(rawValue: "hull.caravel")]?.canFileSeries(on: store.state.currentTime) == true,
                            !store.catalog.currentPacks.contains(where: { $0.id == "meridian.caravel" }) {
                             sampleFiling("Last of the Line", id: "caravel",
@@ -131,6 +142,10 @@ struct WireLibrary: View {
                                 Spacer()
                                 if pin.isBundled {
                                     InstrumentLabel("Built in", tone: PortPalette.instrumentBlue)
+                                } else if let first = pin.industryCharter?.bids.first,
+                                          let plan = store.catalog.settlements[first.port] {
+                                    Button("View in Works") { readWorks?(plan.id) }
+                                        .buttonStyle(.plain).foregroundStyle(PortPalette.brass)
                                 } else if pin.hasFiling && pin.headlines.count == 1 {
                                     Button("View in Yards") { readProduction?(pin.id) }
                                         .buttonStyle(.plain).foregroundStyle(PortPalette.brass)
@@ -210,7 +225,7 @@ struct WireLibrary: View {
         }
     }
 
-    private func sampleFiling(_ title: String, id: String, description: String,
+    private func sampleFiling(_ title: String, id: String, section: String = "Shipyard bulletin", description: String,
                               data: @escaping () throws -> Data, @ViewBuilder drawing: () -> some View) -> some View {
         Button {
             receipt = nil
@@ -221,7 +236,7 @@ struct WireLibrary: View {
             HStack(spacing: 12) {
                 drawing().frame(width: 102, height: 65).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 5) {
-                    InstrumentLabel("Shipyard bulletin", tone: PortPalette.instrumentBlue)
+                    InstrumentLabel(section, tone: PortPalette.instrumentBlue)
                     Text(title).font(.headline)
                     Text(description).font(.callout).foregroundStyle(PortPalette.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
@@ -255,6 +270,9 @@ struct WireLibrary: View {
                             $0.source.namespace == review.pin.id && $0.source.revision == review.pin.revision
                         }) {
                             readCampaign?(run.id)
+                        } else if let first = review.pin.industryCharter?.bids.first,
+                                  let plan = review.candidate.settlements[first.port] {
+                            readWorks?(plan.id)
                         } else if review.pin.hasFiling {
                             readProduction?(review.pin.id)
                         }
@@ -295,6 +313,9 @@ struct WireLibrary: View {
             if let previous = review.previous {
                 Text("Replaces revision \(previous) for future stories. Existing reports keep their original terms.")
                     .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            }
+            if let charter = review.pin.industryCharter, let item = review.pin.newProduct {
+                CharterReview(charter: charter, item: item, catalog: review.candidate)
             }
             if let draft = review.pin.shipLaunch,
                let line = review.candidate.shipProductions.first(where: { $0.id == review.pin.id }),
@@ -361,5 +382,44 @@ struct WireLibrary: View {
         failure = nil
         do { try store.setContent(namespace, enabled: enabled) }
         catch { failure = error.localizedDescription }
+    }
+}
+
+/// Put the lasting market change next to the approval control. A filing
+/// introduces stock everywhere. Its two bids have yet to earn a single shift.
+struct CharterReview: View {
+    let charter: IndustrialCharter
+    let item: CommodityID
+    let catalog: GameCatalog
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                CommodityIcon(id: item, size: 50)
+                VStack(alignment: .leading, spacing: 4) {
+                    InstrumentLabel("Permanent market", tone: PortPalette.brass)
+                    Text(charter.product).font(.headline)
+                    Text("\(charter.cargoUnits) hold units   ·   \(charter.basePrice) cr base price")
+                        .font(.callout.monospacedDigit()).foregroundStyle(PortPalette.secondaryInk)
+                }
+            }
+            Text("All \(catalog.stations.count) exchanges will stock \(charter.product). The charter stays with this captain and can’t be disabled or replaced.")
+            Text("Both teams want the supply contract at \(catalog.portName(charter.customer)). Bring \(catalog.good(charter.feedstock).lowercased()) from \(catalog.portName(charter.source)) to a site running short in three of four years. Each team still needs a separate installation.")
+                .foregroundStyle(PortPalette.secondaryInk)
+            ForEach(charter.bids, id: \.station) { bid in
+                if let site = catalog.settlements[bid.port] {
+                    DockRule()
+                    InstrumentLabel(catalog.portName(bid.port), tone: PortPalette.instrumentBlue)
+                    Text(bid.name + " · " + bid.trade).font(.headline)
+                    Text("\(bid.annualUnits) units per year to qualify. Collect the bearing order at \(catalog.portName(site.construction.origin)).")
+                    Text("\(bid.residents) residents   ·   \(bid.unitsIn) × \(catalog.good(charter.feedstock)) → \(bid.unitsOut) × \(charter.product) per batch")
+                        .font(.callout.monospacedDigit()).foregroundStyle(PortPalette.secondaryInk)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(14)
+        .background(PortPalette.instrument, in: ClippedPlate())
+        .overlay { ClippedPlate().stroke(PortPalette.seam) }
     }
 }

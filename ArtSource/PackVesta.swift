@@ -12,7 +12,7 @@ guard let source = CGImageSourceCreateWithURL(atlas as CFURL, nil),
     fatalError("Expected the original Vesta inspection sheet")
 }
 
-func pack(_ id: String, width: Int, height: Int, count: Int) {
+func pack(_ crate: CGImage, _ id: String, width: Int, height: Int, count: Int) {
     let name = id.replacingOccurrences(of: ".", with: "_")
     let file = root.appendingPathComponent("SpaceTrader/Assets.xcassets/\(id).imageset/\(name).png")
     let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
@@ -28,5 +28,14 @@ func pack(_ id: String, width: Int, height: Int, count: Int) {
     precondition(CGImageDestinationFinalize(writer))
 }
 
-pack("commodity.bearings.icon", width: 32, height: 32, count: 1)
-pack("port.dock.bearings", width: 720, height: 274, count: 2)
+pack(crate, "commodity.bearings.icon", width: 32, height: 32, count: 1)
+pack(crate, "port.dock.bearings", width: 720, height: 274, count: 2)
+
+let caseFile = root.appendingPathComponent("ArtSource/GeneratedSources/charter_cargo_source.png")
+guard let raw = CGImageSourceCreateWithURL(caseFile as CFURL, nil),
+      let image = CGImageSourceCreateImageAtIndex(raw, 0, nil), image.width == 1254, image.height == 1254,
+      let insulated = image.cropping(to: CGRect(x: 0, y: 277, width: 1254, height: 760)) else {
+    fatalError("Expected the sealed exchange case")
+}
+pack(insulated, "commodity.charter.icon", width: 32, height: 32, count: 1)
+pack(insulated, "port.dock.charter", width: 720, height: 274, count: 2)

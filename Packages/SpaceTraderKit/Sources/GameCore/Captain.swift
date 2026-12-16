@@ -60,7 +60,7 @@ public struct CaptainLicense: Codable, Equatable, Sendable {
 
 /// Each component is applied to the original base pay. The resulting
 /// premium and its reasons stay on the contract through settlement.
-public enum FreightPremium: String, Codable, Sendable {
+public enum FreightPremium: String, Codable, Sendable, CaseIterable {
     case minersRate, courierRate, regular
 
     public var percent: Int {

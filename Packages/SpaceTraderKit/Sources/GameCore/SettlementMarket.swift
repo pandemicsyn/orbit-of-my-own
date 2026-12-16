@@ -33,6 +33,30 @@ extension MarketState {
         return plan.residents * progress.phase.shifts / 100
     }
 
+    /// A long strike or a flood of imports can put an idle shop under
+    /// pressure without a player trade. Find the first bad midnight in the
+    /// very same physical production run as a watch or a market quote.
+    /// No annual polling is needed once a warehouse reaches steady state.
+    func firstStrain(through date: GameTime, catalog: GameCatalog, reservation: FreightOffer?,
+                     events: [WorldEvent]) throws -> GameTime? {
+        guard settlement?.phase == .operating, settlement?.nextReview == nil,
+              lastUpdatedAt.elapsedSeconds / CoreLoopCommandHandler.gameDaySeconds < date.elapsedSeconds / CoreLoopCommandHandler.gameDaySeconds,
+              let plan = catalog.settlements[station], let rules = catalog.stations[station]?.marketRules,
+              let source = rules[plan.recipe.input], let storage = rules[plan.recipe.output],
+              let line = productionLines(in: catalog).first(where: { $0.output == plan.recipe.output })
+        else { return nil }
+        var first: GameTime?
+        var probe = self
+        try probe.advanceProduction(line, through: date, catalog: catalog, reservation: reservation, events: events) { at, item, stock in
+            guard first == nil else { return }
+            if (item == line.input && stock.stock < source.targetStock / 12) ||
+               (item == line.output && stock.stock >= storage.storageCapacity * 9 / 10) {
+                first = at
+            }
+        }
+        return first
+    }
+
     mutating func review(_ plan: SettlementPlan, in catalog: GameCatalog) throws {
         guard let warehouse = catalog.stations[station]?.marketRules, var progress = settlement,
               let source = listings[plan.recipe.input], let product = listings[plan.recipe.output],
@@ -89,6 +113,9 @@ extension GameState {
             let phase = markets[lane.destination]?.settlement?.phase ?? .prospect
             if lane.id == plan.construction.id && phase != .funded {
                 return "\(plan.name) has no open installation order."
+            }
+            if lane.id == plan.canteen?.id && phase.shifts == 0 {
+                return "\(plan.name) has closed its canteen."
             }
             if lane.id == plan.feed.id && phase.shifts == 0 {
                 return "\(plan.name) is off shift. Its feed order has closed."

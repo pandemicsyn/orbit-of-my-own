@@ -252,7 +252,7 @@ extension GameState {
     package func restored(in catalog: GameCatalog) throws -> GameState {
         try catalog.validateFreight()
         guard !catalog.contentPacks.contains(where: { ($0.announcedAt ?? .zero) > currentTime }) else {
-            throw CommandRejection(.invalidState, "A ship announcement is dated after this checkpoint.")
+            throw CommandRejection(.invalidState, "A filing is dated after this checkpoint.")
         }
         var copy = self
         try copy.openMarkets(in: catalog)

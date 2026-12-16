@@ -231,12 +231,20 @@ extension GameState {
 
     /// Compare the same public board at every port. No private mail, bonus
     /// rates, prior cargo, passenger names or unannounced jobs are reported.
-    private func publicPostings(catalog: GameCatalog) -> [FreightLane] {
+    /// Survey like-for-like public work without a career's private buyer
+    /// allocation or that captain's already booked passenger parties.
+    package func publicDock(at port: StationID, catalog: GameCatalog) -> Self {
         var state = self
         state.captain = nil
-        return catalog.stations.keys.sorted { $0.rawValue < $1.rawValue }.flatMap { port in
-            state.player.currentStation = port
-            return FreightBoard.posted(for: state, catalog: catalog).offers.filter { $0.eventID == nil }.map(\.lane)
+        state.ledger = VoyageLedger()
+        state.player.currentStation = port
+        state.board = .posted(for: state, catalog: catalog)
+        return state
+    }
+
+    private func publicPostings(catalog: GameCatalog) -> [FreightLane] {
+        catalog.stations.keys.sorted { $0.rawValue < $1.rawValue }.flatMap { port in
+            publicDock(at: port, catalog: catalog).board.offers.filter { $0.eventID == nil }.map(\.lane)
         }
     }
 }

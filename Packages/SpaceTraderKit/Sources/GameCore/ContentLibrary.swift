@@ -17,9 +17,10 @@ public extension GameCatalog {
 
     func installingContent(_ data: Data, at now: GameTime = .zero) throws -> Self {
         var pin = try ContentPin(data)
-        if pin.hasFiling { pin.announcedAt = now }
+        if pin.hasFiling || pin.industryCharter != nil { pin.announcedAt = now }
         guard !pin.isBundled else { throw ContentError("namespace", "The orbit namespace belongs to the game.") }
         let candidate = try adding(pin)
+        if let charter = pin.industryCharter { try candidate.certifyCharter(charter) }
         if pin.shipDesign != nil, !shipIntroductions.contains(where: { $0.id == pin.id }),
            let introduction = candidate.shipIntroductions.first(where: { $0.id == pin.id }) {
             try candidate.certifyDesign(introduction)
@@ -31,6 +32,9 @@ public extension GameCatalog {
         var pins = contentPacks
         guard let current = currentPacks.first(where: { $0.id == namespace }), !current.isBundled,
               let index = pins.firstIndex(of: current) else { throw ContentError("namespace", "Unknown or built-in pack.") }
+        guard current.industryCharter == nil else {
+            throw ContentError("industryCharter", "The charter is permanent. Its products and workshops belong to this career.")
+        }
         pins[index].enabled = enabled
         return try resolving(pins)
     }
@@ -66,6 +70,7 @@ extension GameCatalog {
         var copy = self
         // Restore the unmodified factory catalog before replaying permanent
         // filings. A previously resolved catalog is also a valid input.
+        copy.removeCharters()
         copy.hulls = hulls.filter { !$0.value.isSuccessor && $0.value.introduction == nil }
         for id in copy.hulls.keys {
             copy.hulls[id]?.production = nil
@@ -91,9 +96,17 @@ extension GameCatalog {
                 throw ContentError(pin.id, "Invalid built-in pack.")
             }
             latest[pin.id] = pin
-            guard pin.hasFiling == (pin.announcedAt != nil), (pin.announcedAt ?? .zero) >= .zero else {
-                throw ContentError(pin.id, "Missing or unexpected shipyard announcement date.")
+            guard (pin.hasFiling || pin.industryCharter != nil) == (pin.announcedAt != nil), (pin.announcedAt ?? .zero) >= .zero else {
+                throw ContentError(pin.id, "Missing or unexpected filing date.")
             }
+        }
+
+        // Verify every payload before allocating a new listing. A story can
+        // refer to a charter regardless of its namespace's sort position.
+        let charters = ordered.filter { $0.industryCharter != nil }
+        for pin in charters { try copy.registerCharter(pin) }
+        if !charters.isEmpty { try copy.validateFreight() }
+        for pin in ordered {
             let stories = try pin.document.compile(in: copy)
             if pin.enabled { compiled.append(contentsOf: stories) }
         }

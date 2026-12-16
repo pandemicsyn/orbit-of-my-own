@@ -219,6 +219,10 @@ struct WireView: View {
                 selected = id
                 channel = .yards
                 showingLibrary = false
+            }, readWorks: { id in
+                selected = id
+                channel = .works
+                showingLibrary = false
             })
         }
         .selectionSound(selected)

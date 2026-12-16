@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "namespace": "gauges.sterile-ice",
+  "revision": 1,
+  "title": "The Cold Chain",
+  "stories": [],
+  "industryCharter": {
+    "product": "Sterile Ice",
+    "cargoUnits": 2,
+    "basePrice": 104,
+    "input": "commodity.water",
+    "supplier": "station.venus-aerostat-exchange",
+    "buyer": "station.venus-aerostat-exchange",
+    "bids": [
+      {
+        "station": "station.earth-luna-gateway",
+        "name": "Mare Frigoris",
+        "trade": "Vacuum-frozen ampoules",
+        "annualUnits": 5,
+        "residents": 48,
+        "unitsIn": 2,
+        "unitsOut": 1,
+        "batchesMilliPerDay": 62
+      },
+      {
+        "station": "station.mercury-helios-forge",
+        "name": "Umbra Water Lab",
+        "installer": "station.earth-luna-gateway",
+        "trade": "Cold-trap crystallization",
+        "annualUnits": 4,
+        "residents": 36,
+        "unitsIn": 1,
+        "unitsOut": 1,
+        "batchesMilliPerDay": 54
+      }
+    ]
+  }
+}

@@ -248,15 +248,10 @@ struct CommodityIcon: View {
     var size: CGFloat = 40
 
     var body: some View {
-        Group {
-            if let asset = AssetManifest.commodityIcons[id] {
-                Image(asset.rawValue).resizable().interpolation(.none).scaledToFit()
-            } else {
-                Image(systemName: "shippingbox.fill").foregroundStyle(PortPalette.instrumentBlue)
-            }
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        let asset = AssetManifest.commodityIcons[id] ?? AssetManifest.charterIcon
+        Image(asset.rawValue).resizable().interpolation(.none).scaledToFit()
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 

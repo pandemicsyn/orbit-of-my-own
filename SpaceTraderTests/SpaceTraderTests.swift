@@ -1590,6 +1590,44 @@ extension SpaceTraderTests {
     }
 
     @Test @MainActor
+    func theInstallationArrivesOfflineOnceAndTheWireKeepsTheWorksHistory() throws {
+        let example = try SettlementVisit.funded.scenario()
+        let store = GameStore(scenario: example, repository: nil, clock: FixedClock(now: 0))
+        let works = try #require(store.works.first { $0.commission != nil })
+        let tender = try #require(works.commission)
+        #expect(tender.origin == store.state.player.currentStation)
+        let job = try #require(store.forecasts.jobs.first { $0.offer.lane.id == tender.id })
+        let plan = try #require(job.best)
+        let ship = try #require(store.state.player.activeShip)
+        #expect(store.send(.schedule(.route([ScheduledLeg(plan: plan)]), ship: ship)).wasAccepted)
+        let ticket = try #require(store.state.activeJourney)
+        let envelope = SaveEnvelope(savedAtUnixSeconds: 0, state: store.state, catalog: store.catalog)
+        let repo = MemoryRepository(loadResult: .loaded(envelope))
+        let wall = FixedClock(now: 28_800)
+        let morning = GameStore(scenario: GameContent.newCareer, repository: repo, clock: wall)
+        #expect(morning.arrivalSummary?.station == tender.destination)
+        let fitting = try #require(morning.worksBulletin)
+        #expect(fitting.phase == .fitting)
+        #expect(fitting.progress.built?.at == ticket.arrivesAt)
+        #expect(fitting.progress.built?.credits == morning.state.ledger.latest?.deliveryPayment)
+        #expect(morning.persistenceNotice?.message.contains("Lantern Toolworks · Fitting out") == true)
+        #expect(morning.state.isPaused)
+        repo.loadResult = .loaded(try #require(repo.savedEnvelope))
+        let again = GameStore(scenario: GameContent.newCareer, repository: repo, clock: wall)
+        #expect(again.state == morning.state && again.persistenceNotice == nil)
+        #expect(again.send(.setPaused(false)).wasAccepted)
+        let opening = try #require(fitting.progress.nextReview)
+        #expect(again.send(.advanceTime(to: opening)).wasAccepted)
+        #expect(again.worksNews(since: morning.state)?.contains("Full shifts") == true)
+        #expect(again.worksBulletin?.id == works.id)
+        #expect(again.send(.advanceTime(to: opening.addingDays(181))).wasAccepted)
+        #expect(again.worksBulletin == nil)
+        let report = try #require(again.works.first { $0.id == works.id })
+        #expect(report.progress.history.map(\.phase) == [.funded, .fitting, .operating])
+        #expect(report.currentRequests.contains { $0.commodity == works.plan.provisions })
+    }
+
+    @Test @MainActor
     func returningCaptainGetsOneReceiptWithTheNextOffersIntact() throws {
         let clock = FixedClock(now: 100)
         let repo = MemoryRepository(loadResult: .missing)

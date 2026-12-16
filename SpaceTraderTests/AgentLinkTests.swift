@@ -71,7 +71,7 @@ struct AgentLinkTests {
             if let visible {
                 #expect(Set(visible.keys) == ["access", "gameSeconds", "paused", "wireOpen", "ports", "routes",
                                               "hulls", "shipyards", "packs", "news", "supplyPrograms", "surpriseAuthor", "industries",
-                                              "builders", "builderChanges", "shipDesigns"])
+                                              "builders", "builderChanges", "shipDesigns", "settlements", "workshops", "passengerRoutes", "starliners"])
                 let models = try #require(visible["hulls"] as? [Object])
                 #expect(!models.isEmpty)
                 let publicFields = Set(["id", "model", "role", "hold", "tank", "seats", "price", "driveRating", "dryMass",
@@ -90,6 +90,16 @@ struct AgentLinkTests {
                     }
                 }
                 #expect((visible["builders"] as? [Object])?.count == 4)
+                let gates = try #require(visible["passengerRoutes"] as? [Object])
+                #expect(gates.count == store.catalog.passengerNetwork?.routes.count)
+                #expect(gates.allSatisfy { ($0["seats"] as? Int ?? 0) > 0 && $0["lead"] == nil && $0["booking"] == nil })
+                #expect((visible["starliners"] as? [Object])?.count == store.catalog.starliners.count)
+                let shifts = try #require(visible["workshops"] as? [Object])
+                #expect(shifts.first?["output"] as? String == "commodity.bearings")
+                let bids = try #require(visible["settlements"] as? [Object])
+                #expect(bids.count == 2)
+                #expect(bids.allSatisfy { $0["phase"] as? String == "prospect" && $0["yearsNeeded"] as? Int == 3 })
+                #expect(!bids.contains { $0["captain"] != nil || $0["credits"] != nil || $0["orders"] != nil })
                 let sites = try #require(visible["industries"] as? [Object])
                 #expect(sites.count == store.catalog.industries.count)
                 #expect(sites.first?["owner"] is String)
@@ -195,6 +205,44 @@ struct AgentLinkTests {
         }
         let restored = try open()
         #expect(restored.agentLink.access == .off && restored.catalog == store.catalog)
+    }
+
+    @Test func charterApprovalPublishesTheProductAndBothBidsInOneCheckpoint() async throws {
+        let store = try open(), link = store.agentLink
+        let draft = try #require(JSONSerialization.jsonObject(with: GameContent.coldChain()) as? Object)
+        let item = CommodityID(rawValue: "commodity.gauges.sterile-ice")
+        try link.change(to: .builder, store: store, path: path)
+        defer { try? link.change(to: .off, store: store) }
+        let original = store.state
+        let check = try await send(.validate, ["pack": draft], to: store)
+        #expect(check["structuredContent"] != nil)
+        let dryRun = try await send(.simulate, ["pack": draft, "observeDays": 60], to: store)
+        let results = try #require(dryRun["structuredContent"] as? Object)
+        let entries = try #require(results["stories"] as? [Object])
+        let trial = try #require(entries.first?["industryCharter"] as? Object)
+        #expect((trial["bids"] as? [Object])?.count == 2)
+        #expect(trial["conditionalOnFunding"] as? Bool == true)
+        let proposal = try await send(.propose, ["pack": draft], to: store)
+        #expect(proposal["structuredContent"] != nil)
+        let pending = try #require(link.proposal)
+        #expect(store.catalog.commodities[item] == nil && store.state == original)
+        log.failing = true
+        #expect(throws: ContentError.self) { try store.installContent(pending.data) }
+        #expect(store.catalog.commodities[item] == nil && store.state == original)
+        log.failing = false
+        try store.installContent(pending.data)
+        link.dismissProposal()
+        let view = try await send(.observe, to: store)
+        let world = try #require(view["structuredContent"] as? Object)
+        let plans = try #require(world["settlements"] as? [Object])
+        let ice = plans.filter { $0["output"] as? String == item.rawValue }
+        #expect(ice.count == 2)
+        #expect(ice.allSatisfy { $0["phase"] as? String == "prospect" && $0["residents"] as? Int == 0 })
+        let restored = try open()
+        #expect(restored.state.markets == store.state.markets)
+        #expect(restored.catalog.settlements == store.catalog.settlements)
+        #expect(restored.state.markets.values.allSatisfy { $0.listings[item] != nil })
+        #expect(restored.agentLink.access == .off)
     }
 
     @Test func campaignTrialsReuseOnlyTheCurrentGrantAndNeverInstall() async throws {

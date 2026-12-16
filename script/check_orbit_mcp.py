@@ -3,6 +3,7 @@
 
 import json
 import pathlib
+import platform
 import select
 import subprocess
 import sys
@@ -40,6 +41,45 @@ def rehearse_skills(call, before):
     assert call("get_universe") == before
 
 
+def rehearse_charter(call, before, samples):
+    """Find the supplier on the public Wire, then compare both bids on one baseline."""
+    skills = ROOT / ".agents/skills"
+    filing = json.loads((skills / "orbit-game-master/references/cold-chain.json").read_text())
+    assert filing == json.loads((samples / "ColdChain.json").read_text())
+    draft = filing["industryCharter"]
+    shops = {shop["id"]: shop for shop in before["workshops"]}
+    assert shops["quiet.gauges"]["output"] == "commodity.bearings"
+    assert {"needle.hall", "lantern.tools"} == {plan["id"] for plan in before["settlements"]}
+    lanes = {route["id"]: route for route in before["routes"]}
+    assert all(lanes[plan["constructionLane"]]["withdrawn"] for plan in before["settlements"])
+    assert {b["station"] for b in draft["bids"]} <= {gate["destination"] for gate in before["passengerRoutes"]}
+    assert {s["b"] for s in before["starliners"] if s["a"] == "station.ceres-mining-one"} >= {"station.vesta-quiet-works"}
+    source = next(port for port in before["ports"] if port["station"] == draft["supplier"])
+    feed = next(price for price in source["market"] if price["commodity"] == draft["input"])
+    assert feed["baseSupplyMilliPerDay"] > feed["baseDemandMilliPerDay"]
+    assert call("validate_content", pack=filing)["status"] == "valid"
+    snapshot = call("simulate_scenario", pack=filing)
+    report = snapshot["stories"][0]
+    test = report["industryCharter"]
+    assert report["viable"] and test["conditionalOnFunding"] and len(test["bids"]) == 2
+    for bid in test["bids"]:
+        assert bid["openingDay"] > 180 and bid["operatingSeats"] > bid["baselineSeats"]
+        assert all(bid[run]["net"] > 0 and bid[run]["canReturn"] for run in ("delivery", "feed", "export"))
+        assert not bid["economy"]["portsWithoutRescue"]
+
+    def ice(trial):
+        first = trial["bids"][0]
+        return next(row for row in first["economy"]["markets"]
+                    if row["commodity"] == trial["commodity"] and row["station"] == first["station"])
+
+    draft["bids"][0]["batchesMilliPerDay"] = 40
+    slower = call("simulate_scenario", pack=filing, baselineId=snapshot["baselineId"])["stories"][0]["industryCharter"]
+    assert ice(test)["baselineStock"] == ice(slower)["baselineStock"]
+    assert ice(test)["finalStock"] > ice(slower)["finalStock"]
+    assert test["bids"][1] == slower["bids"][1]
+    assert before == call("get_universe")
+
+
 def rehearse_shipyards(call, before, samples, binary):
     # These copies run through stdio, including the atlas and its checksums.
     clipper = json.loads((samples / "Northlight.json").read_text())
@@ -52,7 +92,7 @@ def rehearse_shipyards(call, before, samples, binary):
     trial = record["shipDesign"]
     assert record["viable"] and trial["hull"] == "hull.design.qa.vesper"
     assert len(trial["builds"]) == 9 and trial["builds"][0]["profitableReturns"] > 0
-    assert all(len(build["departures"]) == 6 for build in trial["builds"])
+    assert all(len(build["departures"]) == 3 * len(design["dealers"]) for build in trial["builds"])
     assert {build["hold"] for build in trial["builds"]} == {12, 16, 24}
     assert not any(key in json.dumps(snapshot) for key in ('"png"', '"plates"', '"wallet"', '"seed"'))
     # Send the same drawing from a file, using the installed skill's public
@@ -119,11 +159,17 @@ def exercise(binary):
             assert request("initialize", dict(protocolVersion="2025-11-25", capabilities={},
                                               clientInfo=dict(name="OrbitQA", version="1")))["serverInfo"]["name"] == "orbit"
             client.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-            assert len(request("tools/list", {})["tools"]) == 5
+            tools = request("tools/list", {})["tools"]
+            assert len(tools) == 5
+            for tool in tools:
+                fields = tool["inputSchema"]["properties"]
+                if "pack" in fields:
+                    assert "industryCharter" in fields["pack"]["properties"]
             before = call("get_universe")
             assert before["wireOpen"] and before["access"] == "World Builder"
             rehearse_skills(call, before)
             rehearse_shipyards(call, before, samples, binary)
+            rehearse_charter(call, before, samples)
             assert call("validate_content", pack=pack)["status"] == "valid"
             preview = call("simulate_scenario", pack=pack)["stories"][0]
             assert preview["viable"] and preview["qualifiedRoute"] != preview["alternateRoute"]
@@ -179,7 +225,7 @@ def main():
         initial = SOCKET.stat().st_ino if SOCKET.exists() else None
         build = [
             "xcodebuild", "-quiet", "-project", "SpaceTrader.xcodeproj", "-scheme", "SpaceTrader",
-            "-configuration", "Debug", "-destination", "platform=macOS", "-derivedDataPath", directory,
+            "-configuration", "Debug", "-destination", f"platform=macOS,arch={platform.machine()}", "-derivedDataPath", directory,
             "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG SILENT_PREVIEW ORBIT_WIRE_CHECK",
             "PRODUCT_BUNDLE_IDENTIFIER=com.pandemicsyn.WireQA.$(PRODUCT_NAME:rfc1034identifier)",
             "-only-testing:SpaceTraderTests/AgentLinkTests/externalClient()", "test",
@@ -196,7 +242,7 @@ def main():
                 raise RuntimeError("The isolated test did not open its Wire connection")
             if host.wait(timeout=75):
                 raise RuntimeError("The game did not restore and publish the accepted commission")
-        print("All five tools, the three skill examples, file rehearsal and shipyard trials passed. A revised campaign went through captain review. Its closure and a hidden commission survived disconnection, restore and a century of game time.")
+        print("All five tools, the four skill examples, file rehearsal, competing workshop bids and shipyard trials passed. A revised campaign went through captain review. Its closure and a hidden commission survived disconnection, restore and a century of game time.")
 
 
 if __name__ == "__main__":

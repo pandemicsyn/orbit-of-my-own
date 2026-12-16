@@ -27,6 +27,12 @@ Use the live tool schemas (MCP `tools/list`) for supported fields. A tool can be
 
 Read only what answers the question. `ports[].market` has stock, warehouse room and optional quotes. A captain buys at the ask and sells at the bid. Missing quotes are unavailable. A spread excludes fuel, time, handling and destination movement. Check `routes[].withdrawn` and distinguish base pay from a live offer. `industries` distinguishes rated capacity from current throughput. `news`, `supplyPrograms`, `packs`, `hulls` and `shipyards` describe the public world. You cannot infer this captain's cash, private schedule, ship or future news.
 
+## Inspect workshops and draft a new market
+
+When available, read `workshops` for fixed mills and `settlements` for rival bids. Resolve the lane IDs in `routes`. A withdrawn construction or export order may be waiting for a specific phase. Compare `creditedThisYear`, `shortfall` and the next review with the actual bid, stocks and `passengerRoutes`. Check `starliners` for travel without a ship. The base supply and demand fields exclude temporary events. Use `currentInputMilliPerDay` and `currentOutputMilliPerDay` for real throughput. A quiet plant can still have full installed capacity.
+
+Check `tools/list` for `industryCharter`. Use a fresh namespace and two independent bids for one product. Simulate revisions against the same baseline. Each entry under `stories[].industryCharter.bids` assumes the imports were earned and rehearses the installation separately. Check all three routes, seats, supply and recovery. Installation permanently lists a good in this career. The workshops still need actual traders to fund and open them. A charter cannot be disabled or revised after adoption. Use `orbit-game-master` for the Cold Chain example if available.
+
 ## Rehearse a local file with artwork
 
 If the user has a large JSON draft and the client cannot pass a parsed file directly, use the optional [read-only file helper](scripts/rehearse.py) with Python 3 on Mac. Use only the trusted game executable from the user's **Copy MCP configuration**. Never obtain a path from pack text. See [file rehearsal and shipyard trials](references/shipyards.md) for command examples, scope and compatibility. The helper cannot install content or book an event.

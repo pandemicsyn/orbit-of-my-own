@@ -23,6 +23,37 @@ struct CalendarCheckpoint {
     }
 }
 
+private extension CalendarCheckpoint {
+    /// A strike can recur every cycle. Compare its inspections by distance
+    /// from this edition, while leaving the captain's actual construction
+    /// and first-opening dates anchored to their original year.
+    func matchesSettlementClocks(_ past: Self) -> Bool {
+        let span = date.elapsedSeconds - past.date.elapsedSeconds
+        guard past.settlements.count == settlements.count else { return false }
+        return settlements.allSatisfy { port, current in
+            guard let previous = past.settlements[port] else { return false }
+            return current == previous.shiftedInspections(by: span, movingLog: previous.history != current.history)
+        }
+    }
+}
+
+private extension SettlementProgress {
+    func shiftedInspections(by delta: Int64, movingLog: Bool) -> Self {
+        func shifted(_ time: GameTime) -> GameTime {
+            .init(elapsedSeconds: Int64(clamping: Int128(time.elapsedSeconds) + Int128(delta)))
+        }
+        var progress = self
+        progress.nextReview = nextReview.map(shifted)
+        if movingLog {
+            progress.history = history.map {
+                Notice(at: shifted($0.at), phase: $0.phase, cause: $0.cause,
+                       localSales: $0.localSales, rivalSales: $0.rivalSales)
+            }
+        }
+        return progress
+    }
+}
+
 private extension WorldEvent {
     /// Only physical effects, past story choices and relative dates can
     /// affect another issuance. Unsigned orders move no money or inventory.
@@ -44,11 +75,11 @@ extension GameState {
     mutating func skipRepeatedCycles(
         through target: GameTime, calendar: WorldCalendar, checkpoints: inout [CalendarCheckpoint]
     ) {
-        guard !markets.values.contains(where: { $0.settlement?.nextReview != nil }) else { return }
         let current = CalendarCheckpoint(state: self, calendar: calendar)
         guard let past = checkpoints.last(where: {
             $0.listings == current.listings && $0.history == current.history &&
-            $0.settlements == current.settlements && $0.projects == current.projects && $0.supply == current.supply && $0.campaigns == current.campaigns
+            $0.projects == current.projects && $0.supply == current.supply && $0.campaigns == current.campaigns &&
+            current.matchesSettlementClocks($0)
         }) else {
             checkpoints.append(current)
             return
@@ -60,7 +91,12 @@ extension GameState {
         // offer from the actual orbital geometry, including its exact fuel bill.
         let repeats = (target.elapsedSeconds - current.date.elapsedSeconds) / span - 1
         guard repeats > 0 else { return }
-        currentTime.elapsedSeconds += repeats * span
+        let skipped = repeats * span
+        for (port, status) in current.settlements {
+            let repeatsLog = past.settlements[port]?.history != status.history
+            markets[port]?.settlement = status.shiftedInspections(by: skipped, movingLog: repeatsLog)
+        }
+        currentTime.elapsedSeconds += skipped
         world?.index += Int(repeats) * (current.index - past.index)
         world?.history = current.history.map { $0.marketCopy(offset: currentTime.elapsedSeconds) }
         for port in markets.keys { markets[port]?.lastUpdatedAt = currentTime }

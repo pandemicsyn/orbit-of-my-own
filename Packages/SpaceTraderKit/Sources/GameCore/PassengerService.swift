@@ -214,6 +214,21 @@ public extension GameState {
         }
     }
 
+    /// Published demand at all gates, including next-shift parties. Exclude
+    /// the captain's personal bookings so remote clients cannot follow a
+    /// particular ship from a missing party or the order of these rows.
+    func publicPassengerDemand(catalog: GameCatalog) -> [PassengerOffer] {
+        var gate = self
+        gate.ledger = VoyageLedger()
+        gate.activeJourney = nil
+        gate.beltFlight = nil
+        gate.passage = nil
+        return catalog.stations.keys.sorted { $0.rawValue < $1.rawValue }.flatMap { port in
+            gate.player.currentStation = port
+            return gate.passengerOffers(catalog: catalog)
+        }
+    }
+
     /// A booking is signed against today's published terms. A scheduled
     /// departure on the next shift keeps those terms, even after a refresh.
     func checkPassengerOffer(_ booking: CabinReservation, catalog: GameCatalog) throws {

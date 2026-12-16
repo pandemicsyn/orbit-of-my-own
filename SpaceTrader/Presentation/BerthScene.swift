@@ -92,7 +92,7 @@ final class BerthArt {
         case "commodity.mail": corner = (779, 379)
         case "commodity.ore": corner = (37, 688)
         case "commodity.machinery": corner = (779, 688)
-        default: return load(nil)
+        default: return texture(AssetManifest.charterCases)
         }
         let tile = texture(AssetManifest.dockLoads,
                            CGRect(x: corner.0, y: corner.1, width: 720, height: 274))

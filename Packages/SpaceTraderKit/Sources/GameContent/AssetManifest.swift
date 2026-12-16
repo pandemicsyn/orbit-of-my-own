@@ -47,10 +47,13 @@ public enum AssetManifest {
     public static let ceresOre = AssetID(rawValue: "port.ceres.ore")
     public static let ceresEquipment = AssetID(rawValue: "port.ceres.equipment")
     public static let dockLoads = AssetID(rawValue: "port.dock.loads")
+    /// All chartered products ship in the same sealed exchange case.
+    public static let charterCases = AssetID(rawValue: "port.dock.charter")
+    public static let charterIcon = AssetID(rawValue: "commodity.charter.icon")
     public static let bearingCases = AssetID(rawValue: "port.dock.bearings")
     public static let dockShields = AssetID(rawValue: "port.dock.shields")
     public static let dockEquipment = [
-        dockLoads, bearingCases, dockShields,
+        dockLoads, bearingCases, charterCases, dockShields,
         ceresHoist, ceresCoupler, ceresPickets, ceresOre, ceresEquipment, ceresRefinery
     ]
     public static let interiors = PortInterior.allCases.flatMap {
@@ -128,5 +131,5 @@ public enum AssetManifest {
         callistoHome,
         independentWings,
     ] + shipArt(in: GameContent.coreLoop.catalog) + shipSystems + captainPortraits + passengerPortraits + keepsakes
-        + dockEquipment + interiors + bulletins + commodityIcons.values.sorted { $0.rawValue < $1.rawValue }
+        + dockEquipment + interiors + bulletins + [charterIcon] + commodityIcons.values.sorted { $0.rawValue < $1.rawValue }
 }

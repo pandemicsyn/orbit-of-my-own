@@ -76,7 +76,8 @@ private struct HullSurvey {
 }
 
 func surveyEvents() throws {
-    let models = Playthrough().catalog.hullsByPrice
+    let catalog = Playthrough().catalog
+    let models = catalog.hullsByPrice
     var visits: [ShipHullID: HullSurvey] = [:]
     var counts: [WorldEventKind: Int] = [:]
     var grades: [String: Int] = [:]
@@ -116,7 +117,7 @@ func surveyEvents() throws {
                 }
             }
             if seen.insert(event.kind).inserted {
-                // One edition of each story, three phases, all six ports.
+                // One edition of each story, three phases, every port.
                 // The same port, instant, empty tank recovery and 10k wallet
                 // are applied to every stock model, independent of dealership.
                 var sample = game
@@ -143,7 +144,7 @@ func surveyEvents() throws {
     }
     print("Flares\t" + grades.keys.sorted().map { "\($0) × \(grades[$0, default: 0])" }.joined(separator: " · "))
     print("Profitable funded orders flown 15 days after posting\t\(filled)/\(calls) · \(tested.count) distinct freight lanes")
-    print("16 stories · forecast / active / recovery · 6 ports · 10,000 cr and a full tank")
+    print("\(seen.count) stories · forecast / active / recovery · \(catalog.stations.count) ports · 10,000 cr and a full tank")
     print("Hull\tProfit+\tSigned+\tWaits\tMedian best net/day\tMinimum launch cash\tZero-cash rescue\tFastest earning hull")
     for model in models {
         guard let row = visits[model.id], !row.margins.isEmpty else { throw ProbeError.missingContent }

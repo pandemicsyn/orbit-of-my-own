@@ -165,7 +165,15 @@ func surveyProgression() throws {
               let count = UInt64(CommandLine.arguments[index + 1]), count > 0 else {
             throw ProbeError.missingContent
         }
-        for seed in 1...count {
+        // Run just one part of a large survey, or replay a single outlier.
+        var start: UInt64 = 1
+        if let offset = CommandLine.arguments.firstIndex(of: "--first-seed") {
+            guard CommandLine.arguments.indices.contains(offset + 1),
+                  let value = UInt64(CommandLine.arguments[offset + 1]) else { throw ProbeError.missingContent }
+            start = value
+        }
+        guard start <= UInt64.max - (count - 1) else { throw ProbeError.missingContent }
+        for seed in start...(start + (count - 1)) {
             for origin in CaptainOrigin.allCases {
                 for track in CareerTrack.allCases {
                     try surveyCareer(track, origin: origin, seed: seed)
@@ -528,4 +536,26 @@ func surveyBuilders() throws {
                    String(mid.offer.price), String(mid.offer.balance)].joined(separator: "\t"))
         }
     }
+}
+
+/// Continue each actual workshop career to the same first dealer purchase.
+/// Include the setup voyages, use the same freight strategy and insist on
+/// enough working cash after taking delivery of the new ship.
+func firstFreighter(in career: Playthrough) throws -> (trips: Int, days: Int, cash: Int) {
+    var game = career
+    guard let target = game.catalog.hulls[ShipHullID(rawValue: "hull.mule")] else { throw ProbeError.missingContent }
+    let goal = PurchaseGoal(hull: target, reserve: 3_500, track: .freight)
+    for _ in 0..<150 {
+        if let terms = try goal.quote(game), terms.canPurchase {
+            try game.send(.purchase(terms))
+            try game.state.checkCaptain(catalog: game.catalog)
+            guard game.state.player.credits >= goal.reserve, game.state.player.activeShip == terms.ship.id,
+                  game.state.ledger.paidTrips >= GameState.firstPurchaseTrips else { throw ProbeError.inconsistentForecast }
+            let seconds = game.state.currentTime.elapsedSeconds - GameContent.newCareer.initialState.currentTime.elapsedSeconds
+            return (game.state.ledger.paidTrips, Int(seconds / day), game.state.player.credits)
+        }
+        try game.maintain(track: goal.track, reserve: 1_150)
+        try game.earn(toward: goal)
+    }
+    throw ProbeError.inconsistentForecast
 }

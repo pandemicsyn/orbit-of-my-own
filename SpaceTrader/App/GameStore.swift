@@ -504,6 +504,7 @@ final class GameStore {
         }
         let candidate = try build()
         var proposed = state
+        try proposed.openCharters(from: catalog, in: candidate)
         try proposed.beginCampaigns(catalog: candidate)
         let updated = SaveEnvelope(savedAtUnixSeconds: backgroundedAt ?? clock.nowUnixSeconds(),
                                    state: proposed, catalog: candidate)

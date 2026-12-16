@@ -36,7 +36,7 @@ extension SettlementReport {
         case .imports: return "Repeated deliveries into a shortage secured backing."
         case .installation: return "\(plan.construction.quantity) × \(catalog.good(plan.construction.commodity)) delivered to the site."
         case .opening: return "The first shift started. \(plan.residents) residents moved in."
-        case .competition: return "At the last review, \(rival) supplied \(entry.rivalSales) units to \(market). \(plan.name) supplied \(entry.localSales)."
+        case .competition: return "\(rival) supplied \(entry.rivalSales) units to \(market). \(plan.name) supplied \(entry.localSales)."
         case .shortage: return "Too little \(catalog.good(plan.recipe.input).lowercased()) left for the line."
         case .surplus: return "\(catalog.good(plan.recipe.output)) filled at least 90% of storage."
         case .recovery: return "Orders and warehouse stocks recovered before the review."
@@ -247,6 +247,8 @@ private struct WorksDetail: View {
                     if report.phase.shifts > 0 {
                         DockRule()
                         orders(report.currentRequests)
+                        DockRule()
+                        supplies(report)
                     }
                     if !report.progress.history.isEmpty {
                         DockRule()
@@ -387,7 +389,7 @@ private struct WorksDetail: View {
     private var mill: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Bearings for the new workshops").font(.headline)
-            Text("The grinders need four units of iron ore for each bearing set. Check the contracts here when Ceres or Mars secures funding. Extra stock can still be sold at the destination exchange.")
+            Text("The grinders need four units of iron ore for each bearing set. Look for installation orders here as workshops secure funding. Extra stock can still be sold at the destination exchange.")
                 .foregroundStyle(PortPalette.secondaryInk)
             ForEach(store.works.filter { $0.commission?.origin == site.port }) { report in
                 orders([report.plan.construction])
@@ -434,6 +436,32 @@ private struct WorksDetail: View {
             if let dock = openDock, dock.port == site.port { trade(item, in: dock) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func supplies(_ report: SettlementReport) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionLabel("Crew supplies", detail: "Spot bids")
+            ForEach([report.plan.provisions, report.plan.construction.commodity], id: \.self) { item in
+                if let book = try? state.pricing(at: site.port, for: item, catalog: catalog) {
+                    let short = book.listing.stock < book.rule.targetStock / 4
+                    HStack(spacing: 10) {
+                        CommodityIcon(id: item, size: 32)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(catalog.good(item)).font(.callout.bold())
+                            Text("\(book.listing.stock) of \(book.rule.targetStock) target" + (short ? " · Low" : ""))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(short ? PortPalette.warning : PortPalette.secondaryInk)
+                        }
+                        Spacer(minLength: 0)
+                        Text(book.bid?.credits ?? "Full")
+                            .font(.callout.bold().monospacedDigit())
+                            .foregroundStyle(PortPalette.good)
+                    }
+                    if let dock = openDock, dock.port == site.port { trade(item, in: dock) }
+                }
+            }
+            if let dock = openDock, dock.port != site.port { route(to: site.port, in: dock) }
+        }
     }
 
     private func orders(_ lanes: [FreightLane]) -> some View {

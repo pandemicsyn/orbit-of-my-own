@@ -172,7 +172,13 @@ final class AgentLink {
                 let book = try state.pricing(at: station.id, for: item, catalog: catalog)
                 var price: Object = ["commodity": item.rawValue, "stock": book.listing.stock,
                                      "name": catalog.commodities[item]?.displayName ?? item.rawValue,
+                                     "unitsPerItem": catalog.commodities[item]?.cargoUnitsPerItem ?? 1,
+                                     "targetStock": book.rule.targetStock, "capacity": book.rule.storageCapacity,
+                                     "supplyMilliPerDay": book.rule.productionMilliPerDay,
+                                     "demandMilliPerDay": book.rule.consumptionMilliPerDay,
                                      "warehouseRoom": book.warehouseRoom]
+                price["baseSupplyMilliPerDay"] = station.marketRules[item]?.productionMilliPerDay
+                price["baseDemandMilliPerDay"] = station.marketRules[item]?.consumptionMilliPerDay
                 price["ask"] = book.ask
                 price["bid"] = book.bid
                 return price
@@ -180,7 +186,21 @@ final class AgentLink {
             return ["station": station.id.rawValue, "name": station.displayName,
                     "fuelPrice": station.services.propellantUnitPrice, "market": prices]
         }
-        let routes: [Object] = (catalog.freightLanes + state.industryRelief(catalog: catalog) + state.supplyDecisions.compactMap(\.route)).map {
+        let passengers: [Object] = state.publicPassengerDemand(catalog: catalog).map { gate in
+            let route = gate.route
+            var row: Object = ["origin": route.origin.rawValue, "destination": route.destination.rawValue,
+                               "service": route.service.rawValue, "baseFare": route.fare,
+                               "seats": gate.parties.reduce(0) { $0 + $1.seats },
+                               "nextShift": gate.nextShift.elapsedSeconds]
+            row["news"] = gate.news
+            return row
+        }
+        let liners: [Object] = catalog.starliners.map {
+            ["a": $0.a.rawValue, "b": $0.b.rawValue, "intervalDays": $0.intervalDays, "fare": $0.fare]
+        }
+        let reports = state.settlementReports(catalog: catalog)
+        let ordinary = catalog.freightLanes + state.industryRelief(catalog: catalog) + state.supplyDecisions.compactMap(\.route)
+        let routes: [Object] = (ordinary + reports.flatMap { $0.plan.lanes }).map {
             ["id": $0.id.rawValue, "origin": $0.origin.rawValue, "destination": $0.destination.rawValue,
              "commodity": $0.commodity.rawValue, "units": $0.quantity, "basePayment": $0.payment, "days": $0.days,
              "withdrawn": state.withdrawn($0, catalog: catalog)]
@@ -267,8 +287,60 @@ final class AgentLink {
             "access": access.rawValue, "gameSeconds": state.currentTime.elapsedSeconds, "paused": state.isPaused,
             "wireOpen": state.world != nil, "ports": ports, "routes": routes, "hulls": hulls, "shipyards": yards, "packs": packs,
             "builders": builders, "builderChanges": changes, "shipDesigns": introductions,
+            "passengerRoutes": passengers, "starliners": liners,
+            "settlements": reports.map { $0.publicRecord(in: catalog) },
+            "workshops": catalog.workshops.map { $0.publicRecord(state: state, catalog: catalog) },
             "industries": industries, "news": state.liveEvents.map(\.headline), "supplyPrograms": programs, "surpriseAuthor": "local-generator"
         ])
+    }
+}
+#endif
+
+#if os(macOS)
+private extension Workshop {
+    func publicRecord(state: GameState, catalog: GameCatalog) -> OrbitMCP.Object {
+        let flow = state.production(for: self, catalog: catalog)
+        return [
+            "id": id, "name": name, "station": station.rawValue,
+            "input": recipe.input.rawValue, "output": recipe.output.rawValue,
+            "unitsIn": recipe.inputPerBatch, "unitsOut": recipe.outputPerInput,
+            "inputMilliPerDay": recipe.inputMilliPerDay,
+            "currentInputMilliPerDay": flow?.inputMilli ?? 0, "currentOutputMilliPerDay": flow?.outputMilli ?? 0
+        ]
+    }
+}
+
+private extension SettlementReport {
+    func publicRecord(in catalog: GameCatalog) -> OrbitMCP.Object {
+        let line = plan.recipe
+        var record: OrbitMCP.Object = [
+            "id": plan.id, "name": plan.name, "trade": plan.trade, "station": plan.station.rawValue,
+            "rival": catalog.settlements[plan.rival]?.id ?? plan.rival.rawValue,
+            "phase": phase.rawValue, "capacityPercent": phase.shifts, "residents": residents,
+            "fullStaff": plan.residents, "provisions": plan.provisions.rawValue,
+            "annualImport": plan.evidence.rawValue, "unitsPerYear": plan.annualUnits,
+            "creditedThisYear": unitsThisYear, "shortfall": shortfall, "qualifyingYears": qualifyingYears,
+            "yearsNeeded": progress.yearsNeeded, "windowYears": SettlementPlan.windowYears,
+            "yearDays": SettlementPlan.yearDays, "constructionLane": plan.construction.id.rawValue,
+            "installationDays": SettlementPlan.installationDays,
+            "feedLane": plan.feed.id.rawValue, "exportLane": plan.export.id.rawValue,
+            "replacesAtFullCapacity": plan.substitutes.map(\.rawValue),
+            "input": line.input.rawValue, "output": line.output.rawValue,
+            "unitsIn": line.inputPerBatch, "unitsOut": line.outputPerInput,
+            "inputMilliPerDay": line.inputMilliPerDay, "currentInputMilliPerDay": shift?.inputMilli ?? 0,
+            "currentOutputMilliPerDay": shift?.outputMilli ?? 0,
+            "localSales": progress.localSales, "rivalSales": progress.rivalSales,
+            "lossMargin": SettlementPlan.exportMargin, "openings": progress.openings
+        ]
+        record["canteenLane"] = plan.canteen?.id.rawValue
+        record["history"] = progress.history.map { event -> OrbitMCP.Object in
+            ["at": event.at.elapsedSeconds, "cause": event.cause.rawValue, "phase": event.phase.rawValue,
+             "localSales": event.localSales, "rivalSales": event.rivalSales]
+        }
+        record["nextPeriod"] = nextPeriod?.elapsedSeconds
+        record["nextReview"] = progress.nextReview?.elapsedSeconds
+        record["firstOpening"] = progress.firstOpening?.elapsedSeconds
+        return record
     }
 }
 #endif
