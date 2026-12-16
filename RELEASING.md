@@ -1,6 +1,6 @@
 # Mac releases
 
-Use [the release script](script/release_macos.py) on a Mac with Xcode 26 or
+Use [the release script](script/release_macos.py) on an Apple silicon Mac with Xcode 26 or
 newer and Python 3.9 or newer. Run the commands below from the repository root.
 
 ## Make a local disk image
@@ -59,7 +59,8 @@ From a clean checkout, run the following command.
 ./script/release_macos.py 0.1.0-beta.1 --draft
 ```
 
-The script signs the universal Mac app and DMG, submits the DMG to Apple,
+The script checks that the app contains only the arm64 slice, verifies the
+signature on the Mac app, signs the DMG, submits the DMG to Apple,
 attaches the accepted notarization ticket and checks it with Gatekeeper.
 It saves the DMG and its SHA-256 checksum in `build/releases/v0.1.0-beta.1/`
 and uploads both to an unpublished GitHub release for the exact commit.

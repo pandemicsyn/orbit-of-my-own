@@ -2,8 +2,7 @@
 
 Trade cargo between ports, take paying passengers and time your departures
 as the planets move. Your captain’s background determines your [first ship
-and opening job](SHIPS_AND_STARLINERS.md#first-ships). The game runs on Mac,
-iPhone and iPad.
+and opening job](SHIPS_AND_STARLINERS.md#first-ships). The game runs on Apple silicon Macs, iPhone and iPad.
 
 ## First run
 
@@ -110,7 +109,7 @@ Previews are free. Install equipment in **Refit**.
 ## Package a Mac build
 
 Run `./script/release_macos.py 0.1.0-beta.1` to create a local DMG for
-Apple silicon and Intel Macs. See [Mac releases](RELEASING.md) to sign,
+Apple silicon Macs. See [Mac releases](RELEASING.md) to sign,
 notarize and share a build through GitHub Releases.
 
 ## License

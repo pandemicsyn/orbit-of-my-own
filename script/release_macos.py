@@ -45,11 +45,11 @@ def signing_identity():
 def build_app(work, version, team, identity):
     archive = work / "Game.xcarchive"
     build_number = read("git", "rev-list", "--count", "HEAD")
-    print(f"Archiving {TITLE} {version} (build {build_number}) for Apple silicon and Intel…", flush=True)
+    print(f"Archiving {TITLE} {version} (build {build_number}) for Apple silicon…", flush=True)
     run("xcodebuild", "-quiet", "-project", "SpaceTrader.xcodeproj", "-scheme", "SpaceTrader",
         "-configuration", "Release", "-destination", "generic/platform=macOS",
         "-derivedDataPath", work / "DerivedData", "-archivePath", archive,
-        "ARCHS=arm64 x86_64", "ONLY_ACTIVE_ARCH=NO", f"MARKETING_VERSION={version}",
+        "ARCHS=arm64", "ONLY_ACTIVE_ARCH=NO", f"MARKETING_VERSION={version}",
         f"CURRENT_PROJECT_VERSION={build_number}", "ENABLE_HARDENED_RUNTIME=YES",
         "CODE_SIGN_STYLE=Manual", f"CODE_SIGN_IDENTITY={identity}", f"DEVELOPMENT_TEAM={team}",
         *(["OTHER_CODE_SIGN_FLAGS=--timestamp"] if team else []), "archive")
@@ -64,8 +64,8 @@ def build_app(work, version, team, identity):
         sys.exit("Unexpected app identifier or version in the archive.")
     executable = app / "Contents/MacOS" / info["CFBundleExecutable"]
     slices = read("lipo", "-archs", executable).split()
-    if not {"arm64", "x86_64"}.issubset(slices):
-        sys.exit(f"Expected a universal app, found {', '.join(slices)}.")
+    if slices != ["arm64"]:
+        sys.exit(f"Expected an Apple silicon (arm64) app, found {', '.join(slices)}.")
     print(f"Archived {app.name} ({', '.join(slices)}).", flush=True)
     run("codesign", "--verify", "--deep", "--strict", app)
     if team:
@@ -159,7 +159,7 @@ def upload(action, commit, tag, dmg, checksum, minimum, work, playtest_notes):
     notes = work / "notes.md"
     notes.write_text(
         (playtest_notes + "\n\n" if playtest_notes else "") +
-        f"**macOS {minimum} or later · Apple silicon and Intel**\n\n"
+        f"**macOS {minimum} or later · Apple silicon**\n\n"
         f"Download `{dmg.name}`, open the disk image and drag the game into Applications.\n\n"
         f"[Software license](https://github.com/{REPO}/blob/{tag}/LICENSE.md) · "
         f"[Artwork license](https://github.com/{REPO}/blob/{tag}/ARTWORK-LICENSE.md)\n"

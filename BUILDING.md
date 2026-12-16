@@ -4,6 +4,8 @@ The app is an Xcode multiplatform project with a local Swift package. Keep Xcode
 Derived Data in a temporary local directory because the workspace is backed by
 a File Provider.
 
+Mac builds target Apple silicon (arm64). The architecture setting is scoped to the macOS SDK so iOS simulator and device builds use their own defaults.
+
 The Xcode project, scheme, app module and save directory keep the internal name
 `SpaceTrader`. The product is `An Orbit of My Own.app`. Xcode 26 or newer compiles
 the [Independent Wings icon](ArtSource/APP_ICON.md) for iPhone, iPad and Mac.
@@ -250,7 +252,7 @@ xcodebuild -project SpaceTrader.xcodeproj -scheme SpaceTrader \
   -configuration Release -destination 'generic/platform=macOS' \
   -derivedDataPath "${TMPDIR%/}/SpaceTraderShipworks" \
   'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DOCK_TOUR' \
-  'ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=NO \
+  ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
   PRODUCT_BUNDLE_IDENTIFIER=com.pandemicsyn.SpaceTrader.ShipyardPreview \
   CODE_SIGN_IDENTITY=- build
 open "${TMPDIR%/}/SpaceTraderShipworks/Build/Products/Release/An Orbit of My Own.app"
