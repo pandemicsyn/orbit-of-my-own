@@ -156,6 +156,7 @@ public struct GameCatalog: Codable, Equatable, Sendable {
     public package(set) var settlements: [StationID: SettlementPlan] = [:]
     public package(set) var industries: [IndustrySite] = []
     public package(set) var supplyPrograms: [SupplyProgram] = []
+    var episodeTemplates: [OrbitDocument.Story] = []
     var surpriseTemplates: [OrbitDocument.Story] = []
     /// Ordinary quotes suppress calendar publication and unpublished letters.
     /// A sandbox may advance only the draft whose choices it is testing.

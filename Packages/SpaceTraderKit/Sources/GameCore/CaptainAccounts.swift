@@ -97,7 +97,7 @@ public struct CaptainAccounts: Equatable, Sendable {
         balance = state.player.credits
         inflow = Int(clamping: Int128(cash.spotSales) + Int128(cash.deliveries) + Int128(cash.tradeIns))
         outflow = Int(clamping: Int128(cash.stockBought) + Int128(cash.propellant) + Int128(cash.fittings)
-            + Int128(cash.service) + Int128(cash.shipsBought) + Int128(cash.fares))
+            + Int128(cash.wire) + Int128(cash.service) + Int128(cash.shipsBought) + Int128(cash.fares))
         passengerIncome = state.ledger.passengerIncome
         paidTrips = state.ledger.paidTrips
         holdings = state.player.hangar.map { Holding(ship: $0, state: state, catalog: catalog) }

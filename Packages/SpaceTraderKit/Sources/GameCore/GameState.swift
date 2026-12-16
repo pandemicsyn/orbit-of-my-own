@@ -124,20 +124,20 @@ public struct MarketState: Codable, Equatable, Sendable {
     }
 }
 
-/// Projecting a scheduled trip makes several snapshots on one synchronous
-/// stack. Share immutable signed terms, replacing the box on assignment.
-/// The checkpoint still contains the manifest directly under its usual key.
+/// Deep forecasts can hold many independent timelines on a Swift worker
+/// stack. Store large records indirectly. Assigning to a copy replaces
+/// just that value, and Codable still writes the original save format.
 @propertyWrapper
-public indirect enum SignedManifest: Codable, Equatable, Sendable {
-    case value(FlightManifest)
+public indirect enum SnapshotValue<Value: Codable & Equatable & Sendable>: Codable, Equatable, Sendable {
+    case value(Value)
 
-    public var wrappedValue: FlightManifest {
-        get { switch self { case .value(let manifest): return manifest } }
+    public var wrappedValue: Value {
+        get { switch self { case .value(let record): return record } }
         set { self = .value(newValue) }
     }
 
-    public init(wrappedValue: FlightManifest) { self = .value(wrappedValue) }
-    public init(from decoder: Decoder) throws { self = .value(try FlightManifest(from: decoder)) }
+    public init(wrappedValue: Value) { self = .value(wrappedValue) }
+    public init(from decoder: Decoder) throws { self = .value(try Value(from: decoder)) }
     public func encode(to encoder: Encoder) throws { try wrappedValue.encode(to: encoder) }
 }
 
@@ -153,7 +153,7 @@ public struct ActiveJourney: Codable, Equatable, Sendable {
     public var projectedArrivalFuel: Int
     public var phaseErrorRadians: Double
     public var alignment: TransferAlignment
-    @SignedManifest public var manifest: FlightManifest
+    @SnapshotValue public var manifest: FlightManifest
 
     public init(
         ship: ShipID,
@@ -208,20 +208,21 @@ public struct GameState: Codable, Equatable, Sendable {
     public var bookedArrival: GameTime? { activeJourney?.arrivesAt ?? passage?.ticket.arrival ?? beltFlight?.arrival }
     public internal(set) var captain: CaptainRecord?
     // Absent in a new career and in checkpoints from before the orders desk.
-    private var savedOrders: CaptainOrders?
+    private var savedOrders: SnapshotValue<CaptainOrders>?
     public internal(set) var orders: CaptainOrders {
-        get { savedOrders ?? CaptainOrders() }
-        set { savedOrders = newValue }
+        get { savedOrders?.wrappedValue ?? CaptainOrders() }
+        set { savedOrders = .value(newValue) }
     }
-    public var isPaused: Bool { savedOrders?.paused == true }
+    public var isPaused: Bool { savedOrders?.wrappedValue.paused == true }
     var shipExchange: ShipExchange?
-    public var ledger = VoyageLedger()
+    @SnapshotValue public var ledger = VoyageLedger()
     public var board = FreightBoard()
     /// The exchange opens the wire after the first freight delivery.
     public internal(set) var world: WorldCalendar?
     var campaignHistory: [CampaignRun]?
     var supplierHistory: [SupplyDecision]?
     var commissions: [WireCommission]?
+    var master: MasterDesk?
     /// Optional scenario seed, chosen once when a new career is created.
     public var worldSeed: UInt64?
 
@@ -270,6 +271,7 @@ extension GameState {
         }
         try copy.checkCaptain(catalog: catalog)
         try copy.checkCommissions(catalog: catalog)
+        try copy.checkMaster(catalog: catalog)
         try copy.checkSupply(catalog: catalog)
         try copy.checkWire(catalog: catalog)
         try copy.checkOrders(catalog: catalog)

@@ -4,11 +4,27 @@
 
 **Playable today.** [A signed captain and personal work](CAPTAINS_AND_EVENTS.md#captain-registration), [seven working ports](ArtSource/PORTS.md), [seven standard commodities, 87 standing contracts and a project export](ECONOMY_PLAN.md), [thirteen hulls from four builders and scheduled Starliners](SHIPS_AND_STARLINERS.md), and [16 kinds of events](WORLD_EVENTS.md). One captain flies one ship at a time. A parked hull keeps its cargo, fuel and equipment.
 
-The first five passes are playable, including [ship ownership and customization](#3-ships-with-a-history) and [sound](#sound-and-arrival-calls). The [Ceres refinery](#4-permanent-projects) gives the new ships a nearby reason to trade. The [class plan](SHIP_PROGRESSION.md#next-hulls) keeps courier, passenger and freight careers open as ships get more expensive. [Vesta Quiet Works](#start-at-ceres) supplies bearings to two competing workshops. The next fleet milestone puts a second ship to work with [one hired captain](#6-first-hired-captain).
+The first five passes are playable, including [ship ownership and customization](#3-ships-with-a-history) and [sound](#sound-and-arrival-calls). The [Ceres refinery](#4-permanent-projects) gives the new ships a nearby reason to trade. The [class plan](SHIP_PROGRESSION.md#next-hulls) keeps courier, passenger and freight careers open as ships get more expensive. [Vesta Quiet Works](#start-at-ceres) supplies bearings to two competing workshops. The next milestones all follow **one captain**. Hired pilots are deferred.
 
 The separate [Orbit Evolution Roadmap](ORBIT_EVOLUTION_ROADMAP.md) covers permanent changes to trade routes, industries and shipbuilders, starting with a surprise event a captain can commission from an agent.
 
 **Finishing a milestone.** After each major roadmap item passes the [relevant checks](BUILDING.md), merge the work into `main` and push to `origin`.
+
+## What the captain is working toward
+
+Build a fortune, acquire every ship and keep a reason to take the next trip. Track liquid credits separately from the value of ships and cargo. Recognize every model the captain has owned and show which are still in the hangar. Selling a hard-won hull to finance another one should leave a trace. No compulsory ending, reset or management of employees.
+
+### Release order
+
+1. **[Ongoing Game Master](ORBIT_EVOLUTION_ROADMAP.md#7-offer-an-optional-ongoing-game-master).** One optional agreement per career. Give the captain control of pace, themes, intensity, agent access and cost. Preserve signed work and permanent decisions.
+2. **Simulation and recommendations.** Give saves, menus, sound and the offline recap one account of what happened. Separate the game session from the view and score alternatives by what the captain wants to achieve. Check the first 25 trips across all backgrounds.
+3. **A solo trading business.** Make a regular run worth learning, then let captains leave standing instructions with a budget, a profit floor and a clear stop. Track the cost of a round trip. Follow a food shipment from Earth and a shipment of silicon and metals from the Belt to a chip works on Mars. Define goods, recipes, ports and customers in validated data so new supply chains can join the same economy.
+4. **Career and [flight deck](FLIGHT_DECK.md).** Collect models, save for a target hull and build net worth. Teach specialist work with paid qualifying runs. Keep previously earned ships useful. Use three bridges sized for the vessel with instruments that reflect the actual job.
+5. **Outer ports and gas carriers.** Extend the Jovian market at Callisto with Saturn and Neptune trade. Give a gas carrier an expensive cryogenic hold, paying return freight, a local fuel supply and a path back to ordinary work.
+
+Use a signed Mac prerelease for each milestone. Verify existing careers across the upgrade, including pauses, scheduled trips and installed packs. Leave one captain in charge of every voyage.
+
+## Playable foundations
 
 ## 1. Create a captain and earn regular customers
 
@@ -61,7 +77,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 ### Flight deck
 
-**Planned.** Try the [Pipit from Ceres to Mars](FLIGHT_DECK.md) first. Follow the captain from release through cruise to approach, with a visible ETA, delivery margin and occupied passenger seat. Toggle the chart without leaving the instruments. Compare a real crossing and an overnight return against the current flight view before adding the other bridges.
+**Planned.** Use three bridge layouts for small, medium and large ships. Try the [Pipit from Ceres to Mars](FLIGHT_DECK.md) first. Follow the captain from release through cruise to approach, with a visible ETA, delivery margin and occupied passenger seat. Toggle the chart without leaving the instruments. Compare a real crossing and an overnight return against the current flight view before adding the medium and large bridges.
 
 ### Sound and arrival calls
 
@@ -115,9 +131,9 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **Next hulls.** The [class plan](SHIP_PROGRESSION.md#next-hulls) leaves room for a higher-tier courier, a larger freighter and a deep-range packet. Check occupancy and thin returns before increasing cabin capacity.
 
-## 6. First hired captain
+## Deferred · First hired captain
 
-**Proposed.** Pay one person to reach a parked ship by Starliner, load once and fly one approved route. Account for wages, fare, location and reserved cargo. A missed connection or unavailable load should leave a clear request for instructions. Try repeat assignments after [this trial](CAPTAINS_AND_EVENTS.md#5-delivery-sequence-and-tests).
+**After the solo game is established.** Pay one person to reach a parked ship by Starliner, load once and fly one approved route. Account for wages, fare, location and reserved cargo. A missed connection or unavailable load should leave a clear request for instructions. Try repeat assignments after [this trial](CAPTAINS_AND_EVENTS.md#5-delivery-sequence-and-tests).
 
 **Throughout.** On iPad and Mac, compare time, cash at risk and net per day alongside the live berth. Let the authority deliver a short transmission at arrival. Put the history in the log. Give each port a recognizable sound and let the machinery reveal which industry is running. Keep essential choices readable on a phone and with audio off.
 

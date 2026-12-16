@@ -52,6 +52,57 @@ struct AgentLinkTests {
         return GameStore(scenario: scenario, repository: log, clock: wall)
     }
 
+    @Test func standingAuthorityIsRevocableSealedAndDurable() async throws {
+        var scenario = GameContent.newCareer
+        scenario.initialState = try SpaceTraderTests().firstWire(in: scenario).state
+        let store = GameStore(scenario: scenario, repository: log, clock: wall)
+        let link = store.agentLink, address = path
+        let query: Object = ["requestId": "guest-001", "theme": "energy"]
+        var terms = WireMandate()
+        terms.editor = .shared
+        terms.themes = [.energy]
+        try link.change(to: .observer, store: store, path: address)
+        for tool in [WireTool.agreement, .episode] {
+            let result = try await send(tool, tool == .episode ? query : [:], to: store)
+            #expect(result["isError"] as? Bool == true)
+        }
+        try link.change(to: .director, store: store, path: address)
+        let before = store.state.player.credits
+        log.failing = true
+        #expect(throws: ContentError.self) {
+            try store.commitCommission { try $0.authorizeMaster(terms, catalog: $1) }
+        }
+        #expect(store.state.player.credits == before)
+        #expect(store.state.ongoingMaster == nil)
+        log.failing = false
+        try store.commitCommission { try $0.authorizeMaster(terms, catalog: $1) }
+        let read = try await send(.agreement, to: store)
+        let status = try #require(read["structuredContent"] as? Object)
+        #expect(status["guestOpen"] as? Bool == true)
+        let denied = try await send(.episode, ["requestId": "blocked", "theme": "industry"], to: store)
+        #expect(denied["isError"] as? Bool == true)
+        log.failing = true
+        let failed = try await send(.episode, query, to: store)
+        #expect(failed["isError"] as? Bool == true)
+        #expect(store.state.wireEpisodes.isEmpty)
+        log.failing = false
+        let booked = try await send(.episode, query, to: store)
+        let result = try #require(booked["structuredContent"] as? Object)
+        #expect(Set(result.keys) == ["agreement", "status", "id"])
+        let retry = try await send(.episode, query, to: store)
+        #expect((retry["structuredContent"] as? Object)?["id"] as? String == result["id"] as? String)
+        #expect(store.state.ongoingMaster?.remaining == terms.count - 1)
+        try store.commitCommission { state, _ in try state.stopMaster() }
+        link.revoke()
+        let reopened = GameStore(scenario: scenario, repository: log, clock: wall)
+        #expect(reopened.agentLink.access == .off)
+        #expect(reopened.state.player.credits == before - terms.intensity.fee)
+        #expect(reopened.state.queuedEpisode != nil)
+        #expect(reopened.send(.advanceTime(to: reopened.state.currentTime.addingDays(365 * 200))).wasAccepted)
+        #expect(reopened.state.wireEpisodes.count == 1)
+        #expect(reopened.state.wireEpisodes.first?.published != nil)
+    }
+
     private func send(_ tool: WireTool, _ args: Object = [:], to store: GameStore) async throws -> Object {
         let input = OrbitMCP.encode(["name": tool.rawValue, "arguments": args])
         let response = await store.agentLink.handle(input, store: store)
@@ -362,7 +413,7 @@ struct AgentLinkTests {
         let initResult = try #require(value("initialize", params: ["protocolVersion": "2025-11-25"])["result"] as? Object)
         #expect(initResult["protocolVersion"] as? String == "2025-11-25")
         let list = try #require(value("tools/list")["result"] as? Object)
-        #expect((list["tools"] as? [Object])?.count == 5)
+        #expect((list["tools"] as? [Object])?.count == 7)
         let version = ["_meta": ["io.modelcontextprotocol/protocolVersion": "future"]]
         let unsupported = try #require(value("tools/list", params: version)["error"] as? Object)
         #expect(unsupported["code"] as? Int == -32022)
@@ -394,16 +445,18 @@ struct AgentLinkTests {
 
     @Test func libraryControlsFitTheNativeSheet() async throws {
         let store = try open()
-        func render(_ body: some View) {
+        func render(_ body: some View, maximum: CGFloat = 380) {
             let content = body.padding(20).frame(width: 500)
                 .foregroundStyle(PortPalette.ink).background(PortPalette.deepSteel)
                 .environment(\.colorScheme, .dark)
             let host = NSHostingView(rootView: content)
             let size = host.fittingSize
             #expect(size.width == 500)
-            #expect(size.height > 120 && size.height < 380)
+            #expect(size.height > 120)
+            #expect(size.height < maximum)
         }
         render(CommissionDesk(store: store))
+        render(CommissionDesk(store: store, showingSeries: true), maximum: 600)
         try store.agentLink.change(to: .builder, store: store, path: path)
         _ = try await send(.propose, ["pack": pack], to: store)
         render(AgentControls(store: store, review: { _ in }))
@@ -458,6 +511,34 @@ struct AgentLinkTests {
         let final = try open()
         #expect(final.state.campaigns == reopened.state.campaigns)
         #expect(final.state.markets[job.origin]?.industry == reopened.state.markets[job.origin]?.industry)
+
+        // Switch to a second, signed, disposable career. The host, never
+        // the client, gives it a finite guest allowance.
+        var scenario = GameContent.newCareer
+        scenario.initialState = try SpaceTraderTests().firstWire(in: scenario).state
+        let guestLog = CaptainsLog()
+        let visit = GameStore(scenario: scenario, repository: guestLog, clock: wall)
+        var terms = WireMandate()
+        terms.editor = .guests
+        terms.count = 2
+        terms.themes = [.energy]
+        try visit.commitCommission { try $0.authorizeMaster(terms, catalog: $1) }
+        try visit.agentLink.change(to: .builder, store: visit)
+        defer { visit.agentLink.revoke() }
+        let until = ContinuousClock.now + .seconds(50)
+        while visit.agentLink.proposal == nil, ContinuousClock.now < until {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try #require(visit.agentLink.proposal != nil)
+        #expect(visit.state.wireEpisodes.count == 1)
+        #expect(visit.state.ongoingMaster?.remaining == 1)
+        try visit.commitCommission { state, _ in try state.stopMaster() }
+        visit.agentLink.revoke()
+        let restored = GameStore(scenario: scenario, repository: guestLog, clock: wall)
+        let century = restored.state.currentTime.addingDays(36_500)
+        try #require(restored.send(.advanceTime(to: century)).wasAccepted)
+        #expect(restored.state.wireEpisodes.map(\.headline) == ["Night crews reopen the old battery vault"])
+        #expect(restored.state.ledger.cash.wire == terms.intensity.fee)
     }
     #endif
 }

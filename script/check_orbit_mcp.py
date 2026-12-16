@@ -163,13 +163,16 @@ def exercise(binary):
                                               clientInfo=dict(name="OrbitQA", version="1")))["serverInfo"]["name"] == "orbit"
             client.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
             tools = request("tools/list", {})["tools"]
-            assert len(tools) == 5
+            assert len(tools) == 7
             for tool in tools:
                 fields = tool["inputSchema"]["properties"]
                 if "pack" in fields:
                     assert "industryCharter" in fields["pack"]["properties"]
             before = call("get_universe")
             assert before["wireOpen"] and before["access"] == "World Builder"
+            assert call("get_game_master") == {"active": False, "guestOpen": False}
+            denied = request("tools/call", dict(name="commission_episode", arguments=dict(requestId="test", theme="energy")))
+            assert denied.get("isError") is True
             rehearse_skills(call, before)
             rehearse_shipyards(call, before, samples, binary)
             rehearse_charter(call, before, samples)
@@ -212,7 +215,25 @@ def exercise(binary):
             assert receipt["status"] == "queued" and receipt == call("commission_surprise", **booking)
             assert before == call("get_universe")
             assert preview == call("simulate_scenario", pack=pack)["stories"][0]
-            # This final proposal signals to the native test that the client is done.
+            # The native test accepts the proposal, reloads and switches to a
+            # fresh signed captain with an energy-only standing agreement.
+            assert call("install_content_pack", pack=family)["status"] == "awaiting_captain_review"
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                grant = request("tools/call", dict(name="get_game_master", arguments={})).get("structuredContent", {})
+                if grant.get("guestOpen"):
+                    break
+                time.sleep(0.25)
+            assert grant.get("themes") == ["energy"] and grant["remaining"] == 2
+            sample = json.loads((ROOT / ".agents/skills/orbit-game-master/references/reserve.json").read_text())
+            assert call("validate_content", pack=sample)["status"] == "valid"
+            assert call("simulate_scenario", pack=sample)["stories"][0]["viable"]
+            contribution = dict(requestId="guest-check", theme="energy", pack=sample)
+            sealed = call("commission_episode", **contribution)
+            assert set(sealed) == {"agreement", "id", "status"} and sealed["status"] == "queued"
+            assert call("commission_episode", **contribution) == sealed
+            assert call("get_game_master")["remaining"] == 1
+            assert not call("get_game_master")["guestOpen"]
             assert call("install_content_pack", pack=family)["status"] == "awaiting_captain_review"
         finally:
             client.stdin.close()
@@ -245,7 +266,7 @@ def main():
                 raise RuntimeError("The isolated test did not open its Wire connection")
             if host.wait(timeout=75):
                 raise RuntimeError("The game did not restore and publish the accepted commission")
-        print("All five tools, the four skill examples, file rehearsal, competing workshop bids and shipyard trials passed. A revised campaign went through captain review. Its closure and a hidden commission survived disconnection, restore and a century of game time.")
+        print("All seven tools, the five skill examples, file rehearsal, competing workshop bids and shipyard trials passed. A revised campaign went through captain review. Its closure and a hidden commission survived disconnection, restore and a century of game time.")
 
 
 if __name__ == "__main__":

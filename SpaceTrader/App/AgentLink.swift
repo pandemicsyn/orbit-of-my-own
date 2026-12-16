@@ -7,11 +7,11 @@ enum AgentAccess: String, CaseIterable {
     case off = "Off", observer = "Observer", director = "Game Master", builder = "World Builder"
 
     func permits(_ tool: WireTool) -> Bool {
-        switch self {
-        case .off: false
-        case .observer: tool == .observe
-        case .director: tool != .propose
-        case .builder: true
+        // Adding a new capability must force an explicit access decision.
+        switch tool {
+        case .observe: self != .off
+        case .validate, .simulate, .commission, .agreement, .episode: self == .director || self == .builder
+        case .propose: self == .builder
         }
     }
 
@@ -19,7 +19,7 @@ enum AgentAccess: String, CaseIterable {
         switch self {
         case .off: "Local agents are disconnected. Your confirmed commissions still run."
         case .observer: "Agents can read public prices, routes, hulls and published news."
-        case .director: "Agents can read public data, test stories and book a hidden event with an approved route decision."
+        case .director: "Agents can read public data, rehearse stories and book a supplier event. Contributions also need a standing agreement under Surprises."
         case .builder: "Includes Game Master access. Agents can send story packs for you to review and install here."
         }
     }
@@ -88,6 +88,29 @@ final class AgentLink {
             switch request {
             case .observe:
                 return try publicUniverse(state: state, catalog: catalog)
+            case .agreement:
+                guard let grant = state.ongoingMaster else {
+                    return OrbitMCP.toolResult(["active": false, "guestOpen": false])
+                }
+                let terms = grant.terms
+                let topics = terms.themes.sorted { $0.rawValue < $1.rawValue }
+                return OrbitMCP.toolResult([
+                    "active": true, "guestOpen": terms.editor != .local && state.queuedEpisode == nil,
+                    "editor": terms.editor.rawValue, "remaining": grant.remaining,
+                    "prepaidGameCredits": grant.unusedCredits, "gameCreditsPerIssue": terms.intensity.fee,
+                    "minimumGameYears": terms.pace.rawValue, "intensity": terms.intensity.rawValue,
+                    "themes": topics.map(\.rawValue),
+                    "commodities": Dictionary(uniqueKeysWithValues: topics.map { ($0.rawValue, $0.commodities) }),
+                    "maxFlowMilliPerDay": terms.intensity.limit, "maxImpacts": 5, "batchUnits": 0,
+                    "leadDays": [45, 180], "durationDays": [160, 540], "recoveryDays": [30, 180]
+                ])
+            case .episode(let id, let theme, let pack):
+                let plan = try await check(store: store) {
+                    try state.prepareGuestIssue(requestID: id, theme: theme, pack: pack, catalog: catalog)
+                }
+                let item = try store.commitCommission { try $0.acceptGuestIssue(plan, catalog: $1) }
+                return OrbitMCP.toolResult(["id": item.id, "agreement": item.agreement,
+                                            "status": item.cancelled ? "cancelled" : (item.pending ? "queued" : "announced")])
             case .commission(let id, let years):
                 if let existing = try state.commissionReceipt(requestID: id, years: years) {
                     return try OrbitMCP.toolResult(OrbitMCP.object(existing))

@@ -8,9 +8,13 @@ enum WireTool: String, CaseIterable, Sendable {
     case simulate = "simulate_scenario"
     case propose = "install_content_pack"
     case commission = "commission_surprise"
+    case agreement = "get_game_master"
+    case episode = "commission_episode"
 
     private var summary: String {
         switch self {
+        case .agreement: "Read the captain’s current standing limits and whether an episode may be contributed. Never returns hidden stories, dates or account balances."
+        case .episode: "Use one prepaid issue under the current Game Master agreement. Omit pack for a sealed local selection. A supplied pack is visible to the client and must contain one temporary system story with no filings or permanent outcomes. Reuse the same ID and terms on retry."
         case .observe: "Read public markets, freight, passenger demand, Starliner schedules, hulls, shipyard schedules, live news, industries, workshops, settlement plans, inspection dates, shortages and supported supplier programs."
         case .validate: "Check an open Wire pack against the active catalog. Requires Game Master access or higher."
         case .simulate: "Compare draft stories, campaigns, original ships, builder changes, industrial charters and series against a copy of the public economy. A design trial compares all refits and a class benchmark. A builder trial compares regional sales, service, parts and used prices. A series replays matched loads. Each charter bid assumes funding and tests construction, crew demand, supplies, production and exports on independent copies. Test every reachable choice, stockouts, starter work, return flights and disruption of approved routes. Use the returned baselineId to retest edits. No future news. Requires Game Master access or higher."
@@ -154,7 +158,13 @@ enum WireTool: String, CaseIterable, Sendable {
     var schema: Object {
         let input: Object
         switch self {
-        case .observe: input = Self.object([:])
+        case .observe, .agreement: input = Self.object([:])
+        case .episode:
+            input = Self.object([
+                "requestId": ["type": "string", "pattern": "^[a-zA-Z0-9._-]{1,80}$"],
+                "theme": ["type": "string", "enum": WireMandate.Theme.allCases.map(\.rawValue)],
+                "pack": Self.pack
+            ], required: ["requestId", "theme"])
         case .commission:
             input = Self.object([
                 "requestId": ["type": "string", "pattern": "^[a-zA-Z0-9._-]{1,80}$"],
@@ -169,7 +179,7 @@ enum WireTool: String, CaseIterable, Sendable {
             ], required: ["pack"])
         }
         return ["name": rawValue, "description": summary, "inputSchema": input,
-                "annotations": ["readOnlyHint": self != .commission && self != .propose,
+                "annotations": ["readOnlyHint": self != .commission && self != .propose && self != .episode,
                                 "destructiveHint": false, "openWorldHint": false, "idempotentHint": true]]
     }
 }
@@ -178,6 +188,8 @@ enum WireTool: String, CaseIterable, Sendable {
 /// permissions or choose the file, save, date or effect behind a commission.
 enum OrbitToolRequest: Sendable {
     case observe
+    case agreement
+    case episode(id: String, theme: WireMandate.Theme, pack: Data?)
     case commission(id: String, years: Int)
     case pack(WireTool, Data)
     case simulate(Data, baseline: String?, offset: Int, days: Int)
@@ -192,9 +204,15 @@ enum OrbitToolRequest: Sendable {
             throw ContentError("Access", "The captain has not enabled this tool in Wire Library.")
         }
         switch tool {
-        case .observe:
+        case .observe, .agreement:
             guard args.isEmpty else { throw invalid }
-            self = .observe
+            self = tool == .observe ? .observe : .agreement
+        case .episode:
+            guard let id = args["requestId"] as? String, let topic = args["theme"] as? String,
+                  let theme = WireMandate.Theme(rawValue: topic),
+                  Set(args.keys).isSubset(of: ["requestId", "theme", "pack"]),
+                  args["pack"] == nil || args["pack"] is OrbitMCP.Object else { throw invalid }
+            self = .episode(id: id, theme: theme, pack: (args["pack"] as? OrbitMCP.Object).map(OrbitMCP.encode))
         case .commission:
             struct Terms: Decodable {
                 let requestId, scope, lastingOutcomes: String

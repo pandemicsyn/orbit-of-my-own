@@ -48,6 +48,10 @@ to [commission a hidden event](ORBIT_MCP.md). Your response can establish a
 freight route for the rest of the career. You can also [import stories](ORBIT_CONTENT.md)
 or connect a local Mac agent.
 
+For recurring stories choose **Surprises → Ongoing Game Master**. [Set a budget](ORBIT_MCP.md#start-an-ongoing-game-master)
+in game credits, pick the subjects and choose a local editor, invited agents or both.
+You can end the agreement and reclaim unused credits.
+
 Choose **System Wire → books → Story packs → The Family Business**
 to try [branching freight and industry changes](ORBIT_CAMPAIGNS.md). Read Lea’s
 letter in **Inbox** after your first freight delivery. A missed job can close a buyer
@@ -84,7 +88,8 @@ local clients running under your Mac account can do.
 
 - **Observer** can read public prices, routes, ships and news.
 - **Game Master** can also test scenarios and book a surprise without another prompt.
-  You can cancel it in **Surprises** before the news breaks.
+  You can cancel it in **Surprises** before the news breaks. Guest contributions
+  need an invitation under **Ongoing Game Master**.
 - **World Builder** can also propose custom content. You review and install each pack
   yourself in **Agents**.
 

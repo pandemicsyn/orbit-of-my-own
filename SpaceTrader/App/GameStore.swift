@@ -271,6 +271,7 @@ final class GameStore {
     // recovery. Capture each crossing once, even when a tick clears several.
     private func reachedMilestone(_ transition: CommandTransition) -> Bool {
         let next = transition.state
+        if next.wireEpisodes != state.wireEpisodes { return true }
         if next.campaigns != state.campaigns { return true }
         if catalog.settlements.keys.contains(where: { state.markets[$0]?.settlement != next.markets[$0]?.settlement }) {
             return true
@@ -475,7 +476,7 @@ final class GameStore {
 
     /// A commission counts as booked only once the exact edition and its
     /// receipt are on disk. Cancellation follows the same durability rule.
-    func commitCommission(_ change: (inout GameState, GameCatalog) throws -> CommissionReceipt) throws -> CommissionReceipt {
+    func commitCommission<T>(_ change: (inout GameState, GameCatalog) throws -> T) throws -> T {
         guard canSave, !needsRecoveryCopy else { throw ContentError("Career", "Open a saved career first.") }
         if let saved = backgroundedAt {
             try reconcile(SaveEnvelope(savedAtUnixSeconds: saved, state: state, catalog: catalog))

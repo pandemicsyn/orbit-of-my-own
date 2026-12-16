@@ -134,6 +134,11 @@ public struct CashFlow: Codable, Equatable, Sendable {
     public internal(set) var shipsBought = 0
     public internal(set) var tradeIns = 0
     public internal(set) var fares = 0
+    private var savedWire: Int?
+    public internal(set) var wire: Int {
+        get { savedWire ?? 0 }
+        set { savedWire = newValue }
+    }
     private var savedService: Int?
     public internal(set) var service: Int {
         get { savedService ?? 0 }
@@ -142,7 +147,7 @@ public struct CashFlow: Codable, Equatable, Sendable {
 
     public var change: Int {
         Int(clamping: Int128(spotSales) + Int128(deliveries) + Int128(tradeIns)
-            - Int128(propellant) - Int128(stockBought) - Int128(fittings) - Int128(shipsBought) - Int128(fares) - Int128(service))
+            - Int128(propellant) - Int128(stockBought) - Int128(fittings) - Int128(shipsBought) - Int128(fares) - Int128(service) - Int128(wire))
     }
 }
 

@@ -24,6 +24,15 @@ SPACE_TRADER_ORBIT_SWEEP=1 swift test -c release --package-path Packages/SpaceTr
 
 Run [The Family Business survey](ORBIT_CAMPAIGNS.md#reproduce-the-checks) for matched careers, passenger demand, net per flight day and the first upgrade. To verify the actual agent connection, run `python3 script/check_orbit_mcp.py` on a Mac. The isolated host tests identical retries, a revised payment, review-only proposals and sealed commissions.
 
+### Ongoing Game Master
+
+Run `swift test --package-path Packages/SpaceTraderKit --filter 'GameMasterTests|WireCommissionTests'` and the external client above. The helper checks both denied and invited contributions. It uses separate disposable careers. It never attaches to a player's active game.
+
+1. After a first delivery, open **System Wire → books → Surprises → Ongoing Game Master**. Choose Wire only, Industry, Light, five or more game years and two issues. Prepayment deducts six credits once. Verify it under Accounts, then stop for a full refund.
+2. Start the agreement again. Leave the clock paused through a restore. Advance on a paid trip or approved orders. The commercial desk has an opening roughly once a decade. Review the journal after publication and compare the listed market with a control save.
+3. On Mac, enable guest contributions and the appropriate session access. Submit the [sample](.agents/skills/orbit-game-master/references/reserve.json) twice with the same ID under an energy agreement. Verify one reservation. Disconnect and reload. Ending the agreement returns the unused balance while the accepted story keeps its slot. In a second copy, withdraw the sealed issue and verify the fee is returned once.
+4. Compare one long advance with advances interrupted by saves. No new guest work may start after closing access. The editor in local and shared modes can continue operating without the external client.
+
 ## Economy report
 
 Run the read-only [economy scenarios](ECONOMY_PLAN.md) from the repository root. The short report checks starter trades, timed bonuses, return options, immediate resale, idle markets and twelve sequential legs. The network run adds 854 visits, including waits, mixed loads and a replay of selected plans. Add `--ships` to fly all six signed starts, exercise the dealer catalog, replay every freight contract and run the [single-captain career](SHIPS_AND_STARLINERS.md) from the initial wallet. Add `--events` to sample 384 [System Wire](WORLD_EVENTS.md) announcements, replay funded work 15 days after issue, measure breakthrough bids, and check 4,368 ship, market and event combinations. The independent dealer survey starts with 10,000 cr after buying. The career uses ordinary trade proceeds and paid tickets.

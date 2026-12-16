@@ -101,6 +101,12 @@ extension GameCatalog {
 
 extension GameState {
     func definition(for source: StoryReference, catalog: GameCatalog) throws -> WorldStory {
+        if source.namespace == "orbit.series" {
+            guard let issue = master?.episodes.last(where: { $0.source == source && $0.published != nil }) else {
+                throw ContentError("Wire", "Missing issue.")
+            }
+            return try issue.definition(catalog)
+        }
         if source.namespace == WireCommission.namespace {
             guard let item = commissions?.first(where: { $0.source == source && $0.receipt.status == .announced }) else {
                 throw ContentError("Wire", "Missing commissioned edition.")
@@ -148,6 +154,9 @@ public extension GameState {
             _ = try commissionReceipt(requestID: requestID, years: years)
             return CommissionPlan(entry: existing, epoch: world.epoch, seed: world.seed)
         }
+        guard ongoingMaster == nil, queuedEpisode == nil else {
+            throw ContentError("Wire", "Finish the standing agreement before booking a supplier decision.")
+        }
         guard pendingCommission == nil, (commissions?.count ?? 0) < 64 else {
             throw ContentError("Wire", "The commission desk is full. Check your receipts in Wire Library.")
         }
@@ -191,7 +200,7 @@ public extension GameState {
             return existing
         }
         guard item.receipt.status == .queued, item.receipt.acceptedAt <= currentTime,
-              pendingCommission == nil, (commissions?.count ?? 0) < 64,
+              ongoingMaster == nil, queuedEpisode == nil, pendingCommission == nil, (commissions?.count ?? 0) < 64,
               !catalog.stories.contains(where: { $0.supplyProgram == item.story.supplyProgram }) else {
             throw ContentError("Wire", "The schedule has changed. Try again.")
         }
@@ -225,8 +234,8 @@ private struct CommissionRandom: RandomNumberGenerator {
     }
 }
 
-private extension OrbitDocument.Story {
-    func variation(using random: inout CommissionRandom) -> Self {
+extension OrbitDocument.Story {
+    fileprivate func variation(using random: inout CommissionRandom) -> Self {
         let scale = Int.random(in: 80...125, using: &random)
         let lead = Int.random(in: 70...170, using: &random)
         let duration = Int.random(in: 380...560, using: &random)

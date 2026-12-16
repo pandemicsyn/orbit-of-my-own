@@ -521,6 +521,10 @@ public enum GameContent {
                 preconditionFailure("Missing CommissionDesk.json in GameContent")
             }
             try catalog.loadCommissionDesk(Data(contentsOf: scenarios))
+            guard let series = Bundle.module.url(forResource: "WireSeries", withExtension: "json") else {
+                preconditionFailure("Missing WireSeries.json in GameContent")
+            }
+            try catalog.loadSeries(Data(contentsOf: series))
             try catalog.validateFreight()
             try catalog.validateStarts()
         } catch { preconditionFailure("Invalid shipping network: \(error)") }

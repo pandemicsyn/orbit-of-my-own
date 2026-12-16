@@ -56,6 +56,7 @@ public extension GameState {
         known.stories = []
         var base = self
         base.commissions = nil
+        base.master = nil
         base.orders = CaptainOrders()
         // Price a proposed product from its stated launch day. Before then
         // use the existing public market, including any signed delivery.
@@ -265,5 +266,29 @@ extension LegProjection {
         }
         return .init(hull: model.id.rawValue, role: model.role, net: net, outlay: spend,
                      perFlightDay: ratePerDay, canReturn: canReturn)
+    }
+}
+
+extension GameState {
+    /// Rehearse against the same commercial slot with and without a
+    /// contributed story. Neither branch commissions further issues.
+    func canPublishEpisode(_ issue: WireEpisode, on date: GameTime, catalog: GameCatalog) throws -> Bool {
+        var control = self
+        control.master = nil
+        control.orders.paused = false
+        let engine = CoreLoopCommandHandler(transferQuoting: DeterministicTransferCalculator())
+        let before = GameTime(elapsedSeconds: date.elapsedSeconds - 1)
+        _ = try engine.advanceSimulation(to: before, in: &control, catalog: catalog)
+        if control.currentTime < before { _ = try control.advanceTravel(to: before, catalog: catalog) }
+        guard !control.isTravelling, !control.liveEvents.contains(where: { $0.scope == .system }) else { return false }
+        control.orders = CaptainOrders()
+        var test = control
+        test.master = master
+        test.master?.reserve(issue)
+        _ = try control.advanceTravel(to: date, catalog: catalog)
+        _ = try test.advanceTravel(to: date, catalog: catalog)
+        guard let event = test.world?.history.first, event.source == issue.source else { return false }
+        test.master = nil
+        return try test.report(on: event, baseline: control, catalog: catalog).viable
     }
 }

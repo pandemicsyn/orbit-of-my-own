@@ -49,6 +49,14 @@ The local editor picks the subject and date. A custom script, exact date or chos
 
 A `queued` receipt supports “Booked one surprise within 100 game years.” If asked only whether it worked, answer just that. Respect the actual status on a retry. Pausing freezes the window. The captain can cancel under **Surprises** before publication. No agent needs to stay connected.
 
+## Contribute to an ongoing series
+
+Use the live tool list. With Game Master access, read `get_game_master` with `{}` only if the captain asks about the standing agreement or has invited a contribution. An inactive agreement, `guestOpen: false`, exhausted allowance or missing tool means stop. Only the captain can set the subjects, frequency, editor, strength and prepaid game-credit budget. Installing a skill does not give permission to commission work. Never retry with a new ID to get around a refusal.
+
+- **Sealed.** With authorization to use one issue, pass `{"requestId":"guest-678b6c01","theme":"energy"}` to `commission_episode`, substituting a fresh opaque ID and a permitted theme. Omit `pack`. The game privately selects the story and date. Return just the requested status. An existing supplier decision is a different job. Keep using `commission_surprise` for a standalone lasting choice.
+- **Original.** A draft passed to a tool is visible to the client. Use exactly one temporary System story with no supplier award, dependencies, assets, campaigns or filings. Respect the live theme’s commodities, flow caps, ports and timing. Use 2–5 impacts across at least two ports, no batches and one zero-delay impact. Validate and simulate on the same public baseline. Check recovery and any interruption to planned trading. For an authorized booking, add the rehearsed `pack` to the same episode request. An accepted issue uses one already paid slot without a second review.
+- **Retries.** Keep the original career, ID, topic and pack identical. A retry is valid even with a reservation pending. A confirmed queued receipt is a booking. Do not poll to discover the hidden date. External writers only run when their own host invokes them. The local Wire can fill unassigned slots when the captain permits it. No model payment or external scheduling is included.
+
 ## Rehearse and submit open content
 
 1. Check existing IDs, installed revisions and permissions with `get_universe`. For a runnable example see [the rehearsal](references/rehearsal.md) and [the pack](references/foundry.json). For narrative design and balance use `orbit-game-master` if available.

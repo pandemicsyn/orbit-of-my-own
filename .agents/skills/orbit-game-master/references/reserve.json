@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1, "namespace": "dispatch.coldreserve", "revision": 1,
+  "title": "The cold reserve",
+  "stories": [{
+    "id": "cold-reserve", "slot": "relay", "scope": "System",
+    "headline": "Night crews reopen the old battery vault",
+    "report": "Cold storage crews on Callisto are selling cells held back for the winter inspection. The test grid at Ceres needs a temporary power supply.",
+    "update": "The first racks have cleared inspection. Compare Callisto’s ask with the bid at Ceres before loading.",
+    "resolution": "The inspectors have sealed the empty racks. The test grid is back on station power.",
+    "leadDays": 90, "durationDays": 310, "recoveryDays": 75,
+    "impacts": [
+      {"station": "station.callisto-freeport", "commodity": "commodity.fuel", "supplyMilliPerDay": 75, "delayDays": 0},
+      {"station": "station.ceres-mining-one", "commodity": "commodity.fuel", "demandMilliPerDay": 70, "delayDays": 15}
+    ]
+  }]
+}

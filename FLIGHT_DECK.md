@@ -29,14 +29,13 @@ No new piloting meter, fuel input or mandatory prompt. An approved three-leg run
 
 ## A deck that belongs to the hull
 
-Start from the eye line, window frames, deck height and passageways of the [approved cutaway](ArtSource/Studies/Fleet/README.md). Commission one fixed interior per distinct bridge arrangement. Share gauges and console art where the maker actually shares equipment. Keep text, buttons and hit targets in SwiftUI so they stay sharp and accessible.
+Start from the eye line, window frames, deck height and passageways of the [approved cutaway](ArtSource/Studies/Fleet/README.md). The first release uses three interiors. Set the bridge size once for each hull family. A variant inherits its reference layout. Reuse the structure and lighting while cabin, cargo and industrial readouts follow the signed voyage. Keep text, buttons and hit targets in SwiftUI so they stay sharp and accessible.
 
-| Pilot or follow-up | Physical cues | Live instrument |
+| Bridge | Physical cues | Live instrument |
 | --- | --- | --- |
-| Kite Pipit | Close amber glazing, twin controls, narrow passage back to the berth | One guest seat and the small hold |
-| Meridian Cicada | Deep working console, scuffed rails and a cargo interlock panel | Locker use and the active utility |
-| Caldera Massif | Raised bridge with the long industrial spine visible below | The three ore bins and general hold shown separately |
-| Pelagic Manta | Recessed glass, quieter cabin door and a wide passenger repeater | Checked groups, baggage and connection cutoff |
+| Small · starters and small craft | Close glazing, twin controls, narrow passage to the berth | Passenger seats, charter and hold |
+| Medium · working freighters and jumpers | Deeper console and side windows above the loading deck | Cargo interlocks or group boarding, baggage and connections |
+| Large · heavy and epic hulls | Elevated bridge with a long sight line over the industrial spine | Dedicated bays, general hold and reserve |
 
 Use the existing worn, pixel-detailed materials. Keep the focus on the long sight line through the glass. Separate the opaque shell, window mask, reflected instrument light, service indicators and exterior layers. Reserve clear rectangles for native controls. An installed system changes its own annunciator or an actual visible structure. Do not float equipment icons over the scene.
 
@@ -48,7 +47,7 @@ Keep the exterior subtle. A ship crossing interplanetary space sees slowly chang
 2. **Prove the Pipit at two sizes.** Build a single SpriteKit scene with named layers, an explicit viewing aperture and a small layout definition beside its art. Use a persistent scene for the visible view. Reuse the existing chart on selection. Avoid running two render loops. Drive phase changes from game time and small light movements from presentation time. Seed any visual variation from the journey so that resizing or opening Accounts does not change the scene.
 3. **Connect the instruments.** Reuse the same order review, cabin and delivery terms, cutaway, Wire, accounts and sound mix as today. Use the [current cabin profile](ArtSource/Audio/README.md) and location-based cues. A view change never starts a second engine or emits a docking event. The renderer has no command handler, market forecast loop, save file or private simulation clock.
 4. **Measure before expanding.** Compare an idle cruise against the existing chart on Mac and iPad. Start with slow ambient motion at 15 frames per second, rising to 30 during brief departures and approaches. Stop drawing while paused, obscured, minimized or in the menu bar. Reduce Motion keeps a static exterior and live text. Profile on hardware for energy, memory, legibility and audio dropouts before committing to the remaining artwork.
-5. **Prove the extremes.** Use the Massif and Manta to test freight and passenger information density, then add the remaining bridges as their artwork is approved. A paid [Starliner passage](SpaceTrader/Presentation/PassengerTransitView.swift) keeps gate, connection and ticket controls. Try a passenger window there. [Belt work](SpaceTrader/Presentation/BeltFlightView.swift) keeps its actual supply handoff, loading and return phases.
+5. **Prove the extremes.** Use the Massif and Manta to test freight and passenger information density across the three bridges. A paid [Starliner passage](SpaceTrader/Presentation/PassengerTransitView.swift) keeps gate, connection and ticket controls. Try a passenger window there. [Belt work](SpaceTrader/Presentation/BeltFlightView.swift) keeps its actual supply handoff, loading and return phases.
 
 ## Ready for review when
 

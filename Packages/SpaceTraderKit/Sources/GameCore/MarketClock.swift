@@ -74,7 +74,8 @@ extension GameState {
                 if stamp == activeJourney?.arrivesAt { break }
                 try advanceStock(to: stamp, catalog: catalog)
                 expireSupply()
-                if !isTravelling, pendingCommission == nil, nextCampaignBoundary(catalog: catalog) == nil,
+                if !isTravelling, pendingCommission == nil, queuedEpisode == nil, master?.automatic != true,
+                   nextCampaignBoundary(catalog: catalog) == nil,
                    let calendar = world, calendar.index.isMultiple(of: WorldCalendar.cycle),
                    time.elapsedSeconds - stamp.elapsedSeconds > 2 * WorldCalendar.cycleSeconds {
                     skipRepeatedCycles(through: time, calendar: calendar, checkpoints: &checkpoints)
@@ -95,11 +96,13 @@ extension GameState {
             }
             reserved = try item.definition(in: catalog)
         }
+        if reserved == nil { reserved = try scheduledEpisode(in: calendar, catalog: catalog) }
         calendar.issue(in: self, catalog: catalog, reserved: reserved)
         if let reserved, calendar.history.first?.source != reserved.source {
             throw CommandRejection(.invalidState, "A reserved bulletin could not be published.")
         }
         world = calendar
+        recordEpisode(in: calendar)
         if let event = calendar.history.first, event.announcedAt == currentTime {
             if let reserved, event.source == reserved.source,
                let index = commissions?.firstIndex(where: { $0.source == event.source }) {

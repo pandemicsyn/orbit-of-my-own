@@ -26,6 +26,7 @@ extension GameState {
         let engine = CoreLoopCommandHandler(transferQuoting: DeterministicTransferCalculator())
         var start = self
         start.commissions = nil
+        start.master = nil
         start.orders.paused = false
         let old = orders.latest?.id ?? 0
         if startInDays > 0 {

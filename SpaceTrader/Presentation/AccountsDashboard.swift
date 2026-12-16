@@ -258,6 +258,7 @@ struct AccountsDashboard: View {
             AccountLine("Service", flow.service.credits)
             AccountLine("Ship purchases", flow.shipsBought.credits)
             AccountLine("Starliner tickets", flow.fares.credits)
+            if flow.wire > 0 { AccountLine("Wire agreements", flow.wire.credits) }
             DockRule().padding(.vertical, 3)
             HStack {
                 Text("Wallet change").font(.headline)

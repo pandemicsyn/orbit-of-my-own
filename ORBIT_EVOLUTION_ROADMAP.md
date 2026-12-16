@@ -1,6 +1,6 @@
 # Orbit Evolution Roadmap
 
-**Stages 1–6 complete · December 2026.** [Mac beta.13](https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.13) includes [The Family Business](ORBIT_CAMPAIGNS.md), [agent rehearsals](ORBIT_MCP.md#rehearse-a-draft), [new shipbuilders and closures](ORBIT_SHIPYARDS.md) and [settlements](ORBIT_SETTLEMENTS.md). [Stage 7](#7-offer-an-optional-ongoing-game-master) is next.
+**Stages 1–7 complete in source · December 2026.** [Mac beta.13](https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.13) includes [The Family Business](ORBIT_CAMPAIGNS.md), [agent rehearsals](ORBIT_MCP.md#rehearse-a-draft), [new shipbuilders and closures](ORBIT_SHIPYARDS.md) and [settlements](ORBIT_SETTLEMENTS.md). [Stage 7](#7-offer-an-optional-ongoing-game-master) adds standing agreements to that foundation.
 
 This is the companion to the [game roadmap](ROADMAP.md). It covers how the universe changes over a career and how a player, a designer or an outside agent can give it new material. The game runs the economy and keeps the history, even if the author never connects again.
 
@@ -141,9 +141,11 @@ Both workshops sell to Callisto. Lost sales or warehouse trouble bring a public 
 
 ### 7. Offer an optional ongoing Game Master
 
-Let the player set the frequency, intensity, themes, permissions and spending limits for future commissions. Use quiet periods and the universe’s history to avoid repeating the same crisis. Show what was authorized and let the player revoke access at any time.
+**Playable.** [Ongoing Game Master](ORBIT_MCP.md#start-an-ongoing-game-master) gives each captain an optional, prepaid editorial agreement. Choose subjects, intensity, quiet periods, authors and a spending ceiling. The local editor works through disconnection, a closed window and offline advancement. An invited MCP client can commission a sealed episode or contribute an original temporary market story. Only the captain can authorize the series or install permanent changes.
 
-**Ready when** switching the Game Master off leaves a complete working universe. Accepted events finish under the game’s rules, the player keeps their history and no new agent work starts.
+**History.** The Wire keeps agreements, receipts and published headlines. An issue affects trade through the ordinary warehouse simulation. Withdrawing an unpublished guest story returns its fee. Ending an agreement refunds open slots and revokes agent access. Accepted issues still run. The career and its prices, signed jobs, ships and earlier decisions remain playable without the editor.
+
+**Checks.** [GameMasterTests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/GameMasterTests.swift) compares 1,100 years of continuous advancement with 22 checkpoint reloads and renews through 75 issues. It checks private receipts, authorization, interrupted writes in the [Mac tests](SpaceTraderTests/AgentLinkTests.swift), actual market movement and an intact economy after revocation.
 
 ## How to ship each stage
 

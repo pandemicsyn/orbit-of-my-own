@@ -5,11 +5,36 @@ The System Wire accepts [branching jobs](ORBIT_CAMPAIGNS.md), changes to industr
 ## Try it in the game
 
 1. Finish your first delivery. Open **System Wire** and select the books icon beside the date.
-2. In **Surprises**, choose a window of 10, 25, 50 or 100 game years and select **Commission one surprise**. The receipt confirms the window. You can cancel here until publication.
+2. In **Surprises → One event**, choose a window of 10, 25, 50 or 100 game years and select **Commission one surprise**. The receipt confirms the window. You can cancel here until publication.
 3. Keep flying. The Wire announces the event on its usual calendar. The first market impact also falls inside the requested window. Pausing freezes the countdown. At an idle berth the clock runs in real time, so a long window can take many trips.
 4. Open **Wire → Awards** after the news breaks. Look at both possible routes before responding. The special market conditions run on world time, even while you're away. The response deadline starts at the first attended berth after your approved trip or itinerary. Passing or missing the deadline awards the other supplier the contract.
 
 The game chooses among six authored scenarios, varies the demand and timing, and saves the exact edition. Each of three supplier licenses can be awarded once. This first set therefore supports up to three such decisions per career, including any triggered by [story packs](ORBIT_CONTENT.md). A real shortage can temporarily keep the winning route off the board. Its award stays on file.
+
+## Start an ongoing Game Master
+
+Open **System Wire → books → Surprises → Ongoing Game Master** after your first delivery. Try six issues, **Wire only**, standard impact and the shortest quiet period. Each issue costs six in-game credits at that setting, so the whole agreement costs 36 cr. Your spending cap is the number of issues times the fee. No automatic renewal. **Accounts** lists the net payment.
+
+| Editor | How new work starts |
+| --- | --- |
+| Wire only | The local editor picks from twelve reusable market stories, remembers recent subjects and keeps running with no agent. |
+| Wire + agents | An invited agent can reserve the next eligible issue. Otherwise the local editor supplies it. |
+| Agents only | The Wire waits for an authorized client to submit an issue. No connected author means no new booking. |
+
+Choose **Provisions**, **Industry** or **Energy** in any combination. Light, standard and strong issues cost 3, 6 and 12 cr each. Each changes actual production or demand at several ports. A signed job keeps its payment. An unsigned order can hit its spending limit, wait or stop. The one-time supplier awards remain separate.
+
+**Pacing.** The quiet period is at least 5, 15 or 35 game years from approval or the previous publication, whichever is later. The Wire uses the first eligible commercial slot after that period. These slots fall about ten game years apart, so expect roughly 10, 20 or 40 years between issues. A pause freezes game time. The editor follows the ordinary simulation, including unattended trips. It does not accelerate a docked clock.
+
+**Stopping.** Choose **End agreement** for a refund of all unassigned issues and to disconnect Mac agents. An already accepted guest story keeps its date. You can withdraw that story separately before publication for a refund. Published stories finish normally and the journal keeps their headlines. Open **Agreements and published issues** to review costs, topics, contributors and receipts. Changing the Mac access level to **Off** closes the connection. It leaves the local editor's agreement alone.
+
+**External authors.** The Mac game handles local scheduling. It never wakes a remote model, buys tokens or pays an external service. To contribute original stories repeatedly, an external client has to call Orbit when it runs. The game enforces its own limits, and any model usage limits belong in the client.
+
+### Contribute one issue
+
+1. With Game Master or World Builder access, call `get_game_master` with `{}`. Check `guestOpen`, permitted themes and the remaining allowance. A guest cannot open or enlarge an agreement. If the client is invited only to test, use the rehearsal tools.
+2. For a **sealed** issue, call `commission_episode` with a fresh identifier and an approved subject, for example `{"requestId":"watch-678b6c01","theme":"energy"}`. The local editor selects the text, impact and date. The receipt contains only `id`, `agreement` and `status`.
+3. For an **original** issue, the client can see its own draft. Include `pack` with a single temporary System story. [Try a sample](.agents/skills/orbit-game-master/references/reserve.json) after validating and simulating it first. Use a new namespace outside `orbit.`, no assets, dependencies, filings, campaigns, supplier decisions or batches. Pick two to five distinct station and good pairs across at least two ports in one approved subject. Use the limits in `get_game_master`. At least one impact starts without delay. Combined absolute supply and demand per impact may not exceed `maxFlowMilliPerDay`.
+4. Orbit checks the live economy, protects existing reservations and rechecks the agreement before saving. Retry a lost reply with exactly the original ID, theme and draft in the original career. The same ID never spends twice. No approval is required for each individual issue inside the grant. New permanent packs still require review.
 
 ## Connect a Mac agent
 
@@ -23,7 +48,7 @@ The game includes the helper. There is no separate server install, account, list
 | Grant | Available tools | What can change |
 | --- | --- | --- |
 | Observer | `get_universe` | A read shows public market prices, routes, withdrawn work, ships, industrial sites, installed pack revisions, live headlines and supported licenses. It excludes the wallet, personal details, seed and unpublished schedule. |
-| Game Master | Observer plus `validate_content`, `simulate_scenario` and `commission_surprise` | Validation and simulation use copies. An accepted surprise writes one reservation with an approved supplier choice. |
+| Game Master | Observer plus `validate_content`, `simulate_scenario`, `commission_surprise`, `get_game_master` and `commission_episode` | Validation and simulation use copies. A one-off surprise reserves an approved supplier choice. A guest issue needs an active prepaid invitation. |
 | World Builder | Game Master plus `install_content_pack` | A valid submission waits for **Review pack → Install pack** in the game. Changing access, quitting or switching captains discards pending submissions. |
 
 Only the running game writes saves. Turning access off cancels checks in progress. A confirmed reservation survives disconnection, quit and reload. Open **Surprises** to cancel it, including when the original client is gone.
@@ -140,4 +165,4 @@ A rehearsal advances copies using published information and the submitted draft.
 
 The Mac app also runs as a [stdio MCP helper](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio). It supports [server discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover) and the older [initialize handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle). It forwards [tool calls](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) to the running app over a user-only socket inside the app container. Starting the helper alone opens no game window.
 
-On a development Mac with Xcode and Python 3, run `python3 script/check_orbit_mcp.py` from the project root. The [test client](script/check_orbit_mcp.py) builds a silent, isolated Mac host, talks to the actual executable, exercises all five tools and repeats the booking. It also replays the same Vesper trial through the optional file helper and checks all three skill examples. The [native test](SpaceTraderTests/AgentLinkTests.swift) disconnects, reloads its disposable career and advances a century. The [simulation tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/WireCommissionTests.swift) also compare independent clocks, both outcomes and future paying work.
+On a development Mac with Xcode and Python 3, run `python3 script/check_orbit_mcp.py` from the project root. The [test client](script/check_orbit_mcp.py) builds a silent, isolated Mac host, talks to the actual executable, exercises all seven tools and repeats the booking. It also replays the same Vesper trial through the optional file helper and checks all three skill examples. The [native test](SpaceTraderTests/AgentLinkTests.swift) disconnects, reloads its disposable career and advances a century. The [simulation tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/WireCommissionTests.swift) also compare independent clocks, both outcomes and future paying work.

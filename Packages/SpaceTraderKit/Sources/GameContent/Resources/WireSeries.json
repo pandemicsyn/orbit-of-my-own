@@ -1,0 +1,398 @@
+{
+  "schemaVersion": 1,
+  "namespace": "orbit.series",
+  "revision": 1,
+  "title": "The long watch",
+  "stories": [
+    {
+      "id": "seed",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "The seed libraries are lending again",
+      "report": "A year of empty nursery trays ends with the release of a hardy red bean. Growers on Earth offer first pick to ships with a clean locker.",
+      "update": "Crates of beans are reaching the exchanges. Check the return bids before the next harvest comes in.",
+      "resolution": "Growers have set aside their own seed and closed the lending program.",
+      "leadDays": 85,
+      "durationDays": 292,
+      "recoveryDays": 115,
+      "impacts": [
+        {
+          "station": "station.earth-luna-gateway",
+          "commodity": "commodity.food",
+          "delayDays": 0,
+          "supplyMilliPerDay": 140
+        },
+        {
+          "station": "station.venus-aerostat-exchange",
+          "commodity": "commodity.food",
+          "delayDays": 21,
+          "supplyMilliPerDay": 90
+        },
+        {
+          "station": "station.callisto-freeport",
+          "commodity": "commodity.food",
+          "delayDays": 42,
+          "demandMilliPerDay": 78
+        }
+      ]
+    },
+    {
+      "id": "thaw",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "Vesta puts a price on every litre",
+      "report": "A baffled screen is holding back the spring melt. Two Belt terminals are buying fresh water while drill crews clear the intake.",
+      "update": "The workers can see the last of the ice. Haulers still have time to reach the two waiting ports.",
+      "resolution": "The screen is clear. The terminals have let their backup orders lapse.",
+      "leadDays": 101,
+      "durationDays": 344,
+      "recoveryDays": 115,
+      "impacts": [
+        {
+          "station": "station.vesta-quiet-works",
+          "commodity": "commodity.water",
+          "delayDays": 0,
+          "demandMilliPerDay": 117
+        },
+        {
+          "station": "station.ceres-mining-one",
+          "commodity": "commodity.water",
+          "delayDays": 21,
+          "demandMilliPerDay": 94
+        },
+        {
+          "station": "station.callisto-freeport",
+          "commodity": "commodity.water",
+          "delayDays": 42,
+          "supplyMilliPerDay": 68
+        }
+      ]
+    },
+    {
+      "id": "galleys",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "Galley crews negotiate a proper night meal",
+      "report": "Shift cooks have won rations for the long watch. Kitchens on Mars and Mercury are calling suppliers on Earth.",
+      "update": "The night watch is eating ashore. Flour and preserved fruit have been moving through the locks since dawn.",
+      "resolution": "The cooks have settled on regular supply contracts and finished their bulk buying.",
+      "leadDays": 117,
+      "durationDays": 396,
+      "recoveryDays": 115,
+      "impacts": [
+        {
+          "station": "station.mars-arcadia-exchange",
+          "commodity": "commodity.food",
+          "delayDays": 0,
+          "demandMilliPerDay": 128
+        },
+        {
+          "station": "station.mercury-helios-forge",
+          "commodity": "commodity.food",
+          "delayDays": 21,
+          "demandMilliPerDay": 86
+        },
+        {
+          "station": "station.earth-luna-gateway",
+          "commodity": "commodity.food",
+          "delayDays": 42,
+          "supplyMilliPerDay": 91
+        }
+      ]
+    },
+    {
+      "id": "cisterns",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "A quiet tender for water in the inner system",
+      "report": "Three orbital gardens have drained old tanks into the exchanges. Their managers want the cisterns empty for inspection.",
+      "update": "Cheap water is backing up behind the inspection berths. The Belt still has paying customers.",
+      "resolution": "The inspectors have signed off and the gardens are refilling their tanks.",
+      "leadDays": 133,
+      "durationDays": 448,
+      "recoveryDays": 115,
+      "impacts": [
+        {
+          "station": "station.venus-aerostat-exchange",
+          "commodity": "commodity.water",
+          "delayDays": 0,
+          "supplyMilliPerDay": 94
+        },
+        {
+          "station": "station.earth-luna-gateway",
+          "commodity": "commodity.water",
+          "delayDays": 21,
+          "supplyMilliPerDay": 125
+        },
+        {
+          "station": "station.mars-arcadia-exchange",
+          "commodity": "commodity.water",
+          "delayDays": 42,
+          "supplyMilliPerDay": 67
+        },
+        {
+          "station": "station.vesta-quiet-works",
+          "commodity": "commodity.water",
+          "delayDays": 63,
+          "demandMilliPerDay": 67
+        }
+      ]
+    },
+    {
+      "id": "cutters",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "Cutting heads run hot on the new seam",
+      "report": "The cutters at Vesta are wearing out ahead of schedule. A mill on Mars is offering a short run of replacement machines.",
+      "update": "The mills have added a shift. Tool buyers are competing for the next shipment out of Arcadia.",
+      "resolution": "A slower cutter setting has given the heads their full working life again.",
+      "leadDays": 85,
+      "durationDays": 500,
+      "recoveryDays": 115,
+      "impacts": [
+        {
+          "station": "station.vesta-quiet-works",
+          "commodity": "commodity.machinery",
+          "delayDays": 0,
+          "demandMilliPerDay": 130
+        },
+        {
+          "station": "station.ceres-mining-one",
+          "commodity": "commodity.machinery",
+          "delayDays": 21,
+          "demandMilliPerDay": 85
+        },
+        {
+          "station": "station.mars-arcadia-exchange",
+          "commodity": "commodity.machinery",
+          "delayDays": 42,
+          "supplyMilliPerDay": 98
+        }
+      ]
+    },
+    {
+      "id": "tow",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "A train of unclaimed rock heads sunward",
+      "report": "A salvage court has divided a failed tow between its creditors. They want the ore sold as soon as it docks.",
+      "update": "Receivers are accepting bids in the Belt. The furnaces near Mercury have booked overtime.",
+      "resolution": "The creditors have been paid. The last tug is back at the mine.",
+      "leadDays": 101,
+      "durationDays": 292,
+      "recoveryDays": 115,
+      "impacts": [
+        {
+          "station": "station.vesta-quiet-works",
+          "commodity": "commodity.ore",
+          "delayDays": 0,
+          "supplyMilliPerDay": 118
+        },
+        {
+          "station": "station.ceres-mining-one",
+          "commodity": "commodity.ore",
+          "delayDays": 21,
+          "supplyMilliPerDay": 109
+        },
+        {
+          "station": "station.mercury-helios-forge",
+          "commodity": "commodity.ore",
+          "delayDays": 42,
+          "demandMilliPerDay": 130
+        }
+      ]
+    },
+    {
+      "id": "centrifuge",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "Gravity drums go in for balancing",
+      "report": "An overnight sleeper lost a bearing on its test run. Stations are changing their maintenance rotas and ordering extra spares.",
+      "update": "Crews are working around the passenger timetable. The next loads out of Vesta are already drawing buyers.",
+      "resolution": "Sleeper service has resumed. The last spare bearings are going into storage.",
+      "leadDays": 117,
+      "durationDays": 344,
+      "recoveryDays": 115,
+      "impacts": [
+        {
+          "station": "station.vesta-quiet-works",
+          "commodity": "commodity.bearings",
+          "delayDays": 0,
+          "supplyMilliPerDay": 94
+        },
+        {
+          "station": "station.ceres-mining-one",
+          "commodity": "commodity.bearings",
+          "delayDays": 21,
+          "demandMilliPerDay": 121
+        },
+        {
+          "station": "station.mars-arcadia-exchange",
+          "commodity": "commodity.bearings",
+          "delayDays": 42,
+          "demandMilliPerDay": 117
+        }
+      ]
+    },
+    {
+      "id": "tools",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "Old foundry dies return to service",
+      "report": "A machinist on Callisto has rescued a room full of obsolete dies. Two shops are selling machine assemblies at the cost of the metal.",
+      "update": "General holds are filling with discounted assemblies. Buyers at Ceres have opened a second receiving lock.",
+      "resolution": "The old dies have worn smooth and the shops have returned to regular production.",
+      "leadDays": 133,
+      "durationDays": 396,
+      "recoveryDays": 115,
+      "impacts": [
+        {
+          "station": "station.callisto-freeport",
+          "commodity": "commodity.machinery",
+          "delayDays": 0,
+          "supplyMilliPerDay": 78
+        },
+        {
+          "station": "station.mars-arcadia-exchange",
+          "commodity": "commodity.machinery",
+          "delayDays": 21,
+          "supplyMilliPerDay": 105
+        },
+        {
+          "station": "station.ceres-mining-one",
+          "commodity": "commodity.machinery",
+          "delayDays": 42,
+          "demandMilliPerDay": 109
+        }
+      ]
+    },
+    {
+      "id": "ferries",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "Relief ferries burn through their reserves",
+      "report": "Several departing ferries have agreed to take extra passengers between the inner terminals. Their pursers need fresh cells.",
+      "update": "The ferries are making double crossings. The fuel depot at Callisto is taking orders.",
+      "resolution": "The passenger queue has cleared and the temporary ferries have stood down.",
+      "leadDays": 85,
+      "durationDays": 448,
+      "recoveryDays": 115,
+      "impacts": [
+        {
+          "station": "station.earth-luna-gateway",
+          "commodity": "commodity.fuel",
+          "delayDays": 0,
+          "demandMilliPerDay": 138
+        },
+        {
+          "station": "station.venus-aerostat-exchange",
+          "commodity": "commodity.fuel",
+          "delayDays": 21,
+          "demandMilliPerDay": 109
+        },
+        {
+          "station": "station.callisto-freeport",
+          "commodity": "commodity.fuel",
+          "delayDays": 42,
+          "supplyMilliPerDay": 99
+        }
+      ]
+    },
+    {
+      "id": "capacitors",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "Stored current comes up for auction",
+      "report": "Orbital grids are replacing their oldest banks. The remaining charge will be sold in sealed propellant cells.",
+      "update": "Auction lots are available at the inner docks. Tug crews in the Belt have offered to take delivery.",
+      "resolution": "The last bank is empty. Routine power sales have resumed.",
+      "leadDays": 101,
+      "durationDays": 500,
+      "recoveryDays": 115,
+      "impacts": [
+        {
+          "station": "station.mercury-helios-forge",
+          "commodity": "commodity.fuel",
+          "delayDays": 0,
+          "supplyMilliPerDay": 115
+        },
+        {
+          "station": "station.venus-aerostat-exchange",
+          "commodity": "commodity.fuel",
+          "delayDays": 21,
+          "supplyMilliPerDay": 87
+        },
+        {
+          "station": "station.ceres-mining-one",
+          "commodity": "commodity.fuel",
+          "delayDays": 42,
+          "demandMilliPerDay": 74
+        }
+      ]
+    },
+    {
+      "id": "beacons",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "An outer beacon chain needs power",
+      "report": "Tenders have found salt in the beacon batteries. Keepers at Callisto are bidding for replacement cells before the next repair launch.",
+      "update": "Ships on beacon duty are drawing from the same stock as the passenger terminals. Check the pump before committing a load.",
+      "resolution": "The repair launch reports a steady signal all the way to the Belt.",
+      "leadDays": 117,
+      "durationDays": 292,
+      "recoveryDays": 115,
+      "impacts": [
+        {
+          "station": "station.callisto-freeport",
+          "commodity": "commodity.fuel",
+          "delayDays": 0,
+          "demandMilliPerDay": 116
+        },
+        {
+          "station": "station.vesta-quiet-works",
+          "commodity": "commodity.fuel",
+          "delayDays": 21,
+          "demandMilliPerDay": 102
+        },
+        {
+          "station": "station.mars-arcadia-exchange",
+          "commodity": "commodity.fuel",
+          "delayDays": 42,
+          "supplyMilliPerDay": 87
+        }
+      ]
+    },
+    {
+      "id": "burns",
+      "slot": "scrap",
+      "scope": "System",
+      "headline": "Test pilots open a new departure corridor",
+      "report": "Pilots are making repeated calibration burns from Mars. A fuel broker on Earth is breaking up a reserve for the trials.",
+      "update": "Crews are flying the corridor in both directions. Power cells keep moving toward the test berths.",
+      "resolution": "The charts are signed. The trial crews have surrendered their temporary fuel allotments.",
+      "leadDays": 133,
+      "durationDays": 344,
+      "recoveryDays": 115,
+      "impacts": [
+        {
+          "station": "station.mars-arcadia-exchange",
+          "commodity": "commodity.fuel",
+          "delayDays": 0,
+          "demandMilliPerDay": 142
+        },
+        {
+          "station": "station.earth-luna-gateway",
+          "commodity": "commodity.fuel",
+          "delayDays": 21,
+          "supplyMilliPerDay": 90
+        },
+        {
+          "station": "station.vesta-quiet-works",
+          "commodity": "commodity.fuel",
+          "delayDays": 42,
+          "demandMilliPerDay": 101
+        }
+      ]
+    }
+  ]
+}

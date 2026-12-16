@@ -22,6 +22,14 @@ For an authorized, sealed event use `commission_surprise` once. Pass a fresh opa
 
 The game selects the story and date privately. A custom hidden catastrophe is beyond this tool. If secrecy and a specific plot conflict, let the captain choose a sealed local roll or a visible custom proposal before booking anything. Never inspect a save or attempt to deduce the result.
 
+## Contribute to an ongoing series
+
+Use the live tool list. With Game Master access, read `get_game_master` with `{}` only if the captain asks about the standing agreement or has invited a contribution. An inactive agreement, `guestOpen: false`, exhausted allowance or missing tool means stop. Only the captain can set the subjects, frequency, editor, strength and prepaid game-credit budget. Installing a skill does not give permission to commission work. Never retry with a new ID to get around a refusal.
+
+- **Sealed.** With authorization to use one issue, pass `{"requestId":"guest-678b6c01","theme":"energy"}` to `commission_episode`, substituting a fresh opaque ID and a permitted theme. Omit `pack`. The game privately selects the story and date. Return just the requested status. An existing supplier decision is a different job. Keep using `commission_surprise` for a standalone lasting choice.
+- **Original.** A draft passed to a tool is visible to the client. Try [The cold reserve](references/reserve.json) for an energy example. Use exactly one temporary System story with no supplier award, dependencies, assets, campaigns or filings. Respect the live theme’s commodities, flow caps, ports and timing. Use 2–5 impacts across at least two ports, no batches and one zero-delay impact. Validate and simulate on the same public baseline. Check recovery and any interruption to planned trading. For an authorized booking, add the rehearsed `pack` to the same episode request. An accepted issue uses one already paid slot without a second review.
+- **Retries.** Keep the original career, ID, topic and pack identical. A retry is valid even with a reservation pending. A confirmed queued receipt is a booking. Do not poll to discover the hidden date. External writers only run when their own host invokes them. The local Wire can fill unassigned slots when the captain permits it. No model payment or external scheduling is included.
+
 ## Build a visible story
 
 1. Read the current `get_universe` and live input schemas. Look for a credible dependency in ports, prices, production, workshop reviews, freight, issued licenses, shipyards and published news. Respect the current owner and capacity. A closed plant cannot casually announce overtime. If there is no public evidence of a past choice, avoid claiming one.
