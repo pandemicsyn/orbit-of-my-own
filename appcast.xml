@@ -5,8 +5,26 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>An Orbit of My Own</title>
         <link>https://github.com/pandemicsyn/orbit-of-my-own/releases</link>
         <sparkle:bundleIdentifier>com.pandemicsyn.SpaceTrader</sparkle:bundleIdentifier>
+        <item>
+            <title>An Orbit of My Own 0.1.0-beta.15.1</title>
+            <sparkle:version>62</sparkle:version>
+            <sparkle:shortVersionString>0.1.0-beta.15.1</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <pubDate>Wed, 16 Dec 2026 02:52:07 GMT</pubDate>
+            <sparkle:fullReleaseNotesLink>https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.15.1</sparkle:fullReleaseNotesLink>
+            <description sparkle:format="markdown">## Updates from the Mac menu bar
+
+If you’re running beta.15 or earlier, choose **Quit** from Orbit’s menu bar dashboard and install this build once from the disk image. Your saved captains stay in place.
+
+- A dot on the menu bar icon lets you know a new build is available. Choose **Review** to see the changes and decide when to install.
+- Open **Settings** to switch between Beta and Stable or turn automatic checks off. This build follows Beta by default.
+- Orbit saves the current captain before restarting. If the save fails, the update stops and the game stays open.</description>
+            <enclosure url="https://github.com/pandemicsyn/orbit-of-my-own/releases/download/v0.1.0-beta.15.1/An-Orbit-of-My-Own-0.1.0-beta.15.1-macOS.dmg" type="application/octet-stream" length="153794366" sparkle:edSignature="YC7Mz4fvzD8YkOIB1AWNujLwEOxj7FkM+m0WCQpgd6o8Yqbwz3FVZbBoQ8LP29Mhxy3Q3eZWHYU9TzL33GdXBg=="></enclosure>
+        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: W9ZduLmBzjx00oVX6YhnDAUNKrfSJzwVW2xMB2NLGvgqy70OPgBBil32wnp+h1qoZTrwfJEq9P1oSyBqYSZZBA==
-length: 622
+edSignature: ljlLXmG+zSA/mDNDYeNJ0fK++v2eZxxLX2q0pIbtGyKg4UOzp99mwZyKrQNlNB6247xDdlHmkovZl3OxIOk9Cw==
+length: 2243
 -->
