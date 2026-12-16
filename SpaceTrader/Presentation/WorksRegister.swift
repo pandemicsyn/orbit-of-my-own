@@ -320,6 +320,12 @@ private struct WorksDetail: View {
         return VStack(alignment: .leading, spacing: 7) {
             Text(report.headline(in: catalog)).font(.headline)
             Text(message).foregroundStyle(PortPalette.secondaryInk)
+            if !plan.bulkLanes.isEmpty && (report.phase == .watch || report.phase == .reduced) {
+                Text(report.phase == .watch
+                     ? "Half shifts would suspend new bulk orders. Signed loads keep their terms."
+                     : "Bulk orders are on hold. Smaller shipments can still trade.")
+                    .font(.callout).foregroundStyle(PortPalette.warning)
+            }
             if !plan.substitutes.isEmpty && report.phase != .closed {
                 let lanes = catalog.freightLanes.filter { plan.substitutes.contains($0.id) }.map(\.name)
                 let status = report.phase.shifts == 100 ? "Made locally" : "Full shifts would replace"
@@ -475,8 +481,10 @@ private struct WorksDetail: View {
                         CommodityIcon(id: lane.commodity, size: 36)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(lane.name).font(.headline)
-                            Text("\(origin) → \(destination)  ·  \(lane.quantity) × \(catalog.good(lane.commodity))")
+                            let units = lane.quantity * (catalog.commodities[lane.commodity]?.cargoUnitsPerItem ?? 1)
+                            Text("\(origin) → \(destination)  ·  \(lane.quantity) × \(catalog.good(lane.commodity))  ·  \(units) u")
                                 .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)
                         Text(lane.payment.credits).font(.callout.bold().monospacedDigit()).foregroundStyle(PortPalette.good)
@@ -485,7 +493,10 @@ private struct WorksDetail: View {
                         Label("In transit · Arrives " + GameTimeText.day(signed.arrivesAt), systemImage: "checkmark.seal.fill")
                             .foregroundStyle(PortPalette.good)
                     } else if let dock = openDock {
-                        if dock.port != lane.origin {
+                        if !catalog.canHaul(lane, on: dock.ship) {
+                            Label("This load needs a larger hold.", systemImage: "shippingbox")
+                                .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+                        } else if dock.port != lane.origin {
                             route(to: lane.origin, in: dock)
                         } else if let job = dock.desk.jobs(to: lane.destination).first(where: { $0.offer.lane.id == lane.id }) {
                             review(job.offer, in: dock)

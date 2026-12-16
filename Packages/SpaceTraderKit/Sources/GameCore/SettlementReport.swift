@@ -13,10 +13,7 @@ public struct SettlementReport: Identifiable, Sendable {
     public let shift: ProductionLine.Flow?
     public var qualifyingYears: Int { periods.filter { $0.units >= plan.annualUnits }.count }
     public var commission: FreightLane? { phase == .funded ? plan.construction : nil }
-    public var currentRequests: [FreightLane] {
-        if let commission { return [commission] }
-        return phase.shifts > 0 ? plan.operatingLanes : []
-    }
+    public var currentRequests: [FreightLane] { plan.requests(during: phase) }
 }
 
 extension MarketListing {

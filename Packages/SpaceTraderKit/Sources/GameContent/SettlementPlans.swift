@@ -21,6 +21,20 @@ extension ShippingNetwork {
                 canteen: FreightLane("Lantern · Canteen stores", id: "lantern.stores", from: earth, to: ceres,
                                      cargo: food, quantity: 8, payment: 1_920, days: 240,
                                      earlyDays: 125, earlyBonus: 260, priorityDays: 72, priorityBonus: 490),
+                // A fitted Mule loses Tunnel pumps when the kiln opens. The
+                // Mars provisioning run uses its 60 units. Two 124-unit calls
+                // give a fitted Gantry a round trip to the ice works.
+                bulkLanes: [
+                    FreightLane("Lantern · Shift rations", id: "lantern.rations", from: mars, to: ceres,
+                                cargo: food, quantity: 20, reserve: 148, payment: 4_440, days: 265,
+                                earlyDays: 161, earlyBonus: 370, priorityDays: 110, priorityBonus: 740),
+                    FreightLane("Lantern · Furnace charge", id: "lantern.charge", from: callisto, to: ceres,
+                                cargo: ore, quantity: 124, reserve: 520, payment: 9_300, days: 365,
+                                earlyDays: 226, earlyBonus: 775, priorityDays: 149, priorityBonus: 1_550),
+                    FreightLane("Lantern · Pump overhaul", id: "lantern.overhaul", from: ceres, to: callisto,
+                                cargo: machinery, quantity: 31, reserve: 130, payment: 14_700, days: 365,
+                                earlyDays: 226, earlyBonus: 1_225, priorityDays: 149, priorityBonus: 2_450)
+                ],
                 substitutes: ["tunnel-pumps", "crusher-relining", "quiet.cutters"]
             ),
             mars: SettlementPlan(

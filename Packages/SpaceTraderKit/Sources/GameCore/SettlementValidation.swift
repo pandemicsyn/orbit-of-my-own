@@ -43,6 +43,14 @@ extension GameCatalog {
             try Self.checkSupplies(supplies, provisions: pantry, spares: spares, consumption: line.inputMilliPerDay,
                                    residents: plan.residents, field: plan.id)
             if let lane = plan.canteen, lane.destination != port || lane.commodity != plan.provisions { throw invalid }
+            for lane in plan.bulkLanes {
+                let source = lane.commodity == plan.provisions ? plan.canteen : plan.feed
+                let inbound = lane.destination == port && source?.commodity == lane.commodity &&
+                    lane.quantity > (source?.quantity ?? 0)
+                let outbound = lane.origin == port && lane.destination == plan.export.destination &&
+                    lane.commodity == line.output && lane.quantity > plan.export.quantity
+                guard inbound || outbound else { throw invalid }
+            }
             if let project = projects[port], !materials.isDisjoint(with: [project.production.input, project.production.output]) {
                 throw invalid
             }

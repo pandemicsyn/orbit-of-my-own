@@ -333,6 +333,7 @@ private extension SettlementReport {
             "lossMargin": SettlementPlan.exportMargin, "openings": progress.openings
         ]
         record["canteenLane"] = plan.canteen?.id.rawValue
+        record["fullShiftLanes"] = plan.bulkLanes.map(\.id.rawValue)
         record["history"] = progress.history.map { event -> OrbitMCP.Object in
             ["at": event.at.elapsedSeconds, "cause": event.cause.rawValue, "phase": event.phase.rawValue,
              "localSales": event.localSales, "rivalSales": event.rivalSales]

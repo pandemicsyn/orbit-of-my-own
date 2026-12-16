@@ -9,14 +9,26 @@ public struct SettlementPlan: Codable, Equatable, Identifiable, Sendable {
     public let annualUnits, residents: Int
     public let construction, feed, export: FreightLane
     public let canteen: FreightLane?
+    /// The regular lots keep a line supplied at either staffing level.
+    /// Only a full crew can unload and dispatch the large consignments.
+    public let bulkLanes: [FreightLane]
     public let substitutes: [FreightLaneID]
-    public var operatingLanes: [FreightLane] { [feed, export] + [canteen].compactMap { $0 } }
-    public var lanes: [FreightLane] { [construction] + operatingLanes }
+    public var lanes: [FreightLane] { [construction] + requests(during: .operating) }
+
+    public func requests(during phase: SettlementProgress.Phase) -> [FreightLane] {
+        if phase == .funded { return [construction] }
+        guard phase.shifts > 0 else { return [] }
+        var calls = [feed, export]
+        if let canteen { calls.append(canteen) }
+        if phase.shifts == 100 { calls += bulkLanes }
+        return calls
+    }
 
     package init(_ id: String, _ name: String, trade: String, at station: StationID, rival: StationID,
                  parent: String? = nil, recipe: ProductionLine, evidence: CommodityID, annualUnits: Int,
                  residents: Int, provisions: CommodityID, construction: FreightLane,
-                 feed: FreightLane, export: FreightLane, canteen: FreightLane? = nil, substitutes: [FreightLaneID] = []) {
+                 feed: FreightLane, export: FreightLane, canteen: FreightLane? = nil,
+                 bulkLanes: [FreightLane] = [], substitutes: [FreightLaneID] = []) {
         self.id = id
         self.name = name
         self.trade = trade
@@ -32,6 +44,7 @@ public struct SettlementPlan: Codable, Equatable, Identifiable, Sendable {
         self.feed = feed
         self.export = export
         self.canteen = canteen
+        self.bulkLanes = bulkLanes
         self.substitutes = substitutes
     }
 

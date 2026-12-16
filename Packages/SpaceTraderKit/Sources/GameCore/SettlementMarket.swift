@@ -124,6 +124,12 @@ extension GameState {
                 return "\(plan.name) now supplies this order locally."
             }
         }
+        for port in [lane.origin, lane.destination] {
+            if let plan = catalog.settlements[port], plan.bulkLanes.contains(where: { $0.id == lane.id }),
+               markets[port]?.settlement?.phase.shifts != 100 {
+                return "\(plan.name) needs both shifts to handle a bulk order."
+            }
+        }
         if let plan = catalog.settlements[lane.origin], lane.id == plan.export.id,
            (markets[lane.origin]?.settlement?.phase.shifts ?? 0) == 0 {
             return "\(plan.name) is off shift. Its export order has closed."

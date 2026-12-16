@@ -52,6 +52,9 @@ def rehearse_charter(call, before, samples):
     assert {"needle.hall", "lantern.tools"} == {plan["id"] for plan in before["settlements"]}
     lanes = {route["id"]: route for route in before["routes"]}
     assert all(lanes[plan["constructionLane"]]["withdrawn"] for plan in before["settlements"])
+    bulk = [lanes[lane] for plan in before["settlements"] for lane in plan["fullShiftLanes"]]
+    assert {shipment["id"] for shipment in bulk} == {"lantern.rations", "lantern.charge", "lantern.overhaul"}
+    assert all(shipment["withdrawn"] for shipment in bulk)
     assert {b["station"] for b in draft["bids"]} <= {gate["destination"] for gate in before["passengerRoutes"]}
     assert {s["b"] for s in before["starliners"] if s["a"] == "station.ceres-mining-one"} >= {"station.vesta-quiet-works"}
     source = next(port for port in before["ports"] if port["station"] == draft["supplier"])

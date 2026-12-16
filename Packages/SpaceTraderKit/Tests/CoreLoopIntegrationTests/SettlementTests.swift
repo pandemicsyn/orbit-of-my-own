@@ -209,6 +209,75 @@ struct SettlementTests {
         #expect(!empty.board.offers.contains { $0.lane.id == contract.id })
     }
 
+    @Test func bulkWorkUsesBothMountsAndKeepsRegularLoadsAtHalfShifts() throws {
+        let open = try OrderTestRun(at: .operating)
+        let fewer = try OrderTestRun(at: .reduced)
+        let catalog = open.catalog
+        let plan = try #require(catalog.settlements[lantern])
+        let half = try #require(fewer.state.settlementReports(catalog: catalog).first { $0.id == plan.id })
+        #expect(half.currentRequests.contains(plan.feed) && half.currentRequests.contains(plan.export))
+        #expect(plan.bulkLanes.count == 3)
+        for lane in plan.bulkLanes {
+            #expect(!open.state.withdrawn(lane, catalog: catalog))
+            #expect(fewer.state.withdrawn(lane, catalog: catalog))
+            #expect(!half.currentRequests.contains(lane))
+            let rations = lane.commodity == plan.provisions
+            let hull = try #require(catalog.hulls[ShipHullID(rawValue: rations ? "hull.mule" : "hull.gantry")])
+            let frame: ShipSystem = rations ? .stacker : .saddle
+            let stock = hull.stockShip(id: open.ship, serial: 1)
+            #expect(!catalog.canHaul(lane, on: stock.configured(system: frame)))
+            #expect(!catalog.canHaul(lane, on: stock.configured(with: .freightRack)))
+            var rig = stock.configured(system: frame).configured(with: .freightRack)
+            rig.fuel = rig.fuelCapacity
+            #expect(catalog.canHaul(lane, on: rig))
+            var served = false
+            var state = open.state
+            for delay in stride(from: 0, through: 730, by: 31) where !served {
+                try state.advanceMarkets(to: open.now.addingDays(delay), catalog: catalog)
+                var dock = state.publicDock(at: lane.origin, catalog: catalog)
+                dock.player = PlayerState(credits: 20_000, ownedShips: [rig.id: rig], activeShip: rig.id,
+                                          currentStation: lane.origin)
+                let board = FreightDesk(state: dock, catalog: catalog, planner: planner, windows: false)
+                guard let load = board.jobs.first(where: { $0.offer.lane.id == lane.id })?.best, load.affordable,
+                      load.forecast.net > 0 else { continue }
+                let flight = try planner.project(ScheduledLeg(plan: load), from: dock, catalog: catalog)
+                #expect(flight.receipt.manifest.contract?.lane.id == lane.id)
+                #expect(flight.net == load.forecast.net)
+                served = true
+            }
+            #expect(served, "\(lane.name)")
+        }
+    }
+
+    @Test func aSignedBulkOrderKeepsItsPriceThroughAShiftCut() throws {
+        var game = try OrderTestRun(at: .warning)
+        let catalog = game.catalog
+        let plan = try #require(catalog.settlements[lantern])
+        let rations = try #require(plan.bulkLanes.first { $0.commodity == plan.provisions })
+        let review = try #require(game.state.markets[lantern]?.settlement?.nextReview)
+        try game.send(.advanceTime(to: review.addingDays(-1)))
+        game.state.markets[lantern]?.settlement?.rivalSales = 3
+        let model = try #require(catalog.hulls[ShipHullID(rawValue: "hull.mule")])
+        var rig = model.stockShip(id: game.ship, serial: 1).configured(system: .stacker).configured(with: .freightRack)
+        rig.fuel = rig.fuelCapacity
+        game.state.player.ownedShips[game.ship] = rig
+        game.state.player.currentStation = rations.origin
+        game.state.board = .posted(for: game.state, catalog: catalog)
+        let desk = FreightDesk(state: game.state, catalog: catalog, planner: planner, windows: false)
+        let job = try #require(desk.jobs.first { $0.offer.lane.id == rations.id })
+        let load = try #require(job.best)
+        try game.send(.schedule(.route([ScheduledLeg(plan: load)]), ship: game.ship))
+        let flight = try #require(game.state.activeJourney)
+        try game.send(.advanceTime(to: review))
+        #expect(game.state.markets[lantern]?.settlement?.phase == .reduced)
+        #expect(game.state.withdrawn(rations, catalog: catalog))
+        let morning = try game.sleep()
+        #expect(morning.state.ledger.latest?.deliveryPayment == job.offer.payout(at: flight.arrivesAt))
+        #expect(morning.state.ledger.latest?.journey == flight)
+        try game.send(.advanceTime(to: flight.arrivesAt))
+        #expect(game.state == morning.state)
+    }
+
     @Test func onlyRepeatedInspectionsMoveWhenSkippingAWeatherCycle() throws {
         var whole = try OrderTestRun(at: .competing)
         let opening = whole.state.markets[needle]?.settlement?.firstOpening
