@@ -41,6 +41,9 @@ public struct StandingOrders: Codable, Equatable, Sendable {
     public var minimumNet: Int
     public var waitDays: Int
     public var service: Bool
+    /// A snapshot of the authorized credit threshold. Later changes to the
+    /// captain's target or the price list cannot rewrite a running mandate.
+    public var stopAtCash: Int?
 
     public init(home: StationID, otherPort: StationID? = nil, work: Work = .freight,
                 priority: TradePriority = .balanced, pace: Pace = .overnight, trips: Int = 12,
@@ -71,7 +74,7 @@ public struct StandingOrders: Codable, Equatable, Sendable {
         }
         guard (1...Self.tripLimit).contains(trips), (0...Self.waitLimit).contains(waitDays),
               maximumSpend > 0, minimumNet > 0, cashReserve >= 0, fuelReserve >= 0,
-              priority != .spot else {
+              stopAtCash.map({ $0 > 0 }) ?? true, priority != .spot else {
             throw CommandRejection(.invalidQuantity, "Check trip count, wait, spending cap, minimum profit and reserves.")
         }
     }
@@ -113,7 +116,7 @@ public struct StandingReport: Codable, Equatable, Sendable {
         if let end {
             guard end.date >= started, end.date <= state.currentTime, end.id > 0,
                   end.id <= (state.orders.latest?.id ?? 0), end.kind == .stopped || end.kind == .cancelled ||
-                    (end.kind == .arrived && arrived == terms.trips) else { throw issue }
+                    (end.kind == .arrived && (arrived == terms.trips || (arrived > 0 && terms.stopAtCash != nil))) else { throw issue }
         } else {
             guard let run = state.orders.active, run.standing == terms, run.issued == started,
                   run.ship == ship, run.index == arrived else { throw issue }
@@ -137,6 +140,9 @@ extension OrderRun {
         guard (0..<line.trips).contains(index), state.currentTime <= end,
               line.fuelReserve < vessel.fuelCapacity, usedAlternate == nil, retrySale == nil,
               line.work != .passengers || (catalog.hulls[vessel.hull]?.passengerSeats ?? 0) > 0 else { throw issue }
+        if approving, let goal = line.stopAtCash, state.player.credits >= goal {
+            throw CommandRejection(.invalidQuantity, "Already at the cash target. Clear it to keep trading.")
+        }
         if !approving {
             guard let progress = state.orders.standing, progress.end == nil, progress.terms == line else { throw issue }
         }

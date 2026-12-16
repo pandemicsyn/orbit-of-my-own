@@ -58,6 +58,7 @@ struct StandingStatus: View {
             AccountLine("Service paid", summary.serviceCost.credits)
             AccountLine("Cash change", summary.cashChange.netText, color: summary.cashChange.netColor)
             AccountLine("Base pace", line.pace.detail)
+            if let cash = line.stopAtCash { AccountLine("Pause at", cash.credits) }
             AccountLine("Stop after", "\(line.waitDays) days without work")
         }
     }
@@ -138,6 +139,14 @@ struct StandingTradeDesk: View {
                 Toggle("Service below \(ShipWear.reserve)%", isOn: $line.service)
                     .font(.body.weight(.medium)).toggleStyle(.switch).accessibilityIdentifier("standing.service")
                 Text("Service counts toward both the spending cap and your minimum net.").orderHint()
+                if let target = state.savings(in: catalog), !target.funded {
+                    Toggle("Pause at \((line.stopAtCash ?? target.goal).credits)", isOn: Binding(
+                        get: { line.stopAtCash != nil }, set: { line.stopAtCash = $0 ? target.goal : nil }
+                    )).font(.body.weight(.medium)).toggleStyle(.switch).accessibilityIdentifier("standing.savings")
+                    Text("\(target.model.displayName) plus working cash. Checked after each sale or delivery. No automatic purchase.").orderHint()
+                } else if let goal = line.stopAtCash {
+                    Button("Clear \(goal.credits) stop") { line.stopAtCash = nil }
+                }
             }
         } right: {
             VStack(alignment: .leading, spacing: 12) {

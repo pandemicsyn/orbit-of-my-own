@@ -1,0 +1,13 @@
+{
+  "images": [
+    {
+      "filename": "deck_galactic_background.png",
+      "idiom": "universal",
+      "scale": "1x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

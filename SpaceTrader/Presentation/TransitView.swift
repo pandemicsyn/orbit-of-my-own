@@ -8,22 +8,29 @@ struct TransitView: View {
     let journey: ActiveJourney
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.berthObscured) private var obscured
+    @SceneStorage("orbit.crossing.onDeck") private var onDeck = true
+    private static let ready = Set(BridgeSize.allCases.filter { ShipPainter.source($0.frame) != nil })
+
     var body: some View {
+        let display = FlightDisplay(journey, state: store.state, catalog: store.catalog)
         GeometryReader { proxy in
-            let wide = PortLayoutPolicy.layout(
+            let wide = (proxy.size.width >= 1.04 * proxy.size.height && PortLayoutPolicy.layout(
                 horizontalSizeClass: horizontalSizeClass, containerWidth: proxy.size.width
-            ) == .wide || (proxy.size.height < 500 && proxy.size.width > 620)
+            ) == .wide) || (proxy.size.height < 500 && proxy.size.width > 620)
             Group {
                 if wide {
                     HStack(spacing: 0) {
-                        chart
-                        telemetry(compact: proxy.size.height < 535)
+                        glass(display)
+                        telemetry(display, compact: proxy.size.height < 705)
                             .frame(width: min(410, max(310, proxy.size.width * 0.37)))
                     }
                 } else {
                     VStack(spacing: 0) {
-                        chart.frame(height: proxy.size.height * 0.48)
-                        telemetry(compact: true)
+                        glass(display).frame(height: min(proxy.size.height * 0.49, proxy.size.width * 0.84 + 85))
+                        telemetry(display, compact: true)
                     }
                 }
             }
@@ -32,35 +39,60 @@ struct TransitView: View {
         .background(Color(red: 0.008, green: 0.026, blue: 0.045))
     }
 
-    private var chart: some View {
-        VStack(spacing: 0) {
-            HStack {
-                TravelRadio(state: store.state, name: store.state.player.boardedShip?.displayName.uppercased() ?? "IN TRANSIT",
-                            symbol: "location.north.fill")
-                Spacer()
-                if let ship = store.state.player.ownedShips[journey.ship], let hull = store.catalog.hulls[ship.hull] {
-                    ShipPlansButton(hull: hull, ship: ship, catalog: store.catalog, compact: true)
+    private func glass(_ display: FlightDisplay) -> some View {
+        GeometryReader { proxy in
+            let compact = proxy.size.width < 570
+            let canShow = display.scenery.map { Self.ready.contains($0.size) } ?? false
+            VStack(spacing: 0) {
+                HStack(spacing: compact ? 5 : 12) {
+                    if canShow {
+                        Selector(choices: [true, false], selection: $onDeck) { $0 ? "Deck" : "Chart" }
+                            .frame(width: compact ? 137 : 173)
+                            .accessibilityIdentifier("flight.display")
+                    }
+                    if !compact {
+                        TravelRadio(state: store.state, name: display.ship?.displayName.uppercased() ?? "IN TRANSIT",
+                                    symbol: "location.north.fill")
+                    }
+                    Spacer(minLength: 0)
+                    if let ship = display.ship, let hull = display.model {
+                        ShipPlansButton(hull: hull, ship: ship, catalog: store.catalog, compact: true)
+                    }
+                    CaptainKey(record: store.state.captain)
+                    WireButton(state: store.state, small: true)
                 }
-                CaptainKey(record: store.state.captain)
-                WireButton(state: store.state, small: true)
+                .font(.system(.caption, design: .monospaced, weight: .bold))
+                .padding(.horizontal, compact ? 7 : 14).padding(.vertical, 6)
+                .background(PortPalette.deepSteel)
+                DockRule()
+                if onDeck, canShow, let frame = display.scenery {
+                    GeometryReader { aperture in
+                        if aperture.size.width > 0 && aperture.size.height > 0 {
+                            BridgeSurface(route: frame, path: display.trajectory, clock: store.mapClock,
+                                          size: aperture.size, reduced: reduced, suspended: phase != .active || obscured)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .clipped()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(frame.size.label) · \(store.catalog.portName(journey.origin)) to \(store.catalog.portName(journey.destination))")
+                    .accessibilityIdentifier("flight.deck")
+                } else {
+                    OrbitalMapView(
+                        catalog: store.catalog, origin: journey.origin, destination: journey.destination,
+                        clock: store.mapClock, journey: journey,
+                        markerAsset: display.model.map { ShipFinish($0, ship: display.ship, map: true) },
+                        events: store.state.liveEvents
+                    )
+                }
+                if proxy.size.height >= 313 {
+                    DeckStrip(display: display, catalog: store.catalog, compact: compact)
+                }
             }
-            .font(.system(.caption, design: .monospaced, weight: .bold))
-            .padding(.horizontal, 16)
-            .frame(minHeight: 40)
-            .background(PortPalette.deepSteel)
-
-            OrbitalMapView(
-                catalog: store.catalog, origin: journey.origin, destination: journey.destination,
-                clock: store.mapClock, journey: journey,
-                markerAsset: store.state.player.boardedShip.flatMap { vessel in
-                    store.catalog.hulls[vessel.hull].map { ShipFinish($0, ship: vessel, map: true) }
-                },
-                events: store.state.liveEvents
-            )
         }
     }
 
-    private func telemetry(compact: Bool) -> some View {
+    private func telemetry(_ display: FlightDisplay, compact: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: compact ? 14 : 22) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -76,11 +108,18 @@ struct TransitView: View {
                 FlightProgress(
                     departure: journey.departedAt.elapsedSeconds, arrival: journey.arrivesAt.elapsedSeconds,
                     clock: store.mapClock,
-                    trajectory: store.catalog.trajectory(
-                        from: journey.origin, to: journey.destination,
-                        departure: journey.departedAt.elapsedSeconds, arrival: journey.arrivesAt.elapsedSeconds
-                    ), contract: journey.manifest.contract
+                    trajectory: display.trajectory, contract: journey.manifest.contract
                 )
+                VStack(spacing: 8) {
+                    AccountLine("Docking", GameTimeText.stamp(journey.arrivesAt))
+                    if let margin = display.margin {
+                        AccountLine(journey.manifest.passengers == nil ? "Delivery margin" : "Connection margin",
+                                    margin.label, color: margin.color)
+                    }
+                    if display.payment > 0, journey.manifest.contract == nil {
+                        AccountLine("Signed payment", display.payment.credits, color: PortPalette.good)
+                    }
+                }
 
                 TravelSpeed(store: store)
                     .portHint(timeHint, automatic: .flight(journey.id))
@@ -91,7 +130,6 @@ struct TransitView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     row("Departed", GameTimeText.stamp(journey.departedAt))
-                    row("Docking", GameTimeText.stamp(journey.arrivesAt))
                     row("Burn profile", journey.burnProfile.rawValue.capitalized)
                     if let ship = store.state.player.ownedShips[journey.ship] {
                         let elapsed = journey.arrivesAt.elapsedSeconds - journey.departedAt.elapsedSeconds
@@ -139,8 +177,7 @@ struct TransitView: View {
                 CabinList(booking: booking)
                 row("Cabin fares", booking.fare.credits)
                 if service.payout > booking.fare { row("Early arrival bonus", booking.bonus.credits) }
-                let margin = DeliveryMargin(arriving: journey.arrivesAt, by: booking.dueAt)
-                AccountLine("Connection margin", margin.label, color: margin.color)
+                row("Connect by", GameTimeText.deadline(booking.dueAt))
             } else if let job = load.contract {
                 Label(job.lane.name, systemImage: "lock.fill")
                     .font(.callout.bold()).foregroundStyle(PortPalette.brass)
@@ -153,7 +190,7 @@ struct TransitView: View {
                                 .font(.caption).foregroundStyle(PortPalette.keyLight)
                         }
                     }
-                    row("Cabin fare", guest.fare.credits)
+                    row("Cabin fare", (job.payout(at: journey.arrivesAt) > 0 ? guest.fare : 0).credits)
                 }
                 let freight = job.freightPayout(at: journey.arrivesAt)
                 row("Locked · \(job.quantity) × \(store.catalog.good(job.commodity))", freight.credits)
@@ -204,12 +241,12 @@ struct FlightProgress: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 15, paused: clock.rate == 0)) { _ in
-            let duration = Double(max(1, arrival - departure))
-            let remaining = min(duration, max(0, Double(arrival) - clock.current))
-            let fraction = 1 - remaining / duration
+            let sample = FlightSample(departure: departure, arrival: arrival, elapsed: clock.current)
+            let remaining = sample.remaining
+            let fraction = sample.fraction
             VStack(spacing: 10) {
                 HStack {
-                    Text(phase(at: fraction))
+                    Text(sample.phase.rawValue)
                         .font(.headline)
                     Spacer()
                     Text("\(GameTimeText.percentComplete(fraction))%")
@@ -223,8 +260,10 @@ struct FlightProgress: View {
                         Label("\(tier) · \(terms.payout.credits)", systemImage: isPreview ? "timer" : "lock.fill")
                             .foregroundStyle(PortPalette.good)
                         Spacer(minLength: 4)
-                        Text(spare > 0 ? "\(GameTimeText.interval(spare)) to spare" : "At cutoff")
-                            .foregroundStyle(PortPalette.secondaryInk)
+                        if tier != "Base" || isPreview {
+                            Text((tier == "Base" ? "Due " : "Bonus ") + (spare > 0 ? "+\(GameTimeText.interval(spare))" : "at cutoff"))
+                                .foregroundStyle(PortPalette.secondaryInk)
+                        }
                     }
                     .font(.caption.weight(.semibold))
                     .accessibilityElement(children: .combine)
@@ -239,7 +278,9 @@ struct FlightProgress: View {
                         Text("Flight preview")
                     } else if clock.rate > 0 {
                         let realSeconds = Int(ceil(remaining / clock.rate))
-                        Text(String(format: "%d:%02d at this speed", realSeconds / 60, realSeconds % 60))
+                        Text(realSeconds >= 3_600
+                             ? String(format: "%dh %02dm at this speed", realSeconds / 3_600, realSeconds / 60 % 60)
+                             : String(format: "%d:%02d at this speed", realSeconds / 60, realSeconds % 60))
                     }
                 }
                 .font(.system(.caption, design: .monospaced))
@@ -263,14 +304,6 @@ struct FlightProgress: View {
         }
     }
 
-    private func phase(at fraction: Double) -> String {
-        switch fraction {
-        case ..<0.05: "Departure"
-        case ..<0.93: "Ion cruise"
-        case ..<1: "Approach"
-        default: "Rendezvous"
-        }
-    }
 }
 
 struct TravelSpeed: View {

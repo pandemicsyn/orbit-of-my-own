@@ -7,6 +7,7 @@ import OrbitalMechanics
 struct StoreArrivalSummary: Equatable, Sendable {
     let station: StationID
     let arrivedAt: GameTime
+    var qualifications: [SimulationReport.Qualification] = []
 }
 
 /// Main-actor bridge between presentation and the authoritative simulation.
@@ -453,7 +454,8 @@ final class GameStore {
                 return
             }
             if case .arrived(_, _, _, let destination, let arrivedAt) = event {
-                arrivalSummary = StoreArrivalSummary(station: destination, arrivedAt: arrivedAt)
+                arrivalSummary = StoreArrivalSummary(station: destination, arrivedAt: arrivedAt,
+                                                     qualifications: lastReport.qualifications)
                 timeline.speed = .x1
                 return
             }

@@ -119,7 +119,7 @@ struct SoundScene: Equatable {
         case .surrendered, .ordersCancelled, .refunded: return [STClose]
         case .licenseSigned, .refueled, .outfitted, .serviced, .customized, .purchased, .booked, .scheduled, .watchUpdated:
             return [STConfirm]
-        case .parked, .boarded: return [STSelect]
+        case .parked, .boarded, .targetChanged: return [STSelect]
         case .postcardSent: return [STTransmit]
         case .timeAdvanced:
             if report.contains(.captainLog) || report.contains(.correspondence) { return [STMessage] }

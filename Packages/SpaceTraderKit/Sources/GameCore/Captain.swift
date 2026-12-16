@@ -86,6 +86,7 @@ public struct CaptainEntry: Codable, Equatable, Sendable, Identifiable {
 }
 
 public struct CaptainRecord: Codable, Equatable, Sendable {
+    var models: SnapshotValue<ModelBook>?
     public let license: CaptainLicense
     public let issued: GameTime
     public let openingBalance: Int
@@ -180,6 +181,7 @@ extension GameState {
         player.ownedShips[starter.id] = starter
         player.credits = try checkedCredits(Int128(player.credits) + Int128(license.origin.workingCapital))
         captain = CaptainRecord(license: license, at: currentTime, balance: player.credits, port: port, registry: registry)
+        recordPurchase(starter.hull, catalog: catalog)
         board = .posted(for: self, catalog: catalog)
         return .licenseSigned
     }
@@ -219,6 +221,7 @@ extension GameState {
             return
         }
         guard let captain, try captain.license.validated(in: registry) == captain.license,
+              captain.validCollection(in: self, catalog: catalog),
               captain.issued >= .zero, captain.issued <= currentTime,
               captain.log.first == CaptainEntry(id: .licensed, at: captain.issued),
               Set(captain.log.map(\.id)).count == captain.log.count,

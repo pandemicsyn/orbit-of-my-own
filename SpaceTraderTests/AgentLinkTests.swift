@@ -128,16 +128,22 @@ struct AgentLinkTests {
                 let publicFields = Set(["id", "model", "role", "hold", "tank", "seats", "price", "driveRating", "dryMass",
                                         "builder", "tier", "dealers", "territories", "usedPorts", "serviceProvider",
                                         "systems", "supportsVariant", "designClass", "availability", "parts",
+                                        "requiredPaidTrips", "bridge",
                                         "capabilities", "burns", "localServiceOnly", "plating", "cabin", "metres"])
                 for entry in models {
                     let key = ShipHullID(rawValue: try #require(entry["id"] as? String))
                     let model = try #require(store.catalog.hulls[key])
+                    #expect(entry["bridge"] as? String == BridgeSize(model.tier).rawValue)
+                    #expect(entry["requiredPaidTrips"] as? Int == model.tier.qualifyingTrips)
+                    #expect(entry["endorsement"] as? String == model.endorsement?.rawValue)
+                    #expect(entry["training"] as? String == model.endorsement?.training)
+                    let expected = model.endorsement == nil ? publicFields : publicFields.union(["training", "endorsement"])
                     if let bay = model.bay {
-                        #expect(Set(entry.keys) == publicFields.union(["reservedBay"]))
+                        #expect(Set(entry.keys) == expected.union(["reservedBay"]))
                         let area = try #require(entry["reservedBay"] as? Object)
                         #expect(area["commodity"] as? String == bay.commodity.rawValue && area["capacity"] as? Int == bay.capacity)
                     } else {
-                        #expect(Set(entry.keys) == publicFields)
+                        #expect(Set(entry.keys) == expected)
                     }
                 }
                 #expect((visible["builders"] as? [Object])?.count == 4)

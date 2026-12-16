@@ -44,6 +44,8 @@ struct ReturnReport {
             return headline + ". See Wire → Inbox."
         }
         let newItems = report.notices
+        let qualifications = report.qualifications.isEmpty ? nil :
+            "License updated · " + report.qualifications.map(\.label).joined(separator: ", ") + "."
         let signals = newItems.filter { $0.kind == .price }
         let notice = signals.count > 1 ? "\(signals.count) price alerts in Orders." : signals.first?.message
         let construction = projects.first { brief in
@@ -61,9 +63,9 @@ struct ReturnReport {
                     earnings = "\(flights) \(flights == 1 ? "landing" : "landings") while away · \(net.netText) net after service."
                 }
             }
-            return [action, earnings, change, update, award, expansion, construction, yards, notice].compactMap { $0 }.joined(separator: " ")
+            return [action, earnings, change, qualifications, update, award, expansion, construction, yards, notice].compactMap { $0 }.joined(separator: " ")
         }
-        let parts = [tradeRecap(since: saved), update, award, expansion, construction, yards, notice].compactMap { $0 }
+        let parts = [tradeRecap(since: saved), qualifications, update, award, expansion, construction, yards, notice].compactMap { $0 }
         if update != nil || award != nil || expansion != nil { return parts.joined(separator: " ") }
         let base = parts.isEmpty ? nil : parts.joined(separator: " ")
         let history = state.world?.history ?? []
@@ -135,5 +137,14 @@ struct ReturnReport {
         }
         if let largest = bids.max(by: { $0.1 < $1.1 }) { changes.append(largest.0) }
         return changes.isEmpty ? nil : changes.joined(separator: " ")
+    }
+}
+
+extension SimulationReport.Qualification {
+    var label: String {
+        switch self {
+        case .band(let tier): tier.rawValue + " ship license"
+        case .endorsement(let type): type.rawValue + " endorsement"
+        }
     }
 }

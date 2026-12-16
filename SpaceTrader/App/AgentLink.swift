@@ -247,6 +247,12 @@ final class AgentLink {
             record["capabilities"] = model.capabilities.map(\.rawValue).sorted()
             record["burns"] = model.burns.map(\.rawValue)
             record["localServiceOnly"] = model.localServiceOnly
+            // Only public training requirements. Career progress, hangar and
+            // the savings balance stay on the captain's side of the link.
+            record["requiredPaidTrips"] = model.tier.qualifyingTrips
+            record["endorsement"] = model.endorsement?.rawValue
+            record["training"] = model.endorsement?.training
+            record["bridge"] = BridgeSize(model.tier).rawValue
             record["plating"] = model.design.plating.rawValue
             record["cabin"] = model.design.cabin.rawValue
             record["metres"] = model.design.plan?.metres

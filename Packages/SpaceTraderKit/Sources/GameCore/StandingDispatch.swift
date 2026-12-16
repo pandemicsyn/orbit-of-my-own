@@ -184,11 +184,16 @@ extension CoreLoopCommandHandler {
                               credits: revenue, realizedNet: actual.realizedNet)
             return
         }
-        let finished = run.index + 1 == terms.trips
-        let result = finished ? "Standing orders complete." : "Docked."
+        let funded = terms.stopAtCash.map { state.player.credits >= $0 } ?? false
+        let finished = funded || run.index + 1 == terms.trips
+        let result = funded ? "Cash target reached · \(state.player.credits) cr." : (finished ? "Standing orders complete." : "Docked.")
         state.orders.record(.arrived, at: state.currentTime, "\(label) \(result) Net \(actual.realizedNet - service) cr.",
                             credits: revenue, realizedNet: actual.realizedNet)
         if finished {
+            if funded {
+                let receipt = state.orders.latest
+                state.orders.standing?.end = receipt
+            }
             state.orders.active = nil
             state.orders.paused = true
         } else {
@@ -202,11 +207,15 @@ extension CoreLoopCommandHandler {
 public extension GameTransferPlanner {
     func standingPreview(_ line: StandingOrders, from state: GameState, catalog: GameCatalog) throws
         -> (first: StandingQuote, returning: StandingQuote?) {
+        if let goal = line.stopAtCash, state.player.credits >= goal {
+            throw CommandRejection(.invalidQuantity, "Already at the cash target. Clear it to keep trading.")
+        }
         let first = try nextStandingLoad(line, from: state, catalog: catalog)
         guard line.otherPort != nil, line.trips > 1, let ship = state.player.activeShip else { return (first, nil) }
         var start = state
         _ = try start.serviceForDeparture(line, ship: ship, catalog: catalog)
         let arrival = try project(first.leg, from: start, catalog: catalog).arrival
+        if let goal = line.stopAtCash, arrival.player.credits >= goal { return (first, nil) }
         return (first, try? nextStandingLoad(line, from: arrival, catalog: catalog))
     }
 }

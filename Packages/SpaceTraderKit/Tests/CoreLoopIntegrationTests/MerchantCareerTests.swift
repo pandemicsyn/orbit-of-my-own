@@ -106,6 +106,40 @@ private struct LicensedRun {
 }
 
 struct MerchantCareerTests {
+    @Test func savingForAModelNeverDebitsCashAndTradesStayInTheCollection() throws {
+        var run = try LicensedRun()
+        let mule = ShipHullID(rawValue: "hull.mule")
+        let initial = run.state.player
+        #expect(run.state.collectedModels(in: book) == [.pipit])
+        try run.send(.saveFor(mule))
+        #expect(run.state.player == initial)
+        try run.reload()
+        #expect(run.state.savingsTarget == mule)
+        #expect(throws: CommandRejection.self) { try run.send(.saveFor(.pipit)) }
+        #expect(throws: CommandRejection.self) { try run.send(.saveFor(.init(rawValue: "hull.invalid"))) }
+        try run.open()
+        try run.shuttle(to: rules.earth, cash: 30_000)
+        let tank = try #require(book.hulls[.init(rawValue: "hull.sounding")])
+        let rating = run.state.rating(for: tank, in: book)
+        #expect(rating.specialty == .tank && rating.trainingRemaining == 0)
+        #expect(run.state.qualifyingRuns(.tank, in: book) >= 3)
+        #expect(rating.tripsRemaining == max(0, 40 - run.state.ledger.paidTrips))
+        let saved = try #require(run.state.savings(in: book))
+        #expect(saved.funded && saved.rating.qualified)
+        let trade = try run.state.purchaseQuote(for: mule, trading: run.ship, catalog: book)
+        try run.send(.purchase(trade))
+        #expect(run.state.savingsTarget == nil)
+        #expect(run.state.player.ownedShips.count == 1)
+        for _ in 0..<4 {
+            let exchange = try run.state.purchaseQuote(for: .pipit, trading: run.ship, catalog: book)
+            try run.send(.purchase(exchange))
+        }
+        #expect(!run.state.usedShips(at: rules.earth, catalog: book).contains { $0.isTradeIn && $0.ship.hull == mule })
+        try run.reload()
+        #expect(run.state.collectedModels(in: book).isSuperset(of: [.pipit, mule]))
+        #expect(run.state.savingsTarget == nil)
+    }
+
     @Test func unsignedDraftHasNoSideEffectsAndCannotDepart() throws {
         let initial = scenario.initialState
         let draft = rules.draft()

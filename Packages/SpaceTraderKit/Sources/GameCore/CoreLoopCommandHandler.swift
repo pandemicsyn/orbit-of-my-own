@@ -67,6 +67,8 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 return .ordersRead
             case .signLicense(let draft):
                 return try next.sign(draft, in: catalog)
+            case .saveFor(let model):
+                return try next.saveFor(model, catalog: catalog)
             case .readCaptainLog:
                 guard next.captain != nil else { throw CommandRejection(.invalidState, "No license on file.") }
                 next.captain?.markRead()

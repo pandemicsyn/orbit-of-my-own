@@ -14,6 +14,8 @@ extension EnvironmentValues {
 struct AccountsDashboard: View {
     let store: GameStore
     let close: () -> Void
+    var dealer: ((ShipHullID) -> Void)?
+    @State private var career = false
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var metric: RunMetric = .net
@@ -31,30 +33,34 @@ struct AccountsDashboard: View {
             VStack(spacing: 0) {
                 header(width: width).padding(.horizontal, inset)
                 DockRule()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        balances(width: width, inset: inset)
-                        DockRule()
-                        if book.orderLimit > 0 { commitments.padding(.horizontal, inset) }
-                        if columns {
-                            HStack(alignment: .top, spacing: 0) {
-                                VStack(alignment: .leading, spacing: 0) {
-                                    work(inset: inset)
-                                    DockRule()
-                                    vessels(inset: inset)
+                if career {
+                    CareerDesk(store: store, width: width, inset: inset, dealer: dealer)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            balances(width: width, inset: inset)
+                            DockRule()
+                            if book.orderLimit > 0 { commitments.padding(.horizontal, inset) }
+                            if columns {
+                                HStack(alignment: .top, spacing: 0) {
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        work(inset: inset)
+                                        DockRule()
+                                        vessels(inset: inset)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                                    cash(inset: inset)
+                                        .frame(width: max(325, width * 0.355))
+                                        .background(PortPalette.instrument)
+                                        .overlay(alignment: .leading) { Rectangle().fill(PortPalette.seam).frame(width: 1) }
                                 }
-                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                            } else {
+                                work(inset: inset)
+                                DockRule()
+                                vessels(inset: inset)
+                                DockRule()
                                 cash(inset: inset)
-                                    .frame(width: max(325, width * 0.355))
-                                    .background(PortPalette.instrument)
-                                    .overlay(alignment: .leading) { Rectangle().fill(PortPalette.seam).frame(width: 1) }
                             }
-                        } else {
-                            work(inset: inset)
-                            DockRule()
-                            vessels(inset: inset)
-                            DockRule()
-                            cash(inset: inset)
                         }
                     }
                 }
@@ -70,13 +76,18 @@ struct AccountsDashboard: View {
     private func header(width: CGFloat) -> some View {
         HStack(spacing: 13) {
             Image(systemName: "chart.bar.xaxis").font(.title2.bold()).foregroundStyle(PortPalette.brass)
-            Text("Accounts").font(.system(size: 23, weight: .bold))
-            if width >= 650 {
+            if store.state.captain != nil {
+                Selector(choices: [false, true], selection: $career) { $0 ? "Career" : "Accounts" }
+                    .frame(maxWidth: 262).accessibilityIdentifier("accounts.section")
+            } else {
+                Text("Accounts").font(.system(size: 23, weight: .bold))
+            }
+            if width >= 905 {
                 Rectangle().fill(PortPalette.seam).frame(width: 1, height: 25)
                 InstrumentLabel("Captain’s ledger  /  \(GameTimeText.day(store.state.currentTime))")
             }
             Spacer(minLength: 0)
-            if width >= 455 {
+            if width >= 573 {
                 InstrumentLabel("\(book.paidTrips) paid \(book.paidTrips == 1 ? "trip" : "trips")", tone: PortPalette.instrumentBlue)
             }
             Button(action: close) {

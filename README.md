@@ -27,9 +27,16 @@ to earn a fare from your first flight. Compare leaving now with waiting for the 
 After [25 paid trips](SHIPS_AND_STARLINERS.md#the-first-upgrade), compare a new or used
 ship with a refit. The [ship progression guide](SHIP_PROGRESSION.md) covers costs and earning paths.
 
+In flight, switch between [**Deck** and **Chart**](FLIGHT_DECK.md). Check the
+signed payment, delivery margin and reserve on either view.
+
 At arrival, check the warehouse bid against the cost of the goods you still carry.
 Choose **Keep aboard** to see which jobs fit alongside them. Select your balance
 or press **⌘L** to [compare runs](CORE_LOOP_SPEC.md#arrival-and-accounts) by profit or by flight day.
+
+In [**Accounts → Career**](SHIP_PROGRESSION.md#collecting-and-qualifying), see
+which ships you’ve owned, train for a license and choose a savings target.
+Standing orders can pause at the target while you’re away.
 
 Open **Market → Supply chain** to compare prices, warehouse stock and factories.
 Try hauling silicon wafers from Vesta or refined metals from Ceres to the

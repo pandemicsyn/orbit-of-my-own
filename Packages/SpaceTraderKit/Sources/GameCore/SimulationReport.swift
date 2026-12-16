@@ -13,6 +13,12 @@ public struct SimulationReport: Equatable, Sendable {
         case boardRefreshed, news, localNews
     }
 
+    public enum Qualification: Equatable, Sendable {
+        case band(ShipTier)
+        case endorsement(MerchantEndorsement)
+    }
+
+    public private(set) var qualifications: [Qualification] = []
     public private(set) var signals: Set<Signal> = []
     public private(set) var arrivals: [GameEvent]
     public private(set) var notices: [OrderEntry] = []
@@ -44,6 +50,16 @@ public struct SimulationReport: Equatable, Sendable {
 
     public init(from old: GameState, to next: GameState, arrivals: [GameEvent], catalog: GameCatalog) {
         self.arrivals = arrivals
+        if old.captain != nil && next.ledger.paidTrips > old.ledger.paidTrips {
+            for tier in ShipTier.allCases where tier != .starter && old.ledger.paidTrips < tier.qualifyingTrips &&
+                    next.ledger.paidTrips >= tier.qualifyingTrips {
+                qualifications.append(.band(tier))
+            }
+            for specialty in MerchantEndorsement.allCases where old.qualifyingRuns(specialty, in: catalog) < 3 &&
+                    next.qualifyingRuns(specialty, in: catalog) >= 3 {
+                qualifications.append(.endorsement(specialty))
+            }
+        }
         if old.currentTime != next.currentTime { signals.insert(.clockChanged) }
         if old.isPaused != next.isPaused { signals.insert(.pauseChanged) }
         if old.player.activeShip != next.player.activeShip { signals.insert(.shipChanged) }

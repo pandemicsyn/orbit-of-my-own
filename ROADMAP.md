@@ -19,7 +19,7 @@ Build a fortune, acquire every ship and keep a reason to take the next trip. Tra
 1. **Shipped in beta 14 · [Ongoing Game Master](ORBIT_EVOLUTION_ROADMAP.md#7-offer-an-optional-ongoing-game-master).** One optional agreement per career. Give the captain control of pace, themes, intensity, agent access and cost. Preserve signed work and permanent decisions.
 2. **Beta 15 · [Simulation and recommendations](CORE_LOOP_SPEC.md#simulation-reports).** A command and an offline catch-up report the same milestones. Compare jobs, passenger fares and spot trades by net per trip or per game day. [Replay the first 25 trips](ECONOMY_PLAN.md#comparing-the-next-loads) across all backgrounds.
 3. **Beta 16 · [A solo trading business](ECONOMY_PLAN.md#standing-orders).** Approve bounded trading, including a regular line with a return forecast. Follow Earth food and Belt inputs to Mars in the Exchange. [Add goods, recipes and freight customers](ADDING_ECONOMY.md) in validated data.
-4. **Career and [flight deck](FLIGHT_DECK.md).** Collect models, save for a target hull and build net worth. Teach specialist work with paid qualifying runs. Keep previously earned ships useful. Use three bridges sized for the vessel with instruments that reflect the actual job.
+4. **Beta 17 · Career and [flight deck](FLIGHT_DECK.md).** Collect models, save for a target hull and build net worth. Teach specialist work with paid qualifying runs. Keep previously earned ships useful. Use three bridges sized for the vessel with instruments that reflect the actual job.
 5. **Outer ports and gas carriers.** Extend the Jovian market at Callisto with Saturn and Neptune trade. Give a gas carrier an expensive cryogenic hold, paying return freight, a local fuel supply and a path back to ordinary work.
 
 Use a signed Mac prerelease for each milestone. Verify existing careers across the upgrade, including pauses, scheduled trips and installed packs. Leave one captain in charge of every voyage.
@@ -78,7 +78,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 ### Flight deck
 
-**Planned.** Use three bridge layouts for small, medium and large ships. Try the [Pipit from Ceres to Mars](FLIGHT_DECK.md) first. Follow the captain from release through cruise to approach, with a visible ETA, delivery margin and occupied passenger seat. Toggle the chart without leaving the instruments. Compare a real crossing and an overnight return against the current flight view before adding the medium and large bridges.
+**Playable.** Fly the [Pipit from Ceres to Mars](FLIGHT_DECK.md), then compare its close cockpit with a Manta operations deck or Massif command bridge. Switch **Deck / Chart** without changing time, payment or the manifest. Open **Accounts → Career** to [collect ships, train and set a savings target](SHIP_PROGRESSION.md#collecting-and-qualifying).
 
 ### Sound and arrival calls
 

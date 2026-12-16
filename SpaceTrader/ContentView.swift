@@ -212,7 +212,10 @@ struct ContentView: View {
                         .transition(surfaceTransition)
                 }
             case .accounts:
-                AccountsDashboard(store: store, close: closePanel)
+                AccountsDashboard(store: store, close: closePanel, dealer: { model in
+                    closePanel()
+                    navigation.showDealer(model)
+                })
                     .transition(surfaceTransition)
             case .guide:
                 GuidePanel(store: store, close: closePanel)

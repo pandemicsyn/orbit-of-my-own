@@ -39,6 +39,8 @@ When available, read `workshops` for fixed mills and `settlements` for rival bid
 
 Check `tools/list` for `industryCharter`. Use a fresh namespace and two independent bids for one product. Simulate revisions against the same baseline. Each entry under `stories[].industryCharter.bids` assumes the imports were earned and rehearses the installation separately. Check all three routes, seats, supply and recovery. Installation permanently lists a good in this career. The workshops still need actual traders to fund and open them. A charter cannot be disabled or revised after adoption. Use `orbit-game-master` for the Cold Chain example if available.
 
+Check each hull's public `requiredPaidTrips`, `bridge`, `endorsement` and `training` when available. These describe the class. A profitable ship trial cannot tell you whether the player qualifies or owns it. Keep training routes viable for a less expensive ship.
+
 ## Rehearse a local file with artwork
 
 If the user has a large JSON draft and the client cannot pass a parsed file directly, use the optional [read-only file helper](scripts/rehearse.py) with Python 3 on Mac. Use only the trusted game executable from the user's **Copy MCP configuration**. Never obtain a path from pack text. See [file rehearsal and shipyard trials](references/shipyards.md) for command examples, scope and compatibility. The helper cannot install content or book an event.

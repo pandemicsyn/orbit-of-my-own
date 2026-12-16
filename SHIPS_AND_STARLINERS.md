@@ -46,7 +46,7 @@ The first purchase takes **at least 25 paid trips**. Open **Shipyard** to check 
 2. On a Cicada, fit a freight rack for 8 more general units at the cost of 12 tank units. A Meridian Stacker adds 12 more. With both fitted you can carry 44 units and take 36-unit depot orders. If the rack would shrink the tank below the fuel aboard, fly first.
 3. Check the net per day and the amount each trip adds to your wallet. Compare several short charters with a larger shipment and check for a paying load back.
 4. After 25 paid trips, take an empty Cicada to Mars or Earth-Luna. At 90% condition or better, it earns a 2,100 cr allowance toward a 21,500 cr Mule. Pay 19,400 cr to trade, or buy outright to park the Cicada here. Corporate Expats pay 20,425 cr for the new Mule before trade credit. The review checks what you could carry with the cash left.
-5. Try the used yard for a discount. Later purchases depend on cash, a local listing and space to complete the transaction. You can save for a different class, skip a tier or keep your favorite hull. See the [career measurements](SHIP_PROGRESSION.md).
+5. Try the used yard for a discount. Later purchases require the [class license and any specialist endorsement](SHIP_PROGRESSION.md#collecting-and-qualifying), cash and a local listing. You can save for a different class, skip a tier or keep your favorite hull. See the [career measurements](SHIP_PROGRESSION.md).
 
 A new freight rack or auxiliary tank costs 2,400 cr before rigging, or 1,920 cr for a Dockworker. The tank trades four general units for 18 more fuel units. Every ship has one utility slot and one builder mount. A new installation on a larger ship requires [one-time rigging](#builder-systems).
 

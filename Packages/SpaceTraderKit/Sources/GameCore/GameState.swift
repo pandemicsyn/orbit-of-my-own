@@ -211,7 +211,9 @@ public struct GameState: Codable, Equatable, Sendable {
     private var savedOrders: SnapshotValue<CaptainOrders>?
     public internal(set) var orders: CaptainOrders {
         get { savedOrders?.wrappedValue ?? CaptainOrders() }
-        set { savedOrders = .value(newValue) }
+        // Pausing then resuming an otherwise untouched career must leave
+        // the same checkpoint as an uninterrupted crossing.
+        set { savedOrders = newValue == CaptainOrders() ? nil : .value(newValue) }
     }
     public var isPaused: Bool { savedOrders?.wrappedValue.paused == true }
     var shipExchange: ShipExchange?

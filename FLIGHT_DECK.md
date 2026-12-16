@@ -1,59 +1,34 @@
 # Flight deck
 
-**Planned.** A quiet place to spend the crossing, with a clear answer to three questions. Where am I going? Will I make the delivery? What can I do when I get there?
+**Playable in beta 17.** Choose **Deck** or **Chart** in the upper left on a crossing. The selected view belongs to this window. The two views share a destination, passenger and cargo breakdown, arrival time, remaining real time at the current speed, solar distance, speed, fuel reserve and the controls for the clock, ship plans and System Wire. The board gives a deadline for delivery and can pay an earlier bonus. The bonus margin on the payment line describes the quoted tier. The delivery margin below it is the time before the contract expires.
 
-## The first crossing
+## Take a flight
 
-Start with the **Pipit**, flying the Relief engineer charter from Ceres to Mars. Use the existing captain, customer, mission and settlement. A small packet makes a good first test because the pilot, the passenger and a few crates already account for much of the ship.
+1. Start **Under My Own Name** and open **Relief engineer** at Ceres. Jo Ibarra needs six drums of coolant on Mars. Notice the extra water already aboard and the amount left for trade.
+2. At release the berth tower slips past the cabin, the latch changes from amber to green and Ceres recedes. Check the signed payment. Switch to **Chart** for the course or open the stacked layers for the ship's cutaway.
+3. In ion cruise, use the radio to read news for Arcadia. Check the bonus, bare deadline and arrival reserve. Selling the spare cargo depends on the actual bid at landing.
+4. On approach the destination and control tower come into view. The ordinary landing sequence hands over to port control. An unattended crossing goes straight to the next decision or the next approved leg, including after a restart.
 
-1. **Release.** The last berth lights pass the side window. An amber cargo latch goes green as the ship clears the apron. The destination, signed delivery margin and time at the selected speed are already readable. No wait or required input.
-2. **Cruise.** The foreground stays still. A distant sun rims the instrument coaming. The passenger station shows Jo Ibarra’s seat occupied and the hold display distinguishes the job from spare water. A nearby console calls up the current System Wire, including any change affecting Mars. Let quiet stretches stay quiet.
-3. **Approach.** Arcadia’s beacon resolves out of the dark. Shift the exterior light and change the range display. Surface the committed payment, the next decision and any relevant cargo notice. Leave the actual warehouse bid until docking.
-4. **Arrival.** Hand off to the [working berth and arrival ledger](CORE_LOOP_SPEC.md#arrival-and-accounts). The existing controller greets the captain. One settlement, one docking sound sequence. A jump straight to arrival skips all missed scenery.
+The [standing order clock](ECONOMY_PLAN.md#standing-orders) can run much slower than ordinary transit. Time compression still scales that clock. The map and deck never issue a piloting command, start a second engine sound or postpone a docking. A Starliner ticket keeps its gate and connection view. Claim work keeps the Belt handoff, loading and return sequence.
 
-An always-visible **Deck / Chart** control swaps only the view outside the instruments. Keep the system map one tap away. Remember the choice in the window. A hull without approved deck artwork opens the chart. Keep the captain’s controls working even when an illustration is unavailable.
+## Bridge assignments
 
-## At a glance
-
-| Area | Always available | On request |
+| Bridge | Tier | Instruments |
 | --- | --- | --- |
-| Top strip | Pause, speed, Save now, Accounts, sound and Orders | Existing reports and settings |
-| Window | Destination and current phase, with room to watch the flight | Full system map with the live route and events |
-| Navigation | ETA, remaining game time, time in real life at this speed, deadline margin when applicable | Distance from the Sun, speed, signed burn and cutoff details |
-| Manifest | Job or passenger name, cabins occupied, freight committed and spare cargo | Fare breakdown, wear estimate and the ship’s fitted cutaway |
-| Radio | One relevant message or a quiet receiver | Captain’s log and Wire, with a return to the same view |
+| Flight cabin | Starter, small | Close controls, charter lead, passenger seats, hold and reserve |
+| Operations deck | Medium | Wider stations around a recessed chart table, group seats and checked baggage or specialized freight |
+| Command bridge | Large, epic | High view over the foredeck, restricted cargo bins and general stowage counted separately |
 
-On Mac and wide iPad, reserve about two thirds of the content width for the windscreen and place the instruments beside it. In portrait, keep the window above a scrollable manifest, with the time controls and deadline visible. Narrow windows, Split View and larger text can collapse secondary instruments into a single list. Tab order follows the visible controls. Provide a text description of the flight and announce meaningful state changes only.
+Each variant follows its reference class. The dealer can change a ship's brand independently. The camera remains at eye level inside the ship. The view is a scenic representation of the crossing. Planet sizes and nearby objects are scaled for legibility. The chart provides orbital geometry.
 
-No new piloting meter, fuel input or mandatory prompt. An approved three-leg run should still finish unattended. The captain can inspect the next leg or remaining budget in Orders. A stopped plan keeps its current review action. Passenger and freight estimates must use the signed manifest. Do not promise a future spot bid.
+## What drives the view
 
-## A deck that belongs to the hull
+[FlightDisplay](SpaceTrader/Presentation/FlightDisplay.swift) reads the signed journey and the ship that flew it. Its sampled phase is departure up to 5%, cruise up to 93%, then approach and rendezvous at intercept. The same trajectory supplies the chart and telemetry. The live readouts stay in SwiftUI.
 
-Start from the eye line, window frames, deck height and passageways of the [approved cutaway](ArtSource/Studies/Fleet/README.md). The first release uses three interiors. Set the bridge size once for each hull family. A variant inherits its reference layout. Reuse the structure and lighting while cabin, cargo and industrial readouts follow the signed voyage. Keep text, buttons and hit targets in SwiftUI so they stay sharp and accessible.
+[BridgeScene](SpaceTrader/Scenes/BridgeScene.swift) draws the sky, endpoint disks, port tower, transparent cockpit and local illumination at different depths. See [source art and prompts](ArtSource/BRIDGES.md). The scene reads an immutable time mapping from the game. It can jump to any phase. The seed for sky orientation is derived from the ports and departure date. A separate, unaccelerated presentation clock varies the instrument lights. Reduce Motion holds a still cruise view and keeps the time and manifest live.
 
-| Bridge | Physical cues | Live instrument |
-| --- | --- | --- |
-| Small · starters and small craft | Close glazing, twin controls, narrow passage to the berth | Passenger seats, charter and hold |
-| Medium · working freighters and jumpers | Deeper console and side windows above the loading deck | Cargo interlocks or group boarding, baggage and connections |
-| Large · heavy and epic hulls | Elevated bridge with a long sight line over the industrial spine | Dedicated bays, general hold and reserve |
+[TransitView](SpaceTrader/Presentation/TransitView.swift) mounts only the chosen scene. Missing bridge artwork falls back to the chart. The shared SpriteKit display suspends a covered Mac window, a paused game or an obscured deck. The moving view targets 15 frames per second in cruise and 30 in port. The chart retains its existing rate.
 
-Use the existing worn, pixel-detailed materials. Keep the focus on the long sight line through the glass. Separate the opaque shell, window mask, reflected instrument light, service indicators and exterior layers. Reserve clear rectangles for native controls. An installed system changes its own annunciator or an actual visible structure. Do not float equipment icons over the scene.
+## Checks
 
-Keep the exterior subtle. A ship crossing interplanetary space sees slowly changing light and a stable star field. Use local parallax near the dock, occasional nearby objects where the route warrants them and a readable arrival beacon. Avoid speed streaks, constant screen shake and permanent traffic in empty space. Align the approach art with the destination environment. A transfer chart is an overview of a route and should never be treated as a camera view through the glass.
-
-## Implementation sequence
-
-1. **Extract one read-only flight display model.** Share the current [transit instruments](SpaceTrader/Presentation/TransitView.swift) between Deck and Chart. Read the ship from the signed journey, including its actual fit. Capture the committed quote, deadline and payment. Sample fractional progress from the store’s orbital clock and derive position and speed from the same trajectory the [map](SpaceTrader/Scenes/SystemMapScene.swift) uses. Keep the present departure, cruise, approach and rendezvous phase boundaries in one place. Clamp progress at intercept.
-2. **Prove the Pipit at two sizes.** Build a single SpriteKit scene with named layers, an explicit viewing aperture and a small layout definition beside its art. Use a persistent scene for the visible view. Reuse the existing chart on selection. Avoid running two render loops. Drive phase changes from game time and small light movements from presentation time. Seed any visual variation from the journey so that resizing or opening Accounts does not change the scene.
-3. **Connect the instruments.** Reuse the same order review, cabin and delivery terms, cutaway, Wire, accounts and sound mix as today. Use the [current cabin profile](ArtSource/Audio/README.md) and location-based cues. A view change never starts a second engine or emits a docking event. The renderer has no command handler, market forecast loop, save file or private simulation clock.
-4. **Measure before expanding.** Compare an idle cruise against the existing chart on Mac and iPad. Start with slow ambient motion at 15 frames per second, rising to 30 during brief departures and approaches. Stop drawing while paused, obscured, minimized or in the menu bar. Reduce Motion keeps a static exterior and live text. Profile on hardware for energy, memory, legibility and audio dropouts before committing to the remaining artwork.
-5. **Prove the extremes.** Use the Massif and Manta to test freight and passenger information density across the three bridges. A paid [Starliner passage](SpaceTrader/Presentation/PassengerTransitView.swift) keeps gate, connection and ticket controls. Try a passenger window there. [Belt work](SpaceTrader/Presentation/BeltFlightView.swift) keeps its actual supply handoff, loading and return phases.
-
-## Ready for review when
-
-- The same signed journey shows identical times, delivery margin, burn and payment on both views. Switching views leaves state, audio and the clock unchanged.
-- Pause, Orders review, ×100, a menu-bar close, sleep and a cold restore can each cross a phase boundary. The final wallet, receipt, wear and next postings match the chart-only run. Resuming after an overnight arrival goes directly to the right desk.
-- Test a profitable charter, an empty leg, a full passenger group, a missed deadline fixture, a Wire alert and a scheduled connection that departs immediately. Show measured results for the two displays and the same run with animation disabled.
-- On a small Mac window and both iPad orientations, the captain can read arrival time, deadline and remaining work without scrolling. All controls work with the keyboard and VoiceOver. The game remains understandable with sound muted.
-
-Build the single-route pilot first. Review the feel of a whole crossing at normal speed before commissioning additional bridge art.
+[FlightDeckTests](SpaceTraderTests/FlightDeckTests.swift) covers the charter, a scheduled eight-seat Manta, a Massif loaded with 216 units of ore, restored settlement, resizing, occlusion and Reduce Motion. All three show the same payment that lands in the ledger. A local 768 × 556 Mac debug run sampled 60 changing cruise frames with a synchronous texture readback. Deck averaged 33.3 ms and chart 35.1 ms per sample. With Reduce Motion the deck layout drew once through the same 60 updates. Readback includes copying the scene into a CPU image. This test cannot predict live frame rate or energy usage. Physical iPad power and thermal behavior still need hardware testing.

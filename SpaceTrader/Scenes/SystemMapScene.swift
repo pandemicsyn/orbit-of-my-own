@@ -304,7 +304,11 @@ final class SystemMapScene: SKScene {
 
     private func makeLabel(_ text: String, color: SKColor) -> Label {
         let node = SKLabelNode(text: text)
-        node.fontName = "SFMono-Semibold"
+        #if os(macOS)
+        node.fontName = NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold).fontName
+        #else
+        node.fontName = UIFont.monospacedSystemFont(ofSize: 12, weight: .semibold).fontName
+        #endif
         node.fontSize = max(11, 12 * projection.scale)
         node.fontColor = color
         node.horizontalAlignmentMode = .center

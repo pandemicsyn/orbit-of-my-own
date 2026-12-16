@@ -17,6 +17,24 @@ private extension OrderTestRun {
 }
 
 struct BeltTests {
+    @Test func paidClaimWorkEarnsTheOreEndorsementOnTheThirdReturn() throws {
+        var game = try OrderTestRun(sellSpare: false)
+        let massif = try #require(game.catalog.hulls[.init(rawValue: "hull.massif")])
+        for number in 1...3 {
+            let claim = try game.lease()
+            if game.now < claim.nextRequest { try game.send(.advanceTime(to: claim.nextRequest)) }
+            let shift = try #require(game.tender().shift)
+            let away = try game.send(.startBeltShift(shift))
+            #expect(away.report.qualifications.isEmpty)
+            let docked = try game.send(.advanceTime(to: shift.arrival))
+            #expect(game.state.qualifyingRuns(.bulkOre, in: game.catalog) == number)
+            #expect(docked.report.qualifications == (number == 3 ? [.endorsement(.bulkOre)] : []))
+        }
+        let restored = try game.sleep(0).state
+        let status = restored.rating(for: massif, in: game.catalog)
+        #expect(!status.qualified && status.trainingRemaining == 0 && status.tripsRemaining == 197)
+    }
+
     @Test(arguments: CaptainOrigin.allCases)
     func aNewCaptainCanMakeItHomeAndSellTheShare(_ origin: CaptainOrigin) throws {
         var game = try OrderTestRun(sellSpare: false, origin: origin)

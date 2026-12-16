@@ -194,11 +194,12 @@ public struct ShipPurchase: Equatable, Sendable {
     public let allowance: Int
     /// Included in the allowance. Zero means removable parts go to storage.
     public let equipmentCredit: Int
-    public let paidTripsRemaining: Int
+    public let rating: MerchantRating
+    public var paidTripsRemaining: Int { rating.tripsRemaining }
     public let balance: Int
     public var payment: Int { price - allowance }
     public var affordable: Bool { balance >= 0 }
-    public var canPurchase: Bool { affordable && paidTripsRemaining == 0 }
+    public var canPurchase: Bool { affordable && rating.qualified }
 }
 
 public extension GameState {
@@ -268,13 +269,14 @@ public extension GameState {
         guard let balance = Int(exactly: Int128(player.credits) - Int128(price) + Int128(credit)) else {
             throw CommandRejection.arithmetic
         }
+        guard let model = catalog.hulls[purchase.hull] else { throw CommandRejection(.dealerUnavailable, "Unknown model.") }
         return ShipPurchase(
             station: port, ship: purchase, previousShip: player.activeShip, tradeIn: ship,
             stored: equipmentCredit > 0 ? nil : outgoing?.fitting,
             storedSystem: equipmentCredit > 0 ? nil : outgoing?.system, listing: listing,
             tradeShip: outgoing, serial: player.nextSerial,
             price: price, allowance: credit, equipmentCredit: equipmentCredit,
-            paidTripsRemaining: shipyardTripsRemaining, balance: balance
+            rating: rating(for: model, in: catalog), balance: balance
         )
     }
 }
@@ -350,12 +352,13 @@ extension GameState {
         guard current == quote else {
             throw CommandRejection(.staleQuote, "The exchange terms have changed. Review this purchase again.")
         }
-        guard current.paidTripsRemaining == 0 else {
-            throw CommandRejection(.dealerUnavailable, "Your first purchase requires \(Self.firstPurchaseTrips) paid trips. You’ve completed \(ledger.paidTrips).")
+        if let requirement = current.rating.requirement {
+            throw CommandRejection(.dealerUnavailable, "License required · \(requirement).")
         }
         guard current.affordable else {
             throw CommandRejection(.insufficientCredits, "Earn \(-current.balance) more credits for this purchase.")
         }
+        recordPurchase(current.ship.hull, catalog: catalog)
         if current.listing != nil || current.tradeShip != nil {
             if shipExchange == nil { shipExchange = ShipExchange() }
             if let listing = current.listing { shipExchange?.claim(listing, at: currentTime) }

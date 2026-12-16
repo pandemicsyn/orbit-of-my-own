@@ -25,6 +25,32 @@ private extension OrderTestRun {
 }
 
 struct StandingOrdersTests {
+    @Test func savingsStopChecksSettledCashAndSurvivesAChangeOfTarget() throws {
+        var game = try OrderTestRun.cleared()
+        let id = ShipHullID(rawValue: "hull.mule")
+        try game.send(.saveFor(id))
+        let target = try #require(game.state.savings(in: game.catalog))
+        #expect(target.goal == 25_000 && target.needed == 25_000 - game.state.player.credits)
+        var orders = game.standing
+        orders.stopAtCash = game.state.player.credits
+        game.reject(.schedule(.standing(orders), ship: game.ship))
+        orders.stopAtCash = target.goal
+        try game.send(.schedule(.standing(orders), ship: game.ship))
+        try game.send(.saveFor(nil))
+        #expect(game.state.savingsTarget == nil)
+        let resumed = try game.sleep(60 * 60 * 24 * 14).state
+        let summary = try #require(resumed.orders.standing)
+        #expect(summary.end?.kind == .arrived)
+        #expect(summary.terms.stopAtCash == 25_000)
+        #expect(summary.arrived < orders.trips)
+        #expect(resumed.player.credits >= 25_000)
+        #expect(resumed.orders.active == nil && resumed.isPaused && resumed.player.ownedShips.count == 1)
+        try resumed.checkOrders(catalog: game.catalog)
+        try resumed.checkCaptain(catalog: game.catalog)
+        game.state = resumed
+        #expect(try game.sleep().state == resumed)
+    }
+
     @Test func oneLongRunMatchesEveryInterceptAndOutlivesBothReceiptLogs() throws {
         var game = try OrderTestRun.cleared()
         var line = game.standing
@@ -36,6 +62,8 @@ struct StandingOrdersTests {
         #expect(game.state.activeJourney?.destination == preview.plan.destination)
         #expect(sent - game.state.player.credits == preview.spent)
         let full = try game.sleep(60 * 60 * 24 * 14)
+        #expect(full.report.qualifications.contains(.band(.small)))
+        #expect(!full.report.qualifications.contains(.band(.medium)))
         var arrivals = 0
         while let run = game.state.orders.active {
             #expect(run.ship == game.ship)

@@ -463,6 +463,14 @@ struct FreightJobsView: View {
                 Text(job.missing == 0 ? "Ready" : "\(offer.quantity - job.missing) aboard")
                     .font(.callout.bold()).foregroundStyle(job.missing == 0 ? PortPalette.good : PortPalette.secondaryInk)
             }
+            if dock.state.captain != nil, let specialty = MerchantEndorsement.allCases.first(where: {
+                $0.credits(offer.commodity, in: dock.catalog)
+            }), dock.state.qualifyingRuns(specialty, in: dock.catalog) < 3 {
+                let count = dock.state.qualifyingRuns(specialty, in: dock.catalog)
+                Label("\(specialty.rawValue) qualification · run \(count + 1) of 3",
+                      systemImage: "person.text.rectangle")
+                    .font(.callout.weight(.semibold)).foregroundStyle(PortPalette.instrumentBlue)
+            }
             if let id = offer.commission, let commission = dock.catalog.registry?.commission(id) {
                 Label("Reserved for \(dock.state.captain?.license.callsign ?? "you") by \(commission.sender)",
                       systemImage: "envelope.badge.fill")

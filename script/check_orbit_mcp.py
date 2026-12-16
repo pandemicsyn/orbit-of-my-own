@@ -188,10 +188,14 @@ def exercise(binary):
             assert not before["shipyards"]
             caravel = next(model for model in before["hulls"] if model["id"] == launch["shipLaunch"]["baseHull"])
             assert caravel["supportsVariant"] and caravel["availability"] == "standard"
+            assert caravel["bridge"] == "medium" and caravel["requiredPaidTrips"] == 40
+            ore_ship = next(h for h in before["hulls"] if h["id"] == "hull.massif")
+            assert ore_ship["bridge"] == "large" and ore_ship["endorsement"] == "Bulk ore"
+            assert all("trainingRemaining" not in h and "collected" not in h for h in before["hulls"])
             assert call("validate_content", pack=launch)["status"] == "valid"
             series = call("simulate_scenario", pack=launch)
             pairs = series["stories"][0]["shipLaunch"]
-            assert pairs["originalUsedBefore"] - pairs["originalUsedAfter"] == 15_360
+            assert pairs["originalUsedBefore"] - pairs["originalUsedAfter"] == caravel["price"] * 12 // 100
             assert len(pairs["rangeChecks"]) == 3 * len(caravel["dealers"]) * (len(before["ports"]) - 1)
             assert all(not route["originalReachable"] or route["successorReachable"] for route in pairs["rangeChecks"])
             assert any("originalWithDrive" in pair and "withDrive" in pair for pair in pairs["crossings"])

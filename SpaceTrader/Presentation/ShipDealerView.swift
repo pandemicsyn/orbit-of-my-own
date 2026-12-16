@@ -367,6 +367,7 @@ private struct DealerSheet: View {
                                 AccountLine("Builder options", model.systems.map { $0.spec.name }.joined(separator: " / "))
                             }
                         }
+                        LicenseStatus(store: harbor.store, model: model)
                         if !local, ports.count > 1 {
                             Selector(choices: ports, selection: Binding(get: { dealer }, set: { selectedDealer = $0 })) {
                                 catalog.portName($0)
@@ -534,6 +535,9 @@ private struct DealerSheet: View {
                     if quote.paidTripsRemaining > 0 {
                         let left = quote.paidTripsRemaining
                         Label(left == 1 ? "1 more paid trip" : "\(left) more paid trips", systemImage: "lock.fill")
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                    } else if let rating = quote.rating.specialty, quote.rating.trainingRemaining > 0 {
+                        Label("\(rating.rawValue) · \(quote.rating.trainingRemaining) to go", systemImage: "lock.fill")
                             .lineLimit(1).minimumScaleFactor(0.75)
                     } else {
                         Text(tradeIn ? "Review exchange" : "Buy \(name)").lineLimit(1).minimumScaleFactor(0.72)
@@ -718,7 +722,7 @@ private struct FlightTrialView: View {
     }
 }
 
-private extension ShipHullDefinition {
+extension ShipHullDefinition {
     func showroomPorts(on date: GameTime) -> [StationID] {
         switch availability(at: date) {
         case .announced: remainingDealers(on: firstSale ?? date)

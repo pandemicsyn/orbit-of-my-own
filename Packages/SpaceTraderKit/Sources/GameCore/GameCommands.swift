@@ -4,6 +4,7 @@ import OrbitalMechanics
 public enum GameCommand: Equatable, Sendable {
     case signLicense(CaptainLicense)
     case readCaptainLog
+    case saveFor(ShipHullID?)
     case sendPostcard
     case buy(
         commodity: CommodityID,
@@ -57,6 +58,7 @@ public enum GameCommand: Equatable, Sendable {
 public enum CommandReceipt: Codable, Equatable, Sendable {
     case licenseSigned
     case logRead
+    case targetChanged(ShipHullID?)
     case postcardSent
     case bought(commodity: CommodityID, quantity: Int, totalCredits: Int)
     case sold(commodity: CommodityID, quantity: Int, totalCredits: Int)

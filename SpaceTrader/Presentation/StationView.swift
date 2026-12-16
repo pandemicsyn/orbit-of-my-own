@@ -336,6 +336,9 @@ struct GameFeedback: Identifiable {
             case .licenseSigned:
                 title = "License issued"
                 message = "Welcome aboard, Captain."
+            case .targetChanged(let model):
+                title = model == nil ? "Savings target cleared" : "Savings target updated"
+                message = model.flatMap { catalog.hulls[$0]?.displayName } ?? "Choose a ship in Accounts."
             case .logRead:
                 title = "Captain’s log"
                 message = "Messages read."

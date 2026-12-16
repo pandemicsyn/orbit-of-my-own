@@ -99,6 +99,11 @@ struct ArrivalBrief: View {
                 }
             }
             .lineLimit(2).minimumScaleFactor(0.76)
+            if let landing = dock.store.arrivalSummary, landing.arrivedAt == receipt.journey.arrivesAt,
+               !landing.qualifications.isEmpty {
+                Label(landing.qualifications.map(\.label).joined(separator: "  ·  "), systemImage: "checkmark.seal.fill")
+                    .font(.callout.bold()).foregroundStyle(PortPalette.good)
+            }
             Button(action: showReceipt) {
                 TripTotals(proceeds: receipt.proceeds, net: receipt.realizedNet, linked: true)
             }

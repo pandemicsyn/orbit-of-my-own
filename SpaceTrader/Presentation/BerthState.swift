@@ -242,9 +242,9 @@ extension EnvironmentValues {
 }
 
 /// On a Mac an active app can have several open windows. A covered or
-/// minimized dock need not render another frame until it is visible again.
+/// minimized scene need not render another frame until it is visible again.
 @MainActor
-final class BerthDisplay: SKView {
+final class SceneDisplay: SKView {
     var suspended = false {
         didSet { if oldValue != suspended { updatePlayback() } }
     }
@@ -288,15 +288,15 @@ private struct BerthSurface {
     let paused: Bool
     let sound: DockSound?
 
-    func make() -> BerthDisplay {
-        let view = BerthDisplay(frame: CGRect(origin: .zero, size: size))
+    func make() -> SceneDisplay {
+        let view = SceneDisplay(frame: CGRect(origin: .zero, size: size))
         let scene = BerthScene(size: size, berth: berth)
         view.presentScene(scene)
         refresh(view, initial: true)
         return view
     }
 
-    func refresh(_ view: BerthDisplay, initial: Bool = false) {
+    func refresh(_ view: SceneDisplay, initial: Bool = false) {
         guard let scene = view.scene as? BerthScene else { return }
         // SKScene.resizeFill owns the drawable size, including live resize.
         scene.sound = paused || reduced ? nil : sound
@@ -311,12 +311,12 @@ private struct BerthSurface {
 
 #if os(iOS)
 extension BerthSurface: UIViewRepresentable {
-    func makeUIView(context: Context) -> BerthDisplay { make() }
-    func updateUIView(_ view: BerthDisplay, context: Context) { refresh(view) }
+    func makeUIView(context: Context) -> SceneDisplay { make() }
+    func updateUIView(_ view: SceneDisplay, context: Context) { refresh(view) }
 }
 #else
 extension BerthSurface: NSViewRepresentable {
-    func makeNSView(context: Context) -> BerthDisplay { make() }
-    func updateNSView(_ view: BerthDisplay, context: Context) { refresh(view) }
+    func makeNSView(context: Context) -> SceneDisplay { make() }
+    func updateNSView(_ view: SceneDisplay, context: Context) { refresh(view) }
 }
 #endif

@@ -13,7 +13,8 @@ extension CoreLoopCommandHandler {
                 throw CommandRejection(.insufficientCredits, "The cash reserve exceeds your balance.")
             }
             state.orders.standing = StandingReport(terms: terms, ship: ship, started: state.currentTime)
-            message = "Standing orders · Up to \(terms.trips) flights. Spend ≤ \(terms.maximumSpend) cr per stop. Keep \(terms.cashReserve) cr."
+            let stop = terms.stopAtCash.map { " Pause at \($0) cr." } ?? ""
+            message = "Standing orders · Up to \(terms.trips) flights. Spend ≤ \(terms.maximumSpend) cr per stop. Keep \(terms.cashReserve) cr." + stop
         case .purchase(let order):
             let vessel = try state.dockedShip(ship, at: order.station)
             guard let size = catalog.commodities[order.buy.item]?.cargoUnitsPerItem,
@@ -239,7 +240,7 @@ extension CoreLoopCommandHandler {
 extension GameCommand {
     var compatibleWithOrders: Bool {
         switch self {
-        case .startBeltShift, .setPaused, .advanceTime, .cancelOrders, .watch, .removeWatch, .readOrders, .readCaptainLog, .sendPostcard:
+        case .startBeltShift, .setPaused, .advanceTime, .cancelOrders, .watch, .removeWatch, .readOrders, .saveFor, .readCaptainLog, .sendPostcard:
             true
         default:
             false

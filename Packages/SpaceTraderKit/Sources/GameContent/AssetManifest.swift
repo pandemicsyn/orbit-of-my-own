@@ -113,6 +113,12 @@ public enum AssetManifest {
     }
 
     public static let all: [AssetID] = [
+        AssetID(rawValue: "deck.small.frame"),
+        AssetID(rawValue: "deck.medium.frame"),
+        AssetID(rawValue: "deck.large.frame"),
+        AssetID(rawValue: "deck.galactic.background"),
+        AssetID(rawValue: "deck.worlds"),
+        AssetID(rawValue: "deck.tower"),
         starlinerDocked,
         freightRack,
         auxiliaryTank,

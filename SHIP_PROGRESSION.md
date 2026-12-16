@@ -6,7 +6,7 @@
 
 Browse the [thirteen ships and their dealers](SHIPS_AND_STARLINERS.md#where-to-buy) from the start. A licensed captain needs **25 paid trips** to make a first purchase, new or used. A signed delivery, a paid cabin flight, a paid return from a Belt claim, or the first sale of cargo carried into port can earn one trip. Splitting a sale, mixing signed and spot cargo, repositioning empty, taking a Starliner or accepting rescue work cannot add another trip.
 
-After that, the yard checks the quote and the captain’s funds. You can save past a tier, buy used, keep the old ship in port or trade it in locally. A fully equipped ship can carry larger orders, cut its fuel bill or both. That extra income generally makes the next ship affordable sooner. The yard never inspects the mounts to decide whether a captain qualifies.
+The yard checks the quote, license and captain’s funds on both new and secondhand purchases. You can save past a tier, buy used, keep the old ship in port or trade it in locally. A fully equipped ship can carry larger orders, cut its fuel bill or both. That extra income generally makes the next ship affordable sooner. The yard never inspects the mounts to decide whether a captain qualifies.
 
 | Purchase | New list price | Target trips on previous ship | Measured median | Observed range | Median lifetime trips | Cash to keep |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -18,6 +18,31 @@ After that, the yard checks the quote and the captain’s funds. You can save pa
 The beta 16 survey follows 18 careers across six backgrounds and three seeds, buying new, taking a local trade-in and fitting both mounts as funds and parts allow. The last column is the minimum cash the **test captain** keeps after buying. A player can choose how much to set aside. Price, condition, the captain’s background and the cost of the next load all matter.
 
 Reproduce this table with `--progression --worlds 3 --track freight`. Each column has its own median. The revised prices account for higher revenue from the new supply routes. In separate checks every one of the 99 contracts had a profitable flight, and all 576 early recommendations earned positive voyage net.
+
+## Collecting and qualifying
+
+Click your balance or press **⌘L**, then open **Career**. Track every registered model separately from ships physically in the hangar. One model counts once regardless of how many serials you own, repaint or sell. **Missing from hangar** includes former ships. Visit the yard from a model while docked. Existing ships stay usable. Upgrading an old save recovers your starter, your hangar and any former model still on a dealer's trade-in lot. Older sales with no surviving record cannot be identified.
+
+**Save for** sets one target per captain, also available in the dealer's description. It tracks the captain's new price, or the cheapest listed example for a retired model, plus working cash. Prices can move. No trade credit, stored equipment or future cargo revenue is assumed. A new or used purchase of that model clears the target. You can change it at any time. Net worth includes liquid credits, hull trade-in values at their actual condition and cargo at cost.
+
+In **Orders → Standing**, optionally pause at the displayed cash amount. The stop applies after the actual sale or contract payment, before another departure. The approved threshold stays fixed even if the price or your target changes. You retain control of the purchase and may still need to train or reach a dealer.
+
+| License | Lifetime paid trips |
+| --- | ---: |
+| First purchase, including small craft | 25 |
+| Medium | 40 |
+| Large | 100 |
+| Epic | 200 |
+
+These are cumulative **minimums**. The prices usually make a ship affordable later, as in the freight survey above. Qualify on any class of ship. The yard has no exam fee or compulsory intermediate purchase.
+
+| Endorsement | How to qualify | Unlocks |
+| --- | --- | --- |
+| Bulk ore | Any combination of three paid Belt returns and completed ore contracts | Massif and derivatives |
+| Tank service | Three propellant cell contracts, including small orders such as Tug handover | Sounding and derivatives |
+| Passenger line | Three paid public cabin flights, even with just one seat | Manta and derivatives |
+
+Training counts from the first paid trip, including earlier careers. Read a qualifying job's terms for progress. A cabin charter sold as part of a freight job counts as freight. Spot sales earn paid trips but carry no specialist contract credit. Gain each endorsement once. New series and licensed designs inherit their class requirements. The game never grounds a ship that was already yours.
 
 ## Earlier balance studies
 

@@ -10,11 +10,13 @@
 		A00000000000000000000201 /* SpaceTraderApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000101 /* SpaceTraderApp.swift */; };
 		A00000000000000000000202 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000102 /* ContentView.swift */; };
 		A00000000000000000000203 /* SystemMapScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000103 /* SystemMapScene.swift */; };
+		23FF2D51A1495C83C913B448 /* BridgeScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EB806ADC7450C9840E71E98 /* BridgeScene.swift */; };
 		BCF8F67F092E189762FBAB6C /* BeltLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C783FF68137F0CE57905E2C3 /* BeltLayer.swift */; };
 		A00000000000000000000214 /* OrbitMapGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000112 /* OrbitMapGeometry.swift */; };
 		A00000000000000000000204 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000104 /* Assets.xcassets */; };
 		A00000000000000000000290 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000190 /* AppIcon.icon */; };
 		A00000000000000000000205 /* SpaceTraderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000105 /* SpaceTraderTests.swift */; };
+		E79624A02D0B92B0A362E304 /* FlightDeckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66E5DA73FD2350D858306F45 /* FlightDeckTests.swift */; };
 		222BE944952D75EC29D2756E /* AgentLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43883BB248BF957535FDD3D0 /* AgentLinkTests.swift */; };
 		E00000000000000000000209 /* MenuBarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000109 /* MenuBarTests.swift */; };
 		D1F87E1FF60D1F2D0ED4BEFE /* BeltPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F593DD2F9822CDDF320B69 /* BeltPresentationTests.swift */; };
@@ -71,6 +73,8 @@
 		B00000000000000000000240 /* WireView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000140 /* WireView.swift */; };
 		5A897523E51B8084B7E5C101 /* WireLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */; };
 		C254BB6AEB6EB695E82E9123 /* CommissionDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */; };
+		2FA9AFD584E93FD31F33CDC1 /* FlightDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB3418E9B2490FEBDD2E63BF /* FlightDisplay.swift */; };
+		404E35A1F008950905958AC1 /* CareerDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D8F7DEA09C71ACD11739AB /* CareerDesk.swift */; };
 		FF6CD2502CBE873E52357F97 /* StandingTradeDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75D9D315F62EA7E6C169A592 /* StandingTradeDesk.swift */; };
 		49F19C4AAC739A19D435675B /* SupplyChainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBAE10AD5606F261CD5E4464 /* SupplyChainView.swift */; };
 		BD8DB87E76FA3AB129C39B00 /* SupplyRegister.swift in Sources */ = {isa = PBXBuildFile; fileRef = 212AF60C2A067F3EDC992287 /* SupplyRegister.swift */; };
@@ -135,11 +139,13 @@
 		A00000000000000000000101 /* SpaceTraderApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceTraderApp.swift; sourceTree = "<group>"; };
 		A00000000000000000000102 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A00000000000000000000103 /* SystemMapScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemMapScene.swift; sourceTree = "<group>"; };
+		5EB806ADC7450C9840E71E98 /* BridgeScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeScene.swift; sourceTree = "<group>"; };
 		C783FF68137F0CE57905E2C3 /* BeltLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeltLayer.swift; sourceTree = "<group>"; };
 		A00000000000000000000112 /* OrbitMapGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitMapGeometry.swift; sourceTree = "<group>"; };
 		A00000000000000000000104 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A00000000000000000000190 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		A00000000000000000000105 /* SpaceTraderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceTraderTests.swift; sourceTree = "<group>"; };
+		66E5DA73FD2350D858306F45 /* FlightDeckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightDeckTests.swift; sourceTree = "<group>"; };
 		43883BB248BF957535FDD3D0 /* AgentLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentLinkTests.swift; sourceTree = "<group>"; };
 		E00000000000000000000109 /* MenuBarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarTests.swift; sourceTree = "<group>"; };
 		89F593DD2F9822CDDF320B69 /* BeltPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeltPresentationTests.swift; sourceTree = "<group>"; };
@@ -193,6 +199,8 @@
 		B00000000000000000000140 /* WireView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireView.swift; sourceTree = "<group>"; };
 		0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireLibrary.swift; sourceTree = "<group>"; };
 		2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommissionDesk.swift; sourceTree = "<group>"; };
+		CB3418E9B2490FEBDD2E63BF /* FlightDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightDisplay.swift; sourceTree = "<group>"; };
+		62D8F7DEA09C71ACD11739AB /* CareerDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CareerDesk.swift; sourceTree = "<group>"; };
 		75D9D315F62EA7E6C169A592 /* StandingTradeDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandingTradeDesk.swift; sourceTree = "<group>"; };
 		EBAE10AD5606F261CD5E4464 /* SupplyChainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupplyChainView.swift; sourceTree = "<group>"; };
 		212AF60C2A067F3EDC992287 /* SupplyRegister.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupplyRegister.swift; sourceTree = "<group>"; };
@@ -305,6 +313,7 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000105 /* SpaceTraderTests.swift */,
+				66E5DA73FD2350D858306F45 /* FlightDeckTests.swift */,
 				43883BB248BF957535FDD3D0 /* AgentLinkTests.swift */,
 				CEBD2BE517034559AF151015 /* MacUpdateTests.swift */,
 				E00000000000000000000109 /* MenuBarTests.swift */,
@@ -375,6 +384,8 @@
 				B00000000000000000000140 /* WireView.swift */,
 				0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */,
 				2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */,
+				CB3418E9B2490FEBDD2E63BF /* FlightDisplay.swift */,
+				62D8F7DEA09C71ACD11739AB /* CareerDesk.swift */,
 				75D9D315F62EA7E6C169A592 /* StandingTradeDesk.swift */,
 				EBAE10AD5606F261CD5E4464 /* SupplyChainView.swift */,
 				212AF60C2A067F3EDC992287 /* SupplyRegister.swift */,
@@ -422,6 +433,7 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000103 /* SystemMapScene.swift */,
+				5EB806ADC7450C9840E71E98 /* BridgeScene.swift */,
 				C783FF68137F0CE57905E2C3 /* BeltLayer.swift */,
 				A00000000000000000000112 /* OrbitMapGeometry.swift */,
 			);
@@ -555,6 +567,7 @@
 				A00000000000000000000201 /* SpaceTraderApp.swift in Sources */,
 				A00000000000000000000202 /* ContentView.swift in Sources */,
 				A00000000000000000000203 /* SystemMapScene.swift in Sources */,
+				23FF2D51A1495C83C913B448 /* BridgeScene.swift in Sources */,
 				BCF8F67F092E189762FBAB6C /* BeltLayer.swift in Sources */,
 				A00000000000000000000214 /* OrbitMapGeometry.swift in Sources */,
 				D00000000000000000000200 /* SoundScene.swift in Sources */,
@@ -605,6 +618,8 @@
 				B00000000000000000000240 /* WireView.swift in Sources */,
 				5A897523E51B8084B7E5C101 /* WireLibrary.swift in Sources */,
 				C254BB6AEB6EB695E82E9123 /* CommissionDesk.swift in Sources */,
+				2FA9AFD584E93FD31F33CDC1 /* FlightDisplay.swift in Sources */,
+				404E35A1F008950905958AC1 /* CareerDesk.swift in Sources */,
 				FF6CD2502CBE873E52357F97 /* StandingTradeDesk.swift in Sources */,
 				49F19C4AAC739A19D435675B /* SupplyChainView.swift in Sources */,
 				BD8DB87E76FA3AB129C39B00 /* SupplyRegister.swift in Sources */,
@@ -652,6 +667,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A00000000000000000000205 /* SpaceTraderTests.swift in Sources */,
+				E79624A02D0B92B0A362E304 /* FlightDeckTests.swift in Sources */,
 				222BE944952D75EC29D2756E /* AgentLinkTests.swift in Sources */,
 				CEBD2BE517034559AF151115 /* MacUpdateTests.swift in Sources */,
 				E00000000000000000000209 /* MenuBarTests.swift in Sources */,

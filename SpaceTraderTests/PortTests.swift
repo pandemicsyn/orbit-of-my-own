@@ -31,7 +31,7 @@ extension SpaceTraderTests {
         let station = try #require(scenario.catalog.stations.values.first { $0.interior == .gateway })
         let bounds = CGRect(x: 0, y: 0, width: 720, height: 306)
         let window = TestDockWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: true)
-        let view = BerthDisplay(frame: bounds)
+        let view = SceneDisplay(frame: bounds)
         let scene = BerthScene(size: bounds.size, berth: try berth(station, state: scenario.initialState))
         view.presentScene(scene)
         window.contentView = view

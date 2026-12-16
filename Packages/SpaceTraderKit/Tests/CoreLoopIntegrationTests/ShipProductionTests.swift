@@ -82,7 +82,7 @@ struct ShipProductionTests {
         let used = try yard.state.purchaseQuote(listing: lease.id, catalog: yard.catalog)
         let new = try yard.state.purchaseQuote(for: line.successor, catalog: yard.catalog)
         for terms in [used, new] {
-            #expect(terms.paidTripsRemaining == 25 && terms.affordable && !terms.canPurchase)
+            #expect(terms.paidTripsRemaining == ShipTier.medium.qualifyingTrips && terms.affordable && !terms.canPurchase)
             yard.reject(.purchase(terms), .dealerUnavailable)
         }
         let base = try #require(yard.catalog.hulls[baseID])
