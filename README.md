@@ -1,12 +1,17 @@
 # An Orbit of My Own
 
+[**orbitofmyown.com**](https://orbitofmyown.com/) · [Download for Mac](https://orbitofmyown.com/download/mac) · [Screenshots](https://orbitofmyown.com/#screenshots) · [AI Game Master](https://orbitofmyown.com/#game-master)
+
 Trade cargo between ports, take paying passengers and time your departures
 as the planets move. Your captain’s background determines your [first ship
 and opening job](SHIPS_AND_STARLINERS.md#first-ships). The game runs on Apple silicon Macs, iPhone and iPad.
 
 ## First run
 
-[Download a Mac prerelease](https://github.com/pandemicsyn/orbit-of-my-own/releases).
+The download link above points to the latest public Mac build, including betas.
+See [GitHub Releases](https://github.com/pandemicsyn/orbit-of-my-own/releases)
+for release notes and older builds.
+
 Quit the running game and drag the new copy into Applications. Builds through
 beta.15 need this manual step to get the updater. After that, a dot beside
 the [menu bar orbit](MENU_BAR.md#mac-updates) means an update is ready to review.
