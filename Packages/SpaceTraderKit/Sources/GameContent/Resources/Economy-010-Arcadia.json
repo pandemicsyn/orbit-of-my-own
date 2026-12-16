@@ -1,0 +1,278 @@
+{
+  "schemaVersion": 1,
+  "id": "arcadia.circuits",
+  "products": [
+    {
+      "id": "commodity.silicon",
+      "name": "Silicon Wafers",
+      "detail": "Quiet Works cuts polished wafers from Vesta silicates. Arcadia needs two cases per run of processors.",
+      "space": 2,
+      "target": 82,
+      "capacity": 185,
+      "markets": [
+        { "station": "station.mercury-helios-forge", "price": 93, "opening": 58, "supply": 0, "demand": 45 },
+        { "station": "station.venus-aerostat-exchange", "price": 81, "opening": 61, "supply": 0, "demand": 35 },
+        { "station": "station.earth-luna-gateway", "price": 78, "opening": 64, "supply": 0, "demand": 29 },
+        { "station": "station.mars-arcadia-exchange", "price": 96, "opening": 37, "supply": 0, "demand": 12, "freightDays": 1095 },
+        { "station": "station.ceres-mining-one", "price": 73, "opening": 76, "supply": 0, "demand": 18 },
+        { "station": "station.vesta-quiet-works", "price": 62, "opening": 136, "supply": 0, "demand": 14 },
+        { "station": "station.callisto-freeport", "price": 85, "opening": 56, "supply": 0, "demand": 50 }
+      ]
+    },
+    {
+      "id": "commodity.metals",
+      "name": "Refined Metals",
+      "detail": "North Cut rolls iron ore into clean conductors for the Arcadia fabrication line.",
+      "space": 3,
+      "target": 88,
+      "capacity": 190,
+      "markets": [
+        { "station": "station.mercury-helios-forge", "price": 77, "opening": 62, "supply": 0, "demand": 54 },
+        { "station": "station.venus-aerostat-exchange", "price": 79, "opening": 55, "supply": 0, "demand": 43 },
+        { "station": "station.earth-luna-gateway", "price": 71, "opening": 70, "supply": 0, "demand": 28 },
+        { "station": "station.mars-arcadia-exchange", "price": 86, "opening": 39, "supply": 0, "demand": 17, "freightDays": 1095 },
+        { "station": "station.ceres-mining-one", "price": 51, "opening": 139, "supply": 0, "demand": 22 },
+        { "station": "station.vesta-quiet-works", "price": 65, "opening": 95, "supply": 0, "demand": 21 },
+        { "station": "station.callisto-freeport", "price": 75, "opening": 72, "supply": 0, "demand": 32 }
+      ]
+    },
+    {
+      "id": "commodity.chips",
+      "name": "Microchips",
+      "detail": "Shielded processors made on Mars. Buyers use them in habitat controls, nav computers and deep-space pumps.",
+      "space": 3,
+      "target": 75,
+      "capacity": 175,
+      "markets": [
+        { "station": "station.mercury-helios-forge", "price": 219, "opening": 45, "supply": 0, "demand": 73 },
+        { "station": "station.venus-aerostat-exchange", "price": 199, "opening": 55, "supply": 0, "demand": 52 },
+        { "station": "station.earth-luna-gateway", "price": 202, "opening": 40, "supply": 0, "demand": 84 },
+        { "station": "station.mars-arcadia-exchange", "price": 156, "opening": 98, "supply": 0, "demand": 21 },
+        { "station": "station.ceres-mining-one", "price": 189, "opening": 51, "supply": 0, "demand": 56 },
+        { "station": "station.vesta-quiet-works", "price": 198, "opening": 49, "supply": 0, "demand": 64 },
+        { "station": "station.callisto-freeport", "price": 225, "opening": 40, "supply": 0, "demand": 80 }
+      ]
+    }
+  ],
+  "recipes": [
+    {
+      "id": "terran.harvest",
+      "name": "Terran Growers Union",
+      "station": "station.earth-luna-gateway",
+      "inputs": [],
+      "output": {
+        "item": "commodity.food",
+        "units": 1
+      },
+      "batchesMilliPerDay": 180
+    },
+    {
+      "id": "quiet.slicers",
+      "name": "Quiet Works · Wafer saws",
+      "station": "station.vesta-quiet-works",
+      "inputs": [],
+      "output": {
+        "item": "commodity.silicon",
+        "units": 1
+      },
+      "batchesMilliPerDay": 220
+    },
+    {
+      "id": "ceres.conductors",
+      "name": "North Cut · Rolling mill",
+      "station": "station.ceres-mining-one",
+      "inputs": [
+        {
+          "item": "commodity.ore",
+          "units": 2
+        }
+      ],
+      "output": {
+        "item": "commodity.metals",
+        "units": 1
+      },
+      "batchesMilliPerDay": 170
+    },
+    {
+      "id": "arcadia.fab",
+      "name": "Arcadia Lithography",
+      "station": "station.mars-arcadia-exchange",
+      "inputs": [
+        {
+          "item": "commodity.silicon",
+          "units": 2
+        },
+        {
+          "item": "commodity.metals",
+          "units": 1
+        }
+      ],
+      "output": {
+        "item": "commodity.chips",
+        "units": 1
+      },
+      "batchesMilliPerDay": 100
+    }
+  ],
+  "customers": [
+    {
+      "id": "circuits.garden-crates",
+      "name": "Ceres galley stores",
+      "from": "station.earth-luna-gateway",
+      "to": "station.ceres-mining-one",
+      "cargo": "commodity.food",
+      "quantity": 9,
+      "reserve": 128,
+      "payment": 1360,
+      "days": 202,
+      "earlyDays": 140,
+      "bonus": 160
+    },
+    {
+      "id": "circuits.shift-meals",
+      "name": "Quiet Works · Shift meals",
+      "from": "station.earth-luna-gateway",
+      "to": "station.vesta-quiet-works",
+      "cargo": "commodity.food",
+      "quantity": 7,
+      "reserve": 128,
+      "payment": 1230,
+      "days": 200,
+      "earlyDays": 120,
+      "bonus": 130
+    },
+    {
+      "id": "circuits.ice-camp",
+      "name": "Freeport cold stores",
+      "from": "station.earth-luna-gateway",
+      "to": "station.callisto-freeport",
+      "cargo": "commodity.food",
+      "quantity": 9,
+      "reserve": 164,
+      "payment": 2240,
+      "days": 248,
+      "earlyDays": 165,
+      "bonus": 240,
+      "requires": [
+        "refrigeration"
+      ]
+    },
+    {
+      "id": "circuits.wafers",
+      "name": "Arcadia · Polished wafers",
+      "from": "station.vesta-quiet-works",
+      "to": "station.mars-arcadia-exchange",
+      "cargo": "commodity.silicon",
+      "quantity": 6,
+      "reserve": 83,
+      "payment": 1240,
+      "days": 182,
+      "earlyDays": 110,
+      "bonus": 145
+    },
+    {
+      "id": "circuits.conductors",
+      "name": "Arcadia · Bus bars",
+      "from": "station.ceres-mining-one",
+      "to": "station.mars-arcadia-exchange",
+      "cargo": "commodity.metals",
+      "quantity": 7,
+      "reserve": 92,
+      "payment": 1560,
+      "days": 183,
+      "earlyDays": 132,
+      "bonus": 166
+    },
+    {
+      "id": "circuits.fab-input",
+      "name": "Arcadia · Foundry consignment",
+      "from": "station.ceres-mining-one",
+      "to": "station.mars-arcadia-exchange",
+      "cargo": "commodity.metals",
+      "quantity": 32,
+      "reserve": 122,
+      "payment": 5100,
+      "days": 219,
+      "earlyDays": 159,
+      "bonus": 370
+    },
+    {
+      "id": "circuits.fab-wafer",
+      "name": "Arcadia · Wafer train",
+      "from": "station.vesta-quiet-works",
+      "to": "station.mars-arcadia-exchange",
+      "cargo": "commodity.silicon",
+      "quantity": 44,
+      "reserve": 116,
+      "payment": 5640,
+      "days": 210,
+      "earlyDays": 144,
+      "bonus": 410
+    },
+    {
+      "id": "circuits.nav",
+      "name": "Lunar nav processors",
+      "from": "station.mars-arcadia-exchange",
+      "to": "station.earth-luna-gateway",
+      "cargo": "commodity.chips",
+      "quantity": 8,
+      "reserve": 80,
+      "payment": 2020,
+      "days": 168,
+      "earlyDays": 118,
+      "bonus": 194
+    },
+    {
+      "id": "circuits.gauges",
+      "name": "Quiet Works · Controllers",
+      "from": "station.mars-arcadia-exchange",
+      "to": "station.vesta-quiet-works",
+      "cargo": "commodity.chips",
+      "quantity": 5,
+      "reserve": 81,
+      "payment": 1480,
+      "days": 182,
+      "earlyDays": 114,
+      "bonus": 130
+    },
+    {
+      "id": "circuits.drives",
+      "name": "North Cut · Drive logic",
+      "from": "station.mars-arcadia-exchange",
+      "to": "station.ceres-mining-one",
+      "cargo": "commodity.chips",
+      "quantity": 6,
+      "reserve": 80,
+      "payment": 1710,
+      "days": 185,
+      "earlyDays": 118,
+      "bonus": 170
+    },
+    {
+      "id": "circuits.freeport",
+      "name": "Freeport · Pump controls",
+      "from": "station.mars-arcadia-exchange",
+      "to": "station.callisto-freeport",
+      "cargo": "commodity.chips",
+      "quantity": 25,
+      "reserve": 113,
+      "payment": 6580,
+      "days": 254,
+      "earlyDays": 174,
+      "bonus": 590
+    },
+    {
+      "id": "circuits.helm",
+      "name": "Helios habitat boards",
+      "from": "station.mars-arcadia-exchange",
+      "to": "station.mercury-helios-forge",
+      "cargo": "commodity.chips",
+      "quantity": 11,
+      "reserve": 104,
+      "payment": 3370,
+      "days": 239,
+      "earlyDays": 147,
+      "bonus": 389
+    }
+  ]
+}

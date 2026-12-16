@@ -43,6 +43,7 @@ public struct MarketPricing: Sendable {
     public init(rule: MarketRule, listing: MarketListing) throws {
         guard rule.storageCapacity > 0, rule.storageCapacity <= Int.max / 1_000,
               rule.targetStock > 0, rule.targetStock <= rule.storageCapacity,
+              (30...3_650).contains(rule.freightDays ?? 365),
               rule.basePrice > 0, rule.productionMilliPerDay >= 0, rule.consumptionMilliPerDay >= 0,
               rule.minimumPermille > 0, rule.maximumPermille >= rule.minimumPermille,
               rule.maximumPermille <= Int(Int32.max), (0...Int(Int32.max)).contains(rule.sensitivityPermille),
@@ -100,7 +101,7 @@ public struct MarketPricing: Sendable {
         let limit: Int
         private let target: Int
         private let pressure: Int
-        private let carriers: Bool
+        private let freightDays: Int?
 
         init(_ book: MarketPricing, reserved: Int, carriers: Bool) throws {
             guard (0...book.warehouseRoom).contains(reserved) else {
@@ -109,11 +110,11 @@ public struct MarketPricing: Sendable {
             limit = (book.rule.storageCapacity - reserved) * 1_000
             target = book.rule.targetStock * 1_000
             pressure = book.pressureMilliPerDay
-            self.carriers = carriers
+            self.freightDays = carriers ? book.rule.freightDays ?? 365 : nil
         }
 
         func next(_ stock: Int) -> Int {
-            let freight = carriers ? (target - stock) / 365 : 0
+            let freight = freightDays.map { (target - stock) / $0 } ?? 0
             let updated = Int(clamping: Int128(stock) + Int128(pressure) + Int128(freight))
             return min(limit, max(0, updated))
         }
@@ -185,12 +186,9 @@ extension MarketState {
         let day = CoreLoopCommandHandler.gameDaySeconds
         let days = time.elapsedSeconds / day - lastUpdatedAt.elapsedSeconds / day
         var copy = self
-        let lines = productionLines(in: catalog)
-        for line in lines {
-            try copy.advanceProduction(line, through: time, catalog: catalog,
-                                       reservation: reservation, events: events, sample: sample)
-        }
-        for (id, listing) in listings where !lines.contains(where: { id == $0.input || id == $0.output }) {
+        let handled = try copy.advanceIndustry(through: time, catalog: catalog, reservation: reservation,
+                                               events: events, sample: sample)
+        for (id, listing) in listings where !handled.contains(id) {
             guard let original = definition.marketRules[id] else { throw CommandRejection.arithmetic }
             let rule = baseRule(original, for: id, in: catalog)
             let reserved = reservedSpace(for: id, reservation: reservation, catalog: catalog)

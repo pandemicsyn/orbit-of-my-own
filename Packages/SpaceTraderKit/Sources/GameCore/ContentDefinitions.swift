@@ -51,6 +51,9 @@ public struct MarketRule: Codable, Equatable, Sendable {
     public var minimumPermille: Int
     public var maximumPermille: Int
     public var sensitivityPermille: Int
+    /// Independent carriers close this fraction of the gap to target
+    /// stock per day. A difficult import can depend more on the player.
+    public var freightDays: Int?
 
     public init(
         basePrice: Int, targetStock: Int, storageCapacity: Int,
@@ -152,6 +155,8 @@ public struct GameCatalog: Codable, Equatable, Sendable {
     public var stories: [WorldStory]
     public internal(set) var contentPacks: [ContentPin] = []
     public package(set) var expansions: [MarketExpansion] = []
+    public internal(set) var economyModules: [EconomyModule] = []
+    public internal(set) var economyRecipes: [StationID: [EconomyModule.Recipe]] = [:]
     public package(set) var workshops: [Workshop] = []
     public package(set) var settlements: [StationID: SettlementPlan] = [:]
     public package(set) var industries: [IndustrySite] = []

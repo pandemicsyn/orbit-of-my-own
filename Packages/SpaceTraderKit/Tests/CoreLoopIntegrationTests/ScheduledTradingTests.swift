@@ -621,7 +621,8 @@ extension ScheduledTradingTests {
         var game = try OrderTestRun()
         try game.send(.setPaused(true))
         for station in [ceres, mars] {
-            for item in game.catalog.commodities.keys {
+            for item in game.catalog.commodities.keys.sorted(by: { $0.rawValue < $1.rawValue }) {
+                if game.state.orders.watches.count == CaptainOrders.maximumWatches { break }
                 try game.send(.watch(.init(station: station, item: item, side: .buy, target: 1)))
             }
         }

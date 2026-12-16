@@ -42,7 +42,7 @@ struct GameContentTests {
         let second = GameContent.coreLoop
 
         #expect(first == second)
-        #expect(first.catalog.commodities.count == 7)
+        #expect(first.catalog.commodities.count == 10)
         #expect(first.catalog.bodies.count == 7)
         #expect(first.catalog.stations.count == 7)
         #expect(first.catalog.characters.count == 7)

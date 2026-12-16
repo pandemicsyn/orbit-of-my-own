@@ -6,6 +6,7 @@ struct MarketView: View {
     @Binding var ticket: MarketTicket
     @State private var surrender: MarketTicket?
     @State private var showBuyers = false
+    @State private var showSupply = false
     @Environment(\.openWire) private var openWire
     @Environment(\.openOrders) private var openOrders
 
@@ -77,6 +78,11 @@ struct MarketView: View {
         }
         .onChange(of: ticket.item) { showBuyers = false }
         .onChange(of: ticket.editing) { if !ticket.editing { showBuyers = false } }
+        .sheet(isPresented: $showSupply) {
+            SupplyChainView(dock: dock, item: ticket.item) { item in
+                ticket = MarketTicket(item: item, side: dock.ship.cargo[item, default: 0] > 0 ? .sell : .buy, editing: true)
+            }
+        }
         .alert("Surrender cargo?", isPresented: Binding(
             get: { surrender != nil }, set: { if !$0 { surrender = nil } }
         ), presenting: surrender) { request in
@@ -240,9 +246,21 @@ struct MarketView: View {
         }
         let pressure = Double(abs(book.pressureMilliPerDay)) / 1_000
         let pressureValue = pressure.formatted(.number.precision(.fractionLength(2...3)))
-        let marketFlow = Text("\(book.pressureMilliPerDay < 0 ? "Demand" : "Supply") \(pressureValue)/day  ·  Warehouse accepts \(book.warehouseRoom) more")
-            .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
-            .fixedSize(horizontal: false, vertical: true)
+        let marketFlow = Button { showSupply = true } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "gearshape.2.fill")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Supply chain").font(.callout.bold())
+                    Text("\(book.pressureMilliPerDay < 0 ? "Demand" : "Supply") \(pressureValue)/day  ·  Room for \(book.warehouseRoom)")
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.bold())
+            }
+            .multilineTextAlignment(.leading).foregroundStyle(PortPalette.instrumentBlue)
+            .frame(minHeight: 40).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityIdentifier("exchange.supply")
         // Leave the projected balance and hold in view above the pinned key.
         let flowBelow = pinOrder && dock.store.guide.current == .margin
         if !flowBelow { marketFlow }

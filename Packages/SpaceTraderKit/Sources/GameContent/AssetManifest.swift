@@ -82,6 +82,9 @@ public enum AssetManifest {
     public static let jupiterSurface = AssetID(rawValue: "body.jupiter.surface")
 
     public static let commodityIcons: [CommodityID: AssetID] = [
+        CommodityID(rawValue: "commodity.silicon"): AssetID(rawValue: "commodity.silicon.icon"),
+        CommodityID(rawValue: "commodity.metals"): AssetID(rawValue: "commodity.metals.icon"),
+        CommodityID(rawValue: "commodity.chips"): AssetID(rawValue: "commodity.chips.icon"),
         .bearings: AssetID(rawValue: "commodity.bearings.icon"),
         CommodityID(rawValue: "commodity.ore"): AssetID(rawValue: "commodity.ore.icon"),
         CommodityID(rawValue: "commodity.mail"): AssetID(rawValue: "commodity.mail.icon"),

@@ -47,7 +47,7 @@ extension MarketState {
         else { return nil }
         var first: GameTime?
         var probe = self
-        try probe.advanceProduction(line, through: date, catalog: catalog, reservation: reservation, events: events) { at, item, stock in
+        _ = try probe.advanceIndustry(through: date, catalog: catalog, reservation: reservation, events: events) { at, item, stock in
             guard first == nil else { return }
             if (item == line.input && stock.stock < source.targetStock / 12) ||
                (item == line.output && stock.stock >= storage.storageCapacity * 9 / 10) {

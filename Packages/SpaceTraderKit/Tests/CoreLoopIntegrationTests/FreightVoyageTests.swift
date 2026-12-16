@@ -102,7 +102,13 @@ struct FreightVoyageTests {
         let payout = try #require(advice.shortlist(.perTrip).first)
         #expect(!spot.isEmpty && spot.allSatisfy { $0.isSpot && $0.affordable })
         #expect(advice.shortlist() == desk.recommendations)
-        #expect(advice.shortlist().contains { $0.isSpot && $0.forecast.net > 0 })
+        // Exercise the same choice even as additional contracts join the board.
+        let cheaperJob = try #require(advice.candidates.first {
+            $0.offer != nil && $0.forecast.net > 0 && $0.forecast.net < (spot.first?.forecast.net ?? 0) &&
+            $0.forecast.ratePerDay < (spot.first?.forecast.ratePerDay ?? 0)
+        })
+        let contest = TradeAdvice([cheaperJob] + spot, ledger: snapshot.ledger)
+        #expect(contest.shortlist().first?.isSpot == true)
         #expect(payout.forecast.net == advice.candidates.map(\.forecast.net).max())
         #expect(daily.forecast.ratePerDay == advice.candidates.map(\.forecast.ratePerDay).max())
         #expect(payout.forecast.net > daily.forecast.net)

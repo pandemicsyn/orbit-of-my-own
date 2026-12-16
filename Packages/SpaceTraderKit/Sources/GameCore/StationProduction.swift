@@ -146,6 +146,14 @@ extension MarketState {
                 effective.productionMilliPerDay = try checkedCredits(Int128(effective.productionMilliPerDay) + Int128(flow.outputMilli))
             }
         }
+        if catalog.economyRecipes[station]?.contains(where: { $0.uses(item) }) == true {
+            for report in try factories(at: date, catalog: catalog, events: events, reservation: reservation) {
+                if report.recipe.output.item == item {
+                    effective.productionMilliPerDay = try checkedCredits(Int128(effective.productionMilliPerDay) + Int128(report.outputMilli))
+                }
+                effective.consumptionMilliPerDay = try checkedCredits(Int128(effective.consumptionMilliPerDay) + Int128(report.consumed(item)))
+            }
+        }
         return try MarketPricing(rule: effective, listing: listing)
     }
 }

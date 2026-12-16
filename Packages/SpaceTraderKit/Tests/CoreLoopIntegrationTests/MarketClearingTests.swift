@@ -99,14 +99,17 @@ struct MarketClearingTests {
                 for (port, market) in pieces.markets { #expect(market.listings == initial.markets[port]?.listings) }
             }
         }
-        var interior = 0
+        var exhausted: [String] = []
         for (port, market) in pieces.markets {
             for (good, listing) in market.listings {
                 let rule = try #require(scenario.catalog.stations[port]?.marketRules[good])
-                if listing.stock > 0, listing.stock < rule.storageCapacity { interior += 1 }
+                #expect(listing.stock < rule.storageCapacity)
+                if listing.stock == 0 { exhausted.append(port.rawValue + "/" + good.rawValue) }
             }
         }
-        #expect(interior == scenario.catalog.stations.count * scenario.catalog.commodities.count)
+        // Arcadia intentionally uses wafers faster than background freight.
+        // Every other listing should still have a full unit on the shelf.
+        #expect(exhausted == ["station.mars-arcadia-exchange/commodity.silicon"])
         let distant = handler.transition(for: .advanceTime(to: GameTime(elapsedSeconds: .max)), from: pieces, catalog: scenario.catalog)
         #expect(distant.result.wasAccepted)
         #expect(distant.state.currentTime.elapsedSeconds == Int64.max)

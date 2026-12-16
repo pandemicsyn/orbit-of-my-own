@@ -525,6 +525,14 @@ public enum GameContent {
                 preconditionFailure("Missing WireSeries.json in GameContent")
             }
             try catalog.loadSeries(Data(contentsOf: series))
+            // Append-only, deterministic order preserves warehouse migrations.
+            let resources = Bundle.module.urls(forResourcesWithExtension: "json", subdirectory: nil) ?? []
+            let markets = resources.map { $0 as URL }.filter { $0.lastPathComponent.hasPrefix("Economy-") }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            guard !markets.isEmpty else { preconditionFailure("Missing market modules") }
+            for file in markets {
+                catalog = try catalog.addingEconomy(Data(contentsOf: file))
+            }
             try catalog.validateFreight()
             try catalog.validateStarts()
         } catch { preconditionFailure("Invalid shipping network: \(error)") }

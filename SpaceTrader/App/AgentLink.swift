@@ -199,7 +199,7 @@ final class AgentLink {
                                      "targetStock": book.rule.targetStock, "capacity": book.rule.storageCapacity,
                                      "supplyMilliPerDay": book.rule.productionMilliPerDay,
                                      "demandMilliPerDay": book.rule.consumptionMilliPerDay,
-                                     "warehouseRoom": book.warehouseRoom]
+                                     "warehouseRoom": book.warehouseRoom, "freightDays": book.rule.freightDays ?? 365]
                 price["baseSupplyMilliPerDay"] = station.marketRules[item]?.productionMilliPerDay
                 price["baseDemandMilliPerDay"] = station.marketRules[item]?.consumptionMilliPerDay
                 price["ask"] = book.ask
@@ -208,6 +208,9 @@ final class AgentLink {
             }
             return ["station": station.id.rawValue, "name": station.displayName,
                     "fuelPrice": station.services.propellantUnitPrice, "market": prices]
+        }
+        let factories = try catalog.economyRecipes.keys.sorted { $0.rawValue < $1.rawValue }.flatMap { port in
+            try state.factories(at: port, catalog: catalog).map { $0.publicRecord }
         }
         let passengers: [Object] = state.publicPassengerDemand(catalog: catalog).map { gate in
             let route = gate.route
@@ -313,13 +316,28 @@ final class AgentLink {
             "passengerRoutes": passengers, "starliners": liners,
             "settlements": reports.map { $0.publicRecord(in: catalog) },
             "workshops": catalog.workshops.map { $0.publicRecord(state: state, catalog: catalog) },
-            "industries": industries, "news": state.liveEvents.map(\.headline), "supplyPrograms": programs, "surpriseAuthor": "local-generator"
+            "factories": factories, "industries": industries, "news": state.liveEvents.map(\.headline), "supplyPrograms": programs, "surpriseAuthor": "local-generator"
         ])
     }
 }
 #endif
 
 #if os(macOS)
+private extension FactoryReport {
+    var publicRecord: OrbitMCP.Object {
+        let ingredients: [OrbitMCP.Object] = recipe.inputs.map {
+            ["commodity": $0.item.rawValue, "units": $0.units, "currentMilliPerDay": consumed($0.item)]
+        }
+        return [
+            "id": recipe.id, "name": recipe.name, "station": recipe.station.rawValue,
+            "inputs": ingredients, "output": recipe.output.item.rawValue, "unitsOut": recipe.output.units,
+            "capacityMilliPerDay": recipe.batchesMilliPerDay * recipe.output.units,
+            "currentOutputMilliPerDay": outputMilli, "missing": missing.map(\.rawValue),
+            "storageLimited": storageLimited
+        ]
+    }
+}
+
 private extension Workshop {
     func publicRecord(state: GameState, catalog: GameCatalog) -> OrbitMCP.Object {
         let flow = state.production(for: self, catalog: catalog)

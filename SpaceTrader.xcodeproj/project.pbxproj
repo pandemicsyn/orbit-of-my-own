@@ -71,6 +71,7 @@
 		B00000000000000000000240 /* WireView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000140 /* WireView.swift */; };
 		5A897523E51B8084B7E5C101 /* WireLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */; };
 		C254BB6AEB6EB695E82E9123 /* CommissionDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */; };
+		49F19C4AAC739A19D435675B /* SupplyChainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBAE10AD5606F261CD5E4464 /* SupplyChainView.swift */; };
 		BD8DB87E76FA3AB129C39B00 /* SupplyRegister.swift in Sources */ = {isa = PBXBuildFile; fileRef = 212AF60C2A067F3EDC992287 /* SupplyRegister.swift */; };
 		6ECB365CE1C84471916D6F17 /* CampaignInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 041616DF58574AAB880F581E /* CampaignInbox.swift */; };
 		698D79C485564FC5BCA42137 /* ShipBulletins.swift in Sources */ = {isa = PBXBuildFile; fileRef = D97506CE014F476C9CDC1251 /* ShipBulletins.swift */; };
@@ -191,6 +192,7 @@
 		B00000000000000000000140 /* WireView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireView.swift; sourceTree = "<group>"; };
 		0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireLibrary.swift; sourceTree = "<group>"; };
 		2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommissionDesk.swift; sourceTree = "<group>"; };
+		EBAE10AD5606F261CD5E4464 /* SupplyChainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupplyChainView.swift; sourceTree = "<group>"; };
 		212AF60C2A067F3EDC992287 /* SupplyRegister.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupplyRegister.swift; sourceTree = "<group>"; };
 		041616DF58574AAB880F581E /* CampaignInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignInbox.swift; sourceTree = "<group>"; };
 		D97506CE014F476C9CDC1251 /* ShipBulletins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShipBulletins.swift; sourceTree = "<group>"; };
@@ -371,6 +373,7 @@
 				B00000000000000000000140 /* WireView.swift */,
 				0A8CFB55EBFDCFB8AC5CAC11 /* WireLibrary.swift */,
 				2F51654DFEA13EFDE233BCC8 /* CommissionDesk.swift */,
+				EBAE10AD5606F261CD5E4464 /* SupplyChainView.swift */,
 				212AF60C2A067F3EDC992287 /* SupplyRegister.swift */,
 				041616DF58574AAB880F581E /* CampaignInbox.swift */,
 				D97506CE014F476C9CDC1251 /* ShipBulletins.swift */,
@@ -599,6 +602,7 @@
 				B00000000000000000000240 /* WireView.swift in Sources */,
 				5A897523E51B8084B7E5C101 /* WireLibrary.swift in Sources */,
 				C254BB6AEB6EB695E82E9123 /* CommissionDesk.swift in Sources */,
+				49F19C4AAC739A19D435675B /* SupplyChainView.swift in Sources */,
 				BD8DB87E76FA3AB129C39B00 /* SupplyRegister.swift in Sources */,
 				6ECB365CE1C84471916D6F17 /* CampaignInbox.swift in Sources */,
 				698D79C485564FC5BCA42137 /* ShipBulletins.swift in Sources */,

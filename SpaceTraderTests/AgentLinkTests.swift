@@ -121,7 +121,7 @@ struct AgentLinkTests {
             #expect((visible != nil) == (level != .off))
             if let visible {
                 #expect(Set(visible.keys) == ["access", "gameSeconds", "paused", "wireOpen", "ports", "routes",
-                                              "hulls", "shipyards", "packs", "news", "supplyPrograms", "surpriseAuthor", "industries",
+                                              "hulls", "shipyards", "packs", "news", "supplyPrograms", "surpriseAuthor", "industries", "factories",
                                               "builders", "builderChanges", "shipDesigns", "settlements", "workshops", "passengerRoutes", "starliners"])
                 let models = try #require(visible["hulls"] as? [Object])
                 #expect(!models.isEmpty)
@@ -145,6 +145,11 @@ struct AgentLinkTests {
                 #expect(gates.count == store.catalog.passengerNetwork?.routes.count)
                 #expect(gates.allSatisfy { ($0["seats"] as? Int ?? 0) > 0 && $0["lead"] == nil && $0["booking"] == nil })
                 #expect((visible["starliners"] as? [Object])?.count == store.catalog.starliners.count)
+                let plants = try #require(visible["factories"] as? [Object])
+                let chips = try #require(plants.first { $0["id"] as? String == "arcadia.fab" })
+                #expect((chips["inputs"] as? [Object])?.count == 2)
+                #expect(chips["currentOutputMilliPerDay"] as? Int == 100)
+                #expect(chips["output"] as? String == "commodity.chips")
                 let shifts = try #require(visible["workshops"] as? [Object])
                 #expect(shifts.first?["output"] as? String == "commodity.bearings")
                 let bids = try #require(visible["settlements"] as? [Object])

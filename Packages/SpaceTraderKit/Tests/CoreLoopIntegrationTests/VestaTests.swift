@@ -20,10 +20,15 @@ struct VestaTests {
         let flight = try #require(game.state.activeJourney)
         let expected = try game.sleep()
         var legacy = game
-        legacy.state.markets[works] = nil
-        for port in legacy.state.markets.keys {
-            legacy.state.markets[port]?.listings[.bearings] = nil
+        // Reconstruct the six-port inventory before any expansion shipped.
+        for expansion in game.catalog.expansions.reversed() {
+            for port in expansion.ports { legacy.state.markets[port] = nil }
+            for port in legacy.state.markets.keys {
+                for good in expansion.goods { legacy.state.markets[port]?.listings[good] = nil }
+            }
         }
+        #expect(legacy.state.markets.count == 6)
+        #expect(legacy.state.markets.values.allSatisfy { $0.listings.count == 6 })
         #expect(throws: OfflineReconciliationError.self) { try legacy.sleep() }
         legacy.state.networkRevision = nil
         let loaded = try legacy.sleep(0)

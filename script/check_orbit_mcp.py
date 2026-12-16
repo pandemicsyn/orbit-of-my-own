@@ -47,6 +47,9 @@ def rehearse_charter(call, before, samples):
     filing = json.loads((skills / "orbit-game-master/references/cold-chain.json").read_text())
     assert filing == json.loads((samples / "ColdChain.json").read_text())
     draft = filing["industryCharter"]
+    fab = next(plant for plant in before["factories"] if plant["id"] == "arcadia.fab")
+    assert {p["commodity"]: p["units"] for p in fab["inputs"]} == {"commodity.silicon": 2, "commodity.metals": 1}
+    assert fab["output"] == "commodity.chips" and fab["currentOutputMilliPerDay"] == 100
     shops = {shop["id"]: shop for shop in before["workshops"]}
     assert shops["quiet.gauges"]["output"] == "commodity.bearings"
     assert {"needle.hall", "lantern.tools"} == {plan["id"] for plan in before["settlements"]}
