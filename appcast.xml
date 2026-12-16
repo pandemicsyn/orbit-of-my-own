@@ -6,6 +6,22 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <link>https://github.com/pandemicsyn/orbit-of-my-own/releases</link>
         <sparkle:bundleIdentifier>com.pandemicsyn.SpaceTrader</sparkle:bundleIdentifier>
         <item>
+            <title>An Orbit of My Own 0.1.0-beta.20.1</title>
+            <sparkle:version>70</sparkle:version>
+            <sparkle:shortVersionString>0.1.0-beta.20.1</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <pubDate>Wed, 16 Dec 2026 17:29:45 GMT</pubDate>
+            <sparkle:fullReleaseNotesLink>https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.20.1</sparkle:fullReleaseNotesLink>
+            <description sparkle:format="markdown">## Quieter ports
+
+The steady ventilation and motor hum is 9 dB quieter at all nine ports. Cranes, cargo handling, radio calls, narration and ship engines keep their previous levels.
+
+The change applies automatically. Your saved sound settings stay as you left them.</description>
+            <enclosure url="https://github.com/pandemicsyn/orbit-of-my-own/releases/download/v0.1.0-beta.20.1/An-Orbit-of-My-Own-0.1.0-beta.20.1-macOS.dmg" type="application/octet-stream" length="182654394" sparkle:edSignature="Vivx5nfrq+OfQwxVmUMQoXdt/d1CXHDKcvsL9VzVEYC+736gI201pG48xK14WBsIknSiAH6gB7xTmGzjW6RTCw=="></enclosure>
+        </item>
+        <item>
             <title>An Orbit of My Own 0.1.0-beta.20</title>
             <sparkle:version>68</sparkle:version>
             <sparkle:shortVersionString>0.1.0-beta.20</sparkle:shortVersionString>
@@ -149,6 +165,6 @@ If you’re running beta.15 or earlier, choose **Quit** from Orbit’s menu bar 
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: rH7sbxs8DgnEUCFjIBB/pa+CJsMChYOumNUuCNMP3qvkXyorgbDde5qqLlV5kM95iQwCaXh9wtqmbzn1iTQTCQ==
-length: 14663
+edSignature: OP0+2T9HYT2x/8Nrf1q+DQw9bPdG1l8S+tU+QwUEP/8hwHXTXxKFx4QFmv8R41oguDX8mMxAPAvaeZF094XZDw==
+length: 15973
 -->
