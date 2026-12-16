@@ -107,9 +107,18 @@ class MacFeed:
     def __init__(self, work):
         self.work = work
         self.tools = work / "DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin"
-        config = plistlib.loads((ROOT / "SpaceTrader/App/MacUpdates.plist").read_bytes())
+        self.config = plistlib.loads((ROOT / "SpaceTrader/App/MacUpdates.plist").read_bytes())
         public = subprocess.check_output([self.tools / "generate_keys", "--account", BUNDLE_ID, "-p"], text=True)
-        require(public.strip() == config["SUPublicEDKey"], "The Orbit update key in Keychain does not match this app.")
+        require(public.strip() == self.config["SUPublicEDKey"], "The Orbit update key in Keychain does not match this app.")
+
+    def check_build(self, info):
+        for key in ("SUPublicEDKey", "SUFeedURL", "SUEnableInstallerLauncherService", "SUEnableDownloaderService",
+                    "SUVerifyUpdateBeforeExtraction", "SURequireSignedFeed", "SURequireFeedBundleIdentifier",
+                    "SUEnableAutomaticChecks", "SUAllowsAutomaticUpdates", "SUEnableSystemProfiling"):
+            require(info.get(key) == self.config[key], f"Unexpected {key} in the exported application.")
+        rss, _ = self.current()
+        require(all(int(v.text) < int(info["CFBundleVersion"]) for v in rss.findall("channel/item/" + SU + "version")),
+                "This commit is no newer than the published app. Use a newer commit.")
 
     def sign_update(self, *args):
         return subprocess.check_output([self.tools / "sign_update", "--account", BUNDLE_ID, *args], text=True).strip()

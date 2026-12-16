@@ -10,6 +10,28 @@ The SwiftUI dashboard lives in a transient AppKit popover. It shares the main ga
 
 Open [**Captains**](CAPTAIN_SAVES.md) in the game with **⌥⌘K**, even if the main window is closed. Switching changes the captain shown in the dashboard and every game window. Inactive captains catch up when reopened unless paused.
 
+## Mac updates
+
+On a [downloaded Mac build](https://github.com/pandemicsyn/orbit-of-my-own/releases)
+with Sparkle, a dot beside the orbit means a new build is available. Open the
+dashboard and select **Review** to see the changes. The app menu also has
+**Check for Updates…**. You can defer a release, skip it or install and
+relaunch. Orbit saves the selected captain before restarting. If that save
+fails, the game stays open so you can retry. Finish signing any new license
+before installing if you want to keep the draft.
+
+Open **An Orbit of My Own → Settings** (**⌘,**) to change the update channel.
+**Beta** includes playtest builds and stable releases. **Stable** waits for
+the next stable build with a higher build number. Choosing Stable keeps
+your installed build and saves. A prerelease starts on Beta and a stable
+release starts on Stable unless you previously chose a channel.
+
+Automatic checks run about every six hours while the game is running,
+including with only the menu bar open. Switching checks off leaves manual
+checks available. No background updater runs after you quit. Orbit uses
+GitHub Pages for the [signed feed](https://pandemicsyn.github.io/orbit-of-my-own/appcast.xml)
+and GitHub Releases for downloads. Update checks send no captain or game data.
+
 ## Quick check
 
 Use a [separate test bundle](BUILDING.md#isolated-native-tests) with SILENT_PREVIEW and DOCK_TOUR. Sign a temporary license, pause and close the main window. Reopen from the orbit and confirm the same balance and date. Resume, close both views and wait a few seconds. Check that the dock date has stayed the same and open Orders. Repeat with a queued flight and check that the log contains one arrival.

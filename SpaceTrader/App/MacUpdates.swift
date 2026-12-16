@@ -3,6 +3,27 @@ import AppKit
 import Observation
 import Sparkle
 
+/// Apple requires a numeric marketing version. The release tag distinguishes
+/// consecutive betas of the same marketing version in Sparkle's dialogs.
+private final class ReleaseDisplay: NSObject, SUVersionDisplay {
+    let installed: String
+
+    init(installed: String) { self.installed = installed }
+
+    func formatUpdateVersion(fromUpdate update: SUAppcastItem,
+                             andBundleDisplayVersion current: AutoreleasingUnsafeMutablePointer<NSString>,
+                             withBundleVersion build: String) -> String {
+        current.pointee = installed as NSString
+        return update.displayVersionString
+    }
+
+    @objc(formatBundleDisplayVersion:withBundleVersion:matchingUpdate:)
+    func formatBundleDisplayVersion(_ version: String, withBundleVersion build: String,
+                                    matchingUpdate: SUAppcastItem?) -> String {
+        installed
+    }
+}
+
 /// One updater for the running app, shared by every window and career. Only
 /// distribution builds set OrbitReleaseVersion. Dev tools and local builds
 /// must never look for or install a public replacement.
@@ -79,6 +100,10 @@ final class MacUpdates: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStandar
 
     func allowedChannels(for updater: SPUUpdater) -> Set<String> { channel.allowed }
 
+    func standardUserDriverRequestsVersionDisplayer() -> (any SUVersionDisplay)? {
+        version.map(ReleaseDisplay.init(installed:))
+    }
+
     /// Ask the currently selected store at install time. A captain switch may
     /// have happened since the download began. A blank license has no save.
     func prepareForRelaunch() -> Bool {
@@ -87,7 +112,7 @@ final class MacUpdates: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStandar
     }
 
     func updaterShouldRelaunchApplication(_ updater: SPUUpdater) -> Bool {
-        guard !prepareForRelaunch() else { return true }
+        if prepareForRelaunch() { return true }
         DispatchQueue.main.async {
             let alert = NSAlert()
             alert.messageText = "Orbit couldn’t save your captain"

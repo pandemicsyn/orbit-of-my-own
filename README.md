@@ -7,6 +7,11 @@ and opening job](SHIPS_AND_STARLINERS.md#first-ships). The game runs on Apple si
 ## First run
 
 [Download a Mac prerelease](https://github.com/pandemicsyn/orbit-of-my-own/releases).
+Quit the running game and drag the new copy into Applications. Builds through
+beta.15 need this manual step to get the updater. After that, a dot beside
+the [menu bar orbit](MENU_BAR.md#mac-updates) means an update is ready to review.
+Choose **Check for Updates…** in the app menu or **Settings** to change channels.
+
 Choose **Under My Own Name** to pilot a Pipit or **Dockworker** for a Cicada.
 
 Leave **Port control hints** on for a guided first run. Each hint appears once

@@ -19,6 +19,10 @@ else:
     from mac_appcast import BUNDLE_ID, MacFeed, REPO, ROOT, TITLE
 
 OUTPUT = ROOT / "build" / "releases"
+VERSION = re.compile(
+    r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-(?:alpha|beta|rc)\.[1-9]\d*(?:\.[1-9]\d*)?)?",
+    re.ASCII,
+)
 
 
 def run(*command, **options):
@@ -211,8 +215,8 @@ def main():
         actions.add_argument("--" + flag, dest="action", action="store_const", const=flag, help=description)
     parser.set_defaults(action="local")
     args = parser.parse_args()
-    if not re.fullmatch(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-(?:alpha|beta|rc)\.[1-9]\d*)?", args.version, re.ASCII):
-        parser.error("expected X.Y.Z, optionally followed by -alpha.N, -beta.N or -rc.N")
+    if not VERSION.fullmatch(args.version):
+        parser.error("expected X.Y.Z, optionally followed by -alpha.N, -beta.N or -rc.N and a patch number")
     local = args.action == "local"
     tag = "v" + args.version
     label = "-local" if local else ""
@@ -238,6 +242,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix="orbit-mac-") as tmp:
         work = Path(tmp)
         app, minimum, symbols = build_app(work, args.version, team, identity)
+        if github:
+            feed = MacFeed(work)
+            info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+            feed.check_build(info)
         dmg = package(work, app, filename, identity)
         if not local:
             notarize(dmg)
@@ -253,8 +261,6 @@ def main():
         if symbols.is_dir():
             run("ditto", "-c", "-k", "--keepParent", symbols, output / f"{tag}.dSYM.zip")
         if github:
-            feed = MacFeed(work)
-            info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
             feed.prepare(output / filename, args.version, info["CFBundleVersion"], minimum, playtest_notes)
             upload(args.action, commit, tag, output / filename, checksum, minimum, work, playtest_notes)
             print(f"To announce this build after publication or retry a feed update, run "

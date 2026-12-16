@@ -94,6 +94,7 @@ struct MacUpdateTests {
     @Test func sparkleCanCallEveryOptionalHook() {
         let updates = MacUpdates(currentStore: { self.store(Saves()) })
         for selector in ["allowedChannelsForUpdater:", "updaterShouldRelaunchApplication:",
+                         "standardUserDriverRequestsVersionDisplayer",
                          "supportsGentleScheduledUpdateReminders",
                          "standardUserDriverShouldHandleShowingScheduledUpdate:andInImmediateFocus:",
                          "standardUserDriverWillHandleShowingUpdate:forUpdate:state:",

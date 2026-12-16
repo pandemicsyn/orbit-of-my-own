@@ -26,7 +26,9 @@ struct UpdateSettings: View {
             } header: {
                 Label("Software updates", systemImage: "arrow.down.circle")
             } footer: {
-                if updates.version != nil {
+                if updates.availableVersion != nil {
+                    Text("Review or dismiss the pending update before switching channels.")
+                } else if updates.version != nil {
                     Text(updates.channel == .beta
                          ? "Beta includes playtest builds and stable releases."
                          : "Stable waits for a newer public release. Switching channels keeps your installed version.")
@@ -45,7 +47,7 @@ struct UpdateSettings: View {
                             .accessibilityIdentifier("updates.check")
                     }
                 } footer: {
-                    Text("New builds appear in the menu bar. You choose when to install. Orbit saves your captain before restarting.")
+                    Text("When Orbit finds an update, a dot appears beside its menu bar icon. You choose when to install. Orbit saves your captain before restarting.")
                 }
             } else {
                 Text("Update checks are available in the signed Mac builds on GitHub.")
