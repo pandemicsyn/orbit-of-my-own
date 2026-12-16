@@ -6,6 +6,32 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <link>https://github.com/pandemicsyn/orbit-of-my-own/releases</link>
         <sparkle:bundleIdentifier>com.pandemicsyn.SpaceTrader</sparkle:bundleIdentifier>
         <item>
+            <title>An Orbit of My Own 0.1.0-beta.17</title>
+            <sparkle:version>65</sparkle:version>
+            <sparkle:shortVersionString>0.1.0-beta.17</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <pubDate>Wed, 16 Dec 2026 04:07:31 GMT</pubDate>
+            <sparkle:fullReleaseNotesLink>https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.17</sparkle:fullReleaseNotesLink>
+            <description sparkle:format="markdown">## Take the controls
+
+Launch a crossing and switch between **Deck** and **Chart**. The flight cabin, operations deck and command bridge share live progress, cargo, passenger, reserve and deadline readouts. Watch the berth tower fall away on departure and the destination grow on final approach. Reduce Motion keeps the view still.
+
+## Build your collection
+
+Open **Accounts → Career** to see net worth, ship registrations and qualifications. Pick a model to save for. You can have a standing order stop at the target cash balance, with working money for the next load. You choose when to buy.
+
+- Small, medium, large and epic purchases require 25, 40, 100 and 200 lifetime paid trips respectively. The dealer shows what you still need.
+- Three qualifying jobs earn an endorsement for bulk ore, tank service or passenger lines. Ore contracts and paid Belt shifts count together.
+- Owned ships stay flyable. Existing careers get credit for their starter, current fleet and trade-ins still on the books. Sales that had already rotated out of the used yard cannot be reconstructed.
+
+Agent tools can see the class and license requirements of each model. Your personal collection and qualifications stay private.
+
+**Apple silicon Mac.** Use Check for Updates on beta 15.1 or later, or install the DMG below. Existing captains continue in place.</description>
+            <enclosure url="https://github.com/pandemicsyn/orbit-of-my-own/releases/download/v0.1.0-beta.17/An-Orbit-of-My-Own-0.1.0-beta.17-macOS.dmg" type="application/octet-stream" length="161601369" sparkle:edSignature="4SgiluspdKm9WC00i8QBABoVUBeTdIepGQIPwNFl6EtPmJatkv9QACvnZTHpanRpDIFTFFMbwBVoij2nFHd5DA=="></enclosure>
+        </item>
+        <item>
             <title>An Orbit of My Own 0.1.0-beta.16</title>
             <sparkle:version>64</sparkle:version>
             <sparkle:shortVersionString>0.1.0-beta.16</sparkle:shortVersionString>
@@ -47,6 +73,6 @@ If you’re running beta.15 or earlier, choose **Quit** from Orbit’s menu bar 
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: cXIOKHNcZxCKOmdNzaAuMZxTGfTQYi16/4656yr2cBGKMLOimTwrnXfa7pZ+2nwtUYhQoIB7/x6ktzp+cpwSBQ==
-length: 4418
+edSignature: cLHoNcwoaxMe6MS7PjtqPiSJWM5B0/PHmNQWf8niKUnsnTW8U1Ip7Gdj4LpIj93e+Tb7UDn0e5XvVUylQ0abAQ==
+length: 6793
 -->
