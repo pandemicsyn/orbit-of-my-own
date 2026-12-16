@@ -6,6 +6,38 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <link>https://github.com/pandemicsyn/orbit-of-my-own/releases</link>
         <sparkle:bundleIdentifier>com.pandemicsyn.SpaceTrader</sparkle:bundleIdentifier>
         <item>
+            <title>An Orbit of My Own 0.1.0-beta.18</title>
+            <sparkle:version>66</sparkle:version>
+            <sparkle:shortVersionString>0.1.0-beta.18</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <pubDate>Wed, 16 Dec 2026 13:50:24 GMT</pubDate>
+            <sparkle:fullReleaseNotesLink>https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.18</sparkle:fullReleaseNotesLink>
+            <description sparkle:format="markdown">## Beyond Jupiter
+
+Visit **Titan Stillwater** under Saturn’s amber skies and **Neptune Far Sound** above the clouds. Both have working docks, local contacts, fuel, freight, passenger departures and their own radio calls. Follow the Starliner route from Callisto to Titan and on to Neptune, or fly there yourself.
+
+## Trade in the outer system
+
+- Callisto turns Titan methane into polymer film. Neptune uses film and Martian chips to separate helium. Titan needs helium and Vesta bearings to keep its cold plant working.
+- Bring film, chips, metals or bearings in a dry hold. Take cryopumps back. Open **Market → Supply chain** to see the bottleneck and check prices before loading.
+- After delivering methane to Callisto, look for **Freeport methane relay**. A skimmer crew at Neptune may buy 78 units from the same stock.
+- The new ports add 31 contracts, including two named passenger charters, and three two-way cabin routes. Strikes, relief convoys, settlement booms and solar flares can reach the outer yards.
+- Deep-space ion drives shorten long crossings. A loaded Swift reaches Neptune from Ceres in about 47 days on Economy. The largest ore loads take just over a year.
+
+## Command a gas carrier
+
+Earn **Tank service** with three Propellant Cell contracts. Find the Pelagic **Narwhal** at Callisto or Titan for 510,000 cr after 100 paid trips, or the **Leviathan** at Neptune for 1,920,000 cr after 200. Both have dedicated refits, cutaways, flight sounds and insulated bays. Methane and helium share those tanks. Dry cargo uses separate space.
+
+Try **Orders → Standing** between Titan and Neptune. Compare the return estimate, allow service and keep enough cash to reload. Long runs now show real hours and minutes on the order, flight deck and menu bar. Check **Accounts → Career** to track all 15 models. New Gantries now list for 470,000 cr to account for higher freight earnings.
+
+Existing captains keep their ships, cargo and signed work. The new warehouses open on first load. Agent tools now describe required storage and compatible goods. Comparing loads and rehearsing ship designs reuse matching market forecasts within each request.
+
+**Apple silicon Mac.** On beta 15.1 or later, select the beta channel and choose **Check for Updates…**. You can also install the DMG below.</description>
+            <enclosure url="https://github.com/pandemicsyn/orbit-of-my-own/releases/download/v0.1.0-beta.18/An-Orbit-of-My-Own-0.1.0-beta.18-macOS.dmg" type="application/octet-stream" length="174973379" sparkle:edSignature="dQvV6TN6/etpshpJ+jBsHJAgZZmo89aBFftixkLxa6KamMV+55ruMgG07ecTZu2kxBphlLscFbNjF+9ZXjpuDQ=="></enclosure>
+        </item>
+        <item>
             <title>An Orbit of My Own 0.1.0-beta.17</title>
             <sparkle:version>65</sparkle:version>
             <sparkle:shortVersionString>0.1.0-beta.17</sparkle:shortVersionString>
@@ -73,6 +105,6 @@ If you’re running beta.15 or earlier, choose **Quit** from Orbit’s menu bar 
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: cLHoNcwoaxMe6MS7PjtqPiSJWM5B0/PHmNQWf8niKUnsnTW8U1Ip7Gdj4LpIj93e+Tb7UDn0e5XvVUylQ0abAQ==
-length: 6793
+edSignature: rrHxMBFDP/Qoj57UiFDsxt9ysc91JXq+PrAuhq9T3tjM+0TkfRCdcHreAmrGEd20QGxbmHVu71XM19a/K4ldBw==
+length: 10133
 -->
