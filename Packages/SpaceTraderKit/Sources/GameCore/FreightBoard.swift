@@ -273,9 +273,11 @@ public struct FreightBoard: Codable, Equatable, Sendable {
 }
 
 extension GameState {
-    /// Units already promised to the same buyer and cargo by other signed freight.
-    func held(_ lane: FreightLane, catalog: GameCatalog) -> Int {
-        warehouseHolds.reserved(for: lane.commodity, at: lane.destination, catalog: catalog)
+    /// Units still promised to the same buyer and cargo by other signed
+    /// freight at this departure. A hold that expires first frees its room.
+    func held(_ lane: FreightLane, at departure: GameTime? = nil, catalog: GameCatalog) -> Int {
+        warehouseHolds.active(through: departure ?? currentTime)
+            .reserved(for: lane.commodity, at: lane.destination, catalog: catalog)
     }
 
     /// A passenger can still cancel at the gate. A new dispatch or
@@ -310,7 +312,7 @@ extension GameState {
             throw CommandRejection(.offerUnavailable, "This plant has not opened for dispatch.")
         }
         guard markets[offer.destination]?.accepts(offer.lane, commission: offer.commission, catalog: catalog,
-                                                  holding: held(offer.lane, catalog: catalog)) == true else {
+                                                  holding: held(offer.lane, at: departure, catalog: catalog)) == true else {
             throw CommandRejection(.warehouseFull, "The destination can no longer reserve this much cargo.")
         }
         guard let ship = player.boardedShip, offer.lane.accepts(catalog.hulls[ship.hull]) else {

@@ -64,7 +64,6 @@ extension GameState {
     mutating func advanceWarehouses(to time: GameTime, events: [WorldEvent], catalog: GameCatalog) throws {
         let watches = orders.watches
         let intercept = activeJourney?.arrivesAt
-        let reservation = warehouseHolds
         var hits = [Int: (date: GameTime, price: Int)]()
         for (port, market) in markets {
             let local = watches.indices.filter { watches[$0].station == port }
@@ -80,7 +79,7 @@ extension GameState {
                     }
                 }
             }
-            markets[port] = try market.advanced(to: time, catalog: catalog, reservation: reservation,
+            markets[port] = try market.advanced(to: time, catalog: catalog, reservation: warehouseHolds(from: market.lastUpdatedAt),
                                                 events: events, sample: sample)
         }
         for (index, hit) in hits.sorted(by: { ($0.value.date, $0.key) < ($1.value.date, $1.key) }) {
