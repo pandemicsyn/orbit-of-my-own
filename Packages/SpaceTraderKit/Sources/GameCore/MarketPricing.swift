@@ -163,9 +163,8 @@ public extension GameState {
         }
         // Space signed for another delivery is not for sale, even to the
         // captain who signed it. Bids and order limits use the free room.
-        let holds = warehouseHolds
-        return try market.pricing(for: commodity, at: currentTime, catalog: catalog, events: liveEvents, reservation: holds)
-            .holding(holds.reserved(for: commodity, at: station, catalog: catalog))
+        return try market.pricing(for: commodity, at: currentTime, catalog: catalog, events: liveEvents, reservation: warehouseHolds)
+            .holding(throughFreightHolds.reserved(for: commodity, at: station, catalog: catalog))
     }
 }
 
@@ -175,6 +174,20 @@ extension MarketState {
     func advanced(
         to time: GameTime, catalog: GameCatalog, reservation: WarehouseHolds = nil, events: [WorldEvent] = [],
         sample: StockSample? = nil
+    ) throws -> MarketState {
+        // Signed space is released exactly at its expiry, on every path.
+        var market = self
+        while let expiry = reservation.nextExpiry(after: market.lastUpdatedAt, before: time) {
+            market = try market.advancedHolding(to: expiry, catalog: catalog, reservation: reservation.active(through: expiry),
+                                                events: events, sample: sample)
+        }
+        return try market.advancedHolding(to: time, catalog: catalog, reservation: reservation.active(through: time),
+                                          events: events, sample: sample)
+    }
+
+    private func advancedHolding(
+        to time: GameTime, catalog: GameCatalog, reservation: WarehouseHolds, events: [WorldEvent],
+        sample: StockSample?
     ) throws -> MarketState {
         // A shift changes after the old day's receipts have cleared. A
         // projected quote and a long offline interval cross the same dates.

@@ -51,14 +51,39 @@ public struct ConsignmentOutcome: Codable, Equatable, Sendable {
 /// in flight, waiting at an intermediate dock or parked while the captain
 /// flies another hull. Production, carriers, spot sales and new postings
 /// leave this space free. One lookup serves every warehouse calculation.
+///
+/// Each hold lasts through a known instant: the in-flight contract until
+/// its intercept, through freight until its deadline. A warehouse step
+/// stops at every expiry, so a live tick, an offline run and a projected
+/// quote keep the same room on the same dates.
 public struct WarehouseHolds: Equatable, Sendable, ExpressibleByNilLiteral {
-    public private(set) var offers: [FreightOffer]
+    struct Hold: Equatable, Sendable {
+        let offer: FreightOffer
+        let until: GameTime
+    }
+    private(set) var holds: [Hold]
+    public var offers: [FreightOffer] { holds.map(\.offer) }
 
-    public init(nilLiteral: ()) { offers = [] }
-    public init(_ offers: [FreightOffer]) { self.offers = offers }
-    public init(_ offer: FreightOffer?) { offers = offer.map { [$0] } ?? [] }
+    public init(nilLiteral: ()) { holds = [] }
+    init(holds: [Hold]) { self.holds = holds }
+    /// A hold that lasts for the whole calculation.
+    public init(_ offer: FreightOffer?, until: GameTime = GameTime(elapsedSeconds: .max)) {
+        holds = offer.map { [Hold(offer: $0, until: until)] } ?? []
+    }
 
-    static func + (lhs: Self, rhs: Self) -> Self { Self(lhs.offers + rhs.offers.filter { !lhs.offers.contains($0) }) }
+    static func + (lhs: Self, rhs: Self) -> Self {
+        Self(holds: lhs.holds + rhs.holds.filter { hold in !lhs.holds.contains { $0.offer == hold.offer } })
+    }
+
+    /// The holds that still cover a step ending at this instant.
+    func active(through end: GameTime) -> Self { Self(holds: holds.filter { $0.until >= end }) }
+
+    func removing(_ offer: FreightOffer) -> Self { Self(holds: holds.filter { $0.offer != offer }) }
+
+    /// The first instant strictly inside a step where some space is released.
+    func nextExpiry(after start: GameTime, before end: GameTime) -> GameTime? {
+        holds.map(\.until).filter { $0 > start && $0 < end }.min()
+    }
 
     /// Construction and project sites fill their own ledger, not a listing.
     public func reserved(for item: CommodityID, at station: StationID, catalog: GameCatalog) -> Int {
@@ -150,32 +175,40 @@ public extension GameState {
         player.ownedShips.keys.sorted { $0.rawValue < $1.rawValue }.flatMap { player.ownedShips[$0]?.consignments ?? [] }
     }
 
-    /// The single lookup for buyer space through the end of a clock step or
-    /// a projected date. The in-flight contract holds until its intercept;
-    /// through freight holds through its deadline.
-    func warehouseHolds(through date: GameTime) -> WarehouseHolds {
-        var offers: [FreightOffer] = []
+    /// The single lookup for buyer space from this instant on. The in-flight
+    /// contract holds until its intercept; through freight holds through its
+    /// deadline. Warehouse steps release each hold at its own expiry.
+    func warehouseHolds(from date: GameTime) -> WarehouseHolds {
+        var holds: [WarehouseHolds.Hold] = []
         if let flight = activeJourney, let order = flight.manifest.contract, date <= flight.arrivesAt {
-            offers.append(order)
+            holds.append(.init(offer: order, until: flight.arrivesAt))
         }
-        for item in consignments where item.dueAt >= date && !offers.contains(item.offer) {
-            offers.append(item.offer)
+        for item in consignments where item.dueAt >= date && !holds.contains(where: { $0.offer == item.offer }) {
+            holds.append(.init(offer: item.offer, until: item.dueAt))
         }
-        return WarehouseHolds(offers)
+        return WarehouseHolds(holds: holds)
     }
 
-    /// Space signed for delivery at this port as of now.
-    var warehouseHolds: WarehouseHolds { warehouseHolds(through: currentTime) }
+    /// Space signed for delivery as of now.
+    var warehouseHolds: WarehouseHolds { warehouseHolds(from: currentTime) }
 
-    /// Space still held on a projected date. The in-flight contract has
-    /// been delivered by its intercept; through freight holds to its deadline.
-    func projectedHolds(on date: GameTime) -> WarehouseHolds {
-        var holds = warehouseHolds(through: date)
-        if let flight = activeJourney, let order = flight.manifest.contract, date >= flight.arrivesAt,
-           !consignments.contains(where: { $0.offer == order }) {
-            holds = WarehouseHolds(holds.offers.filter { $0 != order })
+    /// Only the through-freight part of the holds. Live bids and order limits
+    /// exclude this space. The in-flight contract never shared a dock with
+    /// its captain, so its room was never offered for sale either way.
+    var throughFreightHolds: WarehouseHolds {
+        WarehouseHolds(holds: consignments.filter { $0.dueAt >= currentTime }.map { .init(offer: $0.offer, until: $0.dueAt) })
+    }
+
+    /// Lots from this arrival that are still free and unsold. Signed lots
+    /// are not arrival stock to sell, and a port purchase never counts as
+    /// cargo that arrived, even after signed lots leave the free pool.
+    func unsoldArrival(_ receipt: VoyageReceipt, aboard ship: ShipState) -> [CommodityID: Int] {
+        let free = ship.freeCargo
+        return receipt.remaining.reduce(into: [:]) { result, entry in
+            let signed = ship.cargo[entry.key, default: 0] - free[entry.key, default: 0]
+            let count = entry.value - signed
+            if count > 0 { result[entry.key] = count }
         }
-        return holds
     }
 
     /// Nil when this posting can be signed now and carried through other
@@ -222,6 +255,8 @@ extension GameState {
         }
         if let issue = throughFreightIssue(offer, catalog: catalog) { throw issue }
         let key = Consignment.id(for: offer)
+        // Offer IDs embed the posting time, so a closed posting can never be
+        // offered again. The outcome check also covers a stale board copy.
         guard !consignments.contains(where: { $0.id == key }), outcome(of: key) == nil else {
             throw CommandRejection(.offerUnavailable, "This posting has already been signed.")
         }
@@ -291,15 +326,10 @@ extension GameState {
     /// released at the deadline. A hull in flight keeps its tags until it
     /// docks, so an in-flight manifest never changes under the crew.
     mutating func releaseLapsedConsignments() {
-        for item in consignments where item.dueAt < currentTime && position(of: item.ship)?.station != nil {
-            close(item, .lapsed, payment: 0, at: item.dueAt)
-        }
-    }
-
-    /// The next deadline strictly inside a clock step, where buyer space
-    /// changes. Integrating to it keeps foreground and offline stock equal.
-    func nextHoldExpiry(after start: GameTime, before end: GameTime) -> GameTime? {
-        consignments.map(\.dueAt).filter { $0 > start && $0 < end }.min()
+        // Deadline order, as a foreground clock would meet them.
+        let lapsed = consignments.filter { $0.dueAt < currentTime && position(of: $0.ship)?.station != nil }
+            .sorted { ($0.dueAt, $0.id.rawValue) < ($1.dueAt, $1.id.rawValue) }
+        for item in lapsed { close(item, .lapsed, payment: 0, at: item.dueAt) }
     }
 
     @discardableResult

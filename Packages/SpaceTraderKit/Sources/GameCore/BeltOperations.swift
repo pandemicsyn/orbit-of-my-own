@@ -31,7 +31,7 @@ extension GameState {
         }
         let original = try dockedShip(id, at: region.hub)
         func buyMissing(_ item: CommodityID, in state: inout GameState) throws -> Int {
-            if original.cargo[item, default: 0] > 0 { return 0 }
+            if original.freeCargo[item, default: 0] > 0 { return 0 }
             return try state.clear(.buy, item, 1, at: region.hub, ship: id, catalog: catalog).total
         }
         let foodBought = try buyMissing(region.food, in: &self)
@@ -82,7 +82,8 @@ extension GameState {
             for supply in [run.food, run.machinery] {
                 guard try ship.consume(supply.commodity, quantity: 1) == supply else { throw CommandRejection.arithmetic }
                 if let i = ledger.voyages.firstIndex(where: { $0.journey.ship == ship.id }),
-                   ledger.voyages[i].journey.destination == run.hub {
+                   ledger.voyages[i].journey.destination == run.hub,
+                   unsoldArrival(ledger.voyages[i], aboard: ship)[supply.commodity, default: 0] > 0 {
                     ledger.voyages[i].allocateToShift(supply)
                 }
             }

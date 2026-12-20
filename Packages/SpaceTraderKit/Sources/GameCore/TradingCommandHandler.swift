@@ -135,7 +135,7 @@ extension GameState {
         guard let index = ledger.voyages.firstIndex(where: { $0.journey.ship == ship.id }),
               ledger.voyages[index].journey.destination == player.currentStation else { return }
         let arrival = ledger.voyages[index]
-        let count = min(quantity, arrival.remaining[id, default: 0])
+        let count = min(quantity, unsoldArrival(arrival, aboard: ship)[id, default: 0])
         guard count > 0 else { return }
         let basis = try ship.basis(of: id, quantity: count)
         var proceeds = 0, needed = count

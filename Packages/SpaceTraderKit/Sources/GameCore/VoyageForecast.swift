@@ -73,7 +73,8 @@ public extension GameState {
         guard let last = dockedReceipt, last.journey.destination == player.currentStation,
               let market = markets[last.journey.destination] else { return [] }
         let ship = try dockedShip(last.journey.ship, at: last.journey.destination)
-        return try market.spotSales(from: ship, upTo: last.remaining, catalog: catalog, holds: warehouseHolds)
+        return try market.spotSales(from: ship, upTo: unsoldArrival(last, aboard: ship), catalog: catalog,
+                                    holds: throughFreightHolds)
     }
 
     /// The same loaded ship for "now" and "wait". A lapsed offer yields a
@@ -127,7 +128,8 @@ public extension GameState {
             issue = buyer.issue
             if let delivery = try warehouse.deliver(contract, from: &ship, catalog: catalog) { sales.append(delivery) }
             if !keepCargo {
-                sales += try warehouse.spotSales(from: ship, upTo: ship.cargo, catalog: catalog, holds: warehouseHolds(through: arrival))
+                sales += try warehouse.spotSales(from: ship, upTo: ship.cargo, catalog: catalog,
+                                                 holds: throughFreightHolds.active(through: arrival))
                 if offer == nil, cargo.count == 1, let item = cargo.first?.commodity {
                     singleSpotListing = warehouse.listings[item]
                 }
@@ -164,7 +166,8 @@ public extension GameState {
         var contract: FreightOffer?
         var issue: CommandRejection?
         let changes = announcedChanges(through: arrival, excluding: offer, catalog: catalog)
-        var warehouse = try target.projected(to: departure, changes: changes, catalog: catalog, events: liveEvents)
+        var warehouse = try target.projected(to: departure, changes: changes, catalog: catalog,
+                                             reservation: warehouseHolds, events: liveEvents)
         if let offer {
             do {
                 var projected = self
@@ -187,10 +190,11 @@ public extension GameState {
         let pending = contract == nil && offer != nil
             ? announcedChanges(through: arrival, excluding: nil, catalog: catalog) : changes
         if contract == nil && offer != nil && changes != pending {
-            warehouse = try target.projected(to: departure, changes: pending, catalog: catalog, events: liveEvents)
+            warehouse = try target.projected(to: departure, changes: pending, catalog: catalog,
+                                             reservation: warehouseHolds, events: liveEvents)
         }
         warehouse = try warehouse.projected(to: arrival, changes: pending, catalog: catalog,
-                                            reservation: warehouseHolds(through: arrival) + WarehouseHolds(contract),
+                                            reservation: warehouseHolds + WarehouseHolds(contract, until: arrival),
                                             events: liveEvents)
         if offer == nil { spotArrivals?[key] = warehouse }
         return (warehouse, contract, issue)
