@@ -442,6 +442,12 @@ struct FinancialConsistencyTests {
         var market = arrived
         try market.send(.sell(commodity: water, quantity: 1, station: vesta, ship: market.ship))
         try keepsTheRest(market.state)
+        // So does selling a different good: the planned water, untouched so
+        // far, is not re-armed once the captain has acted on this arrival.
+        var machinery = arrived
+        try machinery.send(.sell(commodity: machine, quantity: 1, station: vesta, ship: machinery.ship))
+        #expect(machinery.state.dockedReceipt?.remaining[water] == 3)
+        try keepsTheRest(machinery.state)
 
         // A deliberate second sale is still one press, exactly once.
         let last = try #require(ArrivalSale(state: game.state, selecting: CargoDisposal(selling: [water: 1]), catalog: game.catalog))

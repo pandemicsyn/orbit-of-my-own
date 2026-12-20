@@ -15,8 +15,8 @@ struct VoyageLedgerView: View {
     /// The captain's edit, tied to the arrival's progress when it was made.
     /// Once anything else leaves the hold (a sale here or in another window,
     /// Market, an order or a tender) the edit lapses and the default, which
-    /// keeps whatever has already been partly sold, takes over. No render can
-    /// re-arm units after their sale has landed.
+    /// then keeps everything left, takes over. No render can re-arm units
+    /// after a sale has landed.
     private struct Choice: Equatable {
         let units: CargoDisposal
         let settled: Int

@@ -468,9 +468,10 @@ struct MarketView: View {
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel("Reachable buyers", detail: "\(count + held) × \(dock.catalog.good(ticket.item))")
                 let good = dock.catalog.good(ticket.item)
-                Text((count > 0 ? "Each estimate sells only \(good): all \(count + held) after buying \(count), as far as the buyer has room."
-                                : "Each estimate sells only the \(held) \(good) aboard, as far as the buyer has room.")
-                     + " Other cargo stays aboard and is not counted. Bids may change en route.")
+                let units = count > 0 && held > 0 ? "the \(held) aboard plus the \(count) bought"
+                    : count > 0 ? "the \(count) bought" : "the \(held) aboard"
+                Text("Each estimate sells only \(good): \(units), as far as the buyer has room. "
+                     + "Other cargo stays aboard and is not counted. Bids may change en route.")
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                 if buyers.isEmpty {
                     Text("No buyer in tank range. Check Ship for changes to range.").font(.callout)
