@@ -69,17 +69,27 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
     public internal(set) var marketNews: [String]?
     public var id: JourneyID { journey.id }
     public var manifest: FlightManifest { journey.manifest }
-    public var late: Bool {
-        (manifest.contract?.dueAt ?? manifest.passengers?.booking.dueAt).map { journey.arrivesAt > $0 } ?? false
-    }
+    /// Any commitment on this crossing missed its deadline.
+    public var late: Bool { contractLate || passengersLate }
+    public var contractLate: Bool { manifest.contract.map { journey.arrivesAt > $0.dueAt } ?? false }
+    public var passengersLate: Bool { manifest.passengers.map { journey.arrivesAt > $0.booking.dueAt } ?? false }
     /// Both figures are portions of deliveryPayment, never additional income.
     public var passengerFare: Int {
         manifest.passengers?.payout ?? (deliveryPayment > 0 ? manifest.passenger?.fare ?? 0 : 0)
     }
     public var freightPayment: Int { deliveryPayment - passengerFare }
+    /// Every committed payment on this crossing: the signed job (with any
+    /// charter fare) plus public fares. A combined flight pays each once.
     public var deliveryPayment: Int {
-        manifest.sponsored ? FlightManifest.sponsorshipPay : manifest.passengers?.payout ?? sales.first(where: { $0.kind == .contract })?.proceeds ?? 0
+        if manifest.sponsored { return FlightManifest.sponsorshipPay }
+        return Int(clamping: Int128(manifest.passengers?.payout ?? 0) + Int128(contractPayment))
     }
+    /// The signed job was delivered and paid on this crossing.
+    public var deliveredContract: Bool { sales.contains { $0.kind == .contract } }
+    /// What the job's customer paid, including any charter fare and bonus.
+    /// Validators that check a job's credit compare this, never the
+    /// crossing total, which may also include public fares.
+    public var contractPayment: Int { sales.first(where: { $0.kind == .contract })?.proceeds ?? 0 }
     public var proceeds: Int { sales.reduce(manifest.sponsored ? FlightManifest.sponsorshipPay : manifest.passengers?.payout ?? 0) { $0 + $1.proceeds } }
     public var realizedBasis: Int { sales.reduce(0) { $0 + $1.basis.cost } }
     public var realizedNet: Int {

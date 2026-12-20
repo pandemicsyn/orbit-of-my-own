@@ -57,7 +57,7 @@ extension GameState {
                           captain == nil || captain?.work[offer.lane.id]?.count == 1 else { throw invalid }
                     if let log = ledger.voyages.first(where: { $0.id == journey }) {
                         guard log.manifest.contract == offer, log.response == receipt,
-                              log.deliveryPayment == receipt.amount, log.journey.arrivesAt == decision.at else { throw invalid }
+                              log.contractPayment == receipt.amount, log.journey.arrivesAt == decision.at else { throw invalid }
                     }
                 }
             }
