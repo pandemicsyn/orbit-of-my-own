@@ -120,23 +120,28 @@ public enum SpareCargoDisposition: Codable, Equatable, Sendable {
 /// condition is reported; `.ready` is the only state the launch accepts.
 public enum VoyageReadiness: Equatable, Sendable {
     case ready
-    /// The loaded burn needs more propellant than the tank holds.
+    /// The loaded burn needs more propellant than the tank holds. A
+    /// `voyagePlan` throws `.unavailableRoute` before reaching this state;
+    /// it guards plans built elsewhere.
     case beyondTankRange(fuelRequired: Int)
     /// Cash after the plan's purchases does not cover the top-up.
     case needsCredits(shortfall: Int)
-    /// The top-up exceeds the captain's authorized fuel spend.
+    /// The top-up exceeds the captain's authorized fuel spend, or the
+    /// authorization is negative and therefore invalid.
     case needsFuelAuthorization(topUpCost: Int)
 }
 
 public extension LoadPlan {
     /// Compare the priced top-up with an explicit authorization. A zero
-    /// authorization is ready only when no propellant must be bought.
+    /// authorization is ready only when no propellant must be bought; a
+    /// negative one is never ready, matching the launch's refusal. The
+    /// answer holds for this plan's state and departure time only.
     func readiness(maximumFuelCost: Int) -> VoyageReadiness {
         let quote = forecast.quote
         guard quote.withinTank else { return .beyondTankRange(fuelRequired: quote.fuelRequired) }
         let topUp = forecast.topUpCost
         if topUp > cashAfterPurchases { return .needsCredits(shortfall: topUp - cashAfterPurchases) }
-        if topUp > max(0, maximumFuelCost) { return .needsFuelAuthorization(topUpCost: topUp) }
+        if maximumFuelCost < 0 || topUp > maximumFuelCost { return .needsFuelAuthorization(topUpCost: topUp) }
         return .ready
     }
 }
@@ -175,8 +180,9 @@ public extension GameState {
     /// with the same routine the launch command uses. It throws the launch's
     /// rejections for the job, parties, ports, hold and deadlines.
     ///
-    /// Fuel is priced, not authorized: `maximumFuelCost` never gates the
-    /// preview. Call `readiness(maximumFuelCost:)` on the result to learn
+    /// Fuel is priced, not authorized: any `maximumFuelCost` of zero or
+    /// more never gates the preview (a negative one is refused as invalid
+    /// input, as at launch). Call `readiness(maximumFuelCost:)` on the result to learn
     /// whether the captain must authorize the top-up or find more credits.
     func voyagePlan(
         _ selection: VoyageSelection, departing: GameTime? = nil, buying: [CommodityID: Int] = [:],

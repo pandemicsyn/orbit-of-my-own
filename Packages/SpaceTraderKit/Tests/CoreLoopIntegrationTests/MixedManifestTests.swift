@@ -628,6 +628,14 @@ extension MixedManifestTests {
         let fueled = try voyage.plan(voyage.selection(fuel: 0))
         #expect(fueled.forecast.topUpCost == 0 && fueled.readiness(maximumFuelCost: 0) == .ready)
         #expect(fueled.cashAfterPurchases == voyage.run.state.player.credits)
+        // A full enough tank launches with no authorization at all.
+        let tankFull = engine.transition(for: .departVoyage(VoyageSelection(plan: fueled), ship: ship),
+                                         from: voyage.run.state, catalog: voyage.run.catalog)
+        #expect(tankFull.result.wasAccepted && tankFull.state.activeJourney?.manifest == fueled.forecast.manifest)
+        #expect(tankFull.state.player.credits == voyage.run.state.player.credits)
+        // A negative authorization is never ready, and the launch refuses it.
+        #expect(fueled.readiness(maximumFuelCost: -1) == .needsFuelAuthorization(topUpCost: 0))
+        #expect(voyage.run.reason(.departVoyage(VoyageSelection(plan: fueled, maximumFuelCost: -1), ship: ship)) == .invalidQuantity)
         voyage.run.state.player.ownedShips[ship]?.fuel = 1
         // A zero authorization still prices the top-up instead of refusing.
         let plan = try voyage.plan(voyage.selection(fuel: 0))
@@ -654,6 +662,14 @@ extension MixedManifestTests {
                              spareCargo: plan.spareCargo, cashAfterPurchases: topUp - 1)
         #expect(short.readiness(maximumFuelCost: 0) == .needsCredits(shortfall: 1))
         #expect(short.readiness(maximumFuelCost: topUp) == .needsCredits(shortfall: 1))
+        // The engine agrees: with too few credits even an authorized top-up is refused.
+        var broke = voyage.run.state
+        broke.player.credits = topUp - 1
+        let poorPlan = try broke.voyagePlan(voyage.selection(fuel: 0), catalog: voyage.run.catalog, planner: planner)
+        #expect(poorPlan.readiness(maximumFuelCost: topUp) == .needsCredits(shortfall: 1))
+        let refused = engine.transition(for: .departVoyage(VoyageSelection(plan: poorPlan, maximumFuelCost: topUp), ship: ship),
+                                        from: broke, catalog: voyage.run.catalog)
+        #expect(!refused.result.wasAccepted && refused.state == broke)
     }
 
     @Test func aMantaFliesAnOrdinaryJobWithACrewAndTheirBagsInOneFullHold() throws {
@@ -705,18 +721,33 @@ extension MixedManifestTests {
         #expect(gate.state.passengerBaggageLimit(at: gate.now, catalog: gate.catalog) == 1)
         let selection = VoyageSelection(destination: forge.job.destination, burn: .economy, offer: forge.job,
                                         cabin: forge.crew, maximumFuelCost: 50_000)
-        #expect(refusal { try gate.state.voyagePlan(selection, catalog: gate.catalog, planner: planner) }?.reason == .offerUnavailable)
-        #expect(gate.reason(.departVoyage(selection, ship: ship)) == .offerUnavailable)
+        // Today's cabin board is unchanged, so the refusal is the gate's bag limit.
+        try gate.state.checkPassengerOffer(forge.crew, catalog: gate.catalog)
+        let gated = try #require(refusal { try gate.state.voyagePlan(selection, catalog: gate.catalog, planner: planner) })
+        #expect(gated.reason == .offerUnavailable && gated.message.contains("Dock strike"))
+        guard case .rejected(let blocked) = engine.transition(for: .departVoyage(selection, ship: ship),
+                                                              from: gate.state, catalog: gate.catalog).result else {
+            Issue.record("A party over the strike's bag limit launched.")
+            return
+        }
+        #expect(blocked.reason == .offerUnavailable && blocked.message.contains("Dock strike"))
         // The job is unaffected and still flies alone through the strike.
         var jobOnly = selection
         jobOnly.cabin = nil
         _ = try gate.state.voyagePlan(jobOnly, catalog: gate.catalog, planner: planner)
         // A strike on the job's own goods keeps it off the next posting.
+        // Control: without the strike the same repost offers the lane again.
+        let posted = try #require(forge.run.state.board.postedAt)
+        let repost = GameTime(elapsedSeconds: posted.elapsedSeconds + FreightBoard.interval)
+        var open = forge.run
+        try open.send(.advanceTime(to: repost))
+        #expect(open.state.board.postedAt != posted)
+        #expect(open.state.board.offers.contains { $0.lane.id == forge.job.lane.id })
         var closed = forge.run
         closed.strike(at: mercury, cargo: forge.job.commodity, days: 200)
-        let posted = try #require(closed.state.board.postedAt)
-        try closed.send(.advanceTime(to: GameTime(elapsedSeconds: posted.elapsedSeconds + FreightBoard.interval)))
-        #expect(closed.state.board.postedAt != posted)
+        try closed.send(.advanceTime(to: repost))
+        #expect(closed.state.board.postedAt == open.state.board.postedAt)
+        #expect(closed.state.liveEvents.contains { $0.suspends(forge.job.lane, at: closed.now) })
         #expect(!closed.state.board.offers.contains { $0.lane.id == forge.job.lane.id })
         guard case .rejected(let issue) = engine.transition(for: .departVoyage(jobOnly, ship: ship),
                                                             from: closed.state, catalog: closed.catalog).result else {
