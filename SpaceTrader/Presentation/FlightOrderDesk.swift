@@ -146,7 +146,8 @@ struct FlightOrderDesk: View {
                 CabinList(booking: cabin)
                 AccountLine(cabin.seatLabel + " · " + cabin.baggageLabel,
                             (forecast?.receipt.passengerFare ?? cabin.fare).credits, color: PortPalette.good)
-            } else if let offer = leg.offer {
+            }
+            if let offer = leg.offer {
                 CampaignTerms(offer: offer, state: step.start, catalog: catalog)
                 if let passenger = offer.lane.passenger {
                     Label("\(passenger.name) · \(passenger.fare.credits) fare included", systemImage: "person.fill")
@@ -157,11 +158,13 @@ struct FlightOrderDesk: View {
                     Text("Deliver \(offer.quantity) × \(catalog.good(offer.commodity))").font(.callout.bold())
                     Spacer()
                     if let forecast {
-                        Text(forecast.receipt.deliveryPayment.credits).font(.callout.monospacedDigit().bold())
+                        // The job's share. Public fares are listed above.
+                        Text((leg.cabin == nil ? forecast.receipt.deliveryPayment : forecast.receipt.freightPayment).credits)
+                            .font(.callout.monospacedDigit().bold())
                             .foregroundStyle(PortPalette.good)
                     }
                 }
-            } else {
+            } else if leg.cabin == nil {
                 load
             }
             Selector(choices: step.availableBurns, selection: Binding(

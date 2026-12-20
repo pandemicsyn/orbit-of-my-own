@@ -237,6 +237,17 @@ private struct BookingPanel: View {
         _ = dock.store.voyage.propose(request, in: dock.state)
     }
 
+    /// Why these parties can't share the planned job's crossing, from the
+    /// engine's structural check: a charter, seats, service or bag room.
+    private var jobConflict: String? {
+        guard let selected, let draft = dock.store.voyageDraft, draft.origin == dock.port,
+              let job = draft.jobs.first(where: { $0.destination == route.id }),
+              let ship = dock.state.player.boardedShip else { return nil }
+        let together = VoyageSelection(destination: route.id, burn: draft.burn, offer: job, cabin: selected,
+                                       spareCargo: draft.spareCargo)
+        return together.conflict(on: ship, at: dock.port, catalog: dock.catalog).map { "With \(job.lane.name): " + $0.message }
+    }
+
     private var offer: PassengerOffer { route.offer }
     private var departure: GameTime { later ? offer.nextShift : dock.state.currentTime }
     private var room: Int { dock.state.passengerBaggageLimit(at: departure, catalog: dock.catalog) }
@@ -286,7 +297,9 @@ private struct BookingPanel: View {
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         DockRule()
                     }
-                    if !offer.parties.contains(where: { $0.canBoard(at: departure) }) {
+                    if let issue = jobConflict {
+                        note(issue, color: PortPalette.warning)
+                    } else if !offer.parties.contains(where: { $0.canBoard(at: departure) }) {
                         note("Nobody is ready to leave. Check the other shift or fly without passengers.", color: PortPalette.keyLight)
                     } else if room < desk.hold {
                         note("Dock strike · only one unit of checked luggage can board.", color: PortPalette.warning)

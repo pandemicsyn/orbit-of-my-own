@@ -81,9 +81,13 @@ struct FlightDisplay {
         }
         aboard = volume
         dedicated = min(reserved, bay?.capacity ?? 0)
-        payment = cargo.contract?.payout(at: flight.arrivesAt) ?? cargo.passengers?.payout ??
-            (cargo.sponsored ? FlightManifest.sponsorshipPay : 0)
-        deadline = cargo.contract?.dueAt ?? cargo.passengers?.booking.dueAt
+        // A combined crossing pays the job and the fares, each once. The
+        // tighter of the two deadlines sets the margin shown in flight.
+        let fares = cargo.passengers?.payout ?? 0
+        let job = cargo.contract?.payout(at: flight.arrivesAt)
+        payment = job.map { Int(clamping: Int128($0) + Int128(fares)) } ?? (cargo.passengers != nil ? fares :
+            (cargo.sponsored ? FlightManifest.sponsorshipPay : 0))
+        deadline = [cargo.contract?.dueAt, cargo.passengers?.booking.dueAt].compactMap { $0 }.min()
         trajectory = catalog.trajectory(from: flight.origin, to: flight.destination,
                                         departure: flight.departedAt.elapsedSeconds,
                                         arrival: flight.arrivesAt.elapsedSeconds)
@@ -96,6 +100,7 @@ struct FlightDisplay {
     var assignment: String {
         let cargo = flight.manifest
         if let passenger = cargo.passenger { return passenger.name }
+        if let job = cargo.contract, let party = cargo.passengers { return job.lane.name + " · " + party.booking.seatLabel }
         if let job = cargo.contract { return job.lane.name }
         if let party = cargo.passengers { return party.booking.seatLabel }
         if cargo.sponsored { return "Sealed crate" }

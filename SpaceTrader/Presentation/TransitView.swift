@@ -113,7 +113,14 @@ struct TransitView: View {
                 )
                 VStack(spacing: 8) {
                     AccountLine("Docking", GameTimeText.stamp(journey.arrivesAt))
-                    if let margin = display.margin {
+                    if journey.manifest.isCombined, let job = journey.manifest.contract, let party = journey.manifest.passengers {
+                        // Each commitment keeps its own deadline and payment.
+                        let delivery = DeliveryMargin(arriving: journey.arrivesAt, by: job.dueAt)
+                        let connection = DeliveryMargin(arriving: journey.arrivesAt, by: party.booking.dueAt)
+                        AccountLine("Delivery margin", delivery.label, color: delivery.color)
+                        AccountLine("Connection margin", connection.label, color: connection.color)
+                        AccountLine("Fares · " + party.booking.seatLabel, party.payout.credits, color: PortPalette.good)
+                    } else if let margin = display.margin {
                         AccountLine(journey.manifest.passengers == nil ? "Delivery margin" : "Connection margin",
                                     margin.label, color: margin.color)
                     }

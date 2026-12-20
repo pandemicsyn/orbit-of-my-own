@@ -315,7 +315,7 @@ struct WireOrder: View {
                             .font(.caption).foregroundStyle(PortPalette.warning)
                     }
                     let eta = GameTime(elapsedSeconds: plan.forecast.quote.arrivalElapsedSeconds)
-                    let bonus = order.payout(at: eta) - order.lane.payment
+                    let bonus = order.freightPayout(at: eta) - order.lane.payment
                     Text("ETA \(GameTimeText.day(eta)) · \(GameTimeText.interval(order.dueAt.elapsedSeconds - eta.elapsedSeconds)) to spare" +
                          (bonus > 0 ? " · +\(bonus.credits) bonus" : ""))
                         .font(.caption).foregroundStyle(PortPalette.secondaryInk)

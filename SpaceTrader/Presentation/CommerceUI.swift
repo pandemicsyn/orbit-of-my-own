@@ -251,7 +251,7 @@ struct MissionTiming {
     var tier: String {
         guard openAtDeparture else { return "Closed at launch" }
         guard let terms = offer.terms(at: arrival) else { return "Missed deadline" }
-        let bonus = terms.payout - offer.lane.payment
+        let bonus = offer.freightPayout(at: arrival) - offer.lane.payment
         guard bonus > 0 else { return "Base pay" }
         let name = terms.cutoff == offer.priorityBy ? "Priority" : "Early"
         return "\(name) +\(bonus.credits)"

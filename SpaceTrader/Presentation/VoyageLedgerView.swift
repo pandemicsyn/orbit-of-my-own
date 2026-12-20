@@ -155,30 +155,33 @@ struct VoyageLedgerView: View {
                 Label(cabin.seatLabel + " disembarked", systemImage: "person.2.fill")
                     .font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
                 CabinList(booking: cabin)
-                if receipt.late {
+                if receipt.passengersLate {
                     Text("Missed connection. Fares refunded.").font(.callout).foregroundStyle(PortPalette.warning)
                 } else {
                     let early = receipt.passengerFare > cabin.fare
                     Text(early ? "Early connection · \(cabin.bonus.credits) bonus included" : "Connection made · Base fare paid")
                         .font(.callout.bold()).foregroundStyle(PortPalette.good)
                 }
-            } else if let job = receipt.manifest.contract {
-                if receipt.late {
+            }
+            if let job = receipt.manifest.contract {
+                if receipt.contractLate {
                     Text("Deadline missed. Reserved space released. Cargo remains available for spot sale.")
                         .font(.callout).foregroundStyle(PortPalette.warning)
                 } else {
                     if let guest = receipt.manifest.passenger {
                         CabinNote(guest: guest, arrived: true)
                     }
-                    let bonus = receipt.deliveryPayment - job.lane.payment
-                    Text("\(job.lane.name) paid \(receipt.deliveryPayment.credits)\(bonus > 0 ? " including \(bonus.credits) bonus" : "").")
+                    // The job's own payment. Fares and any charter fare are
+                    // shown separately, never counted as a bonus.
+                    let bonus = receipt.freightPayment - job.lane.payment
+                    Text("\(job.lane.name) paid \(receipt.freightPayment.credits)\(bonus > 0 ? " including \(bonus.credits) bonus" : "").")
                         .font(.callout.bold()).foregroundStyle(PortPalette.good)
                 }
             } else if receipt.manifest.sponsored {
                 Text("Sealed crate delivered · \(receipt.deliveryPayment.credits) paid.")
                     .font(.callout.bold()).foregroundStyle(PortPalette.good)
             }
-            if !receipt.late, receipt.deliveryPayment > 0,
+            if !receipt.contractLate, receipt.deliveryPayment > 0,
                let brief = dock.store.projects.first(where: {
                    $0.site.station == receipt.journey.destination &&
                    ($0.issued == receipt.journey.arrivesAt || $0.records.contains { $0.at == receipt.journey.arrivesAt })
@@ -186,7 +189,7 @@ struct VoyageLedgerView: View {
                 ProjectLink(brief: brief) { openWire.project(brief.site, dock: dock) }
             }
             if let captain = dock.state.captain, let order = receipt.manifest.contract,
-               !receipt.late, receipt.deliveryPayment > 0 {
+               !receipt.contractLate, receipt.deliveredContract {
                 let note = captain.log.last(where: { $0.at == receipt.journey.arrivesAt })
                 let count = captain.jobs(at: receipt.journey.destination)
                 Button { openCaptain(dock) } label: {
@@ -319,7 +322,7 @@ struct VoyageLedgerView: View {
                 AccountLine("Sealed delivery", receipt.deliveryPayment.credits)
             }
             if let cabin = manifest.passengers?.booking {
-                AccountLine("Cabin fares · " + cabin.seatLabel, (receipt.late ? 0 : cabin.fare).credits)
+                AccountLine("Cabin fares · " + cabin.seatLabel, (receipt.passengersLate ? 0 : cabin.fare).credits)
                 if receipt.passengerFare > cabin.fare { AccountLine("Early arrival bonus", cabin.bonus.credits) }
             } else if let passenger = manifest.passenger, receipt.passengerFare > 0 {
                 AccountLine("Passenger · \(passenger.name)", receipt.passengerFare.credits)
