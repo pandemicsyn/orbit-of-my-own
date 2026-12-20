@@ -9,6 +9,11 @@ final class TradingForecasts {
     private let catalog: GameCatalog
     private let planner: GameTransferPlanner
 
+    /// Job-plus-party advice waits for the shared voyage editor, which can
+    /// carry both commitments to launch. Until then the Ledger offers each
+    /// commitment on its own.
+    static let mixedAdvice = false
+
     init(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner) {
         self.state = state
         self.catalog = catalog
@@ -24,7 +29,7 @@ final class TradingForecasts {
     private(set) lazy var jobs = freight.jobs
     /// Every ship class sees the same candidates, including a public party
     /// for a single private berth. Advice never books, buys or sells.
-    private(set) lazy var advice = freight.onward(using: jobs)
+    private(set) lazy var advice = freight.onward(using: jobs, mixed: TradingForecasts.mixedAdvice)
     private(set) lazy var recommendations = advice.shortlist().map(\.plan)
 
     // A dispatch card should only solve its own routes, even when the full
@@ -63,7 +68,8 @@ final class TradingForecasts {
             return failed
         }
         let desk = FreightDesk(state: result.state, catalog: catalog, planner: planner)
-        let advice = freight.onward(using: jobs, selling: desk, keeping: self.advice.keeping.candidates)
+        let advice = freight.onward(using: jobs, selling: desk, keeping: self.advice.keeping.candidates,
+                                    mixed: TradingForecasts.mixedAdvice)
         sold = (journey, advice)
         return advice
     }

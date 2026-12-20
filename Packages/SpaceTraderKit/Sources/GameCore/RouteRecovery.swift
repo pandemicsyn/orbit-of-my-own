@@ -1,4 +1,5 @@
 import Foundation
+import OrbitalMechanics
 
 /// A difference between the stopped instruction and what the captain is
 /// asked to approve again. Every one is shown before fresh authorization.
@@ -24,8 +25,16 @@ public struct RouteChange: Equatable, Sendable {
         /// The job is posted, but this ship cannot carry it now: hull, hold,
         /// buyer storage or another term the quote rejects.
         case jobBlocked(String, reason: String)
-        /// The captain released this job and the purchase made only for it.
+        /// The captain released this job. Its purchases stay as approved
+        /// until the captain changes them; see `purchaseKept`.
         case jobReleased(String)
+        /// After a job was released, this leg still buys `quantity` of the
+        /// job's goods. The hold at approval is not recorded, so `jobUnits`
+        /// is an estimate: the job's shortfall from the goods aboard at the
+        /// leg's start, and only while the purchase is unchanged and no
+        /// larger than the job. Otherwise it is zero: part of the purchase
+        /// may be extra trade, and only the captain's own edit changes it.
+        case purchaseKept(CommodityID, quantity: Int, jobUnits: Int)
         /// A job the approved leg did not carry.
         case jobAdded(String)
         /// The passengers can no longer board this departure.
@@ -36,11 +45,22 @@ public struct RouteChange: Equatable, Sendable {
         case buyQuoteMoved(CommodityID, quoted: Int, approved: Int)
         /// The leg buys a different quantity than approved.
         case purchaseChanged(CommodityID, from: Int, to: Int)
+        /// A limit or setting the captain authorized differs from approval.
+        case capChanged(from: Int, to: Int)
+        case ceilingChanged(CommodityID, from: Int?, to: Int?)
+        /// Nil keeps spare cargo aboard; a value sells it at that floor.
+        case floorChanged(from: Int?, to: Int?)
+        case reserveChanged(from: Int, to: Int)
+        case burnChanged(from: BurnProfile, to: BurnProfile)
+        case responseChanged(from: RouteResponse?, to: RouteResponse?)
+        case originChanged(from: StationID, to: StationID)
         case rerouted(from: StationID, to: StationID)
         /// The captain dropped this leg and every one after it.
         case legsDropped(Int)
         /// Goods in the hold when the route resumes. Sold only where a
-        /// remaining leg has an approved sale floor, never bought again.
+        /// remaining leg has an approved sale floor. Approved purchases are
+        /// never reduced for them except by an explicit repair of the job's
+        /// own goods, because they may have been aboard at approval too.
         case cargoAboard([CommodityID: Int])
     }
 
@@ -70,15 +90,21 @@ public struct RouteChange: Equatable, Sendable {
     }
 
     /// The smallest edit that settles this change on its own leg. Never
-    /// raises a limit and never widens a window except on `.windowPassed`,
-    /// which is the captain's explicit choice of a new one. Pass the leg as
-    /// approved so goods aboard are only counted once.
-    public func repair(_ step: inout ScheduledLeg, approved: ScheduledLeg? = nil) -> Bool {
+    /// raises a limit, never widens a window except on `.windowPassed`
+    /// (the captain's explicit choice of a new one), and never changes a
+    /// purchase whose purpose is ambiguous. Releasing a job keeps every
+    /// purchase as approved; `.purchaseKept` then names the quantity change
+    /// before the captain makes it.
+    public func repair(_ step: inout ScheduledLeg) -> Bool {
         switch kind {
         case .jobWithdrawn, .jobLapsed, .jobBlocked, .termsChanged:
-            guard let offer = step.offer else { return false }
+            guard step.offer != nil else { return false }
             step.offer = nil
-            step.purchases.removeAll { $0.item == offer.commodity }
+        case .purchaseKept(let item, let quantity, let jobUnits):
+            guard let index = step.purchases.firstIndex(where: { $0.item == item }),
+                  step.purchases[index].quantity == quantity, jobUnits > 0 else { return false }
+            let left = max(0, quantity - jobUnits)
+            if left == 0 { step.purchases.remove(at: index) } else { step.purchases[index].quantity = left }
         case .cabinUnavailable:
             guard step.cabin != nil else { return false }
             step.cabin = nil
@@ -89,23 +115,16 @@ public struct RouteChange: Equatable, Sendable {
             guard end >= step.departure, end != step.latestDeparture else { return false }
             step.latestDeparture = end
         case .cargoAboard(let goods):
-            // Carry what is aboard instead of buying the same goods again.
-            // A job still gets its full quantity: buy only what the hold
-            // lacks. Spot goods aboard count toward the approved volume, so
-            // repeating the repair changes nothing.
-            var changed = false
-            for index in step.purchases.indices.reversed() {
-                let item = step.purchases[index].item, wanted = step.purchases[index].quantity
-                let held = goods[item, default: 0]
-                guard held > 0 else { continue }
-                let volume = approved?.purchases.first { $0.item == item }?.quantity ?? wanted
-                let needed = step.offer?.commodity == item ? step.offer?.quantity ?? volume : volume
-                let buy = min(wanted, max(0, needed - held))
-                guard buy < wanted else { continue }
-                changed = true
-                if buy == 0 { step.purchases.remove(at: index) } else { step.purchases[index].quantity = buy }
-            }
-            return changed
+            // Only the job's own goods have a known purpose: the job needs
+            // exactly its quantity. A purchase larger than that may include
+            // spare trade, and spot goods may have been aboard at approval,
+            // so neither is touched. Repeating the repair changes nothing.
+            guard let offer = step.offer,
+                  let index = step.purchases.firstIndex(where: { $0.item == offer.commodity }) else { return false }
+            let wanted = step.purchases[index].quantity
+            let buy = min(wanted, max(0, offer.quantity - goods[offer.commodity, default: 0]))
+            guard wanted <= offer.quantity, buy < wanted else { return false }
+            if buy == 0 { step.purchases.remove(at: index) } else { step.purchases[index].quantity = buy }
         default:
             return false
         }
@@ -115,6 +134,7 @@ public struct RouteChange: Equatable, Sendable {
     public var canRepair: Bool {
         switch kind {
         case .jobWithdrawn, .jobLapsed, .jobBlocked, .termsChanged, .cabinUnavailable, .windowPassed, .cargoAboard: true
+        case .purchaseKept(_, _, let jobUnits): jobUnits > 0
         default: false
         }
     }
@@ -146,6 +166,7 @@ public extension GameTransferPlanner {
     func recovery(from state: GameState, catalog: GameCatalog, editing: [ScheduledLeg]? = nil) -> RouteRecovery? {
         guard let run = state.orders.revision, case .route(let approved) = run.instruction, run.journey == nil,
               state.orders.active == nil, approved.indices.contains(run.index), !state.isTravelling,
+              state.player.boardedShip?.id == run.ship,
               state.player.currentStation == approved[run.index].origin else { return nil }
         return recovery(of: Array(approved[run.index...]), editing: editing, completed: run.index,
                         total: approved.count, from: state, catalog: catalog)
@@ -163,9 +184,11 @@ public extension GameTransferPlanner {
             live.append(RouteChange(leg: 0, kind: .cargoAboard(ship.cargo)))
         }
         var projections: [LegProjection?] = []
+        var holds: [[CommodityID: Int]?] = []
         var start: GameState? = state
         for index in legs.indices {
             var leg = legs[index]
+            holds.append(start.map { $0.player.boardedShip?.cargo ?? [:] })
             var issues: [RouteChange.Kind] = []
             if let from = start {
                 if leg.departure < from.currentTime { leg.departure = from.currentTime }
@@ -196,7 +219,7 @@ public extension GameTransferPlanner {
             }
             live += issues.map { RouteChange(leg: index, kind: $0) }
         }
-        let differences = Self.differences(approved, legs, projections: projections)
+        let differences = Self.differences(approved, legs, projections: projections, holds: holds)
         let changes = (live + differences).enumerated().sorted {
             ($0.element.leg, $0.offset) < ($1.element.leg, $1.offset)
         }.map(\.element)
@@ -210,8 +233,7 @@ public extension GameTransferPlanner {
     func repairing(_ change: RouteChange, in recovery: RouteRecovery, from state: GameState,
                    catalog: GameCatalog) -> RouteRecovery? {
         var legs = recovery.legs
-        let approved = recovery.approved.indices.contains(change.leg) ? recovery.approved[change.leg] : nil
-        guard legs.indices.contains(change.leg), change.repair(&legs[change.leg], approved: approved) else { return nil }
+        guard legs.indices.contains(change.leg), change.repair(&legs[change.leg]) else { return nil }
         return revising(recovery, legs: legs, from: state, catalog: catalog)
     }
 
@@ -258,9 +280,15 @@ public extension GameTransferPlanner {
             case .offerUnavailable: return .jobWithdrawn(offer.lane.name)
             case .deadlineMissed: return .jobLapsed(offer.lane.name)
             default:
+                // Releasing keeps the purchase. Offer it when the leg then
+                // flies, or when it flies once that purchase is also edited,
+                // which `purchaseKept` and the review will then name.
                 var bare = leg
-                guard RouteChange(leg: 0, kind: .jobWithdrawn(offer.lane.name)).repair(&bare),
-                      (try? project(bare, from: state, catalog: catalog)) != nil else { return nil }
+                bare.offer = nil
+                var lighter = bare
+                lighter.purchases.removeAll { $0.item == offer.commodity }
+                guard (try? project(bare, from: state, catalog: catalog)) != nil ||
+                    (try? project(lighter, from: state, catalog: catalog)) != nil else { return nil }
                 return .jobBlocked(offer.lane.name, reason: issue.message)
             }
         }
@@ -301,8 +329,11 @@ public extension GameTransferPlanner {
                 issues.append(.jobWithdrawn(old.lane.name))
             }
         }
-        if live, let cabin = leg.cabin {
-            let roster = (try? state.checkPassengerOffer(cabin, catalog: catalog)) != nil
+        // Boarding times travel with the reservation, so every leg checks
+        // them: a party not yet ready or already past its cutoff cannot
+        // board. Only the berth's own roster can be checked live.
+        if let cabin = leg.cabin {
+            let roster = !live || (try? state.checkPassengerOffer(cabin, catalog: catalog)) != nil
             if !roster || leg.departure > cabin.closesAt || !cabin.parties.allSatisfy({ $0.canBoard(at: leg.departure) }) {
                 issues.append(.cabinUnavailable)
             }
@@ -310,14 +341,18 @@ public extension GameTransferPlanner {
         return leg
     }
 
-    /// Every way the proposal differs from what was approved, leg by leg.
+    /// Every way the proposal differs from what was approved, leg by leg:
+    /// route, timing, bookings, quantities and every authorized limit.
+    /// `holds` is each leg's starting cargo where it is known.
     private static func differences(_ approved: [ScheduledLeg], _ legs: [ScheduledLeg],
-                                    projections: [LegProjection?]) -> [RouteChange] {
+                                    projections: [LegProjection?], holds: [[CommodityID: Int]?]) -> [RouteChange] {
         var result: [RouteChange] = []
         for (index, pair) in zip(approved, legs).enumerated() {
             let (was, now) = pair
             var kinds: [RouteChange.Kind] = []
+            if was.origin != now.origin { kinds.append(.originChanged(from: was.origin, to: now.origin)) }
             if was.destination != now.destination { kinds.append(.rerouted(from: was.destination, to: now.destination)) }
+            if was.burn != now.burn { kinds.append(.burnChanged(from: was.burn, to: now.burn)) }
             if was.departure != now.departure { kinds.append(.departureMoved(from: was.departure, to: now.departure)) }
             if was.latestDeparture != now.latestDeparture {
                 kinds.append(.windowChanged(from: was.latestDeparture, to: now.latestDeparture))
@@ -333,10 +368,35 @@ public extension GameTransferPlanner {
             if was.cabin != now.cabin { kinds.append(.cabinChanged) }
             let items = Set(was.purchases.map(\.item) + now.purchases.map(\.item)).sorted { $0.rawValue < $1.rawValue }
             for item in items {
-                let before = was.purchases.first { $0.item == item }?.quantity ?? 0
-                let after = now.purchases.first { $0.item == item }?.quantity ?? 0
-                if before != after { kinds.append(.purchaseChanged(item, from: before, to: after)) }
+                let before = was.purchases.first { $0.item == item }, after = now.purchases.first { $0.item == item }
+                if before?.quantity != after?.quantity {
+                    kinds.append(.purchaseChanged(item, from: before?.quantity ?? 0, to: after?.quantity ?? 0))
+                }
+                if before?.unitCeiling != after?.unitCeiling, after != nil {
+                    kinds.append(.ceilingChanged(item, from: before?.unitCeiling, to: after?.unitCeiling))
+                }
             }
+            // A released job's goods are still bought. Say so for as long as
+            // they are. A cut is only offered while the purchase is exactly
+            // as approved and no larger than the job, so extra trade of the
+            // same item is never cut and a repaired purchase is not cut
+            // again. When the hold is not known yet, none is offered.
+            if let old = was.offer, now.offer?.commodity != old.commodity,
+               let kept = now.purchases.first(where: { $0.item == old.commodity }) {
+                let approved = was.purchases.first { $0.item == old.commodity }?.quantity
+                let held = holds.indices.contains(index) ? holds[index]?[old.commodity] : nil
+                var share = 0
+                if let held, kept.quantity == approved, kept.quantity <= old.quantity {
+                    share = min(kept.quantity, max(0, old.quantity - held))
+                }
+                kinds.append(.purchaseKept(old.commodity, quantity: kept.quantity, jobUnits: share))
+            }
+            if was.maximumSpend != now.maximumSpend { kinds.append(.capChanged(from: was.maximumSpend, to: now.maximumSpend)) }
+            if was.minimumSpotProceeds != now.minimumSpotProceeds {
+                kinds.append(.floorChanged(from: was.minimumSpotProceeds, to: now.minimumSpotProceeds))
+            }
+            if was.fuelReserve != now.fuelReserve { kinds.append(.reserveChanged(from: was.fuelReserve, to: now.fuelReserve)) }
+            if was.response != now.response { kinds.append(.responseChanged(from: was.response, to: now.response)) }
             if projections.indices.contains(index), let quote = projections[index] {
                 for order in quote.purchases {
                     if let limit = was.purchases.first(where: { $0.item == order.commodity }),

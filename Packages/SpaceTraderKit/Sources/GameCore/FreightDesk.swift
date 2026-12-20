@@ -123,7 +123,7 @@ public struct FreightDesk: Sendable {
     public let catalog: GameCatalog
     public let flights: [TransferQuote]
     let planner: GameTransferPlanner
-    private let ports: Set<StationID>
+    let ports: Set<StationID>
     let profiles: [BurnProfile]
     let windows: Bool
 

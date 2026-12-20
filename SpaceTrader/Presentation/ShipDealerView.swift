@@ -584,7 +584,7 @@ private struct DealerSheet: View {
         let sale = harbor.store.preview(.purchase(terms))
         if sale.result.wasAccepted {
             let desk = FreightDesk(state: sale.state, catalog: catalog, planner: harbor.store.transferPlanner)
-            let sample = desk.onward(using: desk.jobs).shortlist().map(\.plan).first(where: { $0.forecast.net > 0 })
+            let sample = desk.onward(using: desk.jobs, mixed: false).shortlist().map(\.plan).first(where: { $0.forecast.net > 0 })
             if let plan = sample, let cabin = plan.cabin {
                 let route = catalog.portName(plan.destination)
                 let when = plan.waitSeconds > 0 ? "Next shift" : "Now"

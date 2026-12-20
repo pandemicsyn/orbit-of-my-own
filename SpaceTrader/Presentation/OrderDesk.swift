@@ -533,7 +533,21 @@ private struct StoppedRoute: View {
         case .jobWithdrawn(let name): "\(leg) · \(name) was withdrawn."
         case .jobLapsed(let name): "\(leg) · \(name) can no longer be signed and delivered on time."
         case .jobBlocked(let name, let reason): "\(leg) · \(name) can’t be carried as set. \(reason)"
-        case .jobReleased(let name): "\(leg) · \(name) released. Its purchase is no longer made."
+        case .jobReleased(let name): "\(leg) · \(name) released."
+        case .purchaseKept(let item, let quantity, let jobUnits):
+            jobUnits > 0
+                ? "\(leg) still buys \(quantity) × \(catalog.good(item)). About \(jobUnits) were for the released job."
+                : "\(leg) still buys \(quantity) × \(catalog.good(item)) for the released job's port. Edit the purchase to change it."
+        case .capChanged(let from, let to): "\(leg) spending cap \(to.credits), approved \(from.credits)."
+        case .ceilingChanged(let item, let from, let to):
+            "\(leg) \(catalog.good(item)) ceiling \(to.map(\.credits) ?? "none"), approved \(from.map(\.credits) ?? "none")."
+        case .floorChanged(let from, let to):
+            "\(leg) spare cargo: \(to.map { "sell ≥ \($0.credits)" } ?? "keep aboard"), approved \(from.map { "sell ≥ \($0.credits)" } ?? "keep aboard")."
+        case .reserveChanged(let from, let to): "\(leg) fuel reserve \(to), approved \(from)."
+        case .burnChanged(let from, let to): "\(leg) burn \(to.rawValue.capitalized), approved \(from.rawValue.capitalized)."
+        case .responseChanged: "\(leg) response to tripped limits differs from approval."
+        case .originChanged(let from, let to):
+            "\(leg) leaves from \(catalog.portName(to)) instead of \(catalog.portName(from))."
         case .jobAdded(let name): "\(leg) · adds \(name)."
         case .cabinUnavailable: "\(leg) passengers can no longer board this departure."
         case .cabinChanged: "\(leg) passengers differ from the approved booking."
@@ -546,21 +560,28 @@ private struct StoppedRoute: View {
         case .legsDropped(let count):
             "\(count) approved \(count == 1 ? "leg is" : "legs are") dropped from the end of the route."
         case .cargoAboard(let held):
-            "Aboard: \(goods(held)). Sold only where a leg has an approved floor. Never bought again."
+            "Aboard: \(goods(held)). Sold only where a leg has an approved floor. A job's goods aboard can stand in for its purchase; other purchases stay as approved."
         }
     }
 
     private func action(_ change: RouteChange) -> String? {
         guard edit.legs.indices.contains(change.leg) else { return nil }
         var trial = edit.legs[change.leg]
-        let approved = proposal.approved.indices.contains(change.leg) ? proposal.approved[change.leg] : nil
-        guard change.repair(&trial, approved: approved) else { return nil }
+        let before = edit.legs[change.leg].purchases
+        guard change.repair(&trial) else { return nil }
+        // Show the quantity change on the button before it is made.
+        func buying(_ item: CommodityID) -> String {
+            let from = before.first { $0.item == item }?.quantity ?? 0
+            let to = trial.purchases.first { $0.item == item }?.quantity ?? 0
+            return "Buy \(to) × \(catalog.good(item)) instead of \(from)"
+        }
         return switch change.kind {
-        case .jobWithdrawn, .jobLapsed, .jobBlocked: "Release the job and its purchase"
-        case .termsChanged: "Decline the revised job"
+        case .jobWithdrawn, .jobLapsed, .jobBlocked: "Release the job · purchases stay until you change them"
+        case .termsChanged: "Decline the revised job · purchases stay until you change them"
         case .cabinUnavailable: "Clear passengers"
         case .windowPassed: "Set a new window from \(GameTimeText.stamp(trial.departure)) to \(GameTimeText.stamp(trial.latestDeparture))"
-        case .cargoAboard: "Carry these goods instead of buying them again"
+        case .cargoAboard: trial.offer.map { buying($0.commodity) + " · the job still gets \($0.quantity)" }
+        case .purchaseKept(let item, _, _): buying(item)
         default: nil
         }
     }

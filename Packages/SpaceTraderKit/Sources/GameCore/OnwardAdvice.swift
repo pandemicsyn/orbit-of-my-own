@@ -31,6 +31,9 @@ public struct OnwardOption: Equatable, Sendable {
     public enum Work: String, Sendable {
         /// A posted job, including a charter with a passenger.
         case freight
+        /// An ordinary job and public parties on one crossing. Both are
+        /// signed only when the captain launches the selection.
+        case mixed
         /// Public passengers. Any cargo aboard is carried, not sold.
         case cabin
         /// Buy here and sell at the destination.
@@ -59,7 +62,8 @@ public struct OnwardOption: Equatable, Sendable {
         self.plan = plan
         self.sale = sale
         self.retained = sale == nil ? [:] : retained.filter { $0.value > 0 }
-        work = plan.offer != nil ? .freight : plan.cabin != nil ? .cabin : plan.purchases.isEmpty ? .carry : .spot
+        work = plan.offer != nil ? (plan.cabin != nil ? .mixed : .freight)
+            : plan.cabin != nil ? .cabin : plan.purchases.isEmpty ? .carry : .spot
         var kept: [CommodityID: Int] = [:]
         for lot in plan.forecast.manifest.cargo { kept[lot.commodity, default: 0] += lot.quantity }
         for sold in plan.forecast.manifest.forecastSales { kept[sold.basis.commodity, default: 0] -= sold.basis.quantity }
@@ -152,22 +156,91 @@ public struct OnwardAdvice: Sendable {
 }
 
 public extension FreightDesk {
+    /// The most mixed job-and-party quotes one desk prices. Jobs, boarding
+    /// times, party groups and burns are tried in a fixed order, so the
+    /// same dock always returns the same candidates.
+    static let mixedQuoteLimit = 48
+
     /// Every departure a captain could review from this dock, for any hull.
     /// Public cabins on a single private berth are included for review. A
-    /// full hold can still ride along with passengers.
-    func onwardCandidates(using jobs: [JobPreview]) -> [LoadPlan] {
-        singleLoads(using: jobs, includeSingleSeat: true)
+    /// full hold can still ride along with passengers. With `mixed`, an
+    /// ordinary job and public parties bound for the same port are also
+    /// priced together. Standing orders and surveys never call this.
+    func onwardCandidates(using jobs: [JobPreview], mixed: Bool = true) -> [LoadPlan] {
+        singleLoads(using: jobs, includeSingleSeat: true) + (mixed ? mixedLoads(using: jobs) : [])
+    }
+
+    /// An ordinary job plus public parties to the same port, leaving now
+    /// or at the parties' next shift. Each is priced by `voyagePlan`, the
+    /// launch's own check of seats, bags, mass, deadlines and charters. The
+    /// only purchase is what the job lacks. When cargo beyond the job is
+    /// aboard, both choices are priced: sell it at the projected bids, or
+    /// keep it aboard at cost. Jobs are tried richest first, at most
+    /// `perJob` quotes each and `limit` in all, so a busy board stays cheap.
+    func mixedLoads(using jobs: [JobPreview], limit: Int = FreightDesk.mixedQuoteLimit,
+                    perJob: Int = 12) -> [LoadPlan] {
+        guard limit > 0, let ship = state.player.boardedShip, let hull = catalog.hulls[ship.hull],
+              hull.passengerSeats > 0 else { return [] }
+        let cabins = PassengerDesk(state: state, catalog: catalog, planner: planner)
+        let offers = Dictionary(cabins.offers.filter { ports.contains($0.id) }.map { ($0.id, $0) }) { first, _ in first }
+        guard !offers.isEmpty else { return [] }
+        let open = jobs.filter { job in
+            job.loadingIssue == nil && !job.offer.lane.exclusiveCabin && offers[job.offer.destination] != nil
+        }.sorted { (a: JobPreview, b: JobPreview) -> Bool in
+            let left = a.best?.forecast.net ?? Int.min, right = b.best?.forecast.net ?? Int.min
+            return left != right ? left > right : a.offer.id < b.offer.id
+        }
+        var quotes = 0
+        var plans: [LoadPlan] = []
+        for job in open {
+            guard let offer = offers[job.offer.destination] else { continue }
+            var spent = 0
+            let burns = profiles.filter { burn in hull.burns.contains(burn) && job.options.contains { $0.burnProfile == burn } }
+            let times = Set(windows ? [state.currentTime, offer.nextShift] : [state.currentTime])
+                .filter { $0 >= state.currentTime && job.offer.isOpen(at: $0) }.sorted()
+            let buying = job.missing > 0 ? [job.offer.commodity: job.missing] : [:]
+            let spare = ship.cargo.contains { $0.key != job.offer.commodity || $0.value > job.offer.quantity }
+            let choices: [SpareCargoDisposition] = spare ? [.sell, .keep] : [.keep]
+            // The job's own shortfall takes hold room first. Groups whose
+            // bags still fit are tried before richer groups that cannot.
+            let units = catalog.commodities[job.offer.commodity]?.cargoUnitsPerItem ?? 1
+            for time in times {
+                let room = state.passengerBaggageLimit(at: time, catalog: catalog) - job.missing * units
+                let groups = cabins.combinations(for: offer, at: time).enumerated().sorted { a, b in
+                    let fits = (a.element.baggage <= room, b.element.baggage <= room)
+                    return fits.0 != fits.1 ? fits.0 : a.offset < b.offset
+                }.map(\.element)
+                for booking in groups.prefix(3) {
+                    for burn in burns {
+                        for choice in choices {
+                            guard quotes < limit else { return plans }
+                            guard spent < perJob else { break }
+                            quotes += 1
+                            spent += 1
+                            let selection = VoyageSelection(destination: job.offer.destination, burn: burn, offer: job.offer,
+                                                            cabin: booking, spareCargo: choice)
+                            if let plan = try? state.voyagePlan(selection, departing: time, buying: buying,
+                                                                catalog: catalog, planner: planner), plan.affordable {
+                                plans.append(plan)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return plans
     }
 
     /// Advice for the hold as it is, and optionally after a previewed sale
     /// at this port. `selling` must be a desk for the same dock and time.
     /// Pass `keeping` to reuse candidates already priced for this desk.
-    func onward(using jobs: [JobPreview], selling: FreightDesk? = nil, keeping: [LoadPlan]? = nil) -> OnwardAdvice {
-        let kept = keeping ?? onwardCandidates(using: jobs)
+    func onward(using jobs: [JobPreview], selling: FreightDesk? = nil, keeping: [LoadPlan]? = nil,
+                mixed: Bool = true) -> OnwardAdvice {
+        let kept = keeping ?? onwardCandidates(using: jobs, mixed: mixed)
         guard let selling else {
             return OnwardAdvice(keeping: kept, state: state, catalog: catalog)
         }
-        let sold = selling.onwardCandidates(using: selling.jobs)
+        let sold = selling.onwardCandidates(using: selling.jobs, mixed: mixed)
         let sale = HoldSale(from: state, to: selling.state)
         let seats = state.player.boardedShip.flatMap { catalog.hulls[$0.hull]?.passengerSeats } ?? 0
         var retained: [OnwardOption] = []
@@ -181,8 +254,11 @@ public extension FreightDesk {
                             selling: sold, sale: sale, retained: retained)
     }
 
-    /// Sell what the full sale sold, except `keep`, then requote the same
-    /// job and departure. Nil when the partial sale or quote fails.
+    /// Sell what the full sale sold, except `keep`, then requote the very
+    /// same selection: job, parties, burn, departure and spare-cargo choice.
+    /// Only the job's shortfall is bought. Nil when the smaller sale or the
+    /// requote fails, or when the requote would change anything but the
+    /// purchase: a lost party, another shift or a larger sale here.
     private func keepingGoods(_ keep: [CommodityID: Int], of sale: HoldSale, for plan: LoadPlan,
                               seats: Int) -> OnwardOption? {
         guard let port = state.player.currentStation, let ship = state.player.boardedShip, let offer = plan.offer else { return nil }
@@ -192,16 +268,18 @@ public extension FreightDesk {
             guard units > 0 else { continue }
             guard (try? partial.clear(.sell, item, units, at: port, ship: ship.id, catalog: catalog)) != nil else { return nil }
         }
-        let desk = FreightDesk(state: partial, catalog: catalog, planner: planner, windows: windows,
-                               profiles: profiles, destinations: [plan.destination])
-        guard let job = desk.jobs.first(where: { $0.offer.id == offer.id }), job.loadingIssue == nil else { return nil }
-        let buying = job.missing > 0 ? [offer.commodity: job.missing] : [:]
-        let flight = job.options.first {
-            $0.burnProfile == plan.forecast.quote.burnProfile &&
-                $0.departureElapsedSeconds == plan.forecast.quote.departureElapsedSeconds
-        }
-        guard let flight, let quote = try? partial.loadPlan(for: flight, buying: buying, offer: offer, catalog: catalog,
-                                                           planner: planner), quote.affordable else { return nil }
-        return OnwardOption(quote, sale: HoldSale(from: state, to: partial), seats: seats, retained: keep)
+        let smaller = HoldSale(from: state, to: partial)
+        guard smaller.sold.allSatisfy({ $0.value <= sale.sold[$0.key, default: 0] }),
+              let held = partial.player.boardedShip else { return nil }
+        let missing = max(0, offer.quantity - held.cargo[offer.commodity, default: 0])
+        let departure = GameTime(elapsedSeconds: plan.forecast.quote.departureElapsedSeconds)
+        guard let quote = try? partial.voyagePlan(VoyageSelection(plan: plan), departing: departure,
+                                                  buying: missing > 0 ? [offer.commodity: missing] : [:],
+                                                  catalog: catalog, planner: planner),
+              quote.affordable, quote.offer == plan.offer, quote.cabin == plan.cabin,
+              quote.forecast.quote.burnProfile == plan.forecast.quote.burnProfile,
+              quote.forecast.quote.departureElapsedSeconds == plan.forecast.quote.departureElapsedSeconds
+        else { return nil }
+        return OnwardOption(quote, sale: smaller, seats: seats, retained: keep)
     }
 }
