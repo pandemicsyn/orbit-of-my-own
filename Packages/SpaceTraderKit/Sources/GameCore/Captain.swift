@@ -247,6 +247,7 @@ extension GameState {
               captain.work.values.reduce(Int128(0), { $0 + Int128($1.count) }) == Int128(ledger.completedJobs),
               ledger.paidTrips >= ledger.serviceTrips, ledger.serviceTrips >= ledger.completedJobs,
               ledger.passengerFlights >= 0, ledger.passengersCarried >= ledger.passengerFlights,
+              ledger.combinedFlights >= 0, ledger.combinedFlights <= min(ledger.completedJobs, ledger.passengerFlights),
               ledger.passengerIncome >= 0, ledger.passengerIncome <= ledger.cash.deliveries,
               Int128(captain.openingBalance) + Int128(ledger.cash.change) == Int128(player.credits)
         else { throw invalid }

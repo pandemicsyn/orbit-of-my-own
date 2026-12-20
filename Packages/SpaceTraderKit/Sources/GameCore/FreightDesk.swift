@@ -75,6 +75,18 @@ public extension GameState {
         for flight: TransferQuote, buying: [CommodityID: Int], offer: FreightOffer? = nil,
         catalog: GameCatalog, planner: GameTransferPlanner, spotArrivals: inout [SpotArrival: MarketState]?
     ) throws -> LoadPlan {
+        try loadPlan(departing: GameTime(elapsedSeconds: flight.departureElapsedSeconds),
+                     to: StationID(rawValue: flight.destination.rawValue), burn: flight.burnProfile,
+                     buying: buying, offer: offer, catalog: catalog, planner: planner, spotArrivals: &spotArrivals)
+    }
+
+    /// Every load preview, single or combined, prices through here. Cabin
+    /// parties add their seats and checked bags to the loaded drive.
+    internal func loadPlan(
+        departing departure: GameTime, to destination: StationID, burn: BurnProfile, buying: [CommodityID: Int],
+        offer: FreightOffer?, cabin: CabinReservation? = nil, keepCargo: Bool = false,
+        catalog: GameCatalog, planner: GameTransferPlanner, spotArrivals: inout [SpotArrival: MarketState]?
+    ) throws -> LoadPlan {
         guard let port = player.currentStation, let active = player.activeShip else { throw CommandRejection(.wrongStation, "Dock before loading.") }
         var loaded = self
         var purchases: [OrderQuote] = []
@@ -85,11 +97,12 @@ public extension GameState {
         // The selected departure stays fixed. The loaded drive, intercept,
         // tank range and any on-time bonus must be priced together.
         let actual = try planner.quote(
-            destination: StationID(rawValue: flight.destination.rawValue), burnProfile: flight.burnProfile,
+            destination: destination, burnProfile: burn,
             ship: active, state: loaded, catalog: catalog,
-            departure: GameTime(elapsedSeconds: flight.departureElapsedSeconds), searchForWindow: false
+            departure: departure, searchForWindow: false, cabin: cabin
         )
-        let projection = try loaded.forecast(actual, catalog: catalog, offer: offer, spotArrivals: &spotArrivals)
+        let projection = try loaded.forecast(actual, catalog: catalog, offer: offer, cabin: cabin, keepCargo: keepCargo,
+                                             spotArrivals: &spotArrivals)
         if let issue = projection.contractIssue { throw issue }
         return LoadPlan(purchases: purchases, forecast: projection, affordable: actual.withinTank && projection.topUpCost <= loaded.player.credits)
     }

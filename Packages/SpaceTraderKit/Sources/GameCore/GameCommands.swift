@@ -31,6 +31,9 @@ public enum GameCommand: Equatable, Sendable {
     indirect case startBeltShift(BeltShift)
     indirect case carryPassengers(CabinReservation, burn: BurnProfile, maximumFuelCost: Int, ship: ShipID)
     case signAndDepart(offer: String, burnProfile: BurnProfile, ship: ShipID)
+    /// Sign any posted job, board any public parties and launch in one
+    /// atomic step. See `VoyageSelection` for the compatibility rules.
+    indirect case departVoyage(VoyageSelection, ship: ShipID)
     case sponsoredDeparture(destination: StationID, waitUntil: GameTime?, ship: ShipID)
     case sellArrivalCargo(journey: JourneyID, bids: [CargoSale]? = nil)
     case surrender(commodity: CommodityID, quantity: Int, station: StationID, ship: ShipID)
