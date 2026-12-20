@@ -108,7 +108,7 @@ struct VoyagePlanTests {
         let gate = try #require(store.state.passengerOffers(catalog: store.catalog).first { $0.id == vesta })
         let carryOn = try #require(gate.parties.first { $0.baggage == 0 && $0.canBoard(at: store.state.currentTime) })
         var request = PlannerIntent(destination: vesta)
-        request.cabin = try #require(gate.reserving([carryOn.id]))
+        request.cabin = gate.reserving([carryOn.id])
         #expect(store.voyage.propose(request, in: store.state) == nil, "Same stop: both intents join the plan")
         let draft = try #require(store.voyageDraft)
         #expect(draft.jobs == [job.offer])
@@ -298,12 +298,12 @@ struct VoyagePlanTests {
         let gate = try #require(offers.first { $0.id == vesta })
         let vestaParty = try #require(gate.parties.first { $0.baggage == 0 && $0.canBoard(at: now) })
         var request = PlannerIntent(destination: vesta)
-        request.cabin = try #require(gate.reserving([vestaParty.id]))
+        request.cabin = gate.reserving([vestaParty.id])
         #expect(store.voyage.propose(request, in: store.state) == nil)
         let other = try #require(offers.first { $0.id != vesta && $0.parties.contains { $0.baggage == 0 && $0.canBoard(at: now) } })
         let party = try #require(other.parties.first { $0.baggage == 0 && $0.canBoard(at: now) })
         var second = PlannerIntent(destination: other.id)
-        second.cabin = try #require(other.reserving([party.id]))
+        second.cabin = other.reserving([party.id])
         let choice = try #require(store.voyage.propose(second, in: store.state))
         #expect(choice.exclusive && choice.options == [.keep, .replace])
         #expect(choice.dropped.cabin?.partyIDs == [vestaParty.id], "Replace names the party it drops")
@@ -405,6 +405,47 @@ struct VoyagePlanTests {
                                             intent: PlannerIntent(destination: vesta)))
         store.voyage.absorb(OrderRoute(current: first), in: store.state)
         #expect(store.voyageDraft == stale)
+    }
+
+    /// After a plan is cleared, Orders suggests a route with the captain's
+    /// reserve and limits, and an edit there keeps them.
+    @Test func ordersSuggestionKeepsTheSettingsOfAClearedPlan() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        store.voyage.propose(PlannerIntent(destination: vesta), in: store.state)
+        store.voyage.update(ship, at: store.state.currentTime) {
+            $0.fuelReserve = 3
+            $0.limits.maximumSpend = 700
+            $0.limits.unitCeiling = 25
+        }
+        store.voyage.discard(ship, in: store.state)
+        let cleared = try #require(store.voyageDraft)
+        var step = try #require(RouteDraft(state: store.state, catalog: store.catalog, planner: store.transferPlanner, intent: nil))
+        step.adoptSettings(of: cleared)
+        #expect(step.leg.fuelReserve == 3 && step.leg.maximumSpend == 700)
+        step.setBurn(.standard)
+        store.voyage.absorb(OrderRoute(current: step), in: store.state)
+        let edited = try #require(store.voyageDraft)
+        #expect(edited.fuelReserve == 3 && edited.limits.maximumSpend == 700 && edited.limits.unitCeiling == 25)
+    }
+
+    /// A route flown while the app was closed is consumed leg by leg, even
+    /// when the first update already finds the ship docked at the stop.
+    @Test func aRouteFlownOfflineKeepsItsLaterStops() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let job = try vestaJob(store)
+        let drafts = VoyageDrafts()
+        drafts.observe(store.state)
+        drafts.propose(PlannerIntent(destination: vesta), in: store.state)
+        drafts.update(ship, at: store.state.currentTime) { $0.stops = [vesta, mars] }
+        try #require(store.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
+        try depart(store, job.offer, burn: .economy)
+        let arrival = try #require(store.state.activeJourney?.arrivesAt)
+        try #require(store.send(.advanceTime(to: arrival)).wasAccepted)
+        drafts.observe(store.state)
+        let next = try #require(drafts.draft(for: ship))
+        #expect(next.origin == vesta && next.stops == [mars])
     }
 
     private func depart(_ store: GameStore, _ offer: FreightOffer, burn: BurnProfile) throws {

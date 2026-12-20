@@ -585,8 +585,8 @@ struct FreightJobsView: View {
             }
             .lineLimit(1).minimumScaleFactor(0.8)
             .accessibilityIdentifier("job.planState")
-        } else if let ship = dock.state.player.boardedShip, ship.cargo[offer.commodity, default: 0] >= offer.quantity,
-                  dock.store.voyageDraft?.hasWork == true {
+        } else if dock.store.voyage.leftOut.contains(offer.id),
+                  let ship = dock.state.player.boardedShip, ship.cargo[offer.commodity, default: 0] >= offer.quantity {
             // Loaded for this job, but the plan holds other work. Adding
             // it asks the captain first, never replaces the plan here.
             HStack(spacing: 8) {

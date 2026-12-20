@@ -120,7 +120,7 @@ struct VoyagePlanPanel: View {
             Button("Clear the \(catalog.portName(draft.origin)) plan") { store.voyage.discard(draft.ship, in: store.state) }
                 .buttonStyle(StationKeyStyle(height: 36))
                 .accessibilityIdentifier("voyage.clearStale")
-                .consoleHelp("Remove the old route and its work. Your burn, reserve and limits carry into the next plan here.")
+                .consoleHelp("Remove the old route and its work. Your burn, fuel reserve and limits carry into the next plan here.")
         }
     }
 

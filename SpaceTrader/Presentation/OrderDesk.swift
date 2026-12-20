@@ -199,7 +199,9 @@ struct OrderDesk: View {
         }
         let intent: PlannerIntent?
         if case .route(let entry) = request, !entry.isEmpty { intent = entry } else { intent = nil }
-        if let step = RouteDraft(state: state, catalog: catalog, planner: store.transferPlanner, intent: intent) {
+        if var step = RouteDraft(state: state, catalog: catalog, planner: store.transferPlanner, intent: intent) {
+            // A plan with no stops yet still holds the captain's reserve and limits.
+            if let draft = store.voyageDraft, draft.origin == state.player.currentStation { step.adoptSettings(of: draft) }
             route = OrderRoute(current: step)
         }
     }

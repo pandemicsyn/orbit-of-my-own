@@ -10,6 +10,9 @@ import OrbitalMechanics
 @MainActor @Observable
 final class VoyageDrafts {
     private(set) var drafts: [ShipID: VoyageDraft] = [:]
+    /// Jobs loaded at a desk whose plan already held other work. Jobs
+    /// marks them until the captain plans them. Not saved.
+    private(set) var leftOut: Set<String> = []
     @ObservationIgnored private var archive: VoyageDraftArchive?
     @ObservationIgnored private var career: String?
 
@@ -70,6 +73,10 @@ final class VoyageDrafts {
         store(draft)
     }
 
+    func markLeftOut(_ id: String, _ left: Bool) {
+        if left { leftOut.insert(id) } else { leftOut.remove(id) }
+    }
+
     /// Explicit removal by the captain. The route and work go; the burn,
     /// fuel reserve, limits and market response stay for the next plan.
     func discard(_ ship: ShipID, in state: GameState) {
@@ -101,7 +108,8 @@ final class VoyageDrafts {
             // A plan without work from a port the ship has left is only a
             // route. Move its settings to the ship's port so every desk
             // can plan from here.
-            if !draft.hasWork, !state.isTravelling, let port = state.player.location(of: ship), port != draft.origin {
+            if !draft.hasWork, !state.isTravelling, let port = state.player.location(of: ship), port != draft.origin,
+               Self.flight(of: draft, in: state) == nil {
                 drafts[ship] = draft.settingsOnly(at: port, time: state.currentTime)
                 changed = true
                 continue
@@ -230,7 +238,8 @@ extension Dock {
     /// adds to the plan. If it would move or replace planned work, the
     /// plan is left alone and Jobs shows the job as not yet planned.
     func addToPlan(_ offer: FreightOffer, burn: BurnProfile?) {
-        _ = store.voyage.propose(PlannerIntent(destination: offer.destination, burn: burn ?? .economy, job: offer),
-                                 in: store.state)
+        let choice = store.voyage.propose(PlannerIntent(destination: offer.destination, burn: burn ?? .economy, job: offer),
+                                          in: store.state)
+        store.voyage.markLeftOut(offer.id, choice != nil)
     }
 }

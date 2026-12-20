@@ -340,11 +340,10 @@ extension VoyageDraft {
         jobs[index] = live
     }
 
-    /// An empty plan at a port that keeps only the captain's settings.
+    /// An empty plan at a port that keeps only the captain's settings. The
+    /// market response belongs to one leg's route and load, so it goes.
     func settingsOnly(at port: StationID, time: GameTime) -> VoyageDraft {
-        var next = VoyageDraft(ship: ship, origin: port, burn: burn, fuelReserve: fuelReserve, limits: limits, drafted: time)
-        next.response = response
-        return next
+        VoyageDraft(ship: ship, origin: port, burn: burn, fuelReserve: fuelReserve, limits: limits, drafted: time)
     }
 
     mutating func touch(_ time: GameTime) {

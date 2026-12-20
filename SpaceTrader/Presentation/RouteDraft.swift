@@ -256,17 +256,11 @@ struct RouteDraft {
             return PurchaseLimit(item: goods.item, quantity: remaining,
                                  unitCeiling: draft.limits.unitCeiling ?? goods.quotedUnit)
         }
-        leg.fuelReserve = draft.fuelReserve
-        carried = draft.limits
-        if let spend = draft.limits.maximumSpend { leg.maximumSpend = spend; pinned.insert(.spend) }
-        if draft.limits.unitCeiling != nil, !leg.purchases.isEmpty { pinned.insert(.unit) }
-        if let sell = draft.limits.sellExtras {
-            saleChoice = sell
-            leg.minimumSpotProceeds = sell ? (draft.limits.saleFloor ?? 0) : nil
-        } else if leg.offer == nil, leg.cabin == nil, !leg.purchases.isEmpty {
+        adoptSettings(of: draft)
+        if draft.limits.sellExtras == nil, leg.offer == nil, leg.cabin == nil, !leg.purchases.isEmpty {
             leg.minimumSpotProceeds = draft.limits.saleFloor ?? 0
+            if draft.limits.saleFloor != nil { pinned.insert(.sale) }
         }
-        if draft.limits.saleFloor != nil, leg.minimumSpotProceeds != nil { pinned.insert(.sale) }
         switch draft.timing {
         case .now: timing = .now
         case .window: timing = leg.cabin == nil ? .window : .now
@@ -275,6 +269,27 @@ struct RouteDraft {
         case .latest: timing = leg.offer == nil ? .now : .latest
         }
         leg.response = draft.response
+        recalculate()
+    }
+
+    /// Apply the captain's reserve and limits from the shared plan to this
+    /// leg, including a suggested route opened from a plan with no stops.
+    mutating func adoptSettings(of draft: VoyageDraft) {
+        leg.fuelReserve = draft.fuelReserve
+        carried = draft.limits
+        if let spend = draft.limits.maximumSpend { leg.maximumSpend = spend; pinned.insert(.spend) }
+        if let ceiling = draft.limits.unitCeiling, !leg.purchases.isEmpty {
+            leg.purchases[0].unitCeiling = ceiling
+            pinned.insert(.unit)
+        }
+        if let sell = draft.limits.sellExtras {
+            saleChoice = sell
+            leg.minimumSpotProceeds = sell ? (draft.limits.saleFloor ?? 0) : nil
+        }
+        if let floor = draft.limits.saleFloor, leg.minimumSpotProceeds != nil {
+            leg.minimumSpotProceeds = floor
+            pinned.insert(.sale)
+        }
         recalculate()
     }
 

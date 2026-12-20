@@ -128,7 +128,7 @@ struct TransferPlannerView: View {
             }
         }
         .onAppear(perform: chooseFirstRoute)
-        .onChange(of: draft == nil) { if draft == nil { chooseFirstRoute() } }
+        .onChange(of: draft?.destination == nil) { if draft?.destination == nil { chooseFirstRoute() } }
         .voyageChoice($navigation.choice, store: store)
         .selectionSound(burnProfile)
         .background(Color(red: 0.008, green: 0.026, blue: 0.045))
@@ -724,13 +724,15 @@ struct TransferPlannerView: View {
     }
 
     /// The plan's spend caps apply here too. Flight never buys past them.
-    private func limitBreach(count: Int, total: Int) -> String? {
+    /// Matches Orders: the last unit against the unit ceiling, and the load
+    /// plus fuel top-up against the spend limit.
+    private func limitBreach(total: Int, fuel: Int) -> String? {
         guard let limits = draft?.limits else { return nil }
-        if let cap = limits.maximumSpend, total > cap {
-            return "This load costs \(total.credits), over your \(cap.credits) spend limit."
+        if let ceiling = limits.unitCeiling, let price = review?.loads.first?.live?.lastUnitPrice, price > ceiling {
+            return "Last unit quoted at \(price.credits), over your \(ceiling.credits) unit limit."
         }
-        if let ceiling = limits.unitCeiling, count > 0, total > ceiling * count {
-            return "Today’s price averages \((total / count).credits) a unit, over your \(ceiling.credits) ceiling."
+        if let cap = limits.maximumSpend, total + fuel > cap {
+            return "The load and fuel cost \((total + fuel).credits), over your \(cap.credits) spend limit."
         }
         return nil
     }
@@ -758,8 +760,8 @@ struct TransferPlannerView: View {
                     .buttonStyle(StationKeyStyle())
                     .accessibilityIdentifier("flight.dropJob")
                     .consoleHelp("Keep the route without \(offer.lane.name). Cargo aboard would sell at spot bids.")
-            } else if purchaseCommand != nil, let loading, case .accepted(.bought(_, let count, let total)) = loading.result,
-                      let breach = limitBreach(count: count, total: total) {
+            } else if purchaseCommand != nil, let loading, case .accepted(.bought(_, _, let total)) = loading.result,
+                      let breach = limitBreach(total: total, fuel: projection?.topUpCost ?? 0) {
                 caution(breach + " Nothing has been bought.")
                     .accessibilityIdentifier("flight.overLimit")
                 Button("Remove proposed load") { edit { $0.goods.removeAll() } }.buttonStyle(StationKeyStyle())
