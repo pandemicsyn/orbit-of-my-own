@@ -63,6 +63,7 @@ extension GameState {
             appendOutcome(.init(id: item.id, ship: ship.id, kind: .delivered, at: currentTime, payment: sale.proceeds))
         }
         for item in arrival.refusedThrough { closeConsignment(item, .refused) }
+        advanceVoyagePlan(after: journey)
         player.currentStation = journey.destination
         if let registry = catalog.registry { captain?.visit(journey.destination, at: currentTime, registry: registry) }
         activeJourney = nil

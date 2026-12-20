@@ -240,6 +240,13 @@ public struct GameState: Codable, Equatable, Sendable {
         get { savedConsignmentOutcomes ?? [] }
         set { savedConsignmentOutcomes = newValue.isEmpty ? nil : newValue }
     }
+    // Absent until a captain flies or approves an itinerary.
+    private var savedVoyagePlans: [VoyagePlan]?
+    /// Reviewed itineraries, one per hull. They authorize nothing.
+    public internal(set) var voyagePlans: [VoyagePlan] {
+        get { savedVoyagePlans ?? [] }
+        set { savedVoyagePlans = newValue.isEmpty ? nil : newValue }
+    }
 
     public init(
         currentTime: GameTime,
@@ -276,6 +283,7 @@ extension GameState {
         try copy.checkLocations(catalog: catalog)
         if let flight = copy.activeJourney { try copy.checkJourney(flight, catalog: catalog) }
         try copy.checkConsignments(catalog: catalog)
+        try copy.checkVoyagePlans()
         try copy.checkCampaigns(catalog: catalog)
         try copy.checkSettlements(catalog: catalog)
         try copy.checkWarehouses(catalog: catalog)

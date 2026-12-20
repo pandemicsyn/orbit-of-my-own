@@ -194,10 +194,11 @@ struct VoyageItineraryTests {
         try plan.update(at: 1) { $0.waitSeconds = 2 * 86_400 }
         let quote = game.quote(plan)
         #expect(quote.issue == nil)
-        try game.send(.schedule(.route(quote.legs), ship: game.ship))
+        try game.send(.scheduleItinerary(plan, legs: 2, ship: game.ship))
         let job = try #require(quote.legs.first?.through.first)
         let id = Consignment.id(for: job)
         try game.send(.advanceTime(to: try #require(quote.stops[0].arrival)))
+        #expect(game.state.voyagePlan(for: game.ship)?.reached == 1)
         #expect(game.state.player.currentStation == mars && game.state.orders.active != nil)
         // An offline absence across the arrival agrees with the foreground.
         let save = try game.reloaded()
@@ -207,9 +208,20 @@ struct VoyageItineraryTests {
         #expect(game.boarded.signedQuantity(id) == 6 && game.state.orders.active == nil)
         #expect(game.state.warehouseHolds.reserved(for: water, at: vesta, catalog: game.catalog) == 6)
         let cash = game.state.player.credits
+        // The rest of the reviewed plan survives the cancellation and a reload.
+        let rest = try #require(game.state.voyagePlan(for: game.ship)?.remaining)
+        #expect(rest.origin == mars && rest.stops == [plan.stops[1]] && rest.readyAt == quote.stops[0].arrival)
+        #expect(try game.reloaded().voyagePlan(for: game.ship)?.remaining == rest)
+        // Flying by hand never skips the wait: the leg is due in two days.
+        let early = game.quote(rest)
+        #expect(early.stops.first?.departsNow == false && early.stops.first?.departure == quote.stops[1].departure)
+        game.reject(.departItinerary(rest, ship: game.ship))
+        try game.send(.advanceTime(to: try #require(quote.stops[1].departure)))
         // Manual flight after interrupted orders, on the rest of the plan.
-        try game.send(.departItinerary(VoyageItinerary(origin: mars, stops: [plan.stops[1]]), ship: game.ship))
+        try game.send(.departItinerary(rest, ship: game.ship))
         try game.land()
+        #expect(game.state.ledger.latest == quote.stops[1].projection?.receipt)
+        #expect(game.state.voyagePlan(for: game.ship) == nil)
         let receipt = try #require(game.state.ledger.latest)
         #expect(receipt.throughPayment == job.terms(at: receipt.journey.arrivesAt)?.payout)
         #expect(game.state.player.credits > cash && game.boarded.consignments.isEmpty)
@@ -235,17 +247,30 @@ struct VoyageItineraryTests {
         let ask = try #require(game.state.pricing(at: mars, for: machinery, catalog: game.catalog).ask)
         try plan.update(at: 0) { $0.through = [rush] }
         // At Mars the next leg buys one machinery below today's ask, so the
-        // live departure waits under a flexible response.
+        // live departure would wait under a flexible response.
         try plan.update(at: 1) {
             $0.purchases = [PurchaseLimit(item: machinery, quantity: 1, unitCeiling: max(1, ask / 4))]
+            $0.response = .flexible(days: 30)
         }
+        let waiting = game.quote(plan)
+        #expect(waiting.stops[1].waitsOnLimits && waiting.stops[1].limits?.overCeiling.count == 1)
+        #expect(waiting.stops[1].leg?.latestDeparture == waiting.stops[1].leg?.departure.addingDays(30))
+        // Signing new work whose delivery needs that over-limit purchase is refused.
+        let rushWork = try #require(waiting.commitments.first { $0.offer == rush })
+        #expect(rushWork.status == .undelivered)
+        let before = game.state
+        game.reject(.scheduleItinerary(plan, legs: 2, ship: game.ship))
+        game.reject(.schedule(.route(waiting.legs), ship: game.ship))
+        #expect(game.state == before)
+        // Signed by hand beforehand, the job is the captain's to risk: the
+        // flexible orders may wait for prices, and must report if it lapses.
+        try plan.update(at: 0) { $0.through = []; $0.purchases = [] }
+        try game.send(.buy(commodity: water, quantity: 4, station: ceres, ship: game.ship))
+        _ = try game.state.consign(rush.id, ship: game.ship, catalog: game.catalog)
         let quote = game.quote(plan)
         #expect(quote.issue == nil, "\(String(describing: quote.issue))")
-        var legs = quote.legs
-        try #require(legs.count == 2)
-        legs[1].response = .flexible(days: 30)
-        legs[1].latestDeparture = legs[1].departure.addingDays(30)
-        try game.send(.schedule(.route(legs), ship: game.ship))
+        #expect(quote.commitments.first?.status == .aboard)
+        try game.send(.scheduleItinerary(plan, legs: 2, ship: game.ship))
         try game.send(.advanceTime(to: rush.dueAt.addingDays(2)))
         // The route stops at the berth, before the job can be lost, and says why.
         let stop = try #require(game.state.orders.latest)
@@ -307,6 +332,46 @@ struct VoyageItineraryTests {
         #expect(work[coolant]?.count == 1 && work[direct.lane.id]?.count == 1 && work[shared.lane.id]?.count == 1)
         #expect(game.boarded.cargo[water, default: 0] == 0 && game.boarded.consignments.isEmpty)
         #expect(try game.reloaded() == game.state)
+        // Each signed job keeps its own frozen terms on the one receipt.
+        let paid = receipt.throughDeliveries
+        #expect(paid.count == 2 && Set(paid.map(\.id)) == Set([signed, shared].map(Consignment.id(for:))))
+        #expect(paid.allSatisfy { $0.offer.lane.commodity == water } && paid[0].offer != paid[1].offer)
+        #expect(paid.map(\.payment).reduce(0, +) == receipt.throughPayment)
+        for job in paid {
+            #expect(job.payment == job.offer.terms(at: receipt.journey.arrivesAt)?.payout && job.signedAt == before.currentTime)
+        }
+        #expect(try game.reloaded().ledger.latest?.throughDeliveries == paid)
+        // A save whose per-job pay no longer matches its terms is refused.
+        let save = SaveEnvelope(savedAtUnixSeconds: 0, state: game.state, catalog: game.catalog)
+        // Raise the first through job's own payment by one credit.
+        func raise(_ value: Any) -> (Any, Bool) {
+            if var object = value as? [String: Any] {
+                if var jobs = object["throughJobs"] as? [[String: Any]], let pay = jobs.first?["payment"] as? Int {
+                    jobs[0]["payment"] = pay + 1
+                    object["throughJobs"] = jobs
+                    return (object, true)
+                }
+                for (key, child) in object {
+                    let (next, done) = raise(child)
+                    if done { object[key] = next; return (object, true) }
+                }
+            } else if var list = value as? [Any] {
+                for index in list.indices {
+                    let (next, done) = raise(list[index])
+                    if done { list[index] = next; return (list, true) }
+                }
+            }
+            return (value, false)
+        }
+        let (edited, found) = raise(try JSONSerialization.jsonObject(with: JSONEncoder().encode(save)))
+        #expect(found)
+        let text = try JSONSerialization.data(withJSONObject: edited)
+        // The same round trip without the edit still restores.
+        let plain = try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: JSONEncoder().encode(save)))
+        #expect(try JSONDecoder().decode(SaveEnvelope.self, from: plain).state.restored(in: game.catalog) == game.state)
+        let tampered = try JSONDecoder().decode(SaveEnvelope.self, from: text)
+        #expect(tampered.state.ledger.latest?.throughDeliveries.map(\.payment) != paid.map(\.payment))
+        #expect(throws: (any Error).self) { try tampered.state.restored(in: game.catalog) }
     }
 
     @Test func releaseNeedsTheCaptainAtThatHullsBerthWithNoOrdersRunning() throws {
@@ -399,15 +464,12 @@ struct VoyageItineraryTests {
         let before = game.state
         game.reject(.departItinerary(greedy, ship: game.ship))
         #expect(game.state == before)
-        // Approved anyway as hand-written legs, the launch stops at the berth
-        // before signing anything or selling a signed unit.
+        // Hand-written legs with that floor cannot sign the job either: its
+        // delivery would depend on a limit today's prices break.
         let raised = quote.legs.map { var leg = $0; leg.minimumSpotProceeds = proceeds + 1; return leg }
-        var forced = game
-        try forced.send(.schedule(.route(raised), ship: forced.ship))
-        try forced.send(.advanceTime(to: try #require(quote.stops.first?.arrival)))
-        #expect(forced.state.orders.active == nil && forced.state.player.currentStation == ceres)
-        #expect(forced.boarded.consignments.isEmpty && forced.boarded.cargo[water] == 7)
-        #expect(forced.state.outcome(of: Consignment.id(for: job)) == nil)
+        game.reject(.schedule(.route(raised), ship: game.ship))
+        game.reject(.scheduleItinerary(greedy, legs: 2, ship: game.ship))
+        #expect(game.state == before)
         // The authorized plan sells only the spare at Mars and carries the job on.
         try game.send(.schedule(.route(quote.legs), ship: game.ship))
         try game.send(.advanceTime(to: try #require(quote.stops.first?.arrival)))

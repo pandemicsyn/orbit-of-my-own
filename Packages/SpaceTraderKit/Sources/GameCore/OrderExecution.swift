@@ -2,9 +2,11 @@ import Foundation
 
 extension CoreLoopCommandHandler {
     func approve(
-        _ instruction: TradeInstruction, ship: ShipID, in state: inout GameState, catalog: GameCatalog
+        _ instruction: TradeInstruction, ship: ShipID, followsPlan: Bool = false,
+        in state: inout GameState, catalog: GameCatalog
     ) throws {
         var run = OrderRun(ship: ship, issued: state.currentTime, instruction: instruction)
+        if followsPlan { run.followsPlan = true }
         let known = state.consignmentOutcomes.filter { $0.at == state.currentTime && $0.ship == ship }.map(\.id)
         if !known.isEmpty { run.closedAtIssue = known }
         try run.check(in: state, catalog: catalog, approving: true)
@@ -31,33 +33,42 @@ extension CoreLoopCommandHandler {
             let item = catalog.commodities[order.buy.item]?.displayName ?? order.buy.item.rawValue
             message = "Buy \(order.buy.quantity) × \(item) up to \(order.buy.unitCeiling) cr each. Total cap \(order.maximumSpend) cr."
         case .route(let legs):
-            var forecast = state
-            for leg in legs {
-                if let alternate = leg.alternative {
-                    guard forecast.player.boardedShip?.cargo.isEmpty == true else {
-                        throw CommandRejection(.invalidState, "Adaptive departures require an empty hold before loading.")
-                    }
-                    // The captain may set tighter limits than today's quote.
-                    // The alternative must still be physically possible.
-                    _ = try project(alternate, from: forecast, catalog: catalog)
-                }
-                forecast = try project(leg, from: forecast, catalog: catalog).arrival
-            }
-            // Every signed job aboard stays on time; every job these legs
-            // sign is delivered by them.
-            try checkCommitments(legs, from: state, catalog: catalog)
-            guard forecast.currentTime <= state.currentTime.addingDays(TradeInstruction.maximumRouteDays) else {
-                throw CommandRejection(.invalidState, "The itinerary is beyond the planning horizon.")
-            }
-            let ports = ([legs[0].origin] + legs.map(\.destination)).map { id in
-                catalog.stations[id]?.displayName ?? id.rawValue
-            }
-            message = ports.joined(separator: " → ")
+            message = try approveRoute(legs, ship: ship, followsPlan: followsPlan, in: state, catalog: catalog)
         }
         state.orders.revision = nil
         state.orders.active = run
         state.orders.record(.approved, at: state.currentTime, message)
         if !state.isPaused { _ = try advanceSimulation(to: state.currentTime, in: &state, catalog: catalog) }
+    }
+
+    /// Checks a route before approval and returns its summary. Separate so
+    /// the approval frame stays small: launching runs deep below it.
+    @inline(never)
+    private func approveRoute(_ legs: [ScheduledLeg], ship: ShipID, followsPlan: Bool,
+                              in state: GameState, catalog: GameCatalog) throws -> String {
+        // Today's supplier and project lists, before anything is signed.
+        for job in legs.flatMap(\.through) {
+            if let issue = state.throughFreightIssue(job, catalog: catalog) { throw issue }
+        }
+        // One projection of every leg, plus any reviewed continuation:
+        // signed work aboard stays on time, and every job these legs sign
+        // reaches its buyer. Each stop must land within the horizon.
+        let tail = followsPlan ? state.continuation(after: legs, ship: ship) : []
+        let plan = try checkPlan(legs, continuation: tail, from: state, catalog: catalog)
+        for (index, leg) in legs.enumerated() {
+            guard let alternate = leg.alternative else { continue }
+            let forecast = index == 0 ? state : plan.stops[index - 1].projection?.arrival
+            guard let forecast, forecast.player.boardedShip?.cargo.isEmpty == true else {
+                throw CommandRejection(.invalidState, "Adaptive departures require an empty hold before loading.")
+            }
+            // The captain may set tighter limits than today's quote.
+            // The alternative must still be physically possible.
+            _ = try project(alternate, from: forecast, catalog: catalog)
+        }
+        let ports = ([legs[0].origin] + legs.map(\.destination)).map { id in
+            catalog.stations[id]?.displayName ?? id.rawValue
+        }
+        return ports.joined(separator: " → ")
     }
 
     /// Resolve an action that is due *now*. Only the simulation scheduler
@@ -118,8 +129,13 @@ extension CoreLoopCommandHandler {
                 }
                 // Recheck signed work against the legs still approved, from
                 // this berth and this departure, before anything is spent.
-                if !alternate, case .route(let legs) = run.instruction {
-                    try checkCommitments([choice] + legs.dropFirst(run.index + 1), from: trial, catalog: catalog)
+                // Routes with no signed work have nothing to recheck here.
+                if !alternate, case .route(let legs) = run.instruction,
+                   trial.player.ownedShips[run.ship]?.consignments.isEmpty == false
+                    || legs[run.index...].contains(where: { !$0.through.isEmpty }) {
+                    let ahead = [choice] + legs.dropFirst(run.index + 1)
+                    let tail = run.followsPlan == true ? trial.continuation(after: ahead, ship: run.ship) : []
+                    _ = try checkPlan(ahead, continuation: tail, from: trial, catalog: catalog)
                 }
                 try dispatch(choice, ship: run.ship, in: &trial, catalog: catalog, enforceLimits: true)
                 guard let flight = trial.activeJourney,
@@ -188,7 +204,15 @@ extension CoreLoopCommandHandler {
         state = arrival
         state.checkWatches(catalog: catalog)
         let finished = run.index + 1 == legs.count
-        let summary = finished ? "Route complete." : "Docked."
+        var summary = finished ? "Route complete." : "Docked."
+        // Approved legs may end before signed work reaches its buyer. It
+        // stays signed aboard for the captain to fly on.
+        if finished, let signed = state.player.ownedShips[run.ship]?.consignments, !signed.isEmpty {
+            let due = signed.map { job in
+                "\(job.offer.lane.name) for \(catalog.stations[job.destination]?.displayName ?? job.destination.rawValue) by \(job.dueAt.dayStamp)"
+            }
+            summary = "Approved legs complete. Still signed aboard: \(due.joined(separator: "; ")). Continue by hand."
+        }
         state.orders.record(.arrived, at: state.currentTime, "\(label) · \(port).\(guest) \(summary)",
                             credits: revenue, realizedNet: state.ledger.latest?.realizedNet)
         if finished {

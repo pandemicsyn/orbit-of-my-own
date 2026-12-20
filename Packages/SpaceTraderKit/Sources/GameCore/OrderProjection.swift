@@ -8,7 +8,17 @@ public struct LegProjection: Sendable {
     public let purchases: [OrderQuote]
     public let fuelCost: Int
     public let receipt: VoyageReceipt
-    public let arrival: GameState
+    /// Held by reference: chained projections stay small on the stack.
+    private let landed: StateBox
+    public var arrival: GameState { landed.value }
+
+    init(start: GameTime, purchases: [OrderQuote], fuelCost: Int, receipt: VoyageReceipt, arrival: GameState) {
+        self.start = start
+        self.purchases = purchases
+        self.fuelCost = fuelCost
+        self.receipt = receipt
+        landed = StateBox(arrival)
+    }
 
     public var flight: ActiveJourney { receipt.journey }
     public var spend: Int { purchases.reduce(fuelCost) { $0 + $1.total } }
@@ -16,6 +26,12 @@ public struct LegProjection: Sendable {
     public var spotProceeds: Int { receipt.proceeds - receipt.deliveryPayment }
     public var duration: Int64 { flight.arrivesAt.elapsedSeconds - start.elapsedSeconds }
     public var ratePerDay: Double { Double(net) * Double(CoreLoopCommandHandler.gameDaySeconds) / Double(duration) }
+}
+
+/// An immutable game state on the heap.
+final class StateBox: Sendable {
+    let value: GameState
+    init(_ value: GameState) { self.value = value }
 }
 
 public extension GameTransferPlanner {
@@ -79,6 +95,17 @@ public extension GameTransferPlanner {
             high = low
         }
         return nil
+    }
+
+    /// The loaded landing time for a leg that cannot be flown, so a quote
+    /// can show how late it would be. Nothing is committed.
+    func landing(for leg: ScheduledLeg, from state: GameState, catalog: GameCatalog) -> GameTime? {
+        guard var input = try? loadedRequest(for: leg, from: state, catalog: catalog) else { return nil }
+        input.searchForWindow = false
+        input.departureElapsedSeconds = leg.departure.elapsedSeconds
+        let flight = transferQuoting.quote(for: input)
+        guard flight.arrivalElapsedSeconds > leg.departure.elapsedSeconds else { return nil }
+        return GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)
     }
 
     func project(_ leg: ScheduledLeg, from state: GameState, catalog: GameCatalog) throws -> LegProjection {

@@ -372,6 +372,7 @@ extension GameState {
                                  owner: captain?.license.name ?? "Independent captain",
                                  allowance: current.allowance, fitted: current.equipmentCredit > 0)
             player.ownedShips[old.id] = nil
+            voyagePlans.removeAll { $0.ship == old.id }
             player.activeShip = nil
         } else if let active = player.activeShip {
             try park(active)

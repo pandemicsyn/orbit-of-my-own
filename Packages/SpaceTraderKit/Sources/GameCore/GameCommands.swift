@@ -40,6 +40,9 @@ public enum GameCommand: Equatable, Sendable {
     /// Give up signed freight at the ship's berth. Unpaid; the posting
     /// cannot be signed again.
     case releaseFreight(ConsignmentID, ship: ShipID)
+    /// Approve the first `legs` stops of a reviewed itinerary as orders.
+    /// The later stops stay with the hull's plan and are flown by hand.
+    indirect case scheduleItinerary(VoyageItinerary, legs: Int, ship: ShipID)
     case sponsoredDeparture(destination: StationID, waitUntil: GameTime?, ship: ShipID)
     case sellArrivalCargo(journey: JourneyID, bids: [CargoSale]? = nil)
     case surrender(commodity: CommodityID, quantity: Int, station: StationID, ship: ShipID)

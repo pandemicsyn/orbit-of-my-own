@@ -399,8 +399,13 @@ extension GameState {
         // Standing automation never runs a hull that carries signed freight.
         if let run = orders.active, case .standing = run.instruction,
            player.ownedShips[run.ship]?.consignments.isEmpty == false { throw invalid }
+        // Every receipt names each through job it paid, on its own terms,
+        // and a delivered job is never aboard again.
+        let paid = ledger.voyages.flatMap(\.throughDeliveries).map(\.id)
+        guard ledger.voyages.allSatisfy({ $0.checkThrough() }), Set(paid).count == paid.count,
+              !paid.contains(where: seen.contains) else { throw invalid }
         // A signed or closed posting cannot be offered or flown again.
-        let taken = seen.union(closedIDs)
+        let taken = seen.union(closedIDs).union(paid)
         let open = board.offers.map(Consignment.id(for:)) + (activeJourney?.manifest.contract).map { [Consignment.id(for: $0)] }.orEmpty
         guard !open.contains(where: taken.contains) else { throw invalid }
         for ships in (shipExchange?.tradeIns ?? [:]).values {

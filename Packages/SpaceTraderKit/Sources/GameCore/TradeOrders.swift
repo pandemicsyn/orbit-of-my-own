@@ -134,7 +134,8 @@ public enum TradeInstruction: Codable, Equatable, Sendable {
     case route([ScheduledLeg])
     indirect case standing(StandingOrders)
 
-    public static let maximumLegs = 3
+    /// One bound for approved routes and authored itineraries.
+    public static let maximumLegs = 6
     public static let maximumBuyDays = 365
     public static let maximumRouteDays = 50 * 365
 }
@@ -153,6 +154,10 @@ public struct OrderRun: Codable, Equatable, Sendable {
     /// Signed work that had already closed in the second these orders were
     /// approved. Its outcome is known to the captain and never stops them.
     public internal(set) var closedAtIssue: [ConsignmentID]?
+    /// The legs are the approved start of the hull's reviewed itinerary.
+    /// Its later stops are a continuation orders never fly; each launch
+    /// rechecks that signed work still reaches its buyer on it.
+    public internal(set) var followsPlan: Bool?
 
     public var original: ScheduledLeg? {
         guard case .route(let legs) = instruction, legs.indices.contains(index) else { return nil }
@@ -312,9 +317,10 @@ extension ScheduledLeg {
         }
         for job in jobs {
             // Direct-only work keeps its own rules; see `throughFreightIssue`.
-            guard job.eventID == nil, job.commission == nil, job.lane.passenger == nil, job.lane.requiredHull == nil,
-                  catalog.project(for: job) == nil, catalog.construction(for: job.lane) == nil,
-                  !catalog.supplyPrograms.contains(where: { $0.successful.id == job.lane.id || $0.alternate.id == job.lane.id }) else {
+            // Only facts frozen in the offer are read here, so a later change
+            // to supplier or project lists never invalidates saved orders.
+            // Approval and signing check today's lists.
+            guard job.eventID == nil, job.commission == nil, job.lane.passenger == nil, job.lane.requiredHull == nil else {
                 throw CommandRejection(.offerUnavailable, "\(job.lane.name) flies direct to its buyer only.")
             }
             guard job.hasConsistentTerms, job.origin == origin, job.destination != origin, job.isOpen(at: departure),
@@ -387,9 +393,12 @@ extension OrderRun {
                     throw CommandRejection(.invalidState, "The orders list signed freight that did not close at approval.")
                 }
             }
+            // Without a matching saved plan the continuation is empty, so a
+            // launch can only become stricter. Only the flag's form is checked.
+            guard followsPlan != false else { throw CommandRejection(.invalidState, "Unexpected itinerary flag.") }
             let end = issued.addingDays(TradeInstruction.maximumRouteDays)
             guard (1...TradeInstruction.maximumLegs).contains(legs.count), let leg, revision || state.currentTime <= end else {
-                throw CommandRejection(.invalidState, "Approve one to three flights at a time.")
+                throw CommandRejection(.invalidState, "Approve one to \(TradeInstruction.maximumLegs) flights at a time.")
             }
             for (i, step) in legs.enumerated() {
                 try step.check(for: vessel, catalog: catalog)

@@ -21,6 +21,25 @@ private struct OrderClock: UnixWallClock {
     func nowUnixSeconds() -> Int64 { seconds }
 }
 
+/// Debug builds keep large frames, and swift-testing runs each test on a
+/// 512 KB cooperative thread. Commands that approve and launch in the same
+/// call run deep, as they do on the app's main thread, so run them on a
+/// thread with a main-thread-sized stack.
+private final class StackResult<Value>: @unchecked Sendable { var result: Result<Value, any Error>? }
+
+func onLargeStack<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) throws -> Value {
+    let box = StackResult<Value>()
+    let done = DispatchSemaphore(value: 0)
+    let thread = Thread {
+        box.result = Result { try work() }
+        done.signal()
+    }
+    thread.stackSize = 16 << 20
+    thread.start()
+    done.wait()
+    return try box.result!.get()
+}
+
 struct OrderTestRun {
     var state = GameContent.newCareer.initialState
     var catalog = GameContent.newCareer.catalog
@@ -37,7 +56,8 @@ struct OrderTestRun {
     }
 
     @discardableResult mutating func send(_ command: GameCommand) throws -> CommandTransition {
-        let reply = engine.transition(for: command, from: state, catalog: catalog)
+        let (start, catalog) = (state, catalog)
+        let reply = try onLargeStack { engine.transition(for: command, from: start, catalog: catalog) }
         if case .rejected(let error) = reply.result { throw error }
         state = reply.state
         try state.checkOrders(catalog: catalog)
@@ -46,7 +66,9 @@ struct OrderTestRun {
     }
 
     func reject(_ command: GameCommand, location: SourceLocation = #_sourceLocation) {
-        let reply = engine.transition(for: command, from: state, catalog: catalog)
+        let (state, catalog) = (state, catalog)
+        let reply = try? onLargeStack { engine.transition(for: command, from: state, catalog: catalog) }
+        guard let reply else { Issue.record("The command did not run.", sourceLocation: location); return }
         #expect(!reply.result.wasAccepted, sourceLocation: location)
         #expect(reply.state == state, sourceLocation: location)
         #expect(reply.report == SimulationReport(), sourceLocation: location)
@@ -56,8 +78,11 @@ struct OrderTestRun {
         let saved = SaveEnvelope(savedAtUnixSeconds: 0, state: state, catalog: catalog)
         let copy = try JSONDecoder().decode(SaveEnvelope.self, from: JSONEncoder().encode(saved))
         #expect(saved == copy)
-        return try OfflineReconciler(clock: OrderClock(seconds: seconds), maxOfflineGameSeconds: cap)
-            .reconcile(copy, catalog: catalog, commandHandler: engine)
+        let catalog = catalog
+        return try onLargeStack {
+            try OfflineReconciler(clock: OrderClock(seconds: seconds), maxOfflineGameSeconds: cap)
+                .reconcile(copy, catalog: catalog, commandHandler: engine)
+        }
     }
 
     func first(wait: Int = 0) throws -> ScheduledLeg {

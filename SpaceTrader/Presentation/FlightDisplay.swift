@@ -81,8 +81,9 @@ struct FlightDisplay {
         }
         aboard = volume
         dedicated = min(reserved, bay?.capacity ?? 0)
-        payment = cargo.contract?.payout(at: flight.arrivesAt) ?? cargo.passengers?.payout ??
-            (cargo.sponsored ? FlightManifest.sponsorshipPay : 0)
+        // Signed through freight due at this port pays on its own terms too.
+        payment = (cargo.contract?.payout(at: flight.arrivesAt) ?? cargo.passengers?.payout ??
+            (cargo.sponsored ? FlightManifest.sponsorshipPay : 0)) + cargo.forecastThroughPayment
         deadline = cargo.contract?.dueAt ?? cargo.passengers?.booking.dueAt
         trajectory = catalog.trajectory(from: flight.origin, to: flight.destination,
                                         departure: flight.departedAt.elapsedSeconds,
@@ -99,6 +100,7 @@ struct FlightDisplay {
         if let job = cargo.contract { return job.lane.name }
         if let party = cargo.passengers { return party.booking.seatLabel }
         if cargo.sponsored { return "Sealed crate" }
+        if cargo.forecastThroughPayment > 0 { return "Signed freight" }
         return cargo.quantity == 0 ? "Empty transfer" : "Open cargo"
     }
 }

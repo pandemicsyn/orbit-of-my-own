@@ -94,6 +94,16 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
     public var throughPayment: Int {
         Int(clamping: sales.filter { $0.kind == .through }.reduce(Int128(0)) { $0 + Int128($1.proceeds) })
     }
+    /// Each signed through job paid here, in sale order, with the exact
+    /// terms it was signed on. Two jobs of one good stay distinct.
+    public var throughDeliveries: [ThroughDelivery] { throughJobs ?? [] }
+    /// Signed units aboard at this arrival for buyers at later ports. They
+    /// are neither free, sold, nor unsold cargo here.
+    public var signedOnward: [CommodityID: Int] { onwardUnits ?? [:] }
+    /// Cargo from this manifest still aboard and free to sell.
+    public var unsold: [CommodityID: Int] {
+        remaining.merging(signedOnward) { $0 - $1 }.filter { $0.value > 0 }
+    }
     /// Jobs paid on this crossing: the direct job and any through freight.
     public var deliveredJobs: Int { sales.filter { $0.kind == .contract || $0.kind == .through }.count }
     /// The signed job was delivered and paid on this crossing.
@@ -111,6 +121,9 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
     /// own receipt charges their cost, so those lots leave this manifest
     /// without a fictitious sale or a second loss.
     private var supplied: [CargoBasis]?
+    // Absent from receipts without through freight.
+    private var throughJobs: [ThroughDelivery]?
+    private var onwardUnits: [CommodityID: Int]?
     mutating func allocateToShift(_ basis: CargoBasis) {
         guard remaining[basis.commodity, default: 0] > 0 else { return }
         supplied = (supplied ?? []) + [basis]
@@ -130,4 +143,39 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
         _ = try checkedCredits(Int128(proceeds) + Int128(sale.proceeds))
         sales.append(sale)
     }
+
+    mutating func recordThrough(_ sale: CargoSale, for job: Consignment) throws {
+        guard sale.kind == .through else { throw CommandRejection.arithmetic }
+        try record(sale)
+        throughJobs = throughDeliveries + [ThroughDelivery(offer: job.offer, signedAt: job.signedAt, payment: sale.proceeds)]
+    }
+
+    mutating func recordOnward(_ units: [CommodityID: Int]) {
+        let kept = units.filter { $0.value > 0 }
+        onwardUnits = kept.isEmpty ? nil : kept
+    }
+
+    /// The paid jobs and the `.through` sales describe the same deliveries,
+    /// each on its frozen terms. Onward units never exceed what is left.
+    func checkThrough() -> Bool {
+        let paid = sales.filter { $0.kind == .through }
+        let jobs = throughDeliveries
+        guard paid.count == jobs.count, Set(jobs.map(\.offer.id)).count == jobs.count,
+              signedOnward.allSatisfy({ $0.value > 0 && $0.value <= remaining[$0.key, default: 0] }) else { return false }
+        return zip(paid, jobs).allSatisfy { sale, job in
+            job.offer.hasConsistentTerms && job.offer.destination == journey.destination &&
+                job.signedAt >= job.offer.postedAt && job.signedAt <= journey.departedAt &&
+                journey.arrivesAt <= job.offer.dueAt && sale.basis.commodity == job.offer.commodity &&
+                sale.basis.quantity == job.offer.quantity && sale.proceeds == job.payment &&
+                job.offer.terms(at: journey.arrivesAt)?.payout == job.payment
+        }
+    }
+}
+
+/// A signed through job delivered on a crossing.
+public struct ThroughDelivery: Codable, Equatable, Sendable {
+    public let offer: FreightOffer
+    public let signedAt: GameTime
+    public let payment: Int
+    public var id: ConsignmentID { Consignment.id(for: offer) }
 }
