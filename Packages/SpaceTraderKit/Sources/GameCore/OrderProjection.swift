@@ -195,8 +195,7 @@ extension CoreLoopCommandHandler {
         guard let floor = leg.minimumSpotProceeds else { return }
         let ship = try state.dockedShip(id, at: leg.destination)
         let before = state.player.credits
-        // Signed through freight is never spare cargo.
-        for (item, count) in ship.freeCargo.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+        for (item, count) in ship.cargo.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
             _ = try state.clear(.sell, item, count, at: leg.destination, ship: id, catalog: catalog)
         }
         let sale = state.player.credits - before

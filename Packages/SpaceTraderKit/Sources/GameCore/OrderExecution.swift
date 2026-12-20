@@ -6,6 +6,15 @@ extension CoreLoopCommandHandler {
     ) throws {
         let run = OrderRun(ship: ship, issued: state.currentTime, instruction: instruction)
         try run.check(in: state, catalog: catalog, approving: true)
+        // Multi-leg obligations are flown by hand or by an explicit itinerary.
+        // Automated flights never start with signed through freight aboard.
+        switch instruction {
+        case .route, .standing:
+            guard state.player.ownedShips[ship]?.consignments.isEmpty != false else {
+                throw CommandRejection(.invalidState, "Signed through freight is aboard. Fly it by hand or release it before approving flights.")
+            }
+        case .purchase: break
+        }
         let message: String
         switch instruction {
         case .standing(let terms):

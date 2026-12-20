@@ -294,6 +294,10 @@ extension GameState {
         if let issue = settlementWithdrawal(offer.lane, catalog: catalog) {
             throw CommandRejection(.offerUnavailable, issue)
         }
+        let key = Consignment.id(for: offer)
+        guard !consignments.contains(where: { $0.id == key }), outcome(of: key) == nil else {
+            throw CommandRejection(.offerUnavailable, "This posting has already been signed.")
+        }
         guard !withdrawn(offer.lane, catalog: catalog),
               offer.origin == player.currentStation, offer.isOpen(at: departure),
               board.uniqueOffer(offer.id)?.matches(offer) == true, offer.hasCurrentTerms(in: catalog), offer.quantity > 0,

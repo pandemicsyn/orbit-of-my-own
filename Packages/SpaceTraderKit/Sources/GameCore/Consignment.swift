@@ -25,6 +25,10 @@ public struct Consignment: Codable, Equatable, Sendable, Identifiable {
     static func id(for offer: FreightOffer) -> ConsignmentID { ConsignmentID(rawValue: offer.id) }
 }
 
+private extension Optional where Wrapped == [ConsignmentID] {
+    var orEmpty: [ConsignmentID] { self ?? [] }
+}
+
 /// What finally happened to signed through freight. Delivery is also the
 /// guard against a second settlement of the same posting.
 public struct ConsignmentOutcome: Codable, Equatable, Sendable {
@@ -171,8 +175,18 @@ extension MarketState {
 
 public extension GameState {
     /// Every hull's signed through freight.
+    /// Cheap when nothing is signed: the clock asks on every step.
     var consignments: [Consignment] {
-        player.ownedShips.keys.sorted { $0.rawValue < $1.rawValue }.flatMap { player.ownedShips[$0]?.consignments ?? [] }
+        var found: [Consignment] = []
+        var hulls = 0
+        for ship in player.ownedShips.values where !ship.consignments.isEmpty {
+            found += ship.consignments
+            hulls += 1
+        }
+        guard hulls > 1 else { return found }
+        // Signing order within a hull, hulls in a stable order.
+        let order = Dictionary(uniqueKeysWithValues: found.enumerated().map { ($0.element.id, $0.offset) })
+        return found.sorted { ($0.ship.rawValue, order[$0.id] ?? 0) < ($1.ship.rawValue, order[$1.id] ?? 0) }
     }
 
     /// The single lookup for buyer space from this instant on. The in-flight
@@ -199,16 +213,28 @@ public extension GameState {
         WarehouseHolds(holds: consignments.filter { $0.dueAt >= currentTime }.map { .init(offer: $0.offer, until: $0.dueAt) })
     }
 
-    /// Lots from this arrival that are still free and unsold. Signed lots
-    /// are not arrival stock to sell, and a port purchase never counts as
-    /// cargo that arrived, even after signed lots leave the free pool.
+    /// Lots from this arrival that are still aboard, free and unsold.
+    ///
+    /// Provenance follows from lot order. Lots stay in acquisition order:
+    /// a purchase or loaded share is appended, signing and release split or
+    /// merge lots in place, and a removal never reorders what remains. Every
+    /// removal of an arrival unit at this dock is recorded on the receipt
+    /// (sale, surrender, belt supply), and free removals take the oldest
+    /// free unit first. So the units that arrived are exactly the first
+    /// `remaining` units of each good, and only the free ones among them
+    /// are arrival stock. A dock purchase signed to a new buyer, or freed by
+    /// a release, is never counted as inbound.
     func unsoldArrival(_ receipt: VoyageReceipt, aboard ship: ShipState) -> [CommodityID: Int] {
-        let free = ship.freeCargo
-        return receipt.remaining.reduce(into: [:]) { result, entry in
-            let signed = ship.cargo[entry.key, default: 0] - free[entry.key, default: 0]
-            let count = entry.value - signed
-            if count > 0 { result[entry.key] = count }
+        var inbound = receipt.remaining
+        var result: [CommodityID: Int] = [:]
+        for lot in ship.lots {
+            let left = inbound[lot.commodity, default: 0]
+            guard left > 0 else { continue }
+            let count = min(left, lot.quantity)
+            inbound[lot.commodity] = left - count
+            if lot.consignment == nil { result[lot.commodity, default: 0] += count }
         }
+        return result.filter { $0.value > 0 }
     }
 
     /// Nil when this posting can be signed now and carried through other
@@ -326,6 +352,7 @@ extension GameState {
     /// released at the deadline. A hull in flight keeps its tags until it
     /// docks, so an in-flight manifest never changes under the crew.
     mutating func releaseLapsedConsignments() {
+        guard player.ownedShips.values.contains(where: { !$0.consignments.isEmpty }) else { return }
         // Deadline order, as a foreground clock would meet them.
         let lapsed = consignments.filter { $0.dueAt < currentTime && position(of: $0.ship)?.station != nil }
             .sorted { ($0.dueAt, $0.id.rawValue) < ($1.dueAt, $1.id.rawValue) }
@@ -351,8 +378,19 @@ extension GameState {
     /// Restore validation. Signed terms are frozen: a later premium,
     /// balance change or withdrawn lane never rewrites them, but every
     /// lot, hull and amount must still agree.
+    ///
+    /// Safety checks that never depend on today's catalog rules: a closed
+    /// job never comes back, no posting is both signed and open, and every
+    /// lot and amount agrees. Restrictions that were checked at signing
+    /// (hull equipment, supplier and project lists) are not re-run, so a
+    /// later content update cannot strand a legitimate save.
     func checkConsignments(catalog: GameCatalog) throws {
         let invalid = CommandRejection(.invalidState, "Signed through freight and the hold disagree.")
+        let closed = consignmentOutcomes
+        guard closed.count <= ConsignmentOutcome.retained, Set(closed.map(\.id)).count == closed.count,
+              closed.allSatisfy({ $0.at >= .zero && $0.at <= currentTime &&
+                  ($0.kind == .delivered ? $0.payment > 0 : $0.payment == 0) }) else { throw invalid }
+        let closedIDs = Set(closed.map(\.id))
         var seen = Set<ConsignmentID>()
         for (shipID, ship) in player.ownedShips {
             let ids = Set(ship.consignments.map(\.id))
@@ -360,12 +398,11 @@ extension GameState {
                   ship.lots.allSatisfy({ $0.consignment.map(ids.contains) ?? true }) else { throw invalid }
             for item in ship.consignments {
                 let offer = item.offer
-                guard item.ship == shipID, seen.insert(item.id).inserted, outcome(of: item.id)?.kind != .delivered,
-                      throughFreightIssue(offer, catalog: catalog) == nil,
-                      offer.hasConsistentTerms, offer.postedAt <= item.signedAt, item.signedAt <= currentTime,
-                      offer.isOpen(at: item.signedAt), item.signedAt <= offer.dueAt,
-                      FreightRoute(offer).isValid(offer.lane.id, in: catalog),
-                      offer.lane.accepts(catalog.hulls[ship.hull]),
+                guard item.ship == shipID, seen.insert(item.id).inserted, !closedIDs.contains(item.id),
+                      offer.eventID == nil, offer.commission == nil, offer.lane.passenger == nil, offer.lane.requiredHull == nil,
+                      offer.hasConsistentTerms, offer.postedAt >= .zero, offer.postedAt <= item.signedAt,
+                      item.signedAt <= currentTime, offer.isOpen(at: item.signedAt), item.signedAt <= offer.dueAt,
+                      FreightRoute(offer).isValid(offer.lane.id, in: catalog), catalog.hulls[ship.hull] != nil,
                       ship.lots.allSatisfy({ $0.consignment != item.id || $0.commodity == offer.commodity }),
                       ship.signedQuantity(item.id) == offer.quantity,
                       (try? ship.basis(of: offer.commodity, quantity: offer.quantity, from: .consignment(item.id))) == item.basis
@@ -373,6 +410,10 @@ extension GameState {
                 if position(of: shipID)?.station != nil, offer.dueAt < currentTime { throw invalid }
             }
         }
+        // A signed or closed posting cannot be offered or flown again.
+        let taken = seen.union(closedIDs)
+        let open = board.offers.map(Consignment.id(for:)) + (activeJourney?.manifest.contract).map { [Consignment.id(for: $0)] }.orEmpty
+        guard !open.contains(where: taken.contains) else { throw invalid }
         for ships in (shipExchange?.tradeIns ?? [:]).values {
             guard ships.allSatisfy({ $0.consignments.isEmpty && $0.lots.allSatisfy { $0.consignment == nil } }) else {
                 throw invalid

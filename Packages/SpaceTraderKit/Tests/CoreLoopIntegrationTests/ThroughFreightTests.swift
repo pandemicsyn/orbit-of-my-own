@@ -358,4 +358,221 @@ struct ThroughFreightTests {
         #expect(throws: CommandRejection.self) { try duplicate.restored(in: game.catalog) }
         #expect(try game.state.restored(in: game.catalog) == game.state)
     }
+
+    // MARK: - Hardening
+
+    @Test func aBindingBuyerHoldReleasesAtTheDeadlineOnEveryClock() throws {
+        var game = try OrderTestRun.pipit()
+        // A Quiet Works that fills its own warehouse, so the signed room binds.
+        var rule = try #require(game.catalog.stations[vesta]?.marketRules[water])
+        rule.storageCapacity = 60
+        rule.targetStock = 40
+        rule.productionMilliPerDay = 5_000
+        rule.consumptionMilliPerDay = 0
+        game.catalog.stations[vesta]?.marketRules[water] = rule
+        let signed = try game.signCoolant()
+        try game.send(.advanceTime(to: .zero.addingDays(150)))
+        func book(_ run: OrderTestRun) throws -> MarketPricing {
+            try run.state.pricing(at: vesta, for: water, catalog: run.catalog)
+        }
+        // Stock stops below the signed room: no space and no bid while the job is live.
+        #expect(game.state.markets[vesta]?.listings[water]?.stockMilli == (60 - 6) * 1_000)
+        #expect(try book(game).warehouseRoom == 0 && book(game).bid == nil)
+        try game.send(.watch(PriceWatch(station: vesta, item: water, side: .sell, target: 1)))
+        #expect(game.state.orders.watches.count == 1)
+        let end = signed.dueAt.addingDays(3)
+        // The projection a forecast uses from here agrees with execution.
+        let projected = try #require(game.state.markets[vesta])
+            .advanced(to: end, catalog: game.catalog, reservation: game.state.warehouseHolds)
+
+        var ticks = game
+        for day in [170, 189] { try ticks.send(.advanceTime(to: .zero.addingDays(day))) }
+        try ticks.send(.advanceTime(to: signed.dueAt))
+        #expect(try book(ticks).warehouseRoom == 0 && book(ticks).bid == nil)
+        #expect(ticks.state.warehouseHolds.reserved(for: water, at: vesta, catalog: ticks.catalog) == 6)
+        #expect(ticks.state.orders.watches.count == 1 && ticks.boarded.signedQuantity(signed.id) == 6)
+        var restored = ticks
+        restored.state = try ticks.reloaded()
+        // One second later the room is free, bid and watch agree, and the water is free cargo.
+        var after = ticks
+        try after.send(.advanceTime(to: GameTime(elapsedSeconds: signed.dueAt.elapsedSeconds + 1)))
+        #expect(try book(after).warehouseRoom == 6 && book(after).bid != nil)
+        #expect(after.state.warehouseHolds.reserved(for: water, at: vesta, catalog: after.catalog) == 0)
+        #expect(after.state.orders.watches.isEmpty)
+        #expect(after.boarded.consignments.isEmpty && after.boarded.freeCargo[water] == 6)
+        for day in [191, 192] { try ticks.send(.advanceTime(to: .zero.addingDays(day))) }
+        try ticks.send(.advanceTime(to: end))
+
+        var single = game
+        try single.send(.advanceTime(to: end))
+        try restored.send(.advanceTime(to: end))
+        let offline = try game.sleep(Int64(end.elapsedSeconds - game.now.elapsedSeconds))
+        #expect(single.state == ticks.state)
+        #expect(restored.state == ticks.state)
+        #expect(offline.state == ticks.state)
+        #expect(ticks.state.markets[vesta]?.listings[water] == projected.listings[water])
+        // The watch fired once, after the deadline, on every clock.
+        let fired = ticks.state.orders.entries.filter { $0.signal != nil }
+        #expect(fired.count == 1 && fired.allSatisfy { $0.date > signed.dueAt })
+        #expect(ticks.state.orders.watches.isEmpty)
+    }
+
+    /// Older through freight and dock trades share one commodity. The units
+    /// that arrived are the oldest lots, so every release order, later
+    /// purchase and removal keeps the arrival count and its FIFO cost.
+    @Test func arrivalCargoKeepsItsProvenanceAmongSignedAndNewLots() throws {
+        var game = try OrderTestRun.pipit()
+        try game.swap(to: mule)
+        let signed = try game.signCoolant(extra: 2)
+        let carried = try game.boarded.basis(of: water, quantity: 2)
+        // A standing water job from Mars, signed later at that dock.
+        let lane = FreightLane("Arcadia return water", id: FreightLaneID(rawValue: "test.arcadia-water"), from: mars, to: ceres,
+                               cargo: water, quantity: 3, payment: 90, days: 80, earlyDays: 60, earlyBonus: 0,
+                               priorityDays: 40, priorityBonus: 0)
+        game.catalog.freightLanes.append(lane)
+        try game.fuel(for: mars)
+        try game.send(.depart(destination: mars, burnProfile: .economy, ship: game.ship))
+        try game.land()
+        func receipt(_ run: OrderTestRun) throws -> VoyageReceipt {
+            try #require(run.state.ledger.voyages.first { $0.journey.ship == run.ship })
+        }
+        func inbound(_ run: OrderTestRun) throws -> Int {
+            run.state.unsoldArrival(try receipt(run), aboard: run.boarded)[water, default: 0]
+        }
+        #expect(try receipt(game).remaining[water] == 8 && inbound(game) == 2)
+        try game.send(.buy(commodity: water, quantity: 1, station: mars, ship: game.ship))
+        #expect(try inbound(game) == 2)
+        if !game.state.board.offers.contains(where: { $0.lane.id == lane.id }) {
+            game.state.board.offers.append(try #require(FreightOffer(lane: lane, time: game.now)))
+        }
+        let local = try game.state.consign(try game.job(lane.id).id, ship: game.ship, catalog: game.catalog)
+        // The two arrival units and the one bought here are signed to Ceres.
+        #expect(local.basis.quantity == 3 && game.boarded.freeCargo[water, default: 0] == 0)
+        #expect(try inbound(game) == 0)
+        #expect(try game.reloaded() == game.state)
+        let trips = game.state.ledger.paidTrips
+
+        // Release the older job first: its six are arrival cargo again.
+        var older = game
+        try older.state.releaseConsignment(signed.id)
+        #expect(try inbound(older) == 6)
+        #expect(try older.reloaded() == older.state)
+        try older.send(.buy(commodity: water, quantity: 2, station: mars, ship: older.ship))
+        #expect(try inbound(older) == 6 && older.boarded.freeCargo[water] == 8)
+        try older.send(.sell(commodity: water, quantity: 7, station: mars, ship: older.ship))
+        let sale = try #require(receipt(older).sales.last)
+        // Six inbound units at their carried cost; the seventh is a port trade.
+        #expect(sale.basis.quantity == 6 && sale.basis.cost == signed.basis.cost && sale.proceeds > 0)
+        #expect(older.state.ledger.paidTrips == trips + 1)
+        #expect(try inbound(older) == 0 && receipt(older).remaining[water] == 2)
+        try older.send(.sell(commodity: water, quantity: 1, station: mars, ship: older.ship))
+        #expect(try receipt(older).sales.count == 1 && older.state.ledger.paidTrips == trips + 1)
+        #expect(older.boarded.signedQuantity(local.id) == 3)
+        // Releasing the local job afterwards frees no more inbound units.
+        try older.state.releaseConsignment(local.id)
+        #expect(try inbound(older) == 2 && older.boarded.freeCargo[water] == 3)
+        try older.send(.surrender(commodity: water, quantity: 3, station: mars, ship: older.ship))
+        #expect(try receipt(older).remaining[water] == nil && older.state.ledger.paidTrips == trips + 1)
+
+        // Release the local job first: only the two free arrival units return.
+        var newer = game
+        try newer.state.releaseConsignment(local.id)
+        #expect(try inbound(newer) == 2 && newer.boarded.freeCargo[water] == 3)
+        // Surrendering two free units takes the arrival ones, at their own cost.
+        try newer.send(.surrender(commodity: water, quantity: 2, station: mars, ship: newer.ship))
+        let given = try #require(receipt(newer).sales.last)
+        #expect(given.basis.quantity == 2 && given.basis.cost == carried.cost && given.proceeds == 0)
+        #expect(newer.state.ledger.paidTrips == trips && newer.boarded.freeCargo[water] == 1)
+        #expect(try inbound(newer) == 0)
+        try newer.state.releaseConsignment(signed.id)
+        #expect(try inbound(newer) == 6)
+        // Parking, boarding and a reload keep the count with the hull.
+        try newer.send(.park(ship: newer.ship))
+        try newer.send(.board(ship: signed.ship))
+        newer.state = try newer.reloaded()
+        #expect(try inbound(newer) == 6)
+        try newer.send(.sell(commodity: water, quantity: 7, station: mars, ship: newer.ship))
+        #expect(try receipt(newer).sales.last?.basis.quantity == 6)
+        #expect(newer.state.ledger.paidTrips == trips + 1)
+        #expect(newer.boarded.cargo[water, default: 0] == 0)
+    }
+
+    @Test func restoreRejectsClosedOrDuplicatedJobsAndBadTerms() throws {
+        var game = try OrderTestRun.pipit()
+        let signed = try game.signCoolant(extra: 1)
+        let base = game.state
+        func rejects(_ change: (inout GameState) throws -> Void, _ location: SourceLocation = #_sourceLocation) rethrows {
+            var copy = base
+            try change(&copy)
+            #expect(throws: CommandRejection.self, sourceLocation: location) { try copy.restored(in: game.catalog) }
+        }
+        // A live job that already has an outcome of any kind cannot come back.
+        for kind in [ConsignmentOutcome.Kind.released, .lapsed, .refused, .delivered] {
+            rejects { state in
+                state.consignmentOutcomes = [.init(id: signed.id, ship: game.ship, kind: kind, at: game.now,
+                                                   payment: kind == .delivered ? 920 : 0)]
+            }
+        }
+        // The signed posting cannot be open on the board or flying as a direct contract.
+        rejects { $0.board.offers.append(signed.offer) }
+        // Terms and dates must match what was signed.
+        let ship = game.boarded
+        let other = try ship.basis(of: water, quantity: 6, from: .any)
+        for twin in [
+            Consignment(offer: signed.offer, ship: game.ship, signedAt: signed.signedAt, basis: other),
+            Consignment(offer: signed.offer, ship: game.ship, signedAt: game.now.addingDays(1), basis: signed.basis),
+            Consignment(offer: signed.offer, ship: game.ship, signedAt: .zero, basis: signed.basis),
+        ] where twin != signed {
+            rejects { $0.player.ownedShips[game.ship]?.consignments = [twin] }
+        }
+        // The outcome log itself: payments, dates and duplicates.
+        let stranger = ConsignmentID(rawValue: "board:quiet.coolant:1")
+        let bad: [[ConsignmentOutcome]] = [
+            [.init(id: stranger, ship: game.ship, kind: .delivered, at: game.now, payment: 0)],
+            [.init(id: stranger, ship: game.ship, kind: .released, at: game.now, payment: 5)],
+            [.init(id: stranger, ship: game.ship, kind: .lapsed, at: game.now.addingDays(1), payment: 0)],
+            Array(repeating: .init(id: stranger, ship: game.ship, kind: .released, at: game.now, payment: 0), count: 2),
+        ]
+        for log in bad { rejects { $0.consignmentOutcomes = log } }
+        // An expired job on a docked hull.
+        rejects { $0.currentTime = signed.dueAt.addingDays(1) }
+        // A closed posting that reappears on the board is refused at signing too.
+        var closed = game
+        try closed.state.releaseConsignment(signed.id)
+        closed.state.board.offers.append(signed.offer)
+        #expect(throws: CommandRejection.self) { try closed.state.consign(signed.offer.id, ship: closed.ship, catalog: closed.catalog) }
+        #expect(throws: CommandRejection.self) { try closed.state.restored(in: closed.catalog) }
+
+        // A later balance patch keeps the frozen terms and still loads.
+        var patched = game.catalog
+        let index = try #require(patched.freightLanes.firstIndex { $0.id == coolant })
+        let old = patched.freightLanes[index]
+        patched.freightLanes[index] = FreightLane(old.name, id: old.id, from: old.origin, to: old.destination,
+                                                  cargo: old.commodity, quantity: old.quantity, payment: old.payment * 2,
+                                                  days: old.days, earlyDays: old.earlyDays, earlyBonus: old.earlyBonus,
+                                                  priorityDays: old.priorityDays, priorityBonus: old.priorityBonus)
+        let loaded = try base.restored(in: patched)
+        #expect(loaded.consignments == [signed] && loaded.consignments.first?.offer.lane.payment == old.payment)
+        #expect(try base.restored(in: game.catalog) == base)
+    }
+
+    @Test func automatedFlightsWaitUntilSignedFreightIsFlownOrReleased() throws {
+        var game = try OrderTestRun.pipit()
+        let leg = ScheduledLeg(origin: ceres, destination: mars, burn: .economy, departure: game.now,
+                               latestDeparture: game.now.addingDays(5), maximumSpend: 0)
+        let other = try game.job(arcadia)
+        let signed = try game.signCoolant()
+        game.reject(.schedule(.route([leg]), ship: game.ship))
+        let standing = StandingOrders(home: ceres, trips: 3, maximumSpend: 1_000, cashReserve: 200,
+                                      fuelReserve: 2, minimumNet: 20, waitDays: 30, service: true)
+        game.reject(.schedule(.standing(standing), ship: game.ship))
+        // Signing is by hand only while orders run.
+        var released = game
+        try released.state.releaseConsignment(signed.id)
+        try released.send(.schedule(.route([leg]), ship: released.ship))
+        #expect(released.state.orders.active != nil)
+        let error = #expect(throws: CommandRejection.self) { try released.state.consign(other.id, ship: released.ship, catalog: released.catalog) }
+        #expect(error?.message.contains("orders") == true)
+    }
 }
+
