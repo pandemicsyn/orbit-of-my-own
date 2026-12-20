@@ -736,8 +736,11 @@ struct TransferPlannerView: View {
            let price = load.live?.lastUnitPrice, price > ceiling {
             return "Last unit quoted at \(price.credits), over your \(ceiling.credits) unit limit."
         }
-        if let cap = limits.maximumSpend, total + fuel > cap {
-            return "The load and fuel cost \((total + fuel).credits), over your \(cap.credits) spend limit."
+        if let cap = limits.maximumSpend, let left = draft?.capLeft {
+            let (sum, overflow) = total.addingReportingOverflow(fuel)
+            if overflow || sum > left {
+                return "The load and fuel cost \(overflow ? "too much" : sum.credits), over the \(left.credits) your \(cap.credits) cap leaves."
+            }
         }
         return nil
     }
@@ -771,7 +774,7 @@ struct TransferPlannerView: View {
                 let item = goods.map { store.catalog.good($0.item).lowercased() } ?? "items"
                 Button("Buy \(count) \(item) · \(total.credits)") {
                     let result = store.send(purchaseCommand)
-                    if result.wasAccepted { edit { $0.goods.removeAll() } }
+                    if result.wasAccepted { edit { $0.goods.removeAll(); $0.record(result) } }
                     feedback = GameFeedback(result: result, catalog: store.catalog)
                 }
                 .buttonStyle(StationKeyStyle(primary: true, height: 46))
@@ -800,12 +803,13 @@ struct TransferPlannerView: View {
                 if topUp.units > 0, let cost = fuelValue(topUp.units) {
                     Button("Buy \(topUp.units) fuel · \(cost.credits)") {
                         let result = store.send(.refuel(units: topUp.units, station: origin.id, ship: ship.id))
+                        edit { $0.record(result) }
                         feedback = GameFeedback(result: result, catalog: store.catalog)
                     }.buttonStyle(StationKeyStyle(primary: true, height: 46))
-                    .disabled(cost > store.state.player.credits || cost > (draft?.limits.maximumSpend ?? Int.max))
+                    .disabled(cost > store.state.player.credits || cost > (draft?.capLeft ?? Int.max))
                     .accessibilityIdentifier("flight.buyFuel")
                     .consoleHelp(cost > store.state.player.credits ? "You need more credits for this top-up." :
-                                    cost > (draft?.limits.maximumSpend ?? Int.max) ? "This top-up is over your spend cap. Change the cap in Orders." :
+                                    cost > (draft?.capLeft ?? Int.max) ? "This top-up is over what your spend cap leaves for this leg. Change the cap in Orders." :
                                     "Pay for fuel now. You’ll still need to depart.")
                     Text("Cash \(store.state.player.credits.credits) · " + (reserve > 0 ? "Lands with your \(reserve)-fuel reserve." : "Lands with an empty tank."))
                         .font(.caption).foregroundStyle(PortPalette.secondaryInk)
@@ -905,7 +909,7 @@ struct TransferPlannerView: View {
         let early = DeliveryMargin(arriving: arrival, by: cabin.priorityBy)
         let fares = estimate(flight)?.manifest.forecastFares
         return VStack(alignment: .leading, spacing: 6) {
-            InstrumentLabel("Passengers · same crossing", tone: PortPalette.keyLight)
+            InstrumentLabel(offer == nil ? "Passengers" : "Passengers · same crossing", tone: PortPalette.keyLight)
             CabinList(booking: cabin)
             AccountLine("Fares at arrival", (fares ?? cabin.fare).credits, color: PortPalette.good)
             AccountLine("Bonus by " + GameTimeText.day(cabin.priorityBy), early.label, color: early.color)

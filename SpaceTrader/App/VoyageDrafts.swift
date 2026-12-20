@@ -169,6 +169,7 @@ final class VoyageDrafts {
                 next.jobs.removeAll { $0.destination == flown.destination }
                 if next.cabin?.destination == flown.destination { next.cabin = nil }
                 next.goods.removeAll()
+                next.spent = nil
                 next.origin = flown.destination
                 next.timing = .now
                 next.drafted = flown.departedAt

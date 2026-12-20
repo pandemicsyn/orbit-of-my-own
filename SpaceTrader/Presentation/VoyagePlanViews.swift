@@ -233,14 +233,14 @@ struct VoyagePlanPanel: View {
     @ViewBuilder private var limits: some View {
         // The cap covers goods and fuel bought for this leg. Show what the
         // proposed load leaves of it, so the figure is never a quote.
-        let load = review.loads.reduce(0) { total, item in
+        let load = review.loads.reduce(draft.spent ?? 0) { total, item in
             let (sum, overflow) = total.addingReportingOverflow(item.live?.total ?? item.goods.quotedTotal)
             return overflow ? Int.max : sum
         }
         let parts = [
             draft.fuelReserve > 0 ? "Reserve \(draft.fuelReserve) fuel" : nil,
             draft.limits.maximumSpend.map { cap in
-                load > 0 ? "Goods + fuel cap \(cap.credits) · \(max(0, cap - min(cap, load)).credits) left after load"
+                load > 0 ? "Goods + fuel cap \(cap.credits) · \(max(0, cap - min(cap, load)).credits) left"
                     : "Goods + fuel cap \(cap.credits)"
             },
             draft.limits.unitCeiling.map { ceiling in
@@ -253,7 +253,7 @@ struct VoyagePlanPanel: View {
             Label(parts.joined(separator: " · "), systemImage: "slider.horizontal.3")
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                 .lineLimit(2).minimumScaleFactor(0.8)
-.help("Limits you set in Orders. The cap covers goods and fuel bought for this leg, not fares or payments. Orders stops a leg that would pass it; Flight checks it before each purchase. A unit limit applies only to its item. Limits stay with this plan when the work changes.")
+.help("Limits you set in Orders. The cap covers goods and fuel bought for this leg from Flight, Cabin and Orders, not fares or payments, and not goods bought separately at Market. Purchases past what it leaves are refused. A unit limit applies only to its item. Limits stay with this plan when the work changes.")
                 .accessibilityIdentifier("voyage.limits")
         }
     }

@@ -203,12 +203,14 @@ struct CabinFlightPanel: View {
                 let price = store.catalog.stations[port]?.services.propellantUnitPrice ?? 0
                 let (cost, overflow) = fuel.units.multipliedReportingOverflow(by: price)
                 Button("Buy \(fuel.units) fuel · \(overflow ? "—" : cost.credits)") {
-                    if case .rejected(let problem) = store.send(.refuel(units: fuel.units, station: port, ship: ship)) {
-                        failure = problem.message
+                    let result = store.send(.refuel(units: fuel.units, station: port, ship: ship))
+                    if case .rejected(let problem) = result { failure = problem.message }
+                    if let plan = store.voyageDraft {
+                        store.voyage.update(plan.ship, at: store.state.currentTime) { $0.record(result) }
                     }
                 }
                 .buttonStyle(StationKeyStyle(primary: true, height: 44))
-                .disabled(overflow || cost > store.state.player.credits)
+                .disabled(overflow || cost > store.state.player.credits || cost > (store.voyageDraft?.capLeft ?? Int.max))
                 .accessibilityIdentifier("cabin.buyFuel")
                 let reserve = max(0, store.voyageDraft?.fuelReserve ?? 0)
                 Text(reserve > 0 ? "Lands with your \(reserve)-fuel reserve. Board after fueling." : "Board after fueling.")

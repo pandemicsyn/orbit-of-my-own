@@ -81,6 +81,9 @@ struct VoyageDraft: Codable, Equatable, Sendable {
     /// What the first leg does if the market changes while away. Nil stops
     /// and reports, the conservative default in Orders.
     var response: RouteResponse?
+    /// Credits paid from the plan's desks for this leg's goods and fuel,
+    /// counted against the spend cap. Reset when the leg flies.
+    var spent: Int?
     /// The last time the captain changed this draft. A departure from the
     /// origin after this date flew the plan's first leg.
     var drafted: GameTime
@@ -148,7 +151,7 @@ struct VoyageDraft: Codable, Equatable, Sendable {
     var isPlausible: Bool {
         let bound = 1_000_000_000
         func ok(_ value: Int?) -> Bool { value.map { $0 >= 0 && $0 <= bound } ?? true }
-        guard ok(fuelReserve), ok(limits.maximumSpend), ok(limits.unitCeiling), ok(limits.saleFloor),
+        guard ok(fuelReserve), ok(spent), ok(limits.maximumSpend), ok(limits.unitCeiling), ok(limits.saleFloor),
               stops.count <= 16, jobs.count <= 16, goods.count <= 8, !stops.contains(origin),
               Set(stops).count == stops.count, drafted.elapsedSeconds >= 0 else { return false }
         if case .shift(let time) = timing, time.elapsedSeconds < 0 { return false }
@@ -412,6 +415,22 @@ extension VoyageDraft {
     func settingsOnly(at port: StationID, time: GameTime) -> VoyageDraft {
         VoyageDraft(ship: ship, origin: port, burn: burn, fuelReserve: fuelReserve, limits: limits, drafted: time)
     }
+
+    /// Record a purchase made for this leg from the plan.
+    mutating func record(_ result: CommandResult) {
+        guard case .accepted(let receipt) = result else { return }
+        let paid: Int
+        switch receipt {
+        case .bought(_, _, let total): paid = total
+        case .refueled(_, _, let total): paid = total
+        default: return
+        }
+        let (sum, overflow) = (spent ?? 0).addingReportingOverflow(max(0, paid))
+        spent = overflow ? Int.max : sum
+    }
+
+    /// What the spend cap still allows for this leg, if the captain set one.
+    var capLeft: Int? { limits.maximumSpend.map { max(0, $0 - min($0, spent ?? 0)) } }
 
     mutating func touch(_ time: GameTime) {
         drafted = time

@@ -646,9 +646,16 @@ struct VoyagePlanTests {
                                             planner: store.transferPlanner, draft: limited))
         #expect(other.current.dropped(byItem: machinery).contains { $0.contains("unit limit") }, "Changing item names the dropped limit")
         other.current.chooseItem(machinery)
-        #expect(other.current.leg.purchases.first?.unitCeiling != 30 || other.current.leg.purchases.first?.item == water)
-        store.voyage.update(ship, at: store.state.currentTime) { $0.limits.unitCeiling = 30 }
-        #expect(store.voyageDraft?.limits.unitItem == water)
+        #expect(other.current.leg.purchases.first?.item == machinery)
+        #expect(other.current.captainLimits.unitCeiling == nil, "The water limit doesn't follow the load to machinery")
+        // Purchases from the plan count against the spend cap.
+        store.voyage.update(ship, at: store.state.currentTime) { $0.limits.maximumSpend = 500 }
+        let capped = try #require(store.voyageDraft)
+        let buy = try #require(store.proposedPurchase(capped))
+        let result = store.send(buy)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.record(result) }
+        let paid = try #require(store.voyageDraft?.spent)
+        #expect(paid > 0 && store.voyageDraft?.capLeft == 500 - paid)
     }
 
     private func depart(_ store: GameStore, _ offer: FreightOffer, burn: BurnProfile) throws {
