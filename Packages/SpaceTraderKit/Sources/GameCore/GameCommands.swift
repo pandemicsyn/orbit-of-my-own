@@ -34,6 +34,12 @@ public enum GameCommand: Equatable, Sendable {
     /// Sign any posted job, board any public parties and launch in one
     /// atomic step. See `VoyageSelection` for the compatibility rules.
     indirect case departVoyage(VoyageSelection, ship: ShipID)
+    /// Fly the first stop of an itinerary on the approved-orders path,
+    /// signing its through jobs at the real departure.
+    indirect case departItinerary(VoyageItinerary, ship: ShipID)
+    /// Give up signed freight at the ship's berth. Unpaid; the posting
+    /// cannot be signed again.
+    case releaseFreight(ConsignmentID, ship: ShipID)
     case sponsoredDeparture(destination: StationID, waitUntil: GameTime?, ship: ShipID)
     case sellArrivalCargo(journey: JourneyID, bids: [CargoSale]? = nil)
     case surrender(commodity: CommodityID, quantity: Int, station: StationID, ship: ShipID)
@@ -76,6 +82,7 @@ public enum CommandReceipt: Codable, Equatable, Sendable {
     indirect case shiftStarted(BeltShift)
     case soldManifest(journey: JourneyID, quantity: Int, totalCredits: Int)
     case surrendered(commodity: CommodityID, quantity: Int)
+    case freightReleased(ConsignmentOutcome)
     case customized(ship: ShipID)
     case serviced(ship: ShipID, totalCredits: Int)
     case outfitted(ship: ShipID, fit: ShipPlanFit, totalCredits: Int)

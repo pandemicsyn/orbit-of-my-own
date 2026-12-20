@@ -6,14 +6,10 @@ extension CoreLoopCommandHandler {
     ) throws {
         let run = OrderRun(ship: ship, issued: state.currentTime, instruction: instruction)
         try run.check(in: state, catalog: catalog, approving: true)
-        // Multi-leg obligations are flown by hand or by an explicit itinerary.
-        // Automated flights never start with signed through freight aboard.
-        switch instruction {
-        case .route, .standing:
-            guard state.player.ownedShips[ship]?.consignments.isEmpty != false else {
-                throw CommandRejection(.invalidState, "Signed through freight is aboard. Fly it by hand or release it before approving flights.")
-            }
-        case .purchase: break
+        // Signed through freight flies on an explicit route or by hand.
+        // Standing automation never takes a hull with signed cargo.
+        if case .standing = instruction, state.player.ownedShips[ship]?.consignments.isEmpty == false {
+            throw CommandRejection(.invalidState, "Signed through freight is aboard. Approve an explicit route or fly it by hand before standing orders.")
         }
         let message: String
         switch instruction {
@@ -45,6 +41,9 @@ extension CoreLoopCommandHandler {
                 }
                 forecast = try project(leg, from: forecast, catalog: catalog).arrival
             }
+            // Every signed job aboard stays on time; every job these legs
+            // sign is delivered by them.
+            try checkCommitments(legs, from: state, catalog: catalog)
             guard forecast.currentTime <= state.currentTime.addingDays(TradeInstruction.maximumRouteDays) else {
                 throw CommandRejection(.invalidState, "The itinerary is beyond the planning horizon.")
             }
@@ -73,6 +72,17 @@ extension CoreLoopCommandHandler {
             guard let leg = run.leg else { throw CommandRejection.arithmetic }
             let label = "Leg \(run.index + 1)/\(legs.count)"
             let port = catalog.stations[leg.destination]?.displayName ?? leg.destination.rawValue
+            // Signed work that closed unpaid while these orders ran changes
+            // the plan. Its freed cargo is never sold as an approved extra.
+            if let lost = state.consignmentOutcomes.last(where: {
+                $0.ship == run.ship && $0.at >= run.issued && ($0.kind == .lapsed || $0.kind == .refused)
+            }) {
+                let name = lost.id.laneName(in: catalog)
+                let what = lost.kind == .lapsed ? "passed its deadline" : "was refused by the buyer"
+                state.orders.stop(at: state.currentTime,
+                                  "\(label) · Signed freight \(what) (\(name)). Its cargo stays aboard. Review the route before continuing. No sale.")
+                return
+            }
             if let id = run.journey {
                 guard let flight, flight.id == id, flight.ship == run.ship,
                       state.currentTime == flight.arrivesAt, state.ledger.latest?.id == id else {
@@ -99,6 +109,11 @@ extension CoreLoopCommandHandler {
             do {
                 if alternate, trial.player.boardedShip?.cargo.isEmpty != true {
                     throw CommandRejection(.invalidState, "The alternate load needs an empty hold.")
+                }
+                // Recheck signed work against the legs still approved, from
+                // this berth and this departure, before anything is spent.
+                if !alternate, case .route(let legs) = run.instruction {
+                    try checkCommitments([choice] + legs.dropFirst(run.index + 1), from: trial, catalog: catalog)
                 }
                 try dispatch(choice, ship: run.ship, in: &trial, catalog: catalog, enforceLimits: true)
                 guard let flight = trial.activeJourney,

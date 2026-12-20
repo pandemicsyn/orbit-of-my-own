@@ -102,6 +102,10 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                                   in: &next, catalog: catalog)
             case .departVoyage(let selection, let ship):
                 return try departVoyage(selection, ship: ship, in: &next, catalog: catalog)
+            case .departItinerary(let itinerary, let ship):
+                return try departItinerary(itinerary, ship: ship, in: &next, catalog: catalog)
+            case .releaseFreight(let id, let ship):
+                return try next.releaseFreight(id, ship: ship)
             case .depart(let destination, let profile, let ship):
                 return try depart(to: destination, burn: profile, ship: ship, in: &next, catalog: catalog)
             case .startBeltShift(let terms):
@@ -171,6 +175,12 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             throw CommandRejection(.invalidState, "The calculated flight is inconsistent.")
         }
         guard quote.withinTank else { throw CommandRejection(.unavailableRoute, "This flight exceeds tank range.") }
+        // Every launch path keeps signed through freight deliverable: a
+        // flight that lands after a job's deadline would drop it in transit.
+        let landing = GameTime(elapsedSeconds: quote.arrivalElapsedSeconds)
+        if let late = ship.consignments.filter({ $0.dueAt < landing }).min(by: { $0.dueAt < $1.dueAt }) {
+            throw CommandRejection(.deadlineMissed, "\(late.offer.lane.name) is due before this flight lands. Release it at this berth or choose a faster flight.")
+        }
         guard sponsored || fuelLimit != nil || quote.feasibility == .feasible else {
             throw CommandRejection(.insufficientFuel, "Buy \(quote.fuelRequired - ship.fuel) more tank units to depart.")
         }

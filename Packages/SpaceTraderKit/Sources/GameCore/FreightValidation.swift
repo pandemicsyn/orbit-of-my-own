@@ -164,8 +164,9 @@ extension GameState {
     /// finishes on its signed terms before the next decision at a berth.
     mutating func stopForChangedTerms(catalog: GameCatalog) {
         guard let run = orders.active, run.journey == nil, run.retrySale == nil, run.leg?.alternative == nil,
-              let offer = run.leg?.offer,
-              !offer.hasCurrentTerms(in: catalog) else { return }
+              let leg = run.leg,
+              let offer = ([leg.offer].compactMap { $0 } + leg.through).first(where: { !$0.hasCurrentTerms(in: catalog) })
+        else { return }
         orders.stop(at: currentTime, "\(offer.lane.name) changed or closed. Review the new terms before departing. No charge.")
     }
 }

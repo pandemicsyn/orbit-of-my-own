@@ -387,6 +387,9 @@ struct GameFeedback: Identifiable {
                 handling = .unload(item)
                 title = "Cargo surrendered"
                 message = "\(count) × \(catalog.good(item)) removed without payment."
+            case .freightReleased:
+                title = "Signed freight released"
+                message = "No payment. The cargo is free to sell and the buyer’s space is released."
             case .customized:
                 title = "Register updated"
                 message = "Name and paint saved."

@@ -145,6 +145,11 @@ extension CoreLoopCommandHandler {
     /// wait the original launch, reserve, hold and spend limits must still fit.
     func rehearseBelt(sellAtClaim: Bool, from state: GameState, catalog: GameCatalog) throws
         -> (shift: BeltShift, departed: GameState, returned: GameState) {
+        // A shift is a round trip to the claim. Signed freight is never
+        // flown out to the Belt and back on the buyer's time.
+        guard state.player.boardedShip?.consignments.isEmpty != false else {
+            throw CommandRejection(.invalidState, "Signed freight is aboard. Deliver it or release it at this berth before a Belt shift.")
+        }
         var departure = state
         let shift = try departure.prepareBeltShift(sellAtClaim: sellAtClaim, catalog: catalog)
         var known = catalog

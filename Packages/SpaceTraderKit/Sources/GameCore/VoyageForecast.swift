@@ -8,12 +8,16 @@ public struct VoyageForecast: Equatable, Sendable {
     public let topUpCost: Int
     public let elapsedSeconds: Int64
     public let contractIssue: CommandRejection?
+    /// Signed through freight that stays aboard for a later port.
+    public let signedOnward: Int
     // Reuse the projected buyer's stock for marginal sizing. This is a
     // transient market snapshot, never a price guarantee on a signed flight.
     let singleSpotListing: MarketListing?
     public var net: Int { manifest.forecastNet }
     public var ratePerDay: Double { Double(net) * Double(CoreLoopCommandHandler.gameDaySeconds) / Double(elapsedSeconds) }
-    public var unsold: Int { manifest.quantity - manifest.forecastQuantity }
+    /// Free units neither delivered nor sold at the destination. Signed
+    /// freight for a later port is committed, not unsold.
+    public var unsold: Int { manifest.quantity - manifest.forecastQuantity - signedOnward }
 }
 
 extension MarketState {
@@ -122,14 +126,22 @@ public extension GameState {
         var singleSpotListing: MarketListing?
         var sales: [CargoSale] = []
         // A flight that keeps its spare cargo and has no job leaves the
-        // destination warehouse untouched. A job always settles first.
-        if !keepCargo || offer != nil {
+        // destination warehouse untouched. A job always settles first, then
+        // through freight signed for this buyer, each on its frozen terms.
+        let due = ship.consignments.filter { $0.destination == destination && arrival <= $0.dueAt }
+        if !keepCargo || offer != nil || !due.isEmpty {
             let buyer = try projectedBuyer(at: target, from: origin, departure: departure, arrival: arrival,
                                            offer: offer, catalog: catalog, spotArrivals: &spotArrivals)
             var warehouse = buyer.market
             contract = buyer.contract
             issue = buyer.issue
             if let delivery = try warehouse.deliver(contract, from: &ship, catalog: catalog) { sales.append(delivery) }
+            for item in due {
+                if let delivery = try warehouse.receive(item, from: &ship, catalog: catalog) {
+                    sales.append(delivery)
+                    ship.consignments.removeAll { $0.id == item.id }
+                }
+            }
             if !keepCargo {
                 sales += try warehouse.spotSales(from: ship, upTo: ship.cargo, catalog: catalog,
                                                  holds: throughFreightHolds.active(through: arrival))
@@ -153,6 +165,7 @@ public extension GameState {
         return VoyageForecast(
             quote: quote, manifest: manifest, fuelToBuy: units, topUpCost: topUp,
             elapsedSeconds: arrival.elapsedSeconds - currentTime.elapsedSeconds, contractIssue: issue,
+            signedOnward: ship.lots.reduce(0) { $0 + ($1.consignment == nil ? 0 : $1.quantity) },
             singleSpotListing: singleSpotListing
         )
     }

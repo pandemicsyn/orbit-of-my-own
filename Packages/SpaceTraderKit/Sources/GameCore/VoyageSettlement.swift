@@ -28,8 +28,15 @@ extension GameState {
             if let registry = catalog.registry {
                 try captain?.delivered(order, at: currentTime, repaired: (receipt.response?.daysSaved ?? 0) > 0, registry: registry)
             }
-            ledger.completedJobs = try checkedCredits(Int128(ledger.completedJobs) + 1)
         }
+        for (item, _) in arrival.deliveredThrough {
+            recordImport(item.offer.commodity, units: item.offer.quantity, from: item.offer.origin, at: journey.destination,
+                         departedAt: item.signedAt, arrivedAt: currentTime, before: market, catalog: catalog)
+            if let registry = catalog.registry {
+                try captain?.delivered(item.offer, at: currentTime, repaired: false, registry: registry)
+            }
+        }
+        try ledger.recordJobs(receipt)
         try ledger.recordPassengers(receipt)
         player.credits = try checkedCredits(Int128(player.credits) + Int128(receipt.deliveryPayment))
         ledger.cash.deliveries = try checkedCredits(Int128(ledger.cash.deliveries) + Int128(receipt.deliveryPayment))
@@ -43,6 +50,10 @@ extension GameState {
         if !relevant.isEmpty { receipt.marketNews = relevant }
         ledger.add(receipt, owned: Set(player.ownedShips.keys))
         player.ownedShips[ship.id] = arrival.vessel
+        for (item, sale) in arrival.deliveredThrough {
+            appendOutcome(.init(id: item.id, ship: ship.id, kind: .delivered, at: currentTime, payment: sale.proceeds))
+        }
+        for item in arrival.refusedThrough { closeConsignment(item, .refused) }
         player.currentStation = journey.destination
         if let registry = catalog.registry { captain?.visit(journey.destination, at: currentTime, registry: registry) }
         activeJourney = nil

@@ -138,6 +138,11 @@ extension CoreLoopCommandHandler {
         if let offer = leg.offer, state.board.uniqueOffer(offer.id)?.matches(offer) != true || !offer.isOpen(at: state.currentTime) {
             throw CommandRejection(.offerUnavailable, "\(offer.lane.name) is no longer posted on the approved terms.")
         }
+        for job in leg.through {
+            guard state.board.uniqueOffer(job.id)?.matches(job) == true else {
+                throw CommandRejection(.offerUnavailable, "\(job.lane.name) is no longer posted on the approved terms.")
+            }
+        }
         let before = state.player.credits
         var loads: [OrderQuote] = []
         for buy in leg.purchases {
@@ -147,6 +152,11 @@ extension CoreLoopCommandHandler {
                 throw CommandRejection(.staleQuote, "\(item) reached \(order.lastUnitPrice) cr per unit, above your \(buy.unitCeiling) cr limit.")
             }
             loads.append(order)
+        }
+        // Sign at the real departure, after the cargo is aboard. A failure
+        // here discards the whole departure, purchases included.
+        for job in leg.through {
+            try state.consign(job.id, ship: id, catalog: catalog)
         }
         let ship = try state.dockedShip(id, at: leg.origin)
         let quote = try planner.quote(destination: leg.destination, burnProfile: leg.burn, ship: id,
@@ -183,7 +193,10 @@ extension CoreLoopCommandHandler {
         if enforceLimits, let floor = leg.minimumSpotProceeds {
             let sales = flight.manifest.forecastSales.filter { $0.kind == .spot }
             let expected = sales.reduce(0) { $0 + $1.proceeds }
-            guard flight.manifest.forecastQuantity == flight.manifest.quantity, expected >= floor else {
+            // Signed freight for a later port is never part of the sale.
+            guard let vessel = state.player.ownedShips[id] else { throw CommandRejection.arithmetic }
+            let onward = vessel.consignments.filter { $0.destination != leg.destination }.reduce(0) { $0 + $1.offer.quantity }
+            guard flight.manifest.forecastQuantity + onward == flight.manifest.quantity, expected >= floor else {
                 throw CommandRejection(.staleQuote, "Expected spot sales of \(expected) cr no longer cover the full load at your \(floor) cr floor.")
             }
         }
@@ -199,7 +212,8 @@ extension CoreLoopCommandHandler {
         guard let floor = leg.minimumSpotProceeds else { return }
         let ship = try state.dockedShip(id, at: leg.destination)
         let before = state.player.credits
-        for (item, count) in ship.cargo.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+        // Signed through freight is never spare cargo.
+        for (item, count) in ship.freeCargo.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
             _ = try state.clear(.sell, item, count, at: leg.destination, ship: id, catalog: catalog)
         }
         let sale = state.player.credits - before

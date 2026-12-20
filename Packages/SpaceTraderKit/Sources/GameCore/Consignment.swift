@@ -25,6 +25,16 @@ public struct Consignment: Codable, Equatable, Sendable, Identifiable {
     static func id(for offer: FreightOffer) -> ConsignmentID { ConsignmentID(rawValue: offer.id) }
 }
 
+public extension ConsignmentID {
+    /// The posted lane's display name. Through freight is always an
+    /// ordinary board posting, `board:<lane>:<posted>`.
+    func laneName(in catalog: GameCatalog) -> String {
+        let parts = rawValue.split(separator: ":")
+        guard parts.count == 3 else { return rawValue }
+        return catalog.standingLanes.first { $0.id.rawValue == parts[1] }?.name ?? String(parts[1])
+    }
+}
+
 private extension Optional where Wrapped == [ConsignmentID] {
     var orEmpty: [ConsignmentID] { self ?? [] }
 }
@@ -169,7 +179,7 @@ extension MarketState {
             throw CommandRejection(.invalidState, "The signed cargo and its terms disagree.")
         }
         listings[offer.commodity]?.stockMilli += offer.quantity * 1_000
-        return CargoSale(basis: basis, proceeds: payment, kind: .contract)
+        return CargoSale(basis: basis, proceeds: payment, kind: .through)
     }
 }
 
@@ -227,16 +237,21 @@ public extension GameState {
     /// are arrival stock. A dock purchase signed to a new buyer, or freed by
     /// a release, is never counted as inbound.
     func unsoldArrival(_ receipt: VoyageReceipt, aboard ship: ShipState) -> [CommodityID: Int] {
+        arrivalUnits(receipt, aboard: ship).free
+    }
+
+    /// The arrival's remaining units aboard, split into free and signed.
+    func arrivalUnits(_ receipt: VoyageReceipt, aboard ship: ShipState) -> (free: [CommodityID: Int], signed: [CommodityID: Int]) {
         var inbound = receipt.remaining
-        var result: [CommodityID: Int] = [:]
+        var free: [CommodityID: Int] = [:], signed: [CommodityID: Int] = [:]
         for lot in ship.lots {
             let left = inbound[lot.commodity, default: 0]
             guard left > 0 else { continue }
             let count = min(left, lot.quantity)
             inbound[lot.commodity] = left - count
-            if lot.consignment == nil { result[lot.commodity, default: 0] += count }
+            if lot.consignment == nil { free[lot.commodity, default: 0] += count } else { signed[lot.commodity, default: 0] += count }
         }
-        return result.filter { $0.value > 0 }
+        return (free.filter { $0.value > 0 }, signed.filter { $0.value > 0 })
     }
 
     /// Nil when this posting can be signed now and carried through other
@@ -274,9 +289,6 @@ extension GameState {
     /// the buyer's space is held from this moment.
     @discardableResult
     mutating func consign(_ offerID: String, ship id: ShipID, catalog: GameCatalog) throws -> Consignment {
-        guard orders.active == nil else {
-            throw CommandRejection(.invalidState, "Cancel the active orders before signing freight by hand.")
-        }
         var ship = try dockedShip(id, at: player.currentStation)
         guard let offer = board.uniqueOffer(offerID) else {
             throw CommandRejection(.offerUnavailable, "This job has closed. Check the current board.")
@@ -309,45 +321,7 @@ extension GameState {
         guard position(of: held.ship)?.station != nil else {
             throw CommandRejection(.shipInTransit, "The hold is sealed in transit. Release the job at the next dock.")
         }
-        return close(held, .released, payment: 0)
-    }
-
-    /// Deliver every consignment aboard this docked hull that is due at its
-    /// port, at the signed rate for this arrival. A late or refused job is
-    /// released unpaid. Lapsed jobs aboard are released too. The caller
-    /// records the returned sales on the arrival and credits them once.
-    mutating func deliverConsignments(aboard id: ShipID, catalog: GameCatalog) throws -> [(Consignment, CargoSale)] {
-        guard let port = position(of: id)?.station, var ship = player.ownedShips[id],
-              var market = markets[port], market.lastUpdatedAt == currentTime else {
-            throw CommandRejection(.invalidState, "Dock the ship before delivering signed freight.")
-        }
-        var delivered: [(Consignment, CargoSale)] = []
-        var refused: [Consignment] = []
-        for item in ship.consignments where item.destination == port && item.dueAt >= currentTime {
-            let before = market
-            if let sale = try market.receive(item, from: &ship, catalog: catalog) {
-                ship.consignments.removeAll { $0.id == item.id }
-                delivered.append((item, sale))
-                recordImport(item.offer.commodity, units: item.offer.quantity, from: item.offer.origin,
-                             at: port, departedAt: item.signedAt, arrivedAt: currentTime, before: before, catalog: catalog)
-            } else {
-                refused.append(item)
-            }
-        }
-        markets[port] = market
-        player.ownedShips[id] = ship
-        for (item, sale) in delivered {
-            player.credits = try checkedCredits(Int128(player.credits) + Int128(sale.proceeds))
-            ledger.cash.deliveries = try checkedCredits(Int128(ledger.cash.deliveries) + Int128(sale.proceeds))
-            ledger.completedJobs = try checkedCredits(Int128(ledger.completedJobs) + 1)
-            if let registry = catalog.registry {
-                try captain?.delivered(item.offer, at: currentTime, repaired: false, registry: registry)
-            }
-            appendOutcome(.init(id: item.id, ship: id, kind: .delivered, at: currentTime, payment: sale.proceeds))
-        }
-        for item in refused { close(item, .refused, payment: 0) }
-        releaseLapsedConsignments()
-        return delivered
+        return closeConsignment(held, .released)
     }
 
     /// A docked hull holds no expired job. The buyer's space was already
@@ -358,19 +332,20 @@ extension GameState {
         // Deadline order, as a foreground clock would meet them.
         let lapsed = consignments.filter { $0.dueAt < currentTime && position(of: $0.ship)?.station != nil }
             .sorted { ($0.dueAt, $0.id.rawValue) < ($1.dueAt, $1.id.rawValue) }
-        for item in lapsed { close(item, .lapsed, payment: 0, at: item.dueAt) }
+        for item in lapsed { closeConsignment(item, .lapsed, at: item.dueAt) }
     }
 
+    /// Unpaid closure: the lots become free cargo where they are.
     @discardableResult
-    private mutating func close(_ item: Consignment, _ kind: ConsignmentOutcome.Kind, payment: Int,
-                                at time: GameTime? = nil) -> ConsignmentOutcome {
+    mutating func closeConsignment(_ item: Consignment, _ kind: ConsignmentOutcome.Kind,
+                                   at time: GameTime? = nil) -> ConsignmentOutcome {
         player.ownedShips[item.ship]?.release(item.id)
-        let result = ConsignmentOutcome(id: item.id, ship: item.ship, kind: kind, at: time ?? currentTime, payment: payment)
+        let result = ConsignmentOutcome(id: item.id, ship: item.ship, kind: kind, at: time ?? currentTime, payment: 0)
         appendOutcome(result)
         return result
     }
 
-    private mutating func appendOutcome(_ outcome: ConsignmentOutcome) {
+    mutating func appendOutcome(_ outcome: ConsignmentOutcome) {
         var list = consignmentOutcomes
         list.append(outcome)
         if list.count > ConsignmentOutcome.retained { list.removeFirst(list.count - ConsignmentOutcome.retained) }
@@ -413,13 +388,9 @@ extension GameState {
                 if position(of: shipID)?.station != nil, offer.dueAt < currentTime { throw invalid }
             }
         }
-        // Automated flights never run a hull that carries signed freight.
-        if let run = orders.active, player.ownedShips[run.ship]?.consignments.isEmpty == false {
-            switch run.instruction {
-            case .route, .standing: throw invalid
-            case .purchase: break
-            }
-        }
+        // Standing automation never runs a hull that carries signed freight.
+        if let run = orders.active, case .standing = run.instruction,
+           player.ownedShips[run.ship]?.consignments.isEmpty == false { throw invalid }
         // A signed or closed posting cannot be offered or flown again.
         let taken = seen.union(closedIDs)
         let open = board.offers.map(Consignment.id(for:)) + (activeJourney?.manifest.contract).map { [Consignment.id(for: $0)] }.orEmpty

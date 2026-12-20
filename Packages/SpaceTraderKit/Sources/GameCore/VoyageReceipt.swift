@@ -1,7 +1,10 @@
 import Foundation
 
 public struct CargoSale: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, Sendable { case contract, spot, surrender }
+    /// `through` is signed freight delivered at its buyer after one or more
+    /// legs. It is paid on the signed terms, like `contract`, but it is not
+    /// the crossing's direct job.
+    public enum Kind: String, Codable, Sendable { case contract, spot, surrender, through }
     public let basis: CargoBasis
     public let proceeds: Int
     public let kind: Kind
@@ -75,15 +78,22 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
     public var passengersLate: Bool { manifest.passengers.map { journey.arrivesAt > $0.booking.dueAt } ?? false }
     /// Both figures are portions of deliveryPayment, never additional income.
     public var passengerFare: Int {
-        manifest.passengers?.payout ?? (deliveryPayment > 0 ? manifest.passenger?.fare ?? 0 : 0)
+        manifest.passengers?.payout ?? (deliveredContract ? manifest.passenger?.fare ?? 0 : 0)
     }
     public var freightPayment: Int { deliveryPayment - passengerFare }
     /// Every committed payment on this crossing: the signed job (with any
     /// charter fare) plus public fares. A combined flight pays each once.
     public var deliveryPayment: Int {
         if manifest.sponsored { return FlightManifest.sponsorshipPay }
-        return Int(clamping: Int128(manifest.passengers?.payout ?? 0) + Int128(contractPayment))
+        return Int(clamping: Int128(manifest.passengers?.payout ?? 0) + Int128(contractPayment) + Int128(throughPayment))
     }
+    /// Signed through freight delivered at this port, each job at its own
+    /// frozen terms. A portion of `deliveryPayment` and `freightPayment`.
+    public var throughPayment: Int {
+        Int(clamping: sales.filter { $0.kind == .through }.reduce(Int128(0)) { $0 + Int128($1.proceeds) })
+    }
+    /// Jobs paid on this crossing: the direct job and any through freight.
+    public var deliveredJobs: Int { sales.filter { $0.kind == .contract || $0.kind == .through }.count }
     /// The signed job was delivered and paid on this crossing.
     public var deliveredContract: Bool { sales.contains { $0.kind == .contract } }
     /// What the job's customer paid, including any charter fare and bonus.

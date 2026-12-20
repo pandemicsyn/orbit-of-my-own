@@ -160,6 +160,11 @@ public extension FlightManifest {
     var forecastContractPayment: Int {
         Int(clamping: forecastSales.filter { $0.kind == .contract }.reduce(Int128(0)) { $0 + Int128($1.proceeds) })
     }
+    /// Signed through freight due at this destination, at its frozen terms
+    /// for the projected arrival.
+    var forecastThroughPayment: Int {
+        Int(clamping: forecastSales.filter { $0.kind == .through }.reduce(Int128(0)) { $0 + Int128($1.proceeds) })
+    }
     /// Public party fares plus any on-time bonus at the projected arrival.
     var forecastFares: Int { passengers?.payout ?? 0 }
     /// Optional spot proceeds the captain may still decline at arrival.

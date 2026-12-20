@@ -237,14 +237,30 @@ public struct VoyageLedger: Codable, Equatable, Sendable {
     // Crossings that paid both a signed job and public fares. Absent from
     // beta 22 and earlier saves, which could not combine them.
     private var sharedFlights: Int?
+    // Jobs beyond the first paid on one crossing. Absent from beta 22 and
+    // earlier saves, which delivered at most one job per flight.
+    private var stackedJobs: Int?
     public var passengerFlights: Int { publicFlights ?? 0 }
+    /// Jobs counted in `completedJobs` that shared a crossing with another job.
+    public var additionalJobs: Int { stackedJobs ?? 0 }
     public var passengersCarried: Int { peopleDelivered ?? 0 }
     public var passengerIncome: Int { earnedFares ?? 0 }
     /// Paid crossings counted in both `completedJobs` and `passengerFlights`.
     public var combinedFlights: Int { sharedFlights ?? 0 }
     /// One paid flight per crossing, however many customers it served.
     public var serviceTrips: Int {
-        Int(clamping: Int128(completedJobs) + Int128(passengerFlights) - Int128(combinedFlights))
+        Int(clamping: Int128(completedJobs) - Int128(additionalJobs) + Int128(passengerFlights) - Int128(combinedFlights))
+    }
+    /// Crossings that delivered at least one job.
+    public var jobFlights: Int { Int(clamping: Int128(completedJobs) - Int128(additionalJobs)) }
+
+    /// Every job on the crossing enters the captain's history; the crossing
+    /// itself is one paid trip however many buyers it served at this port.
+    mutating func recordJobs(_ receipt: VoyageReceipt) throws {
+        let jobs = receipt.deliveredJobs
+        guard jobs > 0 else { return }
+        completedJobs = try checkedCredits(Int128(completedJobs) + Int128(jobs))
+        if jobs > 1 { stackedJobs = try checkedCredits(Int128(additionalJobs) + Int128(jobs - 1)) }
     }
     public var paidTrips: Int { Int(clamping: Int128(serviceTrips) + Int128(otherPaidTrips ?? 0)) }
 
@@ -257,7 +273,7 @@ public struct VoyageLedger: Codable, Equatable, Sendable {
         if receipt.manifest.passengers != nil {
             publicFlights = try checkedCredits(Int128(passengerFlights) + 1)
             // The signed job on the same crossing already scored a trip.
-            if receipt.deliveredContract {
+            if receipt.deliveredJobs > 0 {
                 sharedFlights = try checkedCredits(Int128(combinedFlights) + 1)
             }
         }

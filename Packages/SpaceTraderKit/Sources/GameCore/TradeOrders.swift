@@ -65,6 +65,15 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
     public var minimumSpotProceeds: Int?
     /// No additional permission means stop at the berth and report.
     public var response: RouteResponse?
+    // Absent from beta 22 legs, which signed at most the direct job.
+    private var throughJobs: [FreightOffer]?
+    /// Ordinary jobs signed at this leg's real departure, on exactly these
+    /// reviewed terms, and carried to their buyers here or at a later stop.
+    /// Their cargo must be aboard or bought by this leg's purchases.
+    public var through: [FreightOffer] {
+        get { throughJobs ?? [] }
+        set { throughJobs = newValue.isEmpty ? nil : newValue }
+    }
 
     public var policyName: String {
         switch response { case nil: "Conservative"; case .flexible: "Flexible"; case .adaptive: "Adaptive" }
@@ -81,7 +90,7 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
         origin: StationID, destination: StationID, burn: BurnProfile, departure: GameTime,
         latestDeparture: GameTime, offer: FreightOffer? = nil, cabin: CabinReservation? = nil,
         purchases: [PurchaseLimit] = [],
-        maximumSpend: Int, fuelReserve: Int = 0, minimumSpotProceeds: Int? = nil
+        maximumSpend: Int, fuelReserve: Int = 0, minimumSpotProceeds: Int? = nil, through: [FreightOffer] = []
     ) {
         self.origin = origin
         self.destination = destination
@@ -94,6 +103,7 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
         self.maximumSpend = maximumSpend
         self.fuelReserve = fuelReserve
         self.minimumSpotProceeds = minimumSpotProceeds
+        self.through = through
     }
 
     /// Exact quote defaults. Keep spare cargo on signed jobs. A speculative
@@ -112,6 +122,11 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
             minimumSpotProceeds: spot ? plan.forecast.manifest.forecastProceeds : nil
         )
     }
+}
+
+extension ScheduledLeg {
+    /// Through jobs one departure may sign.
+    public static let maximumThroughJobs = 4
 }
 
 public enum TradeInstruction: Codable, Equatable, Sendable {
@@ -287,6 +302,21 @@ extension ScheduledLeg {
                 throw CommandRejection(.offerUnavailable, "The freight posting closes before this departure window.")
             }
         }
+        let jobs = through
+        guard jobs.count <= ScheduledLeg.maximumThroughJobs, Set(jobs.map(\.id)).count == jobs.count,
+              !jobs.contains(where: { $0.id == offer?.id }) else {
+            throw CommandRejection(.invalidState, "List each through job once, apart from the direct job.")
+        }
+        for job in jobs {
+            // Direct-only work keeps its own rules; see `throughFreightIssue`.
+            guard job.eventID == nil, job.commission == nil, job.lane.passenger == nil, job.lane.requiredHull == nil else {
+                throw CommandRejection(.offerUnavailable, "\(job.lane.name) flies direct to its buyer only.")
+            }
+            guard job.hasConsistentTerms, job.origin == origin, job.destination != origin, job.isOpen(at: departure),
+                  latestDeparture <= job.acceptUntil, departure <= job.dueAt else {
+                throw CommandRejection(.offerUnavailable, "\(job.lane.name) must be signed here before its posting closes.")
+            }
+        }
         guard maximumSpend >= 0, (0...ship.fuelCapacity).contains(fuelReserve),
               (minimumSpotProceeds ?? 0) >= 0, purchases.count <= catalog.commodities.count,
               Set(purchases.map(\.item)).count == purchases.count else {
@@ -311,7 +341,7 @@ extension ScheduledLeg {
                 throw CommandRejection(.invalidState, "Allow between one and thirty days for a retry.")
             }
         case .adaptive(let backup):
-            guard cabin == nil, offer?.lane.passenger == nil, backup.minimumNet >= 0,
+            guard cabin == nil, offer?.lane.passenger == nil, through.isEmpty, backup.minimumNet >= 0,
                   let other = alternative, other.destination != destination || other.purchases != purchases || offer != nil else {
                 throw CommandRejection(.invalidState, "Choose a different spot load without passenger commitments.")
             }
@@ -379,6 +409,10 @@ extension OrderRun {
                       flight.origin == leg.origin, flight.destination == leg.destination,
                       flight.burnProfile == leg.burn, flight.departedAt == leg.departure,
                       flight.manifest.contract == leg.offer, flight.manifest.passengers?.booking == leg.cabin,
+                      leg.through.allSatisfy({ job in
+                          let id = Consignment.id(for: job)
+                          return state.consignments.contains { $0.id == id } || state.outcome(of: id) != nil
+                      }),
                       flight.projectedArrivalFuel >= leg.fuelReserve,
                       flight.departedAt <= state.currentTime, state.currentTime < flight.arrivesAt,
                       flight.arrivesAt <= end else {
