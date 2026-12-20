@@ -90,7 +90,7 @@ struct MixedManifestTests {
         #expect(plan.forecast.net > alone.forecast.net)
 
         let before = voyage.run.state
-        let command = GameCommand.departVoyage(VoyageSelection(plan: plan), ship: voyage.run.ship)
+        let command = GameCommand.departVoyage(VoyageSelection(plan: plan, maximumFuelCost: plan.forecast.topUpCost), ship: voyage.run.ship)
         try voyage.run.send(command)
         let flight = try #require(voyage.run.state.activeJourney)
         #expect(flight.manifest == manifest)
@@ -156,7 +156,7 @@ struct MixedManifestTests {
         let carried = engine.transition(for: .carryPassengers(voyage.traveler, burn: .economy,
                                                               maximumFuelCost: cabinPlan.forecast.topUpCost, ship: ship),
                                         from: state, catalog: catalog)
-        let cabin = engine.transition(for: .departVoyage(VoyageSelection(plan: cabinPlan), ship: ship), from: state, catalog: catalog)
+        let cabin = engine.transition(for: .departVoyage(VoyageSelection(plan: cabinPlan, maximumFuelCost: cabinPlan.forecast.topUpCost), ship: ship), from: state, catalog: catalog)
         #expect(carried.result.wasAccepted && cabin.result == carried.result && cabin.state == carried.state)
         let selected = try voyage.plan(voyage.selection(offer: false, fuel: cabinPlan.forecast.topUpCost))
         #expect(selected.forecast == cabinPlan.forecast)
@@ -173,7 +173,7 @@ struct MixedManifestTests {
         #expect(sold.forecast.manifest.forecastSpotProceeds > 0)
         #expect(kept.forecast.manifest.forecastContractPayment == sold.forecast.manifest.forecastContractPayment)
         #expect(kept.forecast.manifest.forecastFares == sold.forecast.manifest.forecastFares)
-        try voyage.run.send(.departVoyage(VoyageSelection(plan: kept), ship: voyage.run.ship))
+        try voyage.run.send(.departVoyage(VoyageSelection(plan: kept, maximumFuelCost: kept.forecast.topUpCost), ship: voyage.run.ship))
         let flight = try #require(voyage.run.state.activeJourney)
         try voyage.run.send(.advanceTime(to: flight.arrivesAt))
         let receipt = try #require(voyage.run.state.ledger.latest)
@@ -274,14 +274,16 @@ struct MixedManifestTests {
         voyage.run.state.player.ownedShips[ship]?.fuel = 1
         let thirsty = try voyage.plan(voyage.selection())
         #expect(thirsty.forecast.topUpCost > 0)
+        // Re-quoting never authorizes fuel. The captain must approve it.
         var capped = VoyageSelection(plan: thirsty)
+        #expect(capped.maximumFuelCost == 0)
         capped.maximumFuelCost = thirsty.forecast.topUpCost - 1
         #expect(voyage.run.reason(.departVoyage(capped, ship: ship)) == .staleQuote)
         capped.maximumFuelCost = 0
         #expect(voyage.run.reason(.departVoyage(capped, ship: ship)) == .insufficientFuel)
         capped.maximumFuelCost = -1
         #expect(voyage.run.reason(.departVoyage(capped, ship: ship)) == .invalidQuantity)
-        try voyage.run.send(.departVoyage(VoyageSelection(plan: thirsty), ship: ship))
+        try voyage.run.send(.departVoyage(VoyageSelection(plan: thirsty, maximumFuelCost: thirsty.forecast.topUpCost), ship: ship))
         #expect(voyage.run.state.activeJourney?.manifest == thirsty.forecast.manifest)
     }
 
@@ -433,7 +435,7 @@ struct MixedManifestTests {
         let plan2 = try run.state.voyagePlan(selection, catalog: run.catalog, planner: planner)
         #expect(plan2.forecast.manifest == preview.forecast.manifest)
         let before = run.state.ledger
-        try run.send(.departVoyage(VoyageSelection(plan: plan2), ship: run.ship))
+        try run.send(.departVoyage(VoyageSelection(plan: plan2, maximumFuelCost: plan2.forecast.topUpCost), ship: run.ship))
         let flight = try #require(run.state.activeJourney)
         let offline = try run.sleep()
         try run.send(.advanceTime(to: flight.arrivesAt))
@@ -510,5 +512,219 @@ struct MixedManifestTests {
         }
         // Ceres posts the Vesta coolant job beside a Vesta cabin every seed.
         #expect(combined >= 7)
+    }
+}
+
+private let mercury = StationID(rawValue: "station.mercury-helios-forge")
+
+private extension OrderTestRun {
+    /// A gate strike at one port, published on the captain's own calendar.
+    mutating func strike(at port: StationID, cargo: CommodityID, days: Int) {
+        var calendar = WorldCalendar(epoch: now, seed: 31)
+        calendar.index = 1
+        calendar.history = [
+            WorldEvent(id: "mixed.strike", kind: .strike, scope: .station, headline: "Gate crews out",
+                       report: "Test", update: "Test", resolution: "Test", intensity: nil,
+                       announcedAt: now, startsAt: now, recoversAt: now.addingDays(days),
+                       endsAt: now.addingDays(days + 15), impacts: [MarketImpact(port, cargo)])
+        ]
+        state.world = calendar
+    }
+}
+
+/// Seed 1: a stock eight-seat Manta at Mercury. The posted foundry job
+/// and a two-person crew with two checked cases fill the six-unit hold.
+private struct ForgeVoyage {
+    var run: OrderTestRun
+    let job: FreightOffer
+    let crew: CabinReservation
+
+    init() throws {
+        var start = try OrderTestRun(seed: 1)
+        let manta = try #require(start.catalog.hulls[ShipHullID(rawValue: "hull.manta")])
+        start.state.player.currentStation = mercury
+        start.state.player.ownedShips[start.ship] = manta.stockShip(id: start.ship, serial: 1)
+        start.state.board = .posted(for: start.state, catalog: start.catalog)
+        let posted = try #require(start.state.board.offers.first { $0.lane.id.rawValue == "foundry-manifests" })
+        #expect(posted.commission == nil && posted.eventID == nil && !posted.lane.exclusiveCabin)
+        let gate = try #require(start.state.passengerOffers(catalog: start.catalog).first { $0.id == posted.destination })
+        let party = try #require(gate.parties.first { $0.seats > 1 && $0.baggage > 1 && $0.canBoard(at: start.now) })
+        crew = try #require(gate.reserving([party.id]))
+        job = posted
+        run = start
+    }
+
+    var selection: VoyageSelection {
+        VoyageSelection(destination: job.destination, burn: .economy, offer: job, cabin: crew)
+    }
+
+    func plan(_ selection: VoyageSelection, buying: [CommodityID: Int] = [:]) throws -> LoadPlan {
+        try run.state.voyagePlan(selection, buying: buying, catalog: run.catalog, planner: planner)
+    }
+
+    mutating func loadJob() throws {
+        try run.send(.buy(commodity: job.commodity, quantity: job.quantity, station: mercury, ship: run.ship))
+    }
+}
+
+extension MixedManifestTests {
+    @Test func theCaptainsSpareCargoChoiceSurvivesExactLoadsEmptyHoldsAndLaterPurchases() throws {
+        var voyage = try PipitVoyage()
+        try voyage.loadJobCargo()
+        #expect(voyage.run.state.player.boardedShip?.cargo == [water: voyage.job.quantity])
+        for choice in [SpareCargoDisposition.keep, .sell] {
+            var chosen = voyage.selection()
+            chosen.spareCargo = choice
+            // The job takes every unit. The manifest stays canonical.
+            let plan = try voyage.plan(chosen)
+            #expect(plan.spareCargo == choice && plan.forecast.manifest.keepExtras == nil)
+            let reopened = VoyageSelection(plan: plan)
+            #expect(reopened.spareCargo == choice && reopened.keepSpareCargo == (choice == .keep))
+            // Goods bought after reopening the draft follow the same choice.
+            var later = voyage.run
+            try later.send(.buy(commodity: water, quantity: 2, station: ceres, ship: later.ship))
+            let extra = try later.state.voyagePlan(reopened, catalog: later.catalog, planner: planner)
+            #expect(extra.spareCargo == choice)
+            if choice == .keep {
+                #expect(extra.forecast.manifest.keepExtras == true && extra.forecast.manifest.forecastSpotProceeds == 0)
+            } else {
+                #expect(extra.forecast.manifest.keepExtras == nil && extra.forecast.manifest.forecastSpotProceeds > 0)
+            }
+            let encoded = try JSONDecoder().decode(VoyageSelection.self, from: JSONEncoder().encode(reopened))
+            #expect(encoded == reopened)
+        }
+        // An empty hold keeps an explicit sale (or keep) through the round trip.
+        var empty = try PipitVoyage()
+        let aboard = try #require(empty.run.state.player.boardedShip?.cargo[water])
+        try empty.run.send(.sell(commodity: water, quantity: aboard, station: ceres, ship: empty.run.ship))
+        #expect(empty.run.state.player.boardedShip?.cargo.isEmpty == true)
+        var manifests: [FlightManifest] = []
+        for choice in [SpareCargoDisposition.sell, .keep] {
+            var cabinOnly = empty.selection(offer: false)
+            cabinOnly.spareCargo = choice
+            let plan = try empty.plan(cabinOnly)
+            #expect(plan.spareCargo == choice && VoyageSelection(plan: plan).spareCargo == choice)
+            #expect(plan.forecast.manifest.keepExtras == nil)
+            manifests.append(plan.forecast.manifest)
+            var stocked = empty.run
+            try stocked.send(.buy(commodity: water, quantity: 2, station: ceres, ship: stocked.ship))
+            let later = try stocked.state.voyagePlan(VoyageSelection(plan: plan), catalog: stocked.catalog, planner: planner)
+            #expect((later.forecast.manifest.forecastSpotProceeds > 0) == (choice == .sell))
+        }
+        #expect(manifests[0] == manifests[1])
+        // Existing desks keep their own dispositions.
+        let desk = FreightDesk(state: voyage.run.state, catalog: voyage.run.catalog, planner: planner, windows: false)
+        #expect(desk.jobs.compactMap(\.best).allSatisfy { $0.spareCargo == .sell })
+        let cabin = PassengerDesk(state: voyage.run.state, catalog: voyage.run.catalog, planner: planner)
+        #expect(try cabin.plan(voyage.traveler, departing: voyage.run.now, burn: .economy).spareCargo == .keep)
+    }
+
+    @Test func fuelIsPricedBeforeAuthorizationAndOnlyAReadyPlanLaunches() throws {
+        var voyage = try PipitVoyage()
+        let ship = voyage.run.ship
+        let preview = try voyage.plan(voyage.selection(), buying: [water: voyage.missing])
+        #expect(preview.cashAfterPurchases == voyage.run.state.player.credits - preview.cost)
+        try voyage.loadJobCargo()
+        let fueled = try voyage.plan(voyage.selection(fuel: 0))
+        #expect(fueled.forecast.topUpCost == 0 && fueled.readiness(maximumFuelCost: 0) == .ready)
+        #expect(fueled.cashAfterPurchases == voyage.run.state.player.credits)
+        voyage.run.state.player.ownedShips[ship]?.fuel = 1
+        // A zero authorization still prices the top-up instead of refusing.
+        let plan = try voyage.plan(voyage.selection(fuel: 0))
+        let topUp = plan.forecast.topUpCost
+        #expect(topUp > 0 && topUp <= plan.cashAfterPurchases)
+        #expect(try voyage.plan(voyage.selection(fuel: topUp)) == plan)
+        let expected: [(Int, VoyageReadiness)] = [
+            (0, .needsFuelAuthorization(topUpCost: topUp)), (topUp - 1, .needsFuelAuthorization(topUpCost: topUp)),
+            (topUp, .ready), (topUp + 1, .ready),
+        ]
+        for (cap, readiness) in expected {
+            #expect(plan.readiness(maximumFuelCost: cap) == readiness)
+            let command = GameCommand.departVoyage(VoyageSelection(plan: plan, maximumFuelCost: cap), ship: ship)
+            let reply = engine.transition(for: command, from: voyage.run.state, catalog: voyage.run.catalog)
+            #expect(reply.result.wasAccepted == (readiness == .ready))
+            if readiness != .ready { #expect(reply.state == voyage.run.state) }
+            if readiness == .ready {
+                #expect(reply.state.activeJourney?.manifest == plan.forecast.manifest)
+                #expect(reply.state.player.credits == voyage.run.state.player.credits - topUp)
+            }
+        }
+        // Missing credits are reported ahead of any authorization.
+        let short = LoadPlan(purchases: plan.purchases, forecast: plan.forecast, affordable: false,
+                             spareCargo: plan.spareCargo, cashAfterPurchases: topUp - 1)
+        #expect(short.readiness(maximumFuelCost: 0) == .needsCredits(shortfall: 1))
+        #expect(short.readiness(maximumFuelCost: topUp) == .needsCredits(shortfall: 1))
+    }
+
+    @Test func aMantaFliesAnOrdinaryJobWithACrewAndTheirBagsInOneFullHold() throws {
+        var forge = try ForgeVoyage()
+        let catalog = forge.run.catalog
+        let preview = try forge.plan(forge.selection, buying: [forge.job.commodity: forge.job.quantity])
+        #expect(preview.forecast.manifest.isCombined && preview.forecast.manifest.passengerCount == forge.crew.seats)
+        #expect(forge.crew.seats > 1 && preview.forecast.manifest.sealedUnits == forge.crew.baggage)
+        try forge.loadJob()
+        let ship = try #require(forge.run.state.player.boardedShip)
+        #expect(try catalog.stowage(of: ship).generalFree == forge.crew.baggage)
+        let plan = try forge.plan(forge.selection)
+        #expect(plan.forecast.manifest == preview.forecast.manifest)
+        // Seats and bags add mass to the same loaded burn.
+        let alone = try forge.plan(VoyageSelection(destination: forge.job.destination, burn: .economy, offer: forge.job))
+        #expect(plan.forecast.quote.fuelRequired > alone.forecast.quote.fuelRequired)
+        let before = forge.run.state
+        let authorized = VoyageSelection(plan: plan, maximumFuelCost: plan.forecast.topUpCost)
+        #expect(plan.readiness(maximumFuelCost: authorized.maximumFuelCost) == .ready)
+        try forge.run.send(.departVoyage(authorized, ship: forge.run.ship))
+        let flight = try #require(forge.run.state.activeJourney)
+        #expect(try forge.run.state.restored(in: catalog) == forge.run.state)
+        let offline = try forge.run.sleep()
+        try forge.run.send(.advanceTime(to: flight.arrivesAt))
+        #expect(offline.state == forge.run.state)
+        let state = forge.run.state
+        let receipt = try #require(state.ledger.latest)
+        #expect(receipt.contractPayment == forge.job.payout(at: flight.arrivesAt))
+        #expect(receipt.passengerFare == forge.crew.payout(at: flight.arrivesAt) && receipt.passengerFare > 0)
+        #expect(receipt.deliveryPayment == receipt.contractPayment + receipt.passengerFare)
+        #expect(receipt.realizedNet == plan.forecast.net && receipt.remaining.isEmpty)
+        #expect(state.ledger.passengersCarried == before.ledger.passengersCarried + forge.crew.seats)
+        #expect(state.ledger.paidTrips == before.ledger.paidTrips + 1 && state.ledger.combinedFlights == 1)
+        // Both applicable endorsements see this one successful crossing.
+        #expect(state.qualifyingRuns(.passenger, in: catalog) == before.qualifyingRuns(.passenger, in: catalog) + 1)
+        #expect(state.captain?.work[forge.job.lane.id]?.count == 1)
+        #expect(try forge.run.sleep(86_400 * 10).state.ledger == state.ledger)
+    }
+
+    @Test func aDockStrikeLimitsCheckedBagsAndAStrikeAtTheNextPostingClosesTheJob() throws {
+        var forge = try ForgeVoyage()
+        try forge.loadJob()
+        let ship = forge.run.ship
+        _ = try forge.plan(forge.selection)
+        let other = try #require(forge.run.catalog.commodities.keys.sorted { $0.rawValue < $1.rawValue }
+            .first { $0 != forge.job.commodity })
+        var gate = forge.run
+        gate.strike(at: mercury, cargo: other, days: 30)
+        #expect(gate.state.passengerBaggageLimit(at: gate.now, catalog: gate.catalog) == 1)
+        let selection = VoyageSelection(destination: forge.job.destination, burn: .economy, offer: forge.job,
+                                        cabin: forge.crew, maximumFuelCost: 50_000)
+        #expect(refusal { try gate.state.voyagePlan(selection, catalog: gate.catalog, planner: planner) }?.reason == .offerUnavailable)
+        #expect(gate.reason(.departVoyage(selection, ship: ship)) == .offerUnavailable)
+        // The job is unaffected and still flies alone through the strike.
+        var jobOnly = selection
+        jobOnly.cabin = nil
+        _ = try gate.state.voyagePlan(jobOnly, catalog: gate.catalog, planner: planner)
+        // A strike on the job's own goods keeps it off the next posting.
+        var closed = forge.run
+        closed.strike(at: mercury, cargo: forge.job.commodity, days: 200)
+        let posted = try #require(closed.state.board.postedAt)
+        try closed.send(.advanceTime(to: GameTime(elapsedSeconds: posted.elapsedSeconds + FreightBoard.interval)))
+        #expect(closed.state.board.postedAt != posted)
+        #expect(!closed.state.board.offers.contains { $0.lane.id == forge.job.lane.id })
+        guard case .rejected(let issue) = engine.transition(for: .departVoyage(jobOnly, ship: ship),
+                                                            from: closed.state, catalog: closed.catalog).result else {
+            Issue.record("A job closed by the strike launched.")
+            return
+        }
+        #expect(issue.reason == .offerUnavailable && issue.message.contains(forge.job.lane.name))
+        #expect(closed.reason(.departVoyage(jobOnly, ship: ship)) == .offerUnavailable)
+        #expect(closed.state.player.boardedShip?.cargo[forge.job.commodity] == forge.job.quantity)
     }
 }

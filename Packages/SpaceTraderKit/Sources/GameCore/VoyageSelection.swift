@@ -21,30 +21,40 @@ public struct VoyageSelection: Codable, Equatable, Sendable {
     public var offer: FreightOffer?
     /// Whole parties from today's published cabin board.
     public var cabin: CabinReservation?
-    /// Keep cargo outside the job aboard at arrival. False forecasts a sale
-    /// of the whole spare hold at the projected bids. Nothing sells itself.
-    public var keepSpareCargo: Bool
-    /// The most the captain authorizes for propellant at departure. Zero
-    /// means the tank must already hold the burn.
+    /// What happens to cargo outside the job at arrival. The captain's
+    /// choice, kept as chosen even while nothing spare is aboard.
+    public var spareCargo: SpareCargoDisposition
+    /// The most the captain has explicitly authorized for propellant at
+    /// departure. Zero means the tank must already hold the burn. A preview
+    /// never raises it; see `LoadPlan.readiness(maximumFuelCost:)`.
     public var maximumFuelCost: Int
 
+    public var keepSpareCargo: Bool {
+        get { spareCargo.keepsAboard }
+        set { spareCargo = newValue ? .keep : .sell }
+    }
+
     public init(destination: StationID, burn: BurnProfile, offer: FreightOffer? = nil,
-                cabin: CabinReservation? = nil, keepSpareCargo: Bool = true, maximumFuelCost: Int = 0) {
+                cabin: CabinReservation? = nil, spareCargo: SpareCargoDisposition = .keep, maximumFuelCost: Int = 0) {
         self.destination = destination
         self.burn = burn
         self.offer = offer
         self.cabin = cabin
-        self.keepSpareCargo = keepSpareCargo
+        self.spareCargo = spareCargo
         self.maximumFuelCost = maximumFuelCost
     }
 
-    /// Fly exactly the previewed plan, authorizing at most its top-up.
-    public init(plan: LoadPlan, maximumFuelCost: Int? = nil) {
+    public init(destination: StationID, burn: BurnProfile, offer: FreightOffer? = nil,
+                cabin: CabinReservation? = nil, keepSpareCargo: Bool, maximumFuelCost: Int = 0) {
+        self.init(destination: destination, burn: burn, offer: offer, cabin: cabin,
+                  spareCargo: keepSpareCargo ? .keep : .sell, maximumFuelCost: maximumFuelCost)
+    }
+
+    /// The previewed plan's job, parties, burn and disposition. Fuel is not
+    /// authorized here: pass the amount the captain approved, if any.
+    public init(plan: LoadPlan, maximumFuelCost: Int = 0) {
         self.init(destination: plan.destination, burn: plan.forecast.quote.burnProfile, offer: plan.offer,
-                  // With nothing spare aboard, keeping and selling forecast alike.
-                  cabin: plan.cabin,
-                  keepSpareCargo: plan.forecast.manifest.keepExtras == true || plan.forecast.manifest.cargo.isEmpty,
-                  maximumFuelCost: maximumFuelCost ?? plan.forecast.topUpCost)
+                  cabin: plan.cabin, spareCargo: plan.spareCargo, maximumFuelCost: maximumFuelCost)
     }
 
     /// A cheap structural check before quoting, for explaining a conflict
@@ -93,6 +103,44 @@ public struct VoyageSelection: Codable, Equatable, Sendable {
     }
 }
 
+/// The captain's instruction for goods outside the job. A forecast prices
+/// it; a manual flight never sells by itself. New dispositions (such as
+/// selling chosen quantities) extend this type and `keepsAboard`'s callers.
+public enum SpareCargoDisposition: Codable, Equatable, Sendable {
+    /// Keep every spare unit aboard at arrival.
+    case keep
+    /// Forecast a sale of the whole spare hold at the projected bids.
+    case sell
+
+    /// The single mapping into the forecast's warehouse projection.
+    var keepsAboard: Bool { self == .keep }
+}
+
+/// Whether a priced plan can launch as authorized. The first unmet
+/// condition is reported; `.ready` is the only state the launch accepts.
+public enum VoyageReadiness: Equatable, Sendable {
+    case ready
+    /// The loaded burn needs more propellant than the tank holds.
+    case beyondTankRange(fuelRequired: Int)
+    /// Cash after the plan's purchases does not cover the top-up.
+    case needsCredits(shortfall: Int)
+    /// The top-up exceeds the captain's authorized fuel spend.
+    case needsFuelAuthorization(topUpCost: Int)
+}
+
+public extension LoadPlan {
+    /// Compare the priced top-up with an explicit authorization. A zero
+    /// authorization is ready only when no propellant must be bought.
+    func readiness(maximumFuelCost: Int) -> VoyageReadiness {
+        let quote = forecast.quote
+        guard quote.withinTank else { return .beyondTankRange(fuelRequired: quote.fuelRequired) }
+        let topUp = forecast.topUpCost
+        if topUp > cashAfterPurchases { return .needsCredits(shortfall: topUp - cashAfterPurchases) }
+        if topUp > max(0, maximumFuelCost) { return .needsFuelAuthorization(topUpCost: topUp) }
+        return .ready
+    }
+}
+
 public extension FreightLane {
     /// A private charter guest books the whole cabin. Their agreed fare
     /// and request never share a flight with public parties.
@@ -124,8 +172,12 @@ public extension FlightManifest {
 public extension GameState {
     /// The authoritative preview for a selection. It buys `buying` on a copy
     /// first, quotes the loaded hull with every seat and bag, and forecasts
-    /// with the same routine the launch command uses. Throws the same
-    /// rejection the launch would, including a closed job or changed cabin.
+    /// with the same routine the launch command uses. It throws the launch's
+    /// rejections for the job, parties, ports, hold and deadlines.
+    ///
+    /// Fuel is priced, not authorized: `maximumFuelCost` never gates the
+    /// preview. Call `readiness(maximumFuelCost:)` on the result to learn
+    /// whether the captain must authorize the top-up or find more credits.
     func voyagePlan(
         _ selection: VoyageSelection, departing: GameTime? = nil, buying: [CommodityID: Int] = [:],
         catalog: GameCatalog,
@@ -143,7 +195,7 @@ public extension GameState {
         var arrivals: [SpotArrival: MarketState]?
         return try loadPlan(
             departing: departure, to: selection.destination, burn: selection.burn, buying: buying,
-            offer: selection.offer, cabin: selection.cabin, keepCargo: selection.keepSpareCargo,
+            offer: selection.offer, cabin: selection.cabin, spareCargo: selection.spareCargo,
             catalog: catalog, planner: planner, spotArrivals: &arrivals
         )
     }
@@ -171,7 +223,7 @@ extension CoreLoopCommandHandler {
         return try depart(
             to: selection.destination, burn: selection.burn, ship: id, offer: offer, cabin: selection.cabin,
             fuelLimit: selection.maximumFuelCost > 0 ? selection.maximumFuelCost : nil,
-            keepCargo: selection.keepSpareCargo, in: &state, catalog: catalog
+            keepCargo: selection.spareCargo.keepsAboard, in: &state, catalog: catalog
         )
     }
 }

@@ -7,6 +7,11 @@ public struct LoadPlan: Equatable, Sendable {
     public let purchases: [OrderQuote]
     public let forecast: VoyageForecast
     public let affordable: Bool
+    /// The disposition this forecast was priced with. It is the captain's
+    /// choice, kept even when nothing spare is aboard right now.
+    public let spareCargo: SpareCargoDisposition
+    /// Cash after `purchases` and before any propellant.
+    public let cashAfterPurchases: Int
     public var destination: StationID { StationID(rawValue: forecast.quote.destination.rawValue) }
     public var offer: FreightOffer? { forecast.manifest.contract }
     public var cabin: CabinReservation? { forecast.manifest.passengers?.booking }
@@ -77,14 +82,15 @@ public extension GameState {
     ) throws -> LoadPlan {
         try loadPlan(departing: GameTime(elapsedSeconds: flight.departureElapsedSeconds),
                      to: StationID(rawValue: flight.destination.rawValue), burn: flight.burnProfile,
-                     buying: buying, offer: offer, catalog: catalog, planner: planner, spotArrivals: &spotArrivals)
+                     buying: buying, offer: offer, spareCargo: .sell, catalog: catalog, planner: planner,
+                     spotArrivals: &spotArrivals)
     }
 
     /// Every load preview, single or combined, prices through here. Cabin
     /// parties add their seats and checked bags to the loaded drive.
     internal func loadPlan(
         departing departure: GameTime, to destination: StationID, burn: BurnProfile, buying: [CommodityID: Int],
-        offer: FreightOffer?, cabin: CabinReservation? = nil, keepCargo: Bool = false,
+        offer: FreightOffer?, cabin: CabinReservation? = nil, spareCargo: SpareCargoDisposition,
         catalog: GameCatalog, planner: GameTransferPlanner, spotArrivals: inout [SpotArrival: MarketState]?
     ) throws -> LoadPlan {
         guard let port = player.currentStation, let active = player.activeShip else { throw CommandRejection(.wrongStation, "Dock before loading.") }
@@ -101,10 +107,12 @@ public extension GameState {
             ship: active, state: loaded, catalog: catalog,
             departure: departure, searchForWindow: false, cabin: cabin
         )
-        let projection = try loaded.forecast(actual, catalog: catalog, offer: offer, cabin: cabin, keepCargo: keepCargo,
-                                             spotArrivals: &spotArrivals)
+        let projection = try loaded.forecast(actual, catalog: catalog, offer: offer, cabin: cabin,
+                                             keepCargo: spareCargo.keepsAboard, spotArrivals: &spotArrivals)
         if let issue = projection.contractIssue { throw issue }
-        return LoadPlan(purchases: purchases, forecast: projection, affordable: actual.withinTank && projection.topUpCost <= loaded.player.credits)
+        return LoadPlan(purchases: purchases, forecast: projection,
+                        affordable: actual.withinTank && projection.topUpCost <= loaded.player.credits,
+                        spareCargo: spareCargo, cashAfterPurchases: loaded.player.credits)
     }
 }
 
