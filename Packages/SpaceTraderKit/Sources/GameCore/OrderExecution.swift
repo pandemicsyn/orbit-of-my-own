@@ -39,10 +39,11 @@ extension CoreLoopCommandHandler {
             guard forecast.currentTime <= state.currentTime.addingDays(TradeInstruction.maximumRouteDays) else {
                 throw CommandRejection(.invalidState, "The itinerary is beyond the planning horizon.")
             }
-            // A conservative leg due now would stop the moment it is approved.
-            // Name the limit instead. A captain who authorized a wait or a
-            // backup keeps that choice, and later legs remain estimates.
-            if let first = legs.first, first.response == nil, first.departure == state.currentTime {
+            // A leg due now with no room to wait would stop the moment it is
+            // approved. Name the limit instead. A captain who authorized a
+            // real wait or a backup keeps that choice. Later legs are estimates.
+            if let first = legs.first, first.departure == state.currentTime,
+               first.response == nil || (first.alternative == nil && first.departureWait == 0) {
                 var trial = state
                 do {
                     try dispatch(first, ship: ship, in: &trial, catalog: catalog, enforceLimits: true)

@@ -67,6 +67,14 @@ public struct RouteReview: Sendable {
     /// Nil from the first leg that could not be quoted.
     public let projections: [LegProjection?]
     public let conflicts: [RouteConflict]
+    let start: ReviewStart?
+
+    init(legs: [ScheduledLeg], projections: [LegProjection?], conflicts: [RouteConflict], start: ReviewStart? = nil) {
+        self.legs = legs
+        self.projections = projections
+        self.conflicts = conflicts
+        self.start = start
+    }
 
     public var blocking: [RouteConflict] { conflicts.filter(\.blocking) }
     public var approvable: Bool { !legs.isEmpty && blocking.isEmpty && projections.allSatisfy { $0 != nil } }
@@ -84,8 +92,27 @@ public struct RouteReview: Sendable {
     }
 }
 
+public extension ScheduledLeg {
+    /// How long a flexible leg may hold its departure for better terms:
+    /// its approved days, cut short by its own latest departure. Zero
+    /// means a tripped limit stops the leg at once.
+    var departureWait: Int64 {
+        guard case .flexible(let days) = response else { return 0 }
+        let end = min(departure.addingDays(days), latestDeparture)
+        return max(0, end.elapsedSeconds - departure.elapsedSeconds)
+    }
+}
+
 public extension GameTransferPlanner {
-    func review(_ legs: [ScheduledLeg], from state: GameState, catalog: GameCatalog) -> RouteReview {
+    /// Project every leg in order and name each limit it would trip.
+    /// `reusing` skips the orbital and market work when only caps,
+    /// ceilings, floors or the wait length changed since that review.
+    func review(_ legs: [ScheduledLeg], from state: GameState, catalog: GameCatalog,
+                reusing earlier: RouteReview? = nil) -> RouteReview {
+        let cached = earlier.flatMap { old in
+            old.start == ReviewStart(state) && old.legs.count == legs.count &&
+                zip(old.legs, legs).allSatisfy { $0.quotesLike($1) } ? old.projections : nil
+        }
         var conflicts: [RouteConflict] = []
         var projections: [LegProjection?] = []
         var start: GameState? = state
@@ -95,8 +122,15 @@ public extension GameTransferPlanner {
                 continue
             }
             do {
-                let quote = try project(leg, from: from, catalog: catalog)
+                let quote: LegProjection
+                if let known = cached?[index], let ship = from.player.boardedShip {
+                    try leg.check(for: ship, catalog: catalog)
+                    quote = known
+                } else {
+                    quote = try project(leg, from: from, catalog: catalog)
+                }
                 projections.append(quote)
+                conflicts += backupConflicts(leg, index: index, from: from, catalog: catalog)
                 conflicts += limitConflicts(leg, index: index, quote: quote, from: from, catalog: catalog)
                 start = quote.arrival
             } catch {
@@ -106,43 +140,62 @@ public extension GameTransferPlanner {
                 start = nil
             }
         }
-        return RouteReview(legs: legs, projections: projections, conflicts: conflicts)
+        return RouteReview(legs: legs, projections: projections, conflicts: conflicts, start: ReviewStart(state))
+    }
+
+    /// Approval rejects an adaptive leg that cannot load or quote its
+    /// backup. Say so before the captain presses Approve.
+    private func backupConflicts(_ leg: ScheduledLeg, index: Int, from state: GameState,
+                                 catalog: GameCatalog) -> [RouteConflict] {
+        guard let other = leg.alternative else { return [] }
+        let message: String
+        if state.player.boardedShip?.cargo.isEmpty != true {
+            message = "Adaptive departures need an empty hold before loading. Choose another response."
+        } else {
+            do {
+                _ = try project(other, from: state, catalog: catalog)
+                return []
+            } catch {
+                message = "Backup · " + ((error as? CommandRejection)?.message ?? "Cannot quote the backup load.")
+            }
+        }
+        return [RouteConflict(leg: index, port: leg.origin, limit: .backup(message), outcome: .stops)]
     }
 
     private func limitConflicts(_ leg: ScheduledLeg, index: Int, quote: LegProjection, from state: GameState,
                                 catalog: GameCatalog) -> [RouteConflict] {
-        var before: [RouteConflict.Limit] = []
+        var limits: [RouteConflict.Limit] = []
         if quote.spend > leg.maximumSpend {
-            before.append(.spendCap(required: quote.spend, approved: leg.maximumSpend))
+            limits.append(.spendCap(required: quote.spend, approved: leg.maximumSpend))
         }
         for buy in leg.purchases {
             if let order = quote.purchases.first(where: { $0.commodity == buy.item }), order.lastUnitPrice > buy.unitCeiling {
-                before.append(.unitCeiling(buy.item, quoted: order.lastUnitPrice, approved: buy.unitCeiling))
+                limits.append(.unitCeiling(buy.item, quoted: order.lastUnitPrice, approved: buy.unitCeiling))
             }
         }
-        var result: [RouteConflict] = []
-        if !before.isEmpty {
-            let outcome: RouteConflict.Outcome
-            switch leg.response {
-            case nil: outcome = .stops
-            case .flexible(let days): outcome = .waits(days: days)
-            case .adaptive:
-                if let issue = backupIssue(leg, from: state, catalog: catalog) {
-                    result.append(RouteConflict(leg: index, port: leg.origin, limit: .backup(issue), outcome: .stops))
-                    outcome = .stops
-                } else {
-                    outcome = .usesBackup
-                }
-            }
-            result += before.map { RouteConflict(leg: index, port: leg.origin, limit: $0, outcome: outcome) }
-        }
+        // The launch checks the expected bids against the floor before it
+        // spends anything, so a short floor holds the ship at its origin.
         if let floor = leg.minimumSpotProceeds, quote.spotProceeds < floor {
-            let outcome: RouteConflict.Outcome
-            if case .flexible(let days) = leg.response { outcome = .waits(days: days) } else { outcome = .stops }
-            result.append(RouteConflict(leg: index, port: leg.destination,
-                                        limit: .saleFloor(expected: quote.spotProceeds, approved: floor), outcome: outcome))
+            limits.append(.saleFloor(expected: quote.spotProceeds, approved: floor))
         }
-        return result
+        guard !limits.isEmpty else { return [] }
+        var result: [RouteConflict] = []
+        let outcome: RouteConflict.Outcome
+        switch leg.response {
+        case nil: outcome = .stops
+        case .flexible:
+            let wait = leg.departureWait
+            let day = CoreLoopCommandHandler.gameDaySeconds
+            outcome = wait > 0 ? .waits(days: Int((wait + day - 1) / day)) : .stops
+        case .adaptive:
+            if let issue = backupIssue(leg, from: state, catalog: catalog) {
+                result.append(RouteConflict(leg: index, port: leg.origin, limit: .backup(issue), outcome: .stops))
+                outcome = .stops
+            } else {
+                outcome = .usesBackup
+            }
+        }
+        return result + limits.map { RouteConflict(leg: index, port: leg.origin, limit: $0, outcome: outcome) }
     }
 
     private func backupIssue(_ leg: ScheduledLeg, from state: GameState, catalog: GameCatalog) -> String? {
@@ -157,6 +210,43 @@ public extension GameTransferPlanner {
     }
 }
 
+/// Enough of the starting state to know whether cached projections still
+/// apply: the berth, clock, wallet, tank and hold.
+struct ReviewStart: Equatable, Sendable {
+    let time: GameTime
+    let port: StationID?
+    let credits: Int
+    let ship: ShipState?
+
+    init(_ state: GameState) {
+        time = state.currentTime
+        port = state.player.currentStation
+        credits = state.player.credits
+        ship = state.player.boardedShip
+    }
+}
+
+private extension ScheduledLeg {
+    /// Same flight, load and sale choice. Limits and wait length differ.
+    func quotesLike(_ other: ScheduledLeg) -> Bool {
+        func plain(_ leg: ScheduledLeg) -> ScheduledLeg {
+            var leg = leg
+            leg.maximumSpend = 0
+            for index in leg.purchases.indices { leg.purchases[index].unitCeiling = 1 }
+            leg.minimumSpotProceeds = leg.minimumSpotProceeds.map { _ in 0 }
+            if case .flexible = leg.response { leg.response = .flexible(days: 1) }
+            if case .adaptive(var load) = leg.response {
+                load.purchase.unitCeiling = 1
+                load.minimumNet = 0
+                load.minimumProceeds = 0
+                leg.response = .adaptive(load)
+            }
+            return leg
+        }
+        return plain(self) == plain(other)
+    }
+}
+
 /// A difference between the stopped instruction and what the captain is
 /// asked to approve again. Every one is shown before fresh authorization.
 public struct RouteChange: Equatable, Sendable {
@@ -164,8 +254,11 @@ public struct RouteChange: Equatable, Sendable {
         case departureMoved(from: GameTime, to: GameTime)
         /// The same posting was revised. Payout at its due date.
         case termsChanged(from: Int, to: Int)
-        /// The job is gone. The leg cannot fly as approved.
+        /// The job is gone or its customer closed. The leg cannot fly as approved.
         case jobWithdrawn(String)
+        /// The job is still posted, but this departure is past its signing
+        /// cutoff or the approved latest departure for the deadline.
+        case jobLapsed(String)
         /// The passengers can no longer board this departure.
         case cabinUnavailable
         /// Goods already in the hold when the route resumes. Never sold
@@ -176,12 +269,20 @@ public struct RouteChange: Equatable, Sendable {
     public let leg: Int
     public let kind: Kind
 
+    /// A job the captain can release to keep the rest of the leg.
+    public var releasesJob: Bool {
+        switch kind {
+        case .jobWithdrawn, .jobLapsed: true
+        default: false
+        }
+    }
+
     /// Release a commitment that can no longer be honored, keeping the
     /// rest of the leg so the route still reaches its later ports. Goods
     /// bought only for a withdrawn job are no longer purchased.
     public func repair(_ step: inout ScheduledLeg) -> Bool {
         switch kind {
-        case .jobWithdrawn:
+        case .jobWithdrawn, .jobLapsed:
             guard let offer = step.offer else { return false }
             step.offer = nil
             step.purchases.removeAll { $0.item == offer.commodity }
@@ -247,7 +348,22 @@ public extension GameTransferPlanner {
             }
             if leg.latestDeparture < leg.departure, leg.offer == nil, leg.cabin == nil { leg.latestDeparture = leg.departure }
             legs[index] = leg
-            start = start.flatMap { try? project(leg, from: $0, catalog: catalog).arrival }
+            guard let from = start else { continue }
+            do {
+                start = try project(leg, from: from, catalog: catalog).arrival
+            } catch {
+                start = nil
+                // A later port's board is only known from published news.
+                // Offer the same release when its posting is not there.
+                let issue = (error as? CommandRejection)?.reason
+                if let offer = leg.offer, !changes.contains(where: { $0.leg == index && $0.releasesJob }) {
+                    if issue == .offerUnavailable {
+                        changes.append(RouteChange(leg: index, kind: .jobWithdrawn(offer.lane.name)))
+                    } else if issue == .deadlineMissed {
+                        changes.append(RouteChange(leg: index, kind: .jobLapsed(offer.lane.name)))
+                    }
+                }
+            }
         }
         return RouteRecovery(completed: completed, total: total, legs: legs, changes: changes,
                              review: review(legs, from: state, catalog: catalog))
@@ -260,8 +376,13 @@ public extension GameTransferPlanner {
         var leg = leg
         if let old = leg.offer {
             let current = state.board.uniqueOffer(old.id)
-            if let current, current.matches(old) {
-                // Unchanged.
+            if state.closedCustomer(for: old.lane, catalog: catalog) != nil ||
+                state.settlementWithdrawal(old.lane, catalog: catalog) != nil {
+                changes.append(RouteChange(leg: index, kind: .jobWithdrawn(old.lane.name)))
+            } else if let current, current.matches(old) {
+                if !current.isOpen(at: leg.departure) || leg.departure > leg.latestDeparture {
+                    changes.append(RouteChange(leg: index, kind: .jobLapsed(old.lane.name)))
+                }
             } else if let current, current.origin == old.origin, current.destination == old.destination,
                       current.commodity == old.commodity, current.quantity == old.quantity,
                       current.isOpen(at: leg.departure) {

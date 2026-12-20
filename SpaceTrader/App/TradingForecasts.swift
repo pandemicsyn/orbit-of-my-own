@@ -56,7 +56,11 @@ final class TradingForecasts {
         if let sold, sold.journey == journey { return sold.advice }
         let result = preview()
         guard result.result.wasAccepted else {
-            return OnwardAdvice(keeping: [], state: state, catalog: catalog, selling: [])
+            // No sale to compare. Keep the kept-hold advice and remember
+            // the refusal so redraws don't preview the same sale again.
+            let failed = OnwardAdvice(keeping: advice.keeping.candidates, state: state, catalog: catalog)
+            sold = (journey, failed)
+            return failed
         }
         let desk = FreightDesk(state: result.state, catalog: catalog, planner: planner)
         let advice = freight.onward(using: jobs, selling: desk, keeping: self.advice.keeping.candidates)

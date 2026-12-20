@@ -30,9 +30,10 @@ struct FlightOrderDesk: View {
             DockRule()
             footer
         }
-        .onChange(of: route.instruction, initial: true) {
+        .onChange(of: ReviewKey(route), initial: true) {
             guard case .route(let legs) = route.instruction, let start = route.rows.first?.start else { return }
-            review = step.planner.review(legs, from: start, catalog: catalog)
+            // A limit edit reuses the projections. A new load or burn requotes.
+            review = step.planner.review(legs, from: start, catalog: catalog, reusing: review)
         }
     }
 
@@ -78,7 +79,12 @@ struct FlightOrderDesk: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("orders.leg.\(index)")
-                ForEach(Array((review?.conflicts(on: index) ?? []).enumerated()), id: \.offset) { _, conflict in
+                // The editor already explains why the current leg has no quote.
+                let shown = (review?.conflicts(on: index) ?? []).filter {
+                    if case .unavailable = $0.limit { return !(current && draft.issue != nil) }
+                    return true
+                }
+                ForEach(Array(shown.enumerated()), id: \.offset) { _, conflict in
                     RouteConflictRow(conflict: conflict, catalog: catalog) { route.apply(conflict) }
                 }
                 DockRule()
@@ -398,6 +404,22 @@ struct FlightOrderDesk: View {
         }
         .padding(.horizontal, narrow ? 12 : 20).padding(.vertical, 11)
         .background(PortPalette.instrument)
+    }
+}
+
+/// Requote when the legs or the starting berth, clock, wallet or hold change.
+private struct ReviewKey: Equatable {
+    let instruction: TradeInstruction
+    let time: GameTime?
+    let credits: Int?
+    let ship: ShipState?
+
+    init(_ route: OrderRoute) {
+        instruction = route.instruction
+        let start = route.rows.first?.start
+        time = start?.currentTime
+        credits = start?.player.credits
+        ship = start?.player.boardedShip
     }
 }
 

@@ -479,7 +479,7 @@ struct NextLoads: View {
                         .font(.callout).foregroundStyle(PortPalette.secondaryInk)
                     Button("Visit ship") { dock.service(.cargo) }.buttonStyle(StationKeyStyle())
                 }
-            } else if options.allSatisfy({ $0.net <= 0 }) {
+            } else if options.allSatisfy({ $0.plan.forecast.net <= 0 }) {
                 Text("Every departure here loses money. Compare keeping the hold, a later shift or another priority before flying.")
                     .font(.system(size: 13)).foregroundStyle(PortPalette.warning)
                     .fixedSize(horizontal: false, vertical: true)
@@ -507,12 +507,11 @@ struct NextLoads: View {
     private var holdComparison: String? {
         guard advice.selling != nil, let difference = advice.keepAdvantage(priority, immediate: immediate),
               difference != 0 else { return nil }
+        // Goods kept aboard count at what they cost. They are still unsold.
         if difference > 0 {
-            return afterSale ? "Keeping the hold aboard pays \(difference.credits) more on the best departure."
-                : "Keeping the hold pays \(difference.credits) more than selling here first."
+            return "Keeping the hold nets \(difference.credits) more per trip on the best departure. Kept cargo is counted at cost until sold."
         }
-        return afterSale ? "Selling here first pays \((-difference).credits) more than keeping the hold."
-            : "Selling here first would pay \((-difference).credits) more on the best departure."
+        return "Selling here first nets \((-difference).credits) more per trip on the best departure, including this port’s sale."
     }
 
     private func goods(_ items: [CommodityID: Int]) -> String {
@@ -554,8 +553,20 @@ struct NextLoads: View {
             Text("\(plan.offer?.lane.name ?? (plan.cabin == nil ? "Spot estimate" : "Cabin")) · \(plan.forecast.quote.burnProfile.rawValue.capitalized)")
                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
             if let sale = option.sale, option.partialSale {
-                Text("Sell only \(goods(sale.sold)) here and keep \(goods(option.retained)) for this job · with sale \(option.net.netText)")
+                Text((sale.sold.isEmpty ? "Sell nothing here and keep \(goods(option.retained))"
+                      : "Sell only \(goods(sale.sold)) here and keep \(goods(option.retained))")
+                     + " for this job · with sale \(option.net.netText)")
                     .font(.caption).foregroundStyle(PortPalette.brass).fixedSize(horizontal: false, vertical: true)
+                if let first = sale.sold.sorted(by: { $0.key.rawValue < $1.key.rawValue }).first {
+                    Button("Sell \(first.value) × \(dock.catalog.good(first.key)) in Market") {
+                        var ticket = MarketTicket(item: first.key)
+                        ticket.side = .sell
+                        ticket.count = first.value
+                        dock.trade(ticket)
+                    }
+                    .buttonStyle(StationKeyStyle())
+                    .consoleHelp("Open a sell ticket for just this cargo. Nothing is sold until you confirm.")
+                }
             } else if let sale = option.sale, sale.gain != 0 {
                 Text("With this port’s sale \(option.net.netText)")
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk)

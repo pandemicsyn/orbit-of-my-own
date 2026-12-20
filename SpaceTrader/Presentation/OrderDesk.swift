@@ -79,6 +79,10 @@ struct OrderDesk: View {
             if page == .route, route == nil { startRoute() }
             if page == .log, state.orders.unread > 0 { store.send(.readOrders) }
         }
+        .onChange(of: state.player) {
+            // A sale or purchase in another window changes the quotes.
+            recovery = nil
+        }
         .onChange(of: state.currentTime) {
             // A background reconciliation may replace the quote being edited.
             route = nil
@@ -313,7 +317,9 @@ struct OrderDesk: View {
                         .consoleHelp("Requote the unflown legs with your approved limits. Nothing runs until you approve again.")
                         Text(stopped.index == 0 && legs.count == 1
                              ? "Requote this leg at the current time and approve it again."
-                             : "Legs \(stopped.index + 1)–\(legs.count) of \(legs.count) are held with their limits. Completed legs are never repeated.")
+                             : stopped.index + 1 == legs.count
+                                ? "Leg \(legs.count) of \(legs.count) is held with its limits. Completed legs are never repeated."
+                                : "Legs \(stopped.index + 1)–\(legs.count) of \(legs.count) are held with their limits. Completed legs are never repeated.")
                             .orderHint()
                     }
                     if recovery == nil, let stopped = state.orders.revision {
@@ -411,7 +417,7 @@ struct RecoveryEdit {
 
     mutating func apply(_ conflict: RouteConflict) {
         legs = review.fixing(conflict)
-        review = planner.review(legs, from: start, catalog: catalog)
+        review = planner.review(legs, from: start, catalog: catalog, reusing: review)
     }
 
     mutating func repair(_ change: RouteChange) {
@@ -487,6 +493,10 @@ private struct StoppedRoute: View {
                 .font(.callout).foregroundStyle(PortPalette.brass)
         case .jobWithdrawn(let name):
             Label("\(leg) · \(name) was withdrawn.", systemImage: "exclamationmark.triangle.fill")
+                .font(.callout).foregroundStyle(PortPalette.warning)
+            Button("Release the job and its purchase") { edit.repair(change) }.buttonStyle(StationKeyStyle())
+        case .jobLapsed(let name):
+            Label("\(leg) · \(name) can no longer be signed on time from here.", systemImage: "exclamationmark.triangle.fill")
                 .font(.callout).foregroundStyle(PortPalette.warning)
             Button("Release the job and its purchase") { edit.repair(change) }.buttonStyle(StationKeyStyle())
         case .cabinUnavailable:

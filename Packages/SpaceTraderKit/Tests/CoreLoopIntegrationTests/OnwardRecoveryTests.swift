@@ -165,6 +165,9 @@ struct RouteRepairTests {
         // An authorized wait is the captain's call, not an error.
         var patient = legs
         patient[1].response = .flexible(days: 5)
+        let instant = planner.review(patient, from: game.state, catalog: game.catalog)
+        #expect(instant.blocking.count == 1)
+        patient[1].latestDeparture = patient[1].departure.addingDays(5)
         let waiting = planner.review(patient, from: game.state, catalog: game.catalog)
         #expect(waiting.approvable && waiting.conflicts.first?.outcome == .waits(days: 5))
 
@@ -303,4 +306,83 @@ struct RouteRepairTests {
         #expect(repaired.offer == nil && repaired.purchases.isEmpty && repaired.destination == leg.destination)
         #expect(planner.review([repaired], from: game.state, catalog: game.catalog).approvable)
     }
+
+    @Test func aWaitOnlyCountsWhenTheLegHasRoomToWait() throws {
+        var game = try OrderTestRun()
+        var leg = try game.first()
+        let offer = try #require(leg.offer)
+        leg.purchases[0].unitCeiling = 1
+        leg.response = .flexible(days: 3)
+        leg.latestDeparture = leg.departure
+        #expect(leg.departureWait == 0)
+        let none = planner.review([leg], from: game.state, catalog: game.catalog)
+        #expect(none.blocking.first?.limit == .unitCeiling(water, quoted: try game.projected(leg).purchases[0].lastUnitPrice,
+                                                            approved: 1))
+        #expect(throws: CommandRejection.self) { try game.send(.schedule(.route([leg]), ship: game.ship)) }
+        leg.latestDeparture = offer.acceptUntil
+        #expect(leg.departureWait == min(3 * day, offer.acceptUntil.elapsedSeconds - leg.departure.elapsedSeconds))
+        let room = planner.review([leg], from: game.state, catalog: game.catalog)
+        #expect(room.approvable && room.conflicts.allSatisfy { $0.outcome == .waits(days: 3) })
+        let cash = game.state.player.credits
+        try game.send(.schedule(.route([leg]), ship: game.ship))
+        #expect(game.state.orders.active?.retryDeparture != nil && game.state.player.credits == cash)
+    }
+
+    @Test func aShortSaleFloorHoldsTheShipAtItsOrigin() throws {
+        var game = try OrderTestRun(sellSpare: false)
+        var leg = try game.first()
+        leg.minimumSpotProceeds = 0
+        let expected = try game.projected(leg).spotProceeds
+        #expect(expected > 0)
+        leg.minimumSpotProceeds = expected + 100
+        let review = planner.review([leg], from: game.state, catalog: game.catalog)
+        let floor = try #require(review.blocking.first)
+        #expect(floor.port == ceres && floor.limit == .saleFloor(expected: expected, approved: expected + 100))
+        #expect(throws: CommandRejection.self) { try game.send(.schedule(.route([leg]), ship: game.ship)) }
+        #expect(planner.review(review.fixing(floor), from: game.state, catalog: game.catalog).approvable)
+        // A cap edit keeps the cached projections. A new load does not.
+        var capped = review.fixing(floor)
+        capped[0].maximumSpend += 1
+        let cheap = planner.review(capped, from: game.state, catalog: game.catalog, reusing: review)
+        #expect(cheap.projections.map { $0?.receipt } == review.projections.map { $0?.receipt } && cheap.approvable)
+        var other = capped
+        other[0].burn = .express
+        let fresh = planner.review(other, from: game.state, catalog: game.catalog, reusing: cheap)
+        #expect(fresh.projections[0]?.flight.burnProfile != leg.burn)
+    }
+
+    @Test func anAdaptiveLegNamesItsBackupProblemBeforeApproval() throws {
+        var game = try OrderTestRun()
+        #expect(game.state.player.boardedShip?.cargo.isEmpty == false)
+        var leg = try game.first(wait: 2)
+        leg.response = .adaptive(AlternateLoad(destination: mars, purchase: .init(item: CommodityID(rawValue: "commodity.ore"),
+                                                                                    quantity: 20, unitCeiling: 50),
+                                               minimumProceeds: 50, minimumNet: 50))
+        let review = planner.review([leg], from: game.state, catalog: game.catalog)
+        #expect(!review.approvable)
+        guard case .backup(let message) = review.blocking.first?.limit else {
+            Issue.record("Expected a backup conflict")
+            return
+        }
+        #expect(message.contains("empty hold"))
+        #expect(throws: CommandRejection.self) { try game.send(.schedule(.route([leg]), ship: game.ship)) }
+    }
+
+    @Test func aJobPastItsApprovedCutoffCanBeReleasedWithoutLosingTheLeg() throws {
+        var game = try OrderTestRun()
+        var leg = try game.first()
+        leg.latestDeparture = leg.departure
+        try game.send(.advanceTime(to: game.now.addingDays(1)))
+        let offer = try #require(leg.offer)
+        #expect(game.state.board.uniqueOffer(offer.id)?.matches(offer) == true)
+        let recovery = planner.recovery(of: [leg], completed: 1, total: 2, from: game.state, catalog: game.catalog)
+        #expect(recovery.changes.contains(.init(leg: 0, kind: .departureMoved(from: leg.departure, to: game.now))))
+        let lapsed = try #require(recovery.changes.first { $0.kind == .jobLapsed(offer.lane.name) })
+        #expect(lapsed.releasesJob && !recovery.review.approvable)
+        var released = recovery.legs[0]
+        #expect(lapsed.repair(&released))
+        #expect(released.offer == nil && released.purchases.isEmpty && released.departure == game.now)
+        #expect(planner.review([released], from: game.state, catalog: game.catalog).approvable)
+    }
 }
+

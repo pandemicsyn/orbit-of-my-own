@@ -154,6 +154,8 @@ struct SpaceTraderTests {
         let after = try #require(comparison.selling).shortlist()
         let shown = comparison.shortlist()
         #expect(shown.count == after.count)
+        // This arrival has a machinery job that would buy back the crate.
+        #expect(zip(shown, after).contains { $0.plan != $1 })
         for (option, raw) in zip(shown, after) where option.plan != raw {
             #expect(option.partialSale && option.rebuys.isEmpty && option.plan.offer?.id == raw.offer?.id)
             #expect(option.net > OnwardOption(raw, sale: comparison.sale, seats: 0).net)
