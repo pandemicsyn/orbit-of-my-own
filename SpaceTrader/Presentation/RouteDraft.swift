@@ -40,6 +40,7 @@ struct RouteDraft {
     /// The shared plan's limits. A limit this leg can't show, such as a
     /// unit ceiling with nothing to buy, is kept as the captain set it.
     private var carried = VoyageDraft.Limits()
+    private var carriedItem: CommodityID?
 
     init?(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner, intent: PlannerIntent? = nil) {
         guard let port = state.player.currentStation, !state.isTravelling, let ship = state.player.boardedShip,
@@ -150,33 +151,129 @@ struct RouteDraft {
         recalculate()
     }
 
+    /// Take a quoted job, party or load from the picker. The captain's
+    /// reserve, burn, timing and limits stay. Work for the same port that
+    /// the pick doesn't replace stays too: a job keeps the party and a party
+    /// keeps the job. A new price never raises a limit the captain set.
+    /// Callers confirm ``dropped(by:)`` first when it isn't empty.
     mutating func use(_ plan: LoadPlan) {
-        leg = ScheduledLeg(plan: plan)
-        pinned.removeAll()
-        timing = plan.cabin != nil && plan.waitSeconds > 0 ? .shift : .now
+        let old = leg
+        stashLimits()
+        leg = merged(with: plan)
+        if availableBurns.contains(old.burn) { leg.burn = old.burn }
+        leg.fuelReserve = old.fuelReserve
+        if let sell = saleChoice {
+            leg.minimumSpotProceeds = sell ? (leg.minimumSpotProceeds ?? 0) : nil
+        } else if leg.offer != nil || leg.cabin != nil {
+            leg.minimumSpotProceeds = nil
+        }
+        dropCeiling(unlessFor: leg.purchases.first?.item)
+        reapplyLimits()
+        if leg.cabin != nil, plan.cabin != nil, plan.waitSeconds > 0 { timing = .shift }
+        else if !availableTimings.contains(timing) { timing = .now }
         recalculate()
+    }
+
+    /// The leg a pick would produce before settings are applied.
+    private func merged(with plan: LoadPlan) -> ScheduledLeg {
+        var next = ScheduledLeg(plan: plan)
+        guard next.destination == leg.destination else { return next }
+        if plan.offer != nil, next.cabin == nil { next.cabin = leg.cabin }
+        if plan.cabin != nil, next.offer == nil { next.offer = leg.offer }
+        if next.purchases.isEmpty, plan.offer != nil || plan.cabin != nil { next.purchases = leg.purchases }
+        return next
+    }
+
+    /// Work and limits this leg would lose to a pick, named for the
+    /// confirmation. Empty when the pick only adds to or refreshes the leg.
+    func dropped(by plan: LoadPlan) -> [String] {
+        let next = merged(with: plan)
+        var parts: [String] = []
+        if let offer = leg.offer, next.offer?.id != offer.id {
+            parts.append("\(offer.lane.name) (\(offer.quantity) × \(catalog.good(offer.commodity)))")
+        }
+        if let cabin = leg.cabin, next.cabin?.partyIDs != cabin.partyIDs { parts.append(cabin.seatLabel) }
+        for buy in leg.purchases where !next.purchases.contains(where: { $0.item == buy.item }) {
+            parts.append("\(buy.quantity) × \(catalog.good(buy.item)) to buy")
+        }
+        if let limit = ceilingDropped(by: next.purchases.first?.item) { parts.append(limit) }
+        return parts
+    }
+
+    /// Choosing your own cargo drops the job, the party and any unit limit
+    /// set for another item.
+    func dropped(byItem item: CommodityID?) -> [String] {
+        var parts: [String] = []
+        if let offer = leg.offer { parts.append("\(offer.lane.name) (\(offer.quantity) × \(catalog.good(offer.commodity)))") }
+        if let cabin = leg.cabin { parts.append(cabin.seatLabel) }
+        if let limit = ceilingDropped(by: item) { parts.append(limit) }
+        return parts
+    }
+
+    /// A unit limit is set for one item. Another item can't inherit it.
+    private func ceilingDropped(by item: CommodityID?) -> String? {
+        guard let item, let ceiling = captainLimits.unitCeiling, let owner = ceilingItem, owner != item else { return nil }
+        return "your \(ceiling.credits) unit limit on \(catalog.good(owner).lowercased())"
+    }
+
+    /// The item the captain's unit limit was set for, when known.
+    private var ceilingItem: CommodityID? {
+        pinned.contains(.unit) ? leg.purchases.first?.item ?? carriedItem : carriedItem
+    }
+
+    private mutating func dropCeiling(unlessFor item: CommodityID?) {
+        guard let item, let owner = carriedItem, owner != item else { return }
+        carried.unitCeiling = nil
+        carriedItem = nil
+    }
+
+    /// Keep the captain's limits through a change of leg.
+    private mutating func stashLimits() {
+        let limits = captainLimits
+        if pinned.contains(.unit), let item = leg.purchases.first?.item { carriedItem = item }
+        carried = VoyageDraft.Limits(maximumSpend: limits.maximumSpend, unitCeiling: limits.unitCeiling,
+                                     saleFloor: limits.saleFloor, sellExtras: carried.sellExtras)
+    }
+
+    /// Put kept limits back on the leg wherever it can show them.
+    private mutating func reapplyLimits() {
+        if let spend = carried.maximumSpend { leg.maximumSpend = spend; pinned.insert(.spend) }
+        pinned.remove(.unit)
+        if let ceiling = carried.unitCeiling, let item = leg.purchases.first?.item, carriedItem == nil || carriedItem == item {
+            leg.purchases[0].unitCeiling = ceiling
+            carriedItem = item
+            pinned.insert(.unit)
+        }
+        pinned.remove(.sale)
+        if let floor = carried.saleFloor, leg.minimumSpotProceeds != nil {
+            leg.minimumSpotProceeds = floor
+            pinned.insert(.sale)
+        }
     }
 
     mutating func chooseDestination(_ destination: StationID) {
+        stashLimits()
         leg.response = nil
         leg.destination = destination
-        pinned.remove(.sale)
         leg.offer = nil
         leg.cabin = nil
         if timing == .shift || timing == .latest { timing = .now }
-        leg.minimumSpotProceeds = nil
+        leg.minimumSpotProceeds = saleChoice == true && !leg.purchases.isEmpty ? 0 : nil
+        reapplyLimits()
         recalculate()
     }
 
+    /// Callers confirm ``dropped(byItem:)`` first when it isn't empty.
     mutating func chooseItem(_ item: CommodityID?) {
+        stashLimits()
         leg.response = nil
         leg.offer = nil
         leg.cabin = nil
         if timing == .shift || timing == .latest { timing = .now }
-        pinned.remove(.unit)
-        pinned.remove(.sale)
         leg.purchases = item.map { [PurchaseLimit(item: $0, quantity: 1, unitCeiling: 1)] } ?? []
-        leg.minimumSpotProceeds = item == nil ? nil : 0
+        leg.minimumSpotProceeds = item == nil || saleChoice == false ? nil : 0
+        dropCeiling(unlessFor: item)
+        reapplyLimits()
         recalculate()
     }
 
@@ -195,9 +292,10 @@ struct RouteDraft {
     }
 
     mutating func setSpotSale(_ sell: Bool) {
+        stashLimits()
         leg.minimumSpotProceeds = sell ? 0 : nil
         saleChoice = sell
-        pinned.remove(.sale)
+        reapplyLimits()
         recalculate()
     }
 
@@ -219,12 +317,13 @@ struct RouteDraft {
     /// Limits the captain set, in the shared draft's terms. Quote-following
     /// values are left out so they keep following the live quote.
     var captainLimits: VoyageDraft.Limits {
+        // A limit stays until the captain changes it, matches the quote or
+        // confirms a change that drops it. A leg that can't show a limit
+        // keeps it for the next leg that can.
         VoyageDraft.Limits(
-            maximumSpend: pinned.contains(.spend) ? leg.maximumSpend : nil,
-            unitCeiling: leg.purchases.isEmpty ? carried.unitCeiling
-                : pinned.contains(.unit) ? leg.purchases.first?.unitCeiling : nil,
-            saleFloor: leg.minimumSpotProceeds == nil ? carried.saleFloor
-                : pinned.contains(.sale) ? leg.minimumSpotProceeds : nil,
+            maximumSpend: pinned.contains(.spend) ? leg.maximumSpend : carried.maximumSpend,
+            unitCeiling: pinned.contains(.unit) ? leg.purchases.first?.unitCeiling : carried.unitCeiling,
+            saleFloor: pinned.contains(.sale) ? leg.minimumSpotProceeds : carried.saleFloor,
             sellExtras: saleChoice
         )
     }
@@ -277,19 +376,12 @@ struct RouteDraft {
     mutating func adoptSettings(of draft: VoyageDraft) {
         leg.fuelReserve = draft.fuelReserve
         carried = draft.limits
-        if let spend = draft.limits.maximumSpend { leg.maximumSpend = spend; pinned.insert(.spend) }
-        if let ceiling = draft.limits.unitCeiling, !leg.purchases.isEmpty {
-            leg.purchases[0].unitCeiling = ceiling
-            pinned.insert(.unit)
-        }
+        carriedItem = draft.limits.unitCeiling == nil ? nil : draft.goods.first?.item
         if let sell = draft.limits.sellExtras {
             saleChoice = sell
-            leg.minimumSpotProceeds = sell ? (draft.limits.saleFloor ?? 0) : nil
+            leg.minimumSpotProceeds = sell ? (leg.minimumSpotProceeds ?? 0) : nil
         }
-        if let floor = draft.limits.saleFloor, leg.minimumSpotProceeds != nil {
-            leg.minimumSpotProceeds = floor
-            pinned.insert(.sale)
-        }
+        reapplyLimits()
         recalculate()
     }
 
@@ -303,6 +395,7 @@ struct RouteDraft {
     }
     mutating func setCeiling(_ value: Int) {
         pinned.insert(.unit)
+        carriedItem = leg.purchases.first?.item
         if !leg.purchases.isEmpty { leg.purchases[0].unitCeiling = value }
     }
 
@@ -345,6 +438,7 @@ struct RouteDraft {
     mutating func matchQuote() {
         pinned.removeAll()
         carried = VoyageDraft.Limits()
+        carriedItem = nil
         refreshDefaults()
     }
 

@@ -17,24 +17,22 @@ struct FlightOrderDesk: View {
     private struct Pending: Identifiable {
         let id = UUID()
         let title: String
+        let dropped: String
         let change: (inout RouteDraft) -> Void
     }
 
-    /// Changing the load or port of a leg with a contract or passengers
-    /// asks first. Nothing is approved until the captain approves the route.
-    private func change(to title: String, _ change: @escaping (inout RouteDraft) -> Void) {
-        if leg.offer != nil || leg.cabin != nil {
-            pending = Pending(title: title, change: change)
-        } else {
-            change(&route.current)
-        }
+    /// A pick from the menu asks only when it would drop work from the leg.
+    /// The captain's reserve, burn, timing and limits always stay.
+    private func pick(_ plan: LoadPlan, title: String) {
+        confirm(title, dropping: step.dropped(by: plan)) { $0.use(plan) }
     }
 
-    private var droppedWork: String {
-        var parts: [String] = []
-        if let offer = leg.offer { parts.append("\(offer.lane.name) (\(offer.quantity) × \(catalog.good(offer.commodity)))") }
-        if let cabin = leg.cabin { parts.append(cabin.seatLabel) }
-        return parts.joined(separator: " and ")
+    private func confirm(_ title: String, dropping dropped: [String], _ change: @escaping (inout RouteDraft) -> Void) {
+        if dropped.isEmpty {
+            change(&route.current)
+        } else {
+            pending = Pending(title: title, dropped: dropped.joined(separator: " and "), change: change)
+        }
     }
 
     private var step: RouteDraft { route.current }
@@ -56,13 +54,13 @@ struct FlightOrderDesk: View {
         .confirmationDialog(pending?.title ?? "", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
         ), titleVisibility: .visible, presenting: pending) { pending in
-            Button("Replace and drop \(droppedWork)", role: .destructive) {
+            Button("Replace and drop \(pending.dropped)", role: .destructive) {
                 pending.change(&route.current)
                 self.pending = nil
             }
             Button("Keep leg \(count) as planned", role: .cancel) { self.pending = nil }
-        } message: { _ in
-            Text("This leg carries \(droppedWork). The change removes it from your voyage plan. Nothing has been signed.")
+        } message: { pending in
+            Text("This removes \(pending.dropped) from your voyage plan. Your reserve, burn and limits stay. Nothing has been bought or signed.")
         }
     }
 
@@ -295,7 +293,7 @@ struct FlightOrderDesk: View {
                         let when = plan.waitSeconds > 0 ? "Next shift" : "Now"
                         if let cabin = plan.cabin {
                             Button("\(catalog.portName(plan.destination)) · \(when) · \(cabin.seatLabel) · \(plan.forecast.net.credits) net") {
-                                change(to: "Board these passengers instead?") { $0.use(plan) }
+                                pick(plan, title: "Board these passengers instead?")
                             }
                         }
                     }
@@ -307,8 +305,7 @@ struct FlightOrderDesk: View {
                         let job = jobs[i]
                         if let offer = job.offer {
                             Button("\(offer.lane.name) · \(offer.quantity) × \(catalog.good(offer.commodity)) → \(catalog.portName(job.destination))") {
-                                if offer == leg.offer { route.current.use(job) }
-                                else { change(to: "Take \(offer.lane.name) instead?") { $0.use(job) } }
+                                pick(job, title: "Take \(offer.lane.name) instead?")
                             }
                         }
                     }
@@ -320,7 +317,7 @@ struct FlightOrderDesk: View {
                         let offer = loads[i]
                         if let load = offer.purchases.first {
                             Button("\(load.quantity) × \(catalog.good(load.commodity)) → \(catalog.portName(offer.destination))") {
-                                change(to: "Fly a spot load instead?") { $0.use(offer) }
+                                pick(offer, title: "Fly a spot load instead?")
                             }
                         }
                     }
@@ -329,7 +326,8 @@ struct FlightOrderDesk: View {
             Section("Choose your own cargo") {
                 ForEach(catalog.orderPorts.filter { $0 != leg.origin }, id: \.self) { id in
                     Button("To \(catalog.portName(id))") {
-                        change(to: "Fly to \(catalog.portName(id)) instead?") {
+                        let goods = leg.purchases.map { "\($0.quantity) × \(catalog.good($0.item)) to buy" }
+                        confirm("Fly to \(catalog.portName(id)) instead?", dropping: step.dropped(byItem: nil) + goods) {
                             $0.chooseItem(nil)
                             $0.chooseDestination(id)
                         }
@@ -341,9 +339,15 @@ struct FlightOrderDesk: View {
 
     @ViewBuilder private var load: some View {
         OrderMenu(text: leg.purchases.first.map { "Buy \(catalog.good($0.item))" } ?? "Fly with current hold", key: "orders.goods") {
-            Button("Fly with current hold") { route.current.chooseItem(nil) }
+            Button("Fly with current hold") {
+                let goods = leg.purchases.map { "\($0.quantity) × \(catalog.good($0.item)) to buy" }
+                confirm("Fly with the current hold?", dropping: step.dropped(byItem: nil) + goods) { $0.chooseItem(nil) }
+            }
             ForEach(catalog.orderGoods, id: \.self) { id in
-                Button("Buy \(catalog.good(id))") { change(to: "Buy \(catalog.good(id)) instead?") { $0.chooseItem(id) } }
+                Button("Buy \(catalog.good(id))") {
+                    let goods = leg.purchases.filter { $0.item != id }.map { "\($0.quantity) × \(catalog.good($0.item)) to buy" }
+                    confirm("Buy \(catalog.good(id)) instead?", dropping: step.dropped(byItem: id) + goods) { $0.chooseItem(id) }
+                }
                     .disabled(!catalog.hasStorage(for: id, in: step.ship.configuration.bay))
             }
         }
