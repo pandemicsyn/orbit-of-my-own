@@ -317,10 +317,10 @@ extension VoyageDraft {
             jobs.removeAll { $0.id == job.id || $0.destination == job.destination }
             jobs.append(job)
         }
-        // Once a job or party flies the leg, its spare cargo stays aboard
-        // unless the captain chooses to sell. Removing the work later never
-        // turns that into a sale.
-        if request.job != nil || request.cabin != nil { saleAt = nil }
+        // Once a job or party flies the sale's leg, its spare cargo stays
+        // aboard unless the captain chooses to sell. Removing the work later
+        // never turns that into a sale. Work for another stop changes nothing.
+        if let port = saleAt, request.job?.destination == port || request.cabin?.destination == port { saleAt = nil }
         if let cabin = request.cabin {
             self.cabin = cabin
             if let shift = request.boardingTime { timing = .shift(shift) }

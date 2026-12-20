@@ -272,7 +272,7 @@ private struct BookingPanel: View {
         // gate's suggestion. A group whose terms changed isn't restored. A
         // cabin the captain cleared stays clear.
         let draft = dock.store.voyageDraft
-        let pick = dock.cabinPicks[route.id] ?? dock.cabinIntent.flatMap { $0.picked && $0.route == route.id ? $0 : nil }
+        let pick = dock.cabinPicks[route.id]
         let candidates = [draft?.cabin, pick?.cabin].compactMap { $0 }
         let previous = candidates.first { $0.origin == dock.port && $0.destination == route.id && $0 == route.offer.reserving($0.partyIDs) }
         if let previous {

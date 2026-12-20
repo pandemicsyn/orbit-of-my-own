@@ -174,9 +174,13 @@ struct StationView: View {
                 PassengerBoardView(dock: dock)
                     .onPreferenceChange(CabinSelectionKey.self) { [binding = $navigation.cabin, picks = $navigation.cabinPicks] value in
                         binding.wrappedValue = value
-                        // Remember a pick or a clear per route. Choosing the
-                        // gate's suggestion again forgets it.
-                        if let value { picks.wrappedValue[value.route] = value.picked ? value : nil }
+                        // Remember a pick or a clear per route. The plan's own
+                        // parties and the gate's suggestion aren't kept, so a
+                        // party dropped from the plan elsewhere never returns.
+                        if let value {
+                            let planned = value.cabin != nil && value.cabin == store.voyageDraft?.cabin
+                            picks.wrappedValue[value.route] = value.picked && !planned ? value : nil
+                        }
                     }
             }
         }
