@@ -83,6 +83,7 @@ final class VoyageDrafts {
         draft.jobs.removeAll { $0.origin != port }
         if draft.cabin?.origin != port { draft.cabin = nil }
         draft.goods.removeAll()
+        draft.spent = nil
         draft.origin = port
         draft.timing = .now
         draft.touch(state.currentTime)

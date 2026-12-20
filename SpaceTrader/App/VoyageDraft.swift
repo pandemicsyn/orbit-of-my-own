@@ -273,6 +273,8 @@ extension VoyageDraft {
         if let previous {
             fuelReserve = previous.fuelReserve
             limits = previous.limits
+            // Money already spent at this port still counts for this leg.
+            if previous.origin == origin { spent = previous.spent }
             if request.target == nil, previous.origin == origin {
                 stops = previous.stops
                 burn = previous.burn
@@ -413,7 +415,9 @@ extension VoyageDraft {
     /// An empty plan at a port that keeps only the captain's settings. The
     /// market response belongs to one leg's route and load, so it goes.
     func settingsOnly(at port: StationID, time: GameTime) -> VoyageDraft {
-        VoyageDraft(ship: ship, origin: port, burn: burn, fuelReserve: fuelReserve, limits: limits, drafted: time)
+        var next = VoyageDraft(ship: ship, origin: port, burn: burn, fuelReserve: fuelReserve, limits: limits, drafted: time)
+        if port == origin { next.spent = spent }
+        return next
     }
 
     /// Record a purchase made for this leg from the plan.

@@ -253,7 +253,7 @@ struct VoyagePlanPanel: View {
             Label(parts.joined(separator: " · "), systemImage: "slider.horizontal.3")
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                 .lineLimit(2).minimumScaleFactor(0.8)
-.help("Limits you set in Orders. The cap covers goods and fuel bought for this leg from Flight, Cabin and Orders, not fares or payments, and not goods bought separately at Market. Purchases past what it leaves are refused. A unit limit applies only to its item. Limits stay with this plan when the work changes.")
+.help("Limits you set in Orders. The cap covers goods and fuel bought for this leg from Flight and Cabin, which refuse purchases past what it leaves. Orders applies the full cap to each approved leg on its own. Goods bought at Market or Jobs, fares and payments aren't counted. A unit limit applies only to its item. Limits stay with this plan when the work changes.")
                 .accessibilityIdentifier("voyage.limits")
         }
     }
