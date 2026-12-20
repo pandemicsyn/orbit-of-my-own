@@ -155,6 +155,13 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
         onwardUnits = kept.isEmpty ? nil : kept
     }
 
+    /// Onward work released or lapsed at this arrival's berth.
+    mutating func freeOnward(_ item: CommodityID, _ units: Int) {
+        guard units > 0, var kept = onwardUnits else { return }
+        kept[item] = max(0, kept[item, default: 0] - units)
+        recordOnward(kept)
+    }
+
     /// The paid jobs and the `.through` sales describe the same deliveries,
     /// each on its frozen terms. Onward units never exceed what is left.
     func checkThrough() -> Bool {

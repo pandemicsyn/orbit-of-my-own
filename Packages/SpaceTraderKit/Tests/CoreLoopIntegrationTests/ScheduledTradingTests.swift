@@ -34,7 +34,7 @@ func onLargeStack<Value: Sendable>(_ work: @escaping @Sendable () throws -> Valu
         box.result = Result { try work() }
         done.signal()
     }
-    thread.stackSize = 16 << 20
+    thread.stackSize = 8 << 20
     thread.start()
     done.wait()
     return try box.result!.get()

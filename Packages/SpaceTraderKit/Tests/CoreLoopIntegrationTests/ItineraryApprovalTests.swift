@@ -102,8 +102,26 @@ private extension OrderTestRun {
         let receipt = try #require(game.state.ledger.latest)
         #expect(receipt.signedOnward == [water: 6] && receipt.unsold[water] == nil)
         let run = try #require(CaptainAccounts(state: game.state, catalog: game.catalog).recent.first)
-        #expect(run.unsold == receipt.unsold.values.reduce(0, +))
+        #expect(run.unsold == receipt.remaining.values.reduce(0, +) - 6)
         #expect(try game.reloaded() == game.state)
+        // Released at Mars instead: the six units become free here, sell,
+        // and the save still loads with nothing signed onward.
+        var released = game
+        try released.send(.releaseFreight(id, ship: released.ship))
+        #expect(released.state.ledger.latest?.signedOnward == [:] && released.boarded.freeCargo[water] == 6)
+        #expect(released.state.ledger.latest?.unsold[water] == receipt.remaining[water])
+        try released.send(.sell(commodity: water, quantity: 6, station: mars, ship: released.ship))
+        #expect(released.state.ledger.latest?.unsold[water] == nil)
+        #expect(try released.reloaded() == released.state)
+        // A fresh plan's first wait counts from the hull's arrival here.
+        try released.send(.setPaused(false))
+        var later = VoyageItinerary(origin: mars)
+        try later.append(vesta)
+        try later.update(at: 0) { $0.waitSeconds = 86_400; $0.maximumSpend = 1_000 }
+        let due = try #require(released.quote(later).stops.first)
+        #expect(due.departure == atMars.addingDays(1) && !due.departsNow)
+        try released.send(.advanceTime(to: atMars.addingDays(1)))
+        #expect(released.quote(later).stops.first?.departsNow == true)
         // The captain continues by hand on the reviewed rest of the plan.
         let rest = try #require(game.state.voyagePlan(for: game.ship)?.remaining)
         let tail = game.quote(rest)
@@ -121,19 +139,17 @@ private extension OrderTestRun {
     @Test func aWholeSixStopPlanIsOneRouteAndItsHorizonIsFlaggedWhereItBreaks() throws {
         var game = try OrderTestRun.gate()
         var plan = VoyageItinerary(origin: ceres)
-        for port in [mars, ceres, mars, ceres] { try plan.append(port) }
+        for port in [mars, ceres, mars, ceres, mars, ceres] { try plan.append(port) }
         for index in plan.stops.indices { try plan.update(at: index) { $0.maximumSpend = 2_000 } }
         let quote = game.quote(plan)
         #expect(quote.issue == nil, "\(String(describing: quote.issue))")
-        #expect(quote.legs.count == 4 && TradeInstruction.maximumLegs == VoyageItinerary.maximumStops)
+        #expect(quote.legs.count == 6 && TradeInstruction.maximumLegs == 6)
         game.state.orders.paused = true
-        try game.send(.scheduleItinerary(plan, legs: 4, ship: game.ship))
+        try game.send(.scheduleItinerary(plan, legs: 6, ship: game.ship))
         guard case .route(let legs)? = game.state.orders.active?.instruction else { Issue.record("No route"); return }
         #expect(legs == quote.legs)
         // A seventh stop is refused by the editor.
         var long = plan
-        try long.append(mars)
-        try long.append(ceres)
         #expect(throws: CommandRejection.self) { try long.append(mars) }
         // A wait past the horizon is flagged at its own stop.
         var late = plan
@@ -142,6 +158,15 @@ private extension OrderTestRun {
         #expect(flagged.stops[0].issue == nil && flagged.stops[1].issue == nil)
         #expect(flagged.stops[2].issue?.message.contains("horizon") == true)
         #expect(flagged.stops[3].issue?.message == "Fix stop 3 first.")
+        // A departure inside the horizon whose landing is past it.
+        let horizon = game.now.addingDays(TradeInstruction.maximumRouteDays)
+        let landed = try #require(quote.stops[1].arrival)
+        var edge = plan
+        try edge.update(at: 2) { $0.waitSeconds = horizon.elapsedSeconds - 86_400 - landed.elapsedSeconds }
+        let crossing = game.quote(edge)
+        #expect(crossing.stops[1].issue == nil && crossing.stops[2].departure.map { $0 < horizon } == true)
+        #expect(crossing.stops[2].issue?.message == "This stop lands beyond the planning horizon.")
+        #expect(crossing.legs.count == 2)
     }
 
     @Test func limitsArePricedPerStopApartFromWhatTheShipCanFly() throws {
@@ -175,6 +200,15 @@ private extension OrderTestRun {
         #expect(waiting.stops[1].issue?.message.contains("waits for prices") == true)
         #expect(waiting.commitments.first?.status == .undelivered)
         game.reject(.scheduleItinerary(flexible, legs: 1, ship: game.ship))
+        // A continuation over its own cap cannot carry the delivery either,
+        // so the prefix that signs it is refused: a fuel reserve at Mars
+        // needs a priced top-up the stop's cap does not allow.
+        var tailCap = plan
+        try tailCap.update(at: 1) { $0.fuelReserve = 20; $0.maximumSpend = 0 }
+        let capped2 = game.quote(tailCap)
+        #expect(capped2.stops[1].limits?.overspend ?? 0 > 0)
+        #expect(capped2.commitments.first?.status == .undelivered && capped2.authorizationIssue(forFirst: 1) != nil)
+        game.reject(.scheduleItinerary(tailCap, legs: 1, ship: game.ship))
         // Physical limits stay separate: a reserve the tank cannot hold.
         var dry = plan
         try dry.update(at: 0) { $0.fuelReserve = game.boarded.fuelCapacity }
@@ -206,6 +240,20 @@ private extension OrderTestRun {
         game.reject(.departItinerary(risky, ship: game.ship))
         game.reject(.scheduleItinerary(risky, legs: 1, ship: game.ship))
         #expect(game.state == before)
+        // Due before the hull can even reach Mars: lost on the way, with no
+        // computable landing at the buyer.
+        let atMars = try #require(quote.stops[0].arrival)
+        let short = Int((atMars.elapsedSeconds - game.now.elapsedSeconds) / 86_400) - 2
+        let doomedLane = FreightLane("Quiet doomed water", id: FreightLaneID(rawValue: "test.quiet-doomed"), from: ceres,
+                                     to: vesta, cargo: water, quantity: 6, payment: 700, days: short, earlyDays: short - 1,
+                                     earlyBonus: 0, priorityDays: short - 1, priorityBonus: 0)
+        game.catalog.freightLanes.append(doomedLane)
+        let doomed = try #require(FreightOffer(lane: doomedLane, time: game.now))
+        game.state.board.offers.append(doomed)
+        var hopeless = plan
+        try hopeless.update(at: 0) { $0.through = [doomed] }
+        let lost = try #require(game.quote(hopeless).commitments.first { $0.offer == doomed })
+        #expect(lost.status == .missed && lost.lostAtStop == 0 && lost.eta == nil && lost.dueMargin == nil)
     }
 
     @Test func changedTermsStopTheLaunchWithoutSigningOrBuying() throws {

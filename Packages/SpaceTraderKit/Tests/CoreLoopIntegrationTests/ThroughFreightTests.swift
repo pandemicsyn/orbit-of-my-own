@@ -571,6 +571,17 @@ struct ThroughFreightTests {
         let loaded = try base.restored(in: patched)
         #expect(loaded.consignments == [signed] && loaded.consignments.first?.offer.lane.payment == old.payment)
         #expect(try base.restored(in: game.catalog) == base)
+        // A retired lane, or one re-issued on another route, never strands
+        // the signed job: it settles on the terms it was signed on.
+        var retired = game.catalog
+        retired.freightLanes.remove(at: index)
+        #expect(try base.restored(in: retired).consignments == [signed])
+        var moved = game.catalog
+        moved.freightLanes[index] = FreightLane(old.name, id: old.id, from: mars, to: old.destination,
+                                                cargo: old.commodity, quantity: old.quantity, payment: old.payment,
+                                                days: old.days, earlyDays: old.earlyDays, earlyBonus: old.earlyBonus,
+                                                priorityDays: old.priorityDays, priorityBonus: old.priorityBonus)
+        #expect(try base.restored(in: moved).consignments == [signed])
     }
 
     @Test func explicitRoutesCarrySignedFreightButStandingOrdersNever() throws {

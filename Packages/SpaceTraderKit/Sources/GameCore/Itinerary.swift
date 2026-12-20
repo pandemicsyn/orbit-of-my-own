@@ -61,7 +61,9 @@ public struct VoyageItinerary: Codable, Equatable, Sendable {
     public static let maximumStops = TradeInstruction.maximumLegs
     public var origin: StationID
     public private(set) var stops: [ItineraryStop]
-    /// The first stop's wait counts from here, or from now when nil. A
+    /// The first stop's wait counts from here. When nil it counts from the
+    /// hull's last arrival at this berth (or the start of play), never
+    /// from "now", so a wait that has been served can be flown by hand. A
     /// continuation counts from the arrival that ended the approved legs.
     public var readyAt: GameTime?
 
@@ -244,6 +246,10 @@ public struct ItineraryQuote: Sendable {
         /// a computable arrival, early or late.
         public let eta: GameTime?
         public let payment: Int
+        /// The stop where missed work closes or stops the plan before its
+        /// buyer, when that comes first. `eta` stays nil then: no landing at
+        /// the buyer is computable on this plan.
+        public let lostAtStop: Int?
         /// Seconds to spare against each deadline at the delivery ETA.
         /// Negative means that tier is lost.
         public let dueMargin: Int64?
@@ -416,14 +422,14 @@ extension CoreLoopCommandHandler {
     /// Returns the legs to approve with `followsPlan`, after saving the plan.
     func itineraryLegs(
         _ itinerary: VoyageItinerary, count: Int, ship id: ShipID, in state: inout GameState, catalog: GameCatalog
-    ) throws -> [ScheduledLeg] {
+    ) throws -> ItineraryQuote {
         guard state.player.currentStation == itinerary.origin, state.player.activeShip == id, !state.isTravelling else {
             throw CommandRejection(.wrongStation, "Board the ship at the itinerary's first port.")
         }
         let plan = quote(itinerary, from: state, catalog: catalog)
         if let issue = plan.authorizationIssue(forFirst: count) { throw issue }
         state.setVoyagePlan(VoyagePlan(ship: id, itinerary: itinerary))
-        return Array(plan.legs.prefix(count))
+        return plan
     }
 }
 
@@ -532,11 +538,12 @@ private final class PlanWalker {
         var status: ItineraryQuote.Commitment.Status?
         var payment = 0
         var eta: GameTime?
+        var lostAt: Int?
     }
 
     let handler: CoreLoopCommandHandler
     let start: StateBox
-    let readyAt: GameTime?
+    let readyAt: GameTime
     let opening: CommandRejection?
     let lenientLimits: Bool
     let catalog: GameCatalog
@@ -556,7 +563,12 @@ private final class PlanWalker {
         let box = StateBox(state)
         start = box
         current = box
-        self.readyAt = readyAt
+        // Berth time already served counts toward the first wait.
+        self.readyAt = readyAt ?? state.player.boardedShip.flatMap { ship in
+            state.ledger.lastVoyage(of: ship.id).flatMap {
+                $0.journey.destination == state.player.currentStation ? $0.journey.arrivesAt : nil
+            }
+        } ?? .zero
         opening = blocked
         self.blocked = blocked
         self.lenientLimits = lenientLimits
@@ -611,7 +623,7 @@ private final class PlanWalker {
             return approved
         case .stop(let stop):
             // The first wait counts from the anchor; later ones from each arrival.
-            let anchor = index == 0 ? (readyAt ?? now) : clock
+            let anchor = index == 0 ? readyAt : clock
             let (sum, overflow) = anchor.elapsedSeconds.addingReportingOverflow(stop.waitSeconds)
             guard !overflow else {
                 flag(index, stop.port, nil, CommandRejection(.invalidQuantity, "Choose a shorter wait."))
@@ -639,10 +651,17 @@ private final class PlanWalker {
 
     @inline(never)
     private func failed(_ index: Int, _ leg: ScheduledLeg, _ issue: CommandRejection) {
+        register(index, leg)
         let landing = handler.planner.landing(for: leg, from: current.value, catalog: catalog)
-        for id in order where work[id]?.status == nil && work[id]?.offer.destination == leg.destination {
-            let known = work[id]?.eta
-            work[id]?.eta = known ?? landing
+        for id in order where work[id]?.status == nil {
+            guard let item = work[id] else { continue }
+            if item.offer.destination == leg.destination {
+                work[id]?.eta = item.eta ?? landing
+            } else if let landing, landing > item.offer.dueAt {
+                // Late before it can reach its buyer: lost on the way.
+                work[id]?.status = .missed
+                work[id]?.lostAt = index
+            }
         }
         flag(index, leg.destination, leg, issue, arrival: landing)
     }
@@ -652,10 +671,7 @@ private final class PlanWalker {
         guard let ship = current.value.player.boardedShip else { return }
         let arrival = projection.flight.arrivesAt
         let landed = projection.arrival
-        for job in leg.through where work[Consignment.id(for: job)] == nil {
-            work[Consignment.id(for: job)] = Work(offer: job, signedAt: index)
-            order.append(Consignment.id(for: job))
-        }
+        register(index, leg)
         // Work that closed on this step: paid on its terms here, or lost.
         let before = Set(ship.consignments.map(\.id))
         let after = Set(landed.player.ownedShips[ship.id]?.consignments.map(\.id) ?? [])
@@ -668,7 +684,7 @@ private final class PlanWalker {
                 work[id]?.eta = arrival
             } else {
                 work[id]?.status = .missed
-                if work[id]?.offer.destination == leg.destination { work[id]?.eta = arrival }
+                if work[id]?.offer.destination == leg.destination { work[id]?.eta = arrival } else { work[id]?.lostAt = index }
                 lost.append(id)
             }
         }
@@ -681,14 +697,17 @@ private final class PlanWalker {
             purchases: prices, spotProceeds: projection.receipt.sales.filter { $0.kind == .spot }.reduce(0) { $0 + $1.proceeds },
             floor: leg.minimumSpotProceeds)
         if let id = lost.first, let item = work[id] {
-            // Freed cargo is never previewed as a spare sale.
+            // Freed cargo is never previewed as a spare sale, nor counted
+            // toward the floor: no projection and no limits on this stop.
+            demote(at: index)
             let what = landed.outcome(of: id)?.kind == .refused ? "be refused by its buyer" : "pass its deadline"
             flag(index, leg.destination, leg,
                  CommandRejection(.deadlineMissed, "\(item.offer.lane.name) would \(what) on this stop. Release it or change the plan."),
-                 limits: limits, arrival: arrival)
+                 arrival: arrival)
             return
         }
         if arrival > horizon {
+            demote(at: index)
             flag(index, leg.destination, leg, CommandRejection(.invalidState, "This stop lands beyond the planning horizon."),
                  limits: limits, arrival: arrival)
             return
@@ -696,13 +715,8 @@ private final class PlanWalker {
         var flexible = false
         if case .flexible = leg.response { flexible = true }
         if limits.issue != nil { limitsBroken = true }
-        if limitsBroken {
-            // Deliveries that depend on broken limits are not counted.
-            for id in order where work[id]?.status == .delivered(stop: index) {
-                let signedAt = work[id]?.signedAt
-                work[id]?.status = signedAt == nil ? .aboard : .undelivered
-            }
-        }
+        // Deliveries that depend on broken limits are not counted.
+        if limitsBroken { demote(at: index) }
         if let issue = limits.issue, !flexible, !lenientLimits {
             flag(index, leg.destination, leg, issue, limits: limits, projection: projection, arrival: arrival)
             return
@@ -722,6 +736,24 @@ private final class PlanWalker {
         clock = arrival
     }
 
+    /// Work this stop would sign, so a failed stop still shows it.
+    private func register(_ index: Int, _ leg: ScheduledLeg) {
+        for job in leg.through where work[Consignment.id(for: job)] == nil {
+            work[Consignment.id(for: job)] = Work(offer: job, signedAt: index)
+            order.append(Consignment.id(for: job))
+        }
+    }
+
+    /// Deliveries on a stop that is flagged, or flown on broken limits,
+    /// are not counted: the work stays open, unpaid.
+    private func demote(at index: Int) {
+        for id in order where work[id]?.status == .delivered(stop: index) {
+            let signedAt = work[id]?.signedAt
+            work[id]?.status = signedAt == nil ? .aboard : .undelivered
+            work[id]?.payment = 0
+        }
+    }
+
     func quote() -> ItineraryQuote {
         let commitments = order.compactMap { id -> ItineraryQuote.Commitment? in
             guard let item = work[id] else { return nil }
@@ -734,6 +766,7 @@ private final class PlanWalker {
             if let eta, eta > item.offer.dueAt { status = .missed }
             func margin(_ limit: GameTime) -> Int64? { eta.map { limit.elapsedSeconds - $0.elapsedSeconds } }
             return .init(offer: item.offer, signedAtStop: item.signedAt, status: status, eta: eta, payment: item.payment,
+                         lostAtStop: item.lostAt,
                          dueMargin: margin(item.offer.dueAt), earlyMargin: margin(item.offer.earlyBy),
                          priorityMargin: margin(item.offer.priorityBy))
         }

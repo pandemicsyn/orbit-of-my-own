@@ -339,6 +339,14 @@ extension GameState {
     @discardableResult
     mutating func closeConsignment(_ item: Consignment, _ kind: ConsignmentOutcome.Kind,
                                    at time: GameTime? = nil) -> ConsignmentOutcome {
+        // Onward work freed at the berth it docked at: those units are no
+        // longer signed on that arrival, so they become free cargo there.
+        if let port = position(of: item.ship)?.station, item.destination != port,
+           let index = ledger.voyages.firstIndex(where: { $0.journey.ship == item.ship }),
+           ledger.voyages[index].journey.destination == port {
+            let units = player.ownedShips[item.ship]?.signedQuantity(item.id) ?? 0
+            ledger.voyages[index].freeOnward(item.offer.commodity, units)
+        }
         player.ownedShips[item.ship]?.release(item.id)
         let result = ConsignmentOutcome(id: item.id, ship: item.ship, kind: kind, at: time ?? currentTime, payment: 0)
         appendOutcome(result)
@@ -356,13 +364,14 @@ extension GameState {
     /// balance change or withdrawn lane never rewrites them, but every
     /// lot, hull and amount must still agree.
     ///
-    /// Safety checks that never depend on today's catalog rules: a closed
+    /// Safety checks that never depend on today's catalog lists: a closed
     /// job never comes back, no posting is both signed and open, and every
-    /// lot and amount agrees. Restrictions that were checked at signing
-    /// (hull equipment, the supplier program list) are not re-run, so a
-    /// later content update cannot strand a legitimate save. Project and
-    /// construction sites are the exception: a save must never deliver
-    /// regular freight into one.
+    /// lot and amount agrees. Restrictions checked at signing (hull
+    /// equipment, the standing, supplier, story, commission, project and
+    /// construction lists) are not re-run, so a re-issued or retired
+    /// program cannot strand a legitimate save: signed work settles on its
+    /// frozen terms and never credits a site's own ledger. An unsigned
+    /// launch is still checked against today's lists when it signs.
     func checkConsignments(catalog: GameCatalog) throws {
         let invalid = CommandRejection(.invalidState, "Signed through freight and the hold disagree.")
         let closed = consignmentOutcomes
@@ -380,15 +389,16 @@ extension GameState {
                 guard item.ship == shipID, seen.insert(item.id).inserted, !closedIDs.contains(item.id),
                       // A save cannot pass off direct-only work as ordinary through
                       // freight: wire and campaign calls, commissions, charters, model
-                      // work, recorded supplier trials, or a project or construction
-                      // site (those sites keep their own ledgers, so freight for one
-                      // would be paid twice).
+                      // work or recorded supplier trials, all frozen on the offer.
                       offer.eventID == nil, offer.commission == nil, offer.lane.passenger == nil, offer.lane.requiredHull == nil,
                       !supplyDecisions.contains(where: { $0.offer == offer }),
-                      catalog.project(for: offer) == nil, catalog.construction(for: offer.lane) == nil,
                       offer.hasConsistentTerms, offer.postedAt >= .zero, offer.postedAt <= item.signedAt,
                       item.signedAt <= currentTime, offer.isOpen(at: item.signedAt), item.signedAt <= offer.dueAt,
-                      FreightRoute(offer).isValid(offer.lane.id, in: catalog), catalog.hulls[ship.hull] != nil,
+                      // Physical facts only: both ports still trade the good.
+                      offer.lane.id.isValid, offer.origin != offer.destination,
+                      catalog.stations[offer.origin]?.marketRules[offer.commodity] != nil,
+                      catalog.stations[offer.destination]?.marketRules[offer.commodity] != nil,
+                      catalog.hulls[ship.hull] != nil,
                       ship.lots.allSatisfy({ $0.consignment != item.id || $0.commodity == offer.commodity }),
                       ship.signedQuantity(item.id) == offer.quantity,
                       (try? ship.basis(of: offer.commodity, quantity: offer.quantity, from: .consignment(item.id))) == item.basis

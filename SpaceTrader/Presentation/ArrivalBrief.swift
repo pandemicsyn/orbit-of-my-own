@@ -27,19 +27,18 @@ struct ArrivalHail: View {
         if let response = receipt.response, response.daysSaved > 0 {
             return "Your delivery brought recovery forward by \(response.daysSaved) days."
         }
+        let signed = receipt.throughPayment > 0 ? " Signed freight paid \(receipt.throughPayment.credits)." : ""
         if let booking = receipt.manifest.passengers?.booking {
             let bonus = receipt.passengerFare > booking.fare ? " Early arrival bonus paid." : ""
-            return "\(booking.seatLabel) disembarked.\(bonus)"
+            return "\(booking.seatLabel) disembarked.\(bonus)\(signed)"
         }
         if let passenger = receipt.manifest.passenger {
-            return "\(passenger.name) has checked in. We’ve transferred the \(receipt.passengerFare.credits) fare."
+            return "\(passenger.name) has checked in. We’ve transferred the \(receipt.passengerFare.credits) fare.\(signed)"
         }
         if receipt.manifest.sponsored {
-            let signed = receipt.throughPayment > 0 ? " Signed freight paid \(receipt.throughPayment.credits)." : ""
             return "We have the sealed crate. \((receipt.deliveryPayment - receipt.throughPayment).credits) transferred.\(signed)"
         }
         if let job = receipt.manifest.contract {
-            let signed = receipt.throughPayment > 0 ? " Signed freight paid \(receipt.throughPayment.credits)." : ""
             return "\(job.lane.name) delivered. \((receipt.deliveryPayment - receipt.throughPayment).credits) transferred.\(signed)"
         }
         if let first = receipt.throughDeliveries.first {

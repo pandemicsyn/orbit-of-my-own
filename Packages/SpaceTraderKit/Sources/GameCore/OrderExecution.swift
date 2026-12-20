@@ -3,7 +3,7 @@ import Foundation
 extension CoreLoopCommandHandler {
     func approve(
         _ instruction: TradeInstruction, ship: ShipID, followsPlan: Bool = false,
-        in state: inout GameState, catalog: GameCatalog
+        checked: ItineraryQuote? = nil, in state: inout GameState, catalog: GameCatalog
     ) throws {
         var run = OrderRun(ship: ship, issued: state.currentTime, instruction: instruction)
         if followsPlan { run.followsPlan = true }
@@ -33,7 +33,7 @@ extension CoreLoopCommandHandler {
             let item = catalog.commodities[order.buy.item]?.displayName ?? order.buy.item.rawValue
             message = "Buy \(order.buy.quantity) × \(item) up to \(order.buy.unitCeiling) cr each. Total cap \(order.maximumSpend) cr."
         case .route(let legs):
-            message = try approveRoute(legs, ship: ship, followsPlan: followsPlan, in: state, catalog: catalog)
+            message = try approveRoute(legs, ship: ship, followsPlan: followsPlan, checked: checked, in: state, catalog: catalog)
         }
         state.orders.revision = nil
         state.orders.active = run
@@ -44,7 +44,7 @@ extension CoreLoopCommandHandler {
     /// Checks a route before approval and returns its summary. Separate so
     /// the approval frame stays small: launching runs deep below it.
     @inline(never)
-    private func approveRoute(_ legs: [ScheduledLeg], ship: ShipID, followsPlan: Bool,
+    private func approveRoute(_ legs: [ScheduledLeg], ship: ShipID, followsPlan: Bool, checked: ItineraryQuote?,
                               in state: GameState, catalog: GameCatalog) throws -> String {
         // Today's supplier and project lists, before anything is signed.
         for job in legs.flatMap(\.through) {
@@ -52,9 +52,17 @@ extension CoreLoopCommandHandler {
         }
         // One projection of every leg, plus any reviewed continuation:
         // signed work aboard stays on time, and every job these legs sign
-        // reaches its buyer. Each stop must land within the horizon.
-        let tail = followsPlan ? state.continuation(after: legs, ship: ship) : []
-        let plan = try checkPlan(legs, continuation: tail, from: state, catalog: catalog)
+        // reaches its buyer. Each stop must land within the horizon. An
+        // itinerary approval passes the strict quote that authorized these
+        // legs, from this state, so the walk is not run twice.
+        let plan: ItineraryQuote
+        if let checked, checked.quotedAt == state.currentTime, Array(checked.legs.prefix(legs.count)) == legs,
+           checked.authorizationIssue(forFirst: legs.count) == nil {
+            plan = checked
+        } else {
+            let tail = followsPlan ? state.continuation(after: legs, ship: ship) : []
+            plan = try checkPlan(legs, continuation: tail, from: state, catalog: catalog)
+        }
         for (index, leg) in legs.enumerated() {
             guard let alternate = leg.alternative else { continue }
             let forecast = index == 0 ? state : plan.stops[index - 1].projection?.arrival

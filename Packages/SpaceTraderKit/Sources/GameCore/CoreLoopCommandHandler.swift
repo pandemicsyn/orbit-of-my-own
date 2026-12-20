@@ -108,8 +108,10 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 return try next.releaseFreight(id, ship: ship)
             case .scheduleItinerary(let itinerary, let legs, let ship):
                 // Approve the first stops as orders; the rest stay with the plan.
-                let approved = try itineraryLegs(itinerary, count: legs, ship: ship, in: &next, catalog: catalog)
-                try approve(.route(approved), ship: ship, followsPlan: true, in: &next, catalog: catalog)
+                // The strict quote that authorized them is the approval check.
+                let plan = try itineraryLegs(itinerary, count: legs, ship: ship, in: &next, catalog: catalog)
+                try approve(.route(Array(plan.legs.prefix(legs))), ship: ship, followsPlan: true, checked: plan,
+                            in: &next, catalog: catalog)
                 return .scheduled
             case .depart(let destination, let profile, let ship):
                 return try depart(to: destination, burn: profile, ship: ship, in: &next, catalog: catalog)
