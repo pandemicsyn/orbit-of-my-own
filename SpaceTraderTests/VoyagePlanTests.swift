@@ -627,6 +627,30 @@ struct VoyagePlanTests {
         #expect(archive.load(career: career).isEmpty)
     }
 
+    /// A unit limit set in Orders belongs to its item. It carries through
+    /// the plan and never applies to another item.
+    @Test func aUnitLimitStaysWithItsItem() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let job = try vestaJob(store)
+        store.voyage.propose(PlannerIntent(job.plan), in: store.state)
+        let draft = try #require(store.voyageDraft)
+        var route = try #require(OrderRoute(state: store.state, catalog: store.catalog,
+                                            planner: store.transferPlanner, draft: draft))
+        route.current.setCeiling(30)
+        store.voyage.absorb(route, in: store.state)
+        let limited = try #require(store.voyageDraft)
+        #expect(limited.limits.unitCeiling == 30 && limited.limits.unitItem == water)
+        let machinery = CommodityID(rawValue: "commodity.machinery")
+        var other = try #require(OrderRoute(state: store.state, catalog: store.catalog,
+                                            planner: store.transferPlanner, draft: limited))
+        #expect(other.current.dropped(byItem: machinery).contains { $0.contains("unit limit") }, "Changing item names the dropped limit")
+        other.current.chooseItem(machinery)
+        #expect(other.current.leg.purchases.first?.unitCeiling != 30 || other.current.leg.purchases.first?.item == water)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.limits.unitCeiling = 30 }
+        #expect(store.voyageDraft?.limits.unitItem == water)
+    }
+
     private func depart(_ store: GameStore, _ offer: FreightOffer, burn: BurnProfile) throws {
         let ship = try #require(store.state.player.activeShip)
         if let quote = try? store.transferPlanner.quote(destination: offer.destination, burnProfile: burn, ship: ship,

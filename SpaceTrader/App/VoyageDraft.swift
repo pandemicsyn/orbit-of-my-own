@@ -57,6 +57,8 @@ struct VoyageDraft: Codable, Equatable, Sendable {
     struct Limits: Codable, Equatable, Sendable {
         var maximumSpend: Int?
         var unitCeiling: Int?
+        /// The item the unit limit was set for. It never applies to another.
+        var unitItem: CommodityID?
         var saleFloor: Int?
         /// Nil uses the default: keep extras on contracts and passenger
         /// flights, sell a speculative load. False always keeps extras.
@@ -147,7 +149,9 @@ struct VoyageDraft: Codable, Equatable, Sendable {
         let bound = 1_000_000_000
         func ok(_ value: Int?) -> Bool { value.map { $0 >= 0 && $0 <= bound } ?? true }
         guard ok(fuelReserve), ok(limits.maximumSpend), ok(limits.unitCeiling), ok(limits.saleFloor),
-              stops.count <= 16, jobs.count <= 16, goods.count <= 8, !stops.contains(origin) else { return false }
+              stops.count <= 16, jobs.count <= 16, goods.count <= 8, !stops.contains(origin),
+              Set(stops).count == stops.count, drafted.elapsedSeconds >= 0 else { return false }
+        if case .shift(let time) = timing, time.elapsedSeconds < 0 { return false }
         if case .delay(let days) = timing, !(0...3_650).contains(days) { return false }
         return goods.allSatisfy { (1...bound).contains($0.quantity) && ok($0.baseline) && ok($0.quotedUnit) && ok($0.quotedTotal) }
     }

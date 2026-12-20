@@ -231,7 +231,7 @@ struct RouteDraft {
     private mutating func stashLimits() {
         let limits = captainLimits
         if pinned.contains(.unit), let item = leg.purchases.first?.item { carriedItem = item }
-        carried = VoyageDraft.Limits(maximumSpend: limits.maximumSpend, unitCeiling: limits.unitCeiling,
+        carried = VoyageDraft.Limits(maximumSpend: limits.maximumSpend, unitCeiling: limits.unitCeiling, unitItem: carriedItem,
                                      saleFloor: limits.saleFloor, sellExtras: carried.sellExtras)
     }
 
@@ -323,6 +323,7 @@ struct RouteDraft {
         VoyageDraft.Limits(
             maximumSpend: pinned.contains(.spend) ? leg.maximumSpend : carried.maximumSpend,
             unitCeiling: pinned.contains(.unit) ? leg.purchases.first?.unitCeiling : carried.unitCeiling,
+            unitItem: pinned.contains(.unit) ? leg.purchases.first?.item ?? carriedItem : carriedItem,
             saleFloor: pinned.contains(.sale) ? leg.minimumSpotProceeds : carried.saleFloor,
             sellExtras: saleChoice
         )
@@ -353,7 +354,8 @@ struct RouteDraft {
             let remaining = goods.remaining(aboard: ship?.cargo[goods.item, default: 0] ?? 0)
             guard remaining > 0 else { return nil }
             return PurchaseLimit(item: goods.item, quantity: remaining,
-                                 unitCeiling: draft.limits.unitCeiling ?? goods.quotedUnit)
+                                 unitCeiling: draft.limits.unitItem.map { $0 == goods.item } ?? true
+                                    ? draft.limits.unitCeiling ?? goods.quotedUnit : goods.quotedUnit)
         }
         adoptSettings(of: draft)
         if draft.limits.sellExtras == nil, leg.offer == nil, leg.cabin == nil, !leg.purchases.isEmpty {
@@ -376,7 +378,7 @@ struct RouteDraft {
     mutating func adoptSettings(of draft: VoyageDraft) {
         leg.fuelReserve = draft.fuelReserve
         carried = draft.limits
-        carriedItem = draft.limits.unitCeiling == nil ? nil : draft.goods.first?.item
+        carriedItem = draft.limits.unitCeiling == nil ? nil : draft.limits.unitItem ?? draft.goods.first?.item
         if let sell = draft.limits.sellExtras {
             saleChoice = sell
             leg.minimumSpotProceeds = sell ? (leg.minimumSpotProceeds ?? 0) : nil

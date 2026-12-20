@@ -69,7 +69,7 @@ struct OpeningDispatch: View {
         let first = job.offer
         let destination = dock.catalog.portName(first.destination)
         let cargo = dock.catalog.good(first.commodity).lowercased()
-        let bestPayout = job.options.map { first.freightPayout(at: GameTime(elapsedSeconds: $0.arrivalElapsedSeconds)) }.max()
+        let bestPayout = job.options.map { first.payout(at: GameTime(elapsedSeconds: $0.arrivalElapsedSeconds)) }.max()
         let bonus = (bestPayout ?? first.lane.payment) - first.lane.payment
         let terms = VStack(alignment: .leading, spacing: short ? 6 : 12) {
             Button { dock.reviewJob(first) } label: {

@@ -243,7 +243,9 @@ struct VoyagePlanPanel: View {
                 load > 0 ? "Goods + fuel cap \(cap.credits) · \(max(0, cap - min(cap, load)).credits) left after load"
                     : "Goods + fuel cap \(cap.credits)"
             },
-            draft.limits.unitCeiling.map { "Unit ≤ \($0.credits)" },
+            draft.limits.unitCeiling.map { ceiling in
+                (draft.limits.unitItem.map { catalog.good($0) } ?? "Unit") + " ≤ \(ceiling.credits) each"
+            },
             draft.limits.saleFloor.map { "Sell ≥ \($0.credits)" },
             draft.limits.sellExtras == false ? "Keep extras" : nil,
         ].compactMap { $0 }
@@ -251,7 +253,7 @@ struct VoyagePlanPanel: View {
             Label(parts.joined(separator: " · "), systemImage: "slider.horizontal.3")
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                 .lineLimit(2).minimumScaleFactor(0.8)
-.help("Limits you set in Orders. The cap covers goods and fuel bought for this leg, not fares or payments. Flight and Orders never buy past it. Limits stay with this plan when the work changes.")
+.help("Limits you set in Orders. The cap covers goods and fuel bought for this leg, not fares or payments. Orders stops a leg that would pass it; Flight checks it before each purchase. A unit limit applies only to its item. Limits stay with this plan when the work changes.")
                 .accessibilityIdentifier("voyage.limits")
         }
     }

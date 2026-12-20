@@ -171,10 +171,10 @@ struct VoyageLedgerView: View {
                     if let guest = receipt.manifest.passenger {
                         CabinNote(guest: guest, arrived: true)
                     }
-                    // The job's own payment. Fares and any charter fare are
-                    // shown separately, never counted as a bonus.
-                    let bonus = receipt.freightPayment - job.lane.payment
-                    Text("\(job.lane.name) paid \(receipt.freightPayment.credits)\(bonus > 0 ? " including \(bonus.credits) bonus" : "").")
+                    // What the job's customer paid, charter fare included as
+                    // posted. Public fares on the same crossing are separate.
+                    let bonus = receipt.contractPayment - job.lane.payment
+                    Text("\(job.lane.name) paid \(receipt.contractPayment.credits)\(bonus > 0 ? " including \(bonus.credits) bonus" : "").")
                         .font(.callout.bold()).foregroundStyle(PortPalette.good)
                 }
             } else if receipt.manifest.sponsored {

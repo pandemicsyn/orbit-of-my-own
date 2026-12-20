@@ -191,7 +191,7 @@ struct TransferPlannerView: View {
     @ViewBuilder private func controls(
         station: StationDefinition?, plans: [TransferQuote], selected: TransferQuote?, compact: Bool
     ) -> some View {
-        if let cabin, offer == nil {
+        if let cabin, offer == nil, goods == nil {
             CabinFlightPanel(store: store, booking: cabin, scheduled: boardingTime, quotes: plans,
                              burn: Binding(get: { burnProfile }, set: { value in edit { $0.burn = value } }),
                              preview: $preview, review: review, edit: goBack)
@@ -250,7 +250,7 @@ struct TransferPlannerView: View {
                                              offer: offer, withinTank: trip.withinTank)
                             }
                             cargoChoices(later ?? selected)
-                            if let cabin, offer != nil { combinedParty(cabin, flight: later ?? selected) }
+                            if let cabin { combinedParty(cabin, flight: later ?? selected) }
                             if let later { window(current: selected, better: later) }
                         }
                         readout(selected)
@@ -732,7 +732,8 @@ struct TransferPlannerView: View {
     /// plus fuel top-up against the spend limit.
     private func limitBreach(total: Int, fuel: Int) -> String? {
         guard let limits = draft?.limits else { return nil }
-        if let ceiling = limits.unitCeiling, let price = review?.loads.first?.live?.lastUnitPrice, price > ceiling {
+        if let ceiling = limits.unitCeiling, let load = review?.loads.first, limits.unitItem.map({ $0 == load.goods.item }) ?? true,
+           let price = load.live?.lastUnitPrice, price > ceiling {
             return "Last unit quoted at \(price.credits), over your \(ceiling.credits) unit limit."
         }
         if let cap = limits.maximumSpend, total + fuel > cap {
@@ -745,6 +746,7 @@ struct TransferPlannerView: View {
         if let candidate {
             let flight = atWindow ?? candidate
             let projection = estimate(flight)
+            let launch = self.launch
             if store.state.orders.active != nil {
                 Button("Review active orders") { openOrders(.desk) }.buttonStyle(StationKeyStyle(primary: true))
             } else if review?.blocked == true {
@@ -792,15 +794,18 @@ struct TransferPlannerView: View {
                                     "Advance time at the dock. The market and signing deadlines keep moving.")
                 Button("Compare departure now") { edit { $0.timing = .now } }
                     .buttonStyle(.console).foregroundStyle(PortPalette.brass).font(.callout)
-            } else if candidate.withinTank, let origin, let ship, case let topUp = reserveTopUp(candidate), topUp.units > 0 || !topUp.fits {
+            } else if candidate.withinTank, let origin, let ship, case let topUp = reserveTopUp(candidate, launch: launch),
+                      topUp.units > 0 || !topUp.fits {
                 let reserve = max(0, draft?.fuelReserve ?? 0)
                 if topUp.units > 0, let cost = fuelValue(topUp.units) {
                     Button("Buy \(topUp.units) fuel · \(cost.credits)") {
                         let result = store.send(.refuel(units: topUp.units, station: origin.id, ship: ship.id))
                         feedback = GameFeedback(result: result, catalog: store.catalog)
-                    }.buttonStyle(StationKeyStyle(primary: true, height: 46)).disabled(cost > store.state.player.credits)
+                    }.buttonStyle(StationKeyStyle(primary: true, height: 46))
+                    .disabled(cost > store.state.player.credits || cost > (draft?.limits.maximumSpend ?? Int.max))
                     .accessibilityIdentifier("flight.buyFuel")
                     .consoleHelp(cost > store.state.player.credits ? "You need more credits for this top-up." :
+                                    cost > (draft?.limits.maximumSpend ?? Int.max) ? "This top-up is over your spend cap. Change the cap in Orders." :
                                     "Pay for fuel now. You’ll still need to depart.")
                     Text("Cash \(store.state.player.credits.credits) · " + (reserve > 0 ? "Lands with your \(reserve)-fuel reserve." : "Lands with an empty tank."))
                         .font(.caption).foregroundStyle(PortPalette.secondaryInk)
@@ -817,7 +822,8 @@ struct TransferPlannerView: View {
                     }
                 }
             } else {
-                if let reason = unavailableReason(candidate) ?? launchIssue { caution(reason) }
+                let issue = unavailableReason(candidate) ?? launchIssue(launch)
+                if let issue { caution(issue) }
                 Button(action: depart) {
                     VStack(spacing: 3) {
                         Text(offer == nil ? (cabin == nil ? "Commit departure" : "Board & depart") : "Sign & depart")
@@ -827,7 +833,7 @@ struct TransferPlannerView: View {
                         }
                     }
                 }.buttonStyle(StationKeyStyle(primary: true, height: 46))
-                    .disabled(candidate.feasibility != .feasible || projection == nil || launchIssue != nil)
+                    .disabled(candidate.feasibility != .feasible || projection == nil || issue != nil)
                     .guideTarget(store.firstVoyage == .plan && offer != nil && projection != nil && candidate.feasibility == .feasible)
                     .accessibilityIdentifier("flight.depart")
                     .consoleHelp(unavailableReason(candidate) ?? (projection == nil ? "No valid quote for this load." : offer == nil ? "Depart now. Cargo without a contract is exposed to changing bids." : "Sign this job and commit the flight now. Delivery settles on arrival."))
@@ -917,14 +923,18 @@ struct TransferPlannerView: View {
         feedback = GameFeedback(result: result, catalog: store.catalog)
     }
 
-    /// Why the engine's launch preview refuses this plan, if it does.
-    private var launchIssue: String? {
-        guard let draft, let launch = store.voyageLaunch(draft) else { return nil }
+    /// The engine's launch preview of the plan, departing now.
+    private var launch: Result<LoadPlan, CommandRejection>? { draft.flatMap { store.voyageLaunch($0) } }
+
+    /// Why the launch would be refused. Only `.ready` departs.
+    private func launchIssue(_ launch: Result<LoadPlan, CommandRejection>?) -> String? {
+        guard let launch else { return "Plan a destination from this dock first." }
         switch launch {
         case .failure(let rejection): return rejection.message
         case .success(let plan):
             switch plan.readiness(maximumFuelCost: 0) {
-            case .ready, .needsFuelAuthorization: return nil
+            case .ready: return nil
+            case .needsFuelAuthorization(let cost): return "Buy fuel first. The loaded burn needs \(cost.credits) more."
             case .needsCredits(let shortfall): return "Short \(shortfall.credits) for fuel after this load."
             case .beyondTankRange(let fuel): return "This burn needs \(fuel) fuel, more than the tank holds."
             }
@@ -932,11 +942,16 @@ struct TransferPlannerView: View {
     }
 
     /// Fuel to buy so the flight lands with the plan's reserve, and whether
-    /// the tank can hold that much.
-    private func reserveTopUp(_ flight: TransferQuote) -> (units: Int, fits: Bool) {
+    /// the tank can hold that much. The launch preview's loaded burn wins
+    /// over the chart's quote when both exist.
+    private func reserveTopUp(_ flight: TransferQuote, launch: Result<LoadPlan, CommandRejection>?) -> (units: Int, fits: Bool) {
         guard let ship else { return (0, true) }
         let reserve = max(0, draft?.fuelReserve ?? 0)
-        let (want, overflow) = flight.fuelRequired.addingReportingOverflow(reserve)
+        var required = flight.fuelRequired
+        if case .success(let plan) = launch, plan.forecast.quote.burnProfile == flight.burnProfile {
+            required = max(required, plan.forecast.quote.fuelRequired)
+        }
+        let (want, overflow) = required.addingReportingOverflow(reserve)
         guard !overflow else { return (0, false) }
         let needed = max(0, want - ship.fuel)
         let room = max(0, ship.fuelCapacity - ship.fuel)
