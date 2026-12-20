@@ -46,8 +46,9 @@ public struct OnwardOption: Equatable, Sendable {
     /// Goods still aboard after landing: carried on purpose, or beyond the
     /// destination's warehouse room. Valued at cost, never at a hoped-for bid.
     public let kept: [CommodityID: Int]
-    /// Public passengers in a single private berth. A captain can choose
-    /// them, but automation never signs them on the captain's behalf.
+    /// Public passengers in a single private berth. Advice never books
+    /// them: the captain chooses, or a standing line whose work the captain
+    /// set to passengers or mixed may sign them under its own limits.
     public let reviewOnly: Bool
     /// Goods this departure buys again after `sale` sold them here.
     public let rebuys: [CommodityID: Int]
@@ -111,17 +112,25 @@ public struct OnwardAdvice: Sendable {
         seats = state.player.boardedShip.flatMap { catalog.hulls[$0.hull]?.passengerSeats } ?? 0
     }
 
-    /// After the previewed sale when there is one, otherwise the hold as it is.
+    /// After the previewed sale when there is one, otherwise the hold as it
+    /// is. Options are ranked and loss-filtered on their whole outcome: the
+    /// flight plus the sale it assumes here, with any partial sale applied.
     public func shortlist(_ priority: TradePriority = .balanced, immediate: Bool = false,
                           sell: Bool? = nil) -> [OnwardOption] {
         let afterSale = sell ?? (selling != nil)
         guard let advice = afterSale ? selling : keeping else { return [] }
-        return advice.shortlist(priority, immediate: immediate).map { option($0, afterSale: afterSale) }
+        return advice.shortlist(options(afterSale: afterSale), priority, immediate: immediate,
+                                plan: \.plan, net: \.net, rate: \.ratePerDay)
     }
 
     public func ranked(_ priority: TradePriority, immediate: Bool = false, sell: Bool = false) -> [OnwardOption] {
         guard let advice = sell ? selling : keeping else { return [] }
-        return advice.ranked(priority, immediate: immediate).map { option($0, afterSale: sell) }
+        return advice.ranked(options(afterSale: sell), priority, immediate: immediate,
+                             plan: \.plan, net: \.net, rate: \.ratePerDay)
+    }
+
+    private func options(afterSale: Bool) -> [OnwardOption] {
+        ((afterSale ? selling : keeping)?.candidates ?? []).map { option($0, afterSale: afterSale) }
     }
 
     /// The best kept-hold option minus the best option after selling here,

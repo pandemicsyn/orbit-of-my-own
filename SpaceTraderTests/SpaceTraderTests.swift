@@ -150,16 +150,28 @@ struct SpaceTraderTests {
         #expect(paid.result.wasAccepted)
         let comparison = desk.afterSelling(report.id) { paid }
         // Rank on the state after the full sale. A job that would buy back
-        // goods sold here is shown with those goods kept instead.
-        let after = try #require(comparison.selling).shortlist()
+        // goods sold here is shown with those goods kept instead, and every
+        // option is ranked and filtered on its flight plus its sale here.
+        let raw = try #require(comparison.selling)
+        let after = raw.shortlist()
         let shown = comparison.shortlist()
-        #expect(shown.count == after.count)
+        #expect(!shown.isEmpty)
+        if shown.contains(where: { $0.net > 0 }) { #expect(shown.allSatisfy { $0.net > 0 }) }
+        let ranked = comparison.ranked(.balanced, sell: true)
         // This arrival has a machinery job that would buy back the crate.
-        #expect(zip(shown, after).contains { $0.plan != $1 })
-        for (option, raw) in zip(shown, after) where option.plan != raw {
-            #expect(option.partialSale && option.rebuys.isEmpty && option.plan.offer?.id == raw.offer?.id)
-            #expect(option.net > OnwardOption(raw, sale: comparison.sale, seats: 0).net)
+        let variants = ranked.filter { !raw.candidates.contains($0.plan) }
+        #expect(!variants.isEmpty)
+        for option in variants {
+            let twin = try #require(raw.candidates.first {
+                $0.offer?.id == option.plan.offer?.id && $0.destination == option.plan.destination &&
+                    $0.forecast.quote.burnProfile == option.plan.forecast.quote.burnProfile &&
+                    $0.forecast.quote.departureElapsedSeconds == option.plan.forecast.quote.departureElapsedSeconds
+            })
+            #expect(option.partialSale && option.rebuys.isEmpty)
+            #expect(option.net > OnwardOption(twin, sale: comparison.sale, seats: 0).net)
+            #expect(!ranked.contains { $0.plan == twin })
         }
+        for option in ranked where raw.candidates.contains(option.plan) { #expect(option.sale == comparison.sale) }
         let alternate = desk.afterSelling(report.id) {
             Issue.record("Changing the ranking unexpectedly ran the sale again")
             return paid

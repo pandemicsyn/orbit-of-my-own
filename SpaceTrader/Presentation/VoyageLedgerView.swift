@@ -479,7 +479,7 @@ struct NextLoads: View {
                         .font(.callout).foregroundStyle(PortPalette.secondaryInk)
                     Button("Visit ship") { dock.service(.cargo) }.buttonStyle(StationKeyStyle())
                 }
-            } else if options.allSatisfy({ $0.plan.forecast.net <= 0 }) {
+            } else if options.allSatisfy({ $0.net <= 0 }) {
                 Text("Every departure here loses money. Compare keeping the hold, a later shift or another priority before flying.")
                     .font(.system(size: 13)).foregroundStyle(PortPalette.warning)
                     .fixedSize(horizontal: false, vertical: true)
@@ -534,10 +534,12 @@ struct NextLoads: View {
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(plan.forecast.net.netText)
+                    // Ranked, filtered and labeled on this total: the
+                    // flight plus any sale it assumes at this port.
+                    Text(option.net.netText)
                         .font(.system(size: 15, weight: .bold, design: .monospaced))
-                        .foregroundStyle(plan.forecast.net.netColor)
-                    Text(plan.forecast.ratePerDay.rateText)
+                        .foregroundStyle(option.net.netColor)
+                    Text(option.ratePerDay.rateText)
                         .font(.system(size: 12, design: .monospaced)).foregroundStyle(PortPalette.secondaryInk)
                 }.fixedSize(horizontal: true, vertical: false)
                 if !afterSale { Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass) }
@@ -555,7 +557,7 @@ struct NextLoads: View {
             if let sale = option.sale, option.partialSale {
                 Text((sale.sold.isEmpty ? "Sell nothing here and keep \(goods(option.retained))"
                       : "Sell only \(goods(sale.sold)) here and keep \(goods(option.retained))")
-                     + " for this job · with sale \(option.net.netText)")
+                     + " for this job · flight \(plan.forecast.net.netText), sale \(sale.gain.netText)")
                     .font(.caption).foregroundStyle(PortPalette.brass).fixedSize(horizontal: false, vertical: true)
                 if let first = sale.sold.sorted(by: { $0.key.rawValue < $1.key.rawValue }).first {
                     Button("Sell \(first.value) × \(dock.catalog.good(first.key)) in Market") {
@@ -568,7 +570,7 @@ struct NextLoads: View {
                     .consoleHelp("Open a sell ticket for just this cargo. Nothing is sold until you confirm.")
                 }
             } else if let sale = option.sale, sale.gain != 0 {
-                Text("With this port’s sale \(option.net.netText)")
+                Text("Flight \(plan.forecast.net.netText) · this port’s sale \(sale.gain.netText) over cost")
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk)
             }
             if !option.rebuys.isEmpty {
@@ -585,8 +587,8 @@ struct NextLoads: View {
                 Text("Wait \(GameTimeText.interval(plan.waitSeconds)) before departure")
                     .font(.caption).foregroundStyle(PortPalette.brass)
             }
-            if plan.forecast.net <= 0 {
-                Text(plan.forecast.net < 0 ? "Projected loss" : "Break-even only").font(.caption.bold()).foregroundStyle(PortPalette.warning)
+            if option.net <= 0 {
+                Text(option.net < 0 ? "Projected loss" : "Break-even only").font(.caption.bold()).foregroundStyle(PortPalette.warning)
             } else if plan.forecast.unsold > 0 {
                 Text("\(plan.forecast.unsold) stay aboard at this bid.").font(.caption).foregroundStyle(PortPalette.brass)
             }

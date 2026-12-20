@@ -79,14 +79,17 @@ struct OrderDesk: View {
             if page == .route, route == nil { startRoute() }
             if page == .log, state.orders.unread > 0 { store.send(.readOrders) }
         }
-        .onChange(of: state.player) {
-            // A sale or purchase in another window changes the quotes.
-            recovery = nil
+        .onChange(of: state) {
+            // A sale in another window, a posting or the clock can change
+            // the quotes. Requote the proposal and keep the captain's edits.
+            recovery = recovery?.revalidated(in: state, catalog: catalog)
+        }
+        .onChange(of: catalog) {
+            recovery = recovery?.revalidated(in: state, catalog: catalog)
         }
         .onChange(of: state.currentTime) {
             // A background reconciliation may replace the quote being edited.
             route = nil
-            recovery = nil
             if state.orders.active != nil || state.isTravelling { page = .log }
             else if page == .route { startRoute() }
             error = "Time advanced while away. Check the updated dates and prices."
@@ -163,7 +166,7 @@ struct OrderDesk: View {
         } else if page == .buy {
             LimitPurchaseDesk(store: store, ticket: ticket, narrow: narrow, revision: revisedBuy, approve: approve)
         } else if let route = Binding($route) {
-            FlightOrderDesk(route: route, narrow: narrow, paused: state.isPaused, approve: approve)
+            FlightOrderDesk(route: route, live: state, narrow: narrow, paused: state.isPaused, approve: approve)
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -299,8 +302,9 @@ struct OrderDesk: View {
                 if !state.isTravelling, state.player.boardedShip != nil {
                     if let recovery {
                         StoppedRoute(edit: Binding(get: { self.recovery ?? recovery }, set: { self.recovery = $0 }),
-                                     catalog: catalog, paused: state.isPaused) {
-                            approve(.route(recovery.legs))
+                                     state: state, catalog: catalog, paused: state.isPaused) {
+                            // Approve exactly the proposal on screen now.
+                            approve((self.recovery ?? recovery).proposal.instruction)
                         } discard: {
                             self.recovery = nil
                         }
@@ -308,7 +312,7 @@ struct OrderDesk: View {
                     } else if let stopped = state.orders.revision, case .route(let legs) = stopped.instruction {
                         Button("Review stopped route") {
                             if let found = store.transferPlanner.recovery(from: state, catalog: catalog) {
-                                recovery = RecoveryEdit(found, planner: store.transferPlanner, start: state, catalog: catalog)
+                                recovery = RecoveryEdit(found, run: stopped, planner: store.transferPlanner)
                             } else {
                                 error = "The held legs no longer start at this berth. Plan a new route."
                             }
@@ -391,39 +395,46 @@ struct OrderDesk: View {
     }
 }
 
-/// The unflown legs of a stopped route with the captain's own edits. Only
-/// an explicit approval turns this back into orders.
+/// The unflown legs of a stopped route with the captain's own edits. Every
+/// edit and every state change requotes the whole proposal. Only an
+/// explicit approval turns it back into orders.
 struct RecoveryEdit {
-    let completed: Int
-    let total: Int
-    let changes: [RouteChange]
-    private(set) var legs: [ScheduledLeg]
-    private(set) var review: RouteReview
-    private(set) var repaired: [RouteChange] = []
+    private(set) var proposal: RouteRecovery
+    /// The stopped instruction this proposal resumes.
+    let run: OrderRun
     private let planner: GameTransferPlanner
-    private let start: GameState
-    private let catalog: GameCatalog
 
-    init(_ recovery: RouteRecovery, planner: GameTransferPlanner, start: GameState, catalog: GameCatalog) {
-        completed = recovery.completed
-        total = recovery.total
-        changes = recovery.changes
-        legs = recovery.legs
-        review = recovery.review
+    init(_ recovery: RouteRecovery, run: OrderRun, planner: GameTransferPlanner) {
+        proposal = recovery
+        self.run = run
         self.planner = planner
-        self.start = start
-        self.catalog = catalog
     }
 
-    mutating func apply(_ conflict: RouteConflict) {
-        legs = review.fixing(conflict)
-        review = planner.review(legs, from: start, catalog: catalog, reusing: review)
+    var legs: [ScheduledLeg] { proposal.legs }
+    var review: RouteReview { proposal.review }
+
+    mutating func apply(_ conflict: RouteConflict, in state: GameState, catalog: GameCatalog) {
+        proposal = planner.revising(proposal, legs: review.fixing(conflict), from: state, catalog: catalog)
     }
 
-    mutating func repair(_ change: RouteChange) {
-        guard legs.indices.contains(change.leg), change.repair(&legs[change.leg]) else { return }
-        repaired.append(change)
-        review = planner.review(legs, from: start, catalog: catalog)
+    mutating func repair(_ change: RouteChange, in state: GameState, catalog: GameCatalog) {
+        if let next = planner.repairing(change, in: proposal, from: state, catalog: catalog) { proposal = next }
+    }
+
+    /// Stop the route after `count` legs.
+    mutating func keep(_ count: Int, in state: GameState, catalog: GameCatalog) {
+        guard (1..<legs.count).contains(count) else { return }
+        proposal = planner.revising(proposal, legs: Array(legs.prefix(count)), from: state, catalog: catalog)
+    }
+
+    /// The same edits against the current state, or nil once the stopped
+    /// route is gone, approved elsewhere or no longer at this berth.
+    func revalidated(in state: GameState, catalog: GameCatalog) -> RecoveryEdit? {
+        guard state.orders.revision == run,
+              let next = planner.recovery(from: state, catalog: catalog, editing: legs) else { return nil }
+        var copy = self
+        copy.proposal = next
+        return copy
     }
 }
 
@@ -431,26 +442,27 @@ struct RecoveryEdit {
 /// trip where, and one edit for each. Approval is a fresh authorization.
 private struct StoppedRoute: View {
     @Binding var edit: RecoveryEdit
+    let state: GameState
     let catalog: GameCatalog
     let paused: Bool
     let approve: () -> Void
     let discard: () -> Void
 
+    private var proposal: RouteRecovery { edit.proposal }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            InstrumentLabel("Resume route · \(edit.legs.count) of \(edit.total) legs left", tone: PortPalette.keyLight)
-            if edit.completed > 0 {
-                Text("\(edit.completed) completed \(edit.completed == 1 ? "leg is" : "legs are") settled and will not run again.").orderHint()
-            }
-            ForEach(Array(edit.changes.enumerated()), id: \.offset) { _, change in
-                if !edit.repaired.contains(change) { changeRow(change) }
+            InstrumentLabel("Resume route · \(edit.legs.count) of \(proposal.total) legs", tone: PortPalette.keyLight)
+            if proposal.completed > 0 {
+                Text("\(proposal.completed) completed \(proposal.completed == 1 ? "leg is" : "legs are") settled and will not run again.").orderHint()
             }
             ForEach(Array(edit.legs.enumerated()), id: \.offset) { index, leg in
+                let changes = Array(proposal.changes(on: index).enumerated())
                 DockRule()
                 VStack(alignment: .leading, spacing: 5) {
-                    InstrumentLabel("Leg \(edit.completed + index + 1) · \(catalog.portName(leg.origin)) → \(catalog.portName(leg.destination))",
+                    InstrumentLabel("Leg \(proposal.completed + index + 1) · \(catalog.portName(leg.origin)) → \(catalog.portName(leg.destination))",
                                     tone: PortPalette.secondaryInk)
-                    Text("\(GameTimeText.stamp(leg.departure)) · \(leg.burn.rawValue.capitalized) · \(leg.policyName)").orderHint()
+                    Text("\(GameTimeText.stamp(leg.departure)) · latest \(GameTimeText.stamp(leg.latestDeparture)) · \(leg.burn.rawValue.capitalized) · \(leg.policyName)").orderHint()
                     if let job = leg.offer { Text(job.lane.name).font(.callout.bold()) }
                     if let cabin = leg.cabin { Text(cabin.seatLabel + " · " + cabin.baggageLabel).font(.callout.bold()) }
                     ForEach(leg.purchases, id: \.item) { buy in
@@ -464,50 +476,92 @@ private struct StoppedRoute: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("orders.resume.leg.\(index)")
-                ForEach(Array(edit.review.conflicts(on: index).enumerated()), id: \.offset) { _, conflict in
-                    RouteConflictRow(conflict: conflict, catalog: catalog) { edit.apply(conflict) }
+                ForEach(changes, id: \.offset) { offset, change in
+                    changeRow(change, id: "\(index).\(offset)")
                 }
+                ForEach(Array(edit.review.conflicts(on: index).enumerated()), id: \.offset) { _, conflict in
+                    RouteConflictRow(conflict: conflict, catalog: catalog) { edit.apply(conflict, in: state, catalog: catalog) }
+                }
+                if index > 0 {
+                    Button("End the route before this leg") { edit.keep(index, in: state, catalog: catalog) }
+                        .buttonStyle(StationKeyStyle()).accessibilityIdentifier("orders.resume.drop.\(index)")
+                }
+            }
+            ForEach(Array(proposal.changes(on: edit.legs.count).enumerated()), id: \.offset) { offset, change in
+                changeRow(change, id: "end.\(offset)")
             }
             DockRule()
             Button("\(paused ? "Queue" : "Approve") \(edit.legs.count) \(edit.legs.count == 1 ? "leg" : "legs") again", action: approve)
                 .buttonStyle(StationKeyStyle(primary: true))
-                .disabled(!edit.review.approvable)
+                .disabled(!proposal.approvable)
                 .accessibilityIdentifier("orders.resume.approve")
-                .consoleHelp(edit.review.approvable ? "Authorize the remaining legs with these limits."
-                             : "Fix each flagged leg before approving.")
-            Text(edit.review.approvable
-                 ? "Each leg is checked again before any purchase or departure."
-                 : "A flagged leg would stop. Fix it here or edit the first leg in the planner.").orderHint()
+                .consoleHelp(proposal.approvable ? "Authorize the remaining legs with these terms and limits."
+                             : "Settle each flagged change before approving.")
+            Text(proposal.approvable
+                 ? "This is a new approval of the terms shown. Each leg is checked again before any purchase or departure."
+                 : "A flagged leg can’t fly as shown. Settle it here or edit the first leg in the planner.").orderHint()
             Button("Close review", action: discard).buttonStyle(StationKeyStyle())
         }
     }
 
-    @ViewBuilder private func changeRow(_ change: RouteChange) -> some View {
-        let leg = "Leg \(edit.completed + change.leg + 1)"
+    private func goods(_ items: [CommodityID: Int]) -> String {
+        items.sorted { $0.key.rawValue < $1.key.rawValue }
+            .map { "\($0.value) × \(catalog.good($0.key))" }.joined(separator: ", ")
+    }
+
+    @ViewBuilder private func changeRow(_ change: RouteChange, id: String) -> some View {
+        let leg = "Leg \(proposal.completed + change.leg + 1)"
+        let tone = change.needsAction ? PortPalette.warning : PortPalette.brass
+        Label(text(change, leg: leg), systemImage: change.needsAction ? "exclamationmark.triangle.fill" : "doc.badge.ellipsis")
+            .font(.callout).foregroundStyle(tone).fixedSize(horizontal: false, vertical: true)
+        if let action = action(change) {
+            Button(action) { edit.repair(change, in: state, catalog: catalog) }
+                .buttonStyle(StationKeyStyle()).accessibilityIdentifier("orders.resume.repair.\(id)")
+        }
+    }
+
+    private func text(_ change: RouteChange, leg: String) -> String {
         switch change.kind {
         case .departureMoved(let from, let to):
-            Label("\(leg) departure moved from \(GameTimeText.stamp(from)) to \(GameTimeText.stamp(to)).",
-                  systemImage: "clock.arrow.circlepath").font(.callout).foregroundStyle(PortPalette.brass)
+            "\(leg) departure moved from \(GameTimeText.stamp(from)) to \(GameTimeText.stamp(to))."
+        case .windowPassed(let latest, _):
+            "\(leg) was approved to leave by \(GameTimeText.stamp(latest)). That window has passed."
+        case .windowChanged(let from, let to):
+            "\(leg) latest departure \(GameTimeText.stamp(to)), approved \(GameTimeText.stamp(from))."
         case .termsChanged(let from, let to):
-            Label("\(leg) job terms changed · pays \(to.credits), was \(from.credits).", systemImage: "doc.badge.ellipsis")
-                .font(.callout).foregroundStyle(PortPalette.brass)
-        case .jobWithdrawn(let name):
-            Label("\(leg) · \(name) was withdrawn.", systemImage: "exclamationmark.triangle.fill")
-                .font(.callout).foregroundStyle(PortPalette.warning)
-            Button("Release the job and its purchase") { edit.repair(change) }.buttonStyle(StationKeyStyle())
-        case .jobLapsed(let name):
-            Label("\(leg) · \(name) can no longer be signed on time from here.", systemImage: "exclamationmark.triangle.fill")
-                .font(.callout).foregroundStyle(PortPalette.warning)
-            Button("Release the job and its purchase") { edit.repair(change) }.buttonStyle(StationKeyStyle())
-        case .cabinUnavailable:
-            Label("\(leg) passengers can no longer board this departure.", systemImage: "exclamationmark.triangle.fill")
-                .font(.callout).foregroundStyle(PortPalette.warning)
-            Button("Clear passengers") { edit.repair(change) }.buttonStyle(StationKeyStyle())
-        case .cargoAboard(let goods):
-            let list = goods.sorted { $0.key.rawValue < $1.key.rawValue }
-                .map { "\($0.value) × \(catalog.good($0.key))" }.joined(separator: ", ")
-            Label("Aboard: \(list). Sold only where a leg has an approved floor.", systemImage: "shippingbox")
-                .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+            "\(leg) job revised · pays \(to.payout(at: to.dueAt).credits) by \(GameTimeText.stamp(to.dueAt)), sign by \(GameTimeText.stamp(to.acceptUntil)). Was \(from.payout(at: from.dueAt).credits) by \(GameTimeText.stamp(from.dueAt))."
+        case .jobWithdrawn(let name): "\(leg) · \(name) was withdrawn."
+        case .jobLapsed(let name): "\(leg) · \(name) can no longer be signed and delivered on time."
+        case .jobBlocked(let name, let reason): "\(leg) · \(name) can’t be carried as set. \(reason)"
+        case .jobReleased(let name): "\(leg) · \(name) released. Its purchase is no longer made."
+        case .jobAdded(let name): "\(leg) · adds \(name)."
+        case .cabinUnavailable: "\(leg) passengers can no longer board this departure."
+        case .cabinChanged: "\(leg) passengers differ from the approved booking."
+        case .buyQuoteMoved(let item, let quoted, let approved):
+            "\(leg) \(catalog.good(item)) last unit now \(quoted.credits) · approved up to \(approved.credits)."
+        case .purchaseChanged(let item, let from, let to):
+            "\(leg) buys \(to) × \(catalog.good(item)), approved \(from)."
+        case .rerouted(let from, let to):
+            "\(leg) goes to \(catalog.portName(to)) instead of \(catalog.portName(from))."
+        case .legsDropped(let count):
+            "\(count) approved \(count == 1 ? "leg is" : "legs are") dropped from the end of the route."
+        case .cargoAboard(let held):
+            "Aboard: \(goods(held)). Sold only where a leg has an approved floor. Never bought again."
+        }
+    }
+
+    private func action(_ change: RouteChange) -> String? {
+        guard edit.legs.indices.contains(change.leg) else { return nil }
+        var trial = edit.legs[change.leg]
+        let approved = proposal.approved.indices.contains(change.leg) ? proposal.approved[change.leg] : nil
+        guard change.repair(&trial, approved: approved) else { return nil }
+        return switch change.kind {
+        case .jobWithdrawn, .jobLapsed, .jobBlocked: "Release the job and its purchase"
+        case .termsChanged: "Decline the revised job"
+        case .cabinUnavailable: "Clear passengers"
+        case .windowPassed: "Set a new window from \(GameTimeText.stamp(trial.departure)) to \(GameTimeText.stamp(trial.latestDeparture))"
+        case .cargoAboard: "Carry these goods instead of buying them again"
+        default: nil
         }
     }
 }

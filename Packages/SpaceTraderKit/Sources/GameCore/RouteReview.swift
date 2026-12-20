@@ -67,13 +67,19 @@ public struct RouteReview: Sendable {
     /// Nil from the first leg that could not be quoted.
     public let projections: [LegProjection?]
     public let conflicts: [RouteConflict]
-    let start: ReviewStart?
+    /// The exact state and catalog these quotes came from. Stock, bids,
+    /// boards, events, history and content all feed a projection, so only
+    /// an identical start can reuse them.
+    let start: GameState?
+    let catalog: GameCatalog?
 
-    init(legs: [ScheduledLeg], projections: [LegProjection?], conflicts: [RouteConflict], start: ReviewStart? = nil) {
+    init(legs: [ScheduledLeg], projections: [LegProjection?], conflicts: [RouteConflict],
+         start: GameState? = nil, catalog: GameCatalog? = nil) {
         self.legs = legs
         self.projections = projections
         self.conflicts = conflicts
         self.start = start
+        self.catalog = catalog
     }
 
     public var blocking: [RouteConflict] { conflicts.filter(\.blocking) }
@@ -105,13 +111,14 @@ public extension ScheduledLeg {
 
 public extension GameTransferPlanner {
     /// Project every leg in order and name each limit it would trip.
-    /// `reusing` skips the orbital and market work when only caps,
-    /// ceilings, floors or the wait length changed since that review.
+    /// `reusing` skips the orbital and market work only when the starting
+    /// state and catalog are identical and just caps, ceilings, floors or
+    /// the wait length changed. Pass the same planner as that review.
     func review(_ legs: [ScheduledLeg], from state: GameState, catalog: GameCatalog,
                 reusing earlier: RouteReview? = nil) -> RouteReview {
         let cached = earlier.flatMap { old in
-            old.start == ReviewStart(state) && old.legs.count == legs.count &&
-                zip(old.legs, legs).allSatisfy { $0.quotesLike($1) } ? old.projections : nil
+            old.legs.count == legs.count && zip(old.legs, legs).allSatisfy { $0.quotesLike($1) } &&
+                old.catalog == catalog && old.start == state ? old.projections : nil
         }
         var conflicts: [RouteConflict] = []
         var projections: [LegProjection?] = []
@@ -140,7 +147,7 @@ public extension GameTransferPlanner {
                 start = nil
             }
         }
-        return RouteReview(legs: legs, projections: projections, conflicts: conflicts, start: ReviewStart(state))
+        return RouteReview(legs: legs, projections: projections, conflicts: conflicts, start: state, catalog: catalog)
     }
 
     /// Approval rejects an adaptive leg that cannot load or quote its
@@ -210,22 +217,6 @@ public extension GameTransferPlanner {
     }
 }
 
-/// Enough of the starting state to know whether cached projections still
-/// apply: the berth, clock, wallet, tank and hold.
-struct ReviewStart: Equatable, Sendable {
-    let time: GameTime
-    let port: StationID?
-    let credits: Int
-    let ship: ShipState?
-
-    init(_ state: GameState) {
-        time = state.currentTime
-        port = state.player.currentStation
-        credits = state.player.credits
-        ship = state.player.boardedShip
-    }
-}
-
 private extension ScheduledLeg {
     /// Same flight, load and sale choice. Limits and wait length differ.
     func quotesLike(_ other: ScheduledLeg) -> Bool {
@@ -244,164 +235,5 @@ private extension ScheduledLeg {
             return leg
         }
         return plain(self) == plain(other)
-    }
-}
-
-/// A difference between the stopped instruction and what the captain is
-/// asked to approve again. Every one is shown before fresh authorization.
-public struct RouteChange: Equatable, Sendable {
-    public enum Kind: Equatable, Sendable {
-        case departureMoved(from: GameTime, to: GameTime)
-        /// The same posting was revised. Payout at its due date.
-        case termsChanged(from: Int, to: Int)
-        /// The job is gone or its customer closed. The leg cannot fly as approved.
-        case jobWithdrawn(String)
-        /// The job is still posted, but this departure is past its signing
-        /// cutoff or the approved latest departure for the deadline.
-        case jobLapsed(String)
-        /// The passengers can no longer board this departure.
-        case cabinUnavailable
-        /// Goods already in the hold when the route resumes. Never sold
-        /// unless a remaining leg has an approved sale floor.
-        case cargoAboard([CommodityID: Int])
-    }
-
-    public let leg: Int
-    public let kind: Kind
-
-    /// A job the captain can release to keep the rest of the leg.
-    public var releasesJob: Bool {
-        switch kind {
-        case .jobWithdrawn, .jobLapsed: true
-        default: false
-        }
-    }
-
-    /// Release a commitment that can no longer be honored, keeping the
-    /// rest of the leg so the route still reaches its later ports. Goods
-    /// bought only for a withdrawn job are no longer purchased.
-    public func repair(_ step: inout ScheduledLeg) -> Bool {
-        switch kind {
-        case .jobWithdrawn, .jobLapsed:
-            guard let offer = step.offer else { return false }
-            step.offer = nil
-            step.purchases.removeAll { $0.item == offer.commodity }
-        case .cabinUnavailable:
-            guard step.cabin != nil else { return false }
-            step.cabin = nil
-        case .departureMoved, .termsChanged, .cargoAboard:
-            return false
-        }
-        step.latestDeparture = step.departure
-        if case .flexible(let days) = step.response { step.latestDeparture = step.departure.addingDays(days) }
-        return true
-    }
-}
-
-/// The unflown remainder of a stopped route, requoted from this berth with
-/// the captain's approved limits and responses unchanged. Completed legs
-/// are never repeated. Nothing runs until the captain approves `legs`.
-public struct RouteRecovery: Sendable {
-    public let completed: Int
-    public let total: Int
-    public let legs: [ScheduledLeg]
-    public let changes: [RouteChange]
-    public let review: RouteReview
-    public var instruction: TradeInstruction { .route(legs) }
-}
-
-public extension GameTransferPlanner {
-    func recovery(from state: GameState, catalog: GameCatalog) -> RouteRecovery? {
-        guard let run = state.orders.revision, case .route(let approved) = run.instruction, run.journey == nil,
-              approved.indices.contains(run.index), !state.isTravelling,
-              state.player.currentStation == approved[run.index].origin else { return nil }
-        return recovery(of: Array(approved[run.index...]), completed: run.index, total: approved.count,
-                        from: state, catalog: catalog)
-    }
-
-    /// Requote `remaining` in order. A departure that has passed moves to
-    /// the earliest possible time and is flagged. Caps, ceilings, floors,
-    /// reserves and responses are carried over as approved.
-    func recovery(of remaining: [ScheduledLeg], completed: Int, total: Int,
-                  from state: GameState, catalog: GameCatalog) -> RouteRecovery {
-        var legs = remaining
-        var changes: [RouteChange] = []
-        if let ship = state.player.boardedShip, !ship.cargo.isEmpty {
-            changes.append(RouteChange(leg: 0, kind: .cargoAboard(ship.cargo)))
-        }
-        var start: GameState? = state
-        for index in legs.indices {
-            var leg = legs[index]
-            if let from = start {
-                let earliest = from.currentTime
-                if leg.departure < earliest {
-                    let shift = earliest.elapsedSeconds - leg.departure.elapsedSeconds
-                    let moved = earliest
-                    changes.append(RouteChange(leg: index, kind: .departureMoved(from: leg.departure, to: moved)))
-                    leg.departure = moved
-                    if leg.offer == nil && leg.cabin == nil {
-                        // Keep any approved flexible window the same length.
-                        leg.latestDeparture = GameTime(elapsedSeconds: leg.latestDeparture.elapsedSeconds + shift)
-                    }
-                }
-                if index == 0 { leg = refreshTerms(leg, index: index, in: from, changes: &changes, catalog: catalog) }
-            }
-            if leg.latestDeparture < leg.departure, leg.offer == nil, leg.cabin == nil { leg.latestDeparture = leg.departure }
-            legs[index] = leg
-            guard let from = start else { continue }
-            do {
-                start = try project(leg, from: from, catalog: catalog).arrival
-            } catch {
-                start = nil
-                // A later port's board is only known from published news.
-                // Offer the same release when its posting is not there.
-                let issue = (error as? CommandRejection)?.reason
-                if let offer = leg.offer, !changes.contains(where: { $0.leg == index && $0.releasesJob }) {
-                    if issue == .offerUnavailable {
-                        changes.append(RouteChange(leg: index, kind: .jobWithdrawn(offer.lane.name)))
-                    } else if issue == .deadlineMissed {
-                        changes.append(RouteChange(leg: index, kind: .jobLapsed(offer.lane.name)))
-                    }
-                }
-            }
-        }
-        return RouteRecovery(completed: completed, total: total, legs: legs, changes: changes,
-                             review: review(legs, from: state, catalog: catalog))
-    }
-
-    /// Only the leg departing from this berth can see the live board and
-    /// cabin roster. Later postings are checked again before each departure.
-    private func refreshTerms(_ leg: ScheduledLeg, index: Int, in state: GameState,
-                              changes: inout [RouteChange], catalog: GameCatalog) -> ScheduledLeg {
-        var leg = leg
-        if let old = leg.offer {
-            let current = state.board.uniqueOffer(old.id)
-            if state.closedCustomer(for: old.lane, catalog: catalog) != nil ||
-                state.settlementWithdrawal(old.lane, catalog: catalog) != nil {
-                changes.append(RouteChange(leg: index, kind: .jobWithdrawn(old.lane.name)))
-            } else if let current, current.matches(old) {
-                if !current.isOpen(at: leg.departure) || leg.departure > leg.latestDeparture {
-                    changes.append(RouteChange(leg: index, kind: .jobLapsed(old.lane.name)))
-                }
-            } else if let current, current.origin == old.origin, current.destination == old.destination,
-                      current.commodity == old.commodity, current.quantity == old.quantity,
-                      current.isOpen(at: leg.departure) {
-                changes.append(RouteChange(leg: index, kind: .termsChanged(from: old.payout(at: old.dueAt),
-                                                                             to: current.payout(at: current.dueAt))))
-                leg.offer = current
-                // Never extend the approved cutoff. A later posting cutoff
-                // is a new term for the captain to choose in the planner.
-                leg.latestDeparture = min(leg.latestDeparture, current.acceptUntil)
-            } else {
-                changes.append(RouteChange(leg: index, kind: .jobWithdrawn(old.lane.name)))
-            }
-        }
-        if let cabin = leg.cabin {
-            let roster = (try? state.checkPassengerOffer(cabin, catalog: catalog)) != nil
-            if !roster || leg.departure > cabin.closesAt || !cabin.parties.allSatisfy({ $0.canBoard(at: leg.departure) }) {
-                changes.append(RouteChange(leg: index, kind: .cabinUnavailable))
-            }
-        }
-        return leg
     }
 }

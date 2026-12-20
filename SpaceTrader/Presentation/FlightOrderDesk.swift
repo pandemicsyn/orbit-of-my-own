@@ -6,6 +6,9 @@ import SwiftUI
 /// its exact limits. Earlier quotes stay visible as the route grows.
 struct FlightOrderDesk: View {
     @Binding var route: OrderRoute
+    /// The game as it is now. Another window can sell, buy or sign while
+    /// this draft is open. The draft keeps its edits and is checked again.
+    let live: GameState
     let narrow: Bool
     let paused: Bool
     let approve: (TradeInstruction) -> Void
@@ -30,9 +33,11 @@ struct FlightOrderDesk: View {
             DockRule()
             footer
         }
-        .onChange(of: ReviewKey(route), initial: true) {
-            guard case .route(let legs) = route.instruction, let start = route.rows.first?.start else { return }
-            // A limit edit reuses the projections. A new load or burn requotes.
+        .onChange(of: ReviewKey(route, live: live), initial: true) {
+            guard case .route(let legs) = route.instruction, let drafted = route.rows.first?.start else { return }
+            // Requote from the live berth while it is the draft's own moment.
+            // A limit edit on an unchanged state reuses the projections.
+            let start = live.currentTime == drafted.currentTime ? live : drafted
             review = step.planner.review(legs, from: start, catalog: catalog, reusing: review)
         }
     }
@@ -368,6 +373,7 @@ struct FlightOrderDesk: View {
 
     private var footer: some View {
         let blocked = review.map { !$0.blocking.isEmpty } ?? false
+        let drifted = (route.rows.first?.start).map { $0.currentTime == live.currentTime && $0 != live } ?? false
         let pending = blocked || route.rows.contains { $0.limitWarning != nil }
         return HStack(spacing: narrow ? 8 : 18) {
             VStack(alignment: .leading, spacing: 4) {
@@ -386,6 +392,7 @@ struct FlightOrderDesk: View {
             Spacer(minLength: 0)
             if !narrow {
                 Text(blocked ? "A leg would stop under its limits. Fix it or allow a wait."
+                     : drifted ? "Terms changed since this draft was quoted. Your edits are kept and checked against them."
                      : pending ? "Outside limits. Review the flagged terms."
                      : paused ? "Queued until you resume. Pauses at the last port."
                         : "Pauses on completion. A stopped route returns to dock time.")
@@ -407,19 +414,16 @@ struct FlightOrderDesk: View {
     }
 }
 
-/// Requote when the legs or the starting berth, clock, wallet or hold change.
+/// Requote when the legs, the draft's start or the live game change.
 private struct ReviewKey: Equatable {
     let instruction: TradeInstruction
-    let time: GameTime?
-    let credits: Int?
-    let ship: ShipState?
+    let start: GameState?
+    let live: GameState
 
-    init(_ route: OrderRoute) {
+    init(_ route: OrderRoute, live: GameState) {
         instruction = route.instruction
-        let start = route.rows.first?.start
-        time = start?.currentTime
-        credits = start?.player.credits
-        ship = start?.player.boardedShip
+        start = route.rows.first?.start
+        self.live = live
     }
 }
 
