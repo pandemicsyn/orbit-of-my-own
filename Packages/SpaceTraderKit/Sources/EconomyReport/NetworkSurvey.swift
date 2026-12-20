@@ -47,7 +47,7 @@ extension Playthrough {
         // Sell exactly what the plan forecast. Kept goods stay aboard.
         let planned = try state.arrivalBids(selecting: loaded.plannedSale, catalog: catalog)
         if !planned.isEmpty {
-            try send(.sellArrivalCargo(journey: journey.id, bids: planned))
+            try send(.sellArrivalCargo(journey: journey.id, bids: planned, after: state.dockedReceipt?.settledUnits))
         }
         guard let receipt = state.ledger.latest else { throw ProbeError.missingContent }
         if loaded == expected && receipt.realizedNet == plan.forecast.net { return }

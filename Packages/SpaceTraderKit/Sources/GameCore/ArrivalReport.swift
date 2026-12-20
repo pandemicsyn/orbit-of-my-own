@@ -5,7 +5,7 @@ public struct ArrivalReport: Equatable, Sendable, Identifiable {
     public let bids: [CargoSale]
     public var id: JourneyID { receipt.id }
     public var dueAt: GameTime? {
-        receipt.manifest.contract?.dueAt ?? receipt.manifest.passengers?.booking.dueAt
+        [receipt.manifest.contract?.dueAt, receipt.manifest.passengers?.booking.dueAt].compactMap { $0 }.min()
     }
     public var duration: Int64 {
         receipt.journey.arrivesAt.elapsedSeconds - receipt.journey.departedAt.elapsedSeconds
@@ -24,32 +24,44 @@ public struct ArrivalReport: Equatable, Sendable, Identifiable {
         bids.reduce(into: [:]) { $0[$1.basis.commodity, default: 0] += $1.basis.quantity }
     }
 
-    /// Start from the flight's own plan. A planned sale offers its goods.
-    /// A plan that kept its hold sells nothing. An older manifest without
-    /// either offers only goods whose bid covers their cost.
-    /// Spot units already sold for this arrival count against the plan, so
-    /// a completed order sale or a partial hand sale is never offered again.
-    public var defaultSelection: CargoDisposal {
+    /// Start from the flight's own recorded plan, less what has already
+    /// left the hold, so a completed order sale or a partial hand sale is
+    /// never offered again. A plan that kept its goods selects nothing, and
+    /// a price never adds goods the plan did not name. The one price check
+    /// only ever keeps: a planned good whose remaining units would now sell
+    /// below their FIFO cost is not pre-selected, while the plan's other
+    /// goods still are. Either way only the captain's command sells.
+    public let defaultSelection: CargoDisposal
+
+    private static func planned(_ receipt: VoyageReceipt, offerable: [CommodityID: Int]) -> CargoDisposal {
         let planned = receipt.manifest.plannedSale
-        if !planned.keepsEverything {
-            let left = receipt.sales.filter { $0.kind == .spot }.reduce(into: planned.units) {
-                $0[$1.basis.commodity, default: 0] -= $1.basis.quantity
-            }
-            return CargoDisposal(selling: left).limited(to: offerable)
+        guard !planned.keepsEverything else { return .keepAll }
+        let left = receipt.sales.filter { $0.kind != .contract }.reduce(into: planned.units) {
+            $0[$1.basis.commodity, default: 0] -= $1.basis.quantity
         }
-        if receipt.manifest.keepExtras == true { return .keepAll }
-        return CargoDisposal(selling: bids.filter { $0.proceeds >= $0.basis.cost }
-            .reduce(into: [:]) { $0[$1.basis.commodity, default: 0] += $1.basis.quantity })
+        return CargoDisposal(selling: left).limited(to: offerable)
     }
+
+    /// Units of this arrival already delivered, sold or handed to a tender.
+    /// Every quote names it, so a stale or replayed quote never sells twice.
+    public var settled: Int { receipt.settledUnits }
 
     /// A new quote, a partial sale in another window or boarding a different
     /// ship invalidates the entire offer before any cargo leaves the hold.
-    public var sale: GameCommand { .sellArrivalCargo(journey: id, bids: bids) }
+    public var sale: GameCommand { .sellArrivalCargo(journey: id, bids: bids, after: receipt.settledUnits) }
 
     public init?(state: GameState, catalog: GameCatalog) {
         guard let receipt = state.dockedReceipt else { return nil }
         self.receipt = receipt
-        bids = (try? state.arrivalBids(catalog: catalog)) ?? []
+        let bids = (try? state.arrivalBids(catalog: catalog)) ?? []
+        self.bids = bids
+        let offerable = bids.reduce(into: [CommodityID: Int]()) { $0[$1.basis.commodity, default: 0] += $1.basis.quantity }
+        let selection = Self.planned(receipt, offerable: offerable)
+        let quoted = (try? state.arrivalBids(selecting: selection, catalog: catalog)) ?? []
+        let margins = quoted.reduce(into: [CommodityID: Int128]()) {
+            $0[$1.basis.commodity, default: 0] += Int128($1.proceeds) - Int128($1.basis.cost)
+        }
+        defaultSelection = CargoDisposal(selling: selection.units.filter { margins[$0.key, default: 0] >= 0 })
     }
 }
 
@@ -62,6 +74,8 @@ public struct ArrivalSale: Equatable, Sendable {
     public let kept: [CommodityID: Int]
     public let realizedNetBefore: Int
     public let cashBefore: Int
+    /// The arrival's progress when quoted; see `ArrivalReport.settled`.
+    public let settled: Int
 
     public var isEmpty: Bool { bids.isEmpty }
     public var selection: CargoDisposal {
@@ -73,7 +87,9 @@ public struct ArrivalSale: Equatable, Sendable {
     public var netAfter: Int { Int(clamping: Int128(realizedNetBefore) + Int128(margin)) }
     public var cashAfter: Int { Int(clamping: Int128(cashBefore) + Int128(proceeds)) }
     /// Nil when nothing is selected: keeping the hold needs no command.
-    public var command: GameCommand? { bids.isEmpty ? nil : .sellArrivalCargo(journey: journey, bids: bids) }
+    public var command: GameCommand? {
+        bids.isEmpty ? nil : .sellArrivalCargo(journey: journey, bids: bids, after: settled)
+    }
 
     /// Quote only units the arrival still has and the warehouse can take.
     public init?(state: GameState, selecting selection: CargoDisposal, catalog: GameCatalog) {
@@ -86,5 +102,6 @@ public struct ArrivalSale: Equatable, Sendable {
         self.kept = kept.filter { $0.value > 0 }
         realizedNetBefore = receipt.realizedNet
         cashBefore = state.player.credits
+        settled = receipt.settledUnits
     }
 }

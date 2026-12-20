@@ -87,7 +87,7 @@ extension ActiveJourney {
         if let flight = manifest.passengers {
             let booking = flight.booking
             guard let hull = catalog.hulls[ship.hull],
-                  !manifest.sponsored, manifest.contract == nil,
+                  !manifest.sponsored, manifest.contract?.lane.exclusiveCabin != true,
                   flight.arrival == arrivesAt, arrivesAt <= booking.dueAt else { throw invalid }
             try booking.check(on: hull, from: origin, to: destination, at: departedAt)
         }

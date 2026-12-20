@@ -309,7 +309,7 @@ private extension GameState {
                                        departure: date, latestDeparture: date,
                                        purchases: [.init(item: item, quantity: units, unitCeiling: budget)],
                                        maximumSpend: budget, minimumSpotProceeds: 0,
-                                       disposal: CargoDisposal(selling: [item: units]))
+                                       spareCargo: .selling(CargoDisposal(selling: [item: units])))
                 guard let trip = try? planner.project(leg, from: copy, catalog: catalog) else { return nil }
                 return trip.benchmark(model, planner: planner, catalog: catalog)
             }

@@ -179,9 +179,8 @@ struct RecoveryNetworkTests {
         state = handler.transition(for: .advanceTime(to: arrival), from: state, catalog: scenario.catalog).state
         let actual = try #require(planner.routes(from: state, to: venus, catalog: scenario.catalog, profiles: [.economy]).first)
         #expect(projected == actual)
-        let planned = try #require(ArrivalReport(state: state, catalog: scenario.catalog)).defaultSelection
-        let sale = try #require(ArrivalSale(state: state, selecting: planned, catalog: scenario.catalog)?.command)
-        state = handler.transition(for: sale, from: state, catalog: scenario.catalog).state
+        let receipt = try #require(state.dockedReceipt)
+        state = handler.transition(for: .sellArrivalCargo(journey: receipt.id), from: state, catalog: scenario.catalog).state
         let empty = try #require(planner.routes(from: state, to: venus, catalog: scenario.catalog, profiles: [.economy]).first)
         #expect(afterSales == empty)
         #expect(empty.fuelRequired < actual.fuelRequired)

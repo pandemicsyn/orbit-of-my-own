@@ -351,7 +351,7 @@ struct FlightOrderDesk: View {
                 .accessibilityIdentifier("orders.sale")
                 let free = step.freeCargo
                 ForEach(free.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { item in
-                    let units = leg.minimumSpotProceeds == nil ? 0 : leg.disposal?[item] ?? free[item, default: 0]
+                    let units = leg.minimumSpotProceeds == nil ? 0 : leg.saleUnits?[item] ?? free[item, default: 0]
                     OrderNumber(title: "Sell \(catalog.good(item))", detail: "\(free[item, default: 0]) free · \(free[item, default: 0] - units) kept aboard",
                                 value: units, bounds: 0...free[item, default: 0], key: "orders.sell.\(item.rawValue)") {
                         route.current.setSale(item, units: $0)

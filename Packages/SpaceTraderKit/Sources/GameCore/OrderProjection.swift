@@ -50,14 +50,18 @@ public extension GameTransferPlanner {
         var input = try loadedRequest(for: leg, from: state, catalog: catalog)
         input.searchForWindow = false
         guard (0...input.fuelCapacity).contains(leg.fuelReserve) else { return nil }
-        let first = max(offer.postedAt, state.currentTime).elapsedSeconds
-        let last = min(offer.acceptUntil, offer.dueAt, state.currentTime.addingDays(TradeInstruction.maximumRouteDays)).elapsedSeconds
+        // Parties sharing the flight bound both ends of the window too.
+        let cabin = leg.cabin
+        let first = max(offer.postedAt, cabin?.readyAt ?? offer.postedAt, state.currentTime).elapsedSeconds
+        let last = min(offer.acceptUntil, offer.dueAt, cabin?.closesAt ?? offer.acceptUntil,
+                       state.currentTime.addingDays(TradeInstruction.maximumRouteDays)).elapsedSeconds
+        let due = min(offer.dueAt, cabin?.dueAt ?? offer.dueAt).elapsedSeconds
         guard last >= first, first >= 0 else { return nil }
         func possible(_ second: Int64) -> Bool {
             input.departureElapsedSeconds = second
             let flight = transferQuoting.quote(for: input)
             return flight.withinTank && flight.fuelRequired <= input.fuelCapacity - leg.fuelReserve
-                && flight.arrivalElapsedSeconds <= offer.dueAt.elapsedSeconds
+                && flight.arrivalElapsedSeconds <= due
         }
         if possible(last) { return GameTime(elapsedSeconds: last) }
         var high = last
@@ -168,19 +172,20 @@ extension CoreLoopCommandHandler {
         }
         // The manifest records the leg's own sale, so the departure estimate,
         // the receipt and the arrival ledger all start from the same choice.
-        let sale: CargoSalePolicy = leg.minimumSpotProceeds == nil ? .keep : leg.disposal.map { .exactly($0) } ?? .everything
+        let sale = leg.departureDisposition
         _ = try depart(to: leg.destination, burn: leg.burn, ship: id, offer: leg.offer, cabin: leg.cabin,
-                       sale: sale, in: &state, catalog: catalog)
+                       spareCargo: sale, in: &state, catalog: catalog)
         guard let flight = state.activeJourney, flight.projectedArrivalFuel >= leg.fuelReserve else {
             throw CommandRejection(.insufficientFuel, "The burn would cut into your fuel reserve.")
         }
-        // Signed work is the reason to fly. A spare-goods sale that no longer
-        // meets its floor is checked again on arrival, where a miss keeps the
-        // goods aboard instead of cancelling the job or passengers.
-        if enforceLimits, let floor = leg.minimumSpotProceeds, leg.offer == nil, leg.cabin == nil {
+        // The approved terms hold for every leg, signed work included: a
+        // sale floor the forecast no longer meets stops the departure, so
+        // nothing is bought, pumped or signed on terms the captain did not
+        // approve. Explicit units were already matched exactly at launch.
+        if enforceLimits, let floor = leg.minimumSpotProceeds {
             let sales = flight.manifest.forecastSales.filter { $0.kind == .spot }
             let expected = Int(clamping: sales.reduce(Int128(0)) { $0 + Int128($1.proceeds) })
-            let complete = leg.disposal.map { flight.manifest.plannedSale == $0 }
+            let complete = sale.units.map { flight.manifest.plannedSale == $0 }
                 ?? (flight.manifest.forecastQuantity == flight.manifest.quantity)
             guard complete, expected >= floor else {
                 throw CommandRejection(.staleQuote, "Expected spot sales of \(expected) cr no longer cover the selected cargo at your \(floor) cr floor.")

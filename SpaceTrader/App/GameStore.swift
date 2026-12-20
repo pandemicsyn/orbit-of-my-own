@@ -131,7 +131,7 @@ final class GameStore {
         case .schedule(.route(let legs), _) where legs.contains(where: { $0.cabin != nil }):
             fallthrough
         case .book, .carryPassengers, .cancelPassage, .purchase, .setPaused, .cancelOrders,
-             .signAndDepart, .reviewSupply, .declineSupply, .declineCampaign:
+             .signAndDepart, .departVoyage, .reviewSupply, .declineSupply, .declineCampaign:
             let now = timeline.uptime()
             let fraction = synchronize(at: now)
             resetClock(at: now, fraction: fraction)

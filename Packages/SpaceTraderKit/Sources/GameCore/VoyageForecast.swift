@@ -85,27 +85,28 @@ public extension GameState {
 
     /// The same loaded ship for "now" and "wait". A lapsed offer yields a
     /// labelled spot projection. A signing command must reject that projection.
-    /// `keepCargo` keeps every free unit aboard. Otherwise the standard
-    /// policy applies: a cabin flight keeps its hold, and any other flight
-    /// offers only goods whose bid covers their cost. Losing lots stay aboard.
+    /// `keepCargo` keeps every spare unit aboard; otherwise the whole spare
+    /// hold is priced, as older commands always recorded.
     func forecast(
         _ quote: TransferQuote, catalog: GameCatalog, offer: FreightOffer? = nil, cabin: CabinReservation? = nil,
         keepCargo: Bool = false
     ) throws -> VoyageForecast {
-        try forecast(quote, catalog: catalog, offer: offer, cabin: cabin, sale: keepCargo ? .keep : .standard)
+        try forecast(quote, catalog: catalog, offer: offer, cabin: cabin, spareCargo: keepCargo ? .keep : .sell)
     }
 
+    /// Price the captain's disposition of the spare cargo. Kept goods are
+    /// also priced as a hypothetical sale that never counts toward net.
     func forecast(
         _ quote: TransferQuote, catalog: GameCatalog, offer: FreightOffer? = nil, cabin: CabinReservation? = nil,
-        sale: CargoSalePolicy
+        spareCargo: SpareCargoDisposition
     ) throws -> VoyageForecast {
         var arrivals: [SpotArrival: MarketState]?
-        return try forecast(quote, catalog: catalog, offer: offer, cabin: cabin, sale: sale, spotArrivals: &arrivals)
+        return try forecast(quote, catalog: catalog, offer: offer, cabin: cabin, spareCargo: spareCargo, spotArrivals: &arrivals)
     }
 
     internal func forecast(
         _ quote: TransferQuote, catalog: GameCatalog, offer: FreightOffer?, cabin: CabinReservation? = nil,
-        sale: CargoSalePolicy, spotArrivals: inout [SpotArrival: MarketState]?
+        spareCargo: SpareCargoDisposition, spotArrivals: inout [SpotArrival: MarketState]?
     ) throws -> VoyageForecast {
         let departure = GameTime(elapsedSeconds: quote.departureElapsedSeconds)
         let arrival = GameTime(elapsedSeconds: quote.arrivalElapsedSeconds)
@@ -121,8 +122,10 @@ public extension GameState {
         }
         _ = try catalog.checkedVolume(of: ship)
         if let cabin {
-            guard offer == nil else {
-                throw CommandRejection(.offerUnavailable, "Choose either a private contract or public passengers for this flight.")
+            // Public parties can share a flight with an ordinary job. A
+            // private charter guest keeps the cabin to themselves.
+            if let offer, offer.lane.exclusiveCabin {
+                throw CommandRejection(.capacityConflict, "\(offer.lane.passenger?.name ?? "The charter guest") has chartered the cabin. Fly public passengers on another trip.")
             }
             try checkBoarding(cabin, on: ship, to: destination, at: departure, catalog: catalog)
             guard arrival <= cabin.dueAt else {
@@ -135,22 +138,26 @@ public extension GameState {
         var singleSpotListing: MarketListing?
         var sales: [CargoSale] = []
         var keptBids: [CargoSale] = []
-        var keepsCargo = sale == .keep && !cargo.isEmpty
-        // A flight that keeps its whole hold and signs no job leaves the
-        // destination warehouse untouched. Otherwise kept goods are priced, never sold.
-        if offer != nil || (sale != .keep && !cargo.isEmpty) {
+        var keepsCargo = spareCargo != .sell && !cargo.isEmpty
+        // A flight that keeps its spare cargo and has no job leaves the
+        // destination warehouse untouched. A job always settles first.
+        if offer != nil || (spareCargo != .keep && !cargo.isEmpty) {
             let buyer = try projectedBuyer(at: target, from: origin, departure: departure, arrival: arrival,
                                            offer: offer, catalog: catalog, spotArrivals: &spotArrivals)
             var warehouse = buyer.market
             contract = buyer.contract
             issue = buyer.issue
             if let delivery = try warehouse.deliver(contract, from: &ship, catalog: catalog) { sales.append(delivery) }
-            let spot = try warehouse.spotSales(from: ship, policy: sale, cabin: cabin != nil, catalog: catalog)
+            let spot = try warehouse.spotSales(from: ship, disposition: spareCargo, catalog: catalog)
             sales += spot
             var remaining = ship.cargo
             for item in spot { remaining[item.basis.commodity, default: 0] -= item.basis.quantity }
-            keepsCargo = remaining.values.contains { $0 > 0 }
-            if keepsCargo {
+            let left = remaining.values.contains { $0 > 0 }
+            // `ship` has released the job's units. Only goods the captain
+            // chose to keep mark the manifest; unsold goods of a whole-hold
+            // sale stay unmarked, as before.
+            keepsCargo = spareCargo != .sell && left
+            if left {
                 // Price the kept goods after the planned sale: the bid for
                 // every free unit less the part already counted, with the
                 // next FIFO lots as their basis.

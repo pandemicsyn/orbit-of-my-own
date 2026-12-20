@@ -77,13 +77,17 @@ struct RouteDraft {
                 maximumSpend: state.player.credits
             )
             timing = intent.cabin != nil ? (intent.boardingTime == nil ? .now : .shift) : (intent.preferWindow ? .window : .now)
-            // Carry the plan's own sale. A bare spot purchase offers the goods
-            // bought for it. Nothing else aboard is sold unless chosen here.
-            if let sale = intent.sale, !sale.keepsEverything {
-                leg.minimumSpotProceeds = 0
-                leg.disposal = sale
-            } else if intent.job == nil, intent.cabin == nil, intent.purchase != nil {
-                suggestSale()
+            // Carry the plan's own disposition. A bare spot purchase offers
+            // the goods bought for it. Nothing else aboard is sold unless the
+            // plan or the captain named it, and a price is never permission.
+            switch intent.sale {
+            case .sellUnits(let units)?:
+                sell(units)
+                if units != purchasedGoods { pinned.insert(.goods) }
+            case .keep?:
+                sell(nil)
+            case .sell?, nil:
+                if intent.job == nil, intent.cabin == nil, intent.purchase != nil { suggestSale() } else { sell(nil) }
             }
         } else if let best = service ?? opening ?? paid.first(where: { $0.forecast.net > 0 }) ?? ranked.first {
             leg = ScheduledLeg(plan: best)
@@ -179,8 +183,7 @@ struct RouteDraft {
         leg.cabin = nil
         if timing == .shift || timing == .latest { timing = .now }
         pinned.remove(.goods)
-        leg.minimumSpotProceeds = nil
-        leg.disposal = nil
+        sell(nil)
         if !leg.purchases.isEmpty { suggestSale() }
         recalculate()
     }
@@ -194,8 +197,7 @@ struct RouteDraft {
         pinned.remove(.sale)
         pinned.remove(.goods)
         leg.purchases = item.map { [PurchaseLimit(item: $0, quantity: 1, unitCeiling: 1)] } ?? []
-        leg.minimumSpotProceeds = nil
-        leg.disposal = nil
+        sell(nil)
         if item != nil { suggestSale() }
         recalculate()
     }
@@ -222,8 +224,7 @@ struct RouteDraft {
     mutating func setSpotSale(_ sell: Bool) {
         pinned.remove(.sale)
         pinned.remove(.goods)
-        leg.minimumSpotProceeds = nil
-        leg.disposal = nil
+        self.sell(nil)
         if sell { suggestSale() }
         recalculate()
     }
@@ -231,37 +232,33 @@ struct RouteDraft {
     /// Offer exactly `units` of one good on arrival, never more than is free.
     mutating func setSale(_ item: CommodityID, units: Int) {
         pinned.insert(.goods)
-        let current = leg.minimumSpotProceeds == nil ? CargoDisposal.keepAll : leg.disposal ?? .everything(in: freeCargo)
-        let next = current.setting(item, to: units).limited(to: freeCargo)
-        if next.keepsEverything {
-            leg.disposal = nil
-            leg.minimumSpotProceeds = nil
-        } else {
-            leg.disposal = next
-            leg.minimumSpotProceeds = leg.minimumSpotProceeds ?? 0
-        }
+        let current = leg.minimumSpotProceeds == nil ? CargoDisposal.keepAll : leg.saleUnits ?? .everything(in: freeCargo)
+        sell(current.setting(item, to: units).limited(to: freeCargo))
         recalculate()
     }
 
-    /// A smaller load can leave less to sell than the captain chose.
+    /// A smaller load can leave less to sell than the captain chose. The
+    /// sale only ever shrinks here.
     private mutating func clampSale() {
-        guard let disposal = leg.disposal else { return }
-        let held = disposal.limited(to: freeCargo)
-        leg.disposal = held.keepsEverything ? nil : held
-        if held.keepsEverything { leg.minimumSpotProceeds = nil }
+        guard let units = leg.saleUnits else { return }
+        sell(units.limited(to: freeCargo))
     }
 
-    private mutating func suggestSale() {
-        var probe = leg
-        probe.minimumSpotProceeds = nil
-        probe.disposal = nil
-        probe.response = nil
-        switch timing {
-        case .now: probe.departure = start.currentTime
-        default: probe.departure = max(probe.departure, start.currentTime)
-        }
-        let sale = (try? planner.standardDisposal(for: probe, from: start, catalog: catalog)) ?? .keepAll
-        leg.disposal = sale.keepsEverything ? nil : sale
+    /// The goods this leg buys, which a spot load exists to sell.
+    private var purchasedGoods: CargoDisposal {
+        var units: [CommodityID: Int] = [:]
+        for buy in leg.purchases { units[buy.item, default: 0] += buy.quantity }
+        return CargoDisposal(selling: units).limited(to: freeCargo)
+    }
+
+    /// Suggest the purchased goods, never other cargo and never by price.
+    private mutating func suggestSale() { sell(purchasedGoods) }
+
+    /// One place sets the leg's disposition: exact units with a floor, or
+    /// keep everything with no floor.
+    private mutating func sell(_ units: CargoDisposal?) {
+        let sale = units ?? .keepAll
+        leg.spareCargo = .selling(sale)
         leg.minimumSpotProceeds = sale.keepsEverything ? nil : (leg.minimumSpotProceeds ?? 0)
     }
 

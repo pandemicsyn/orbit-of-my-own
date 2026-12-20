@@ -11,8 +11,8 @@ struct TransferPlannerView: View {
     let returnTo: String
     private let cabin: CabinReservation?
     private let boardingTime: GameTime?
-    /// The arrival sale chosen in Market or Loads. Orders keep it.
-    private let sale: CargoDisposal?
+    /// The disposition chosen in Market or Loads. Flight and Orders keep it.
+    private let sale: SpareCargoDisposition?
 
     init(store: GameStore, intent: PlannerIntent = PlannerIntent(), returnTo: String = "Market", goBack: @escaping () -> Void) {
         self.store = store
@@ -826,12 +826,11 @@ struct TransferPlannerView: View {
 
     private func depart() {
         guard preview == nil, let ship, let destination else { return }
-        let command: GameCommand = if let offer {
-            .signAndDepart(offer: offer.id, burnProfile: burnProfile, ship: ship.id)
-        } else {
-            .depart(destination: destination, burnProfile: burnProfile, ship: ship.id)
-        }
-        let result = store.send(command)
+        // Depart with the exact disposition the forecast showed. A changed
+        // job or a sale the hold can no longer meet is rejected, not resized.
+        let selection = VoyageSelection(destination: destination, burn: burnProfile, offer: offer,
+                                        spareCargo: projection.disposition(offer: offer))
+        let result = store.send(.departVoyage(selection, ship: ship.id))
         feedback = GameFeedback(result: result, catalog: store.catalog)
     }
 }

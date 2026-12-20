@@ -1032,12 +1032,15 @@ struct SpaceTraderTests {
         let forecast = try proposed.state.forecast(flight, catalog: store.catalog, offer: offer)
         #expect(forecast.manifest.quantity == 11)
         #expect(forecast.manifest.contract == offer)
-        // The machinery bid is below its cost, so the standard estimate keeps
-        // it aboard instead of counting a losing sale.
+        // The legacy estimate counts the spare machinery's bid. The Jobs
+        // desk keeps it instead: keeping is a choice, not a price inference.
         let machinery = CommodityID(rawValue: "commodity.machinery")
-        #expect(forecast.manifest.forecastSales.map(\.kind) == [.contract])
-        #expect(forecast.manifest.keptUnits == [machinery: 1])
-        #expect(forecast.keptBids.map(\.basis.commodity) == [machinery])
+        #expect(forecast.manifest.forecastSales.map(\.kind) == [.contract, .spot])
+        #expect(forecast.manifest.keptUnits.isEmpty)
+        let kept = try proposed.state.forecast(flight, catalog: store.catalog, offer: offer, spareCargo: .keep)
+        #expect(kept.manifest.forecastSales.map(\.kind) == [.contract])
+        #expect(kept.manifest.keptUnits == [machinery: 1])
+        #expect(kept.keptBids.map(\.basis.commodity) == [machinery])
         #expect(store.state == old)
     }
 
@@ -2072,6 +2075,32 @@ extension SpaceTraderTests {
     }
 
     @Test @MainActor
+    func aJobKeepsItsSpareGoodsInJobsFlightAndOrdersAlike() throws {
+        let store = makeStore()
+        let start = store.state
+        let desk = FreightDesk(state: start, catalog: store.catalog, planner: store.transferPlanner,
+                               windows: false, profiles: [.economy])
+        let job = try #require(desk.jobs.first { $0.offer.lane.name == "Arcadia coolant" }?.best)
+        // A good bid is not permission to sell: the job plan keeps extras.
+        #expect(job.spareCargo == .keep)
+        #expect(job.forecast.manifest.plannedSale.keepsEverything)
+        let intent = PlannerIntent(job)
+        #expect(intent.sale == .keep)
+        let flight = store.forecasts.flight(purchase: nil, cabin: nil, sale: intent.sale, preview: store.preview)
+        #expect(flight.disposition(offer: job.offer) == .keep)
+        #expect(flight.disposition(offer: nil) == .keep)
+        // A manual Flight plan keeps a job's extras too. Only a bare flight
+        // estimates the sale, which the arrival screen asks to confirm.
+        let manual = store.forecasts.flight(purchase: nil, cabin: nil, preview: store.preview)
+        #expect(manual.disposition(offer: job.offer) == .keep)
+        #expect(manual.disposition(offer: nil) == .sell)
+        let draft = try #require(RouteDraft(state: start, catalog: store.catalog, planner: store.transferPlanner, intent: intent))
+        #expect(draft.leg.spareCargo == .keep && draft.leg.minimumSpotProceeds == nil)
+        #expect(draft.saleSummary == "Keep extras")
+        #expect(store.state == start && store.lastResult == nil)
+    }
+
+    @Test @MainActor
     func threeLegDraftProposesContinuationsAndUndoRestoresExactTerms() throws {
         let store = makeStore()
         let initial = store.state
@@ -2413,19 +2442,23 @@ extension SpaceTraderTests {
         draft.chooseItem(water)
         let held = draft.ship.cargo
         // A spot purchase offers only what is bought for it. Cargo already
-        // aboard stays unless the captain selects it.
-        if let disposal = draft.leg.disposal {
-            #expect(disposal.goods.allSatisfy { $0 == water })
-            #expect(draft.leg.minimumSpotProceeds != nil)
-        }
+        // aboard stays unless the captain selects it, whatever its price.
+        #expect(draft.leg.saleUnits == CargoDisposal(selling: [water: 1]))
+        #expect(draft.leg.minimumSpotProceeds != nil)
         let other = try #require(draft.freeCargo.keys.sorted { $0.rawValue < $1.rawValue }.first { $0 != water && held[$0, default: 0] > 0 })
         draft.setSale(other, units: 1)
-        #expect(draft.leg.disposal?[other] == 1)
+        #expect(draft.leg.saleUnits?[other] == 1)
         #expect(draft.leg.minimumSpotProceeds != nil)
         draft.setSale(other, units: 999)
-        #expect(draft.leg.disposal?[other] == draft.freeCargo[other])
+        #expect(draft.leg.saleUnits?[other] == draft.freeCargo[other])
+        // Loading more, a new burn or new timing never enlarges a chosen sale.
         draft.setQuantity(2)
-        #expect(draft.leg.disposal?[other] == draft.freeCargo[other])
+        draft.setBurn(.standard)
+        draft.setTiming(.window)
+        #expect(draft.leg.saleUnits?[other] == draft.freeCargo[other])
+        draft.setTiming(.now)
+        #expect(draft.leg.saleUnits?[other] == draft.freeCargo[other])
+        #expect(draft.leg.saleUnits?[water] == 1)
         #expect(draft.saleSummary.hasPrefix("Sell "))
         let route = OrderRoute(current: draft)
         let accounts = try #require(route.accounts)
@@ -2438,7 +2471,7 @@ extension SpaceTraderTests {
         let proposed = store.preview(.schedule(route.instruction, ship: id))
         #expect(proposed.result.wasAccepted)
         draft.setSpotSale(false)
-        #expect(draft.leg.minimumSpotProceeds == nil && draft.leg.disposal == nil)
+        #expect(draft.leg.minimumSpotProceeds == nil && draft.leg.saleUnits == nil && draft.leg.spareCargo == .keep)
         #expect(draft.saleSummary == "Keep extras")
         #expect(store.state == start)
     }

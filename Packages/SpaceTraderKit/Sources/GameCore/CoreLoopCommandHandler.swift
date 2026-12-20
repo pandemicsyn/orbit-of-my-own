@@ -82,8 +82,8 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 return try next.clear(.buy, item, quantity, at: station, ship: ship, catalog: catalog).receipt
             case .sell(let item, let quantity, let station, let ship):
                 return try next.clear(.sell, item, quantity, at: station, ship: ship, catalog: catalog).receipt
-            case .sellArrivalCargo(let id, let bids):
-                return try next.sellRemainder(of: id, accepting: bids, catalog: catalog)
+            case .sellArrivalCargo(let id, let bids, let settled):
+                return try next.sellRemainder(of: id, accepting: bids, after: settled, catalog: catalog)
             case .surrender(let item, let quantity, let station, let ship):
                 return try next.surrender(item, quantity: quantity, at: station, ship: ship, catalog: catalog)
             case .refuel(let units, let station, let ship):
@@ -100,6 +100,8 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 try next.checkPassengerOffer(cabin, catalog: catalog)
                 return try depart(to: cabin.destination, burn: burn, ship: ship, cabin: cabin, fuelLimit: cap,
                                   in: &next, catalog: catalog)
+            case .departVoyage(let selection, let ship):
+                return try departVoyage(selection, ship: ship, in: &next, catalog: catalog)
             case .depart(let destination, let profile, let ship):
                 return try depart(to: destination, burn: profile, ship: ship, in: &next, catalog: catalog)
             case .startBeltShift(let terms):
@@ -152,7 +154,7 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
     func depart(
         to destination: StationID, burn: BurnProfile, ship id: ShipID,
         offer: FreightOffer? = nil, sponsored: Bool = false, cabin: CabinReservation? = nil,
-        fuelLimit: Int? = nil, sale: CargoSalePolicy = .standard, in state: inout GameState, catalog: GameCatalog
+        fuelLimit: Int? = nil, spareCargo: SpareCargoDisposition? = nil, in state: inout GameState, catalog: GameCatalog
     ) throws -> CommandReceipt {
         var ship = try state.dockedShip(id, at: state.player.currentStation)
         guard let origin = state.player.currentStation, state.currentTime >= .zero else { throw CommandRejection.arithmetic }
@@ -173,9 +175,15 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             throw CommandRejection(.insufficientFuel, "Buy \(quote.fuelRequired - ship.fuel) more tank units to depart.")
         }
 
-        // A manual departure records the standard estimate, which never
-        // counts a sale below cost. Only an approved order passes its own sale.
-        let plan = try state.forecast(quote, catalog: catalog, offer: offer, cabin: cabin, sale: sale)
+        // Older commands keep their recorded estimates: a cabin bought with
+        // a fuel limit keeps its hold, every other flight prices the whole
+        // spare hold. `.departVoyage` and orders pass the captain's choice.
+        let disposition = spareCargo ?? (cabin != nil && fuelLimit != nil ? .keep : .sell)
+        let plan = try state.forecast(quote, catalog: catalog, offer: offer, cabin: cabin, spareCargo: disposition)
+        // An explicit sale launches only if every named unit can clear.
+        if let units = disposition.units, plan.manifest.plannedSale != units {
+            throw CommandRejection(.staleQuote, "The destination can no longer take every unit you chose to sell. Review the sale.")
+        }
         if let issue = plan.contractIssue { throw issue }
         if let fuelLimit {
             guard plan.topUpCost <= fuelLimit else {
@@ -194,8 +202,11 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 forecastSales: manifest.forecastSales, keepExtras: manifest.keepExtras
             )
         }
-        let delivery = offer?.payout(at: GameTime(elapsedSeconds: quote.arrivalElapsedSeconds))
-            ?? manifest.passengers?.payout ?? (sponsored ? FlightManifest.sponsorshipPay : 0)
+        // A combined flight settles the job and every party, each once.
+        let delivery = try checkedCredits(
+            Int128(offer?.payout(at: GameTime(elapsedSeconds: quote.arrivalElapsedSeconds)) ?? 0)
+                + Int128(manifest.passengers?.payout ?? 0) + Int128(sponsored ? FlightManifest.sponsorshipPay : 0)
+        )
         _ = try checkedCredits(Int128(state.player.credits) + Int128(delivery))
         _ = try checkedCredits(Int128(state.ledger.cash.deliveries) + Int128(delivery))
         if offer != nil { _ = try checkedCredits(Int128(state.ledger.completedJobs) + 1) }

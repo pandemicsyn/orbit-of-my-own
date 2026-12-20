@@ -166,7 +166,8 @@ extension CoreLoopCommandHandler {
                 + Int128(load.fuelValue) + Int128(load.fees) + Int128(load.basis))
             let leg = ScheduledLeg(origin: flight.origin, destination: flight.destination, burn: flight.burnProfile,
                                    departure: flight.departedAt, latestDeparture: flight.departedAt,
-                                   maximumSpend: terms.maximumSpend, minimumSpotProceeds: floor)
+                                   maximumSpend: terms.maximumSpend, minimumSpotProceeds: floor,
+                                   spareCargo: .selling(load.plannedSale))
             do {
                 try sellExtras(leg, ship: run.ship, in: &settled, catalog: catalog, enforceLimits: true)
             } catch let issue as CommandRejection {

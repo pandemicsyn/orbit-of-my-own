@@ -50,10 +50,12 @@ public indirect enum RouteResponse: Codable, Equatable, Sendable {
 }
 
 /// One specific departure. Never substitute a renewed posting, a new burn or
-/// another hull. A nil sale floor means *keep* all non-contract cargo aboard.
-/// With a floor, `disposal` names the exact units offered on arrival and the
-/// rest stays aboard. A floor without a disposal is a pre-beta-23 order that
-/// offers the whole hold.
+/// another hull. `spareCargo` is the captain's disposition of goods outside
+/// the job: `.keep` (no sale floor) or `.sellUnits` with a floor that both
+/// the departure forecast and the arrival sale must meet. A leg never stores
+/// `.sell`; scheduling records the plan's explicit units, so loading more
+/// later never enlarges the sale. A nil `spareCargo` is a pre-beta-23 order:
+/// no floor keeps everything, a floor offers the whole hold.
 public struct ScheduledLeg: Codable, Equatable, Sendable {
     public var origin: StationID
     public var destination: StationID
@@ -66,7 +68,7 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
     public var maximumSpend: Int
     public var fuelReserve: Int
     public var minimumSpotProceeds: Int?
-    public var disposal: CargoDisposal?
+    public var spareCargo: SpareCargoDisposition?
     /// No additional permission means stop at the berth and report.
     public var response: RouteResponse?
 
@@ -79,14 +81,14 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
         return ScheduledLeg(origin: origin, destination: load.destination, burn: burn, departure: departure,
                             latestDeparture: departure, purchases: [load.purchase], maximumSpend: maximumSpend,
                             fuelReserve: fuelReserve, minimumSpotProceeds: load.minimumProceeds,
-                            disposal: load.purchase.quantity > 0 ? CargoDisposal(selling: [load.purchase.item: load.purchase.quantity]) : nil)
+                            spareCargo: .selling(CargoDisposal(selling: [load.purchase.item: load.purchase.quantity])))
     }
 
     public init(
         origin: StationID, destination: StationID, burn: BurnProfile, departure: GameTime,
         latestDeparture: GameTime, offer: FreightOffer? = nil, cabin: CabinReservation? = nil,
         purchases: [PurchaseLimit] = [],
-        maximumSpend: Int, fuelReserve: Int = 0, minimumSpotProceeds: Int? = nil, disposal: CargoDisposal? = nil
+        maximumSpend: Int, fuelReserve: Int = 0, minimumSpotProceeds: Int? = nil, spareCargo: SpareCargoDisposition? = nil
     ) {
         self.origin = origin
         self.destination = destination
@@ -99,33 +101,48 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
         self.maximumSpend = maximumSpend
         self.fuelReserve = fuelReserve
         self.minimumSpotProceeds = minimumSpotProceeds
-        self.disposal = disposal
+        self.spareCargo = spareCargo
     }
 
-    /// Exact quote defaults. Offer exactly the units the plan sells, at no
-    /// less than the displayed proceeds. Everything else stays aboard.
+    /// Exact quote defaults. Keep what the plan keeps; offer exactly the
+    /// units it sells, at no less than the displayed proceeds.
     public init(plan: LoadPlan) {
         let flight = plan.forecast.quote
         let date = GameTime(elapsedSeconds: flight.departureElapsedSeconds)
-        let sale = plan.disposal
+        let sale = plan.spareCargo.units ?? (plan.spareCargo == .keep ? .keepAll : plan.plannedSale)
         let proceeds = plan.forecast.manifest.forecastSales.filter { $0.kind == .spot }
             .reduce(Int128(0)) { $0 + Int128($1.proceeds) }
         self.init(
             origin: StationID(rawValue: flight.origin.rawValue), destination: plan.destination,
-            burn: flight.burnProfile, departure: date, latestDeparture: plan.offer?.acceptUntil ?? plan.cabin?.closesAt ?? date,
+            burn: flight.burnProfile, departure: date,
+            latestDeparture: [plan.offer?.acceptUntil, plan.cabin?.closesAt].compactMap { $0 }.min() ?? date,
             offer: plan.offer, cabin: plan.cabin,
             purchases: plan.purchases.map { PurchaseLimit(item: $0.commodity, quantity: $0.quantity, unitCeiling: $0.lastUnitPrice) },
             maximumSpend: Int(clamping: Int128(plan.cost) + Int128(plan.forecast.topUpCost)),
             minimumSpotProceeds: sale.keepsEverything ? nil : Int(clamping: proceeds)
         )
-        disposal = sale.keepsEverything ? nil : sale
+        spareCargo = .selling(sale)
+    }
+
+    /// The explicit units this leg sells, nil when it keeps its cargo or
+    /// is a pre-beta-23 whole-hold order.
+    public var saleUnits: CargoDisposal? { spareCargo?.units }
+
+    /// The disposition the departure forecast records.
+    var departureDisposition: SpareCargoDisposition {
+        if let spareCargo { return spareCargo }
+        return minimumSpotProceeds == nil ? .keep : .sell
     }
 
     /// The units this leg offers on arrival from `cargo`, the free hold
     /// left after any signed delivery. Nil keeps everything aboard.
     public func offered(from cargo: [CommodityID: Int]) -> [CommodityID: Int]? {
         guard minimumSpotProceeds != nil else { return nil }
-        return disposal?.units ?? cargo
+        switch spareCargo {
+        case nil, .sell?: return cargo
+        case .keep?: return nil
+        case .sellUnits(let units)?: return units.units
+        }
     }
 }
 
@@ -289,7 +306,9 @@ extension ScheduledLeg {
             throw CommandRejection(.deadlineMissed, "The selected window is past your latest departure.")
         }
         if let cabin {
-            guard offer == nil, latestDeparture <= cabin.closesAt, let hull = catalog.hulls[ship.hull] else {
+            // An ordinary job may share the flight. A charter guest may not.
+            guard offer?.lane.exclusiveCabin != true, latestDeparture <= cabin.closesAt,
+                  let hull = catalog.hulls[ship.hull] else {
                 throw CommandRejection(.offerUnavailable, "Check the cabin terms and boarding cutoff.")
             }
             try cabin.check(on: hull, from: origin, to: destination, at: departure)
@@ -305,9 +324,17 @@ extension ScheduledLeg {
               Set(purchases.map(\.item)).count == purchases.count else {
             throw CommandRejection(.invalidQuantity, "Check the spending cap, reserve and cargo limits.")
         }
-        if let disposal {
-            guard minimumSpotProceeds != nil, !disposal.keepsEverything,
-                  disposal.isValid(in: catalog, capacity: ship.cargoCapacity) else {
+        switch spareCargo {
+        case nil: break
+        case .keep?:
+            guard minimumSpotProceeds == nil else {
+                throw CommandRejection(.invalidQuantity, "A leg that keeps its cargo has no sale floor.")
+            }
+        case .sell?:
+            throw CommandRejection(.invalidQuantity, "Name the units to sell on arrival, or keep them all aboard.")
+        case .sellUnits(let units)?:
+            guard minimumSpotProceeds != nil, !units.keepsEverything,
+                  units.isValid(in: catalog, capacity: ship.cargoCapacity) else {
                 throw CommandRejection(.invalidQuantity, "Choose the cargo to sell on arrival, or keep it all aboard.")
             }
         }

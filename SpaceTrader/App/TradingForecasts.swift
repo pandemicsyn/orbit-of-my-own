@@ -68,10 +68,10 @@ final class TradingForecasts {
     }
 
     private var draft: FlightProjections?
-    /// `sale` carries the arrival sale a Market or Loads quote chose, so
-    /// Flight shows and schedules the same figures. Nil uses the standard
-    /// estimate a manual departure records.
-    func flight(purchase: GameCommand?, cabin: CabinReservation?, sale: CargoDisposal? = nil,
+    /// `sale` carries the disposition a Market or Loads plan chose, so
+    /// Flight shows, departs and schedules the same figures. Nil is a manual
+    /// plan; see `FlightProjections.disposition(offer:)`.
+    func flight(purchase: GameCommand?, cabin: CabinReservation?, sale: SpareCargoDisposition? = nil,
                 preview: (GameCommand) -> CommandTransition) -> FlightProjections {
         if let draft, draft.purchase == purchase, draft.cabin == cabin, draft.sale == sale { return draft }
         let projection = FlightProjections(state: state, catalog: catalog, planner: planner,
@@ -87,7 +87,7 @@ final class TradingForecasts {
 final class FlightProjections {
     fileprivate let purchase: GameCommand?
     fileprivate let cabin: CabinReservation?
-    fileprivate let sale: CargoDisposal?
+    fileprivate let sale: SpareCargoDisposition?
     let loading: CommandTransition?
     let loaded: GameState?
     private let baseline: GameState
@@ -103,7 +103,7 @@ final class FlightProjections {
     private var forecasts: [(flight: TransferQuote, offer: FreightOffer?, forecast: VoyageForecast?)] = []
 
     fileprivate init(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner,
-                     purchase: GameCommand?, cabin: CabinReservation?, sale: CargoDisposal?, loading: CommandTransition?) {
+                     purchase: GameCommand?, cabin: CabinReservation?, sale: SpareCargoDisposition?, loading: CommandTransition?) {
         self.baseline = state
         self.catalog = catalog
         self.planner = planner
@@ -133,9 +133,17 @@ final class FlightProjections {
         if let cached = forecasts.first(where: { $0.flight == flight && $0.offer == offer }) {
             return cached.forecast
         }
-        let policy: CargoSalePolicy = sale.map { .exactly($0) } ?? (cabin != nil ? .keep : .standard)
-        let result = try? loaded?.forecast(flight, catalog: catalog, offer: offer, cabin: cabin, sale: policy)
+        let result = try? loaded?.forecast(flight, catalog: catalog, offer: offer, cabin: cabin,
+                                           spareCargo: disposition(offer: offer))
         forecasts.append((flight, offer, result))
         return result
+    }
+
+    /// The one disposition Flight both forecasts and departs with. A plan's
+    /// own choice wins. A job or cabin keeps its extras, as on the Jobs
+    /// desk; a bare manual flight estimates selling the free hold, which
+    /// the arrival screen still asks the captain to confirm.
+    func disposition(offer: FreightOffer?) -> SpareCargoDisposition {
+        sale ?? (offer != nil || cabin != nil ? .keep : .sell)
     }
 }

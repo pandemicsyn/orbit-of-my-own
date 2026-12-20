@@ -5,6 +5,8 @@ import Foundation
 /// its FIFO cost. Signed deliveries and cabin baggage are never part of it.
 ///
 /// Stored sorted by commodity so a saved order encodes deterministically.
+/// `SpareCargoDisposition.sellUnits` carries it into plans, launches and
+/// orders; an arrival sale carries the same quantities.
 public struct CargoDisposal: Codable, Hashable, Sendable {
     public struct Line: Codable, Hashable, Sendable {
         public let item: CommodityID
@@ -72,22 +74,6 @@ public struct CargoDisposal: Codable, Hashable, Sendable {
     }
 }
 
-/// How a forecast treats free cargo at the destination. Every caller states
-/// one. A scheduled leg always records the resolved, explicit quantities.
-public enum CargoSalePolicy: Hashable, Sendable {
-    /// A cabin flight keeps its hold. Otherwise offer each free good whose
-    /// bid covers the FIFO cost of the units sold, and keep the rest.
-    case standard
-    case keep
-    /// Offer every free unit of these goods, even at a loss.
-    case goods(Set<CommodityID>)
-    case profitable
-    /// Offer every free unit aboard. Use only when that is the stated intent.
-    case everything
-    /// Offer exactly these units, clamped to what the hold actually has.
-    case exactly(CargoDisposal)
-}
-
 public extension FlightManifest {
     /// The spot units this plan offers at the destination.
     var plannedSale: CargoDisposal {
@@ -105,28 +91,20 @@ public extension FlightManifest {
 }
 
 extension MarketState {
-    /// Resolve a policy against one projected or live warehouse. Contract
-    /// units have already left `ship`, so only free cargo can be offered.
+    /// Resolve the captain's disposition against one projected or live
+    /// warehouse. Contract units have already left `ship`, so only spare
+    /// cargo is offered. Explicit units are never enlarged; a warehouse
+    /// that cannot take them all yields fewer, which a launch rejects.
     func spotSales(
-        from ship: ShipState, policy: CargoSalePolicy, cabin: Bool, catalog: GameCatalog
+        from ship: ShipState, disposition: SpareCargoDisposition, catalog: GameCatalog
     ) throws -> [CargoSale] {
-        let cargo = ship.cargo
-        switch policy {
+        switch disposition {
         case .keep:
             return []
-        case .standard:
-            if cabin { return [] }
-            return try spotSales(from: ship, policy: .profitable, cabin: cabin, catalog: catalog)
-        case .goods(let goods):
-            return try spotSales(from: ship, upTo: CargoDisposal.all(of: goods, in: cargo).units, catalog: catalog)
-        case .everything:
-            return try spotSales(from: ship, upTo: cargo, catalog: catalog)
-        case .exactly(let disposal):
-            return try spotSales(from: ship, upTo: disposal.limited(to: cargo).units, catalog: catalog)
-        case .profitable:
-            // Each good is all or nothing, so one losing lot never hides
-            // behind a profitable one of a different commodity.
-            return try spotSales(from: ship, upTo: cargo, catalog: catalog).filter { $0.proceeds >= $0.basis.cost }
+        case .sell:
+            return try spotSales(from: ship, upTo: ship.cargo, catalog: catalog)
+        case .sellUnits(let units):
+            return try spotSales(from: ship, upTo: units.limited(to: ship.cargo).units, catalog: catalog)
         }
     }
 }

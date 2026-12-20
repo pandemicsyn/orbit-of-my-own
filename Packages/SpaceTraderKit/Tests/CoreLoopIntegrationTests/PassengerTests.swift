@@ -371,6 +371,8 @@ extension PassengerTests {
         let kept = try run.projected(signed)
         #expect(kept.spotProceeds == 0 && kept.receipt.manifest.keepExtras == true)
         var sell = signed
+        // Selling the bags' neighbour is the captain's explicit choice of units.
+        sell.spareCargo = .selling(CargoDisposal(selling: [ore: 1]))
         sell.minimumSpotProceeds = 0
         let forecast = try run.projected(sell)
         #expect(forecast.spotProceeds > 0)
