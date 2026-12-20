@@ -82,8 +82,10 @@ struct RouteDraft {
             // plan or the captain named it, and a price is never permission.
             switch intent.sale {
             case .sellUnits(let units)?:
-                sell(units)
-                if units != purchasedGoods { pinned.insert(.goods) }
+                // Only what this leg will actually have spare; never more.
+                let held = units.limited(to: freeCargo)
+                sell(held)
+                if held != purchasedGoods { pinned.insert(.goods) }
             case .keep?:
                 sell(nil)
             case .sell?, nil:

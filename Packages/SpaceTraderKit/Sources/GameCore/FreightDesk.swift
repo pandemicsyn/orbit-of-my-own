@@ -126,6 +126,11 @@ public extension GameState {
         let projection = try loaded.forecast(actual, catalog: catalog, offer: offer, cabin: cabin,
                                              spareCargo: disposition, spotArrivals: &spotArrivals)
         if let issue = projection.contractIssue { throw issue }
+        // A desk suggestion is recorded as the units this warehouse takes, so
+        // the plan launches, schedules and settles the sale it showed. Units
+        // it cannot take stay aboard; nothing is ever added. A captain's own
+        // selection (`goods == nil`) is kept exactly as chosen.
+        if goods != nil { disposition = .selling(projection.manifest.plannedSale) }
         return LoadPlan(purchases: purchases, forecast: projection,
                         affordable: actual.withinTank && projection.topUpCost <= loaded.player.credits,
                         spareCargo: disposition, cashAfterPurchases: loaded.player.credits)
@@ -319,10 +324,11 @@ public struct FreightDesk: Sendable {
         // for the existing lots. The plan names every unit aboard; the
         // captain can keep some in Orders or at arrival.
         if !ship.lots.isEmpty {
-            let everything = SpareCargoDisposition.selling(.everything(in: ship.cargo))
+            let aboard = Set(ship.cargo.keys)
+            var arrivals: [SpotArrival: MarketState]?
             for flight in flights {
                 guard let plan = try? state.loadPlan(for: flight, buying: [:], catalog: catalog, planner: planner,
-                                                     spareCargo: everything),
+                                                     selling: aboard, spotArrivals: &arrivals),
                       plan.affordable, !plan.forecast.manifest.forecastSales.isEmpty else { continue }
                 plans.append(plan)
             }

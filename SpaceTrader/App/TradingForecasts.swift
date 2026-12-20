@@ -139,11 +139,23 @@ final class FlightProjections {
         return result
     }
 
-    /// The one disposition Flight both forecasts and departs with. A plan's
-    /// own choice wins. A job or cabin keeps its extras, as on the Jobs
-    /// desk; a bare manual flight estimates selling the free hold, which
-    /// the arrival screen still asks the captain to confirm.
+    /// The disposition Flight forecasts with, matching Orders. A plan's own
+    /// choice wins. A job or cabin keeps its extras, as on the Jobs desk. A
+    /// bare purchase offers exactly the goods it buys. Anything else aboard
+    /// stays unless the captain names it: a bid is never permission to sell.
     func disposition(offer: FreightOffer?) -> SpareCargoDisposition {
-        sale ?? (offer != nil || cabin != nil ? .keep : .sell)
+        if let sale { return sale }
+        guard offer == nil, cabin == nil, case .buy(let item, let quantity, _, _)? = purchase else { return .keep }
+        return .selling(CargoDisposal(selling: [item: quantity]))
+    }
+
+    /// What Flight launches: the exact units its forecast sells, so the
+    /// figures shown are the figures departed with. A changed load or job
+    /// can leave fewer units to sell; it never adds any. A market that moves
+    /// after this forecast makes launch reject rather than resize.
+    func departure(_ flight: TransferQuote, offer: FreightOffer?) -> SpareCargoDisposition {
+        let chosen = disposition(offer: offer)
+        guard chosen.units != nil else { return chosen }
+        return .selling(forecast(flight, offer: offer)?.manifest.plannedSale ?? .keepAll)
     }
 }

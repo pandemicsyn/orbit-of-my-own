@@ -17,7 +17,10 @@ struct FlightComparison: Equatable {
     let pricedAt: GameTime?
     let events: [WorldEvent]
 
-    init(options: [TransferQuote], loaded: GameState?, offer: FreightOffer?, catalog: GameCatalog, cabin: CabinReservation? = nil) {
+    /// `spareCargo` is the disposition Flight forecasts and departs with,
+    /// so each burn compares the same sale. Nil keeps the legacy estimate.
+    init(options: [TransferQuote], loaded: GameState?, offer: FreightOffer?, catalog: GameCatalog,
+         cabin: CabinReservation? = nil, spareCargo: SpareCargoDisposition? = nil) {
         self.options = options
         availableCredits = loaded?.player.credits
         pricedAt = loaded?.currentTime
@@ -25,7 +28,8 @@ struct FlightComparison: Equatable {
         var estimates: [BurnProfile: VoyageForecast] = [:]
         if let loaded {
             for option in options where option.withinTank {
-                estimates[option.burnProfile] = try? loaded.forecast(option, catalog: catalog, offer: offer, cabin: cabin, keepCargo: cabin != nil)
+                estimates[option.burnProfile] = try? loaded.forecast(option, catalog: catalog, offer: offer, cabin: cabin,
+                                                                     spareCargo: spareCargo ?? (cabin != nil ? .keep : .sell))
             }
         }
         forecasts = estimates

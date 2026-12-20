@@ -496,7 +496,8 @@ struct TransferPlannerView: View {
     private func rehearse(_ plan: TransferQuote) {
         guard let destination else { return }
         let options = BurnProfile.allCases.compactMap { quote(destination, $0, at: plan.departureElapsedSeconds) }
-        let comparison = FlightComparison(options: options, loaded: loaded, offer: offer, catalog: store.catalog, cabin: cabin)
+        let comparison = FlightComparison(options: options, loaded: loaded, offer: offer, catalog: store.catalog, cabin: cabin,
+                                          spareCargo: projection.disposition(offer: offer))
         preview = FlightPreview(quote: plan, playing: !reduceMotion, comparison: comparison)
     }
 
@@ -749,7 +750,7 @@ struct TransferPlannerView: View {
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk)
             } else {
                 if let reason = unavailableReason(candidate) { caution(reason) }
-                Button(action: depart) {
+                Button { depart(candidate) } label: {
                     VStack(spacing: 3) {
                         Text(offer == nil ? "Commit departure" : "Sign & depart")
                         if let projection {
@@ -824,12 +825,12 @@ struct TransferPlannerView: View {
         }
     }
 
-    private func depart() {
+    private func depart(_ flight: TransferQuote) {
         guard preview == nil, let ship, let destination else { return }
-        // Depart with the exact disposition the forecast showed. A changed
-        // job or a sale the hold can no longer meet is rejected, not resized.
-        let selection = VoyageSelection(destination: destination, burn: burnProfile, offer: offer,
-                                        spareCargo: projection.disposition(offer: offer))
+        // Depart with the exact sale the forecast showed. A changed job or a
+        // market that can no longer take it is rejected, not resized.
+        let spare = self.projection.departure(flight, offer: offer)
+        let selection = VoyageSelection(destination: destination, burn: burnProfile, offer: offer, spareCargo: spare)
         let result = store.send(.departVoyage(selection, ship: ship.id))
         feedback = GameFeedback(result: result, catalog: store.catalog)
     }

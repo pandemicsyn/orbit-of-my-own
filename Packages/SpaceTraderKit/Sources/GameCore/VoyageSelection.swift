@@ -29,9 +29,13 @@ public struct VoyageSelection: Codable, Equatable, Sendable {
     /// never raises it; see `LoadPlan.readiness(maximumFuelCost:)`.
     public var maximumFuelCost: Int
 
+    /// Setting `false` on a selection that already names its units leaves
+    /// those units alone; it never widens a named sale to the whole hold.
     public var keepSpareCargo: Bool {
         get { spareCargo.keepsAboard }
-        set { spareCargo = newValue ? .keep : .sell }
+        set {
+            if newValue { spareCargo = .keep } else if spareCargo.keepsAboard { spareCargo = .sell }
+        }
     }
 
     public init(destination: StationID, burn: BurnProfile, offer: FreightOffer? = nil,

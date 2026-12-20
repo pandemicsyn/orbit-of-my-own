@@ -39,7 +39,9 @@ struct SpaceTraderTests {
         let loaded = try #require(first.loaded)
         #expect(loaded != store.state)
         let route = try #require(first.quote(mars, .standard, at: nil))
-        let predicted = try loaded.forecast(route, catalog: store.catalog)
+        // A bare purchase offers exactly what it buys, as Orders does.
+        let predicted = try loaded.forecast(route, catalog: store.catalog,
+                                            spareCargo: .sellUnits(CargoDisposal(selling: [water: 1])))
         #expect(first.forecast(route, offer: nil) == predicted)
         #expect(same.forecast(route, offer: nil) == predicted)
         let invalid = GameCommand.buy(commodity: water, quantity: -1, station: ceres, ship: shipID)
@@ -2089,11 +2091,33 @@ extension SpaceTraderTests {
         let flight = store.forecasts.flight(purchase: nil, cabin: nil, sale: intent.sale, preview: store.preview)
         #expect(flight.disposition(offer: job.offer) == .keep)
         #expect(flight.disposition(offer: nil) == .keep)
-        // A manual Flight plan keeps a job's extras too. Only a bare flight
-        // estimates the sale, which the arrival screen asks to confirm.
+        // A manual Flight plan matches Orders: goods already aboard stay
+        // unless named, and a bare purchase offers exactly what it buys.
         let manual = store.forecasts.flight(purchase: nil, cabin: nil, preview: store.preview)
         #expect(manual.disposition(offer: job.offer) == .keep)
-        #expect(manual.disposition(offer: nil) == .sell)
+        #expect(manual.disposition(offer: nil) == .keep)
+        let ship = try #require(start.player.activeShip), port = try #require(start.player.currentStation)
+        let buying = store.forecasts.flight(purchase: .buy(commodity: water, quantity: 3, station: port, ship: ship),
+                                            cabin: nil, preview: store.preview)
+        #expect(buying.disposition(offer: nil) == .sellUnits(CargoDisposal(selling: [water: 3])))
+        #expect(buying.disposition(offer: job.offer) == .keep)
+        var bare = PlannerIntent(destination: mars)
+        bare.purchase = nil
+        let orders = try #require(RouteDraft(state: start, catalog: store.catalog, planner: store.transferPlanner, intent: bare))
+        #expect(orders.leg.spareCargo == .keep && orders.saleSummary == "Keep extras")
+        // Flight departs with the units its forecast sells: a plan's sale of
+        // goods that are not aboard launches as keep, never as a stale sale.
+        let stale = store.forecasts.flight(purchase: nil, cabin: nil,
+                                           sale: .sellUnits(CargoDisposal(selling: [water: 99])), preview: store.preview)
+        let route = try #require(stale.quote(mars, .economy, at: nil))
+        let shown = try #require(stale.forecast(route, offer: nil))
+        #expect(stale.departure(route, offer: nil) == .selling(shown.manifest.plannedSale))
+        #expect(shown.manifest.plannedSale[water] <= start.player.boardedShip?.cargo[water] ?? 0)
+        let launch = store.preview(.departVoyage(VoyageSelection(destination: mars, burn: .economy,
+                                                                 spareCargo: stale.departure(route, offer: nil),
+                                                                 maximumFuelCost: 10_000), ship: ship))
+        #expect(launch.result.wasAccepted)
+        #expect(launch.state.activeJourney?.manifest.plannedSale == shown.manifest.plannedSale)
         let draft = try #require(RouteDraft(state: start, catalog: store.catalog, planner: store.transferPlanner, intent: intent))
         #expect(draft.leg.spareCargo == .keep && draft.leg.minimumSpotProceeds == nil)
         #expect(draft.saleSummary == "Keep extras")

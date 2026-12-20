@@ -235,6 +235,39 @@ struct FinancialConsistencyTests {
         #expect(game.state.activeJourney?.manifest.plannedSale == one)
     }
 
+    @Test func aDeskPlanRecordsOnlyTheUnitsItsBuyerTakesAndStillLaunches() throws {
+        var game = try OrderTestRun.pipit()
+        // Every water buyer has room for one of the two aboard, and holds
+        // its stock steady while the ship is in flight.
+        for (station, definition) in game.catalog.stations {
+            guard let capacity = definition.marketRules[water]?.storageCapacity,
+                  game.state.markets[station]?.listings[water] != nil else { continue }
+            game.catalog.stations[station]?.marketRules[water]?.productionMilliPerDay = 0
+            game.catalog.stations[station]?.marketRules[water]?.consumptionMilliPerDay = 0
+            game.catalog.stations[station]?.marketRules[water]?.targetStock = capacity - 1
+            game.state.markets[station]?.listings[water]?.stockMilli = (capacity - 1) * 1_000
+        }
+        let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner, windows: false)
+        let plans = desk.advice(using: []).candidates.filter { $0.offer == nil && $0.cabin == nil && $0.purchases.isEmpty }
+            + desk.buyers(for: water, buying: 0)
+        #expect(!plans.isEmpty)
+        var partial = 0
+        for plan in plans {
+            // The recorded sale is exactly what the forecast sells.
+            #expect(plan.spareCargo.units == plan.plannedSale || plan.spareCargo == .keep)
+            if plan.plannedSale[water] < 2 { partial += 1 }
+            guard plan.affordable, !plan.plannedSale.keepsEverything else { continue }
+            let leg = ScheduledLeg(plan: plan)
+            #expect(leg.saleUnits == plan.plannedSale)
+            let projection = try game.projected(leg)
+            #expect(projection.receipt.manifest.plannedSale == plan.plannedSale)
+            var launched = game
+            try launched.send(.departVoyage(VoyageSelection(plan: plan, maximumFuelCost: 10_000), ship: game.ship))
+            #expect(launched.state.activeJourney?.manifest.plannedSale == plan.plannedSale)
+        }
+        #expect(partial > 0)
+    }
+
     @Test func aSpotOrderSellsTheSameGoodsWhetherScheduledBeforeOrAfterBuying() throws {
         let game = try OrderTestRun.pipit()
         var bought = game
