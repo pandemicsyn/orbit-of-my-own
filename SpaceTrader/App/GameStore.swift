@@ -132,21 +132,16 @@ final class GameStore {
     }
 
     @discardableResult
-    func send(_ command: GameCommand) -> CommandResult {
+    func send(_ command: GameCommand) -> CommandResult { send(command, synchronizing: true) }
+
+    /// `synchronizing: false` is only for a press that just synced and
+    /// checked the dock, so no tick can fall between the check and the send.
+    func send(_ command: GameCommand, synchronizing: Bool) -> CommandResult {
         guard !retired else {
             return .rejected(CommandRejection(reason: .invalidState, message: "This captain is no longer active."))
         }
         // Respect the actual gate cutoff even when a tap falls between ticks.
-        switch command {
-        case .schedule(.route(let legs), _) where legs.contains(where: { $0.cabin != nil }):
-            fallthrough
-        case .book, .carryPassengers, .cancelPassage, .purchase, .setPaused, .cancelOrders,
-             .signAndDepart, .departVoyage, .reviewSupply, .declineSupply, .declineCampaign:
-            let now = timeline.uptime()
-            let fraction = synchronize(at: now)
-            resetClock(at: now, fraction: fraction)
-        default: break
-        }
+        if synchronizing, Self.checksCutoff(command) { synchronizeClock() }
         let atRegistry = needsLicense
         let result = apply(command)
         noteOutsidePurchase(result)
@@ -163,6 +158,15 @@ final class GameStore {
               let ship = state.player.activeShip, let draft = voyage.draft(for: ship),
               draft.origin == state.player.currentStation, draft.destination != nil else { return }
         voyage.update(ship, at: state.currentTime) { $0.noteOutside(item, quantity) }
+    }
+
+    private static func checksCutoff(_ command: GameCommand) -> Bool {
+        switch command {
+        case .schedule(.route(let legs), _): legs.contains { $0.cabin != nil }
+        case .book, .carryPassengers, .cancelPassage, .purchase, .setPaused, .cancelOrders,
+             .signAndDepart, .departVoyage, .reviewSupply, .declineSupply, .declineCampaign: true
+        default: false
+        }
     }
 
     /// Bring the simulation to the wall clock before a decision is checked,

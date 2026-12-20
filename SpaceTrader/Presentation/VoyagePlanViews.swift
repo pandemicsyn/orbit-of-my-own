@@ -37,7 +37,7 @@ extension VoyageReview {
             parts.append(draft.stops.map { catalog.portName($0) }.joined(separator: " → "))
         }
         if !jobs.isEmpty { parts.append(jobs.count == 1 ? "1 job" : "\(jobs.count) jobs") }
-        if let party { parts.append(party.planned.seatLabel) }
+        if let party { parts.append(party.planned.partyLabel) }
         for load in loads { parts.append("\(load.goods.quantity) \(catalog.good(load.goods.item).lowercased()) proposed") }
         return parts.isEmpty ? "No destination yet" : parts.joined(separator: " · ")
     }
@@ -332,9 +332,50 @@ struct VoyagePlanPanel: View {
                 Button("Drop \(job.lane.name)") { edit { $0.removeJob(job.id) } }
                     .buttonStyle(StationKeyStyle(height: 34))
             }
+        case .timing(let problem):
+            timingOptions(problem)
         case .elsewhere:
             EmptyView()
         }
+    }
+
+    /// A clear change or a clear decline. Nothing reschedules by itself and
+    /// a dropped party never comes back.
+    @ViewBuilder private func timingOptions(_ problem: VoyageDraft.TimingConflict) -> some View {
+        switch problem {
+        case .replaced(let wait):
+            Button(boardingLabel) { edit { $0.chooseTiming($0.timing) } }
+                .buttonStyle(StationKeyStyle(height: 34))
+                .accessibilityIdentifier("voyage.confirmBoarding")
+            if case .shift(let time) = wait {
+                Button("Board at \(GameTimeText.stamp(time)) instead") { edit { $0.chooseTiming(wait) } }
+                    .buttonStyle(StationKeyStyle(height: 34))
+            } else {
+                Button("Keep the wait · drop passengers") { edit { $0.cabin = nil; $0.chooseTiming(wait) } }
+                    .buttonStyle(StationKeyStyle(height: 34))
+                    .accessibilityIdentifier("voyage.keepWait")
+                    .consoleHelp("Keep your \(wait.phrase). The parties stay at the gate.")
+            }
+        case .partyCantWait(let wait):
+            Button("Board now") { edit { $0.chooseTiming(.now) } }
+                .buttonStyle(StationKeyStyle(height: 34))
+                .accessibilityIdentifier("voyage.boardNow")
+            Button("Keep the wait · drop passengers") { edit { $0.cabin = nil } }
+                .buttonStyle(StationKeyStyle(height: 34))
+                .accessibilityIdentifier("voyage.keepWait")
+                .consoleHelp("Keep your \(wait.phrase). The parties stay at the gate.")
+        case .shiftWithoutParty, .latestWithoutJob:
+            Button("Leave now") { edit { $0.chooseTiming(.now) } }
+                .buttonStyle(StationKeyStyle(height: 34))
+                .accessibilityIdentifier("voyage.leaveNow")
+            Button("Wait for the next window") { edit { $0.chooseTiming(.window) } }
+                .buttonStyle(StationKeyStyle(height: 34))
+        }
+    }
+
+    private var boardingLabel: String {
+        if case .shift(let time) = draft.timing { return "Board at \(GameTimeText.stamp(time))" }
+        return "Board now"
     }
 
     private func note(_ text: String) -> some View {

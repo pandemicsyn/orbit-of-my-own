@@ -421,7 +421,7 @@ private struct PendingDispatch: View {
                         Spacer(minLength: 0)
                         InstrumentLabel("\(run.index + 1)/\(legs.count)", tone: PortPalette.keyLight)
                     }
-                    let work = [leg.offer?.lane.name, leg.cabin?.seatLabel].compactMap { $0 }.joined(separator: " + ")
+                    let work = [leg.offer?.lane.name, leg.cabin?.partyLabel].compactMap { $0 }.joined(separator: " + ")
                     Text("\(work.isEmpty ? leg.burn.rawValue.capitalized : work) · \(GameTimeText.stamp(leg.departure))")
                         .font(.callout.weight(.medium))
                     Text("Cargo and fuel up to \(leg.maximumSpend.credits) · Keep \(leg.fuelReserve) fuel").orderHint()

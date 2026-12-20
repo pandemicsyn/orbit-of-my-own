@@ -183,6 +183,15 @@ struct CabinFlightPanel: View {
         }
     }
 
+    /// The terms the button shows, only while the shared plan is this
+    /// booking on this burn, or nil to keep it disabled.
+    private func authorize(_ step: GameStore.PlanStep, _ charge: PlanCharge) -> PlanAuthorization? {
+        guard preview == nil, let draft = store.voyageDraft, draft.firstLegCabin == booking, draft.burn == burn,
+              let shown = store.planAuthorization(step, for: draft, charge: charge),
+              shown.selection.cabin == booking, shown.selection.offer == nil else { return nil }
+        return shown
+    }
+
     /// Boarding now pays only what the shared plan shows. Boarding later is
     /// approved in Orders with the plan's reserve, limits and cargo choice.
     @ViewBuilder private func action(_ plan: LoadPlan) -> some View {
@@ -219,20 +228,23 @@ struct CabinFlightPanel: View {
             .accessibilityIdentifier("cabin.lowerReserve")
         } else if let charge, charge.fuelUnits > 0 {
             // Fuel is its own explicit purchase. Boarding never buys it.
+            let shown = authorize(.fuel, charge)
             Button("Buy \(charge.fuelUnits) fuel · \(charge.fuelCost.credits)") {
-                if case .rejected(let problem) = store.payForPlan(.fuel) { failure = problem.message }
+                if let shown, case .rejected(let problem) = store.payForPlan(shown) { failure = problem.message }
             }
             .buttonStyle(StationKeyStyle(primary: true, height: 44))
-            .disabled(charge.issue != nil)
+            .disabled(shown == nil)
             .accessibilityIdentifier("cabin.buyFuel")
             Text(charge.issue ?? (reserve > 0 ? "Lands with your \(reserve)-fuel reserve. Board after fueling." : "Board after fueling."))
                 .font(.caption).foregroundStyle(charge.issue == nil ? PortPalette.secondaryInk : PortPalette.warning)
         } else {
-            if let issue = charge?.issue {
+            // Boarding carries exactly these parties, burn and terms.
+            let shown = charge.flatMap { authorize(.depart, $0) }
+            if let issue = charge?.issue ?? (shown == nil && store.state.orders.active == nil ? "Review the plan above to board." : nil) {
                 Text(issue).font(.caption).foregroundStyle(PortPalette.warning)
             }
             Button {
-                if case .rejected(let problem) = store.departPlan() { failure = problem.message }
+                if let shown, case .rejected(let problem) = store.departPlan(shown) { failure = problem.message }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "person.2.fill")
@@ -242,7 +254,7 @@ struct CabinFlightPanel: View {
                 }.lineLimit(1).minimumScaleFactor(0.78)
             }
             .buttonStyle(StationKeyStyle(primary: true, height: 47))
-            .disabled(store.state.orders.active != nil || charge == nil || charge?.issue != nil)
+            .disabled(store.state.orders.active != nil || shown == nil)
             .accessibilityIdentifier("cabin.confirm")
         }
     }

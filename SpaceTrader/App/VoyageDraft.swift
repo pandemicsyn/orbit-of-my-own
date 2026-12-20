@@ -75,7 +75,8 @@ struct VoyageDraft: Codable, Equatable, Sendable {
     var cabin: CabinReservation?
     var goods: [Goods]
     var burn: BurnProfile
-    var timing: Timing
+    /// Any change of timing settles a wait kept aside for a party.
+    var timing: Timing { didSet { if timing != oldValue { replacedTiming = nil } } }
     var fuelReserve: Int
     var limits: Limits
     /// What the first leg does if the market changes while away. Nil stops
@@ -92,6 +93,9 @@ struct VoyageDraft: Codable, Equatable, Sendable {
     /// bid. It keeps that sale choice after the goods are bought. Any other
     /// plan keeps spare cargo aboard unless the captain chose to sell.
     var saleAt: StationID?
+    /// A wait the captain chose that a party's boarding time replaced. The
+    /// plan holds until the captain confirms boarding or keeps the wait.
+    var replacedTiming: Timing?
 
     struct Outside: Codable, Equatable, Sendable {
         var item: CommodityID
@@ -171,6 +175,8 @@ struct VoyageDraft: Codable, Equatable, Sendable {
               Set(stops).count == stops.count, drafted.elapsedSeconds >= 0 else { return false }
         if case .shift(let time) = timing, time.elapsedSeconds < 0 { return false }
         if case .delay(let days) = timing, !(0...3_650).contains(days) { return false }
+        if case .shift(let time) = replacedTiming, time.elapsedSeconds < 0 { return false }
+        if case .delay(let days) = replacedTiming, !(0...3_650).contains(days) { return false }
         guard (outside ?? []).count <= 16, (outside ?? []).allSatisfy({ (1...bound).contains($0.quantity) }) else { return false }
         return goods.allSatisfy { (1...bound).contains($0.quantity) && ok($0.baseline) && ok($0.quotedUnit) && ok($0.quotedTotal) }
     }
@@ -323,8 +329,14 @@ extension VoyageDraft {
         if let port = saleAt, request.job?.destination == port || request.cabin?.destination == port { saleAt = nil }
         if let cabin = request.cabin {
             self.cabin = cabin
-            if let shift = request.boardingTime { timing = .shift(shift) }
-            else if case .shift = timing { timing = .now }
+            // The party boards when the captain chose in Cabin. A different
+            // wait the captain set is kept aside until they confirm.
+            let boarding: Timing = request.boardingTime.map { .shift($0) } ?? .now
+            if timing != boarding {
+                let kept = replacedTiming ?? (timing == .now ? nil : timing)
+                timing = boarding
+                replacedTiming = kept
+            }
         }
         if let buy = request.purchase {
             goods.removeAll { $0.item == buy.commodity }
@@ -469,23 +481,50 @@ extension VoyageDraft {
         spent = overflow ? Int.max : sum
     }
 
-    /// The first leg's timing as Orders can fly it: a shift boards a party,
-    /// a window or a delay waits with cargo, the latest departure needs a
-    /// job. Anything else leaves now, the same as Orders opens it.
-    var legTiming: Timing {
-        let party = firstLegCabin != nil
-        switch timing {
-        case .now: return .now
-        case .shift: return party ? timing : .now
-        case .window, .delay: return party ? .now : timing
-        case .latest: return firstLegJobs.isEmpty ? .now : .latest
-        }
-    }
+    /// The first leg's timing exactly as the captain set it. A timing the
+    /// leg can't fly is never changed here: ``timingConflict`` names it
+    /// and blocks departure until the captain chooses.
+    var legTiming: Timing { timing }
 
     /// The plan leaves from the dock now. A shift, a delay or the latest
     /// departure is approved in Orders. Flight waits for a window at the
     /// dock and then departs now.
-    var departsNow: Bool { legTiming == .now }
+    var departsNow: Bool { timing == .now && timingConflict == nil }
+
+    /// Why the first leg can't fly its timing as set, if it can't. A shift
+    /// boards a party, a window or a delay waits with cargo, the latest
+    /// departure follows a job.
+    enum TimingConflict: Equatable, Sendable {
+        /// A party's boarding replaced this wait. Confirm or keep the wait.
+        case replaced(Timing)
+        /// Passengers board at their own time. They can't hold for this.
+        case partyCantWait(Timing)
+        /// The shift was the passengers' boarding time. None are left.
+        case shiftWithoutParty(GameTime)
+        /// The latest departure follows a job. None is left on this leg.
+        case latestWithoutJob
+    }
+
+    var timingConflict: TimingConflict? {
+        let party = firstLegCabin != nil
+        switch timing {
+        case .window, .delay, .latest:
+            if party { return .partyCantWait(timing) }
+            if timing == .latest, firstLegJobs.isEmpty { return .latestWithoutJob }
+        case .shift(let time):
+            if !party { return .shiftWithoutParty(time) }
+        case .now:
+            break
+        }
+        if party, let replaced = replacedTiming { return .replaced(replaced) }
+        return nil
+    }
+
+    /// The captain's answer to a timing conflict.
+    mutating func chooseTiming(_ value: Timing) {
+        timing = value
+        replacedTiming = nil
+    }
 
     /// What the spend cap still allows for this leg, if the captain set one.
     var capLeft: Int? { limits.maximumSpend.map { max(0, $0 - min($0, spent ?? 0)) } }
@@ -558,6 +597,9 @@ struct VoyageReview {
         case combined(String)
         /// Only one contract can be signed per departure.
         case contracts(Int)
+        /// The first leg can't fly its timing as set. Departure waits for
+        /// the captain's choice, never a silent change.
+        case timing(VoyageDraft.TimingConflict)
     }
 
     let draft: VoyageDraft
@@ -634,6 +676,7 @@ struct VoyageReview {
             if let job = direct.first, let cabin = draft.firstLegCabin, let reason = combined(job, cabin) {
                 conflicts.append(.combined(reason))
             }
+            if let timing = draft.timingConflict { conflicts.append(.timing(timing)) }
         }
         self.conflicts = conflicts
     }
@@ -652,6 +695,27 @@ extension VoyageReview.Conflict {
             reason
         case .contracts(let count):
             "\(count) contracts share this flight. Today one contract is signed per departure."
+        case .timing(.replaced(let wait)):
+            "The passengers’ boarding replaced your \(wait.phrase). Nothing departs until you choose."
+        case .timing(.partyCantWait(let wait)):
+            "Passengers board at their own time and can’t hold for your \(wait.phrase). Nothing departs until you choose."
+        case .timing(.shiftWithoutParty(let time)):
+            "Departure at \(GameTimeText.stamp(time)) was the passengers’ boarding time, and no party is on this leg now. Choose when to leave."
+        case .timing(.latestWithoutJob):
+            "The latest departure followed a job that is no longer on this leg. Choose when to leave."
+        }
+    }
+}
+
+extension VoyageDraft.Timing {
+    /// The captain's timing in a sentence: "3-day delay".
+    var phrase: String {
+        switch self {
+        case .now: "departure now"
+        case .window: "wait for the next window"
+        case .shift(let time): "boarding at \(GameTimeText.stamp(time))"
+        case .delay(let days): days == 1 ? "1-day delay" : "\(days)-day delay"
+        case .latest: "latest departure for the job"
         }
     }
 }

@@ -183,6 +183,14 @@ struct FlightOrderDesk: View {
                 get: { step.timing }, set: { route.current.setTiming($0) }
             )) { $0.rawValue }
             .portHint(.route(leg, paused: paused))
+            if let note = step.timingNote {
+                Label(note, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("orders.timingHeld")
+                Button("Leave now") { route.current.setTiming(.now) }
+                    .buttonStyle(StationKeyStyle(height: 34))
+                    .accessibilityIdentifier("orders.leaveNow")
+            }
             if step.timing == .delay {
                 OrderNumber(title: "Days at port", detail: "From \(GameTimeText.day(step.start.currentTime))",
                             value: step.delay, bounds: 1...3_650, key: "orders.delay") { route.current.setDelay($0) }
@@ -438,9 +446,10 @@ struct FlightOrderDesk: View {
                 Text("\(paused ? "Queue" : "Approve") \(count) \(count == 1 ? "leg" : "legs")")
             }.buttonStyle(StationKeyStyle(primary: true, height: 46))
                 .frame(maxWidth: narrow ? 152 : 214)
-                .disabled(forecast == nil || step.issue != nil || blocked)
+                .disabled(forecast == nil || step.issue != nil || blocked || route.rows.contains { $0.heldTiming != nil })
                 .accessibilityIdentifier("orders.approve")
                 .consoleHelp(blocked ? "Resolve the voyage plan notes above before approving." :
+                                route.rows.contains(where: { $0.heldTiming != nil }) ? "Choose a departure for the flagged leg before approving." :
                                 forecast == nil || step.issue != nil ? "Review the flagged leg before approving." :
                                 "Authorize this itinerary and its spending limits, including while you’re away.")
         }

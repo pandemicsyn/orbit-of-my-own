@@ -690,6 +690,15 @@ struct VoyagePlanTests {
         return try #require(OrderRoute(state: store.state, catalog: store.catalog, planner: store.transferPlanner, draft: draft))
     }
 
+    /// Press a plan button as the dock shows it right now. A disabled
+    /// button presses nothing.
+    private func press(_ store: GameStore, _ step: GameStore.PlanStep) -> CommandResult {
+        guard let shown = store.planAuthorization(step) else {
+            return .rejected(CommandRejection(reason: .invalidState, message: "The button is disabled."))
+        }
+        return step == .depart ? store.departPlan(shown) : store.payForPlan(shown)
+    }
+
     /// Each payment re-reads the live dock when pressed. The reserve's fuel
     /// counts before cargo is bought, a cap or a reserve the tank can't
     /// hold refuses the press, and a second press never buys twice.
@@ -713,11 +722,11 @@ struct VoyagePlanTests {
         // A cap one credit short of the load and its fuel refuses the load.
         store.voyage.update(ship, at: store.state.currentTime) { $0.limits.maximumSpend = open.total - 1 }
         #expect(try charge(store).issue != nil)
-        #expect(!store.payForPlan(.load).wasAccepted)
+        #expect(!press(store, .load).wasAccepted)
         #expect(store.state.player.credits == cash && store.state.player.boardedShip?.cargo[water] == 2)
         // A cap that covers the load but not the reserve's fuel refuses it too.
         store.voyage.update(ship, at: store.state.currentTime) { $0.limits.maximumSpend = bare.total }
-        #expect(!store.payForPlan(.load).wasAccepted, "No cargo is bought that the reserve's fuel can't follow")
+        #expect(!press(store, .load).wasAccepted, "No cargo is bought that the reserve's fuel can't follow")
         // A reserve the tank can't hold is refused and names the most it can keep.
         store.voyage.update(ship, at: store.state.currentTime) {
             $0.limits.maximumSpend = open.total
@@ -725,23 +734,23 @@ struct VoyagePlanTests {
         }
         let over = try charge(store)
         #expect(!over.reserveFits && over.bestReserve == open.bestReserve && over.issue != nil)
-        #expect(!store.payForPlan(.load).wasAccepted && !store.payForPlan(.fuel).wasAccepted)
+        #expect(!press(store, .load).wasAccepted && !press(store, .fuel).wasAccepted)
         #expect(store.state.player.credits == cash)
 
         // Paid once, counted once.
         store.voyage.update(ship, at: store.state.currentTime) { $0.fuelReserve = open.bestReserve }
-        #expect(!store.payForPlan(.fuel).wasAccepted, "Fuel waits for the load")
-        #expect(store.payForPlan(.load).wasAccepted)
+        #expect(!press(store, .fuel).wasAccepted, "Fuel waits for the load")
+        #expect(press(store, .load).wasAccepted)
         #expect(store.voyageDraft?.spent == open.goodsCost)
         #expect(store.voyageDraft?.outside == nil, "A plan purchase is never listed as your own")
-        #expect(!store.payForPlan(.load).wasAccepted, "A second press buys nothing")
+        #expect(!press(store, .load).wasAccepted, "A second press buys nothing")
         #expect(store.state.player.boardedShip?.cargo[water] == 6)
-        #expect(!store.departPlan().wasAccepted, "Departing waits for the fuel")
+        #expect(!press(store, .depart).wasAccepted, "Departing waits for the fuel")
         #expect(store.state.activeJourney == nil)
-        #expect(store.payForPlan(.fuel).wasAccepted)
+        #expect(press(store, .fuel).wasAccepted)
         #expect(store.voyageDraft?.spent == open.total && store.voyageDraft?.capLeft == 0)
-        #expect(!store.payForPlan(.fuel).wasAccepted, "Fuel is bought once")
-        #expect(store.departPlan().wasAccepted)
+        #expect(!press(store, .fuel).wasAccepted, "Fuel is bought once")
+        #expect(press(store, .depart).wasAccepted)
         let journey = try #require(store.state.activeJourney)
         #expect(journey.manifest.contract?.id == job.offer.id && journey.manifest.passengers?.booking == request.cabin)
     }
@@ -757,12 +766,13 @@ struct VoyagePlanTests {
         store.voyage.update(ship, at: store.state.currentTime) { $0.timing = .now }
         let shown = try charge(store)
         #expect(shown.issue == nil && shown.goods != nil)
+        let button = try #require(store.planAuthorization(.load))
         let cash = store.state.player.credits
         clock.seconds += TimeInterval(job.offer.acceptUntil.elapsedSeconds - store.state.currentTime.elapsedSeconds + 60)
-        #expect(!store.payForPlan(.load).wasAccepted)
+        #expect(!store.payForPlan(button).wasAccepted)
         #expect(store.state.currentTime > job.offer.acceptUntil, "The press brought the dock up to date first")
         #expect(store.state.player.credits == cash && store.state.player.boardedShip?.cargo[water] == 2)
-        #expect(!store.departPlan().wasAccepted && store.state.activeJourney == nil)
+        #expect(!press(store, .depart).wasAccepted && store.state.activeJourney == nil)
     }
 
     /// Orders gets what is left of the leg's cap, never the whole cap
@@ -776,7 +786,7 @@ struct VoyagePlanTests {
             $0.limits.maximumSpend = 500
             $0.timing = .now
         }
-        #expect(store.payForPlan(.load).wasAccepted)
+        #expect(press(store, .load).wasAccepted)
         let paid = try #require(store.voyageDraft?.spent)
         #expect(paid > 0)
         var route = try orders(store)
@@ -823,7 +833,7 @@ struct VoyagePlanTests {
             }
             let draft = try #require(store.voyageDraft)
             if timing != .now {
-                let refused = store.departPlan()
+                let refused = press(store, .depart)
                 #expect(!refused.wasAccepted && store.state.activeJourney == nil, "\(timing) never departs now")
             }
             let route = try #require(OrderRoute(state: store.state, catalog: store.catalog,
@@ -843,29 +853,45 @@ struct VoyagePlanTests {
         other.voyage.propose(later, in: other.state)
         let boarding = try #require(other.voyageDraft)
         #expect(boarding.timing == .shift(gate.nextShift))
-        #expect(!other.departPlan().wasAccepted && other.state.activeJourney == nil)
+        #expect(!press(other, .depart).wasAccepted && other.state.activeJourney == nil)
         let route = try #require(OrderRoute(state: other.state, catalog: other.catalog,
                                             planner: other.transferPlanner, draft: boarding))
         #expect(route.current.timing == .shift && route.current.leg.cabin == later.cabin)
 
-        // Timings the leg can't use leave now, the same in Flight, Cabin and Orders.
+        // A timing the leg can't fly is never changed by itself. Flight,
+        // Cabin and Orders hold it and wait for the captain's choice.
         let mixed = try career()
         let crew = try #require(mixed.state.player.activeShip)
         try #require(mixed.send(.buy(commodity: water, quantity: 4, station: ceres, ship: crew)).wasAccepted)
         mixed.voyage.propose(PlannerIntent(job.plan), in: mixed.state)
         mixed.voyage.propose(later, in: mixed.state)
-        #expect(mixed.voyageDraft?.legTiming == .shift(gate.nextShift))
+        #expect(mixed.voyageDraft?.legTiming == .shift(gate.nextShift) && mixed.voyageDraft?.timingConflict == nil)
         mixed.voyage.update(crew, at: mixed.state.currentTime) { $0.cabin = nil }
         let dropped = try #require(mixed.voyageDraft)
-        #expect(dropped.timing == .shift(gate.nextShift) && dropped.legTiming == .now && dropped.departsNow)
-        let opened = try #require(OrderRoute(state: mixed.state, catalog: mixed.catalog, planner: mixed.transferPlanner, draft: dropped))
-        #expect(opened.current.timing == .now)
+        #expect(dropped.timing == .shift(gate.nextShift) && !dropped.departsNow)
+        #expect(dropped.timingConflict == .shiftWithoutParty(gate.nextShift))
+        #expect(mixed.voyageReview()?.blocked == true && mixed.planAuthorization(.depart) == nil)
+        #expect(mixed.planAuthorization(.load) == nil, "Nothing is bought while the timing waits for a choice")
+        #expect(!press(mixed, .depart).wasAccepted && mixed.state.activeJourney == nil)
+        var opened = try #require(OrderRoute(state: mixed.state, catalog: mixed.catalog, planner: mixed.transferPlanner, draft: dropped))
+        #expect(opened.current.heldTiming == .shift(gate.nextShift) && opened.current.timingNote != nil)
+        #expect(opened.current.draftTiming == .shift(gate.nextShift), "Orders keeps the captain's timing in the plan")
+        #expect(!opened.canAdd)
+        mixed.voyage.absorb(opened, in: mixed.state)
+        #expect(mixed.voyageDraft?.timing == .shift(gate.nextShift) && mixed.voyageDraft?.cabin == nil, "No party comes back")
+        opened.current.setTiming(.now)
+        #expect(opened.current.heldTiming == nil)
+        mixed.voyage.absorb(opened, in: mixed.state)
+        #expect(mixed.voyageDraft?.timingConflict == nil && mixed.voyageDraft?.departsNow == true)
+
+        // The latest departure without its job waits for a choice too.
         mixed.voyage.update(crew, at: mixed.state.currentTime) {
             $0.timing = .latest
-            $0.cabin = later.cabin
             $0.removeJob(job.offer.id)
         }
-        #expect(mixed.voyageDraft?.legTiming == .now && mixed.voyageDraft?.departsNow == true, "Latest needs a job")
+        #expect(mixed.voyageDraft?.timingConflict == .latestWithoutJob && mixed.voyageDraft?.departsNow == false)
+        mixed.voyage.update(crew, at: mixed.state.currentTime) { $0.chooseTiming(.now) }
+        #expect(mixed.voyageDraft?.timingConflict == nil)
     }
 
     /// A load planned for sale keeps that choice after it's bought, in
@@ -883,7 +909,7 @@ struct VoyagePlanTests {
             try orders(store).current.leg.minimumSpotProceeds != nil
         }
         #expect(try sells())
-        #expect(store.payForPlan(.load).wasAccepted)
+        #expect(press(store, .load).wasAccepted)
         #expect(store.voyageDraft?.goods.isEmpty == true)
         #expect(store.voyageDraft?.spareCargo == .sell, "Buying the load keeps the captain's sale")
         #expect(try sells(), "Orders still sells all on arrival")
@@ -1053,5 +1079,275 @@ struct VoyagePlanTests {
             #expect(store.voyageDraft == planned, "Opening Flight at \(size) never edits the plan")
         }
         #expect(store.state.player.boardedShip?.cargo[water] == 2, "Nothing was bought")
+    }
+
+    // MARK: Button authorization
+
+    /// The same terms with one thing changed, as an old button would show.
+    private func altered(_ shown: PlanAuthorization, hull: ShipHullID? = nil, selection: VoyageSelection? = nil,
+                         command: GameCommand? = nil, cost: Int? = nil) -> PlanAuthorization {
+        PlanAuthorization(step: shown.step, ship: shown.ship, hull: hull ?? shown.hull, origin: shown.origin,
+                          selection: selection ?? shown.selection, timing: shown.timing, fuelReserve: shown.fuelReserve,
+                          limits: shown.limits, command: command ?? shown.command, cost: cost ?? shown.cost)
+    }
+
+    /// A load the captain proposed from a Market bid, with no cap.
+    private func speculative(_ store: GameStore, quantity: Int) throws {
+        let ship = try #require(store.state.player.activeShip)
+        var request = PlannerIntent(destination: vesta)
+        request.purchase = try store.state.orderQuote(.buy, commodity: water, quantity: quantity, station: ceres,
+                                                      ship: ship, catalog: store.catalog)
+        store.voyage.propose(request, in: store.state)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.timing = .now }
+    }
+
+    /// A button pays exactly what it showed or nothing, even with no cap:
+    /// another window's edit, another quantity, another destination, a
+    /// changed price or another hull are all refused without spending.
+    /// Clock seconds alone with the same terms never block it.
+    @Test func aStaleButtonPaysNothing() throws {
+        let clock = TestUptime()
+        let store = try career(clock: clock)
+        let ship = try #require(store.state.player.activeShip)
+        try speculative(store, quantity: 1)
+        #expect(store.voyageDraft?.limits.maximumSpend == nil, "No cap catches a stale button here")
+        let one = try #require(store.planAuthorization(.load))
+        guard case .buy(let item, let count, _, _)? = one.command else { Issue.record("Not a purchase"); return }
+        #expect(item == water && count == 1 && one.cost > 0)
+        #expect(store.planAuthorization(.depart) == nil && store.planAuthorization(.fuel) == nil, "One step at a time")
+        let cash = store.state.player.credits
+
+        // Another window raises the load to three. The old button buys nothing.
+        try speculative(store, quantity: 3)
+        let three = try #require(store.planAuthorization(.load))
+        #expect(three != one)
+        #expect(!store.payForPlan(one).wasAccepted)
+        #expect(store.state.player.credits == cash && store.state.player.boardedShip?.cargo[water] == 2)
+
+        // The same load and price for another destination is another plan.
+        store.voyage.update(ship, at: store.state.currentTime) { $0.stops = [mars] }
+        let elsewhere = try #require(store.planAuthorization(.load))
+        #expect(elsewhere.command == three.command && elsewhere.cost == three.cost && elsewhere.selection != three.selection)
+        #expect(!store.payForPlan(three).wasAccepted)
+        // A changed price, or another hull, is refused too.
+        #expect(!store.payForPlan(altered(elsewhere, cost: elsewhere.cost - 1)).wasAccepted)
+        let other = try #require(store.catalog.hulls.keys.first { $0 != elsewhere.hull })
+        #expect(!store.payForPlan(altered(elsewhere, hull: other)).wasAccepted)
+        // A load button can't launch and a launch button can't pay.
+        #expect(!store.departPlan(elsewhere).wasAccepted && store.state.activeJourney == nil)
+        #expect(store.state.player.credits == cash && store.state.player.boardedShip?.cargo[water] == 2)
+
+        // A second of dock time with the same terms still pays, once.
+        clock.seconds += 1
+        #expect(store.payForPlan(elsewhere).wasAccepted)
+        #expect(store.state.player.credits == cash - elsewhere.cost)
+        #expect(store.state.player.boardedShip?.cargo[water] == 5)
+        #expect(!store.payForPlan(elsewhere).wasAccepted, "The same button never pays twice")
+    }
+
+    /// A launch button carries its job, party, burn, timing and reserve. A
+    /// change to any of them refuses it with nothing signed or boarded.
+    @Test func aStaleLaunchButtonDepartsNothing() throws {
+        let clock = TestUptime()
+        let store = try career(clock: clock)
+        let ship = try #require(store.state.player.activeShip)
+        var request = PlannerIntent(destination: vesta)
+        request.cabin = try carryOn(store)
+        store.voyage.propose(request, in: store.state)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.timing = .now }
+        if let fuel = store.planAuthorization(.fuel) { #expect(store.payForPlan(fuel).wasAccepted) }
+        let shown = try #require(store.planAuthorization(.depart))
+        #expect(shown.selection.cabin == request.cabin && shown.selection.offer == nil && shown.command == nil)
+
+        // Another burn, another reserve or a dropped party each change the launch.
+        let burns = try #require(store.catalog.hulls[shown.hull]?.burns)
+        if let faster = burns.first(where: { $0 != shown.selection.burn }) {
+            store.voyage.update(ship, at: store.state.currentTime) { $0.burn = faster }
+            #expect(!store.departPlan(shown).wasAccepted && store.state.activeJourney == nil)
+            store.voyage.update(ship, at: store.state.currentTime) { $0.burn = shown.selection.burn }
+        }
+        store.voyage.update(ship, at: store.state.currentTime) { $0.cabin = nil }
+        #expect(!store.departPlan(shown).wasAccepted && store.state.activeJourney == nil)
+        #expect(store.voyageDraft?.cabin == nil, "A refused launch never restores a party")
+        store.voyage.propose(request, in: store.state)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.fuelReserve += 1 }
+        #expect(!store.departPlan(shown).wasAccepted && store.state.activeJourney == nil)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.fuelReserve -= 1 }
+        // A later departure from Orders' timing is another launch.
+        store.voyage.update(ship, at: store.state.currentTime) { $0.timing = .delay(days: 1) }
+        #expect(!store.departPlan(shown).wasAccepted && store.state.activeJourney == nil)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.chooseTiming(.now) }
+        // A payment button can't launch.
+        #expect(!store.payForPlan(altered(shown, command: .refuel(units: 1, station: ceres, ship: ship))).wasAccepted)
+
+        // Back to the shown terms, a second later, the same button boards.
+        clock.seconds += 1
+        #expect(store.planAuthorization(.depart) == shown)
+        #expect(store.departPlan(shown).wasAccepted)
+        #expect(store.state.activeJourney?.manifest.passengers?.booking == request.cabin)
+    }
+
+    /// A party joining over a wait the captain chose asks before boarding
+    /// replaces it. Keeping the wait drops the party; it never comes back.
+    @Test func aPartyNeverSilentlyReplacesAChosenWait() throws {
+        let store = try career(clock: TestUptime())
+        let ship = try #require(store.state.player.activeShip)
+        let job = try vestaJob(store)
+        store.voyage.propose(PlannerIntent(job.plan), in: store.state)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.timing = .delay(days: 2) }
+        var request = PlannerIntent(destination: vesta)
+        request.cabin = try carryOn(store)
+        store.voyage.propose(request, in: store.state)
+        let joined = try #require(store.voyageDraft)
+        #expect(joined.cabin == request.cabin && joined.timing == .now)
+        #expect(joined.timingConflict == .replaced(.delay(days: 2)) && !joined.departsNow)
+        let review = try #require(store.voyageReview())
+        #expect(review.blocked && review.conflicts.contains(.timing(.replaced(.delay(days: 2)))))
+        #expect(store.planAuthorization(.depart) == nil && store.planAuthorization(.load) == nil)
+        #expect(!press(store, .depart).wasAccepted && store.state.activeJourney == nil)
+        // Orders can't approve it either until the captain chooses.
+        let route = try orders(store)
+        #expect(store.voyageReview()?.blocked == true && route.current.heldTiming == nil)
+
+        // Keep the wait: the party goes and stays gone.
+        store.voyage.update(ship, at: store.state.currentTime) {
+            $0.cabin = nil
+            $0.chooseTiming(.delay(days: 2))
+        }
+        #expect(store.voyageDraft?.timing == .delay(days: 2) && store.voyageDraft?.timingConflict == nil)
+        #expect(store.voyageDraft?.cabin == nil)
+        // Ask again and confirm boarding now instead.
+        store.voyage.propose(request, in: store.state)
+        #expect(store.voyageDraft?.timingConflict == .replaced(.delay(days: 2)))
+        store.voyage.update(ship, at: store.state.currentTime) { $0.chooseTiming($0.timing) }
+        #expect(store.voyageDraft?.timingConflict == nil && store.voyageDraft?.departsNow == true)
+
+        // A wait set while the party is aboard the plan is named, not ignored.
+        store.voyage.update(ship, at: store.state.currentTime) { $0.timing = .window }
+        #expect(store.voyageDraft?.timingConflict == .partyCantWait(.window))
+        let held = try orders(store)
+        #expect(held.current.heldTiming == .window && held.current.timing == .now && !held.canAdd)
+        #expect(held.current.draftTiming == .window)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.chooseTiming(.now) }
+        #expect(store.voyageDraft?.timingConflict == nil)
+    }
+
+    /// Removing the job after the latest departure, or the party after a
+    /// shift, holds the captain's timing in Orders until they pick one.
+    @Test func ordersHoldATimingTheLegCanNoLongerFly() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let job = try vestaJob(store)
+        store.voyage.propose(PlannerIntent(job.plan), in: store.state)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.timing = .latest }
+        var route = try orders(store)
+        #expect(route.current.timing == .latest && route.current.heldTiming == nil)
+        route.current.removeOffer()
+        #expect(route.current.heldTiming == .latest && route.current.timingNote != nil)
+        #expect(route.current.draftTiming == .latest)
+        store.voyage.absorb(route, in: store.state)
+        #expect(store.voyageDraft?.timing == .latest && store.voyageDraft?.timingConflict == .latestWithoutJob)
+        route.current.setTiming(.delay)
+        #expect(route.current.heldTiming == nil && route.current.draftTiming == .delay(days: route.current.delay))
+
+        let other = try career()
+        let crew = try #require(other.state.player.activeShip)
+        let gate = try #require(other.state.passengerOffers(catalog: other.catalog).first { $0.id == vesta })
+        let party = try #require(gate.parties.first { $0.baggage == 0 && $0.canBoard(at: gate.nextShift) })
+        var later = PlannerIntent(destination: vesta)
+        later.cabin = gate.reserving([party.id])
+        later.boardingTime = gate.nextShift
+        other.voyage.propose(later, in: other.state)
+        var boarding = try orders(other)
+        #expect(boarding.current.timing == .shift)
+        boarding.current.removeCabin()
+        #expect(boarding.current.heldTiming == .shift(gate.nextShift))
+        other.voyage.absorb(boarding, in: other.state)
+        #expect(other.voyageDraft?.cabin == nil && other.voyageDraft?.timingConflict == .shiftWithoutParty(gate.nextShift))
+        _ = crew
+    }
+
+    /// Mixed legs name the party by its lead. Seat counts read naturally.
+    @Test func mixedLabelsNameTheParty() throws {
+        #expect(seatCount(1) == "1 seat" && seatCount(3) == "3 seats")
+        let store = try career()
+        let cabin = try carryOn(store)
+        let lead = try #require(cabin.parties.first)
+        #expect(cabin.parties.count == 1)
+        #expect(cabin.partyLabel == (lead.seats == 1 ? lead.lead.name : "\(lead.lead.name), party of \(lead.seats)"))
+        let job = try vestaJob(store)
+        var request = PlannerIntent(job.plan)
+        request.cabin = cabin
+        store.voyage.propose(request, in: store.state)
+        let route = try orders(store)
+        #expect(route.current.leg.cabin != nil && route.current.leg.offer != nil)
+        #expect(route.current.description == "\(job.offer.quantity) × \(store.catalog.good(water)) + \(cabin.partyLabel)")
+        let summary = try #require(store.voyageReview()?.summary(store.catalog))
+        #expect(summary.contains(lead.lead.name) && !summary.contains("1 passengers"))
+    }
+
+    /// The playtest path: buy 4 water, set a 10-day delay in Orders, then
+    /// add a passenger from Cabin's Review flight. The wait isn't dropped:
+    /// Flight and Cabin can't launch and Orders can't approve until the
+    /// captain confirms boarding now or keeps the wait without the party.
+    @Test func anOrdersDelaySurvivesCabinAddingAParty() throws {
+        let store = try career(clock: TestUptime())
+        let ship = try #require(store.state.player.activeShip)
+        let job = try vestaJob(store)
+        try #require(store.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
+        store.voyage.propose(PlannerIntent(job.plan), in: store.state)
+        // ⌘5: Orders sets Delay 10 and the plan keeps it.
+        var route = try orders(store)
+        route.current.setTiming(.delay)
+        route.current.setDelay(10)
+        store.voyage.absorb(route, in: store.state)
+        #expect(store.voyageDraft?.timing == .delay(days: 10))
+        #expect(store.planAuthorization(.depart) == nil, "A delayed plan has no depart-now button")
+
+        // Cabin: the captain picks a party boarding now and reviews the flight.
+        let booking = try carryOn(store)
+        let station = try #require(store.catalog.stations[ceres])
+        let boarded = try #require(store.state.player.boardedShip)
+        let burn = try #require(store.voyageDraft?.burn)
+        let pick = CabinIntent(route: vesta, cabin: booking, boardingTime: nil, burn: burn, picked: true)
+        let dock = Dock(store: store, station: station, ship: boarded,
+                        layout: StationLayout(size: CGSize(width: 1_140, height: 780), sizeClass: nil, folded: false, largeText: false),
+                        assistance: nil, show: { _ in }, service: { _ in }, reviewJob: { _ in }, trade: { _ in },
+                        plan: { store.voyage.propose($0, in: store.state) }, feedback: { _ in }, cabinOpen: true, cabinIntent: pick)
+        dock.openPlan(from: pick) { _ in Issue.record("The captain's own pick doesn't ask") }
+        let joined = try #require(store.voyageDraft)
+        #expect(joined.cabin == booking && joined.firstLegJobs.first?.id == job.offer.id)
+        #expect(joined.timingConflict == .replaced(.delay(days: 10)), "The delay is named, not dropped")
+        let note = try #require(store.voyageReview())
+        #expect(note.blocked && note.conflicts.contains(.timing(.replaced(.delay(days: 10)))))
+        #expect(VoyageReview.Conflict.timing(.replaced(.delay(days: 10))).message(store.catalog).contains("10-day delay"))
+
+        // Flight's and Cabin's buttons share one authorization: none is offered
+        // and a press departs nothing.
+        #expect(store.planAuthorization(.depart) == nil && store.planAuthorization(.fuel) == nil)
+        #expect(!press(store, .depart).wasAccepted && store.state.activeJourney == nil)
+        // ⌘5: Orders opens the same blocked plan, so approval stays disabled.
+        let reopened = try orders(store)
+        #expect(reopened.current.leg.cabin == booking && store.voyageReview()?.blocked == true)
+        #expect(store.state.orders.active == nil)
+
+        // Keep the wait: the party goes, the 10 days stay, Orders shows them.
+        store.voyage.update(ship, at: store.state.currentTime) {
+            $0.cabin = nil
+            $0.chooseTiming(.delay(days: 10))
+        }
+        #expect(store.voyageDraft?.timingConflict == nil && store.voyageDraft?.cabin == nil)
+        let kept = try orders(store)
+        #expect(kept.current.timing == .delay && kept.current.delay == 10 && kept.current.heldTiming == nil)
+        #expect(store.voyageReview()?.blocked == false)
+
+        // Or, asked again, confirm boarding now. Only then is launch offered.
+        dock.openPlan(from: pick) { _ in Issue.record("The captain's own pick doesn't ask") }
+        #expect(store.voyageDraft?.timingConflict == .replaced(.delay(days: 10)))
+        store.voyage.update(ship, at: store.state.currentTime) { $0.chooseTiming($0.timing) }
+        #expect(store.voyageDraft?.timing == .now && store.voyageDraft?.timingConflict == nil)
+        #expect(store.voyageReview()?.blocked == false)
+        let now = try orders(store)
+        #expect(now.current.timing == .now && now.current.heldTiming == nil)
     }
 }

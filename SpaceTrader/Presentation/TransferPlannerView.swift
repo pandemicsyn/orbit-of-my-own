@@ -773,8 +773,11 @@ struct TransferPlannerView: View {
                             .buttonStyle(.console).foregroundStyle(PortPalette.brass).font(.callout)
                     }
                 } else {
-                    Button("Buy \(count) \(name) · \(charge.goodsCost.credits)") { pay(.load) }
+                    // The press pays exactly this item, count and price, or nothing.
+                    let shown = authorize(.load, charge)
+                    Button("Buy \(count) \(name) · \(charge.goodsCost.credits)") { if let shown { pay(shown) } }
                         .buttonStyle(StationKeyStyle(primary: true, height: 46))
+                        .disabled(shown == nil)
                         .accessibilityIdentifier("flight.buyLoad")
                         .consoleHelp("Pay for the plan’s cargo now. Fuel for your reserve is checked too. You’ll still need to depart.")
                     Text(charge.fuelCost > 0 ? "Buy cargo only, then \(charge.fuelUnits) fuel · \(charge.fuelCost.credits). You’ll stay docked."
@@ -801,9 +804,10 @@ struct TransferPlannerView: View {
             } else if candidate.withinTank, let charge, charge.fuelUnits > 0 || !charge.reserveFits {
                 let reserve = max(0, draft?.fuelReserve ?? 0)
                 if charge.fuelUnits > 0, charge.reserveFits {
-                    Button("Buy \(charge.fuelUnits) fuel · \(charge.fuelCost.credits)") { pay(.fuel) }
+                    let shown = authorize(.fuel, charge)
+                    Button("Buy \(charge.fuelUnits) fuel · \(charge.fuelCost.credits)") { if let shown { pay(shown) } }
                         .buttonStyle(StationKeyStyle(primary: true, height: 46))
-                        .disabled(charge.issue != nil)
+                        .disabled(shown == nil)
                         .accessibilityIdentifier("flight.buyFuel")
                         .consoleHelp(charge.issue ?? "Pay for fuel now. You’ll still need to depart.")
                     if let issue = charge.issue { caution(issue) }
@@ -819,9 +823,12 @@ struct TransferPlannerView: View {
                         .consoleHelp("Change the plan’s reserve. Nothing is bought and nothing departs until you choose to.")
                 }
             } else {
+                // The launch carries exactly this job, party, burn and timing.
+                let shown = charge.flatMap { authorize(.depart, $0) }
                 let issue = unavailableReason(candidate) ?? charge?.issue ?? launchIssue(launch)
+                    ?? (shown == nil && preview == nil ? "Open the plan from this dock to depart." : nil)
                 if let issue { caution(issue) }
-                Button(action: depart) {
+                Button { if let shown { depart(shown) } } label: {
                     VStack(spacing: 3) {
                         Text(offer == nil ? (cabin == nil ? "Depart now" : "Board & depart now")
                              : cabin == nil ? "Sign & depart now" : "Sign, board & depart now")
@@ -831,7 +838,7 @@ struct TransferPlannerView: View {
                         }
                     }
                 }.buttonStyle(StationKeyStyle(primary: true, height: 46))
-                    .disabled(candidate.feasibility != .feasible || projection == nil || issue != nil)
+                    .disabled(candidate.feasibility != .feasible || projection == nil || issue != nil || shown == nil)
                     .guideTarget(store.firstVoyage == .plan && offer != nil && projection != nil && candidate.feasibility == .feasible)
                     .accessibilityIdentifier("flight.depart")
                     .consoleHelp(unavailableReason(candidate) ?? (projection == nil ? "No valid quote for this load." : offer == nil ? "Depart now. Cargo without a contract is exposed to changing bids." : "Sign this job and commit the flight now. Delivery settles on arrival."))
@@ -866,9 +873,15 @@ struct TransferPlannerView: View {
             .consoleHelp("Change the plan to depart from this dock now. You’ll still confirm each payment.")
     }
 
-    private func pay(_ step: GameStore.PlanStep) {
-        let result = store.payForPlan(step)
-        if result.wasAccepted, step == .load { edit { $0.goods.removeAll() } }
+    /// The terms a plan button shows, or nil to keep it disabled.
+    private func authorize(_ step: GameStore.PlanStep, _ charge: PlanCharge) -> PlanAuthorization? {
+        guard preview == nil, here, let draft else { return nil }
+        return store.planAuthorization(step, for: draft, charge: charge)
+    }
+
+    private func pay(_ shown: PlanAuthorization) {
+        let result = store.payForPlan(shown)
+        if result.wasAccepted, shown.step == .load { edit { $0.goods.removeAll() } }
         feedback = GameFeedback(result: result, catalog: store.catalog)
     }
 
@@ -954,11 +967,10 @@ struct TransferPlannerView: View {
 
     /// One command for the job, the parties and spare goods together.
     /// Fuel is never authorized here: the captain buys it first.
-    private func depart() {
+    /// With no better window on the chart, a window plan leaves now.
+    private func depart(_ shown: PlanAuthorization) {
         guard preview == nil, here else { return }
-        // With no better window on the chart, the window plan leaves now.
-        if draft?.legTiming == .window { edit { $0.timing = .now } }
-        feedback = GameFeedback(result: store.departPlan(), catalog: store.catalog)
+        feedback = GameFeedback(result: store.departPlan(shown), catalog: store.catalog)
     }
 
     /// The engine's launch preview of the plan, departing now.

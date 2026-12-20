@@ -18,6 +18,10 @@ struct RouteDraft {
     let choices: [LoadPlan]
     let ship: ShipState
     private(set) var timing: Timing = .now
+    /// A timing the captain set that this leg can't fly any more, such as
+    /// the latest departure after its job left. The shared plan keeps it
+    /// and approval waits until the captain picks a timing.
+    private(set) var heldTiming: VoyageDraft.Timing?
     private(set) var delay = 10
     private(set) var window: GameTime?
     private(set) var latest: GameTime?
@@ -137,7 +141,7 @@ struct RouteDraft {
 
     var description: String {
         // A combined crossing names both commitments.
-        if let cabin = leg.cabin, let offer = leg.offer { return "\(offer.quantity) × \(catalog.good(offer.commodity)) + \(cabin.seatLabel)" }
+        if let cabin = leg.cabin, let offer = leg.offer { return "\(offer.quantity) × \(catalog.good(offer.commodity)) + \(cabin.partyLabel)" }
         if let cabin = leg.cabin { return cabin.seatLabel }
         if let offer = leg.offer { return offer.lane.name }
         if let load = leg.purchases.first { return "\(load.quantity) × \(catalog.good(load.item))" }
@@ -177,8 +181,9 @@ struct RouteDraft {
         }
         dropCeiling(unlessFor: leg.purchases.first?.item)
         reapplyLimits()
-        if leg.cabin != nil, plan.cabin != nil, plan.waitSeconds > 0 { timing = .shift }
-        else if !availableTimings.contains(timing) { timing = .now }
+        let boardsLater = leg.cabin != nil && plan.cabin != nil && plan.waitSeconds > 0
+        if boardsLater, timing == .now { timing = .shift }
+        else { holdTimingIfUnflyable(otherwise: boardsLater ? .shift : .now) }
         recalculate()
     }
 
@@ -269,7 +274,7 @@ struct RouteDraft {
         leg.destination = destination
         leg.offer = nil
         leg.cabin = nil
-        if timing == .shift || timing == .latest { timing = .now }
+        holdTimingIfUnflyable()
         leg.minimumSpotProceeds = saleChoice == true && !leg.purchases.isEmpty ? 0 : nil
         reapplyLimits()
         recalculate()
@@ -281,7 +286,7 @@ struct RouteDraft {
         leg.response = nil
         leg.offer = nil
         leg.cabin = nil
-        if timing == .shift || timing == .latest { timing = .now }
+        holdTimingIfUnflyable()
         leg.purchases = item.map { [PurchaseLimit(item: $0, quantity: 1, unitCeiling: 1)] } ?? []
         leg.minimumSpotProceeds = item == nil || saleChoice == false ? nil : 0
         dropCeiling(unlessFor: item)
@@ -289,7 +294,23 @@ struct RouteDraft {
         recalculate()
     }
 
-    mutating func setTiming(_ value: Timing) { timing = value; recalculate() }
+    mutating func setTiming(_ value: Timing) {
+        timing = value
+        heldTiming = nil
+        recalculate()
+    }
+
+    /// Keep a timing the captain chose when the leg can't fly it any more.
+    /// The desk asks for a new one. It never reschedules by itself.
+    private mutating func holdTimingIfUnflyable(otherwise fallback: Timing = .now) {
+        guard !availableTimings.contains(timing) else { return }
+        if heldTiming == nil, timing != .now { heldTiming = draftTiming }
+        timing = availableTimings.contains(fallback) ? fallback : .now
+    }
+
+    var timingNote: String? {
+        heldTiming.map { "Your \($0.phrase) no longer fits this leg. Choose a departure before approving." }
+    }
     mutating func setDelay(_ value: Int) { delay = value; recalculate() }
     mutating func setBurn(_ value: BurnProfile) { leg.burn = value; recalculate() }
     mutating func setQuantity(_ value: Int) {
@@ -315,14 +336,14 @@ struct RouteDraft {
     mutating func removeOffer() {
         leg.offer = nil
         leg.response = nil
-        if timing == .latest { timing = .now }
+        holdTimingIfUnflyable()
         recalculate()
     }
 
     mutating func removeCabin() {
         leg.cabin = nil
         leg.response = nil
-        if timing == .shift { timing = .now }
+        holdTimingIfUnflyable()
         recalculate()
     }
 
@@ -343,7 +364,8 @@ struct RouteDraft {
     }
 
     var draftTiming: VoyageDraft.Timing {
-        switch timing {
+        if let heldTiming { return heldTiming }
+        return switch timing {
         case .now: .now
         case .shift: .shift(leg.departure)
         case .delay: .delay(days: delay)
@@ -375,12 +397,17 @@ struct RouteDraft {
             leg.minimumSpotProceeds = draft.limits.saleFloor ?? 0
             if draft.limits.saleFloor != nil { pinned.insert(.sale) }
         }
+        // A timing this leg can't fly is held for the captain, not changed.
         switch draft.timing {
         case .now: timing = .now
-        case .window: timing = leg.cabin == nil ? .window : .now
-        case .shift: timing = leg.cabin == nil ? .now : .shift
-        case .delay(let days): timing = leg.cabin == nil ? .delay : .now; delay = max(1, days)
-        case .latest: timing = leg.offer == nil ? .now : .latest
+        case .window: timing = .window
+        case .shift: timing = .shift
+        case .delay(let days): timing = .delay; delay = max(1, days)
+        case .latest: timing = .latest
+        }
+        if !availableTimings.contains(timing) {
+            heldTiming = draft.timing
+            timing = .now
         }
         leg.response = draft.response
         recalculate()
@@ -559,7 +586,9 @@ struct OrderRoute {
     var rate: Double { duration > 0 ? Double(net) * Double(CoreLoopCommandHandler.gameDaySeconds) / Double(duration) : 0 }
     var canAdd: Bool {
         let alternate = current.leg.alternative?.destination
-        return current.projection != nil && current.issue == nil && rows.count < TradeInstruction.maximumLegs &&
+        // A held timing is settled on its own leg before another is added.
+        return current.projection != nil && current.issue == nil && current.heldTiming == nil &&
+            rows.count < TradeInstruction.maximumLegs &&
             (alternate == nil || alternate == current.leg.destination)
     }
 
@@ -601,7 +630,9 @@ extension VoyageDraft {
                          quotedUnit: quote?.lastUnitPrice ?? buy.unitCeiling, baseline: held[buy.item, default: 0])
         }
         burn = leg.burn
+        // A new timing from Orders settles a wait kept aside for a party.
         timing = first.draftTiming
+        if firstLegCabin == nil { replacedTiming = nil }
         fuelReserve = leg.fuelReserve
         limits = first.captainLimits
         // The sale Orders shows is the sale the plan keeps.

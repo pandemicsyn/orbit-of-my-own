@@ -93,6 +93,7 @@ final class VoyageDrafts {
         draft.spent = nil
         draft.origin = port
         draft.timing = .now
+        draft.replacedTiming = nil
         draft.touch(state.currentTime)
         store(draft.stops.isEmpty ? draft.settingsOnly(at: port, time: state.currentTime) : draft)
     }
@@ -182,6 +183,7 @@ final class VoyageDrafts {
                 next.saleAt = nil
                 next.origin = flown.destination
                 next.timing = .now
+                next.replacedTiming = nil
                 next.drafted = flown.departedAt
                 // The last leg flew. Keep the captain's reserve and limits.
                 if next.stops.isEmpty { next = next.settingsOnly(at: next.origin, time: next.drafted) }
@@ -401,59 +403,106 @@ extension GameStore {
         return charge
     }
 
-    enum PlanStep: Equatable { case load, fuel }
+    enum PlanStep: Equatable, Sendable { case load, fuel, depart }
 
-    /// Buy the plan's load or its fuel. Revalidated after the clock syncs:
-    /// a stale, over-cap or unaffordable step is refused, not attempted.
-    @discardableResult
-    func payForPlan(_ step: PlanStep) -> CommandResult {
-        synchronizeClock()
-        guard let draft = voyageDraft, let charge = planCharge(draft) else {
-            return .rejected(CommandRejection(reason: .invalidState, message: "Open the plan from this dock first."))
-        }
-        if let issue = charge.issue { return .rejected(CommandRejection(reason: .invalidState, message: issue)) }
-        let command: GameCommand
+    /// The exact payment or launch a plan button offers, from the live
+    /// dock, or nil when the button must stay disabled. A press carries it
+    /// back and is refused unless the dock still offers the same thing.
+    func planAuthorization(_ step: PlanStep, for draft: VoyageDraft, charge: PlanCharge) -> PlanAuthorization? {
+        // Nothing is paid or launched while the timing waits for a choice.
+        guard charge.issue == nil, draft.timingConflict == nil, let selection = draft.selection,
+              let ship = state.player.ownedShips[draft.ship], let port = state.player.currentStation else { return nil }
+        let command: GameCommand?
+        let cost: Int
         switch step {
         case .load:
-            guard let goods = charge.goods else {
-                return .rejected(CommandRejection(reason: .invalidState, message: "The load is already aboard."))
-            }
+            guard let goods = charge.goods else { return nil }
             command = goods
+            cost = charge.goodsCost
         case .fuel:
-            guard charge.goods == nil, charge.fuelUnits > 0, let port = state.player.currentStation else {
-                return .rejected(CommandRejection(reason: .invalidState, message: charge.goods == nil ? "The tank already holds this burn and reserve." : "Buy the load first."))
-            }
+            guard charge.goods == nil, charge.fuelUnits > 0 else { return nil }
             command = .refuel(units: charge.fuelUnits, station: port, ship: draft.ship)
+            cost = charge.fuelCost
+        case .depart:
+            // A window with no better crossing on the chart leaves now too.
+            guard charge.goods == nil, charge.fuelUnits == 0, draft.legTiming == .now || draft.legTiming == .window else { return nil }
+            command = nil
+            cost = 0
         }
-        voyage.buyingForPlan = true
-        let result = send(command)
-        voyage.buyingForPlan = false
-        voyage.update(draft.ship, at: state.currentTime) { $0.record(result) }
-        return result
+        return PlanAuthorization(step: step, ship: draft.ship, hull: ship.hull, origin: draft.origin, selection: selection,
+                                 timing: draft.legTiming, fuelReserve: draft.fuelReserve, limits: draft.limits,
+                                 command: command, cost: cost)
     }
 
-    /// Depart now on the plan, after the same live checks as the buttons.
-    @discardableResult
-    func departPlan() -> CommandResult {
-        synchronizeClock()
-        guard let draft = voyageDraft, let selection = draft.selection, let charge = planCharge(draft) else {
-            return .rejected(CommandRejection(reason: .invalidState, message: "Open the plan from this dock first."))
-        }
-        if voyageReview()?.blocked == true {
-            return .rejected(CommandRejection(reason: .invalidState, message: "Resolve the plan notes before departing."))
-        }
-        guard draft.departsNow else {
-            return .rejected(CommandRejection(reason: .invalidState, message: "This plan departs later. Approve it in Orders."))
-        }
-        if let issue = charge.issue { return .rejected(CommandRejection(reason: .invalidState, message: issue)) }
-        guard charge.goods == nil, charge.fuelUnits == 0 else {
-            return .rejected(CommandRejection(reason: .invalidState, message: charge.goods != nil ? "Buy the load first." : "Buy fuel for the burn and reserve first."))
-        }
-        guard case .success(let plan) = voyageLaunch(draft), plan.readiness(maximumFuelCost: 0) == .ready else {
-            return .rejected(CommandRejection(reason: .invalidState, message: "The flight isn’t ready. Check fuel and the plan."))
-        }
-        return send(.departVoyage(selection, ship: draft.ship))
+    /// What a button for this step would authorize right now.
+    func planAuthorization(_ step: PlanStep) -> PlanAuthorization? {
+        guard let draft = voyageDraft, let charge = planCharge(draft) else { return nil }
+        return planAuthorization(step, for: draft, charge: charge)
     }
+
+    /// Bring the dock up to date, then confirm it still offers exactly what
+    /// the pressed button showed. Clock seconds alone never change that.
+    private func confirm(_ shown: PlanAuthorization) -> Result<(VoyageDraft, PlanAuthorization), CommandRejection> {
+        synchronizeClock()
+        func refuse(_ message: String) -> Result<(VoyageDraft, PlanAuthorization), CommandRejection> {
+            .failure(CommandRejection(reason: .staleQuote, message: message))
+        }
+        guard let draft = voyageDraft, draft.ship == shown.ship, let charge = planCharge(draft) else {
+            return refuse("Open the plan from this dock first.")
+        }
+        if voyageReview()?.blocked == true { return refuse("Resolve the plan notes first.") }
+        if let issue = charge.issue { return refuse(issue) }
+        guard let live = planAuthorization(shown.step, for: draft, charge: charge), live == shown else {
+            return refuse("The plan or its prices changed since this button was shown. Nothing was paid. Check the new terms.")
+        }
+        return .success((draft, live))
+    }
+
+    /// Buy the plan's load or its fuel exactly as the button showed it.
+    @discardableResult
+    func payForPlan(_ shown: PlanAuthorization) -> CommandResult {
+        guard shown.step != .depart else { return departPlan(shown) }
+        switch confirm(shown) {
+        case .failure(let rejection): return .rejected(rejection)
+        case .success(let (draft, live)):
+            guard let command = live.command else { return .rejected(CommandRejection(reason: .invalidState, message: "Nothing to pay.")) }
+            voyage.buyingForPlan = true
+            let result = send(command, synchronizing: false)
+            voyage.buyingForPlan = false
+            voyage.update(draft.ship, at: state.currentTime) { $0.record(result) }
+            return result
+        }
+    }
+
+    /// Depart now exactly as the button showed it.
+    @discardableResult
+    func departPlan(_ shown: PlanAuthorization) -> CommandResult {
+        guard shown.step == .depart else { return .rejected(CommandRejection(reason: .invalidState, message: "This button doesn’t depart.")) }
+        switch confirm(shown) {
+        case .failure(let rejection): return .rejected(rejection)
+        case .success(let (draft, live)):
+            guard case .success(let plan) = voyageLaunch(draft), plan.readiness(maximumFuelCost: 0) == .ready else {
+                return .rejected(CommandRejection(reason: .invalidState, message: "The flight isn’t ready. Check fuel and the plan."))
+            }
+            return send(.departVoyage(live.selection, ship: draft.ship), synchronizing: false)
+        }
+    }
+}
+
+/// One plan button's exact terms: the step, the ship and hull, the leg's
+/// work and burn, its timing and reserve, and the command and price. No
+/// clock time is part of it, so seconds passing never block a press.
+struct PlanAuthorization: Equatable, Sendable {
+    let step: GameStore.PlanStep
+    let ship: ShipID
+    let hull: ShipHullID
+    let origin: StationID
+    let selection: VoyageSelection
+    let timing: VoyageDraft.Timing
+    let fuelReserve: Int
+    let limits: VoyageDraft.Limits
+    let command: GameCommand?
+    let cost: Int
 }
 
 extension Dock {

@@ -3,8 +3,19 @@ import GameCore
 import OrbitalMechanics
 import SwiftUI
 
+/// "1 seat", "3 seats".
+func seatCount(_ count: Int) -> String { count == 1 ? "1 seat" : "\(count) seats" }
+
 extension CabinReservation {
     var seatLabel: String { seats == 1 ? "1 passenger" : "\(seats) passengers" }
+    /// The party by its lead's name where there is one party: "Rafi
+    /// Haddad" or "Rafi Haddad, party of 3". Several parties by count.
+    var partyLabel: String {
+        guard parties.count == 1, let party = parties.first else {
+            return parties.isEmpty ? seatLabel : "\(parties.count) parties, \(seatCount(seats))"
+        }
+        return party.seats == 1 ? party.lead.name : "\(party.lead.name), party of \(party.seats)"
+    }
     var baggageLabel: String { baggage == 0 ? "Carry-on only" : "\(baggage) hold for bags" }
 }
 
@@ -44,7 +55,7 @@ struct CabinLights: View {
                     .padding(.leading, i > 0 && i.isMultiple(of: 4) ? 4 : 0)
             }
         }
-        .accessibilityLabel("\(filled) of \(seats) seats booked")
+        .accessibilityLabel("\(filled) of \(seatCount(seats)) booked")
     }
 }
 
@@ -474,7 +485,7 @@ private struct BookingPanel: View {
         let size = party.seats > 1 ? " +\(party.seats - 1)" : ""
         let status: String
         if !ready { status = party.readyAt > departure ? "Next shift" : "Left at shift change" }
-        else if !included && !fits { status = seats > desk.capacity ? "Needs \(party.seats) seats" : "Needs \(party.baggage) hold" }
+        else if !included && !fits { status = seats > desk.capacity ? "Needs \(seatCount(party.seats))" : "Needs \(party.baggage) hold" }
         else if party.boardBy < offer.nextShift { status = "Now only" }
         else { status = party.purpose }
         return Button {
@@ -514,7 +525,7 @@ private struct BookingPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.console).disabled(!available)
-        .accessibilityLabel("\(party.lead.name), \(status), \(party.seats) seats, \(party.baggage) hold, \(party.fare.credits) base fare")
+        .accessibilityLabel("\(party.lead.name), \(status), \(seatCount(party.seats)), \(party.baggage) hold, \(party.fare.credits) base fare")
         .accessibilityAddTraits(included ? .isSelected : [])
         .accessibilityIdentifier("cabin.party.\(party.id)")
         .consoleHelp("Change who travels together on this flight. Bookings are confirmed at departure.")
