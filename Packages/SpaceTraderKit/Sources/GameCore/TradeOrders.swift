@@ -374,6 +374,19 @@ extension OrderRun {
                 throw CommandRejection(.invalidState, "Set a local spending limit and an expiry within one year.")
             }
         case .route(let legs):
+            // Outcomes the captain already saw at approval. Each one closed in
+            // that second on this hull; none is work these orders could carry.
+            if let known = closedAtIssue {
+                let carried = Set(legs.flatMap(\.through).map { Consignment.id(for: $0) })
+                    .union((state.player.ownedShips[ship]?.consignments ?? []).map(\.id))
+                guard !known.isEmpty, known.count <= ConsignmentOutcome.retained, Set(known).count == known.count,
+                      known.allSatisfy({ id in
+                          !carried.contains(id)
+                              && state.outcome(of: id).map { $0.at == issued && $0.ship == ship } ?? (issued < state.currentTime)
+                      }) else {
+                    throw CommandRejection(.invalidState, "The orders list signed freight that did not close at approval.")
+                }
+            }
             let end = issued.addingDays(TradeInstruction.maximumRouteDays)
             guard (1...TradeInstruction.maximumLegs).contains(legs.count), let leg, revision || state.currentTime <= end else {
                 throw CommandRejection(.invalidState, "Approve one to three flights at a time.")

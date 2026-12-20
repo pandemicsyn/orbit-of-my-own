@@ -5,7 +5,7 @@ extension CoreLoopCommandHandler {
         _ instruction: TradeInstruction, ship: ShipID, in state: inout GameState, catalog: GameCatalog
     ) throws {
         var run = OrderRun(ship: ship, issued: state.currentTime, instruction: instruction)
-        let known = state.consignmentOutcomes.filter { $0.at == state.currentTime }.map(\.id)
+        let known = state.consignmentOutcomes.filter { $0.at == state.currentTime && $0.ship == ship }.map(\.id)
         if !known.isEmpty { run.closedAtIssue = known }
         try run.check(in: state, catalog: catalog, approving: true)
         // Signed through freight flies on an explicit route or by hand.

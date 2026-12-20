@@ -454,12 +454,19 @@ struct VoyageItineraryTests {
         let index = try #require(game.state.consignmentOutcomes.lastIndex { $0.id == signed.id })
         let closed = game.state.consignmentOutcomes[index]
         game.state.consignmentOutcomes[index] = ConsignmentOutcome(id: closed.id, ship: closed.ship, kind: .refused, at: closed.at, payment: 0)
+        let unrelated = Consignment.id(for: try game.job(arcadia))
         var plan = VoyageItinerary(origin: ceres)
         try plan.append(vesta)
         try plan.update(at: 0) { $0.minimumSpotProceeds = 1 }
         let quote = game.quote(plan)
         #expect(quote.issue == nil, "\(String(describing: quote.issue))")
         try game.send(.schedule(.route(quote.legs), ship: game.ship))
+        #expect(game.state.orders.active?.closedAtIssue == [signed.id])
+        #expect(try game.reloaded() == game.state)
+        // An edited save cannot silence a stop for work these orders carry.
+        var edited = game
+        edited.state.orders.active?.closedAtIssue = [signed.id, unrelated]
+        #expect(throws: (any Error).self) { try edited.reloaded() }
         try game.send(.advanceTime(to: try #require(quote.stops.last?.arrival)))
         #expect(game.state.orders.latest?.kind != .stopped, "\(String(describing: game.state.orders.latest?.message))")
         #expect(game.state.player.currentStation == vesta && game.state.ledger.latest == quote.stops.last?.projection?.receipt)
