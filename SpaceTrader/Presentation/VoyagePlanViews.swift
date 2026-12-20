@@ -1,0 +1,388 @@
+import GameContent
+import GameCore
+import OrbitalMechanics
+import SwiftUI
+
+/// A short state label shared by every desk: proposed, aboard, approved,
+/// changed or gone. Signing happens only at departure or under orders.
+struct VoyageStatusTag: View {
+    let status: VoyageReview.Status
+
+    var body: some View {
+        Text(status.label.uppercased())
+            .font(.system(size: 10, weight: .bold, design: .monospaced)).tracking(0.6)
+            .lineLimit(1).minimumScaleFactor(0.75)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .foregroundStyle(tone)
+            .overlay(Capsule().stroke(tone.opacity(0.55)))
+            .accessibilityLabel(status.label)
+    }
+
+    private var tone: Color {
+        switch status {
+        case .proposed: PortPalette.instrumentBlue
+        case .partlyAboard: PortPalette.brass
+        case .aboard: PortPalette.good
+        case .approved: PortPalette.keyLight
+        case .changed, .expired: PortPalette.warning
+        }
+    }
+}
+
+extension VoyageReview {
+    /// One line for the dock strip: route, then work in order of commitment.
+    func summary(_ catalog: GameCatalog) -> String {
+        var parts: [String] = []
+        if !draft.stops.isEmpty {
+            parts.append(draft.stops.map { catalog.portName($0) }.joined(separator: " → "))
+        }
+        if !jobs.isEmpty { parts.append(jobs.count == 1 ? "1 job" : "\(jobs.count) jobs") }
+        if let party { parts.append(party.planned.seatLabel) }
+        for load in loads { parts.append("\(load.goods.quantity) \(catalog.good(load.goods.item).lowercased()) proposed") }
+        return parts.isEmpty ? "No destination yet" : parts.joined(separator: " · ")
+    }
+
+    var attention: Bool { blocked }
+}
+
+/// The plan as Flight and Cabin show it. Every change here is an explicit
+/// edit of the shared draft. Each removal names what it removes.
+struct VoyagePlanPanel: View {
+    let store: GameStore
+    let review: VoyageReview
+    var compact = false
+
+    private var draft: VoyageDraft { review.draft }
+    private var catalog: GameCatalog { store.catalog }
+
+    private func edit(_ change: (inout VoyageDraft) -> Void) {
+        store.voyage.update(draft.ship, at: store.state.currentTime, change)
+    }
+
+    var body: some View {
+        if draft.hasWork || draft.stops.count > 1 || !review.conflicts.isEmpty || !draft.limits.isEmpty || draft.fuelReserve > 0 {
+            VStack(alignment: .leading, spacing: compact ? 6 : 8) {
+                HStack {
+                    InstrumentLabel("Voyage plan", tone: PortPalette.keyLight)
+                    Spacer(minLength: 4)
+                    Text("Nothing bought or signed")
+                        .font(.caption2).foregroundStyle(PortPalette.secondaryInk)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
+                if review.conflicts.contains(where: { if case .elsewhere = $0 { true } else { false } }) {
+                    stale
+                } else {
+                    ForEach(Array(draft.stops.enumerated()), id: \.element) { index, port in
+                        stop(port, first: index == 0)
+                    }
+                    ForEach(review.loads, id: \.goods.item) { load in
+                        HStack(spacing: 6) {
+                            Text("Buy \(load.goods.quantity) × \(catalog.good(load.goods.item))")
+                                .font(.callout)
+                            VoyageStatusTag(status: load.status)
+                            Spacer(minLength: 2)
+                            Text("≈" + (load.live?.total ?? load.goods.quotedTotal).credits)
+                                .font(.system(.caption, design: .monospaced, weight: .semibold))
+                        }
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    limits
+                    ForEach(Array(review.conflicts.enumerated()), id: \.offset) { _, conflict in
+                        resolution(conflict)
+                    }
+                }
+            }
+            .padding(compact ? 9 : 11)
+            .background(PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(review.blocked ? PortPalette.warning.opacity(0.6) : PortPalette.seam)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("voyage.plan")
+        }
+    }
+
+    private var stale: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(VoyageReview.Conflict.elsewhere(draft.origin).message(catalog))
+                .font(.callout).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
+            Button("Clear the \(catalog.portName(draft.origin)) plan") { store.voyage.discard(draft.ship) }
+                .buttonStyle(StationKeyStyle(height: 36))
+                .accessibilityIdentifier("voyage.clearStale")
+                .consoleHelp("Remove the old plan. Your limits and reserve carry into the next plan here.")
+        }
+    }
+
+    private func stop(_ port: StationID, first: Bool) -> some View {
+        let jobs = review.jobs.filter { $0.planned.destination == port }
+        let party = review.party?.planned.destination == port ? review.party : nil
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: first ? "arrow.right.circle.fill" : "circle.dashed")
+                    .foregroundStyle(first ? PortPalette.brass : PortPalette.secondaryInk)
+                Text(catalog.portName(port)).font(.callout.bold())
+                if !first { Text("later stop").font(.caption).foregroundStyle(PortPalette.secondaryInk) }
+                Spacer(minLength: 2)
+                if !first {
+                    Button("Fly here first") { edit { $0.flyFirst(to: port) } }
+                        .buttonStyle(.console).font(.caption.bold()).foregroundStyle(PortPalette.brass)
+                        .consoleHelp("Make \(catalog.portName(port)) the next destination. Other stops stay on the route.")
+                }
+                if draft.stops.count > 1 || (jobs.isEmpty && party == nil) {
+                    Button {
+                        edit { $0.removeStop(port) }
+                    } label: {
+                        Image(systemName: "xmark.circle").frame(width: 26, height: 26).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.console).foregroundStyle(PortPalette.secondaryInk)
+                    .accessibilityLabel(removalLabel(port, jobs: jobs.count, party: party != nil))
+                    .consoleHelp(removalLabel(port, jobs: jobs.count, party: party != nil))
+                }
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            ForEach(jobs) { job in work(job) }
+            if let party { passengers(party) }
+        }
+    }
+
+    private func removalLabel(_ port: StationID, jobs: Int, party: Bool) -> String {
+        var dropped: [String] = []
+        if jobs > 0 { dropped.append(jobs == 1 ? "its job" : "\(jobs) jobs") }
+        if party { dropped.append("its passengers") }
+        return "Remove \(catalog.portName(port)) from the route" + (dropped.isEmpty ? "" : " and drop " + dropped.joined(separator: " and "))
+    }
+
+    private func work(_ job: VoyageReview.Job) -> some View {
+        let offer = job.planned
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text("\(offer.lane.name) · \(offer.quantity) × \(catalog.good(offer.commodity))")
+                    .font(.callout)
+                VoyageStatusTag(status: job.status)
+                Spacer(minLength: 2)
+                Text(offer.lane.payment.credits).font(.system(.caption, design: .monospaced, weight: .semibold))
+                    .foregroundStyle(PortPalette.good)
+            }
+            .lineLimit(1).minimumScaleFactor(0.78)
+            switch job.status {
+            case .changed(let detail):
+                note(detail)
+                HStack(spacing: 8) {
+                    if let live = job.live {
+                        Button("Use current terms") { edit { $0.acceptTerms(live) } }
+                            .buttonStyle(StationKeyStyle(height: 32))
+                            .accessibilityIdentifier("voyage.acceptTerms")
+                    }
+                    Button("Remove job") { edit { $0.removeJob(offer.id) } }
+                        .buttonStyle(StationKeyStyle(height: 32))
+                }
+            case .expired(let detail):
+                note(detail)
+                Button("Remove \(offer.lane.name)") { edit { $0.removeJob(offer.id) } }
+                    .buttonStyle(StationKeyStyle(height: 32))
+            default:
+                EmptyView()
+            }
+        }
+        .accessibilityIdentifier("voyage.job.\(offer.id)")
+    }
+
+    private func passengers(_ party: VoyageReview.Party) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Image(systemName: "person.2.fill").foregroundStyle(PortPalette.keyLight).font(.caption)
+                Text(party.planned.seatLabel + " · " + party.planned.baggageLabel).font(.callout)
+                VoyageStatusTag(status: party.status)
+                Spacer(minLength: 2)
+                Text(party.planned.fare.credits).font(.system(.caption, design: .monospaced, weight: .semibold))
+                    .foregroundStyle(PortPalette.good)
+            }
+            .lineLimit(1).minimumScaleFactor(0.78)
+            if case .expired(let detail) = party.status { note(detail) }
+            if case .changed(let detail) = party.status { note(detail) }
+            if party.status.blocksDeparture {
+                Button("Remove passengers") { edit { $0.cabin = nil } }
+                    .buttonStyle(StationKeyStyle(height: 32))
+            }
+        }
+        .accessibilityIdentifier("voyage.passengers")
+    }
+
+    @ViewBuilder private var limits: some View {
+        let parts = [
+            draft.fuelReserve > 0 ? "Reserve \(draft.fuelReserve) fuel" : nil,
+            draft.limits.maximumSpend.map { "Cap \($0.credits)" },
+            draft.limits.unitCeiling.map { "Unit ≤ \($0.credits)" },
+            draft.limits.saleFloor.map { "Sell ≥ \($0.credits)" },
+            draft.limits.sellExtras == false ? "Keep extras" : nil,
+        ].compactMap { $0 }
+        if !parts.isEmpty {
+            Label(parts.joined(separator: " · "), systemImage: "slider.horizontal.3")
+                .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                .lineLimit(2).minimumScaleFactor(0.8)
+                .help("Limits you set in Orders. They stay with this plan when the work changes.")
+                .accessibilityIdentifier("voyage.limits")
+        }
+    }
+
+    @ViewBuilder private func resolution(_ conflict: VoyageReview.Conflict) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(conflict.message(catalog), systemImage: "exclamationmark.triangle.fill")
+                .font(.caption).foregroundStyle(PortPalette.warning)
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { options(conflict) }
+                VStack(spacing: 6) { options(conflict) }
+            }
+        }
+        .accessibilityIdentifier("voyage.conflict")
+    }
+
+    @ViewBuilder private func options(_ conflict: VoyageReview.Conflict) -> some View {
+        switch conflict {
+        case .through(let job, _):
+            Button("Fly direct to \(catalog.portName(job.destination))") { edit { $0.flyFirst(to: job.destination) } }
+                .buttonStyle(StationKeyStyle(height: 34))
+                .accessibilityIdentifier("voyage.direct")
+            Button("Drop \(job.lane.name)") { edit { $0.removeJob(job.id) } }
+                .buttonStyle(StationKeyStyle(height: 34))
+        case .passengersLater(let cabin, _):
+            Button("Fly direct to \(catalog.portName(cabin.destination))") { edit { $0.flyFirst(to: cabin.destination) } }
+                .buttonStyle(StationKeyStyle(height: 34))
+            Button("Drop passengers") { edit { $0.cabin = nil } }
+                .buttonStyle(StationKeyStyle(height: 34))
+        case .combined:
+            if let job = draft.firstLegJobs.first {
+                Button("Fly the job · drop passengers") { edit { $0.cabin = nil } }
+                    .buttonStyle(StationKeyStyle(height: 34))
+                    .accessibilityIdentifier("voyage.keepJob")
+                    .consoleHelp("Keep \(job.lane.name). The selected parties stay at the gate.")
+                Button("Fly passengers · drop job") { edit { $0.removeJob(job.id) } }
+                    .buttonStyle(StationKeyStyle(height: 34))
+                    .accessibilityIdentifier("voyage.keepPassengers")
+                    .consoleHelp("Keep the passengers. \(job.lane.name) stays on the board and its cargo stays aboard.")
+            }
+        case .contracts:
+            ForEach(draft.firstLegJobs.dropFirst(), id: \.id) { job in
+                Button("Drop \(job.lane.name)") { edit { $0.removeJob(job.id) } }
+                    .buttonStyle(StationKeyStyle(height: 34))
+            }
+        case .elsewhere:
+            EmptyView()
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// One line at the top of Jobs, Market and Cabin. It opens the same plan
+/// as the gold Flight key. Hidden until the plan holds work or a route.
+struct VoyagePlanStrip: View {
+    let dock: Dock
+
+    var body: some View {
+        if let review = dock.store.voyageReview(), review.draft.hasWork || review.draft.stops.count > 1 {
+            Button { dock.plan(PlannerIntent()) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: review.attention ? "exclamationmark.triangle.fill" : "point.topleft.down.to.point.bottomright.curvepath")
+                        .foregroundStyle(review.attention ? PortPalette.warning : PortPalette.brass)
+                    InstrumentLabel("Plan", tone: PortPalette.keyLight)
+                    Text(review.summary(dock.catalog))
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.ink)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                    Spacer(minLength: 4)
+                    Text(review.attention ? "Review" : "Open")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(review.attention ? PortPalette.warning : PortPalette.brass)
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
+                }
+                .padding(.horizontal, 14).frame(minHeight: 38)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.console)
+            .background(PortPalette.deepSteel)
+            .accessibilityIdentifier("voyage.strip")
+            .consoleHelp(review.attention
+                         ? "Your plan needs a decision before departure. Open Flight to review it. · ⌘5"
+                         : "Open your voyage plan in Flight. Nothing is bought or signed until you confirm. · ⌘5")
+            DockRule()
+        }
+    }
+}
+
+extension View {
+    /// Ask the captain before a request moves, replaces or drops planned
+    /// work. Cancelling keeps the current plan on screen.
+    func voyageChoice(_ choice: Binding<VoyageChoice?>, store: GameStore) -> some View {
+        modifier(VoyageChoiceDialog(choice: choice, store: store))
+    }
+}
+
+private struct VoyageChoiceDialog: ViewModifier {
+    @Binding var choice: VoyageChoice?
+    let store: GameStore
+
+    func body(content: Content) -> some View {
+        let current = choice
+        content.confirmationDialog(title(current), isPresented: Binding(
+            get: { choice != nil }, set: { if !$0 { choice = nil } }
+        ), titleVisibility: .visible, presenting: current) { choice in
+            ForEach(choice.options.filter { $0 != .keep }) { option in
+                Button(label(option, choice), role: option == .replace ? .destructive : nil) {
+                    store.voyage.resolve(choice, option, in: store.state)
+                    self.choice = nil
+                }
+            }
+            Button(label(.keep, choice), role: .cancel) { self.choice = nil }
+        } message: { choice in
+            Text(message(choice))
+        }
+    }
+
+    private var catalog: GameCatalog { store.catalog }
+
+    private func title(_ choice: VoyageChoice?) -> String {
+        guard let choice else { return "" }
+        switch choice.kind {
+        case .destination: return "Change the route to \(catalog.portName(choice.target))?"
+        case .sameStop: return "Replace planned work?"
+        case .stale: return "Start a new plan at \(catalog.portName(choice.port))?"
+        }
+    }
+
+    private func label(_ option: VoyageChoice.Option, _ choice: VoyageChoice) -> String {
+        let target = catalog.portName(choice.target)
+        let next = choice.current.destination.map { catalog.portName($0) } ?? "the plan"
+        switch option {
+        case .keep: return choice.kind == .stale ? "Keep the old plan" : "Keep plan to \(next)"
+        case .replace:
+            let dropped = choice.dropped
+            var parts: [String] = []
+            if !dropped.jobs.isEmpty { parts.append(dropped.jobs.count == 1 ? "drop job" : "drop \(dropped.jobs.count) jobs") }
+            if dropped.cabin != nil { parts.append("drop passengers") }
+            if !dropped.goods.isEmpty { parts.append("drop proposed load") }
+            return "Replace plan" + (parts.isEmpty ? "" : " · " + parts.joined(separator: ", "))
+        case .stopFirst: return "Stop at \(target) first, then \(next)"
+        case .stopAfter: return "Continue to \(target) after \(choice.current.stops.last.map { catalog.portName($0) } ?? next)"
+        }
+    }
+
+    private func message(_ choice: VoyageChoice) -> String {
+        let plan = choice.current
+        var work: [String] = plan.jobs.map { "\($0.lane.name) (\($0.quantity) × \(catalog.good($0.commodity)) to \(catalog.portName($0.destination)))" }
+        if let cabin = plan.cabin { work.append("\(cabin.seatLabel) to \(catalog.portName(cabin.destination))") }
+        work += plan.goods.map { "\($0.quantity) × \(catalog.good($0.item)) proposed, not bought" }
+        let listed = work.isEmpty ? "No work is planned." : "Planned: " + work.joined(separator: "; ") + "."
+        switch choice.kind {
+        case .destination:
+            return listed + " Nothing has been bought or signed. Through delivery on a multi-stop route isn’t available yet, so a job only signs on a direct leg to its port."
+        case .sameStop:
+            return listed + " Replacing removes only the conflicting work. Cargo already aboard stays aboard."
+        case .stale:
+            return "The plan from \(catalog.portName(plan.origin)) can’t be loaded or signed here. " + listed
+        }
+    }
+}

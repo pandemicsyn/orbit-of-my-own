@@ -59,6 +59,45 @@ final class TradingForecasts {
         return advice
     }
 
+    private var lastReview: (draft: VoyageDraft, loaded: GameState?, review: VoyageReview)?
+    /// Live statuses for a voyage draft. Mixed work is checked by the same
+    /// forecast the departure command uses, after any proposed purchase.
+    func review(_ voyage: VoyageDraft, loaded: GameState?) -> VoyageReview {
+        if let lastReview, lastReview.draft == voyage, lastReview.loaded == loaded { return lastReview.review }
+        let probe = loaded ?? state
+        let review = VoyageReview(draft: voyage, state: state, catalog: catalog,
+                                  gate: state.passengerOffers(catalog: catalog)) { [catalog, planner] job, cabin in
+            Self.combination(job, cabin, burn: voyage.burn, timing: voyage.timing, state: probe, catalog: catalog, planner: planner)
+        }
+        lastReview = (voyage, loaded, review)
+        return review
+    }
+
+    /// The reason the flight rules reject this job and party together, if
+    /// any. Range and fuel problems belong to the flight readout instead.
+    nonisolated static func combination(
+        _ job: FreightOffer, _ cabin: CabinReservation, burn: BurnProfile, timing: VoyageDraft.Timing,
+        state: GameState, catalog: GameCatalog, planner: GameTransferPlanner
+    ) -> String? {
+        guard let ship = state.player.activeShip else { return nil }
+        var departure: GameTime?
+        if case .shift(let time) = timing { departure = time }
+        guard let quote = try? planner.quote(destination: job.destination, burnProfile: burn, ship: ship, state: state,
+                                             catalog: catalog, departure: departure, searchForWindow: false, cabin: cabin)
+        else { return nil }
+        do {
+            _ = try state.forecast(quote, catalog: catalog, offer: job, cabin: cabin)
+            return nil
+        } catch let rejection as CommandRejection {
+            switch rejection.reason {
+            case .unavailableRoute, .insufficientFuel, .staleQuote: return nil
+            default: return rejection.message
+            }
+        } catch {
+            return nil
+        }
+    }
+
     private var draft: FlightProjections?
     func flight(purchase: GameCommand?, cabin: CabinReservation?,
                 preview: (GameCommand) -> CommandTransition) -> FlightProjections {

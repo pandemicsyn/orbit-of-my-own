@@ -18,8 +18,13 @@ struct StoreArrivalSummary: Equatable, Sendable {
 final class GameStore {
     let agentLink = AgentLink()
     private(set) var state: GameState {
-        didSet { cachedForecasts = nil }
+        didSet {
+            cachedForecasts = nil
+            voyage.observe(state)
+        }
     }
+    /// The captain's voyage drafts, shared by every window on this career.
+    let voyage: VoyageDrafts
     @ObservationIgnored private var cachedForecasts: TradingForecasts?
     var forecasts: TradingForecasts {
         // Register the read even on a hit so views observe the next revision.
@@ -81,6 +86,7 @@ final class GameStore {
         clock: any UnixWallClock,
         guide: PortGuide = PortGuide(),
         captainSlot: CaptainSlot = .original,
+        drafts: VoyageDraftArchive? = nil,
         gameSecondsPerRealSecond: Int64? = nil,
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
@@ -93,6 +99,7 @@ final class GameStore {
             clock: clock,
             guide: guide,
             captainSlot: captainSlot,
+            drafts: drafts,
             gameSecondsPerRealSecond: gameSecondsPerRealSecond,
             uptime: uptime
         )
@@ -106,9 +113,11 @@ final class GameStore {
         clock: any UnixWallClock,
         guide: PortGuide = PortGuide(),
         captainSlot: CaptainSlot = .original,
+        drafts: VoyageDraftArchive? = nil,
         gameSecondsPerRealSecond: Int64? = nil,
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
+        voyage = VoyageDrafts(archive: drafts)
         state = scenario.initialState
         catalog = scenario.catalog
         self.commandHandler = commandHandler
@@ -118,6 +127,7 @@ final class GameStore {
         timeline = GameTimeline(uptime: uptime, rateOverride: gameSecondsPerRealSecond)
         checkpoints = CareerCheckpoints(repository: repository, clock: clock, rate: timeline.rateOverride)
         checkpoints.restore(reconcile)
+        voyage.observe(state)
         resetClock(at: uptime())
     }
 
@@ -407,6 +417,7 @@ final class GameStore {
     /// Old windows can disappear after a new window has already mounted.
     /// Their final callbacks must never write another checkpoint.
     func retire() {
+        voyage.retire()
         agentLink.revoke()
         guide.retire()
         retired = true

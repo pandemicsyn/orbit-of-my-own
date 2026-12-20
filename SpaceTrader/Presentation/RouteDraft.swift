@@ -35,6 +35,8 @@ struct RouteDraft {
     // Quote-following defaults stop moving once the captain edits a limit.
     private enum Limit { case unit, spend, sale }
     private var pinned = Set<Limit>()
+    /// Set only when the captain chose to sell or keep extras.
+    private var saleChoice: Bool?
 
     init?(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner, intent: PlannerIntent? = nil) {
         guard let port = state.player.currentStation, !state.isTravelling, let ship = state.player.boardedShip,
@@ -191,7 +193,82 @@ struct RouteDraft {
 
     mutating func setSpotSale(_ sell: Bool) {
         leg.minimumSpotProceeds = sell ? 0 : nil
+        saleChoice = sell
         pinned.remove(.sale)
+        recalculate()
+    }
+
+    /// Remove one commitment without touching the other or the load.
+    mutating func removeOffer() {
+        leg.offer = nil
+        leg.response = nil
+        if timing == .latest { timing = .now }
+        recalculate()
+    }
+
+    mutating func removeCabin() {
+        leg.cabin = nil
+        leg.response = nil
+        if timing == .shift { timing = .now }
+        recalculate()
+    }
+
+    /// Limits the captain set, in the shared draft's terms. Quote-following
+    /// values are left out so they keep following the live quote.
+    var captainLimits: VoyageDraft.Limits {
+        VoyageDraft.Limits(
+            maximumSpend: pinned.contains(.spend) ? leg.maximumSpend : nil,
+            unitCeiling: pinned.contains(.unit) ? leg.purchases.first?.unitCeiling : nil,
+            saleFloor: pinned.contains(.sale) ? leg.minimumSpotProceeds : nil,
+            sellExtras: saleChoice
+        )
+    }
+
+    var draftTiming: VoyageDraft.Timing {
+        switch timing {
+        case .now: .now
+        case .shift: .shift(leg.departure)
+        case .delay: .delay(days: delay)
+        case .window: .window
+        case .latest: .latest
+        }
+    }
+
+    /// Open Orders on the shared voyage draft's first leg with the captain's
+    /// reserve, limits and timing. Only work for that leg's port goes on
+    /// the leg. Work for later stops stays in the draft.
+    init?(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner, draft: VoyageDraft) {
+        guard draft.origin == state.player.currentStation, let destination = draft.destination else { return nil }
+        var intent = PlannerIntent(destination: destination, burn: draft.burn, job: draft.firstLegJobs.first,
+                                   preferWindow: draft.timing == .window)
+        intent.cabin = draft.firstLegCabin
+        if case .shift(let time) = draft.timing { intent.boardingTime = time }
+        self.init(state: state, catalog: catalog, planner: planner, intent: intent)
+        let ship = state.player.ownedShips[draft.ship]
+        leg.purchases = draft.goods.compactMap { goods in
+            let remaining = goods.remaining(aboard: ship?.cargo[goods.item, default: 0] ?? 0)
+            guard remaining > 0 else { return nil }
+            return PurchaseLimit(item: goods.item, quantity: remaining,
+                                 unitCeiling: draft.limits.unitCeiling ?? goods.quotedUnit)
+        }
+        leg.fuelReserve = draft.fuelReserve
+        if let spend = draft.limits.maximumSpend { leg.maximumSpend = spend; pinned.insert(.spend) }
+        if draft.limits.unitCeiling != nil, !leg.purchases.isEmpty { pinned.insert(.unit) }
+        if let sell = draft.limits.sellExtras {
+            saleChoice = sell
+            leg.minimumSpotProceeds = sell ? (draft.limits.saleFloor ?? 0) : nil
+        } else if leg.offer == nil, leg.cabin == nil, !leg.purchases.isEmpty {
+            leg.minimumSpotProceeds = draft.limits.saleFloor ?? 0
+        }
+        if draft.limits.saleFloor != nil, leg.minimumSpotProceeds != nil { pinned.insert(.sale) }
+        switch draft.timing {
+        case .now: timing = .now
+        case .window: timing = leg.cabin == nil ? .window : .now
+        case .shift: timing = leg.cabin == nil ? .now : .shift
+        case .delay(let days): timing = leg.cabin == nil ? .delay : .now; delay = max(1, days)
+        case .latest: timing = leg.offer == nil ? .now : .latest
+        }
+        leg.response = draft.response
         recalculate()
     }
 
@@ -319,6 +396,29 @@ struct OrderRoute {
     private(set) var previous: [RouteDraft] = []
     var current: RouteDraft
 
+    /// Planned stops Orders can't show as legs yet. They stay in the
+    /// shared draft whatever happens to the legs here.
+    private(set) var uncovered: [StationID] = []
+
+    init(current: RouteDraft) {
+        self.current = current
+    }
+
+    /// Rebuild the itinerary from the shared draft: its first leg, then
+    /// one leg with the current hold for each later stop that still fits.
+    init?(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner, draft: VoyageDraft) {
+        guard let first = RouteDraft(state: state, catalog: catalog, planner: planner, draft: draft) else { return nil }
+        current = first
+        var rest = Array(draft.stops.dropFirst())
+        while let stop = rest.first, canAdd {
+            add()
+            current.chooseItem(nil)
+            current.chooseDestination(stop)
+            rest.removeFirst()
+        }
+        uncovered = rest
+    }
+
     var rows: [RouteDraft] { previous + [current] }
     var instruction: TradeInstruction { .route(rows.map(\.leg)) }
     var net: Int { rows.reduce(0) { $0 + ($1.projection?.net ?? 0) } }
@@ -340,5 +440,39 @@ struct OrderRoute {
 
     mutating func remove() {
         if let step = previous.popLast() { current = step }
+    }
+}
+
+extension VoyageDraft {
+    /// Take the captain's edits in Orders back into the shared plan. Leg 1
+    /// owns the work for its port. Work for other stops is never dropped
+    /// here: any removal was confirmed in Orders first.
+    mutating func absorb(_ route: OrderRoute, held: [CommodityID: Int], at time: GameTime) {
+        let first = route.rows[0]
+        let leg = first.leg
+        guard leg.origin == origin else { return }
+        let previous = destination
+        stops = route.rows.map(\.leg.destination) + route.uncovered
+        let abandoned = previous.flatMap { $0 == leg.destination || stops.contains($0) ? nil : $0 }
+        jobs.removeAll { $0.destination == leg.destination || $0.destination == abandoned }
+        if let offer = leg.offer { jobs.append(offer) }
+        if let booking = leg.cabin {
+            cabin = booking
+        } else if let planned = cabin, planned.destination == leg.destination || planned.destination == abandoned {
+            cabin = nil
+        }
+        goods = leg.purchases.map { buy in
+            if let same = goods.first(where: { $0.item == buy.item }),
+               same.remaining(aboard: held[buy.item, default: 0]) == buy.quantity { return same }
+            let quote = first.projection?.purchases.first { $0.commodity == buy.item }
+            return Goods(item: buy.item, quantity: buy.quantity, quotedTotal: quote?.total ?? 0,
+                         quotedUnit: quote?.lastUnitPrice ?? buy.unitCeiling, baseline: held[buy.item, default: 0])
+        }
+        burn = leg.burn
+        timing = first.draftTiming
+        fuelReserve = leg.fuelReserve
+        limits = first.captainLimits
+        response = leg.response
+        touch(time)
     }
 }

@@ -57,15 +57,16 @@ struct CabinSelectionKey: PreferenceKey {
 
 struct PassengerBoardView: View {
     let dock: Dock
-    let returning: PlannerIntent?
     @Environment(\.consoleSound) private var console
     @State private var destination: StationID?
 
-    init(dock: Dock, returning: PlannerIntent? = nil) {
+    /// Open on the route of the parties in the voyage plan, or the last
+    /// group this window picked, so a trip to another tab loses nothing.
+    init(dock: Dock) {
         self.dock = dock
-        self.returning = returning
-        if let cabin = returning?.cabin, cabin.origin == dock.port {
-            _destination = State(initialValue: cabin.destination)
+        let planned = dock.store.voyageDraft?.cabin ?? dock.cabinSelection
+        if let planned, planned.origin == dock.port {
+            _destination = State(initialValue: planned.destination)
         }
     }
 
@@ -116,6 +117,7 @@ struct PassengerBoardView: View {
             DockRule()
             WorkPane {
                 VStack(spacing: 0) {
+                    VoyagePlanStrip(dock: dock)
                     ForEach(routes) { route in
                         let best = route.best
                         Button {
@@ -166,7 +168,7 @@ struct PassengerBoardView: View {
     }
 
     private func detail(_ route: PassengerDeparture, desk: PassengerDesk) -> some View {
-        BookingPanel(dock: dock, desk: desk, route: route, returning: returning) {
+        BookingPanel(dock: dock, desk: desk, route: route) {
             console()
             destination = nil
         }
@@ -189,16 +191,50 @@ private struct BookingPanel: View {
     @State private var later: Bool
     @State private var selection: Set<Int>
 
-    init(dock: Dock, desk: PassengerDesk, route: PassengerDeparture, returning: PlannerIntent?,
-         back: @escaping () -> Void) {
+    init(dock: Dock, desk: PassengerDesk, route: PassengerDeparture, back: @escaping () -> Void) {
         self.dock = dock
         self.desk = desk
         self.route = route
         self.back = back
-        let previous = returning?.cabin
-        let restore = previous != nil && previous == route.offer.reserving(previous?.partyIDs ?? [])
-        _later = State(initialValue: restore ? returning?.boardingTime != nil : (route.best?.waitSeconds ?? 0) > 0)
-        _selection = State(initialValue: (restore ? previous : route.best?.cabin)?.partyIDs ?? [])
+        // The plan wins over this window's unsaved pick, which wins over
+        // the gate's suggestion. A group whose terms changed isn't restored.
+        let draft = dock.store.voyageDraft
+        let candidates = [draft?.cabin, dock.cabinSelection].compactMap { $0 }
+        let previous = candidates.first { $0.origin == dock.port && $0 == route.offer.reserving($0.partyIDs) }
+        if let previous {
+            var shift = false
+            if previous == draft?.cabin, case .shift = draft?.timing { shift = true }
+            _later = State(initialValue: shift || previous.readyAt > dock.state.currentTime)
+        } else {
+            _later = State(initialValue: (route.best?.waitSeconds ?? 0) > 0)
+        }
+        _selection = State(initialValue: (previous ?? route.best?.cabin)?.partyIDs ?? [])
+    }
+
+    private var planned: CabinReservation? {
+        guard let cabin = dock.store.voyageDraft?.cabin, cabin.origin == dock.port else { return nil }
+        return cabin
+    }
+
+    private var request: PlannerIntent {
+        var request = PlannerIntent(destination: route.id, burn: plan?.forecast.quote.burnProfile ?? .economy)
+        request.cabin = selected
+        request.boardingTime = later ? offer.nextShift : nil
+        return request
+    }
+
+    /// A pick joins the shared plan when it adds to it or edits the same
+    /// group. If it would move or drop other work, it waits in this window
+    /// until the captain reviews the choice in Flight.
+    private func commit() {
+        guard let ship = dock.state.player.activeShip else { return }
+        if selected == nil {
+            if planned?.destination == route.id {
+                dock.store.voyage.update(ship, at: dock.state.currentTime) { $0.cabin = nil }
+            }
+            return
+        }
+        _ = dock.store.voyage.propose(request, in: dock.state)
     }
 
     private var offer: PassengerOffer { route.offer }
@@ -273,6 +309,7 @@ private struct BookingPanel: View {
             console()
             later = wait
             selection = plan?.cabin?.partyIDs ?? []
+            commit()
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
@@ -327,6 +364,7 @@ private struct BookingPanel: View {
         return Button {
             console()
             if included { selection.remove(party.id) } else { selection.insert(party.id) }
+            commit()
         } label: {
             HStack(spacing: slim ? 8 : 11) {
                 Image(systemName: included ? "checkmark.circle.fill" : "circle")
@@ -383,13 +421,14 @@ private struct BookingPanel: View {
                     Button {
                         console()
                         selection.removeAll()
+                        commit()
                     } label: {
                         Text("Clear").font(.caption.bold()).padding(.horizontal, 4)
                             .foregroundStyle(PortPalette.keyLight).contentShape(Rectangle().inset(by: -6))
                     }
                     .buttonStyle(.console).accessibilityLabel("Clear all passengers")
                     .accessibilityIdentifier("cabin.clear")
-                    .consoleHelp("Remove the selected parties from this draft.")
+                    .consoleHelp("Remove the selected parties from your voyage plan.")
                 }
             }.font(.caption.monospacedDigit()).foregroundStyle(PortPalette.secondaryInk)
             HStack(spacing: 10) {
@@ -404,6 +443,15 @@ private struct BookingPanel: View {
                     Text(selection.isEmpty ? "Select a party" : "Try a smaller group or a different route")
                         .font(.callout).foregroundStyle(PortPalette.keyLight)
                 }
+                if let selected {
+                    let inPlan = planned == selected
+                    Text(inPlan ? "In plan" : "Not in plan")
+                        .font(.caption.bold())
+                        .foregroundStyle(inPlan ? PortPalette.good : PortPalette.keyLight)
+                        .help(inPlan ? "These parties are in your voyage plan. They board only when you confirm in Flight."
+                              : "Your plan has other work. Review flight to choose how to combine or replace it.")
+                        .accessibilityIdentifier("cabin.planState")
+                }
                 Spacer(minLength: 0)
                 if selection.isEmpty {
                     Button("Fly without passengers") { dock.plan(PlannerIntent(destination: route.id)) }
@@ -412,7 +460,9 @@ private struct BookingPanel: View {
                         .consoleHelp("Compare the route with no passengers booked.")
                 } else {
                     Button {
-                        if let plan { dock.plan(PlannerIntent(plan)) }
+                        // Flight opens the shared plan, the same one the
+                        // station's Flight key opens.
+                        dock.plan(request)
                     } label: {
                         Label(active ? "On orders" : "Review flight", systemImage: "arrow.up.right")
                     }

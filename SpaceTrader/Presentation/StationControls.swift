@@ -468,7 +468,7 @@ struct StationKeys: View {
             .keyboardShortcut("5", modifiers: .command)
             .accessibilityIdentifier("dock.plan")
             .consoleHelp(assigned ? "Review the orders controlling this ship. · ⌘5" :
-                            "Compare routes, fuel and arrival times before departing. · ⌘5")
+                            "Open your voyage plan. Compare routes, fuel and arrival times before departing. · ⌘5")
         }
         .lineLimit(1).minimumScaleFactor(0.75)
         .padding(.horizontal, short ? 7 : 18)

@@ -12,6 +12,8 @@ struct CabinFlightPanel: View {
     let quotes: [TransferQuote]
     @Binding var burn: BurnProfile
     @Binding var preview: FlightPreview?
+    /// The shared plan this booking belongs to. Its notes block boarding.
+    var review: VoyageReview?
     let edit: () -> Void
     @Environment(\.openOrders) private var openOrders
     @State private var failure: String?
@@ -23,11 +25,14 @@ struct CabinFlightPanel: View {
     private var active: TransferQuote? { preview?.quote ?? quotes.first { $0.burnProfile == burn } }
 
     var body: some View {
-        let decision = review()
+        let decision = quoteDecision()
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) {
                     header
+                    if preview == nil, let review {
+                        VoyagePlanPanel(store: store, review: review, compact: true)
+                    }
                     profiles
                         .portHint(preview == nil ? active.flatMap {
                             PortHint.reserve($0, fuel: store.state.player.boardedShip?.fuel ?? 0)
@@ -57,7 +62,8 @@ struct CabinFlightPanel: View {
                         .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                     if let plan = decision.plan, store.state.orders.active == nil {
                         Button {
-                            openOrders(.route(PlannerIntent(plan)))
+                            // Orders opens the same shared plan.
+                            openOrders(.route(PlannerIntent()))
                         } label: {
                             Label("Add to route orders", systemImage: "calendar.badge.plus")
                                 .frame(maxWidth: .infinity, minHeight: 38)
@@ -78,6 +84,10 @@ struct CabinFlightPanel: View {
                 }
                 if preview != nil {
                     Button("Return to live plan") { preview = nil }.buttonStyle(StationKeyStyle())
+                } else if review?.blocked == true {
+                    Text("Resolve the plan notes above before boarding. Nothing has been signed.")
+                        .font(.callout).foregroundStyle(PortPalette.warning)
+                        .accessibilityIdentifier("cabin.blocked")
                 } else if let issue = failure ?? decision.issue {
                     Text(issue).font(.callout).foregroundStyle(PortPalette.warning)
                     Button("Review passengers", action: edit).buttonStyle(StationKeyStyle())
@@ -149,7 +159,7 @@ struct CabinFlightPanel: View {
         }
     }
 
-    private func review() -> (plan: LoadPlan?, forecast: VoyageForecast?, issue: String?) {
+    private func quoteDecision() -> (plan: LoadPlan?, forecast: VoyageForecast?, issue: String?) {
         if let preview { return (nil, preview.comparison?.forecasts[preview.quote.burnProfile], nil) }
         do {
             let desk = store.forecasts.passengers

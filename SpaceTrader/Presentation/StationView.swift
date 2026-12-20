@@ -171,7 +171,7 @@ struct StationView: View {
             case .ledger: VoyageLedgerView(dock: dock, showFirstReceipt: $navigation.showFirstReceipt)
             case .hangar: EmptyView()
             case .cabin:
-                PassengerBoardView(dock: dock, returning: navigation.intent)
+                PassengerBoardView(dock: dock)
                     .onPreferenceChange(CabinSelectionKey.self) { [binding = $navigation.cabin] value in
                         binding.wrappedValue = value
                     }
