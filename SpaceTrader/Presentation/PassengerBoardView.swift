@@ -450,7 +450,7 @@ private struct BookingPanel: View {
                 }
                 if let plan, let booking = plan.cabin {
                     HStack(spacing: 5) {
-                        Text(edited ? "Restore" : "\(booking.seats)/\(desk.capacity) seats")
+                        Text(edited ? "Restore" : "\(booking.seats)/\(seatCount(desk.capacity))")
                         Text(plan.forecast.net.netText).bold().foregroundStyle(plan.forecast.net.netColor)
                     }.font(.system(size: 13, design: .monospaced))
                 } else {
@@ -542,7 +542,7 @@ private struct BookingPanel: View {
         return VStack(spacing: 7) {
             HStack {
                 CabinLights(filled: filled, seats: desk.capacity)
-                Text("\(filled)/\(desk.capacity) seats")
+                Text("\(filled)/\(seatCount(desk.capacity))")
                 Spacer(minLength: 5)
                 Text("\(selected?.baggage ?? 0)/\(room) hold for bags")
                 if !selection.isEmpty {

@@ -348,8 +348,11 @@ struct VoyagePlanPanel: View {
                 .buttonStyle(StationKeyStyle(height: 34))
                 .accessibilityIdentifier("voyage.confirmBoarding")
             if case .shift(let time) = wait {
-                Button("Board at \(GameTimeText.stamp(time)) instead") { edit { $0.chooseTiming(wait) } }
-                    .buttonStyle(StationKeyStyle(height: 34))
+                // An earlier party's shift, offered only while this party can still make it.
+                if let cabin = draft.firstLegCabin, time > store.state.currentTime, time <= cabin.closesAt {
+                    Button("Board at \(GameTimeText.stamp(time)) instead") { edit { $0.chooseTiming(wait) } }
+                        .buttonStyle(StationKeyStyle(height: 34))
+                }
             } else {
                 Button("Keep the wait · drop passengers") { edit { $0.cabin = nil; $0.chooseTiming(wait) } }
                     .buttonStyle(StationKeyStyle(height: 34))
@@ -360,6 +363,10 @@ struct VoyagePlanPanel: View {
             Button("Board now") { edit { $0.chooseTiming(.now) } }
                 .buttonStyle(StationKeyStyle(height: 34))
                 .accessibilityIdentifier("voyage.boardNow")
+            if let cabin = draft.firstLegCabin, cabin.nextShift > store.state.currentTime, cabin.nextShift <= cabin.closesAt {
+                Button("Board at next shift") { edit { $0.chooseTiming(.shift(cabin.nextShift)) } }
+                    .buttonStyle(StationKeyStyle(height: 34))
+            }
             Button("Keep the wait · drop passengers") { edit { $0.cabin = nil } }
                 .buttonStyle(StationKeyStyle(height: 34))
                 .accessibilityIdentifier("voyage.keepWait")

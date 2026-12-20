@@ -22,6 +22,9 @@ struct RouteDraft {
     /// the latest departure after its job left. The shared plan keeps it
     /// and approval waits until the captain picks a timing.
     private(set) var heldTiming: VoyageDraft.Timing?
+    /// The timing came from the captain, in Orders or from the shared
+    /// plan, not from a suggestion. Only a chosen timing is ever held.
+    private var timingChosen = false
     private(set) var delay = 10
     private(set) var window: GameTime?
     private(set) var latest: GameTime?
@@ -92,6 +95,7 @@ struct RouteDraft {
                 maximumSpend: state.player.credits, minimumSpotProceeds: intent.job == nil && intent.purchase != nil ? 0 : nil
             )
             timing = intent.cabin != nil ? (intent.boardingTime == nil ? .now : .shift) : (intent.preferWindow ? .window : .now)
+            timingChosen = timing != .now
         } else if let best = service ?? opening ?? paid.first(where: { $0.forecast.net > 0 }) ?? ranked.first {
             leg = ScheduledLeg(plan: best)
             if best.cabin != nil && best.waitSeconds > 0 { timing = .shift }
@@ -170,6 +174,7 @@ struct RouteDraft {
     /// Callers confirm ``dropped(by:)`` first when it isn't empty.
     mutating func use(_ plan: LoadPlan) {
         let old = leg
+        let was = draftTiming
         stashLimits()
         leg = merged(with: plan)
         if availableBurns.contains(old.burn) { leg.burn = old.burn }
@@ -182,8 +187,9 @@ struct RouteDraft {
         dropCeiling(unlessFor: leg.purchases.first?.item)
         reapplyLimits()
         let boardsLater = leg.cabin != nil && plan.cabin != nil && plan.waitSeconds > 0
-        if boardsLater, timing == .now { timing = .shift }
-        else { holdTimingIfUnflyable(otherwise: boardsLater ? .shift : .now) }
+        restoreHeldIfFlyable()
+        if boardsLater, timing == .now || !timingChosen { timing = .shift }
+        else { holdTimingIfUnflyable(was: was, otherwise: boardsLater ? .shift : .now) }
         recalculate()
     }
 
@@ -269,12 +275,13 @@ struct RouteDraft {
     }
 
     mutating func chooseDestination(_ destination: StationID) {
+        let was = draftTiming
         stashLimits()
         leg.response = nil
         leg.destination = destination
         leg.offer = nil
         leg.cabin = nil
-        holdTimingIfUnflyable()
+        holdTimingIfUnflyable(was: was)
         leg.minimumSpotProceeds = saleChoice == true && !leg.purchases.isEmpty ? 0 : nil
         reapplyLimits()
         recalculate()
@@ -282,11 +289,12 @@ struct RouteDraft {
 
     /// Callers confirm ``dropped(byItem:)`` first when it isn't empty.
     mutating func chooseItem(_ item: CommodityID?) {
+        let was = draftTiming
         stashLimits()
         leg.response = nil
         leg.offer = nil
         leg.cabin = nil
-        holdTimingIfUnflyable()
+        holdTimingIfUnflyable(was: was)
         leg.purchases = item.map { [PurchaseLimit(item: $0, quantity: 1, unitCeiling: 1)] } ?? []
         leg.minimumSpotProceeds = item == nil || saleChoice == false ? nil : 0
         dropCeiling(unlessFor: item)
@@ -297,15 +305,34 @@ struct RouteDraft {
     mutating func setTiming(_ value: Timing) {
         timing = value
         heldTiming = nil
+        timingChosen = true
         recalculate()
     }
 
     /// Keep a timing the captain chose when the leg can't fly it any more.
-    /// The desk asks for a new one. It never reschedules by itself.
-    private mutating func holdTimingIfUnflyable(otherwise fallback: Timing = .now) {
+    /// The desk asks for a new one. It never reschedules by itself. A
+    /// suggested timing just returns to its default, as before.
+    private mutating func holdTimingIfUnflyable(was previous: VoyageDraft.Timing, otherwise fallback: Timing = .now) {
         guard !availableTimings.contains(timing) else { return }
-        if heldTiming == nil, timing != .now { heldTiming = draftTiming }
+        if timingChosen, heldTiming == nil, previous != .now { heldTiming = previous }
         timing = availableTimings.contains(fallback) ? fallback : .now
+    }
+
+    /// A held timing the leg can fly again, such as the latest departure
+    /// once a job is back, is the captain's timing again.
+    private mutating func restoreHeldIfFlyable() {
+        guard let held = heldTiming else { return }
+        let desk: Timing
+        switch held {
+        case .now: desk = .now
+        case .window: desk = .window
+        case .shift: desk = .shift
+        case .delay(let days): desk = .delay; delay = max(1, days)
+        case .latest: desk = .latest
+        }
+        guard availableTimings.contains(desk) else { return }
+        timing = desk
+        heldTiming = nil
     }
 
     var timingNote: String? {
@@ -334,16 +361,18 @@ struct RouteDraft {
 
     /// Remove one commitment without touching the other or the load.
     mutating func removeOffer() {
+        let was = draftTiming
         leg.offer = nil
         leg.response = nil
-        holdTimingIfUnflyable()
+        holdTimingIfUnflyable(was: was)
         recalculate()
     }
 
     mutating func removeCabin() {
+        let was = draftTiming
         leg.cabin = nil
         leg.response = nil
-        holdTimingIfUnflyable()
+        holdTimingIfUnflyable(was: was)
         recalculate()
     }
 
@@ -405,6 +434,7 @@ struct RouteDraft {
         case .delay(let days): timing = .delay; delay = max(1, days)
         case .latest: timing = .latest
         }
+        timingChosen = draft.timing != .now
         if !availableTimings.contains(timing) {
             heldTiming = draft.timing
             timing = .now
@@ -632,7 +662,6 @@ extension VoyageDraft {
         burn = leg.burn
         // A new timing from Orders settles a wait kept aside for a party.
         timing = first.draftTiming
-        if firstLegCabin == nil { replacedTiming = nil }
         fuelReserve = leg.fuelReserve
         limits = first.captainLimits
         // The sale Orders shows is the sale the plan keeps.

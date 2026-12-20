@@ -88,10 +88,16 @@ struct CabinFlightPanel: View {
                     Text("Resolve the plan notes above before boarding. Nothing has been signed.")
                         .font(.callout).foregroundStyle(PortPalette.warning)
                         .accessibilityIdentifier("cabin.blocked")
-                } else if let issue = failure ?? decision.issue {
+                } else if let issue = decision.issue {
                     Text(issue).font(.callout).foregroundStyle(PortPalette.warning)
                     Button("Review passengers", action: edit).buttonStyle(StationKeyStyle())
                 } else if let plan = decision.plan {
+                    // A refused press explains itself beside the current terms.
+                    if let failure {
+                        Text(failure).font(.caption).foregroundStyle(PortPalette.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("cabin.refused")
+                    }
                     action(plan)
                 }
             }
@@ -99,6 +105,7 @@ struct CabinFlightPanel: View {
         }
         .background(PortPalette.instrument)
         .foregroundStyle(PortPalette.ink)
+        .onChange(of: store.voyageDraft) { failure = nil }
     }
 
     private var header: some View {
@@ -230,7 +237,7 @@ struct CabinFlightPanel: View {
             // Fuel is its own explicit purchase. Boarding never buys it.
             let shown = authorize(.fuel, charge)
             Button("Buy \(charge.fuelUnits) fuel · \(charge.fuelCost.credits)") {
-                if let shown, case .rejected(let problem) = store.payForPlan(shown) { failure = problem.message }
+                if let shown { failure = store.payForPlan(shown).refusal }
             }
             .buttonStyle(StationKeyStyle(primary: true, height: 44))
             .disabled(shown == nil)
@@ -244,7 +251,7 @@ struct CabinFlightPanel: View {
                 Text(issue).font(.caption).foregroundStyle(PortPalette.warning)
             }
             Button {
-                if let shown, case .rejected(let problem) = store.departPlan(shown) { failure = problem.message }
+                if let shown { failure = store.departPlan(shown).refusal }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "person.2.fill")
@@ -281,4 +288,9 @@ struct CabinList: View {
             }
         }
     }
+}
+
+private extension CommandResult {
+    /// Why a press was refused, or nil once it went through.
+    var refusal: String? { if case .rejected(let problem) = self { problem.message } else { nil } }
 }

@@ -434,18 +434,12 @@ extension GameStore {
                                  command: command, cost: cost)
     }
 
-    /// What a button for this step would authorize right now.
-    func planAuthorization(_ step: PlanStep) -> PlanAuthorization? {
-        guard let draft = voyageDraft, let charge = planCharge(draft) else { return nil }
-        return planAuthorization(step, for: draft, charge: charge)
-    }
-
     /// Bring the dock up to date, then confirm it still offers exactly what
     /// the pressed button showed. Clock seconds alone never change that.
     private func confirm(_ shown: PlanAuthorization) -> Result<(VoyageDraft, PlanAuthorization), CommandRejection> {
         synchronizeClock()
-        func refuse(_ message: String) -> Result<(VoyageDraft, PlanAuthorization), CommandRejection> {
-            .failure(CommandRejection(reason: .staleQuote, message: message))
+        func refuse(_ message: String, _ reason: CommandRejectionReason = .invalidState) -> Result<(VoyageDraft, PlanAuthorization), CommandRejection> {
+            .failure(CommandRejection(reason: reason, message: message))
         }
         guard let draft = voyageDraft, draft.ship == shown.ship, let charge = planCharge(draft) else {
             return refuse("Open the plan from this dock first.")
@@ -453,7 +447,7 @@ extension GameStore {
         if voyageReview()?.blocked == true { return refuse("Resolve the plan notes first.") }
         if let issue = charge.issue { return refuse(issue) }
         guard let live = planAuthorization(shown.step, for: draft, charge: charge), live == shown else {
-            return refuse("The plan or its prices changed since this button was shown. Nothing was paid. Check the new terms.")
+            return refuse("The plan or its prices changed since this button was shown. Nothing was paid. Check the new terms.", .staleQuote)
         }
         return .success((draft, live))
     }
@@ -461,7 +455,9 @@ extension GameStore {
     /// Buy the plan's load or its fuel exactly as the button showed it.
     @discardableResult
     func payForPlan(_ shown: PlanAuthorization) -> CommandResult {
-        guard shown.step != .depart else { return departPlan(shown) }
+        guard shown.step != .depart else {
+            return .rejected(CommandRejection(reason: .invalidState, message: "This button doesn’t pay."))
+        }
         switch confirm(shown) {
         case .failure(let rejection): return .rejected(rejection)
         case .success(let (draft, live)):

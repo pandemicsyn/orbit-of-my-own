@@ -354,10 +354,9 @@ struct TransferPlannerView: View {
                 ForEach(plans, id: \.burnProfile) { option in
                     let selected = option.burnProfile == burnProfile
                     Button {
-                        edit {
-                            $0.burn = option.burnProfile
-                            if $0.timing == .window { $0.timing = .now }
-                        }
+                        // A window plan looks for the new burn's window. The
+                        // captain's timing never changes with the burn.
+                        edit { $0.burn = option.burnProfile }
                         preview = preview?.changingBurn(to: option)
                         feedback = nil
                     } label: {

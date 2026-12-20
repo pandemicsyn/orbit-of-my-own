@@ -193,6 +193,11 @@ struct VoyageDraft: Codable, Equatable, Sendable {
         jobs = jobs.filter { ids.insert($0.id).inserted }
         var items = Set<CommodityID>()
         goods = goods.filter { $0.quantity > 0 && items.insert($0.item).inserted }
+        // A wait set aside for a party comes back when the party leaves.
+        if firstLegCabin == nil, let kept = replacedTiming {
+            timing = kept
+            replacedTiming = nil
+        }
     }
 }
 
@@ -300,13 +305,19 @@ extension VoyageDraft {
             if request.target == nil, previous.origin == origin {
                 stops = previous.stops
                 burn = previous.burn
-                timing = previous.timing
+            }
+            // A wait the captain chose at this dock stays with the next
+            // plan. A party boarding at another time asks before it replaces
+            // it. A shift belonged to the old plan's party and doesn't carry.
+            if previous.origin == origin {
+                if !previous.timing.isShift { timing = previous.timing }
+                if previous.replacedTiming?.isShift == false { replacedTiming = previous.replacedTiming }
             }
         }
         if let target = request.target { stops = [target] }
         if !request.isEmpty {
             burn = request.burn
-            timing = Self.timing(for: request)
+            if timing == .now { timing = Self.timing(for: request) }
         }
         adopt(request, held: held)
         normalize()
@@ -328,12 +339,15 @@ extension VoyageDraft {
         // never turns that into a sale. Work for another stop changes nothing.
         if let port = saleAt, request.job?.destination == port || request.cabin?.destination == port { saleAt = nil }
         if let cabin = request.cabin {
+            // Cabin's own boarding choice for the planned group replaces its
+            // shift. Any other wait the captain set is kept aside until they
+            // confirm. A party for a later stop leaves the first leg alone.
+            let sameGroup = self.cabin.map { $0.acceptsEdit(cabin) } ?? false
             self.cabin = cabin
-            // The party boards when the captain chose in Cabin. A different
-            // wait the captain set is kept aside until they confirm.
             let boarding: Timing = request.boardingTime.map { .shift($0) } ?? .now
-            if timing != boarding {
-                let kept = replacedTiming ?? (timing == .now ? nil : timing)
+            if cabin.destination == destination, timing != boarding {
+                let groupShift = if case .shift = timing { sameGroup } else { false }
+                let kept = replacedTiming ?? (timing == .now || groupShift ? nil : timing)
                 timing = boarding
                 replacedTiming = kept
             }
@@ -708,6 +722,8 @@ extension VoyageReview.Conflict {
 }
 
 extension VoyageDraft.Timing {
+    var isShift: Bool { if case .shift = self { true } else { false } }
+
     /// The captain's timing in a sentence: "3-day delay".
     var phrase: String {
         switch self {

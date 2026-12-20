@@ -179,8 +179,15 @@ struct OrderDesk: View {
                 FlightOrderDesk(route: Binding(get: { route ?? current }, set: { edited in
                     route = edited
                     store.voyage.absorb(edited, in: store.state)
-                    absorbed = store.voyageDraft
-                }), narrow: narrow, paused: state.isPaused, blocked: review?.blocked == true, approve: approve)
+                    // A wait the plan set aside for a party comes back when
+                    // the party leaves. Show the plan's timing, not the old one.
+                    if let plan = store.voyageDraft, plan.timing != edited.rows.first?.draftTiming {
+                        self.route = nil
+                        startRoute()
+                    } else {
+                        absorbed = store.voyageDraft
+                    }
+                }), narrow: narrow, paused: state.isPaused, blocked: review?.blocked == true, approve: approvePlan)
             }
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -213,6 +220,15 @@ struct OrderDesk: View {
         }
         error = nil
         return true
+    }
+
+    /// Checked again when pressed: the plan's notes and any held timing.
+    private func approvePlan(_ instruction: TradeInstruction) {
+        guard store.voyageReview()?.blocked != true, route?.rows.contains(where: { $0.heldTiming != nil }) != true else {
+            error = "Resolve the voyage plan notes and choose each leg’s departure before approving."
+            return
+        }
+        approve(instruction)
     }
 
     private func approve(_ instruction: TradeInstruction) {
