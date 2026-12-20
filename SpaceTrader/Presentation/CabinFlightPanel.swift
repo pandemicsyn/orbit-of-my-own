@@ -60,7 +60,7 @@ struct CabinFlightPanel: View {
                     }
                     Text("The party pays on arrival. Miss the final connection and the fare is refunded in full.")
                         .font(.caption).foregroundStyle(PortPalette.secondaryInk)
-                    if let plan = decision.plan, store.state.orders.active == nil {
+                    if decision.plan != nil, store.state.orders.active == nil {
                         Button {
                             // Orders opens the same shared plan.
                             openOrders(.route(PlannerIntent()))
@@ -159,12 +159,22 @@ struct CabinFlightPanel: View {
         }
     }
 
+    /// The captain's choice for other cargo aboard, from the shared plan.
+    private var spareCargo: SpareCargoDisposition { store.voyageDraft?.spareCargo ?? .keep }
+
+    /// The engine's own preview, the same one the launch command checks.
     private func quoteDecision() -> (plan: LoadPlan?, forecast: VoyageForecast?, issue: String?) {
         if let preview { return (nil, preview.comparison?.forecasts[preview.quote.burnProfile], nil) }
         do {
-            let desk = store.forecasts.passengers
-            let plan = try desk.plan(booking, departing: departure, burn: burn)
-            let issue = plan.affordable ? nil : "Need \(plan.forecast.topUpCost.credits) at the pump before boarding."
+            let selection = VoyageSelection(destination: booking.destination, burn: burn, cabin: booking, spareCargo: spareCargo)
+            let plan = try store.state.voyagePlan(selection, departing: scheduled, catalog: store.catalog,
+                                                  planner: store.transferPlanner)
+            var issue: String?
+            switch plan.readiness(maximumFuelCost: Int.max) {
+            case .needsCredits(let shortfall): issue = "Short \(shortfall.credits) for fuel at the pump before boarding."
+            case .beyondTankRange(let fuel): issue = "This burn needs \(fuel) fuel, more than the tank holds."
+            case .ready, .needsFuelAuthorization: break
+            }
             return (plan, plan.forecast, issue)
         } catch let error as CommandRejection {
             return (nil, nil, error.message)
@@ -173,18 +183,47 @@ struct CabinFlightPanel: View {
         }
     }
 
+    /// Fuel to buy now so the flight lands with the plan's reserve.
+    private func reserveUnits(_ plan: LoadPlan) -> (units: Int, fits: Bool) {
+        guard let vessel = store.state.player.boardedShip else { return (0, true) }
+        let reserve = max(0, store.voyageDraft?.fuelReserve ?? 0)
+        let (want, overflow) = plan.forecast.quote.fuelRequired.addingReportingOverflow(reserve)
+        guard !overflow else { return (0, false) }
+        let needed = max(0, want - vessel.fuel)
+        let room = max(0, vessel.fuelCapacity - vessel.fuel)
+        return (min(needed, room), needed <= room)
+    }
+
     @ViewBuilder private func action(_ plan: LoadPlan) -> some View {
         let forecast = plan.forecast
-        if let ship = store.state.player.activeShip {
-            if forecast.fuelToBuy > 0 {
-                AccountLine("Buy \(forecast.fuelToBuy) fuel", (-forecast.topUpCost).credits)
-            }
+        let fuel: (units: Int, fits: Bool) = scheduled == nil ? reserveUnits(plan) : (0, true)
+        if let ship = store.state.player.activeShip, let port = store.state.player.currentStation {
+            if fuel.units > 0 {
+                // Fuel is its own explicit purchase. Boarding never buys it.
+                let price = store.catalog.stations[port]?.services.propellantUnitPrice ?? 0
+                let (cost, overflow) = fuel.units.multipliedReportingOverflow(by: price)
+                Button("Buy \(fuel.units) fuel · \(overflow ? "—" : cost.credits)") {
+                    if case .rejected(let problem) = store.send(.refuel(units: fuel.units, station: port, ship: ship)) {
+                        failure = problem.message
+                    }
+                }
+                .buttonStyle(StationKeyStyle(primary: true, height: 44))
+                .disabled(overflow || cost > store.state.player.credits)
+                .accessibilityIdentifier("cabin.buyFuel")
+                let reserve = max(0, store.voyageDraft?.fuelReserve ?? 0)
+                Text(reserve > 0 ? "Lands with your \(reserve)-fuel reserve. Board after fueling." : "Board after fueling.")
+                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+            } else if !fuel.fits {
+                Text("A full tank can’t keep your \(store.voyageDraft?.fuelReserve ?? 0)-fuel reserve on this burn. Lower the reserve in Flight or Orders.")
+                    .font(.callout).foregroundStyle(PortPalette.warning)
+            } else {
             Button {
                 let command: GameCommand
                 if scheduled != nil {
                     command = .schedule(.route([ScheduledLeg(plan: plan)]), ship: ship)
                 } else {
-                    command = .carryPassengers(booking, burn: burn, maximumFuelCost: forecast.topUpCost, ship: ship)
+                    // Fuel was bought above; launch authorizes none.
+                    command = .departVoyage(VoyageSelection(plan: plan), ship: ship)
                 }
                 if case .rejected(let problem) = store.send(command) { failure = problem.message }
             } label: {
@@ -201,6 +240,7 @@ struct CabinFlightPanel: View {
             if scheduled != nil {
                 Text("Checks fuel and luggage again at boarding. Pauses on arrival.")
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+            }
             }
         }
     }

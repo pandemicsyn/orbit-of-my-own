@@ -37,20 +37,56 @@ final class VoyageDrafts {
         }
     }
 
-    /// Apply the captain's answer. If the plan changed meanwhile, in another
-    /// window or by a purchase, the request is proposed again and any new
-    /// conflict comes back as a fresh choice. Nothing is applied blind.
+    enum Resolution: Equatable {
+        case done
+        /// The plan or the dock changed since the question. Ask again.
+        case ask(VoyageChoice)
+        /// Nothing changed. The reason is shown to the captain.
+        case refused(String)
+    }
+
+    /// Apply the captain's answer, checked against the live dock first:
+    /// the same ship, port and cargo, no active orders and the job's
+    /// posted terms unchanged. If only the plan or hold changed, the
+    /// request is proposed again and any new conflict comes back.
     @discardableResult
-    func resolve(_ choice: VoyageChoice, _ option: VoyageChoice.Option, in state: GameState) -> VoyageChoice? {
-        guard option != .keep else { return nil }
-        guard drafts[choice.ship] == choice.current else {
-            guard state.player.activeShip == choice.ship else { return nil }
-            return propose(choice.request, in: state)
+    func resolve(_ choice: VoyageChoice, _ option: VoyageChoice.Option, in state: GameState) -> Resolution {
+        guard option != .keep else { return .done }
+        guard state.player.activeShip == choice.ship, state.player.currentStation == choice.port,
+              !state.isTravelling else {
+            return .refused("The ship or port changed since this question. Nothing changed.")
         }
-        guard var next = try? choice.current.resolving(choice, option) else { return nil }
+        guard state.orders.active == nil else {
+            return .refused("Orders are active for this ship. Cancel or finish them before changing the plan.")
+        }
+        if let job = choice.request.job, !state.board.offers.contains(job) {
+            return .refused("\(job.lane.name) changed or closed on the board. Nothing changed. Review the job again.")
+        }
+        let held = state.player.ownedShips[choice.ship]?.cargo ?? [:]
+        guard drafts[choice.ship] == choice.current, held == choice.held else {
+            return propose(choice.request, in: state).map(Resolution.ask) ?? .done
+        }
+        guard var next = try? choice.current.resolving(choice, option) else { return .refused("Choose one of the listed options.") }
         next.drafted = state.currentTime
         store(next)
-        return nil
+        return .done
+    }
+
+    /// Explicitly give up the leg a ship left without flying, keeping the
+    /// later stops and their work from the port it is at now.
+    func dropMissedLeg(_ ship: ShipID, in state: GameState) {
+        guard var draft = drafts[ship], let port = state.player.location(of: ship), port != draft.origin,
+              !state.isTravelling, let missed = draft.destination else { return }
+        // Jobs and parties sign only at the port that posted them, so work
+        // from the old port goes with the missed leg. The panel says so.
+        draft.stops.removeAll { $0 == missed || $0 == port }
+        draft.jobs.removeAll { $0.origin != port }
+        if draft.cabin?.origin != port { draft.cabin = nil }
+        draft.goods.removeAll()
+        draft.origin = port
+        draft.timing = .now
+        draft.touch(state.currentTime)
+        store(draft.stops.isEmpty ? draft.settingsOnly(at: port, time: state.currentTime) : draft)
     }
 
     /// Edit the draft for a ship. The closure sees the current draft.
@@ -124,18 +160,25 @@ final class VoyageDrafts {
                 changed = true
                 continue
             }
-            guard let flown = Self.flight(of: draft, in: state) else { continue }
+            // Consume each flown leg once, in order. Orders may fly several
+            // legs while the app is closed. A flight that didn't carry the
+            // planned work consumes nothing: the captain reviews the plan.
             var next = draft
-            next.stops.removeFirst()
-            next.jobs.removeAll { $0.destination == flown.destination }
-            if next.cabin?.destination == flown.destination { next.cabin = nil }
-            next.goods.removeAll()
-            next.origin = flown.destination
-            next.timing = .now
-            next.drafted = flown.departedAt
-            // The last leg flew. Keep the captain's reserve and limits.
-            drafts[ship] = next.stops.isEmpty ? next.settingsOnly(at: next.origin, time: next.drafted) : next
-            changed = true
+            while let flown = Self.flight(of: next, in: state) {
+                next.stops.removeFirst()
+                next.jobs.removeAll { $0.destination == flown.destination }
+                if next.cabin?.destination == flown.destination { next.cabin = nil }
+                next.goods.removeAll()
+                next.origin = flown.destination
+                next.timing = .now
+                next.drafted = flown.departedAt
+                // The last leg flew. Keep the captain's reserve and limits.
+                if next.stops.isEmpty { next = next.settingsOnly(at: next.origin, time: next.drafted) }
+            }
+            if next != draft {
+                drafts[ship] = next
+                changed = true
+            }
         }
         if changed { persist() }
     }
@@ -148,12 +191,11 @@ final class VoyageDrafts {
         archive?.save(Array(drafts.values), career: career)
     }
 
+    /// The earliest recorded departure that flew this plan's first leg.
     private static func flight(of draft: VoyageDraft, in state: GameState) -> ActiveJourney? {
-        guard let first = draft.destination else { return nil }
+        guard draft.destination != nil else { return nil }
         let journeys = [state.activeJourney].compactMap { $0 } + state.ledger.voyages.map(\.journey)
-        return journeys.first {
-            $0.ship == draft.ship && $0.origin == draft.origin && $0.destination == first && $0.departedAt >= draft.drafted
-        }
+        return journeys.filter(draft.flewFirstLeg).min { $0.departedAt < $1.departedAt }
     }
 
     /// The same slot can hold a new universe after a deletion. Tie drafts
@@ -195,7 +237,8 @@ struct VoyageDraftArchive {
     func load(career: String) -> [ShipID: VoyageDraft] {
         guard let data = defaults.data(forKey: key),
               let record = try? JSONDecoder().decode(Record.self, from: data),
-              record.version == Self.version, record.career == career else { return [:] }
+              record.version == Self.version, record.career == career,
+              record.drafts.allSatisfy(\.isPlausible) else { return [:] }
         return Dictionary(record.drafts.map { ($0.ship, $0) }, uniquingKeysWith: { _, last in last })
     }
 
@@ -220,7 +263,9 @@ extension GameStore {
     /// uses the same projection, so both show the same numbers.
     func proposedLoad(_ draft: VoyageDraft) -> FlightProjections? {
         guard let command = proposedPurchase(draft) else { return nil }
-        return forecasts.flight(purchase: command, cabin: nil, preview: preview)
+        let here = draft.origin == state.player.currentStation
+        return forecasts.flight(purchase: command, cabin: here ? draft.firstLegCabin : nil,
+                                spareCargo: here ? draft.spareCargo : nil, preview: preview)
     }
 
     /// Only the units still missing from a proposed load.
@@ -230,6 +275,28 @@ extension GameStore {
         let remaining = goods.remaining(aboard: ship.cargo[goods.item, default: 0])
         guard remaining > 0 else { return nil }
         return .buy(commodity: goods.item, quantity: remaining, station: draft.origin, ship: draft.ship)
+    }
+}
+
+extension GameStore {
+    /// The engine's authoritative preview of the plan's first leg, departing
+    /// now with the proposed goods bought on a copy. It never buys, signs or
+    /// authorizes fuel. Nil when the plan has no leg from this dock.
+    func voyageLaunch(_ draft: VoyageDraft) -> Result<LoadPlan, CommandRejection>? {
+        guard draft.origin == state.player.currentStation, !state.isTravelling, let selection = draft.selection,
+              let ship = state.player.ownedShips[draft.ship] else { return nil }
+        var buying: [CommodityID: Int] = [:]
+        for goods in draft.goods {
+            let remaining = goods.remaining(aboard: ship.cargo[goods.item, default: 0])
+            if remaining > 0 { buying[goods.item] = remaining }
+        }
+        do {
+            return .success(try state.voyagePlan(selection, buying: buying, catalog: catalog, planner: transferPlanner))
+        } catch let rejection as CommandRejection {
+            return .failure(rejection)
+        } catch {
+            return .failure(CommandRejection(reason: .invalidState, message: "This plan can’t be quoted right now."))
+        }
     }
 }
 

@@ -45,7 +45,11 @@ struct VoyageDraft: Codable, Equatable, Sendable {
         }
 
         /// Units still to buy, given what is aboard now.
-        func remaining(aboard: Int) -> Int { max(0, quantity - max(0, aboard - baseline)) }
+        func remaining(aboard: Int) -> Int {
+            let (gained, overflow) = aboard.subtractingReportingOverflow(baseline)
+            if overflow { return aboard < 0 ? quantity : 0 }
+            return max(0, quantity - min(quantity, max(0, gained)))
+        }
     }
 
     /// Nil follows the live quote. A value is a limit the captain set. It
@@ -103,6 +107,51 @@ struct VoyageDraft: Codable, Equatable, Sendable {
     var firstLegJobs: [FreightOffer] { jobs.filter { $0.destination == destination } }
     var firstLegCabin: CabinReservation? { cabin?.destination == destination ? cabin : nil }
 
+    /// What the captain chose to do with cargo outside the job. Nil keeps
+    /// it aboard on a job or passenger flight and sells a speculative load.
+    var spareCargo: SpareCargoDisposition {
+        if let sell = limits.sellExtras { return sell ? .sell : .keep }
+        return firstLegJobs.isEmpty && firstLegCabin == nil && !goods.isEmpty ? .sell : .keep
+    }
+
+    /// The first leg in the engine's terms. Fuel is never authorized here:
+    /// the captain buys it or approves it explicitly at the desk.
+    var selection: VoyageSelection? {
+        guard let destination else { return nil }
+        return VoyageSelection(destination: destination, burn: burn, offer: firstLegJobs.first,
+                               cabin: firstLegCabin, spareCargo: spareCargo, maximumFuelCost: 0)
+    }
+
+    /// Whether a recorded flight carried this plan's first leg: the planned
+    /// job, the planned parties and the proposed goods. Any other flight to
+    /// the same port leaves the plan for the captain to review.
+    func flewFirstLeg(_ journey: ActiveJourney) -> Bool {
+        guard journey.ship == ship, journey.origin == origin, journey.destination == destination,
+              journey.departedAt >= drafted else { return false }
+        let manifest = journey.manifest
+        let jobs = firstLegJobs
+        guard jobs.count <= 1 else { return false }
+        if let job = jobs.first, manifest.contract?.id != job.id { return false }
+        if let cabin = firstLegCabin, manifest.passengers?.booking.partyIDs != cabin.partyIDs { return false }
+        for load in goods {
+            let carried = manifest.cargo.filter { $0.commodity == load.item }
+                .reduce(0) { $0.addingReportingOverflow($1.quantity).overflow ? Int.max : $0 + $1.quantity }
+            if load.remaining(aboard: carried) > 0 { return false }
+        }
+        return true
+    }
+
+    /// Records from disk are checked before use. Anything out of range is
+    /// refused rather than repaired.
+    var isPlausible: Bool {
+        let bound = 1_000_000_000
+        func ok(_ value: Int?) -> Bool { value.map { $0 >= 0 && $0 <= bound } ?? true }
+        guard ok(fuelReserve), ok(limits.maximumSpend), ok(limits.unitCeiling), ok(limits.saleFloor),
+              stops.count <= 16, jobs.count <= 16, goods.count <= 8, !stops.contains(origin) else { return false }
+        if case .delay(let days) = timing, !(0...3_650).contains(days) { return false }
+        return goods.allSatisfy { (1...bound).contains($0.quantity) && ok($0.baseline) && ok($0.quotedUnit) && ok($0.quotedTotal) }
+    }
+
     /// Keep each job and party with a stop on the route. Never discard
     /// work to satisfy this: add its port to the end instead.
     fileprivate mutating func normalize() {
@@ -119,6 +168,20 @@ struct VoyageDraft: Codable, Equatable, Sendable {
 }
 
 // MARK: - Requests
+
+extension CabinReservation {
+    /// A single-party toggle on the same posting edits the planned booking
+    /// in place. Anything else, such as another group, another shift's
+    /// posting or a party whose terms changed, replaces it and needs the
+    /// captain's decision.
+    func acceptsEdit(_ next: CabinReservation) -> Bool {
+        guard next.origin == origin, next.destination == destination, next.service == service,
+              next.postedAt == postedAt, next.closesAt == closesAt else { return false }
+        let changed = partyIDs.symmetricDifference(next.partyIDs)
+        guard changed.count <= 1 else { return false }
+        return parties.allSatisfy { party in next.parties.first { $0.id == party.id }.map { $0 == party } ?? true }
+    }
+}
 
 extension PlannerIntent {
     var isEmpty: Bool { destination == nil && job == nil && cabin == nil && purchase == nil }
@@ -271,7 +334,7 @@ extension VoyageDraft {
         if let job = request.job, current.jobs.contains(where: { $0.destination == job.destination && $0.id != job.id }) {
             return choice(.sameStop, current)
         }
-        if let cabin = request.cabin, let planned = current.cabin, planned.destination != cabin.destination {
+        if let cabin = request.cabin, let planned = current.cabin, !planned.acceptsEdit(cabin) {
             return choice(.sameStop, current)
         }
         if let buy = request.purchase, current.goods.contains(where: { $0.item != buy.commodity }) {

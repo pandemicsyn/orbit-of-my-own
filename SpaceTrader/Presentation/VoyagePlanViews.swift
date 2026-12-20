@@ -121,6 +121,15 @@ struct VoyagePlanPanel: View {
                 .buttonStyle(StationKeyStyle(height: 36))
                 .accessibilityIdentifier("voyage.clearStale")
                 .consoleHelp("Remove the old route and its work. Your burn, fuel reserve and limits carry into the next plan here.")
+            let later = draft.stops.dropFirst().filter { $0 != store.state.player.currentStation }
+            if !later.isEmpty {
+                Button("Keep \(later.map { catalog.portName($0) }.joined(separator: " → ")) from here") {
+                    store.voyage.dropMissedLeg(draft.ship, in: store.state)
+                }
+                .buttonStyle(.console).font(.callout.bold()).foregroundStyle(PortPalette.brass)
+                .accessibilityIdentifier("voyage.dropMissedLeg")
+                .consoleHelp("Give up the missed leg. Jobs and passengers from \(catalog.portName(draft.origin)) can’t sign here, so they leave the plan. Later stops stay.")
+            }
         }
     }
 
@@ -336,6 +345,7 @@ extension View {
 private struct VoyageChoiceDialog: ViewModifier {
     @Binding var choice: VoyageChoice?
     let store: GameStore
+    @State private var notice: String?
 
     func body(content: Content) -> some View {
         let current = choice
@@ -344,15 +354,25 @@ private struct VoyageChoiceDialog: ViewModifier {
         ), titleVisibility: .visible, presenting: current) { choice in
             ForEach(choice.options.filter { $0 != .keep }) { option in
                 Button(label(option, choice), role: option == .replace ? .destructive : nil) {
-                    // If the plan changed meanwhile, ask again with the new plan.
-                    let next = store.voyage.resolve(choice, option, in: store.state)
+                    // The answer is checked against the live dock. If the plan
+                    // changed meanwhile, ask again; if the dock did, explain.
+                    let result = store.voyage.resolve(choice, option, in: store.state)
                     self.choice = nil
-                    if let next { DispatchQueue.main.async { self.choice = next } }
+                    switch result {
+                    case .done: break
+                    case .ask(let next): DispatchQueue.main.async { self.choice = next }
+                    case .refused(let reason): DispatchQueue.main.async { notice = reason }
+                    }
                 }
             }
             Button(label(.keep, choice), role: .cancel) { self.choice = nil }
         } message: { choice in
             Text(message(choice))
+        }
+        .alert("Plan unchanged", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            Button("OK", role: .cancel) { notice = nil }
+        } message: {
+            Text(notice ?? "")
         }
     }
 

@@ -307,9 +307,10 @@ private struct BookingPanel: View {
         let edited = active && (plan?.cabin?.partyIDs ?? []) != selection
         return Button {
             console()
+            // Comparing shifts never changes the plan. Toggle a party or
+            // review the flight to put this group in the plan.
             later = wait
             selection = plan?.cabin?.partyIDs ?? []
-            commit()
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
