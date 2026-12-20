@@ -39,6 +39,17 @@ extension CoreLoopCommandHandler {
             guard forecast.currentTime <= state.currentTime.addingDays(TradeInstruction.maximumRouteDays) else {
                 throw CommandRejection(.invalidState, "The itinerary is beyond the planning horizon.")
             }
+            // A conservative leg due now would stop the moment it is approved.
+            // Name the limit instead. A captain who authorized a wait or a
+            // backup keeps that choice, and later legs remain estimates.
+            if let first = legs.first, first.response == nil, first.departure == state.currentTime {
+                var trial = state
+                do {
+                    try dispatch(first, ship: ship, in: &trial, catalog: catalog, enforceLimits: true)
+                } catch let issue as CommandRejection {
+                    throw CommandRejection(issue.reason, "Leg 1 would stop at departure. \(issue.message)")
+                }
+            }
             let ports = ([legs[0].origin] + legs.map(\.destination)).map { id in
                 catalog.stations[id]?.displayName ?? id.rawValue
             }
@@ -150,8 +161,17 @@ extension CoreLoopCommandHandler {
             let issue = (error as? CommandRejection) ?? .arithmetic
             if issue.reason != .invalidState,
                waitForTerms(run, leg: leg, sale: true, reason: issue.message, credits: paid, in: &state) { return }
-            state.orders.stop(at: state.currentTime, "\(label) · \(port).\(guest) \(issue.message) Spot cargo kept aboard.",
+            let later = run.index + 1 < legs.count
+            state.orders.stop(at: state.currentTime, "\(label) · \(port).\(guest) \(issue.message) Spot cargo kept aboard."
+                              + (later ? " Later legs held for review." : ""),
                               credits: paid, realizedNet: receipt.realizedNet)
+            // This leg has landed and settled. Keep only the unflown legs,
+            // without authority, so the captain can requote and approve them.
+            if later {
+                var remaining = run
+                remaining.moveToNextLeg()
+                state.orders.revision = remaining
+            }
             return
         }
         let revenue = paid + (arrival.player.credits - state.player.credits)

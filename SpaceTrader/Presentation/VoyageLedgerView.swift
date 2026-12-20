@@ -372,9 +372,11 @@ struct VoyageLedgerView: View {
 
     private func nextLeg(_ report: ArrivalReport) -> some View {
         let afterSale = !report.bids.isEmpty && !keeping
-        let advice = afterSale ? dock.desk.afterSelling(report.id) {
+        // Price both choices whenever there is a bid, so either view can
+        // say how the other compares. Neither preview sells anything.
+        let advice = report.bids.isEmpty ? dock.desk.advice : dock.desk.afterSelling(report.id) {
             dock.store.preview(report.sale)
-        } : dock.desk.advice
+        }
         return NextLoads(dock: dock, advice: advice, afterSale: afterSale, keeping: keeping && report.aboard > 0)
     }
 
@@ -426,14 +428,14 @@ extension TradePriority {
 
 struct NextLoads: View {
     let dock: Dock
-    let advice: TradeAdvice
+    let advice: OnwardAdvice
     let afterSale: Bool
     var keeping = false
     @AppStorage("orbit.trade.priority") private var priority = TradePriority.balanced
     @AppStorage("orbit.trade.immediate") private var immediate = false
 
     var body: some View {
-        let plans = advice.shortlist(priority, immediate: immediate)
+        let options = advice.shortlist(priority, immediate: immediate, sell: afterSale)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 SectionLabel("Next loads")
@@ -460,11 +462,16 @@ struct NextLoads: View {
             } else if keeping {
                 Text("Keeping cargo aboard").font(.caption.bold()).foregroundStyle(PortPalette.brass)
             }
-            if plans.isEmpty {
-                if immediate && !advice.shortlist(priority).isEmpty {
+            if let note = holdComparison {
+                Text(note).font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("trading.holdComparison")
+            }
+            if options.isEmpty {
+                if immediate && !advice.shortlist(priority, sell: afterSale).isEmpty {
                     Text("The next feasible load requires a wait.").font(.callout)
                     Button("Include later departures") { immediate = false }.buttonStyle(StationKeyStyle())
-                } else if priority == .spot && !advice.candidates.isEmpty {
+                } else if priority == .spot && !advice.shortlist(.balanced, immediate: immediate, sell: afterSale).isEmpty {
                     Text("No spot load fits. Check contracts or cabin fares.").font(.callout)
                     Button("See all work") { priority = .balanced }.buttonStyle(StationKeyStyle())
                 } else {
@@ -472,26 +479,50 @@ struct NextLoads: View {
                         .font(.callout).foregroundStyle(PortPalette.secondaryInk)
                     Button("Visit ship") { dock.service(.cargo) }.buttonStyle(StationKeyStyle())
                 }
+            } else if options.allSatisfy({ $0.net <= 0 }) {
+                Text("Every departure here loses money. Compare keeping the hold, a later shift or another priority before flying.")
+                    .font(.system(size: 13)).foregroundStyle(PortPalette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(Array(plans.enumerated()), id: \.offset) { index, plan in
+            ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                 DockRule()
                 if afterSale {
-                    summary(plan)
+                    summary(option)
                 } else {
-                    Button { dock.plan(PlannerIntent(plan)) } label: {
-                        summary(plan)
+                    Button { dock.plan(PlannerIntent(option.plan)) } label: {
+                        summary(option)
                     }
                     .buttonStyle(.console)
                     .accessibilityIdentifier("trading.load.\(index)")
-                    .consoleHelp("Preview the recommended load and route without committing credits.")
+                    .consoleHelp(option.reviewOnly
+                                 ? "Review this party in the flight planner. Nothing is booked until you confirm."
+                                 : "Preview the recommended load and route without committing credits.")
                     .accessibilityHint("Review the quote in Flight Plan")
                 }
             }
         }.padding(16)
     }
 
-    private func summary(_ plan: LoadPlan) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    /// Selling now and keeping the hold, each with its own sale counted.
+    private var holdComparison: String? {
+        guard advice.selling != nil, let difference = advice.keepAdvantage(priority, immediate: immediate),
+              difference != 0 else { return nil }
+        if difference > 0 {
+            return afterSale ? "Keeping the hold aboard pays \(difference.credits) more on the best departure."
+                : "Keeping the hold pays \(difference.credits) more than selling here first."
+        }
+        return afterSale ? "Selling here first pays \((-difference).credits) more than keeping the hold."
+            : "Selling here first would pay \((-difference).credits) more on the best departure."
+    }
+
+    private func goods(_ items: [CommodityID: Int]) -> String {
+        items.sorted { $0.key.rawValue < $1.key.rawValue }
+            .map { "\($0.value) × \(dock.catalog.good($0.key))" }.joined(separator: ", ")
+    }
+
+    private func summary(_ option: OnwardOption) -> some View {
+        let plan = option.plan
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 if let icon = dock.catalog.stations[plan.destination]?.visualIdentity.mapIconAssetName {
                     Image(icon).resizable().interpolation(.none).scaledToFit().frame(width: 34, height: 34)
@@ -522,6 +553,23 @@ struct NextLoads: View {
             }
             Text("\(plan.offer?.lane.name ?? (plan.cabin == nil ? "Spot estimate" : "Cabin")) · \(plan.forecast.quote.burnProfile.rawValue.capitalized)")
                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
+            if let sale = option.sale, option.partialSale {
+                Text("Sell only \(goods(sale.sold)) here and keep \(goods(option.retained)) for this job · with sale \(option.net.netText)")
+                    .font(.caption).foregroundStyle(PortPalette.brass).fixedSize(horizontal: false, vertical: true)
+            } else if let sale = option.sale, sale.gain != 0 {
+                Text("With this port’s sale \(option.net.netText)")
+                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+            }
+            if !option.rebuys.isEmpty {
+                Text("Buys back \(goods(option.rebuys)) sold here").font(.caption).foregroundStyle(PortPalette.warning)
+            }
+            if option.keepsCargo && plan.forecast.unsold == 0 {
+                Text("Carries \(goods(option.kept)) aboard at cost").font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if option.reviewOnly {
+                Text("Public passenger in your berth · review before booking").font(.caption).foregroundStyle(PortPalette.brass)
+            }
             if plan.waitSeconds > 0 {
                 Text("Wait \(GameTimeText.interval(plan.waitSeconds)) before departure")
                     .font(.caption).foregroundStyle(PortPalette.brass)

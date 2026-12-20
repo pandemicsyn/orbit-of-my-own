@@ -22,8 +22,10 @@ final class TradingForecasts {
     private(set) lazy var passengers = PassengerDesk(state: state, catalog: catalog, planner: planner)
     private(set) lazy var departures = passengers.departures
     private(set) lazy var jobs = freight.jobs
-    private(set) lazy var advice = freight.advice(using: jobs)
-    private(set) lazy var recommendations = advice.shortlist()
+    /// Every ship class sees the same candidates, including a public party
+    /// for a single private berth. Advice never books, buys or sells.
+    private(set) lazy var advice = freight.onward(using: jobs)
+    private(set) lazy var recommendations = advice.shortlist().map(\.plan)
 
     // A dispatch card should only solve its own routes, even when the full
     // board hasn't been opened. Preserve authored offer order across ports.
@@ -48,13 +50,16 @@ final class TradingForecasts {
         return plans
     }
 
-    private var sold: (journey: JourneyID, advice: TradeAdvice)?
-    func afterSelling(_ journey: JourneyID, preview: () -> CommandTransition) -> TradeAdvice {
+    /// The hold as it is and after the previewed sale, compared on one basis.
+    private var sold: (journey: JourneyID, advice: OnwardAdvice)?
+    func afterSelling(_ journey: JourneyID, preview: () -> CommandTransition) -> OnwardAdvice {
         if let sold, sold.journey == journey { return sold.advice }
         let result = preview()
-        guard result.result.wasAccepted else { return TradeAdvice([], ledger: state.ledger) }
+        guard result.result.wasAccepted else {
+            return OnwardAdvice(keeping: [], state: state, catalog: catalog, selling: [])
+        }
         let desk = FreightDesk(state: result.state, catalog: catalog, planner: planner)
-        let advice = desk.advice(using: desk.jobs)
+        let advice = freight.onward(using: jobs, selling: desk, keeping: self.advice.keeping.candidates)
         sold = (journey, advice)
         return advice
     }

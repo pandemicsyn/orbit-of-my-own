@@ -26,10 +26,12 @@ public struct TradeAdvice: Sendable {
     }
 
     /// Show distinct buyers when possible. A second burn or cargo for the
-    /// same port is useful when only one destination is within range.
+    /// same port is useful when only one destination is within range. A
+    /// projected loss never sits beside a profitable choice.
     public func shortlist(_ priority: TradePriority = .balanced, immediate: Bool = false) -> [LoadPlan] {
-        let options = ranked(priority, immediate: immediate)
+        var options = ranked(priority, immediate: immediate)
         guard let first = options.first else { return [] }
+        if first.forecast.net > 0 { options = options.filter { $0.forecast.net > 0 } }
         let second = options.first { $0.destination != first.destination } ?? options.dropFirst().first {
             $0.purchases != first.purchases || $0.offer != first.offer || $0.cabin != first.cabin ||
                 $0.forecast.quote.burnProfile != first.forecast.quote.burnProfile

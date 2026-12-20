@@ -20,6 +20,7 @@ struct OrderDesk: View {
     @State private var confirmCancel = false
     @State private var editingWatch: PriceWatch?
     @State private var revisedBuy: LimitOrder?
+    @State private var recovery: RecoveryEdit?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     init(store: GameStore, request: OrdersRequest, close: @escaping () -> Void) {
@@ -81,6 +82,7 @@ struct OrderDesk: View {
         .onChange(of: state.currentTime) {
             // A background reconciliation may replace the quote being edited.
             route = nil
+            recovery = nil
             if state.orders.active != nil || state.isTravelling { page = .log }
             else if page == .route { startRoute() }
             error = "Time advanced while away. Check the updated dates and prices."
@@ -291,17 +293,40 @@ struct OrderDesk: View {
                 if let station = state.player.currentStation { AccountLine("Port", catalog.portName(station)) }
                 if state.isPaused { Text("The clock will stay paused until you press Resume.").orderHint() }
                 if !state.isTravelling, state.player.boardedShip != nil {
-                    if let stopped = state.orders.revision {
+                    if let recovery {
+                        StoppedRoute(edit: Binding(get: { self.recovery ?? recovery }, set: { self.recovery = $0 }),
+                                     catalog: catalog, paused: state.isPaused) {
+                            approve(.route(recovery.legs))
+                        } discard: {
+                            self.recovery = nil
+                        }
+                        DockRule()
+                    } else if let stopped = state.orders.revision, case .route(let legs) = stopped.instruction {
+                        Button("Review stopped route") {
+                            if let found = store.transferPlanner.recovery(from: state, catalog: catalog) {
+                                recovery = RecoveryEdit(found, planner: store.transferPlanner, start: state, catalog: catalog)
+                            } else {
+                                error = "The held legs no longer start at this berth. Plan a new route."
+                            }
+                        }
+                        .buttonStyle(StationKeyStyle(primary: true)).accessibilityIdentifier("orders.resume")
+                        .consoleHelp("Requote the unflown legs with your approved limits. Nothing runs until you approve again.")
+                        Text(stopped.index == 0 && legs.count == 1
+                             ? "Requote this leg at the current time and approve it again."
+                             : "Legs \(stopped.index + 1)–\(legs.count) of \(legs.count) are held with their limits. Completed legs are never repeated.")
+                            .orderHint()
+                    }
+                    if recovery == nil, let stopped = state.orders.revision {
                         if let leg = stopped.leg {
-                            Button("Review stopped leg") {
+                            Button("Edit stopped leg") {
                                 if var edit = RouteDraft(state: state, catalog: catalog, planner: store.transferPlanner) {
                                     edit.review(leg)
                                     route = OrderRoute(current: edit)
                                     page = .route
                                 }
                             }
-                            .buttonStyle(StationKeyStyle(primary: true)).accessibilityIdentifier("orders.revise")
-                            Text("Recheck this leg at the current time. Later legs need fresh approval.").orderHint()
+                            .buttonStyle(StationKeyStyle()).accessibilityIdentifier("orders.revise")
+                            Text("Open the first held leg in the planner. Later legs are dropped from that draft.").orderHint()
                         } else if case .purchase(let buy) = stopped.instruction {
                             Button("Review limit buy") {
                                 revisedBuy = buy
@@ -356,6 +381,123 @@ struct OrderDesk: View {
                 }
                 DockRule()
             }
+        }
+    }
+}
+
+/// The unflown legs of a stopped route with the captain's own edits. Only
+/// an explicit approval turns this back into orders.
+struct RecoveryEdit {
+    let completed: Int
+    let total: Int
+    let changes: [RouteChange]
+    private(set) var legs: [ScheduledLeg]
+    private(set) var review: RouteReview
+    private(set) var repaired: [RouteChange] = []
+    private let planner: GameTransferPlanner
+    private let start: GameState
+    private let catalog: GameCatalog
+
+    init(_ recovery: RouteRecovery, planner: GameTransferPlanner, start: GameState, catalog: GameCatalog) {
+        completed = recovery.completed
+        total = recovery.total
+        changes = recovery.changes
+        legs = recovery.legs
+        review = recovery.review
+        self.planner = planner
+        self.start = start
+        self.catalog = catalog
+    }
+
+    mutating func apply(_ conflict: RouteConflict) {
+        legs = review.fixing(conflict)
+        review = planner.review(legs, from: start, catalog: catalog)
+    }
+
+    mutating func repair(_ change: RouteChange) {
+        guard legs.indices.contains(change.leg), change.repair(&legs[change.leg]) else { return }
+        repaired.append(change)
+        review = planner.review(legs, from: start, catalog: catalog)
+    }
+}
+
+/// Resume a stopped route at this berth: what changed, which limit would
+/// trip where, and one edit for each. Approval is a fresh authorization.
+private struct StoppedRoute: View {
+    @Binding var edit: RecoveryEdit
+    let catalog: GameCatalog
+    let paused: Bool
+    let approve: () -> Void
+    let discard: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            InstrumentLabel("Resume route · \(edit.legs.count) of \(edit.total) legs left", tone: PortPalette.keyLight)
+            if edit.completed > 0 {
+                Text("\(edit.completed) completed \(edit.completed == 1 ? "leg is" : "legs are") settled and will not run again.").orderHint()
+            }
+            ForEach(Array(edit.changes.enumerated()), id: \.offset) { _, change in
+                if !edit.repaired.contains(change) { changeRow(change) }
+            }
+            ForEach(Array(edit.legs.enumerated()), id: \.offset) { index, leg in
+                DockRule()
+                VStack(alignment: .leading, spacing: 5) {
+                    InstrumentLabel("Leg \(edit.completed + index + 1) · \(catalog.portName(leg.origin)) → \(catalog.portName(leg.destination))",
+                                    tone: PortPalette.secondaryInk)
+                    Text("\(GameTimeText.stamp(leg.departure)) · \(leg.burn.rawValue.capitalized) · \(leg.policyName)").orderHint()
+                    if let job = leg.offer { Text(job.lane.name).font(.callout.bold()) }
+                    if let cabin = leg.cabin { Text(cabin.seatLabel + " · " + cabin.baggageLabel).font(.callout.bold()) }
+                    ForEach(leg.purchases, id: \.item) { buy in
+                        Text("Buy \(buy.quantity) × \(catalog.good(buy.item)) up to \(buy.unitCeiling.credits) each").orderHint()
+                    }
+                    Text("\(leg.maximumSpend.credits) cap · \(leg.fuelReserve) fuel reserve · "
+                         + (leg.minimumSpotProceeds.map { "Sell extras ≥ \($0.credits)" } ?? "Keep extras")).orderHint()
+                    if let quote = edit.review.projections.indices.contains(index) ? edit.review.projections[index] : nil {
+                        AccountLine("Est. net", quote.net.netText, color: quote.net.netColor)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("orders.resume.leg.\(index)")
+                ForEach(Array(edit.review.conflicts(on: index).enumerated()), id: \.offset) { _, conflict in
+                    RouteConflictRow(conflict: conflict, catalog: catalog) { edit.apply(conflict) }
+                }
+            }
+            DockRule()
+            Button("\(paused ? "Queue" : "Approve") \(edit.legs.count) \(edit.legs.count == 1 ? "leg" : "legs") again", action: approve)
+                .buttonStyle(StationKeyStyle(primary: true))
+                .disabled(!edit.review.approvable)
+                .accessibilityIdentifier("orders.resume.approve")
+                .consoleHelp(edit.review.approvable ? "Authorize the remaining legs with these limits."
+                             : "Fix each flagged leg before approving.")
+            Text(edit.review.approvable
+                 ? "Each leg is checked again before any purchase or departure."
+                 : "A flagged leg would stop. Fix it here or edit the first leg in the planner.").orderHint()
+            Button("Close review", action: discard).buttonStyle(StationKeyStyle())
+        }
+    }
+
+    @ViewBuilder private func changeRow(_ change: RouteChange) -> some View {
+        let leg = "Leg \(edit.completed + change.leg + 1)"
+        switch change.kind {
+        case .departureMoved(let from, let to):
+            Label("\(leg) departure moved from \(GameTimeText.stamp(from)) to \(GameTimeText.stamp(to)).",
+                  systemImage: "clock.arrow.circlepath").font(.callout).foregroundStyle(PortPalette.brass)
+        case .termsChanged(let from, let to):
+            Label("\(leg) job terms changed · pays \(to.credits), was \(from.credits).", systemImage: "doc.badge.ellipsis")
+                .font(.callout).foregroundStyle(PortPalette.brass)
+        case .jobWithdrawn(let name):
+            Label("\(leg) · \(name) was withdrawn.", systemImage: "exclamationmark.triangle.fill")
+                .font(.callout).foregroundStyle(PortPalette.warning)
+            Button("Release the job and its purchase") { edit.repair(change) }.buttonStyle(StationKeyStyle())
+        case .cabinUnavailable:
+            Label("\(leg) passengers can no longer board this departure.", systemImage: "exclamationmark.triangle.fill")
+                .font(.callout).foregroundStyle(PortPalette.warning)
+            Button("Clear passengers") { edit.repair(change) }.buttonStyle(StationKeyStyle())
+        case .cargoAboard(let goods):
+            let list = goods.sorted { $0.key.rawValue < $1.key.rawValue }
+                .map { "\($0.value) × \(catalog.good($0.key))" }.joined(separator: ", ")
+            Label("Aboard: \(list). Sold only where a leg has an approved floor.", systemImage: "shippingbox")
+                .font(.callout).foregroundStyle(PortPalette.secondaryInk)
         }
     }
 }

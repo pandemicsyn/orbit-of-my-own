@@ -10,6 +10,10 @@ struct FlightOrderDesk: View {
     let paused: Bool
     let approve: (TradeInstruction) -> Void
 
+    /// The whole itinerary, requoted from the first port whenever a leg or
+    /// limit changes. Approval needs every conservative leg to clear.
+    @State private var review: RouteReview?
+
     private var step: RouteDraft { route.current }
     private var catalog: GameCatalog { step.catalog }
     private var leg: ScheduledLeg { step.leg }
@@ -25,6 +29,10 @@ struct FlightOrderDesk: View {
             }
             DockRule()
             footer
+        }
+        .onChange(of: route.instruction, initial: true) {
+            guard case .route(let legs) = route.instruction, let start = route.rows.first?.start else { return }
+            review = step.planner.review(legs, from: start, catalog: catalog)
         }
     }
 
@@ -70,6 +78,9 @@ struct FlightOrderDesk: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("orders.leg.\(index)")
+                ForEach(Array((review?.conflicts(on: index) ?? []).enumerated()), id: \.offset) { _, conflict in
+                    RouteConflictRow(conflict: conflict, catalog: catalog) { route.apply(conflict) }
+                }
                 DockRule()
             }
             HStack {
@@ -350,7 +361,8 @@ struct FlightOrderDesk: View {
     }
 
     private var footer: some View {
-        let pending = route.rows.contains { $0.limitWarning != nil }
+        let blocked = review.map { !$0.blocking.isEmpty } ?? false
+        let pending = blocked || route.rows.contains { $0.limitWarning != nil }
         return HStack(spacing: narrow ? 8 : 18) {
             VStack(alignment: .leading, spacing: 4) {
                 if forecast != nil {
@@ -367,7 +379,8 @@ struct FlightOrderDesk: View {
             }
             Spacer(minLength: 0)
             if !narrow {
-                Text(pending ? "Outside limits. Review the flagged terms."
+                Text(blocked ? "A leg would stop under its limits. Fix it or allow a wait."
+                     : pending ? "Outside limits. Review the flagged terms."
                      : paused ? "Queued until you resume. Pauses at the last port."
                         : "Pauses on completion. A stopped route returns to dock time.")
                     .orderHint().frame(maxWidth: 320, alignment: .leading)
@@ -378,13 +391,70 @@ struct FlightOrderDesk: View {
                 Text("\(paused ? "Queue" : "Approve") \(count) \(count == 1 ? "leg" : "legs")")
             }.buttonStyle(StationKeyStyle(primary: true, height: 46))
                 .frame(maxWidth: narrow ? 152 : 214)
-                .disabled(forecast == nil || step.issue != nil)
+                .disabled(forecast == nil || step.issue != nil || blocked)
                 .accessibilityIdentifier("orders.approve")
-                .consoleHelp(forecast == nil || step.issue != nil ? "Review the flagged leg before approving." :
+                .consoleHelp(forecast == nil || step.issue != nil || blocked ? "Review the flagged leg before approving." :
                                 "Authorize this itinerary and its spending limits, including while you’re away.")
         }
         .padding(.horizontal, narrow ? 12 : 20).padding(.vertical, 11)
         .background(PortPalette.instrument)
+    }
+}
+
+/// One limit that today's quotes would trip, with the port where the order
+/// would stop or wait and the single edit that clears it.
+struct RouteConflictRow: View {
+    let conflict: RouteConflict
+    let catalog: GameCatalog
+    let fix: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Label(problem, systemImage: conflict.blocking ? "exclamationmark.triangle.fill" : "clock.arrow.circlepath")
+                .font(.callout).foregroundStyle(conflict.blocking ? PortPalette.warning : PortPalette.instrumentBlue)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(outcome).orderHint()
+            if let action {
+                Button(action, action: fix)
+                    .buttonStyle(StationKeyStyle())
+                    .accessibilityIdentifier("orders.fix.\(conflict.leg)")
+                    .consoleHelp("Change only this limit. The load, timing and other legs stay as quoted.")
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var problem: String {
+        switch conflict.limit {
+        case .spendCap(let required, let approved):
+            "Cargo and fuel \(required.credits), over the \(approved.credits) cap"
+        case .unitCeiling(let item, let quoted, let approved):
+            "\(catalog.good(item)) last unit \(quoted.credits), above the \(approved.credits) ceiling"
+        case .saleFloor(let expected, let approved):
+            "Arrival bids \(expected.credits), below the \(approved.credits) floor"
+        case .backup(let message), .unavailable(let message):
+            message
+        }
+    }
+
+    private var outcome: String {
+        let port = catalog.portName(conflict.port)
+        if case .unavailable = conflict.limit { return "Leg \(conflict.leg + 1) can’t be quoted from \(port) as set." }
+        return switch conflict.outcome {
+        case .stops: "Leg \(conflict.leg + 1) would stop at \(port)."
+        case .waits(let days): "Leg \(conflict.leg + 1) waits up to \(days) days at \(port), as approved."
+        case .usesBackup: "Leg \(conflict.leg + 1) uses the approved backup at \(port)."
+        }
+    }
+
+    private var action: String? {
+        guard conflict.blocking else { return nil }
+        return switch conflict.limit {
+        case .spendCap(let required, _): "Raise cap to \(required.credits)"
+        case .unitCeiling(_, let quoted, _): "Raise ceiling to \(quoted.credits)"
+        case .saleFloor(let expected, _): "Lower floor to \(expected.credits)"
+        case .backup, .unavailable: nil
+        }
     }
 }
 

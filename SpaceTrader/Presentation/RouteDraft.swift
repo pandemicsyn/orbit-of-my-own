@@ -203,6 +203,15 @@ struct RouteDraft {
         pinned.insert(.sale)
         leg.minimumSpotProceeds = value
     }
+    /// Correct one named limit in place. The load, timing and quote stay,
+    /// and the corrected limit no longer follows later quote changes.
+    mutating func apply(_ conflict: RouteConflict) {
+        var edited = leg
+        guard conflict.fix(&edited) else { return }
+        leg = edited
+        pinned = [.unit, .spend, .sale]
+    }
+
     mutating func setCeiling(_ value: Int) {
         pinned.insert(.unit)
         if !leg.purchases.isEmpty { leg.purchases[0].unitCeiling = value }
@@ -340,5 +349,14 @@ struct OrderRoute {
 
     mutating func remove() {
         if let step = previous.popLast() { current = step }
+    }
+
+    /// Fix a limit on any leg without rebuilding the legs after it.
+    mutating func apply(_ conflict: RouteConflict) {
+        if previous.indices.contains(conflict.leg) {
+            previous[conflict.leg].apply(conflict)
+        } else if conflict.leg == previous.count {
+            current.apply(conflict)
+        }
     }
 }
