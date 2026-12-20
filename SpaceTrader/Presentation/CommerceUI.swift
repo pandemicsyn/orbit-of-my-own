@@ -380,3 +380,25 @@ struct CargoName: View {
         }
     }
 }
+
+/// Why a public buyer moved base pay when this job was posted. The terms
+/// are fixed once signed, so a receipt shows the same reasons as the board.
+struct MarketRateNotes: View {
+    let offer: FreightOffer
+    let catalog: GameCatalog
+    /// A receipt explains the paid rate without forward-looking dates.
+    var settled = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            let change = offer.demandAdjustment
+            Text("\(offer.demandTitle ?? "Market rate") · \(change.netText) in base pay")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(change > 0 ? PortPalette.good : PortPalette.warning)
+            ForEach(offer.demandNotes(in: catalog, settled: settled), id: \.self) { note in
+                Text(note).font(.caption).foregroundStyle(PortPalette.secondaryInk)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

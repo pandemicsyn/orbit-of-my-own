@@ -214,6 +214,9 @@ struct VoyageLedgerView: View {
                     Text("\(order.premiumDescription) · \(order.rateBonus.credits) included in base pay")
                         .font(.callout).foregroundStyle(PortPalette.good)
                 }
+                if order.demand != nil {
+                    MarketRateNotes(offer: order, catalog: dock.catalog, settled: true)
+                }
             }
             if let news = receipt.marketNews {
                 Label(news.joined(separator: "  ·  "), systemImage: "waveform")

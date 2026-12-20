@@ -385,6 +385,9 @@ struct FreightJobsView: View {
                     } else if offer.rateBonus > 0 {
                         InstrumentLabel("Preferred rate", tone: PortPalette.good)
                     }
+                    if let market = offer.demandTitle {
+                        InstrumentLabel(market, tone: offer.demandAdjustment > 0 ? PortPalette.good : PortPalette.warning)
+                    }
                     if offer.eventID != nil { InstrumentLabel("Wire job", tone: PortPalette.keyLight) }
                     Text(dock.catalog.portName(offer.destination))
                         .font(.system(size: 17, weight: .bold))
@@ -471,6 +474,9 @@ struct FreightJobsView: View {
             } else if offer.rateBonus > 0 {
                 Text("\(offer.premiumDescription) · \(offer.rateBonus.credits) included in base pay")
                     .font(.callout).foregroundStyle(PortPalette.good)
+            }
+            if offer.demand != nil {
+                MarketRateNotes(offer: offer, catalog: dock.catalog)
             }
             if let project = dock.store.works.first(where: { report in
                 report.plan.lanes.contains { $0.id == lane.id }

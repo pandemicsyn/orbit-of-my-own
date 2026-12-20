@@ -28,6 +28,7 @@ extension GameState {
             if let registry = catalog.registry {
                 try captain?.delivered(order, at: currentTime, repaired: (receipt.response?.daysSaved ?? 0) > 0, registry: registry)
             }
+            if receipt.deliveryPayment > 0 { recordPublicDelivery(order, catalog: catalog) }
             ledger.completedJobs = try checkedCredits(Int128(ledger.completedJobs) + 1)
         }
         try ledger.recordPassengers(receipt)

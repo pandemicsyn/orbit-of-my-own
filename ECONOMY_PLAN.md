@@ -105,6 +105,33 @@ Unload cargo you want to handle personally, then open **Orders → Standing**. S
 **Beta 18 sample.** Six captain backgrounds with seed 31 used a 50-flight maximum, 20 cr minimum net, 6,000 cr spending limit, 200 cr cash reserve, two units of fuel in reserve, 30 days of waiting and optional service. Over 14 real days at Long run, five captains using mixed work and balanced ranking completed 50 flights. The sixth was still trading after 40. Market-only runs across the three rankings reached a median of five flights. A restrictive mandate can leave a ship waiting for instructions.
 
 
+## Competing for public freight
+
+Public buyers don't pay the same rate forever. Each board posting starts from the lane's catalog rate and can move for three reasons. The [rules](Packages/SpaceTraderKit/Sources/GameCore/FreightDemand.swift) read only the captain's paid arrivals, the world seed and the clock, so a foreground arrival, a standing order and an offline return post the same terms.
+
+- **Recent supply.** A paid public delivery covers part of that buyer's backlog, meaning one destination warehouse and the good it asked for. Its next posting pays 10% less base pay per recent shipment, counting up to four. The buyer uses one shipment every 75 days.
+- **Route competition.** Independent haulers follow the traffic. Each recent run between the same two ports, in either direction, takes another 8% off public work on that pair, up to five runs. Rivals drift away at one run per 60 days.
+- **The carrier season.** Every 120 days from the license date, each buyer draws its season from the world seed. A quarter of buyers lose their contract to a rival convoy and pay 20% less. A quarter have a regular carrier laid up and pay 25% more. The first season is always calm, so the opening jobs keep their published terms.
+
+Work that needs special equipment feels half of the supply and route pressure, and rival convoys never take it. The total never moves base pay below −55% or above +40%. Early and priority bonuses, guest fares and personal premiums are unchanged. Private commissions, Wire calls, works deliveries, settlement construction and plant contracts keep their authored terms.
+
+**What the captain sees.** Jobs marks an adjusted posting **Market rate −28%** or **Short of carriers +25%**. The detail lists each cause, its share, any season's end date and the day the buyer and route return to full rate without further deliveries. A signed or planned job freezes the posted terms, and its receipt keeps the reasons without the dates the delivery has since overtaken. A save from before this change keeps its board until the next posting. Earlier deliveries never count, and its seasons begin at that posting. A career without a world seed shares one season rotation. On reload, market terms are accepted only on public work, and a rate above catalog must match the shortage this world drew for that buyer at posting.
+
+**What changes in play.** A short circuit like Ceres–Vesta still pays and keeps an explicit two-port line running, but less with every repeated run. Another buyer, a shortage or the return of a rested route can then pay more. Specialist hulls keep more of their premium. Spot cargo, optional extra goods and the market's own prices are unaffected.
+
+**Measured.** `EconomyReport --routes` repeats the beta 22 survey. Each run signs one of the six backgrounds in worlds 1, 17, 31 and 104, sells the opening cargo at Ceres and approves the desk's mixed standing order for 12 unrestricted legs. Limits are a spending cap of max(500, ¾ of cash), a reserve of min(5,000, ⅕ of cash), two units of fuel and a 50 cr floor. `--demand off` reproduces the earlier catalog rates.
+
+| Priority | Ceres–Vesta only, before | After | Ports per run, before → after | Net per day, before → after | Wallet growth, before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mix | 20 / 24 | 0 / 24 | 2.50 → 4.54 | 28.7 → 22.2 cr | 7.80× → 8.96× |
+| Per flight | 12 / 24 | 3 / 24 | 3.17 → 4.25 | 20.2 → 18.4 cr | 9.92× → 10.41× |
+| Per day | 24 / 24 | 6 / 24 | 2.00 → 2.96 | 32.5 → 23.3 cr | 7.65× → 6.49× |
+| All 72 | 56 / 72 | 9 / 72 | 2.56 → 3.92 | 25.2 → 20.6 cr | 8.46× → 8.62× |
+
+Ceres–Vesta fell from 84% to 57% of all legs. Titan–Neptune carries 18%, Callisto–Titan 10% and Mars–Vesta 6%. No other pair exceeds 2%. Two Petrel runs stopped after 11 legs at Mercury when no load fit the line's original spending cap. An explicit Ceres–Vesta line still completes all 12 legs with every background and keeps about four fifths of its former net. Over 40 legs it completes all 2,880 and keeps 76%: 2.24 against 2.93 million cr, 14.0 against 18.7 cr per day. A line that repeats one lane each way is the worst case. Both buyers and the route reach the −55% floor, and the Earth–Mars passenger shuttle in `MerchantCareerTests` needs 158–179 legs instead of 42–73 to fund the same ship. Over 40 legs (`--trips 40`), 0 of 72 runs stay on Ceres–Vesta, against 16 before, visiting 5.1 ports instead of 3.5. Net rises from 3.39 to 3.78 million cr, though per day it falls from 18.0 to 16.5 cr. Five runs stop early instead of three; each ends at an inner port with no load inside the cap it started with.
+
+Ship purchase times (`--progression --worlds 3`, median hours of mixed play with stops, before → after) change little, and the gas Leviathan comes sooner. Freight: Gantry 6.2 → 6.0, Massif 20.3 → 20.1. Gas: Narwhal 7.4 → 7.4, Leviathan 22.6 → 20.9. Passenger: Manta 1.1 → 1.1, Leviathan 15.7 → 16.0. Courier: Caravel 1.0 → 1.0. Use `--rows` for each leg, `--menu` for the best load to every port at each stop, `--line ceres,vesta` for a fixed line and `--demand routePercent=6,...` to compare tuning.
+
 ## Trading while away
 
 Open **Orders** (⌘O) to [schedule a trip](BUILDING.md#scheduled-trading-checks), or take the current proposal from **Plan flight → Schedule route**. The flight plan uses the ship you’re aboard. It can wait for an efficient window, buy cargo and fuel, deliver a signed load and repeat for up to three legs. A planned job has no reserved buyer until departure. Forecasts include published news only.

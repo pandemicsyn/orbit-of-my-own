@@ -186,6 +186,9 @@ public struct GameCatalog: Codable, Equatable, Sendable {
     public package(set) var firstRegistration: ShipID?
     public package(set) var starts: [CaptainOrigin: CareerStart] = [:]
     public package(set) var projects: [StationID: StationProject] = [:]
+    /// Market pricing for public freight. Nil posts every lane at its
+    /// catalog rate, as in fixtures and careers without a license.
+    public package(set) var freightDemand: FreightDemandRules?
 
     public init(
         commodities: [CommodityID: CommodityDefinition],

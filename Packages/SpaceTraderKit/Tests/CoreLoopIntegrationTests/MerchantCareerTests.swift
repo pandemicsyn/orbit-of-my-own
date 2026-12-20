@@ -65,9 +65,12 @@ private struct LicensedRun {
     }
 
     /// Earn the ship through real passenger work so the license, ledger,
-    /// standing, cash and the unfinished private commissions agree.
+    /// standing, cash and the unfinished private commissions agree. Only
+    /// one lane runs each way, so both buyers and the route sit at the
+    /// market-rate floor: 158 to 179 legs, against 42 to 73 at catalog
+    /// rates. The limit fails a further slowdown of this worst case.
     mutating func shuttle(to port: StationID, cash: Int) throws {
-        for _ in 0..<80 {
+        for _ in 0..<200 {
             if state.shipyardTripsRemaining == 0 && state.player.credits >= cash && state.player.currentStation == port { return }
             let job = state.player.currentStation == rules.earth ? "First rehearsal" : "Tug handover"
             try waitForJob(job)
@@ -280,7 +283,7 @@ extension MerchantCareerTests {
         let mail = try #require(courier.state.board.offers.first { $0.lane.name == "Arcadia dispatches" })
         let base = try #require(book.freightLanes.first { $0.id == mail.lane.id }).payment
         #expect(mail.rateBonus == base * 15 / 100)
-        #expect(mail.lane.payment == base + mail.rateBonus)
+        #expect(mail.lane.payment == base + mail.rateBonus + mail.demandAdjustment)
     }
 
     @Test func privatePostingExpiresButTheIntroductionSurvives() throws {

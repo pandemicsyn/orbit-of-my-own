@@ -153,6 +153,10 @@ do {
         try surveyOuter()
         exit(0)
     }
+    if CommandLine.arguments.contains("--routes") {
+        try surveyRoutes(RouteSurveyOptions(arguments: CommandLine.arguments))
+        exit(0)
+    }
     if CommandLine.arguments.contains("--standing") {
         try surveyStanding()
         exit(0)
