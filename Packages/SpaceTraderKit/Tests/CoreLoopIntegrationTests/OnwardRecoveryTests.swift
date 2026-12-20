@@ -853,7 +853,7 @@ struct OnwardRankingTests {
         let advice = desk.onward(using: desk.jobs, selling: selling)
         let ranked = advice.ranked(.perTrip, sell: true)
         let variant = try #require(ranked.first { $0.partialSale })
-        let full = try #require(advice.selling?.candidates.first { variant.sameDeparture(as: $0) })
+        let full = try #require(variant.replaces)
         #expect(variant.net > OnwardOption(full, sale: advice.sale, seats: 1).net)
         // The full-sale twin is replaced, and the order uses the variant's total.
         #expect(!ranked.contains { $0.plan == full })
@@ -862,6 +862,62 @@ struct OnwardRankingTests {
         #expect(zip(positive, positive.dropFirst()).allSatisfy { $0.net >= $1.net })
         let index = try #require(ranked.firstIndex { $0.partialSale })
         #expect(ranked[..<index].allSatisfy { $0.net >= variant.net })
+    }
+
+    @Test func eachSpareCargoChoiceKeepsItsOwnRetainedVariant() throws {
+        var (game, _) = try fullPipitAtVesta()
+        // The same hold and berth in a Petrel: one private berth, twenty units.
+        let pipit = try #require(game.state.player.boardedShip)
+        let model = try #require(game.catalog.hulls[ShipHullID(rawValue: "hull.petrel")])
+        var petrel = model.stockShip(id: pipit.id, serial: 1)
+        petrel.lots = pipit.lots
+        petrel.fuel = min(pipit.fuel, petrel.fuelCapacity)
+        game.state.player.ownedShips[pipit.id] = petrel
+        #expect(model.passengerSeats == 1 && model.hold == 20)
+        // The preview sells the crate and four drums. Two drums stay aboard
+        // as spare goods, so every job is priced to keep them or sell them.
+        var sold = game
+        try sold.send(.sell(commodity: machinery, quantity: 1, station: vesta, ship: sold.ship))
+        try sold.send(.sell(commodity: water, quantity: 4, station: vesta, ship: sold.ship))
+        #expect(sold.state.player.boardedShip?.cargo == [water: 2])
+        let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner)
+        let selling = FreightDesk(state: sold.state, catalog: game.catalog, planner: planner)
+        let advice = desk.onward(using: desk.jobs, selling: selling)
+        let candidates = try #require(advice.selling?.candidates)
+        // The Ceres machinery job with Mira, once per spare choice, same departure.
+        let pairs = candidates.filter { $0.offer?.commodity == machinery && $0.cabin != nil && $0.spareCargo == .keep }
+            .compactMap { keep -> (LoadPlan, LoadPlan)? in
+                guard let sell = candidates.first(where: {
+                    $0.offer == keep.offer && $0.cabin == keep.cabin && $0.spareCargo == .sell &&
+                        $0.forecast.quote.burnProfile == keep.forecast.quote.burnProfile &&
+                        $0.forecast.quote.departureElapsedSeconds == keep.forecast.quote.departureElapsedSeconds
+                }) else { return nil }
+                return (keep, sell)
+            }
+        #expect(!pairs.isEmpty)
+        var both = 0
+        for (keep, sell) in pairs {
+            let keptOption = advice.option(keep, afterSale: true), soldOption = advice.option(sell, afterSale: true)
+            // Each direction gets its own choice back, never the other's.
+            #expect(keptOption.plan.spareCargo == .keep && soldOption.plan.spareCargo == .sell)
+            #expect(keptOption.replaces == nil || keptOption.replaces == keep)
+            #expect(soldOption.replaces == nil || soldOption.replaces == sell)
+            if keptOption.partialSale && soldOption.partialSale {
+                both += 1
+                #expect(keptOption.plan != soldOption.plan && keptOption.net != soldOption.net)
+                #expect(keptOption.retained == [machinery: 1] && soldOption.retained == [machinery: 1])
+            }
+        }
+        #expect(both > 0)
+        for variant in advice.retained {
+            let source = try #require(variant.replaces)
+            #expect(variant.sameDeparture(as: source) && variant.plan.spareCargo == source.spareCargo)
+        }
+        // No outcome is listed twice.
+        let ranked = advice.ranked(.perTrip, sell: true)
+        for (index, option) in ranked.enumerated() {
+            #expect(!ranked[(index + 1)...].contains { $0.plan == option.plan && $0.sale == option.sale })
+        }
     }
 
     @Test func aRetainedVariantKeepsItsPartiesDepartureAndBurnAndNeverSellsMore() throws {
@@ -878,7 +934,7 @@ struct OnwardRankingTests {
         // The job and Mira together: keeping the crate must not drop her.
         #expect(variants.contains { $0.work == .mixed && $0.plan.cabin != nil })
         for variant in variants {
-            let full = try #require(advice.selling?.candidates.first { variant.sameDeparture(as: $0) })
+            let full = try #require(variant.replaces)
             #expect(variant.plan.cabin == full.cabin && variant.plan.offer == full.offer)
             #expect(variant.plan.forecast.quote.burnProfile == full.forecast.quote.burnProfile)
             #expect(variant.plan.forecast.quote.departureElapsedSeconds == full.forecast.quote.departureElapsedSeconds)

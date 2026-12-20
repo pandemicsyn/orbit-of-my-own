@@ -6,7 +6,10 @@ public enum TradePriority: String, Codable, CaseIterable, Sendable {
 
 public extension LoadPlan {
     var isSpot: Bool { offer == nil && cabin == nil }
-    var readyToBook: Bool { waitSeconds == 0 || cabin != nil }
+    /// Bookable now. A cabin-only departure's seats can be reserved for a
+    /// later shift. A job, alone or with parties, is only signed at launch,
+    /// so a waiting departure with a job is not ready until then.
+    var readyToBook: Bool { waitSeconds == 0 || (cabin != nil && offer == nil) }
     var outlay: Int { cost + forecast.topUpCost }
 }
 
