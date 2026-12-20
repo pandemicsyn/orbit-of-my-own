@@ -37,6 +37,9 @@ struct RouteDraft {
     private var pinned = Set<Limit>()
     /// Set only when the captain chose to sell or keep extras.
     private var saleChoice: Bool?
+    /// The shared plan's limits. A limit this leg can't show, such as a
+    /// unit ceiling with nothing to buy, is kept as the captain set it.
+    private var carried = VoyageDraft.Limits()
 
     init?(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner, intent: PlannerIntent? = nil) {
         guard let port = state.player.currentStation, !state.isTravelling, let ship = state.player.boardedShip,
@@ -218,8 +221,10 @@ struct RouteDraft {
     var captainLimits: VoyageDraft.Limits {
         VoyageDraft.Limits(
             maximumSpend: pinned.contains(.spend) ? leg.maximumSpend : nil,
-            unitCeiling: pinned.contains(.unit) ? leg.purchases.first?.unitCeiling : nil,
-            saleFloor: pinned.contains(.sale) ? leg.minimumSpotProceeds : nil,
+            unitCeiling: leg.purchases.isEmpty ? carried.unitCeiling
+                : pinned.contains(.unit) ? leg.purchases.first?.unitCeiling : nil,
+            saleFloor: leg.minimumSpotProceeds == nil ? carried.saleFloor
+                : pinned.contains(.sale) ? leg.minimumSpotProceeds : nil,
             sellExtras: saleChoice
         )
     }
@@ -252,6 +257,7 @@ struct RouteDraft {
                                  unitCeiling: draft.limits.unitCeiling ?? goods.quotedUnit)
         }
         leg.fuelReserve = draft.fuelReserve
+        carried = draft.limits
         if let spend = draft.limits.maximumSpend { leg.maximumSpend = spend; pinned.insert(.spend) }
         if draft.limits.unitCeiling != nil, !leg.purchases.isEmpty { pinned.insert(.unit) }
         if let sell = draft.limits.sellExtras {
@@ -323,6 +329,7 @@ struct RouteDraft {
 
     mutating func matchQuote() {
         pinned.removeAll()
+        carried = VoyageDraft.Limits()
         refreshDefaults()
     }
 

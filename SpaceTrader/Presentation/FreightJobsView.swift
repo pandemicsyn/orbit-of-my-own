@@ -585,6 +585,20 @@ struct FreightJobsView: View {
             }
             .lineLimit(1).minimumScaleFactor(0.8)
             .accessibilityIdentifier("job.planState")
+        } else if let ship = dock.state.player.boardedShip, ship.cargo[offer.commodity, default: 0] >= offer.quantity,
+                  dock.store.voyageDraft?.hasWork == true {
+            // Loaded for this job, but the plan holds other work. Adding
+            // it asks the captain first, never replaces the plan here.
+            HStack(spacing: 8) {
+                InstrumentLabel("Loaded · not in your plan", tone: PortPalette.brass)
+                Spacer(minLength: 2)
+                Button("Review flight") { dock.plan(PlannerIntent(destination: offer.destination, job: offer)) }
+                    .buttonStyle(.console).font(.callout.bold()).foregroundStyle(PortPalette.brass)
+                    .accessibilityIdentifier("job.reviewPlan")
+                    .consoleHelp("Open Flight to keep your plan, replace it or add \(dock.catalog.portName(offer.destination)) as a stop.")
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .accessibilityIdentifier("job.planState")
         }
     }
 

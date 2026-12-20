@@ -162,9 +162,17 @@ struct VoyageChoice: Equatable, Identifiable {
 
     var options: [Option] {
         switch kind {
-        case .destination: [.keep, .replace, .stopFirst, .stopAfter]
-        case .sameStop, .stale: [.keep, .replace]
+        case .destination where !exclusive: [.keep, .replace, .stopFirst, .stopAfter]
+        case .destination, .sameStop, .stale: [.keep, .replace]
         }
+    }
+
+    /// The plan holds one passenger party and one proposed load. A request
+    /// for another can't join as an extra stop without replacing it.
+    var exclusive: Bool {
+        if let cabin = request.cabin, let planned = current.cabin, planned != cabin { return true }
+        if let buy = request.purchase, current.goods.contains(where: { $0.item != buy.commodity }) { return true }
+        return false
     }
 
     /// The work the replace option would remove. Shown before it happens.
@@ -251,7 +259,8 @@ extension VoyageDraft {
             VoyageProposal.choose(VoyageChoice(id: UUID(), kind: kind, ship: ship, port: port, request: request,
                                                target: target ?? current.destination ?? port, current: current, held: held))
         }
-        guard let current, current.ship == ship, current.hasWork else {
+        // A route with several stops is the captain's work too.
+        guard let current, current.ship == ship, current.hasWork || (current.origin == port && current.stops.count > 1) else {
             return .applied(VoyageDraft(ship: ship, origin: port, request: request, previous: current, held: held, at: time))
         }
         if current.origin != port { return choice(.stale, current) }
@@ -329,6 +338,13 @@ extension VoyageDraft {
     mutating func acceptTerms(_ live: FreightOffer) {
         guard let index = jobs.firstIndex(where: { $0.id == live.id }) else { return }
         jobs[index] = live
+    }
+
+    /// An empty plan at a port that keeps only the captain's settings.
+    func settingsOnly(at port: StationID, time: GameTime) -> VoyageDraft {
+        var next = VoyageDraft(ship: ship, origin: port, burn: burn, fuelReserve: fuelReserve, limits: limits, drafted: time)
+        next.response = response
+        return next
     }
 
     mutating func touch(_ time: GameTime) {

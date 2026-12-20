@@ -51,6 +51,8 @@ struct VoyagePlanPanel: View {
     let store: GameStore
     let review: VoyageReview
     var compact = false
+    /// A stop whose removal would drop planned work, awaiting confirmation.
+    @State private var removing: StationID?
 
     private var draft: VoyageDraft { review.draft }
     private var catalog: GameCatalog { store.catalog }
@@ -100,6 +102,14 @@ struct VoyagePlanPanel: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("voyage.plan")
+            .confirmationDialog(removing.map { "Remove \(catalog.portName($0))?" } ?? "", isPresented: Binding(
+                get: { removing != nil }, set: { if !$0 { removing = nil } }
+            ), titleVisibility: .visible, presenting: removing) { port in
+                Button(removalLabel(port), role: .destructive) { edit { $0.removeStop(port) } }
+                Button("Keep \(catalog.portName(port))", role: .cancel) {}
+            } message: { _ in
+                Text("Nothing has been bought or signed. Cargo aboard stays aboard.")
+            }
         }
     }
 
@@ -107,10 +117,10 @@ struct VoyagePlanPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(VoyageReview.Conflict.elsewhere(draft.origin).message(catalog))
                 .font(.callout).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
-            Button("Clear the \(catalog.portName(draft.origin)) plan") { store.voyage.discard(draft.ship) }
+            Button("Clear the \(catalog.portName(draft.origin)) plan") { store.voyage.discard(draft.ship, in: store.state) }
                 .buttonStyle(StationKeyStyle(height: 36))
                 .accessibilityIdentifier("voyage.clearStale")
-                .consoleHelp("Remove the old plan. Your limits and reserve carry into the next plan here.")
+                .consoleHelp("Remove the old route and its work. Your burn, reserve and limits carry into the next plan here.")
         }
     }
 
@@ -131,13 +141,13 @@ struct VoyagePlanPanel: View {
                 }
                 if draft.stops.count > 1 || (jobs.isEmpty && party == nil) {
                     Button {
-                        edit { $0.removeStop(port) }
+                        if jobs.isEmpty && party == nil { edit { $0.removeStop(port) } } else { removing = port }
                     } label: {
                         Image(systemName: "xmark.circle").frame(width: 26, height: 26).contentShape(Rectangle())
                     }
                     .buttonStyle(.console).foregroundStyle(PortPalette.secondaryInk)
-                    .accessibilityLabel(removalLabel(port, jobs: jobs.count, party: party != nil))
-                    .consoleHelp(removalLabel(port, jobs: jobs.count, party: party != nil))
+                    .accessibilityLabel(removalLabel(port))
+                    .consoleHelp(removalLabel(port))
                 }
             }
             .lineLimit(1).minimumScaleFactor(0.8)
@@ -146,7 +156,9 @@ struct VoyagePlanPanel: View {
         }
     }
 
-    private func removalLabel(_ port: StationID, jobs: Int, party: Bool) -> String {
+    private func removalLabel(_ port: StationID) -> String {
+        let jobs = draft.jobs.filter { $0.destination == port }.count
+        let party = draft.cabin?.destination == port
         var dropped: [String] = []
         if jobs > 0 { dropped.append(jobs == 1 ? "its job" : "\(jobs) jobs") }
         if party { dropped.append("its passengers") }
@@ -332,8 +344,10 @@ private struct VoyageChoiceDialog: ViewModifier {
         ), titleVisibility: .visible, presenting: current) { choice in
             ForEach(choice.options.filter { $0 != .keep }) { option in
                 Button(label(option, choice), role: option == .replace ? .destructive : nil) {
-                    store.voyage.resolve(choice, option, in: store.state)
+                    // If the plan changed meanwhile, ask again with the new plan.
+                    let next = store.voyage.resolve(choice, option, in: store.state)
                     self.choice = nil
+                    if let next { DispatchQueue.main.async { self.choice = next } }
                 }
             }
             Button(label(.keep, choice), role: .cancel) { self.choice = nil }
@@ -375,8 +389,11 @@ private struct VoyageChoiceDialog: ViewModifier {
         var work: [String] = plan.jobs.map { "\($0.lane.name) (\($0.quantity) × \(catalog.good($0.commodity)) to \(catalog.portName($0.destination)))" }
         if let cabin = plan.cabin { work.append("\(cabin.seatLabel) to \(catalog.portName(cabin.destination))") }
         work += plan.goods.map { "\($0.quantity) × \(catalog.good($0.item)) proposed, not bought" }
-        let listed = work.isEmpty ? "No work is planned." : "Planned: " + work.joined(separator: "; ") + "."
+        let route = plan.stops.map { catalog.portName($0) }.joined(separator: " → ")
+        let listed = work.isEmpty ? "Planned route: \(route)." : "Planned: " + work.joined(separator: "; ") + "."
         switch choice.kind {
+        case .destination where choice.exclusive:
+            return listed + " A plan holds one passenger party and one proposed load, so this one can only replace it. Nothing has been bought or signed."
         case .destination:
             return listed + " Nothing has been bought or signed. Through delivery on a multi-stop route isn’t available yet, so a job only signs on a direct leg to its port."
         case .sameStop:

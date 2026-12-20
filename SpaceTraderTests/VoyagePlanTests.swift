@@ -287,6 +287,136 @@ struct VoyagePlanTests {
         #expect(store.voyageDraft?.jobs == [job.offer], "The plan keeps the job until the captain removes it")
     }
 
+    // MARK: Review follow-ups
+
+    /// One party per plan: a party for another port can't ride along as an
+    /// extra stop, so the only choices are keep or an itemized replace.
+    @Test func aPartyForAnotherPortCanOnlyReplaceThePlannedParty() throws {
+        let store = try career()
+        let offers = store.state.passengerOffers(catalog: store.catalog)
+        let now = store.state.currentTime
+        let gate = try #require(offers.first { $0.id == vesta })
+        let vestaParty = try #require(gate.parties.first { $0.baggage == 0 && $0.canBoard(at: now) })
+        var request = PlannerIntent(destination: vesta)
+        request.cabin = try #require(gate.reserving([vestaParty.id]))
+        #expect(store.voyage.propose(request, in: store.state) == nil)
+        let other = try #require(offers.first { $0.id != vesta && $0.parties.contains { $0.baggage == 0 && $0.canBoard(at: now) } })
+        let party = try #require(other.parties.first { $0.baggage == 0 && $0.canBoard(at: now) })
+        var second = PlannerIntent(destination: other.id)
+        second.cabin = try #require(other.reserving([party.id]))
+        let choice = try #require(store.voyage.propose(second, in: store.state))
+        #expect(choice.exclusive && choice.options == [.keep, .replace])
+        #expect(choice.dropped.cabin?.partyIDs == [vestaParty.id], "Replace names the party it drops")
+        #expect(store.voyageDraft?.cabin?.partyIDs == [vestaParty.id], "Nothing changes before the captain answers")
+    }
+
+    /// Orders can't show a unit ceiling without a purchase or a sale floor
+    /// without spot sales. Editing anything there keeps both.
+    @Test func ordersKeepLimitsTheFirstLegCannotShow() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let job = try vestaJob(store)
+        store.voyage.propose(PlannerIntent(job.plan), in: store.state)
+        store.voyage.update(ship, at: store.state.currentTime) {
+            $0.goods.removeAll()
+            $0.limits.unitCeiling = 30
+            $0.limits.saleFloor = 120
+            $0.fuelReserve = 2
+        }
+        let draft = try #require(store.voyageDraft)
+        var route = try #require(OrderRoute(state: store.state, catalog: store.catalog,
+                                            planner: store.transferPlanner, draft: draft))
+        #expect(route.current.leg.purchases.isEmpty && route.current.leg.minimumSpotProceeds == nil)
+        route.current.setBurn(.standard)
+        store.voyage.absorb(route, in: store.state)
+        let edited = try #require(store.voyageDraft)
+        #expect(edited.burn == .standard)
+        #expect(edited.limits.unitCeiling == 30 && edited.limits.saleFloor == 120 && edited.fuelReserve == 2)
+        route.current.matchQuote()
+        store.voyage.absorb(route, in: store.state)
+        #expect(store.voyageDraft?.limits.unitCeiling == nil, "Match quote is the explicit way to clear them")
+    }
+
+    /// Clearing a plan, or flying its last leg, drops the route and work
+    /// but keeps the captain's reserve and limits for the next plan.
+    @Test func clearingOrFinishingAPlanKeepsReserveAndLimits() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let job = try vestaJob(store)
+        store.voyage.propose(PlannerIntent(job.plan), in: store.state)
+        store.voyage.update(ship, at: store.state.currentTime) {
+            $0.fuelReserve = 3
+            $0.limits.maximumSpend = 800
+        }
+        store.voyage.discard(ship, in: store.state)
+        var cleared = try #require(store.voyageDraft)
+        #expect(cleared.stops.isEmpty && !cleared.hasWork)
+        #expect(cleared.fuelReserve == 3 && cleared.limits.maximumSpend == 800)
+        #expect(store.voyageReview()?.blocked == false)
+        #expect(store.voyage.propose(PlannerIntent(job.plan), in: store.state) == nil)
+        cleared = try #require(store.voyageDraft)
+        #expect(cleared.jobs == [job.offer] && cleared.fuelReserve == 3 && cleared.limits.maximumSpend == 800)
+        try #require(store.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
+        try depart(store, job.offer, burn: cleared.burn)
+        let after = try #require(store.voyage.draft(for: ship))
+        #expect(after.origin == vesta && after.stops.isEmpty && !after.hasWork)
+        #expect(after.fuelReserve == 3 && after.limits.maximumSpend == 800)
+    }
+
+    /// A route of several stops is planned work even before it carries any.
+    @Test func aRouteWithSeveralStopsAsksBeforeItIsReplaced() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        #expect(store.voyage.propose(PlannerIntent(destination: mars), in: store.state) == nil)
+        #expect(store.voyage.propose(PlannerIntent(destination: vesta), in: store.state) == nil, "One empty stop just moves")
+        store.voyage.update(ship, at: store.state.currentTime) { $0.stops = [vesta, mars] }
+        let earth = StationID(rawValue: "station.earth-luna-gateway")
+        let choice = try #require(store.voyage.propose(PlannerIntent(destination: earth), in: store.state))
+        #expect(choice.kind == .destination && choice.options.contains(.stopAfter))
+        #expect(store.voyageDraft?.stops == [vesta, mars])
+    }
+
+    /// Answers apply only to the plan they were asked about. A plan edited
+    /// in another window meanwhile gets the question again.
+    @Test func anAnswerToAnOutdatedQuestionAsksAgain() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let job = try vestaJob(store)
+        store.voyage.propose(PlannerIntent(job.plan), in: store.state)
+        let choice = try #require(store.voyage.propose(PlannerIntent(destination: mars), in: store.state))
+        store.voyage.update(ship, at: store.state.currentTime) { $0.fuelReserve = 5 }
+        let edited = try #require(store.voyageDraft)
+        let again = try #require(store.voyage.resolve(choice, .replace, in: store.state))
+        #expect(again.id != choice.id && again.current == edited)
+        #expect(store.voyageDraft == edited, "The outdated answer changed nothing")
+    }
+
+    /// Orders at a new port never overwrite a plan made elsewhere that still
+    /// holds work. The captain clears it from the plan card first.
+    @Test func ordersNeverOverwriteAPlanFromAnotherPort() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let job = try vestaJob(store)
+        store.voyage.propose(PlannerIntent(job.plan), in: store.state)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.origin = mars }
+        let stale = try #require(store.voyageDraft)
+        #expect(store.voyageReview()?.blocked == true)
+        let first = try #require(RouteDraft(state: store.state, catalog: store.catalog, planner: store.transferPlanner,
+                                            intent: PlannerIntent(destination: vesta)))
+        store.voyage.absorb(OrderRoute(current: first), in: store.state)
+        #expect(store.voyageDraft == stale)
+    }
+
+    private func depart(_ store: GameStore, _ offer: FreightOffer, burn: BurnProfile) throws {
+        let ship = try #require(store.state.player.activeShip)
+        if let quote = try? store.transferPlanner.quote(destination: offer.destination, burnProfile: burn, ship: ship,
+                                                       state: store.state, catalog: store.catalog),
+           quote.feasibility == .insufficientCurrentFuel, let fuel = store.state.player.boardedShip?.fuel {
+            try #require(store.send(.refuel(units: quote.fuelRequired - fuel, station: ceres, ship: ship)).wasAccepted)
+        }
+        try #require(store.send(.signAndDepart(offer: offer.id, burnProfile: burn, ship: ship)).wasAccepted)
+    }
+
     // MARK: Native views
 
     private func host(_ view: some View, width: CGFloat) -> NSHostingView<some View> {

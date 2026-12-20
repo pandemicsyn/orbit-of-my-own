@@ -34,13 +34,20 @@ final class VoyageDrafts {
         }
     }
 
-    /// Apply the captain's answer. A stale choice changes nothing.
-    func resolve(_ choice: VoyageChoice, _ option: VoyageChoice.Option, in state: GameState) {
-        guard drafts[choice.ship] == choice.current,
-              var next = try? choice.current.resolving(choice, option) else { return }
-        guard option != .keep else { return }
+    /// Apply the captain's answer. If the plan changed meanwhile, in another
+    /// window or by a purchase, the request is proposed again and any new
+    /// conflict comes back as a fresh choice. Nothing is applied blind.
+    @discardableResult
+    func resolve(_ choice: VoyageChoice, _ option: VoyageChoice.Option, in state: GameState) -> VoyageChoice? {
+        guard option != .keep else { return nil }
+        guard drafts[choice.ship] == choice.current else {
+            guard state.player.activeShip == choice.ship else { return nil }
+            return propose(choice.request, in: state)
+        }
+        guard var next = try? choice.current.resolving(choice, option) else { return nil }
         next.drafted = state.currentTime
         store(next)
+        return nil
     }
 
     /// Edit the draft for a ship. The closure sees the current draft.
@@ -51,19 +58,23 @@ final class VoyageDrafts {
         store(draft)
     }
 
-    /// Record the captain's edits in Orders for the ship's next legs.
+    /// Record the captain's edits in Orders for the ship's next legs. A
+    /// plan with work made at another port is never replaced from here:
+    /// the captain clears it explicitly first.
     func absorb(_ route: OrderRoute, in state: GameState) {
         guard let ship = state.player.activeShip, let port = state.player.currentStation, !state.isTravelling else { return }
+        if let stale = drafts[ship], stale.origin != port, stale.hasWork { return }
         var draft = drafts[ship].flatMap { $0.origin == port ? $0 : nil }
             ?? VoyageDraft(ship: ship, origin: port, request: PlannerIntent(), previous: drafts[ship], at: state.currentTime)
         draft.absorb(route, held: state.player.ownedShips[ship]?.cargo ?? [:], at: state.currentTime)
         store(draft)
     }
 
-    /// Explicit removal by the captain.
-    func discard(_ ship: ShipID) {
-        guard drafts.removeValue(forKey: ship) != nil else { return }
-        persist()
+    /// Explicit removal by the captain. The route and work go; the burn,
+    /// fuel reserve, limits and market response stay for the next plan.
+    func discard(_ ship: ShipID, in state: GameState) {
+        guard let old = drafts[ship] else { return }
+        store(old.settingsOnly(at: state.player.location(of: ship) ?? old.origin, time: state.currentTime))
     }
 
     private func store(_ draft: VoyageDraft) {
@@ -87,6 +98,14 @@ final class VoyageDrafts {
                 changed = true
                 continue
             }
+            // A plan without work from a port the ship has left is only a
+            // route. Move its settings to the ship's port so every desk
+            // can plan from here.
+            if !draft.hasWork, !state.isTravelling, let port = state.player.location(of: ship), port != draft.origin {
+                drafts[ship] = draft.settingsOnly(at: port, time: state.currentTime)
+                changed = true
+                continue
+            }
             // A proposed load bought from any desk is complete. Keep the
             // proposal only while units remain to buy.
             if state.player.location(of: ship) == draft.origin, !state.isTravelling,
@@ -106,7 +125,8 @@ final class VoyageDrafts {
             next.origin = flown.destination
             next.timing = .now
             next.drafted = flown.departedAt
-            drafts[ship] = next.stops.isEmpty ? nil : next
+            // The last leg flew. Keep the captain's reserve and limits.
+            drafts[ship] = next.stops.isEmpty ? next.settingsOnly(at: next.origin, time: next.drafted) : next
             changed = true
         }
         if changed { persist() }
