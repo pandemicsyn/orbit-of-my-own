@@ -768,8 +768,10 @@ struct HullTests {
             let body = try #require(catalog.bodies[destination.body])
             #expect(path.end == OrbitalPositionCalculator.position(for: body.orbit, atElapsedSeconds: journey.arrivesAt.elapsedSeconds))
             try run.arrive()
-            if !(try run.state.arrivalBids(catalog: catalog)).isEmpty {
-                try run.send(.sellArrivalCargo(journey: journey.id))
+            // Sell what the estimate planned to sell. Lots bid below cost stay aboard.
+            let planned = try #require(ArrivalReport(state: run.state, catalog: catalog)).defaultSelection
+            if let sale = ArrivalSale(state: run.state, selecting: planned, catalog: catalog)?.command {
+                try run.send(sale)
             }
             #expect(run.state.dockedReceipt?.realizedNet == estimate.net)
         }

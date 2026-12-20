@@ -308,7 +308,8 @@ private extension GameState {
                 let leg = ScheduledLeg(origin: seller.0, destination: target, burn: .economy,
                                        departure: date, latestDeparture: date,
                                        purchases: [.init(item: item, quantity: units, unitCeiling: budget)],
-                                       maximumSpend: budget, minimumSpotProceeds: 0)
+                                       maximumSpend: budget, minimumSpotProceeds: 0,
+                                       disposal: CargoDisposal(selling: [item: units]))
                 guard let trip = try? planner.project(leg, from: copy, catalog: catalog) else { return nil }
                 return trip.benchmark(model, planner: planner, catalog: catalog)
             }

@@ -11,6 +11,9 @@ public struct VoyageForecast: Equatable, Sendable {
     // Reuse the projected buyer's stock for marginal sizing. This is a
     // transient market snapshot, never a price guarantee on a signed flight.
     let singleSpotListing: MarketListing?
+    /// Bids for the free cargo this plan keeps aboard, at the same projected
+    /// warehouse. A hypothetical figure: never part of `net`.
+    public let keptBids: [CargoSale]
     public var net: Int { manifest.forecastNet }
     public var ratePerDay: Double { Double(net) * Double(CoreLoopCommandHandler.gameDaySeconds) / Double(elapsedSeconds) }
     public var unsold: Int { manifest.quantity - manifest.forecastQuantity }
@@ -66,26 +69,43 @@ struct SpotArrival: Hashable {
 
 public extension GameState {
     func arrivalBids(catalog: GameCatalog) throws -> [CargoSale] {
+        try arrivalBids(selecting: nil, catalog: catalog)
+    }
+
+    /// Live bids for the selected units of the docked arrival's own cargo,
+    /// priced on the FIFO lots that would actually leave the hold. Nil
+    /// quotes everything still aboard. Reading a bid never books a sale.
+    func arrivalBids(selecting selection: CargoDisposal?, catalog: GameCatalog) throws -> [CargoSale] {
         guard let last = dockedReceipt, last.journey.destination == player.currentStation,
               let market = markets[last.journey.destination] else { return [] }
         let ship = try dockedShip(last.journey.ship, at: last.journey.destination)
-        return try market.spotSales(from: ship, upTo: last.remaining, catalog: catalog)
+        let units = selection.map { $0.limited(to: last.remaining).units } ?? last.remaining
+        return try market.spotSales(from: ship, upTo: units, catalog: catalog)
     }
 
     /// The same loaded ship for "now" and "wait". A lapsed offer yields a
     /// labelled spot projection. A signing command must reject that projection.
+    /// `keepCargo` keeps every free unit aboard. Otherwise the standard
+    /// policy applies: a cabin flight keeps its hold, and any other flight
+    /// offers only goods whose bid covers their cost. Losing lots stay aboard.
     func forecast(
         _ quote: TransferQuote, catalog: GameCatalog, offer: FreightOffer? = nil, cabin: CabinReservation? = nil,
         keepCargo: Bool = false
     ) throws -> VoyageForecast {
+        try forecast(quote, catalog: catalog, offer: offer, cabin: cabin, sale: keepCargo ? .keep : .standard)
+    }
+
+    func forecast(
+        _ quote: TransferQuote, catalog: GameCatalog, offer: FreightOffer? = nil, cabin: CabinReservation? = nil,
+        sale: CargoSalePolicy
+    ) throws -> VoyageForecast {
         var arrivals: [SpotArrival: MarketState]?
-        return try forecast(quote, catalog: catalog, offer: offer, cabin: cabin, keepCargo: keepCargo,
-                            spotArrivals: &arrivals)
+        return try forecast(quote, catalog: catalog, offer: offer, cabin: cabin, sale: sale, spotArrivals: &arrivals)
     }
 
     internal func forecast(
         _ quote: TransferQuote, catalog: GameCatalog, offer: FreightOffer?, cabin: CabinReservation? = nil,
-        keepCargo: Bool = false, spotArrivals: inout [SpotArrival: MarketState]?
+        sale: CargoSalePolicy, spotArrivals: inout [SpotArrival: MarketState]?
     ) throws -> VoyageForecast {
         let departure = GameTime(elapsedSeconds: quote.departureElapsedSeconds)
         let arrival = GameTime(elapsedSeconds: quote.arrivalElapsedSeconds)
@@ -114,19 +134,46 @@ public extension GameState {
         var issue: CommandRejection?
         var singleSpotListing: MarketListing?
         var sales: [CargoSale] = []
-        // A passenger-only flight leaves the destination warehouse untouched.
-        if !keepCargo || offer != nil {
+        var keptBids: [CargoSale] = []
+        var keepsCargo = sale == .keep && !cargo.isEmpty
+        // A flight that keeps its whole hold and signs no job leaves the
+        // destination warehouse untouched. Otherwise kept goods are priced, never sold.
+        if offer != nil || (sale != .keep && !cargo.isEmpty) {
             let buyer = try projectedBuyer(at: target, from: origin, departure: departure, arrival: arrival,
                                            offer: offer, catalog: catalog, spotArrivals: &spotArrivals)
             var warehouse = buyer.market
             contract = buyer.contract
             issue = buyer.issue
             if let delivery = try warehouse.deliver(contract, from: &ship, catalog: catalog) { sales.append(delivery) }
-            if !keepCargo {
-                sales += try warehouse.spotSales(from: ship, upTo: ship.cargo, catalog: catalog)
-                if offer == nil, cargo.count == 1, let item = cargo.first?.commodity {
-                    singleSpotListing = warehouse.listings[item]
+            let spot = try warehouse.spotSales(from: ship, policy: sale, cabin: cabin != nil, catalog: catalog)
+            sales += spot
+            var remaining = ship.cargo
+            for item in spot { remaining[item.basis.commodity, default: 0] -= item.basis.quantity }
+            keepsCargo = remaining.values.contains { $0 > 0 }
+            if keepsCargo {
+                // Price the kept goods after the planned sale: the bid for
+                // every free unit less the part already counted, with the
+                // next FIFO lots as their basis.
+                var after = ship
+                for item in spot { _ = try after.consume(item.basis.commodity, quantity: item.basis.quantity) }
+                var whole = after.cargo
+                var counted: [CommodityID: (units: Int, proceeds: Int)] = [:]
+                for item in spot {
+                    whole[item.basis.commodity, default: 0] += item.basis.quantity
+                    let prior = counted[item.basis.commodity] ?? (0, 0)
+                    counted[item.basis.commodity] = (prior.units + item.basis.quantity, prior.proceeds + item.proceeds)
                 }
+                for bid in try warehouse.spotSales(from: ship, upTo: whole, catalog: catalog) {
+                    let item = bid.basis.commodity
+                    let sold = counted[item] ?? (0, 0)
+                    let extra = bid.basis.quantity - sold.units
+                    guard extra > 0 else { continue }
+                    keptBids.append(CargoSale(basis: try after.basis(of: item, quantity: extra),
+                                              proceeds: max(0, bid.proceeds - sold.proceeds), kind: .spot))
+                }
+            }
+            if offer == nil, cargo.count == 1, let item = cargo.first?.commodity, spot.contains(where: { $0.basis.commodity == item }) {
+                singleSpotListing = warehouse.listings[item]
             }
         }
         let total = sales.reduce(Int128(cabin?.payout(at: arrival) ?? 0)) { $0 + Int128($1.proceeds) }
@@ -138,12 +185,12 @@ public extension GameState {
             cargo: cargo, contract: contract, passengers: cabin.map { PassengerFlight(booking: $0, arrival: arrival) },
             fuelValue: value,
             fuelPurchases: try checkedCredits(Int128(ship.fuelPurchasesAtPort) + Int128(topUp)),
-            forecastSales: sales, keepExtras: keepCargo && !cargo.isEmpty ? true : nil
+            forecastSales: sales, keepExtras: keepsCargo ? true : nil
         )
         return VoyageForecast(
             quote: quote, manifest: manifest, fuelToBuy: units, topUpCost: topUp,
             elapsedSeconds: arrival.elapsedSeconds - currentTime.elapsedSeconds, contractIssue: issue,
-            singleSpotListing: singleSpotListing
+            singleSpotListing: singleSpotListing, keptBids: keptBids
         )
     }
 

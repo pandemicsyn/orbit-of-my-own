@@ -48,23 +48,34 @@ final class TradingForecasts {
         return plans
     }
 
-    private var sold: (journey: JourneyID, advice: TradeAdvice)?
-    func afterSelling(_ journey: JourneyID, preview: () -> CommandTransition) -> TradeAdvice {
-        if let sold, sold.journey == journey { return sold.advice }
+    /// Next loads after the selected arrival sale, from the hold and wallet
+    /// that sale leaves. Nil `selection` is the whole quoted bid.
+    private var sold: (journey: JourneyID, selection: CargoDisposal?, advice: TradeAdvice)?
+    func afterSelling(_ journey: JourneyID, selection: CargoDisposal? = nil,
+                      preview: () -> CommandTransition) -> TradeAdvice {
+        if let sold, sold.journey == journey, sold.selection == selection { return sold.advice }
         let result = preview()
         guard result.result.wasAccepted else { return TradeAdvice([], ledger: state.ledger) }
         let desk = FreightDesk(state: result.state, catalog: catalog, planner: planner)
         let advice = desk.advice(using: desk.jobs)
-        sold = (journey, advice)
+        sold = (journey, selection, advice)
         return advice
     }
 
+    /// The live quote for a selected part of the arrival cargo.
+    func arrivalSale(_ selection: CargoDisposal) -> ArrivalSale? {
+        ArrivalSale(state: state, selecting: selection, catalog: catalog)
+    }
+
     private var draft: FlightProjections?
-    func flight(purchase: GameCommand?, cabin: CabinReservation?,
+    /// `sale` carries the arrival sale a Market or Loads quote chose, so
+    /// Flight shows and schedules the same figures. Nil uses the standard
+    /// estimate a manual departure records.
+    func flight(purchase: GameCommand?, cabin: CabinReservation?, sale: CargoDisposal? = nil,
                 preview: (GameCommand) -> CommandTransition) -> FlightProjections {
-        if let draft, draft.purchase == purchase, draft.cabin == cabin { return draft }
+        if let draft, draft.purchase == purchase, draft.cabin == cabin, draft.sale == sale { return draft }
         let projection = FlightProjections(state: state, catalog: catalog, planner: planner,
-                                           purchase: purchase, cabin: cabin, loading: purchase.map(preview))
+                                           purchase: purchase, cabin: cabin, sale: sale, loading: purchase.map(preview))
         draft = projection
         return projection
     }
@@ -76,6 +87,7 @@ final class TradingForecasts {
 final class FlightProjections {
     fileprivate let purchase: GameCommand?
     fileprivate let cabin: CabinReservation?
+    fileprivate let sale: CargoDisposal?
     let loading: CommandTransition?
     let loaded: GameState?
     private let baseline: GameState
@@ -91,12 +103,13 @@ final class FlightProjections {
     private var forecasts: [(flight: TransferQuote, offer: FreightOffer?, forecast: VoyageForecast?)] = []
 
     fileprivate init(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner,
-                     purchase: GameCommand?, cabin: CabinReservation?, loading: CommandTransition?) {
+                     purchase: GameCommand?, cabin: CabinReservation?, sale: CargoDisposal?, loading: CommandTransition?) {
         self.baseline = state
         self.catalog = catalog
         self.planner = planner
         self.purchase = purchase
         self.cabin = cabin
+        self.sale = sale
         self.loading = loading
         if let loading {
             loaded = loading.result.wasAccepted ? loading.state : nil
@@ -120,8 +133,8 @@ final class FlightProjections {
         if let cached = forecasts.first(where: { $0.flight == flight && $0.offer == offer }) {
             return cached.forecast
         }
-        let result = try? loaded?.forecast(flight, catalog: catalog, offer: offer,
-                                           cabin: cabin, keepCargo: cabin != nil)
+        let policy: CargoSalePolicy = sale.map { .exactly($0) } ?? (cabin != nil ? .keep : .standard)
+        let result = try? loaded?.forecast(flight, catalog: catalog, offer: offer, cabin: cabin, sale: policy)
         forecasts.append((flight, offer, result))
         return result
     }

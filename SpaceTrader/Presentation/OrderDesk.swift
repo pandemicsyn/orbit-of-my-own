@@ -246,7 +246,7 @@ struct OrderDesk: View {
                                 Text("Buy \(buy.quantity) × \(catalog.good(buy.item)) up to \(buy.unitCeiling.credits) each").orderHint()
                             }
                             Text("\(leg.maximumSpend.credits) cap · \(leg.fuelReserve) fuel reserve").orderHint()
-                            if let floor = leg.minimumSpotProceeds { Text("Sell all extras for at least \(floor.credits)").orderHint() }
+                            if leg.minimumSpotProceeds != nil { Text(leg.saleSummary(catalog: catalog)).orderHint() }
                         }.opacity(index < active.index ? 0.65 : 1)
                         DockRule()
                     }

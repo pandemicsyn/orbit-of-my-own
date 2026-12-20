@@ -38,7 +38,9 @@ public struct FlightManifest: Codable, Equatable, Sendable {
         self.fuelValue = fuelValue
         self.fuelPurchases = fuelPurchases
         self.fees = fees
-        self.forecastSales = keepExtras == true ? forecastSales.filter { $0.kind != .spot } : forecastSales
+        // `keepExtras` marks free cargo deliberately left aboard. It can sit
+        // beside a planned sale of other goods or a partial quantity.
+        self.forecastSales = forecastSales
         self.keepExtras = keepExtras
     }
 

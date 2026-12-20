@@ -44,8 +44,10 @@ extension Playthrough {
         let expected = plan.forecast.manifest
         let loaded = journey.manifest
         try send(.advanceTime(to: journey.arrivesAt))
-        if loaded.keepExtras != true, !(try state.arrivalBids(catalog: catalog)).isEmpty {
-            try send(.sellArrivalCargo(journey: journey.id))
+        // Sell exactly what the plan forecast. Kept goods stay aboard.
+        let planned = try state.arrivalBids(selecting: loaded.plannedSale, catalog: catalog)
+        if !planned.isEmpty {
+            try send(.sellArrivalCargo(journey: journey.id, bids: planned))
         }
         guard let receipt = state.ledger.latest else { throw ProbeError.missingContent }
         if loaded == expected && receipt.realizedNet == plan.forecast.net { return }

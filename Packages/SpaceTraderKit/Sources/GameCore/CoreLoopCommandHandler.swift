@@ -152,7 +152,7 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
     func depart(
         to destination: StationID, burn: BurnProfile, ship id: ShipID,
         offer: FreightOffer? = nil, sponsored: Bool = false, cabin: CabinReservation? = nil,
-        fuelLimit: Int? = nil, in state: inout GameState, catalog: GameCatalog
+        fuelLimit: Int? = nil, sale: CargoSalePolicy = .standard, in state: inout GameState, catalog: GameCatalog
     ) throws -> CommandReceipt {
         var ship = try state.dockedShip(id, at: state.player.currentStation)
         guard let origin = state.player.currentStation, state.currentTime >= .zero else { throw CommandRejection.arithmetic }
@@ -173,8 +173,9 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             throw CommandRejection(.insufficientFuel, "Buy \(quote.fuelRequired - ship.fuel) more tank units to depart.")
         }
 
-        let plan = try state.forecast(quote, catalog: catalog, offer: offer, cabin: cabin,
-                                      keepCargo: cabin != nil && fuelLimit != nil)
+        // A manual departure records the standard estimate, which never
+        // counts a sale below cost. Only an approved order passes its own sale.
+        let plan = try state.forecast(quote, catalog: catalog, offer: offer, cabin: cabin, sale: sale)
         if let issue = plan.contractIssue { throw issue }
         if let fuelLimit {
             guard plan.topUpCost <= fuelLimit else {
@@ -190,7 +191,7 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             manifest = FlightManifest(
                 cargo: manifest.cargo, sponsoredFuel: plan.fuelToBuy,
                 fuelValue: manifest.fuelValue - plan.topUpCost, fuelPurchases: ship.fuelPurchasesAtPort,
-                forecastSales: manifest.forecastSales
+                forecastSales: manifest.forecastSales, keepExtras: manifest.keepExtras
             )
         }
         let delivery = offer?.payout(at: GameTime(elapsedSeconds: quote.arrivalElapsedSeconds))

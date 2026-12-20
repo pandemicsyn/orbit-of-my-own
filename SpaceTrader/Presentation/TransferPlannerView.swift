@@ -11,6 +11,8 @@ struct TransferPlannerView: View {
     let returnTo: String
     private let cabin: CabinReservation?
     private let boardingTime: GameTime?
+    /// The arrival sale chosen in Market or Loads. Orders keep it.
+    private let sale: CargoDisposal?
 
     init(store: GameStore, intent: PlannerIntent = PlannerIntent(), returnTo: String = "Market", goBack: @escaping () -> Void) {
         self.store = store
@@ -18,6 +20,7 @@ struct TransferPlannerView: View {
         self.returnTo = returnTo
         cabin = intent.cabin
         boardingTime = intent.boardingTime
+        sale = intent.sale
         _destination = State(initialValue: intent.destination)
         _burnProfile = State(initialValue: intent.burn)
         _offer = State(initialValue: intent.job)
@@ -484,7 +487,7 @@ struct TransferPlannerView: View {
     }
 
     private var projection: FlightProjections {
-        store.forecasts.flight(purchase: purchaseCommand, cabin: cabin, preview: store.preview)
+        store.forecasts.flight(purchase: purchaseCommand, cabin: cabin, sale: sale, preview: store.preview)
     }
 
     private var loading: CommandTransition? { projection.loading }
@@ -619,6 +622,7 @@ struct TransferPlannerView: View {
 
     @ViewBuilder private func cargoForecast(_ plan: VoyageForecast) -> some View {
         let manifest = plan.manifest
+        let account = StopAccount(forecast: plan)
         if let error = plan.contractIssue {
             if let offer, offer.isOpen(at: preview?.comparison?.pricedAt ?? store.state.currentTime),
                plan.quote.departureElapsedSeconds > offer.acceptUntil.elapsedSeconds {
@@ -636,8 +640,9 @@ struct TransferPlannerView: View {
             if let guest = manifest.passenger {
                 detail("Passenger · \(guest.name)", guest.fare.credits)
             }
-            let freight = job.freightPayout(at: GameTime(elapsedSeconds: plan.quote.arrivalElapsedSeconds))
-            detail("Order · \(job.quantity) × \(store.catalog.good(job.commodity))", freight.credits)
+            let fare = manifest.passenger?.fare ?? 0
+            detail("Order · \(job.quantity) × \(store.catalog.good(job.commodity))", (account.contracted - fare).credits)
+            if account.bonuses > 0 { detail("Bonus if on time", account.bonuses.credits) }
         }
         ForEach(manifest.forecastSales.filter { $0.kind == .spot }, id: \.basis.commodity) { sale in
             detail("Spot · \(sale.basis.quantity) × \(store.catalog.good(sale.basis.commodity))", sale.proceeds.credits)
@@ -649,7 +654,14 @@ struct TransferPlannerView: View {
             detail("Estimated sales", "\(manifest.forecastQuantity) / \(manifest.quantity) items")
             detail("Cost of those lots", manifest.forecastSales.reduce(0) { $0 + $1.basis.cost }.credits)
         }
-        if plan.unsold > 0 { caution("\(plan.unsold.itemCount) may remain aboard. Unsold costs carry forward.") }
+        if !account.kept.isEmpty {
+            let goods = account.kept.sorted { $0.key.rawValue < $1.key.rawValue }
+                .map { "\($0.value) × \(store.catalog.good($0.key))" }.joined(separator: ", ")
+            detail("Kept aboard · " + goods, "\(account.carriedCost.credits) cost")
+            if let bid = account.keptBidProceeds, let total = account.profitIfKeptSold {
+                detail("If also sold here", "\(bid.credits) bid · \(total.netText) net")
+            }
+        }
         detail("Elapsed incl. wait", GameTimeText.interval(plan.elapsedSeconds))
         detail("Fuel to buy", "\(plan.fuelToBuy) units · \(plan.topUpCost.credits)")
         if let budget = preview?.comparison?.availableCredits ?? loaded?.player.credits, plan.topUpCost > budget {
@@ -763,6 +775,7 @@ struct TransferPlannerView: View {
         Button {
             var intent = PlannerIntent(destination: destination, burn: burnProfile, job: offer, preferWindow: window)
             intent.purchase = purchase
+            intent.sale = sale
             openOrders(.route(intent))
         } label: {
             Label(window ? "Schedule this window" : "Schedule route", systemImage: "calendar.badge.clock")

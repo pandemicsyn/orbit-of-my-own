@@ -160,8 +160,19 @@ extension GameState {
               let station = player.currentStation, station == last.journey.destination else {
             throw CommandRejection(.wrongStation, "This voyage is no longer at the dock.")
         }
-        let bids = try arrivalBids(catalog: catalog)
-        if let quote, bids != quote {
+        // A quote names the exact units the captain selected. Reprice those
+        // units live. Any difference, duplicate or extra unit rejects the sale.
+        var selection: CargoDisposal?
+        if let quote {
+            let units = quote.reduce(into: [CommodityID: Int]()) { $0[$1.basis.commodity, default: 0] += $1.basis.quantity }
+            guard !quote.isEmpty, units.count == quote.count,
+                  quote.allSatisfy({ $0.kind == .spot && $0.basis.quantity > 0 && $0.proceeds >= 0 }) else {
+                throw CommandRejection(.invalidQuantity, "Choose at least one unit of each good to sell.")
+            }
+            selection = CargoDisposal(selling: units)
+        }
+        let bids = try arrivalBids(selecting: selection, catalog: catalog)
+        if let quote, bids != quote.sorted(by: { $0.basis.commodity.rawValue < $1.basis.commodity.rawValue }) {
             throw CommandRejection(.staleQuote, "The warehouse bid changed. Check the new quantities and offer.")
         }
         var sold = 0, amount = 0

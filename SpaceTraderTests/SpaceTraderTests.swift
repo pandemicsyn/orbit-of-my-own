@@ -144,7 +144,9 @@ struct SpaceTraderTests {
         #expect(report.id == flight.id)
         #expect(report.offered > 0)
         #expect(report.bidMargin < 0)
-        #expect(report.defaultKeepAboard)
+        // Selling everything loses money, but the water alone sells above cost.
+        #expect(!report.defaultKeepAboard)
+        #expect(report.defaultSelection == CargoDisposal(selling: [water: 2]))
         #expect(report.dueAt == nil)
         let paid = game.preview(report.sale)
         #expect(paid.result.wasAccepted)
@@ -1030,7 +1032,12 @@ struct SpaceTraderTests {
         let forecast = try proposed.state.forecast(flight, catalog: store.catalog, offer: offer)
         #expect(forecast.manifest.quantity == 11)
         #expect(forecast.manifest.contract == offer)
-        #expect(forecast.manifest.forecastSales.count == 2)
+        // The machinery bid is below its cost, so the standard estimate keeps
+        // it aboard instead of counting a losing sale.
+        let machinery = CommodityID(rawValue: "commodity.machinery")
+        #expect(forecast.manifest.forecastSales.map(\.kind) == [.contract])
+        #expect(forecast.manifest.keptUnits == [machinery: 1])
+        #expect(forecast.keptBids.map(\.basis.commodity) == [machinery])
         #expect(store.state == old)
     }
 
@@ -2349,5 +2356,90 @@ struct CabinPlanningTests {
             return
         }
         #expect(recap?.contains(party.seatLabel) == true)
+    }
+}
+
+// Fix 4: selected arrival sales and explicit per-good order sales.
+extension SpaceTraderTests {
+    @Test @MainActor
+    func aSelectedPartOfTheArrivalCargoSellsOnceAndKeepsTheRest() throws {
+        let repo = MemoryRepository(loadResult: .missing)
+        let game = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: FixedClock(now: 50))
+        #expect(game.send(.depart(destination: mars, burnProfile: .standard, ship: shipID)).wasAccepted)
+        let flight = try #require(game.state.activeJourney)
+        #expect(game.send(.advanceTime(to: flight.arrivesAt)).wasAccepted)
+        let desk = game.forecasts
+        let report = try #require(desk.arrival)
+        let good = try #require(report.offerable.keys.sorted { $0.rawValue < $1.rawValue }.first)
+        let aboard = try #require(game.state.player.boardedShip?.cargo[good])
+        try #require(aboard >= 1)
+        let one = CargoDisposal(selling: [good: 1])
+        let sale = try #require(desk.arrivalSale(one))
+        #expect(sale.selection == one)
+        #expect(sale.bids.map(\.basis.quantity) == [1])
+        #expect(sale.kept[good, default: 0] == aboard - 1)
+        #expect(sale.cashAfter == game.state.player.credits + sale.proceeds)
+        #expect(desk.arrivalSale(.keepAll)?.command == nil)
+        let command = try #require(sale.command)
+        let paid = game.preview(command)
+        #expect(paid.result.wasAccepted)
+        let before = game.state
+        let selected = desk.afterSelling(report.id, selection: one) { paid }
+        let cached = desk.afterSelling(report.id, selection: one) {
+            Issue.record("The same selection ran its sale again")
+            return paid
+        }
+        #expect(selected.shortlist() == cached.shortlist())
+        var everything = false
+        _ = desk.afterSelling(report.id, selection: .everything(in: report.offerable)) {
+            everything = true
+            return game.preview(report.sale)
+        }
+        #expect(everything)
+        #expect(game.state == before)
+        #expect(game.send(command).wasAccepted)
+        #expect(game.state.player.boardedShip?.cargo[good, default: 0] == aboard - 1)
+        #expect(game.state.player.credits == sale.cashAfter)
+        #expect(game.forecasts.accounts.recent.last?.net == sale.netAfter)
+        #expect(repo.savedEnvelope?.state == game.state)
+        #expect(!game.send(command).wasAccepted)
+    }
+
+    @Test @MainActor
+    func anOrderSellsOnlyTheGoodsTheCaptainChose() throws {
+        let store = GameStore(scenario: GameContent.coreLoop, repository: nil, clock: FixedClock(now: 0))
+        let start = store.state
+        var draft = try #require(RouteDraft(state: start, catalog: store.catalog, planner: store.transferPlanner))
+        draft.chooseItem(water)
+        let held = draft.ship.cargo
+        // A spot purchase offers only what is bought for it. Cargo already
+        // aboard stays unless the captain selects it.
+        if let disposal = draft.leg.disposal {
+            #expect(disposal.goods.allSatisfy { $0 == water })
+            #expect(draft.leg.minimumSpotProceeds != nil)
+        }
+        let other = try #require(draft.freeCargo.keys.sorted { $0.rawValue < $1.rawValue }.first { $0 != water && held[$0, default: 0] > 0 })
+        draft.setSale(other, units: 1)
+        #expect(draft.leg.disposal?[other] == 1)
+        #expect(draft.leg.minimumSpotProceeds != nil)
+        draft.setSale(other, units: 999)
+        #expect(draft.leg.disposal?[other] == draft.freeCargo[other])
+        draft.setQuantity(2)
+        #expect(draft.leg.disposal?[other] == draft.freeCargo[other])
+        #expect(draft.saleSummary.hasPrefix("Sell "))
+        let route = OrderRoute(current: draft)
+        let accounts = try #require(route.accounts)
+        let projection = try #require(draft.projection)
+        #expect(accounts.stops.count == 1)
+        #expect(accounts.profit == projection.net)
+        #expect(accounts.cashAfter == projection.arrival.player.credits)
+        #expect(projection.arrival.player.boardedShip?.cargo[other, default: 0] == 0)
+        let id = try #require(start.player.activeShip)
+        let proposed = store.preview(.schedule(route.instruction, ship: id))
+        #expect(proposed.result.wasAccepted)
+        draft.setSpotSale(false)
+        #expect(draft.leg.minimumSpotProceeds == nil && draft.leg.disposal == nil)
+        #expect(draft.saleSummary == "Keep extras")
+        #expect(store.state == start)
     }
 }

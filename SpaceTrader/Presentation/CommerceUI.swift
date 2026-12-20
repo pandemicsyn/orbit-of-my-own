@@ -44,6 +44,8 @@ struct PlannerIntent {
     /// Nil leaves immediately. A named shift stays on its absolute date
     /// while the captain reviews different drive settings.
     var boardingTime: GameTime?
+    /// The explicit arrival sale the chosen plan quoted. Nil keeps the hold.
+    var sale: CargoDisposal?
 
     init(destination: StationID? = nil, burn: BurnProfile = .economy, job: FreightOffer? = nil, preferWindow: Bool = false) {
         self.destination = destination
@@ -57,9 +59,21 @@ struct PlannerIntent {
                   job: load.offer, preferWindow: load.waitSeconds > 0)
         purchase = load.purchases.first
         cabin = load.cabin
+        sale = load.disposal.keepsEverything ? nil : load.disposal
         if cabin != nil, load.waitSeconds > 0 {
             boardingTime = GameTime(elapsedSeconds: load.forecast.quote.departureElapsedSeconds)
         }
+    }
+}
+
+extension ScheduledLeg {
+    /// The approved arrival sale in words. A floor without a disposal is an
+    /// older order that offers the whole hold.
+    func saleSummary(catalog: GameCatalog) -> String {
+        guard let floor = minimumSpotProceeds else { return "Keep extras" }
+        guard let disposal else { return "Sell all extras ≥ \(floor.credits)" }
+        let goods = disposal.lines.map { "\($0.quantity) × \(catalog.good($0.item))" }.joined(separator: ", ")
+        return "Sell \(goods) ≥ \(floor.credits)"
     }
 }
 
@@ -116,7 +130,7 @@ struct Dock {
     @discardableResult
     func send(_ command: GameCommand) -> Bool {
         var arrivalItem: CommodityID?
-        if case .sellArrivalCargo = command, let sales = desk.arrival?.bids, sales.count == 1 {
+        if case .sellArrivalCargo(_, let quoted) = command, let sales = quoted ?? desk.arrival?.bids, sales.count == 1 {
             arrivalItem = sales.first?.basis.commodity
         }
         let result = store.send(command)

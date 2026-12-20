@@ -12,8 +12,16 @@ struct VoyageLedgerView: View {
     @State private var page: Page = .arrival
 
     private var ledger: VoyageLedger { dock.state.ledger }
-    @State private var keepExtras: Bool?
-    private var keeping: Bool { keepExtras ?? (dock.desk.arrival?.defaultKeepAboard == true) }
+    /// Nil follows the flight's own plan. Any edit is the captain's choice.
+    @State private var selection: CargoDisposal?
+
+    private func chosen(_ report: ArrivalReport) -> CargoDisposal {
+        (selection ?? report.defaultSelection).limited(to: report.offerable)
+    }
+
+    private func sale(_ report: ArrivalReport) -> ArrivalSale? {
+        dock.desk.arrivalSale(chosen(report))
+    }
 
     private var pages: [Page] {
         var choices: [Page] = [.arrival, .receipt]
@@ -85,8 +93,10 @@ struct VoyageLedgerView: View {
         .onChange(of: dock.desk.arrival?.id) {
             page = .arrival
             history = nil
-            keepExtras = nil
+            selection = nil
         }
+        // A completed sale starts the next choice from what is left.
+        .onChange(of: dock.desk.arrival?.receipt.sales.count) { selection = nil }
         .onChange(of: dock.compact) { _, compact in
             if !compact && page == .loads { page = .arrival }
         }
@@ -140,11 +150,10 @@ struct VoyageLedgerView: View {
     private func arrival(_ report: ArrivalReport) -> some View {
         let receipt = report.receipt
         return VStack(alignment: .leading, spacing: 12) {
-            ArrivalBrief(dock: dock, report: report, keeping: keeping) {
-                let retain = !keeping
-                keepExtras = retain
-                if retain && dock.compact { page = .loads }
-            } showReceipt: {
+            ArrivalBrief(dock: dock, report: report,
+                         selection: Binding(get: { chosen(report) }, set: { selection = $0 }),
+                         sale: sale(report),
+                         compareLoads: { if dock.compact { page = .loads } }) {
                 page = .receipt
             }
             if dock.compact {
@@ -335,21 +344,13 @@ struct VoyageLedgerView: View {
                 }
                 AccountLine("Proceeds", receipt.proceeds.credits)
             }
-            AccountLine("Cost of cleared goods", (-receipt.realizedBasis).credits)
-            let ownFuel = receipt.journey.fuelCommitted - (manifest.sponsoredFuel ?? 0)
-            AccountLine("Fuel value · \(ownFuel) from tank", (-manifest.fuelValue).credits)
+            DockRule()
+            AccountLines(StopAccount(receipt: receipt), catalog: dock.catalog)
             if let units = manifest.sponsoredFuel {
                 AccountLine("Authority supplied", "\(units) units free")
             }
-            AccountLine("Fees", (-manifest.fees).credits)
-            DockRule()
-            HStack(alignment: .firstTextBaseline) {
-                Text("Realized net").font(.headline)
-                Spacer()
-                Text(receipt.realizedNet.netText).font(.system(.title2, design: .monospaced, weight: .bold))
-                    .foregroundStyle(receipt.realizedNet.netColor)
-            }
-            AccountLine("Departure estimate", manifest.forecastNet.netText)
+            let estimate = StopAccount(departureEstimateOf: receipt)
+            AccountLine("Departure estimate", estimate.profit.netText)
             if receipt.realizedNet != manifest.forecastNet {
                 Text(variance(receipt)).font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
             }
@@ -357,7 +358,7 @@ struct VoyageLedgerView: View {
                 Text("Opening cargo carried \(opening.credits) of the \(manifest.basis.credits) loaded cost.")
                     .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
             }
-            Text("Pump purchases at origin · \(manifest.fuelPurchases.credits). Net uses the replacement cost of fuel burned.")
+            Text("Profit charges the fuel burned at the origin’s pump price. Cash shows what the pump actually took.")
                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
         }
     }
@@ -365,17 +366,22 @@ struct VoyageLedgerView: View {
     private func variance(_ receipt: VoyageReceipt) -> String {
         if receipt.late { return "The estimate included a guaranteed payment that expired before arrival." }
         if receipt.sales.contains(where: { $0.kind == .surrender }) { return "Surrendered cargo earned no proceeds." }
-        if receipt.manifest.keepExtras == true { return "The original plan kept spare cargo aboard. Later sales are included in realized net." }
+        if receipt.manifest.keepExtras == true { return "The original plan kept some cargo aboard. Later sales are included in realized net." }
         if !receipt.remaining.isEmpty { return "The estimate includes expected spot sales. Unsold cargo still holds its cost." }
         return "The spot bid changed between the projected arrival and sale as local stock changed."
     }
 
+    /// Next loads start from the hold and wallet the selected sale leaves.
     private func nextLeg(_ report: ArrivalReport) -> some View {
-        let afterSale = !report.bids.isEmpty && !keeping
-        let advice = afterSale ? dock.desk.afterSelling(report.id) {
-            dock.store.preview(report.sale)
-        } : dock.desk.advice
-        return NextLoads(dock: dock, advice: advice, afterSale: afterSale, keeping: keeping && report.aboard > 0)
+        let quote = sale(report)
+        let command = quote?.command
+        let advice = if let quote, let command {
+            dock.desk.afterSelling(report.id, selection: quote.selection) { dock.store.preview(command) }
+        } else {
+            dock.desk.advice
+        }
+        return NextLoads(dock: dock, advice: advice, afterSale: command != nil,
+                         keeping: command == nil && report.aboard > 0)
     }
 
     private var cashFlow: some View {

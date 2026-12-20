@@ -64,7 +64,7 @@ struct FlightOrderDesk: View {
                         Text("\(GameTimeText.day(flight.departedAt)) → \(GameTimeText.day(flight.arrivesAt))  ·  \(draft.leg.maximumSpend.credits) cap")
                             .orderHint()
                         if !current {
-                            Text("\(draft.leg.policyName) · \(draft.leg.fuelReserve) reserve · \(draft.leg.minimumSpotProceeds.map { "Sell extras ≥ \($0.credits)" } ?? "Keep extras")").orderHint()
+                            Text("\(draft.leg.policyName) · \(draft.leg.fuelReserve) reserve · \(draft.saleSummary)").orderHint()
                         }
                     }
                 }
@@ -89,6 +89,18 @@ struct FlightOrderDesk: View {
                 AccountLine("Starting cash", first.start.player.credits.credits)
                 if let forecast { AccountLine("Cash after route", forecast.arrival.player.credits.credits) }
                 AccountLine("Total spending caps", route.budget.credits)
+            }
+            if let accounts = route.accounts {
+                DockRule()
+                InstrumentLabel(accounts.stops.count > 1 ? "Route accounts · \(accounts.stops.count) stops" : "Leg accounts",
+                                tone: PortPalette.keyLight)
+                if accounts.stops.count > 1 {
+                    ForEach(Array(accounts.stops.enumerated()), id: \.offset) { index, stop in
+                        AccountLine("\(index + 1) · \(catalog.portName(stop.destination))",
+                                    "\(stop.profit.netText) · \((stop.cashAfter ?? 0).credits)")
+                    }
+                }
+                AccountLines(accounts, catalog: catalog)
             }
             Text("Later jobs and bids are estimates based on published news. Each leg is checked again before spending.").orderHint()
         }
@@ -334,8 +346,17 @@ struct FlightOrderDesk: View {
             if step.hasExtras {
                 DockRule()
                 Toggle(isOn: Binding(get: { leg.minimumSpotProceeds != nil }, set: { route.current.setSpotSale($0) })) {
-                    Text("Sell all remaining cargo on arrival").font(.system(size: 15, weight: .semibold))
+                    Text("Sell selected cargo on arrival").font(.system(size: 15, weight: .semibold))
                 }.toggleStyle(.switch)
+                .accessibilityIdentifier("orders.sale")
+                let free = step.freeCargo
+                ForEach(free.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { item in
+                    let units = leg.minimumSpotProceeds == nil ? 0 : leg.disposal?[item] ?? free[item, default: 0]
+                    OrderNumber(title: "Sell \(catalog.good(item))", detail: "\(free[item, default: 0]) free · \(free[item, default: 0] - units) kept aboard",
+                                value: units, bounds: 0...free[item, default: 0], key: "orders.sell.\(item.rawValue)") {
+                        route.current.setSale(item, units: $0)
+                    }
+                }
                 if let floor = leg.minimumSpotProceeds {
                     OrderNumber(title: "Minimum proceeds", detail: forecast.map { "Bids est. \($0.spotProceeds.credits)" } ?? "All or nothing",
                                 value: floor, step: 10, key: "orders.floor") { route.current.setFloor($0) }

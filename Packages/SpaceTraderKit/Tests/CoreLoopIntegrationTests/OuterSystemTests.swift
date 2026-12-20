@@ -51,7 +51,7 @@ struct OuterSystemTests {
             for plan in plans {
                 let buy = try #require(plan.purchases.first)
                 let direct = try game.state.loadPlan(for: plan.forecast.quote, buying: [buy.commodity: buy.quantity],
-                                                     catalog: game.catalog, planner: clock)
+                                                     catalog: game.catalog, planner: clock, sale: .goods([buy.commodity]))
                 #expect(plan == direct)
             }
         }
