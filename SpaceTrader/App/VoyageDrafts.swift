@@ -9,7 +9,11 @@ import OrbitalMechanics
 /// change the simulation, a receipt or the career's checkpoint.
 @MainActor @Observable
 final class VoyageDrafts {
-    private(set) var drafts: [ShipID: VoyageDraft] = [:]
+    private(set) var drafts: [ShipID: VoyageDraft] = [:] {
+        didSet { revision &+= 1 }
+    }
+    /// Counts every change to any plan, even while the clock is paused.
+    @ObservationIgnored private(set) var revision = 0
     /// Jobs loaded at a desk whose plan already held other work. Jobs
     /// marks them until the captain plans them. Not saved.
     private(set) var leftOut: Set<String> = []

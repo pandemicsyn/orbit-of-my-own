@@ -70,6 +70,24 @@ struct CabinIntent: Equatable {
     /// The engine can quote a flight for these parties. Review flight is
     /// disabled otherwise, and the Flight key opens the plan unchanged.
     var flyable = true
+    /// The plans' revision when a pick was remembered.
+    var planVersion: Int?
+
+    /// What Cabin keeps of this value: the captain's own pick or clear,
+    /// never the plan's parties or the gate's suggestion.
+    @MainActor func remembered(in voyage: VoyageDrafts, plan: VoyageDraft?) -> CabinIntent? {
+        guard picked, cabin == nil || cabin != plan?.cabin else { return nil }
+        var kept = self
+        kept.planVersion = voyage.revision
+        return kept
+    }
+
+    /// A remembered pick returns only while no plan changed since, so
+    /// parties never come back after the plan took or dropped them
+    /// elsewhere. A clear always returns: it adds nothing.
+    @MainActor func restorable(in voyage: VoyageDrafts) -> Bool {
+        cabin == nil || planVersion == voyage.revision
+    }
 
     var request: PlannerIntent {
         var request = PlannerIntent(destination: route, burn: burn)
@@ -272,7 +290,7 @@ private struct BookingPanel: View {
         // gate's suggestion. A group whose terms changed isn't restored. A
         // cabin the captain cleared stays clear.
         let draft = dock.store.voyageDraft
-        let pick = dock.cabinPicks[route.id]
+        let pick = dock.cabinPicks[route.id].flatMap { $0.restorable(in: dock.store.voyage) ? $0 : nil }
         let candidates = [draft?.cabin, pick?.cabin].compactMap { $0 }
         let previous = candidates.first { $0.origin == dock.port && $0.destination == route.id && $0 == route.offer.reserving($0.partyIDs) }
         if let previous {

@@ -894,6 +894,16 @@ struct VoyagePlanTests {
 
         store.voyage.update(ship, at: store.state.currentTime) { $0.cabin = nil }
         #expect(store.voyageDraft?.spareCargo == .keep, "Removing the party never restarts a sale")
+        let sale = try career(clock: TestUptime())
+        let hull = try #require(sale.state.player.activeShip)
+        var market = PlannerIntent(destination: vesta)
+        market.purchase = try sale.state.orderQuote(.buy, commodity: water, quantity: 1, station: ceres, ship: hull, catalog: sale.catalog)
+        sale.voyage.propose(market, in: sale.state)
+        let elsewhere = try #require(sale.state.passengerOffers(catalog: sale.catalog).first { $0.id != vesta && !$0.parties.isEmpty })
+        var onward = PlannerIntent(destination: elsewhere.id)
+        onward.cabin = elsewhere.reserving([elsewhere.parties[0].id])
+        if let choice = sale.voyage.propose(onward, in: sale.state) { sale.voyage.resolve(choice, .stopAfter, in: sale.state) }
+        #expect(sale.voyageDraft?.destination == vesta && sale.voyageDraft?.spareCargo == .sell, "Work for a later stop keeps the sale")
 
         let jobs = try career()
         let job = try vestaJob(jobs)
@@ -967,6 +977,22 @@ struct VoyagePlanTests {
         let together = try #require(store.combinedEstimate(with: booking, departing: nil))
         #expect(together.job == job.offer && together.plan.forecast.manifest.isCombined)
         #expect(together.plan.forecast.quote.burnProfile == store.voyageDraft?.burn, "Quoted on the burn the plan flies")
+
+        // Cabin keeps only the captain's own picks and clears, and a pick
+        // only while the plan is unchanged since.
+        #expect(suggestion.remembered(in: store.voyage, plan: store.voyageDraft) == nil, "The gate's suggestion isn't kept")
+        #expect(picked.remembered(in: store.voyage, plan: store.voyageDraft) == nil, "The plan's own party isn't kept")
+        let vessel = try #require(store.state.player.activeShip)
+        store.voyage.update(vessel, at: store.state.currentTime) { $0.cabin = nil }
+        let kept = try #require(picked.remembered(in: store.voyage, plan: store.voyageDraft))
+        let clear = try #require(cleared.remembered(in: store.voyage, plan: store.voyageDraft))
+        #expect(kept.restorable(in: store.voyage) && clear.restorable(in: store.voyage))
+        // Taken and dropped elsewhere at the same instant, as with a paused clock.
+        store.voyage.update(vessel, at: store.state.currentTime) { $0.cabin = booking }
+        store.voyage.update(vessel, at: store.state.currentTime) { $0.cabin = nil }
+        #expect(!kept.restorable(in: store.voyage), "A party taken and dropped elsewhere comes back as a suggestion")
+        #expect(clear.restorable(in: store.voyage), "A clear stays clear")
+        store.voyage.update(vessel, at: store.state.currentTime) { $0.cabin = booking }
 
         // A pick with no flight to quote opens the plan unchanged.
         var grounded = picked
