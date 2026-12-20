@@ -100,6 +100,8 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 try next.checkPassengerOffer(cabin, catalog: catalog)
                 return try depart(to: cabin.destination, burn: burn, ship: ship, cabin: cabin, fuelLimit: cap,
                                   in: &next, catalog: catalog)
+            case .departVoyage(let selection, let ship):
+                return try departVoyage(selection, ship: ship, in: &next, catalog: catalog)
             case .depart(let destination, let profile, let ship):
                 return try depart(to: destination, burn: profile, ship: ship, in: &next, catalog: catalog)
             case .startBeltShift(let terms):
@@ -152,7 +154,7 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
     func depart(
         to destination: StationID, burn: BurnProfile, ship id: ShipID,
         offer: FreightOffer? = nil, sponsored: Bool = false, cabin: CabinReservation? = nil,
-        fuelLimit: Int? = nil, in state: inout GameState, catalog: GameCatalog
+        fuelLimit: Int? = nil, keepCargo: Bool? = nil, in state: inout GameState, catalog: GameCatalog
     ) throws -> CommandReceipt {
         var ship = try state.dockedShip(id, at: state.player.currentStation)
         guard let origin = state.player.currentStation, state.currentTime >= .zero else { throw CommandRejection.arithmetic }
@@ -174,7 +176,7 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
         }
 
         let plan = try state.forecast(quote, catalog: catalog, offer: offer, cabin: cabin,
-                                      keepCargo: cabin != nil && fuelLimit != nil)
+                                      keepCargo: keepCargo ?? (cabin != nil && fuelLimit != nil))
         if let issue = plan.contractIssue { throw issue }
         if let fuelLimit {
             guard plan.topUpCost <= fuelLimit else {
@@ -193,8 +195,11 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 forecastSales: manifest.forecastSales
             )
         }
-        let delivery = offer?.payout(at: GameTime(elapsedSeconds: quote.arrivalElapsedSeconds))
-            ?? manifest.passengers?.payout ?? (sponsored ? FlightManifest.sponsorshipPay : 0)
+        // A combined flight settles the job and every party, each once.
+        let delivery = try checkedCredits(
+            Int128(offer?.payout(at: GameTime(elapsedSeconds: quote.arrivalElapsedSeconds)) ?? 0)
+                + Int128(manifest.passengers?.payout ?? 0) + Int128(sponsored ? FlightManifest.sponsorshipPay : 0)
+        )
         _ = try checkedCredits(Int128(state.player.credits) + Int128(delivery))
         _ = try checkedCredits(Int128(state.ledger.cash.deliveries) + Int128(delivery))
         if offer != nil { _ = try checkedCredits(Int128(state.ledger.completedJobs) + 1) }
