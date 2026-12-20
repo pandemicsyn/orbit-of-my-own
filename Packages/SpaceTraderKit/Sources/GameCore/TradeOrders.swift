@@ -104,7 +104,8 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
         let spot = plan.offer == nil && plan.cabin == nil && plan.forecast.unsold == 0 && plan.forecast.manifest.quantity > 0
         self.init(
             origin: StationID(rawValue: flight.origin.rawValue), destination: plan.destination,
-            burn: flight.burnProfile, departure: date, latestDeparture: plan.offer?.acceptUntil ?? plan.cabin?.closesAt ?? date,
+            burn: flight.burnProfile, departure: date,
+            latestDeparture: [plan.offer?.acceptUntil, plan.cabin?.closesAt].compactMap { $0 }.min() ?? date,
             offer: plan.offer, cabin: plan.cabin,
             purchases: plan.purchases.map { PurchaseLimit(item: $0.commodity, quantity: $0.quantity, unitCeiling: $0.lastUnitPrice) },
             maximumSpend: Int(clamping: Int128(plan.cost) + Int128(plan.forecast.topUpCost)),
@@ -273,7 +274,9 @@ extension ScheduledLeg {
             throw CommandRejection(.deadlineMissed, "The selected window is past your latest departure.")
         }
         if let cabin {
-            guard offer == nil, latestDeparture <= cabin.closesAt, let hull = catalog.hulls[ship.hull] else {
+            // An ordinary job may share the flight. A charter guest may not.
+            guard offer?.lane.exclusiveCabin != true, latestDeparture <= cabin.closesAt,
+                  let hull = catalog.hulls[ship.hull] else {
                 throw CommandRejection(.offerUnavailable, "Check the cabin terms and boarding cutoff.")
             }
             try cabin.check(on: hull, from: origin, to: destination, at: departure)

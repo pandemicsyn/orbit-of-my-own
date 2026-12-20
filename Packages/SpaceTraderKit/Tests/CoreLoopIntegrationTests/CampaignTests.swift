@@ -470,3 +470,45 @@ extension CampaignTests {
         try game.coldLoad()
     }
 }
+
+extension CampaignTests {
+    /// Roadmap fix 2: a campaign job shares a ship with a public traveler.
+    /// The family career's Cicada has no cabin. As in the passenger tests,
+    /// the fixture puts the captain in a stock Pipit at the same berth:
+    /// a Manta's six-unit hold cannot take the machinery.
+    @Test func aCampaignJobSharesAPipitWithATravelerAndItsDecisionRestores() throws {
+        var crew = try family()
+        let visit = try #require(crew.state.campaigns.first?.active)
+        let offer = try #require(visit.offers.first)
+        #expect(offer.eventID?.hasPrefix("campaign.") == true && crew.state.player.currentStation == offer.origin)
+        let pipit = try #require(crew.catalog.hulls[.pipit])
+        crew.state.player.ownedShips[crew.ship] = pipit.stockShip(id: crew.ship, serial: 1)
+        let missing = max(0, offer.quantity - (crew.state.player.boardedShip?.cargo[offer.commodity] ?? 0))
+        if missing > 0 {
+            try crew.send(.buy(commodity: offer.commodity, quantity: missing, station: offer.origin, ship: crew.ship))
+        }
+        let free = crew.state.player.boardedShip.map { crew.catalog.availableVolume(on: $0) } ?? 0
+        let gate = try #require(crew.state.passengerOffers(catalog: crew.catalog).first { $0.id == offer.destination })
+        let party = try #require(gate.parties.first { $0.seats == 1 && $0.baggage <= free && $0.canBoard(at: crew.now) })
+        let cabin = try #require(gate.reserving([party.id]))
+        let selection = VoyageSelection(destination: offer.destination, burn: .economy, offer: offer, cabin: cabin)
+        let plan = try crew.state.voyagePlan(selection, catalog: crew.catalog,
+                                             planner: GameTransferPlanner(transferQuoting: DeterministicTransferCalculator()))
+        #expect(plan.forecast.manifest.isCombined && plan.forecast.manifest.passengerCount == cabin.seats)
+        try crew.send(.departVoyage(VoyageSelection(plan: plan, maximumFuelCost: plan.forecast.topUpCost), ship: crew.ship))
+        let flight = try #require(crew.state.activeJourney)
+        var live = crew
+        try live.send(.advanceTime(to: flight.arrivesAt))
+        try crew.coldLoad(seconds: Int64(flight.arrivesAt.elapsedSeconds - crew.now.elapsedSeconds))
+        #expect(crew.state == live.state)
+        let receipt = try #require(crew.state.ledger.latest)
+        #expect(receipt.manifest.contract == offer && receipt.response?.id == offer.id)
+        #expect(receipt.contractPayment == offer.payout(at: flight.arrivesAt) && receipt.response?.amount == receipt.contractPayment)
+        #expect(receipt.passengerFare == cabin.payout(at: flight.arrivesAt) && receipt.passengerFare > 0)
+        #expect(receipt.deliveryPayment == receipt.contractPayment + receipt.passengerFare)
+        #expect(crew.state.ledger.combinedFlights == 1 && crew.state.ledger.passengersCarried == cabin.seats)
+        #expect(try crew.state.restored(in: crew.catalog) == crew.state)
+        try crew.coldLoad()
+        #expect(crew.state.ledger == live.state.ledger)
+    }
+}

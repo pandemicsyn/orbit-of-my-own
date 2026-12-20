@@ -5,7 +5,7 @@ public struct ArrivalReport: Equatable, Sendable, Identifiable {
     public let bids: [CargoSale]
     public var id: JourneyID { receipt.id }
     public var dueAt: GameTime? {
-        receipt.manifest.contract?.dueAt ?? receipt.manifest.passengers?.booking.dueAt
+        [receipt.manifest.contract?.dueAt, receipt.manifest.passengers?.booking.dueAt].compactMap { $0 }.min()
     }
     public var duration: Int64 {
         receipt.journey.arrivesAt.elapsedSeconds - receipt.journey.departedAt.elapsedSeconds
