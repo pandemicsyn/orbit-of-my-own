@@ -84,6 +84,19 @@ struct VoyageDraft: Codable, Equatable, Sendable {
     /// Credits paid from the plan's desks for this leg's goods and fuel,
     /// counted against the spend cap. Reset when the leg flies.
     var spent: Int?
+    /// Goods for this leg bought at Market or Jobs rather than from the
+    /// plan. Disclosed, never counted against the cap. Reset when it flies.
+    var outside: [Outside]?
+    /// The port a speculative load was planned to sell at, set only when
+    /// the captain proposed goods with no job or party, as from a Market
+    /// bid. It keeps that sale choice after the goods are bought. Any other
+    /// plan keeps spare cargo aboard unless the captain chose to sell.
+    var saleAt: StationID?
+
+    struct Outside: Codable, Equatable, Sendable {
+        var item: CommodityID
+        var quantity: Int
+    }
     /// The last time the captain changed this draft. A departure from the
     /// origin after this date flew the plan's first leg.
     var drafted: GameTime
@@ -112,11 +125,13 @@ struct VoyageDraft: Codable, Equatable, Sendable {
     var firstLegJobs: [FreightOffer] { jobs.filter { $0.destination == destination } }
     var firstLegCabin: CabinReservation? { cabin?.destination == destination ? cabin : nil }
 
-    /// What the captain chose to do with cargo outside the job. Nil keeps
-    /// it aboard on a job or passenger flight and sells a speculative load.
+    /// What the captain chose to do with cargo outside the job. Without
+    /// an explicit choice only a load planned for sale at this destination
+    /// sells, and only while no job or party flies the leg. Buying the load
+    /// doesn't change the choice. Withdrawing a job never starts a sale.
     var spareCargo: SpareCargoDisposition {
         if let sell = limits.sellExtras { return sell ? .sell : .keep }
-        return firstLegJobs.isEmpty && firstLegCabin == nil && !goods.isEmpty ? .sell : .keep
+        return firstLegJobs.isEmpty && firstLegCabin == nil && saleAt != nil && saleAt == destination ? .sell : .keep
     }
 
     /// The first leg in the engine's terms. Fuel is never authorized here:
@@ -156,6 +171,7 @@ struct VoyageDraft: Codable, Equatable, Sendable {
               Set(stops).count == stops.count, drafted.elapsedSeconds >= 0 else { return false }
         if case .shift(let time) = timing, time.elapsedSeconds < 0 { return false }
         if case .delay(let days) = timing, !(0...3_650).contains(days) { return false }
+        guard (outside ?? []).count <= 16, (outside ?? []).allSatisfy({ (1...bound).contains($0.quantity) }) else { return false }
         return goods.allSatisfy { (1...bound).contains($0.quantity) && ok($0.baseline) && ok($0.quotedUnit) && ok($0.quotedTotal) }
     }
 
@@ -314,6 +330,9 @@ extension VoyageDraft {
                 proposal.quantity = min(buy.quantity, max(0, job.quantity - held[buy.commodity, default: 0]))
             }
             if proposal.quantity > 0 { goods.append(proposal) }
+            if request.job == nil, request.cabin == nil, let port = request.target {
+                saleAt = port
+            }
         }
     }
 
@@ -421,6 +440,18 @@ extension VoyageDraft {
     }
 
     /// Record a purchase made for this leg from the plan.
+    /// A purchase made outside the plan, kept for disclosure only.
+    mutating func noteOutside(_ item: CommodityID, _ quantity: Int) {
+        guard quantity > 0 else { return }
+        var list = outside ?? []
+        if let index = list.firstIndex(where: { $0.item == item }) {
+            list[index].quantity = Int(clamping: Int128(list[index].quantity) + Int128(quantity))
+        } else {
+            list.append(Outside(item: item, quantity: quantity))
+        }
+        outside = list
+    }
+
     mutating func record(_ result: CommandResult) {
         guard case .accepted(let receipt) = result else { return }
         let paid: Int
@@ -432,6 +463,10 @@ extension VoyageDraft {
         let (sum, overflow) = (spent ?? 0).addingReportingOverflow(max(0, paid))
         spent = overflow ? Int.max : sum
     }
+
+    /// The plan leaves from the dock now. Shifts, windows, delays and the
+    /// latest departure are approved in Orders instead.
+    var departsNow: Bool { timing == .now }
 
     /// What the spend cap still allows for this leg, if the captain set one.
     var capLeft: Int? { limits.maximumSpend.map { max(0, $0 - min($0, spent ?? 0)) } }
@@ -457,10 +492,10 @@ struct VoyageReview {
 
         var label: String {
             switch self {
-            case .proposed: "Proposed"
+            case .proposed: "Draft"
             case .partlyAboard(let have, let need): "\(have)/\(need) aboard"
-            case .aboard: "Loaded · signs at departure"
-            case .approved: "Approved on orders"
+            case .aboard: "Loaded"
+            case .approved: "On orders"
             case .changed: "Terms changed"
             case .expired: "No longer available"
             }

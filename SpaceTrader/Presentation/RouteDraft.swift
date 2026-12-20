@@ -41,6 +41,10 @@ struct RouteDraft {
     /// unit ceiling with nothing to buy, is kept as the captain set it.
     private var carried = VoyageDraft.Limits()
     private var carriedItem: CommodityID?
+    /// What the shared plan already paid at this port from Flight or Cabin.
+    /// The leg's own cap is what is left of the captain's cap: moving the
+    /// plan into Orders never restores money already spent.
+    private(set) var alreadySpent = 0
 
     init?(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner, intent: PlannerIntent? = nil) {
         guard let port = state.player.currentStation, !state.isTravelling, let ship = state.player.boardedShip,
@@ -130,6 +134,8 @@ struct RouteDraft {
     }
 
     var description: String {
+        // A combined crossing names both commitments.
+        if let cabin = leg.cabin, let offer = leg.offer { return "\(offer.quantity) × \(catalog.good(offer.commodity)) + \(cabin.seatLabel)" }
         if let cabin = leg.cabin { return cabin.seatLabel }
         if let offer = leg.offer { return offer.lane.name }
         if let load = leg.purchases.first { return "\(load.quantity) × \(catalog.good(load.item))" }
@@ -237,7 +243,7 @@ struct RouteDraft {
 
     /// Put kept limits back on the leg wherever it can show them.
     private mutating func reapplyLimits() {
-        if let spend = carried.maximumSpend { leg.maximumSpend = spend; pinned.insert(.spend) }
+        if let spend = carried.maximumSpend { leg.maximumSpend = max(0, spend - min(spend, alreadySpent)); pinned.insert(.spend) }
         pinned.remove(.unit)
         if let ceiling = carried.unitCeiling, let item = leg.purchases.first?.item, carriedItem == nil || carriedItem == item {
             leg.purchases[0].unitCeiling = ceiling
@@ -321,7 +327,7 @@ struct RouteDraft {
         // confirms a change that drops it. A leg that can't show a limit
         // keeps it for the next leg that can.
         VoyageDraft.Limits(
-            maximumSpend: pinned.contains(.spend) ? leg.maximumSpend : carried.maximumSpend,
+            maximumSpend: pinned.contains(.spend) ? Int(clamping: Int128(leg.maximumSpend) + Int128(alreadySpent)) : carried.maximumSpend,
             unitCeiling: pinned.contains(.unit) ? leg.purchases.first?.unitCeiling : carried.unitCeiling,
             unitItem: pinned.contains(.unit) ? leg.purchases.first?.item ?? carriedItem : carriedItem,
             saleFloor: pinned.contains(.sale) ? leg.minimumSpotProceeds : carried.saleFloor,
@@ -358,7 +364,7 @@ struct RouteDraft {
                                     ? draft.limits.unitCeiling ?? goods.quotedUnit : goods.quotedUnit)
         }
         adoptSettings(of: draft)
-        if draft.limits.sellExtras == nil, leg.offer == nil, leg.cabin == nil, !leg.purchases.isEmpty {
+        if draft.limits.sellExtras == nil, leg.offer == nil, leg.cabin == nil, draft.spareCargo == .sell {
             leg.minimumSpotProceeds = draft.limits.saleFloor ?? 0
             if draft.limits.saleFloor != nil { pinned.insert(.sale) }
         }
@@ -377,6 +383,7 @@ struct RouteDraft {
     /// leg, including a suggested route opened from a plan with no stops.
     mutating func adoptSettings(of draft: VoyageDraft) {
         leg.fuelReserve = draft.fuelReserve
+        alreadySpent = draft.origin == start.player.currentStation ? max(0, draft.spent ?? 0) : 0
         carried = draft.limits
         carriedItem = draft.limits.unitCeiling == nil ? nil : draft.limits.unitItem ?? draft.goods.first?.item
         if let sell = draft.limits.sellExtras {

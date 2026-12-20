@@ -67,7 +67,7 @@ final class GameNavigation {
     var ticket = MarketTicket(item: CommodityID(rawValue: "commodity.water"))
     var selectedJob: String?
     var service = ShipService.cargo
-    var cabin: CabinReservation?
+    var cabin: CabinIntent?
     var harborDesk = HarborDesk.hangar
     struct DealerFocus: Hashable {
         let model: ShipHullID

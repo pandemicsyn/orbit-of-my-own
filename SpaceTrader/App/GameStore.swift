@@ -149,9 +149,29 @@ final class GameStore {
         }
         let atRegistry = needsLicense
         let result = apply(command)
+        noteOutsidePurchase(result)
         guide.playerActed(result)
         if atRegistry, !needsLicense { startClock() }
         return result
+    }
+
+    /// Cargo the captain buys at Market or Jobs while a plan is open here is
+    /// theirs, not the plan's: it is listed in the plan and never counted
+    /// against the plan's spend cap.
+    private func noteOutsidePurchase(_ result: CommandResult) {
+        guard !voyage.buyingForPlan, case .accepted(.bought(let item, let quantity, _)) = result,
+              let ship = state.player.activeShip, let draft = voyage.draft(for: ship),
+              draft.origin == state.player.currentStation, draft.destination != nil else { return }
+        voyage.update(ship, at: state.currentTime) { $0.noteOutside(item, quantity) }
+    }
+
+    /// Bring the simulation to the wall clock before a decision is checked,
+    /// so a press between ticks sees the real prices and cutoffs.
+    func synchronizeClock() {
+        guard !retired else { return }
+        let now = timeline.uptime()
+        let fraction = synchronize(at: now)
+        resetClock(at: now, fraction: fraction)
     }
 
     func preview(_ command: GameCommand) -> CommandTransition {

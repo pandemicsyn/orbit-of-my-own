@@ -93,7 +93,8 @@ struct Dock {
     let plan: (PlannerIntent) -> Void
     let feedback: (GameFeedback) -> Void
     var cabinOpen = false
-    var cabinSelection: CabinReservation?
+    /// What the open Cabin shows, picked or suggested.
+    var cabinIntent: CabinIntent?
     var guideOpening = false
     var guidedJob: String?
 

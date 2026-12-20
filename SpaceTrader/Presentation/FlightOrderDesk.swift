@@ -383,8 +383,12 @@ struct FlightOrderDesk: View {
             OrderNumber(title: "Fuel reserve", detail: fuel, value: leg.fuelReserve,
                         bounds: 0...step.ship.fuelCapacity, key: "orders.reserve") { route.current.setReserve($0) }
             let total = forecast.map { "\(($0.spend - $0.fuelCost).credits) cargo + \($0.fuelCost.credits) fuel" } ?? "Cargo and pump combined"
-            OrderNumber(title: "Maximum spend", detail: total, value: leg.maximumSpend, step: 10,
+            OrderNumber(title: step.alreadySpent > 0 ? "Spend still allowed" : "Maximum spend", detail: total, value: leg.maximumSpend, step: 10,
                         key: "orders.cap") { route.current.setSpend($0) }
+            if step.alreadySpent > 0 {
+                Text("Already paid \(step.alreadySpent.credits) for this leg in Flight or Cabin. It counts against your cap and isn’t refunded here.")
+                    .orderHint().accessibilityIdentifier("orders.alreadySpent")
+            }
             if step.hasExtras {
                 DockRule()
                 Toggle(isOn: Binding(get: { leg.minimumSpotProceeds != nil }, set: { route.current.setSpotSale($0) })) {

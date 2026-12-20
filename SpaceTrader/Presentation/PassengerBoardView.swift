@@ -51,8 +51,72 @@ struct CabinLights: View {
 /// Port control reads the selected parties without owning the booking.
 /// No clock, price, or second mutable list lives in the radio panel.
 struct CabinSelectionKey: PreferenceKey {
-    static let defaultValue: CabinReservation? = nil
-    static func reduce(value: inout CabinReservation?, nextValue: () -> CabinReservation?) { value = nextValue() }
+    static let defaultValue: CabinIntent? = nil
+    static func reduce(value: inout CabinIntent?, nextValue: () -> CabinIntent?) { value = nextValue() }
+}
+
+/// What Cabin shows right now: the route, the parties, the shift and the
+/// burn, and whether the captain picked them or the gate suggested them.
+/// Review flight, the Flight key and ⌘5 all act on this one value.
+struct CabinIntent: Equatable {
+    var route: StationID
+    var cabin: CabinReservation?
+    var boardingTime: GameTime?
+    var burn: BurnProfile
+    /// The captain toggled a party or cleared the cabin. Otherwise the
+    /// parties are the gate's suggestion and join the plan only when the
+    /// captain confirms them.
+    var picked: Bool
+
+    var request: PlannerIntent {
+        var request = PlannerIntent(destination: route, burn: burn)
+        request.cabin = cabin
+        request.boardingTime = boardingTime
+        return request
+    }
+}
+
+extension Dock {
+    var cabinSelection: CabinReservation? { cabinIntent?.cabin }
+
+    /// The parties on screen are the plan's own, at the same shift.
+    func inPlan(_ intent: CabinIntent) -> Bool {
+        guard let draft = store.voyageDraft, let cabin = intent.cabin, draft.cabin == cabin else { return false }
+        if case .shift(let time) = draft.timing { return intent.boardingTime == time }
+        return intent.boardingTime == nil
+    }
+
+    /// Open the plan from Cabin. Parties the captain picked join it, the
+    /// same as any desk's request. A suggestion asks first. With nothing
+    /// selected, or the plan's own parties, the plan opens unchanged.
+    func openPlan(from intent: CabinIntent?, ask: (CabinIntent) -> Void) {
+        guard let intent, intent.cabin?.origin == port, !inPlan(intent) else { return plan(PlannerIntent()) }
+        if intent.picked { plan(intent.request) } else { ask(intent) }
+    }
+}
+
+/// The one question for an untouched suggestion, asked the same way by
+/// Review flight and the Flight key.
+struct CabinSuggestionPrompt: ViewModifier {
+    let dock: Dock
+    @Binding var asking: CabinIntent?
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Add the suggested passengers?", isPresented: Binding(
+            get: { asking != nil }, set: { if !$0 { asking = nil } }
+        ), titleVisibility: .visible, presenting: asking) { intent in
+            if let cabin = intent.cabin {
+                Button("Add \(cabin.seatLabel) and review") { dock.plan(intent.request) }
+                    .accessibilityIdentifier("cabin.prompt.add")
+            }
+            Button("Review plan without them") { dock.plan(PlannerIntent()) }
+                .accessibilityIdentifier("cabin.prompt.skip")
+            Button("Cancel", role: .cancel) {}
+        } message: { intent in
+            let names = intent.cabin.map { $0.parties.map(\.lead.name).joined(separator: ", ") } ?? ""
+            Text("The gate suggests \(names) for \(dock.catalog.portName(intent.route)), \(intent.cabin?.fare.credits ?? "") in fares. They aren’t in your plan yet. Nobody boards until you depart.")
+        }
+    }
 }
 
 struct PassengerBoardView: View {
@@ -64,9 +128,10 @@ struct PassengerBoardView: View {
     /// group this window picked, so a trip to another tab loses nothing.
     init(dock: Dock) {
         self.dock = dock
-        let planned = dock.store.voyageDraft?.cabin ?? dock.cabinSelection
-        if let planned, planned.origin == dock.port {
+        if let planned = dock.store.voyageDraft?.cabin, planned.origin == dock.port {
             _destination = State(initialValue: planned.destination)
+        } else if let shown = dock.cabinIntent, shown.picked {
+            _destination = State(initialValue: shown.route)
         }
     }
 
@@ -190,25 +255,44 @@ private struct BookingPanel: View {
     @Environment(\.consoleSound) private var console
     @State private var later: Bool
     @State private var selection: Set<Int>
+    /// The captain chose these parties, or cleared them. False while the
+    /// gate's suggestion is untouched.
+    @State private var picked: Bool
+    @State private var asking: CabinIntent?
 
     init(dock: Dock, desk: PassengerDesk, route: PassengerDeparture, back: @escaping () -> Void) {
         self.dock = dock
         self.desk = desk
         self.route = route
         self.back = back
-        // The plan wins over this window's unsaved pick, which wins over
-        // the gate's suggestion. A group whose terms changed isn't restored.
+        // The plan wins over this window's own pick, which wins over the
+        // gate's suggestion. A group whose terms changed isn't restored. A
+        // cabin the captain cleared stays clear.
         let draft = dock.store.voyageDraft
-        let candidates = [draft?.cabin, dock.cabinSelection].compactMap { $0 }
-        let previous = candidates.first { $0.origin == dock.port && $0 == route.offer.reserving($0.partyIDs) }
+        let pick = dock.cabinIntent.flatMap { $0.picked && $0.route == route.id ? $0 : nil }
+        let candidates = [draft?.cabin, pick?.cabin].compactMap { $0 }
+        let previous = candidates.first { $0.origin == dock.port && $0.destination == route.id && $0 == route.offer.reserving($0.partyIDs) }
         if let previous {
             var shift = false
             if previous == draft?.cabin, case .shift = draft?.timing { shift = true }
+            if previous == pick?.cabin, pick?.boardingTime != nil { shift = true }
             _later = State(initialValue: shift || previous.readyAt > dock.state.currentTime)
+            _selection = State(initialValue: previous.partyIDs)
+            _picked = State(initialValue: true)
+        } else if let pick, pick.cabin == nil {
+            _later = State(initialValue: pick.boardingTime != nil)
+            _selection = State(initialValue: [])
+            _picked = State(initialValue: true)
         } else {
             _later = State(initialValue: (route.best?.waitSeconds ?? 0) > 0)
+            _selection = State(initialValue: route.best?.cabin?.partyIDs ?? [])
+            _picked = State(initialValue: false)
         }
-        _selection = State(initialValue: (previous ?? route.best?.cabin)?.partyIDs ?? [])
+    }
+
+    private var intent: CabinIntent {
+        CabinIntent(route: route.id, cabin: selected, boardingTime: later ? offer.nextShift : nil,
+                    burn: plan?.forecast.quote.burnProfile ?? .economy, picked: picked)
     }
 
     private var planned: CabinReservation? {
@@ -216,12 +300,7 @@ private struct BookingPanel: View {
         return cabin
     }
 
-    private var request: PlannerIntent {
-        var request = PlannerIntent(destination: route.id, burn: plan?.forecast.quote.burnProfile ?? .economy)
-        request.cabin = selected
-        request.boardingTime = later ? offer.nextShift : nil
-        return request
-    }
+    private var request: PlannerIntent { intent.request }
 
     /// A pick joins the shared plan when it adds to it or edits the same
     /// group. If it would move or drop other work, it waits in this window
@@ -312,7 +391,8 @@ private struct BookingPanel: View {
             }
             footer(estimate)
         }
-        .preference(key: CabinSelectionKey.self, value: selected)
+        .preference(key: CabinSelectionKey.self, value: intent)
+        .modifier(CabinSuggestionPrompt(dock: dock, asking: $asking))
     }
 
     private func comparison(wait: Bool, plan: LoadPlan?) -> some View {
@@ -324,6 +404,7 @@ private struct BookingPanel: View {
             // review the flight to put this group in the plan.
             later = wait
             selection = plan?.cabin?.partyIDs ?? []
+            picked = false
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
@@ -378,6 +459,7 @@ private struct BookingPanel: View {
         return Button {
             console()
             if included { selection.remove(party.id) } else { selection.insert(party.id) }
+            picked = true
             commit()
         } label: {
             HStack(spacing: slim ? 8 : 11) {
@@ -435,6 +517,7 @@ private struct BookingPanel: View {
                     Button {
                         console()
                         selection.removeAll()
+                        picked = true
                         commit()
                     } label: {
                         Text("Clear").font(.caption.bold()).padding(.horizontal, 4)
@@ -446,7 +529,19 @@ private struct BookingPanel: View {
                 }
             }.font(.caption.monospacedDigit()).foregroundStyle(PortPalette.secondaryInk)
             HStack(spacing: 10) {
-                if let plan {
+                if let plan, let selected,
+                   let together = dock.store.combinedEstimate(with: selected, burn: plan.forecast.quote.burnProfile,
+                                                              departing: later ? offer.nextShift : nil) {
+                    // One crossing pays the job and the fares together.
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(together.plan.forecast.net.netText + " with job")
+                            .font(.system(size: 16, weight: .bold, design: .monospaced))
+                            .foregroundStyle(together.plan.forecast.net.netColor)
+                        Text("Passengers alone \(plan.forecast.net.netText)").font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    }
+                    .help("\(together.job.lane.name) and these passengers on one crossing, against the passengers flying alone.")
+                    .accessibilityIdentifier("cabin.combinedNet")
+                } else if let plan {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(plan.forecast.net.netText + " net")
                             .font(.system(size: 16, weight: .bold, design: .monospaced))
@@ -457,13 +552,14 @@ private struct BookingPanel: View {
                     Text(selection.isEmpty ? "Select a party" : "Try a smaller group or a different route")
                         .font(.callout).foregroundStyle(PortPalette.keyLight)
                 }
-                if let selected {
-                    let inPlan = planned == selected
-                    Text(inPlan ? "In plan" : "Not in plan")
+                if selected != nil {
+                    let inPlan = dock.inPlan(intent)
+                    Text(inPlan ? "In plan" : picked ? "Not in plan" : "Suggested")
                         .font(.caption.bold())
                         .foregroundStyle(inPlan ? PortPalette.good : PortPalette.keyLight)
-                        .help(inPlan ? "These parties are in your voyage plan. They board only when you confirm in Flight."
-                              : "Your plan has other work. Review flight to choose how to combine or replace it.")
+                        .help(inPlan ? "These parties are in your voyage plan. They board only when you depart."
+                              : picked ? "Your plan has other work. Review flight to choose how to combine or replace it."
+                              : "The gate’s suggestion. Tap a party to pick it, or review the flight and confirm adding them.")
                         .accessibilityIdentifier("cabin.planState")
                 }
                 Spacer(minLength: 0)
@@ -474,9 +570,8 @@ private struct BookingPanel: View {
                         .consoleHelp("Compare the route with no passengers booked.")
                 } else {
                     Button {
-                        // Flight opens the shared plan, the same one the
-                        // station's Flight key opens.
-                        dock.plan(request)
+                        // The same step as the station's Flight key and ⌘5.
+                        dock.openPlan(from: intent) { asking = $0 }
                     } label: {
                         Label(active ? "On orders" : "Review flight", systemImage: "arrow.up.right")
                     }

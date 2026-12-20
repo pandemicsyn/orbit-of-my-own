@@ -40,7 +40,7 @@ struct StationView: View {
                         navigation.ticket.editing = true
                     },
                     plan: openPlanner, feedback: { feedback = $0 },
-                    cabinOpen: tab == .cabin && !layout.counter, cabinSelection: navigation.cabin,
+                    cabinOpen: tab == .cabin && !layout.counter, cabinIntent: navigation.cabin,
                     guideOpening: tab == .market && !navigation.ticket.reviewing && !layout.expanded &&
                         store.persistenceNotice == nil,
                     guidedJob: tab == .jobs && store.firstVoyage != nil &&

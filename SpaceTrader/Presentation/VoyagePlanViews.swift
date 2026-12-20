@@ -62,14 +62,18 @@ struct VoyagePlanPanel: View {
     }
 
     var body: some View {
-        if draft.hasWork || draft.stops.count > 1 || !review.conflicts.isEmpty || !draft.limits.isEmpty || draft.fuelReserve > 0 {
+        if draft.hasWork || draft.stops.count > 1 || !review.conflicts.isEmpty || !draft.limits.isEmpty || draft.fuelReserve > 0
+            || draft.spareCargo == .sell || (draft.spent ?? 0) > 0 || !(draft.outside ?? []).isEmpty {
             VStack(alignment: .leading, spacing: compact ? 6 : 8) {
                 HStack {
                     InstrumentLabel("Voyage plan", tone: PortPalette.keyLight)
                     Spacer(minLength: 4)
-                    Text("Nothing bought or signed")
-                        .font(.caption2).foregroundStyle(PortPalette.secondaryInk)
-                        .lineLimit(1).minimumScaleFactor(0.8)
+                    if let standing {
+                        Text(standing)
+                            .font(.caption2).foregroundStyle(PortPalette.secondaryInk)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .accessibilityIdentifier("voyage.standing")
+                    }
                 }
                 if review.conflicts.contains(where: { if case .elsewhere = $0 { true } else { false } }) {
                     stale
@@ -80,14 +84,14 @@ struct VoyagePlanPanel: View {
                     ForEach(review.loads, id: \.goods.item) { load in
                         HStack(spacing: 6) {
                             Text("Buy \(load.goods.quantity) × \(catalog.good(load.goods.item))")
-                                .font(.callout)
-                            VoyageStatusTag(status: load.status)
+                                .font(.callout).fixedSize()
+                            VoyageStatusTag(status: load.status).fixedSize()
                             Spacer(minLength: 2)
                             Text("≈" + (load.live?.total ?? load.goods.quotedTotal).credits)
-                                .font(.system(.caption, design: .monospaced, weight: .semibold))
+                                .font(.system(.caption, design: .monospaced, weight: .semibold)).fixedSize()
                         }
-                        .lineLimit(1).minimumScaleFactor(0.8)
                     }
+                    outsideBuys
                     limits
                     ForEach(Array(review.conflicts.enumerated()), id: \.offset) { _, conflict in
                         resolution(conflict)
@@ -108,8 +112,31 @@ struct VoyagePlanPanel: View {
                 Button(removalLabel(port), role: .destructive) { edit { $0.removeStop(port) } }
                 Button("Keep \(catalog.portName(port))", role: .cancel) {}
             } message: { _ in
-                Text("Nothing has been bought or signed. Cargo aboard stays aboard.")
+                Text("Jobs and passengers sign only at departure. Cargo aboard stays aboard.")
             }
+        }
+    }
+
+    /// What the plan has actually done so far. Jobs sign and parties board
+    /// only at departure, so the header never claims a purchase it didn't
+    /// make or denies one it did.
+    private var standing: String? {
+        let paid = draft.spent ?? 0
+        let signs = !draft.firstLegJobs.isEmpty || draft.firstLegCabin != nil
+        if paid > 0 { return "\(paid.credits) paid · " + (signs ? "signs at departure" : "not departed") }
+        if signs { return "Signs at departure" }
+        if !draft.goods.isEmpty { return "Not bought yet" }
+        return nil
+    }
+
+    /// Cargo the captain bought at Market or Jobs since planning here.
+    @ViewBuilder private var outsideBuys: some View {
+        if let outside = draft.outside, !outside.isEmpty {
+            Label("You bought " + outside.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
+                  + " outside the plan. Not counted against its cap.", systemImage: "cart")
+                .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("voyage.outside")
         }
     }
 
@@ -177,15 +204,18 @@ struct VoyagePlanPanel: View {
     private func work(_ job: VoyageReview.Job) -> some View {
         let offer = job.planned
         return VStack(alignment: .leading, spacing: 3) {
+            // What is hauled never truncates. The lane name may.
             HStack(spacing: 6) {
-                Text("\(offer.lane.name) · \(offer.quantity) × \(catalog.good(offer.commodity))")
-                    .font(.callout)
-                VoyageStatusTag(status: job.status)
+                Text("\(offer.quantity) × \(catalog.good(offer.commodity))")
+                    .font(.callout.bold()).fixedSize()
+                VoyageStatusTag(status: job.status).fixedSize()
                 Spacer(minLength: 2)
                 Text(offer.lane.payment.credits).font(.system(.caption, design: .monospaced, weight: .semibold))
-                    .foregroundStyle(PortPalette.good)
+                    .foregroundStyle(PortPalette.good).fixedSize()
             }
-            .lineLimit(1).minimumScaleFactor(0.78)
+            Text(offer.lane.name)
+                .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                .lineLimit(1).truncationMode(.tail)
             switch job.status {
             case .changed(let detail):
                 note(detail)
@@ -213,13 +243,15 @@ struct VoyagePlanPanel: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Image(systemName: "person.2.fill").foregroundStyle(PortPalette.keyLight).font(.caption)
-                Text(party.planned.seatLabel + " · " + party.planned.baggageLabel).font(.callout)
-                VoyageStatusTag(status: party.status)
+                Text(party.planned.seatLabel).font(.callout.bold()).fixedSize()
+                VoyageStatusTag(status: party.status).fixedSize()
                 Spacer(minLength: 2)
                 Text(party.planned.fare.credits).font(.system(.caption, design: .monospaced, weight: .semibold))
-                    .foregroundStyle(PortPalette.good)
+                    .foregroundStyle(PortPalette.good).fixedSize()
             }
-            .lineLimit(1).minimumScaleFactor(0.78)
+            Text(party.planned.baggageLabel)
+                .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                .lineLimit(1).truncationMode(.tail)
             if case .expired(let detail) = party.status { note(detail) }
             if case .changed(let detail) = party.status { note(detail) }
             if party.status.blocksDeparture {
@@ -247,13 +279,13 @@ struct VoyagePlanPanel: View {
                 (draft.limits.unitItem.map { catalog.good($0) } ?? "Unit") + " ≤ \(ceiling.credits) each"
             },
             draft.limits.saleFloor.map { "Sell ≥ \($0.credits)" },
-            draft.limits.sellExtras == false ? "Keep extras" : nil,
+            draft.spareCargo == .sell ? "Sells spare cargo on arrival" : draft.limits.sellExtras == false ? "Keeps spare cargo" : nil,
         ].compactMap { $0 }
         if !parts.isEmpty {
             Label(parts.joined(separator: " · "), systemImage: "slider.horizontal.3")
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                 .lineLimit(2).minimumScaleFactor(0.8)
-.help("Limits you set in Orders. The cap covers goods and fuel bought for this leg from Flight and Cabin, which refuse purchases past what it leaves. Orders applies the full cap to each approved leg on its own. Goods bought at Market or Jobs, fares and payments aren't counted. A unit limit applies only to its item. Limits stay with this plan when the work changes.")
+.help("Limits you set in Orders. The cap covers goods and fuel the plan buys for this leg in Flight, Cabin or Orders. What it already paid stays counted when the plan moves between them. Cargo you buy yourself at Market or Jobs, fares and payments aren't counted. A unit limit applies only to its item. Limits stay with this plan when the work changes.")
                 .accessibilityIdentifier("voyage.limits")
         }
     }

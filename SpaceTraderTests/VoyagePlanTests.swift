@@ -11,6 +11,11 @@ private struct StillClock: UnixWallClock {
     func nowUnixSeconds() -> Int64 { 0 }
 }
 
+/// Real time for the dock clock, moved only by the test.
+private final class TestUptime: @unchecked Sendable {
+    var seconds: TimeInterval = 1_000
+}
+
 /// The beta 22 playtest: a Pipit at Ceres with 2 water and 1 machinery,
 /// a six-water delivery to Vesta and a carry-on traveler for Vesta.
 @MainActor
@@ -20,10 +25,15 @@ struct VoyagePlanTests {
     private let vesta = StationID(rawValue: "station.vesta-quiet-works")
     private let water = CommodityID(rawValue: "commodity.water")
 
-    private func career(archive: VoyageDraftArchive? = nil) throws -> GameStore {
+    private func career(archive: VoyageDraftArchive? = nil, clock: TestUptime? = nil) throws -> GameStore {
         var scenario = GameContent.newCareer
         scenario.initialState.worldSeed = 31
-        let store = GameStore(scenario: scenario, repository: nil, clock: StillClock(), drafts: archive)
+        let store = if let clock {
+            GameStore(scenario: scenario, repository: nil, clock: StillClock(), drafts: archive,
+                      gameSecondsPerRealSecond: 1, uptime: { clock.seconds })
+        } else {
+            GameStore(scenario: scenario, repository: nil, clock: StillClock(), drafts: archive)
+        }
         var license = try #require(store.catalog.registry?.draft())
         license.origin = .ownName
         try #require(store.send(.signLicense(license)).wasAccepted)
@@ -666,6 +676,256 @@ struct VoyagePlanTests {
             try #require(store.send(.refuel(units: quote.fuelRequired - fuel, station: ceres, ship: ship)).wasAccepted)
         }
         try #require(store.send(.signAndDepart(offer: offer.id, burnProfile: burn, ship: ship)).wasAccepted)
+    }
+
+    // MARK: Paying for the plan
+
+    private func charge(_ store: GameStore) throws -> PlanCharge {
+        let draft = try #require(store.voyageDraft)
+        return try #require(store.planCharge(draft))
+    }
+
+    private func orders(_ store: GameStore) throws -> OrderRoute {
+        let draft = try #require(store.voyageDraft)
+        return try #require(OrderRoute(state: store.state, catalog: store.catalog, planner: store.transferPlanner, draft: draft))
+    }
+
+    /// Each payment re-reads the live dock when pressed. The reserve's fuel
+    /// counts before cargo is bought, a cap or a reserve the tank can't
+    /// hold refuses the press, and a second press never buys twice.
+    @Test func planPaymentsAreRevalidatedWhenPressed() throws {
+        let store = try career(clock: TestUptime())
+        let ship = try #require(store.state.player.activeShip)
+        let job = try vestaJob(store)
+        var request = PlannerIntent(job.plan)
+        request.cabin = try carryOn(store)
+        request.boardingTime = nil
+        store.voyage.propose(request, in: store.state)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.timing = .now }
+        let open = try charge(store)
+        #expect(open.issue == nil && open.goodsCost > 0 && open.goods != nil)
+        let cash = store.state.player.credits
+
+        // A cap one credit short of the load and its fuel refuses the load.
+        store.voyage.update(ship, at: store.state.currentTime) { $0.limits.maximumSpend = open.total - 1 }
+        #expect(!store.payForPlan(.load).wasAccepted)
+        #expect(store.state.player.credits == cash && store.state.player.boardedShip?.cargo[water] == 2)
+
+        // The reserve's fuel is part of the charge before any cargo is bought.
+        store.voyage.update(ship, at: store.state.currentTime) {
+            $0.limits.maximumSpend = open.total
+            $0.fuelReserve = open.bestReserve
+        }
+        let reserved = try charge(store)
+        #expect(reserved.reserveFits)
+        if reserved.total > open.total {
+            #expect(reserved.issue != nil)
+            #expect(!store.payForPlan(.load).wasAccepted, "No cargo is bought that the reserve fuel can't follow")
+        }
+        // A reserve the tank can't hold is refused and names the most it can keep.
+        store.voyage.update(ship, at: store.state.currentTime) { $0.fuelReserve = open.bestReserve + 1 }
+        let over = try charge(store)
+        #expect(!over.reserveFits && over.bestReserve == open.bestReserve && over.issue != nil)
+        #expect(!store.payForPlan(.load).wasAccepted && !store.payForPlan(.fuel).wasAccepted)
+        #expect(store.state.player.credits == cash)
+
+        // Paid once, counted once.
+        store.voyage.update(ship, at: store.state.currentTime) { $0.fuelReserve = 0 }
+        #expect(store.payForPlan(.load).wasAccepted)
+        #expect(store.voyageDraft?.spent == open.goodsCost)
+        #expect(store.voyageDraft?.outside == nil, "A plan purchase is never listed as your own")
+        #expect(!store.payForPlan(.load).wasAccepted, "A second press buys nothing")
+        #expect(store.state.player.boardedShip?.cargo[water] == 6)
+        if open.fuelUnits > 0 {
+            #expect(!store.departPlan().wasAccepted, "Departing waits for the fuel")
+            #expect(store.payForPlan(.fuel).wasAccepted)
+        }
+        #expect(store.voyageDraft?.spent == open.total && store.voyageDraft?.capLeft == 0)
+        #expect(!store.payForPlan(.fuel).wasAccepted, "Fuel is bought once")
+        #expect(store.departPlan().wasAccepted)
+        let journey = try #require(store.state.activeJourney)
+        #expect(journey.manifest.contract?.id == job.offer.id && journey.manifest.passengers?.booking == request.cabin)
+    }
+
+    /// A press after the dock clock moved checks the dock as it is then,
+    /// not the charge the button showed. A job that closed buys nothing.
+    @Test func aPressAfterTheClockMovesReadsTheLiveDock() throws {
+        let clock = TestUptime()
+        let store = try career(clock: clock)
+        let ship = try #require(store.state.player.activeShip)
+        let job = try vestaJob(store)
+        store.voyage.propose(PlannerIntent(job.plan), in: store.state)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.timing = .now }
+        let shown = try charge(store)
+        #expect(shown.issue == nil && shown.goods != nil)
+        let cash = store.state.player.credits
+        clock.seconds += TimeInterval(job.offer.acceptUntil.elapsedSeconds - store.state.currentTime.elapsedSeconds + 60)
+        #expect(!store.payForPlan(.load).wasAccepted)
+        #expect(store.state.currentTime > job.offer.acceptUntil, "The press brought the dock up to date first")
+        #expect(store.state.player.credits == cash && store.state.player.boardedShip?.cargo[water] == 2)
+        #expect(!store.departPlan().wasAccepted && store.state.activeJourney == nil)
+    }
+
+    /// Orders gets what is left of the leg's cap, never the whole cap
+    /// again. The captain's total cap is kept through each round trip.
+    @Test func ordersKeepWhatIsLeftOfTheLegsCap() throws {
+        let store = try career(clock: TestUptime())
+        let ship = try #require(store.state.player.activeShip)
+        let job = try vestaJob(store)
+        store.voyage.propose(PlannerIntent(job.plan), in: store.state)
+        store.voyage.update(ship, at: store.state.currentTime) {
+            $0.limits.maximumSpend = 500
+            $0.timing = .now
+        }
+        #expect(store.payForPlan(.load).wasAccepted)
+        let paid = try #require(store.voyageDraft?.spent)
+        #expect(paid > 0)
+        var route = try orders(store)
+        #expect(route.current.alreadySpent == paid)
+        #expect(route.current.leg.maximumSpend == 500 - paid)
+        #expect(route.current.captainLimits.maximumSpend == 500)
+        store.voyage.absorb(route, in: store.state)
+        #expect(store.voyageDraft?.limits.maximumSpend == 500 && store.voyageDraft?.capLeft == 500 - paid)
+        route = try orders(store)
+        #expect(route.current.leg.maximumSpend == 500 - paid, "Moving between desks never restores money spent")
+        route.current.setSpend(100)
+        store.voyage.absorb(route, in: store.state)
+        #expect(store.voyageDraft?.limits.maximumSpend == 100 + paid && store.voyageDraft?.capLeft == 100)
+    }
+
+    /// Cargo the captain buys at Market or Jobs is theirs: listed with the
+    /// plan, never counted against its cap.
+    @Test func cargoBoughtAtTheMarketIsListedNotCounted() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let job = try vestaJob(store)
+        store.voyage.propose(PlannerIntent(job.plan), in: store.state)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.limits.maximumSpend = 500 }
+        try #require(store.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
+        let draft = try #require(store.voyageDraft)
+        #expect(draft.outside == [VoyageDraft.Outside(item: water, quantity: 4)])
+        #expect(draft.spent == nil && draft.capLeft == 500 && draft.goods.isEmpty)
+    }
+
+    /// A plan that leaves later can't launch from Flight or Cabin. Orders
+    /// opens it with its timing, work, reserve and limits for approval.
+    @Test func laterDeparturesAreApprovedInOrdersWithTheirSettings() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let job = try vestaJob(store)
+        try #require(store.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
+        store.voyage.propose(PlannerIntent(job.plan), in: store.state)
+        let expected: [(VoyageDraft.Timing, RouteDraft.Timing)] = [(.delay(days: 2), .delay), (.latest, .latest), (.now, .now)]
+        for (timing, desk) in expected {
+            store.voyage.update(ship, at: store.state.currentTime) {
+                $0.timing = timing
+                $0.fuelReserve = 2
+                $0.limits.maximumSpend = 800
+            }
+            let draft = try #require(store.voyageDraft)
+            if timing != .now {
+                let refused = store.departPlan()
+                #expect(!refused.wasAccepted && store.state.activeJourney == nil, "\(timing) never departs now")
+            }
+            let route = try #require(OrderRoute(state: store.state, catalog: store.catalog,
+                                                planner: store.transferPlanner, draft: draft))
+            #expect(route.current.timing == desk)
+            #expect(route.current.leg.offer == job.offer && route.current.leg.fuelReserve == 2 && route.current.leg.maximumSpend == 800)
+        }
+
+        // A party boarding at the next shift is approved in Orders too.
+        let other = try career()
+        let gate = try #require(other.state.passengerOffers(catalog: other.catalog).first { $0.id == vesta })
+        let party = try #require(gate.parties.first { $0.baggage == 0 && $0.canBoard(at: gate.nextShift) })
+        var later = PlannerIntent(destination: vesta)
+        later.cabin = gate.reserving([party.id])
+        later.boardingTime = gate.nextShift
+        other.voyage.propose(later, in: other.state)
+        let boarding = try #require(other.voyageDraft)
+        #expect(boarding.timing == .shift(gate.nextShift))
+        #expect(!other.departPlan().wasAccepted && other.state.activeJourney == nil)
+        let route = try #require(OrderRoute(state: other.state, catalog: other.catalog,
+                                            planner: other.transferPlanner, draft: boarding))
+        #expect(route.current.timing == .shift && route.current.leg.cabin == later.cabin)
+    }
+
+    /// A load planned for sale keeps that choice after it's bought, in
+    /// Flight and in Orders. Work on the leg keeps spare cargo aboard, and
+    /// withdrawing a job never starts a sale.
+    @Test func aBoughtSpeculativeLoadKeepsItsSaleChoice() throws {
+        let store = try career(clock: TestUptime())
+        let ship = try #require(store.state.player.activeShip)
+        var request = PlannerIntent(destination: vesta)
+        request.purchase = try store.state.orderQuote(.buy, commodity: water, quantity: 1, station: ceres, ship: ship, catalog: store.catalog)
+        store.voyage.propose(request, in: store.state)
+        store.voyage.update(ship, at: store.state.currentTime) { $0.timing = .now }
+        #expect(store.voyageDraft?.spareCargo == .sell)
+        func sells() throws -> Bool {
+            try orders(store).current.leg.minimumSpotProceeds != nil
+        }
+        #expect(try sells())
+        #expect(store.payForPlan(.load).wasAccepted)
+        #expect(store.voyageDraft?.goods.isEmpty == true)
+        #expect(store.voyageDraft?.spareCargo == .sell, "Buying the load keeps the captain's sale")
+        #expect(try sells(), "Orders still sells all on arrival")
+        var party = PlannerIntent(destination: vesta)
+        party.cabin = try carryOn(store)
+        store.voyage.propose(party, in: store.state)
+        #expect(store.voyageDraft?.spareCargo == .keep, "A passenger flight keeps spare cargo unless chosen")
+
+        let jobs = try career()
+        let job = try vestaJob(jobs)
+        let crew = try #require(jobs.state.player.activeShip)
+        jobs.voyage.propose(PlannerIntent(job.plan), in: jobs.state)
+        #expect(jobs.voyageDraft?.spareCargo == .keep)
+        jobs.voyage.update(crew, at: jobs.state.currentTime) { $0.removeJob(job.offer.id) }
+        #expect(jobs.voyageDraft?.goods.isEmpty == false)
+        #expect(jobs.voyageDraft?.spareCargo == .keep, "Withdrawing a job never starts a sale")
+    }
+
+    /// Review flight, the Flight key and ⌘5 take one step from what Cabin
+    /// shows. A suggestion asks first. A pick joins. Cleared or planned
+    /// parties open the plan unchanged.
+    @Test func cabinEntryPointsShareOneStep() throws {
+        let store = try career()
+        let job = try vestaJob(store)
+        store.voyage.propose(PlannerIntent(job.plan), in: store.state)
+        let planned = try #require(store.voyageDraft)
+        let booking = try carryOn(store)
+        let station = try #require(store.catalog.stations[ceres])
+        let ship = try #require(store.state.player.boardedShip)
+        final class Calls { var plans: [PlannerIntent] = []; var asked: [CabinIntent] = [] }
+        let calls = Calls()
+        let suggestion = CabinIntent(route: vesta, cabin: booking, boardingTime: nil, burn: .standard, picked: false)
+        let dock = Dock(store: store, station: station, ship: ship,
+                        layout: StationLayout(size: CGSize(width: 1_140, height: 780), sizeClass: nil, folded: false, largeText: false),
+                        assistance: nil, show: { _ in }, service: { _ in }, reviewJob: { _ in }, trade: { _ in },
+                        plan: { calls.plans.append($0) }, feedback: { _ in }, cabinOpen: true, cabinIntent: suggestion)
+        dock.openPlan(from: suggestion) { calls.asked.append($0) }
+        #expect(calls.asked == [suggestion] && calls.plans.isEmpty, "A suggestion asks before joining")
+        #expect(store.voyageDraft == planned, "Browsing never adds the suggestion")
+
+        var picked = suggestion
+        picked.picked = true
+        dock.openPlan(from: picked) { calls.asked.append($0) }
+        let request = try #require(calls.plans.last)
+        #expect(request.cabin == booking && request.destination == vesta && request.burn == .standard && request.boardingTime == nil)
+
+        let cleared = CabinIntent(route: vesta, cabin: nil, boardingTime: nil, burn: .standard, picked: true)
+        dock.openPlan(from: cleared) { calls.asked.append($0) }
+        #expect(calls.plans.last?.cabin == nil && calls.plans.last?.destination == nil, "A cleared cabin opens the plan as it is")
+
+        store.voyage.propose(picked.request, in: store.state)
+        #expect(dock.inPlan(picked))
+        dock.openPlan(from: picked) { calls.asked.append($0) }
+        #expect(calls.plans.last?.cabin == nil && calls.asked.count == 1, "Planned parties open the plan unchanged")
+        var nextShift = picked
+        nextShift.boardingTime = GameTime(elapsedSeconds: store.state.currentTime.elapsedSeconds + 3_600)
+        #expect(!dock.inPlan(nextShift), "Another shift isn't the planned boarding")
+
+        // The combined footer quotes the job and the party on one crossing.
+        let together = try #require(store.combinedEstimate(with: booking, burn: .standard, departing: nil))
+        #expect(together.job == job.offer && together.plan.forecast.manifest.isCombined)
     }
 
     // MARK: Native views

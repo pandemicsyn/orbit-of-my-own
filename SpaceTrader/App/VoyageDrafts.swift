@@ -15,6 +15,9 @@ final class VoyageDrafts {
     private(set) var leftOut: Set<String> = []
     @ObservationIgnored private var archive: VoyageDraftArchive?
     @ObservationIgnored private var career: String?
+    /// Set while the plan's own desk buys its load, so the purchase counts
+    /// against the cap instead of being disclosed as an outside buy.
+    @ObservationIgnored var buyingForPlan = false
 
     init(archive: VoyageDraftArchive? = nil) {
         self.archive = archive
@@ -171,6 +174,8 @@ final class VoyageDrafts {
                 if next.cabin?.destination == flown.destination { next.cabin = nil }
                 next.goods.removeAll()
                 next.spent = nil
+                next.outside = nil
+                next.saleAt = nil
                 next.origin = flown.destination
                 next.timing = .now
                 next.drafted = flown.departedAt
@@ -299,6 +304,151 @@ extension GameStore {
         } catch {
             return .failure(CommandRejection(reason: .invalidState, message: "This plan can’t be quoted right now."))
         }
+    }
+}
+
+extension GameStore {
+    /// The planned job to this party's port with the party on the same
+    /// crossing, quoted by the engine. Nil when no job goes there or the
+    /// two can't fly together.
+    func combinedEstimate(with cabin: CabinReservation, burn: BurnProfile, departing: GameTime?) -> (job: FreightOffer, plan: LoadPlan)? {
+        guard let draft = voyageDraft, draft.origin == state.player.currentStation, cabin.origin == draft.origin,
+              let job = draft.jobs.first(where: { $0.destination == cabin.destination }),
+              let ship = state.player.ownedShips[draft.ship] else { return nil }
+        var buying: [CommodityID: Int] = [:]
+        for goods in draft.goods {
+            let remaining = goods.remaining(aboard: ship.cargo[goods.item, default: 0])
+            if remaining > 0 { buying[goods.item] = remaining }
+        }
+        let selection = VoyageSelection(destination: cabin.destination, burn: burn, offer: job, cabin: cabin, spareCargo: draft.spareCargo)
+        guard let plan = try? state.voyagePlan(selection, departing: departing, buying: buying, catalog: catalog, planner: transferPlanner)
+        else { return nil }
+        return (job, plan)
+    }
+}
+
+/// Everything the plan's first leg still has to pay before it can depart
+/// now: the missing goods and fuel for the loaded burn plus the reserve.
+/// Every button re-derives this from the live state when pressed.
+struct PlanCharge: Equatable {
+    var goods: GameCommand?
+    var goodsCost = 0
+    var fuelUnits = 0
+    var fuelCost = 0
+    /// The reserve fits in the tank on this burn.
+    var reserveFits = true
+    /// The most the tank can land with on this burn.
+    var bestReserve = 0
+    /// Why nothing more may be bought or launched, if anything.
+    var issue: String?
+
+    var total: Int { Int(clamping: Int128(goodsCost) + Int128(fuelCost)) }
+}
+
+extension GameStore {
+    /// The leg's remaining charge, checked against cash, the cap that is
+    /// left, the unit limit and the reserve. Departing later is Orders' job.
+    func planCharge(_ draft: VoyageDraft) -> PlanCharge? {
+        guard draft.origin == state.player.currentStation, !state.isTravelling,
+              let ship = state.player.ownedShips[draft.ship], draft.destination != nil else { return nil }
+        var charge = PlanCharge()
+        if let buy = proposedPurchase(draft), case .buy(let item, let quantity, let station, let vessel) = buy {
+            charge.goods = buy
+            do {
+                let quote = try state.orderQuote(.buy, commodity: item, quantity: quantity, station: station, ship: vessel, catalog: catalog)
+                charge.goodsCost = quote.total
+                if let ceiling = draft.limits.unitCeiling, draft.limits.unitItem.map({ $0 == item }) ?? true,
+                   quote.lastUnitPrice > ceiling {
+                    charge.issue = "Last \(catalog.good(item).lowercased()) unit quoted at \(quote.lastUnitPrice.credits), over your \(ceiling.credits) limit."
+                }
+            } catch let rejection as CommandRejection {
+                charge.issue = rejection.message
+            } catch {
+                charge.issue = "The market can’t quote this load."
+            }
+        }
+        switch voyageLaunch(draft) {
+        case .success(let plan):
+            let required = plan.forecast.quote.fuelRequired
+            let reserve = max(0, draft.fuelReserve)
+            let (want, overflow) = required.addingReportingOverflow(reserve)
+            let room = max(0, ship.fuelCapacity - ship.fuel)
+            let needed = overflow ? Int.max : max(0, want - ship.fuel)
+            charge.fuelUnits = min(needed, room)
+            charge.reserveFits = needed <= room
+            charge.bestReserve = max(0, ship.fuelCapacity - required)
+            let price = catalog.stations[draft.origin]?.services.propellantUnitPrice ?? 0
+            let (cost, costOverflow) = charge.fuelUnits.multipliedReportingOverflow(by: price)
+            charge.fuelCost = costOverflow ? Int.max : cost
+            if !charge.reserveFits {
+                charge.issue = charge.issue ?? "A full tank lands with \(charge.bestReserve) fuel, under your \(reserve)-fuel reserve."
+            }
+        case .failure(let rejection):
+            charge.issue = charge.issue ?? rejection.message
+        case nil:
+            break
+        }
+        if charge.issue == nil, charge.total > state.player.credits {
+            charge.issue = "Short \((charge.total - state.player.credits).credits) for the load and fuel with your reserve."
+        }
+        if charge.issue == nil, let left = draft.capLeft, charge.total > left {
+            charge.issue = "The load and fuel cost \(charge.total.credits), over the \(left.credits) left of your \(draft.limits.maximumSpend?.credits ?? "") cap."
+        }
+        return charge
+    }
+
+    enum PlanStep: Equatable { case load, fuel }
+
+    /// Buy the plan's load or its fuel. Revalidated after the clock syncs:
+    /// a stale, over-cap or unaffordable step is refused, not attempted.
+    @discardableResult
+    func payForPlan(_ step: PlanStep) -> CommandResult {
+        synchronizeClock()
+        guard let draft = voyageDraft, let charge = planCharge(draft) else {
+            return .rejected(CommandRejection(reason: .invalidState, message: "Open the plan from this dock first."))
+        }
+        if let issue = charge.issue { return .rejected(CommandRejection(reason: .invalidState, message: issue)) }
+        let command: GameCommand
+        switch step {
+        case .load:
+            guard let goods = charge.goods else {
+                return .rejected(CommandRejection(reason: .invalidState, message: "The load is already aboard."))
+            }
+            command = goods
+        case .fuel:
+            guard charge.goods == nil, charge.fuelUnits > 0, let port = state.player.currentStation else {
+                return .rejected(CommandRejection(reason: .invalidState, message: charge.goods == nil ? "The tank already holds this burn and reserve." : "Buy the load first."))
+            }
+            command = .refuel(units: charge.fuelUnits, station: port, ship: draft.ship)
+        }
+        voyage.buyingForPlan = true
+        let result = send(command)
+        voyage.buyingForPlan = false
+        voyage.update(draft.ship, at: state.currentTime) { $0.record(result) }
+        return result
+    }
+
+    /// Depart now on the plan, after the same live checks as the buttons.
+    @discardableResult
+    func departPlan() -> CommandResult {
+        synchronizeClock()
+        guard let draft = voyageDraft, let selection = draft.selection, let charge = planCharge(draft) else {
+            return .rejected(CommandRejection(reason: .invalidState, message: "Open the plan from this dock first."))
+        }
+        if voyageReview()?.blocked == true {
+            return .rejected(CommandRejection(reason: .invalidState, message: "Resolve the plan notes before departing."))
+        }
+        guard draft.departsNow else {
+            return .rejected(CommandRejection(reason: .invalidState, message: "This plan departs later. Approve it in Orders."))
+        }
+        if let issue = charge.issue { return .rejected(CommandRejection(reason: .invalidState, message: issue)) }
+        guard charge.goods == nil, charge.fuelUnits == 0 else {
+            return .rejected(CommandRejection(reason: .invalidState, message: charge.goods != nil ? "Buy the load first." : "Buy fuel for the burn and reserve first."))
+        }
+        guard case .success(let plan) = voyageLaunch(draft), plan.readiness(maximumFuelCost: 0) == .ready else {
+            return .rejected(CommandRejection(reason: .invalidState, message: "The flight isn’t ready. Check fuel and the plan."))
+        }
+        return send(.departVoyage(selection, ship: draft.ship))
     }
 }
 
