@@ -118,7 +118,7 @@ public extension GameState {
             // A delivery can reopen a regional route for other ports too.
             // Advance to the intercept before moving the recovery boundary.
             forecast = try market.projected(to: flight.arrivesAt, changes: changes, catalog: catalog,
-                                            reservation: order, events: events)
+                                            reservation: warehouseHolds(through: flight.arrivesAt), events: events)
             if flight.destination == station {
                 guard var ship = player.ownedShips[flight.ship] else { throw CommandRejection.arithmetic }
                 _ = try forecast.deliver(order, from: &ship, catalog: catalog)
@@ -128,13 +128,9 @@ public extension GameState {
                 _ = try events[index].deliver(order, at: flight.arrivesAt)
             }
         }
-        forecast = try forecast.projected(
-            to: date, changes: changes, catalog: catalog,
-            reservation: activeJourney.flatMap { date < $0.arrivesAt ? $0.manifest.contract : nil },
-            events: events
-        )
-        return try forecast.pricing(for: commodity, at: date, catalog: catalog, events: events,
-                                    reservation: activeJourney.flatMap { date < $0.arrivesAt ? $0.manifest.contract : nil })
+        let holds = projectedHolds(on: date)
+        forecast = try forecast.projected(to: date, changes: changes, catalog: catalog, reservation: holds, events: events)
+        return try forecast.pricing(for: commodity, at: date, catalog: catalog, events: events, reservation: holds)
     }
 }
 

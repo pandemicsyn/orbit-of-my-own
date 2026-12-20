@@ -115,6 +115,8 @@ extension GameState {
         player.ownedShips[ship.id] = ship
         player.currentStation = run.hub
         beltFlight = nil
+        // Through freight that lapsed during the shift is free cargo again.
+        releaseLapsedConsignments()
         beltReceipts = [receipt] + beltReceipts.prefix(7)
         // A local loop may cross a posting. Returning early never renews
         // the same freight deadline, so the urgent departure is a real choice.

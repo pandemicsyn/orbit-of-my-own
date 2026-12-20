@@ -37,7 +37,7 @@ extension MarketState {
     /// pressure without a player trade. Find the first bad midnight in the
     /// very same physical production run as a watch or a market quote.
     /// No annual polling is needed once a warehouse reaches steady state.
-    func firstStrain(through date: GameTime, catalog: GameCatalog, reservation: FreightOffer?,
+    func firstStrain(through date: GameTime, catalog: GameCatalog, reservation: WarehouseHolds,
                      events: [WorldEvent]) throws -> GameTime? {
         guard settlement?.phase == .operating, settlement?.nextReview == nil,
               lastUpdatedAt.elapsedSeconds / CoreLoopCommandHandler.gameDaySeconds < date.elapsedSeconds / CoreLoopCommandHandler.gameDaySeconds,
@@ -79,8 +79,17 @@ extension GameState {
     /// dock, surrendering goods or filling a construction site earns nothing.
     mutating func recordImport(_ item: CommodityID, units: Int, on journey: ActiveJourney,
                                before: MarketState, catalog: GameCatalog) {
-        let port = journey.destination, origin = journey.origin
-        guard captain != nil, origin != port, !journey.manifest.sponsored, units > 0,
+        guard !journey.manifest.sponsored else { return }
+        recordImport(item, units: units, from: journey.origin, at: journey.destination,
+                     departedAt: journey.departedAt, arrivedAt: journey.arrivesAt, before: before, catalog: catalog)
+    }
+
+    /// Through freight is evidence from the port where it was signed, not
+    /// from the last intermediate dock.
+    mutating func recordImport(_ item: CommodityID, units: Int, from origin: StationID, at port: StationID,
+                               departedAt: GameTime, arrivedAt: GameTime,
+                               before: MarketState, catalog: GameCatalog) {
+        guard captain != nil, origin != port, units > 0,
               let target = catalog.stations[port]?.marketRules[item]?.targetStock,
               let listing = before.listings[item] else { return }
         let shortfall = min(units, listing.shortfall(to: target))
@@ -89,13 +98,13 @@ extension GameState {
         }
         if let plan = catalog.settlements[port], item == plan.evidence, shortfall > 0 {
             var progress = before.settlement ?? SettlementProgress(id: plan.id)
-            progress.credit(shortfall, arrived: journey.arrivesAt, at: currentTime, plan: plan)
+            progress.credit(shortfall, arrived: arrivedAt, at: currentTime, plan: plan)
             if progress.since != nil && progress.phase.shifts == 0 { markets[port]?.settlement = progress }
         }
         guard shortfall > 0, let plan = catalog.settlements[origin], item == plan.recipe.output,
               port == plan.export.destination, var home = markets[origin]?.settlement, home.phase.shifts > 0,
-              let installation = home.built, journey.departedAt >= installation.at.addingDays(SettlementPlan.installationDays),
-              journey.arrivesAt.addingDays(SettlementPlan.yearDays) > currentTime else { return }
+              let installation = home.built, departedAt >= installation.at.addingDays(SettlementPlan.installationDays),
+              arrivedAt.addingDays(SettlementPlan.yearDays) > currentTime else { return }
         home.localSales = min(SettlementProgress.salesLimit, home.localSales + shortfall)
         home.scheduleReview(at: currentTime)
         markets[origin]?.settlement = home

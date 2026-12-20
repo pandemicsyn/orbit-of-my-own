@@ -54,15 +54,23 @@ extension GameState {
     func checkWarehouses(catalog: GameCatalog) throws {
         try checkMarketNetwork(catalog: catalog)
         for market in markets.values {
-            _ = try market.advanced(to: market.lastUpdatedAt, catalog: catalog, reservation: activeJourney?.manifest.contract)
+            _ = try market.advanced(to: market.lastUpdatedAt, catalog: catalog,
+                                    reservation: warehouseHolds(through: market.lastUpdatedAt))
         }
     }
 
     private mutating func integrateStock(to time: GameTime, catalog: GameCatalog) throws {
         guard time >= currentTime else { throw CommandRejection(.invalidState, "A market cannot run backward.") }
         try checkMarketNetwork(catalog: catalog)
+        // Signed buyer space ends exactly at a deadline. Stop there so a
+        // single offline step and many foreground ticks hold the same room.
+        while let deadline = nextHoldExpiry(after: currentTime, before: time) {
+            try advanceWarehouses(to: deadline, events: liveEvents, catalog: catalog)
+            currentTime = deadline
+        }
         try advanceWarehouses(to: time, events: liveEvents, catalog: catalog)
         currentTime = time
+        releaseLapsedConsignments()
     }
 
     /// At each bulletin, the editor sees inventories as of that timestamp.

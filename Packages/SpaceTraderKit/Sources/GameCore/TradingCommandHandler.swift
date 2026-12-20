@@ -71,8 +71,11 @@ extension GameState {
             guard orderSize <= available else {
                 throw CommandRejection(.cargoFull, "Free \(orderSize - available) hold units to load this order.")
             }
-        } else if ship.cargo[commodity, default: 0] < quantity {
-            throw CommandRejection(.insufficientCargo, "There are fewer items in the hold than this order needs.")
+        } else if ship.freeCargo[commodity, default: 0] < quantity {
+            let signed = ship.cargo[commodity, default: 0] - ship.freeCargo[commodity, default: 0]
+            throw CommandRejection(.insufficientCargo, signed >= quantity || ship.cargo[commodity, default: 0] >= quantity
+                ? "\(signed) aboard \(signed == 1 ? "is" : "are") signed for delivery and cannot be sold here."
+                : "There are fewer items in the hold than this order needs.")
         }
         let order = try book.order(side, commodity: commodity, quantity: quantity)
         switch side {
@@ -112,7 +115,7 @@ extension GameState {
         var lower = 0
         var upper = side == .buy
             ? min(book.listing.stock, catalog.availableVolume(on: ship, for: commodity) / item.cargoUnitsPerItem)
-            : min(book.warehouseRoom, ship.cargo[commodity, default: 0])
+            : min(book.warehouseRoom, ship.freeCargo[commodity, default: 0])
         while lower < upper {
             let count = lower + (upper - lower + 1) / 2
             if (try? orderQuote(side, commodity: commodity, quantity: count, station: station, ship: ship.id, catalog: catalog)) != nil {

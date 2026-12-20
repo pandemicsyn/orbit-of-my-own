@@ -46,6 +46,9 @@ extension GameState {
         player.currentStation = journey.destination
         if let registry = catalog.registry { captain?.visit(journey.destination, at: currentTime, registry: registry) }
         activeJourney = nil
+        // Through freight is never delivered by an intermediate leg. A job
+        // that lapsed in flight releases its lots now that the hold is open.
+        releaseLapsedConsignments()
         if world == nil, !catalog.stories.isEmpty, !cargo.isEmpty || journey.manifest.sponsored || journey.manifest.passengers != nil {
             world = WorldCalendar(epoch: currentTime, seed: worldSeed ?? UInt64(currentTime.elapsedSeconds))
         }

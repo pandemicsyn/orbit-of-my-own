@@ -222,7 +222,7 @@ extension RefineryTests {
         let full = try #require(game.state.markets[ceres])
         #expect(!full.accepts(offer.lane, commission: nil, catalog: game.catalog))
         #expect(full.accepts(offer.lane, commission: offer.commission, catalog: game.catalog))
-        #expect(full.reservedSpace(for: item, reservation: offer, catalog: game.catalog) == 0)
+        #expect(full.reservedSpace(for: item, reservation: WarehouseHolds(offer), catalog: game.catalog) == 0)
         let flight = try game.launch(.northCutFrame)
         var ship = try #require(game.state.player.ownedShips[game.ship])
         var bay = full
@@ -282,13 +282,13 @@ extension RefineryTests {
             var dock = market
             dock.listings[water]?.stockMilli = waterMilli
             dock.listings[cells] = MarketListing(stock: cellsInStore)
-            let flow = try #require(try dock.production(at: game.now, catalog: game.catalog, events: [], reservation: order))
+            let flow = try #require(try dock.production(at: game.now, catalog: game.catalog, events: [], reservation: WarehouseHolds(order)))
             #expect(flow.status == status)
             #expect(flow.inputMilli == consumed)
             #expect(flow.outputMilli == consumed * 2)
-            let tomorrowWith = try dock.advanced(to: tomorrow, catalog: game.catalog, reservation: order)
+            let tomorrowWith = try dock.advanced(to: tomorrow, catalog: game.catalog, reservation: WarehouseHolds(order))
             dock.project = nil
-            let without = try dock.advanced(to: tomorrow, catalog: game.catalog, reservation: order)
+            let without = try dock.advanced(to: tomorrow, catalog: game.catalog, reservation: WarehouseHolds(order))
             #expect(tomorrowWith.listings[water]?.stockMilli == without.listings[water]!.stockMilli - consumed)
             #expect(tomorrowWith.listings[cells]?.stockMilli == without.listings[cells]!.stockMilli + consumed * 2)
         }

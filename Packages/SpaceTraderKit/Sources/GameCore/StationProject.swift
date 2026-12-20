@@ -95,7 +95,8 @@ extension GameCatalog {
 }
 
 extension MarketState {
-    func accepts(_ lane: FreightLane, commission: CaptainCommission?, catalog: GameCatalog) -> Bool {
+    /// `holding` is room already promised to other signed freight here.
+    func accepts(_ lane: FreightLane, commission: CaptainCommission?, catalog: GameCatalog, holding: Int = 0) -> Bool {
         guard lane.destination == station else { return false }
         if let plan = catalog.settlements[station], plan.construction.id == lane.id {
             return lane.origin == plan.construction.origin && lane.commodity == plan.construction.commodity &&
@@ -109,7 +110,7 @@ extension MarketState {
         guard let rule = catalog.stations[station]?.marketRules[lane.commodity],
               let listing = listings[lane.commodity],
               let book = try? MarketPricing(rule: rule, listing: listing) else { return false }
-        return book.warehouseRoom >= lane.quantity
+        return Int128(book.warehouseRoom) >= Int128(lane.quantity) + Int128(max(0, holding))
     }
 
     mutating func build(_ site: StationProject, with offer: FreightOffer, credits: Int) {

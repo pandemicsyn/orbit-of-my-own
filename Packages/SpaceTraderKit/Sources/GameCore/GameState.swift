@@ -24,6 +24,13 @@ public struct ShipState: Codable, Equatable, Sendable {
     /// A boarded ship follows the captain. Every other hull occupies one berth.
     public var berth: StationID?
     public internal(set) var fuelPurchasesAtPort = 0
+    // Absent unless this hull holds signed through freight. Custody stays
+    // with the hull when the captain parks it, boards another or flies on.
+    private var savedConsignments: [Consignment]?
+    public internal(set) var consignments: [Consignment] {
+        get { savedConsignments ?? [] }
+        set { savedConsignments = newValue.isEmpty ? nil : newValue }
+    }
 
     public init(
         id: ShipID,
@@ -227,6 +234,12 @@ public struct GameState: Codable, Equatable, Sendable {
     var master: MasterDesk?
     /// Optional scenario seed, chosen once when a new career is created.
     public var worldSeed: UInt64?
+    // Absent until the first through freight closes.
+    private var savedConsignmentOutcomes: [ConsignmentOutcome]?
+    public internal(set) var consignmentOutcomes: [ConsignmentOutcome] {
+        get { savedConsignmentOutcomes ?? [] }
+        set { savedConsignmentOutcomes = newValue.isEmpty ? nil : newValue }
+    }
 
     public init(
         currentTime: GameTime,
@@ -262,6 +275,7 @@ extension GameState {
         try copy.restoreShips(catalog: catalog)
         try copy.checkLocations(catalog: catalog)
         if let flight = copy.activeJourney { try copy.checkJourney(flight, catalog: catalog) }
+        try copy.checkConsignments(catalog: catalog)
         try copy.checkCampaigns(catalog: catalog)
         try copy.checkSettlements(catalog: catalog)
         try copy.checkWarehouses(catalog: catalog)

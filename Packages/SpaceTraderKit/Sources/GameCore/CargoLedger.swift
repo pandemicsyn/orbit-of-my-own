@@ -5,12 +5,32 @@ public struct CargoLot: Codable, Equatable, Sendable {
     public var quantity: Int
     public let unitCost: Int
     public let opening: Bool
+    /// Set while the lot belongs to signed through freight. Absent in
+    /// every free lot, so older checkpoints decode and encode unchanged.
+    public internal(set) var consignment: ConsignmentID?
 
     public init(commodity: CommodityID, quantity: Int, unitCost: Int, opening: Bool = false) {
         self.commodity = commodity
         self.quantity = quantity
         self.unitCost = unitCost
         self.opening = opening
+    }
+}
+
+/// Which lots a removal may draw from. Free cargo is the default for
+/// every sale, supply run, surrender and new contract. Only the buyer's
+/// delivery takes signed lots, and only a manifest summary spans both.
+public enum CargoClaim: Equatable, Sendable {
+    case free
+    case consignment(ConsignmentID)
+    case any
+
+    func covers(_ lot: CargoLot) -> Bool {
+        switch self {
+        case .free: lot.consignment == nil
+        case .consignment(let id): lot.consignment == id
+        case .any: true
+        }
     }
 }
 
@@ -102,20 +122,34 @@ extension GameCatalog {
 }
 
 public extension ShipState {
-    func basis(of commodity: CommodityID, quantity: Int) throws -> CargoBasis {
+    func basis(of commodity: CommodityID, quantity: Int, from claim: CargoClaim = .free) throws -> CargoBasis {
         var copy = self
-        return try copy.consume(commodity, quantity: quantity)
+        return try copy.consume(commodity, quantity: quantity, from: claim)
     }
 
+    /// Everything physically aboard, signed or free. Volume, the flight
+    /// manifest and the cost basis carried on a leg use this summary.
     func manifest() throws -> [CargoBasis] {
         try cargo.sorted { $0.key.rawValue < $1.key.rawValue }.map {
-            try basis(of: $0.key, quantity: $0.value)
+            try basis(of: $0.key, quantity: $0.value, from: .any)
         }
+    }
+
+    /// Cargo the captain may sell, surrender, supply or sign to a new buyer.
+    var freeCargo: [CommodityID: Int] {
+        lots.reduce(into: [:]) { result, lot in
+            guard lot.consignment == nil else { return }
+            result[lot.commodity] = Int(clamping: Int128(result[lot.commodity, default: 0]) + Int128(lot.quantity))
+        }
+    }
+
+    func signedQuantity(_ id: ConsignmentID) -> Int {
+        lots.reduce(0) { $0 + ($1.consignment == id ? $1.quantity : 0) }
     }
 
     internal mutating func load(_ newLots: [CargoLot]) throws {
         for lot in newLots {
-            if let last = lots.last, last.commodity == lot.commodity,
+            if let last = lots.last, last.commodity == lot.commodity, last.consignment == lot.consignment,
                last.unitCost == lot.unitCost, last.opening == lot.opening {
                 lots[lots.count - 1].quantity = try checkedCredits(Int128(last.quantity) + Int128(lot.quantity))
             } else {
@@ -126,13 +160,14 @@ public extension ShipState {
 
     /// Remove exactly the FIFO prefix for this good, leaving the basis of
     /// every other item untouched. The same routine prices partial sales.
-    internal mutating func consume(_ commodity: CommodityID, quantity: Int) throws -> CargoBasis {
+    /// Signed lots are skipped unless the claim names their consignment.
+    internal mutating func consume(_ commodity: CommodityID, quantity: Int, from claim: CargoClaim = .free) throws -> CargoBasis {
         guard quantity > 0 else { throw CommandRejection(.invalidQuantity, "Choose at least one item.") }
         var remaining = quantity
         var retained: [CargoLot] = []
         var cost = 0, openingCost = 0, openingQuantity = 0
         for var lot in lots {
-            if lot.commodity == commodity, remaining > 0 {
+            if lot.commodity == commodity, remaining > 0, claim.covers(lot) {
                 guard lot.quantity > 0, lot.unitCost >= 0 else { throw CommandRejection.arithmetic }
                 let count = min(remaining, lot.quantity)
                 let amount = Int128(count) * Int128(lot.unitCost)
@@ -147,6 +182,11 @@ public extension ShipState {
             if lot.quantity > 0 { retained.append(lot) }
         }
         guard remaining == 0 else {
+            let signed = lots.reduce(0) { $0 + ($1.commodity == commodity && !claim.covers($1) ? $1.quantity : 0) }
+            if claim == .free, signed > 0 {
+                throw CommandRejection(.insufficientCargo,
+                                       "\(signed) aboard \(signed == 1 ? "is" : "are") signed for delivery. Only \(quantity - remaining) free.")
+            }
             throw CommandRejection(.insufficientCargo, "Load \(remaining) more before committing this order.")
         }
         lots = retained

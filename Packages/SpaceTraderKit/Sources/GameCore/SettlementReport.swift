@@ -63,7 +63,7 @@ public extension GameState {
         guard let market = markets[port],
               let full = market.productionLines(in: catalog).first(where: { $0.input == line.input && $0.output == line.output }),
               let flow = try? market.production(at: currentTime, catalog: catalog, events: liveEvents,
-                                                reservation: activeJourney?.manifest.contract, line: full) else { return nil }
+                                                reservation: warehouseHolds, line: full) else { return nil }
         let offset = first ? 0 : full.inputMilliPerDay - line.inputMilliPerDay
         let amount = max(0, min(line.inputMilliPerDay, flow.inputMilli - offset))
         return .init(inputMilli: amount, outputMilli: amount / line.inputPerBatch * line.outputPerInput,
