@@ -48,7 +48,9 @@ public struct CaptainAccounts: Equatable, Sendable {
             destination = flight.destination
             departed = flight.departedAt
             arrived = flight.arrivesAt
-            if let lane = receipt.manifest.contract?.lane { assignment = lane.name }
+            if let lane = receipt.manifest.contract?.lane {
+                assignment = receipt.manifest.passengers == nil ? lane.name : lane.name + " + passengers"
+            }
             else if receipt.manifest.passengers != nil { assignment = "Passenger service" }
             else if receipt.manifest.sponsored { assignment = "Sponsored crossing" }
             else { assignment = receipt.manifest.quantity > 0 ? "Spot trade" : "Empty crossing" }

@@ -234,10 +234,18 @@ public struct VoyageLedger: Codable, Equatable, Sendable {
     private var publicFlights: Int?
     private var peopleDelivered: Int?
     private var earnedFares: Int?
+    // Crossings that paid both a signed job and public fares. Absent from
+    // beta 22 and earlier saves, which could not combine them.
+    private var sharedFlights: Int?
     public var passengerFlights: Int { publicFlights ?? 0 }
     public var passengersCarried: Int { peopleDelivered ?? 0 }
     public var passengerIncome: Int { earnedFares ?? 0 }
-    public var serviceTrips: Int { Int(clamping: Int128(completedJobs) + Int128(passengerFlights)) }
+    /// Paid crossings counted in both `completedJobs` and `passengerFlights`.
+    public var combinedFlights: Int { sharedFlights ?? 0 }
+    /// One paid flight per crossing, however many customers it served.
+    public var serviceTrips: Int {
+        Int(clamping: Int128(completedJobs) + Int128(passengerFlights) - Int128(combinedFlights))
+    }
     public var paidTrips: Int { Int(clamping: Int128(serviceTrips) + Int128(otherPaidTrips ?? 0)) }
 
     /// A freight charter already scored a signed delivery. Public bookings
@@ -248,6 +256,10 @@ public struct VoyageLedger: Codable, Equatable, Sendable {
         earnedFares = try checkedCredits(Int128(passengerIncome) + Int128(receipt.passengerFare))
         if receipt.manifest.passengers != nil {
             publicFlights = try checkedCredits(Int128(passengerFlights) + 1)
+            // The signed job on the same crossing already scored a trip.
+            if receipt.deliveredContract {
+                sharedFlights = try checkedCredits(Int128(combinedFlights) + 1)
+            }
         }
     }
 

@@ -48,14 +48,18 @@ public extension GameTransferPlanner {
         var input = try loadedRequest(for: leg, from: state, catalog: catalog)
         input.searchForWindow = false
         guard (0...input.fuelCapacity).contains(leg.fuelReserve) else { return nil }
-        let first = max(offer.postedAt, state.currentTime).elapsedSeconds
-        let last = min(offer.acceptUntil, offer.dueAt, state.currentTime.addingDays(TradeInstruction.maximumRouteDays)).elapsedSeconds
+        // Parties sharing the flight bound both ends of the window too.
+        let cabin = leg.cabin
+        let first = max(offer.postedAt, cabin?.readyAt ?? offer.postedAt, state.currentTime).elapsedSeconds
+        let last = min(offer.acceptUntil, offer.dueAt, cabin?.closesAt ?? offer.acceptUntil,
+                       state.currentTime.addingDays(TradeInstruction.maximumRouteDays)).elapsedSeconds
+        let due = min(offer.dueAt, cabin?.dueAt ?? offer.dueAt).elapsedSeconds
         guard last >= first, first >= 0 else { return nil }
         func possible(_ second: Int64) -> Bool {
             input.departureElapsedSeconds = second
             let flight = transferQuoting.quote(for: input)
             return flight.withinTank && flight.fuelRequired <= input.fuelCapacity - leg.fuelReserve
-                && flight.arrivalElapsedSeconds <= offer.dueAt.elapsedSeconds
+                && flight.arrivalElapsedSeconds <= due
         }
         if possible(last) { return GameTime(elapsedSeconds: last) }
         var high = last

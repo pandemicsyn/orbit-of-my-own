@@ -377,3 +377,51 @@ extension RefineryTests {
         #expect(throws: CommandRejection.self) { try tampered.restored(in: catalog) }
     }
 }
+
+extension RefineryTests {
+    /// Roadmap fix 2: a station-project stage can share the Pipit with a
+    /// public traveler. The site register keeps only the job's credit.
+    @Test func theFrameRunCarriesAPublicTravelerAndTheSiteRecordRestores() throws {
+        var game = try OrderTestRun(origin: .ownName)
+        try game.earnInvitation()
+        try game.positionShip(at: mars)
+        let load = try game.plan(.northCutFrame)
+        let offer = try #require(load.offer)
+        #expect(offer.commission != nil && !offer.lane.exclusiveCabin)
+        for buy in load.purchases {
+            try game.send(.buy(commodity: buy.commodity, quantity: buy.quantity, station: mars, ship: game.ship))
+        }
+        // Wait at the gate for the next cabin shift if nobody fits today.
+        var cabin: CabinReservation?
+        for _ in 0..<4 where cabin == nil {
+            let free = game.state.player.boardedShip.map { game.catalog.availableVolume(on: $0) } ?? 0
+            let gate = try #require(game.state.passengerOffers(catalog: game.catalog).first { $0.id == ceres })
+            if let party = gate.parties.first(where: { $0.seats == 1 && $0.baggage <= free && $0.canBoard(at: game.now) }) {
+                cabin = gate.reserving([party.id])
+            } else {
+                try game.send(.advanceTime(to: gate.nextShift))
+            }
+        }
+        let traveler = try #require(cabin)
+        #expect(offer.isOpen(at: game.now))
+        let selection = VoyageSelection(destination: ceres, burn: load.forecast.quote.burnProfile, offer: offer, cabin: traveler)
+        let plan = try game.state.voyagePlan(selection, catalog: game.catalog, planner: planner)
+        #expect(plan.forecast.manifest.isCombined)
+        let stage = try #require(game.site.stages.first)
+        try game.send(.departVoyage(VoyageSelection(plan: plan, maximumFuelCost: plan.forecast.topUpCost), ship: game.ship))
+        let flight = try #require(game.state.activeJourney)
+        var live = game
+        try live.send(.advanceTime(to: flight.arrivesAt))
+        game.state = try game.sleep().state
+        #expect(game.state == live.state)
+        let receipt = try #require(game.state.ledger.latest)
+        let delivery = try #require(game.progress?.deliveries.last)
+        #expect(delivery.lane == .northCutFrame && delivery.credits == receipt.contractPayment)
+        #expect(receipt.contractPayment == offer.payout(at: flight.arrivesAt))
+        #expect(receipt.deliveryPayment == receipt.contractPayment + traveler.payout(at: flight.arrivesAt))
+        #expect(receipt.passengerFare > 0 && game.state.ledger.combinedFlights == 1)
+        #expect(game.state.captain?.completed(stage.id) == 1)
+        #expect(try game.state.restored(in: game.catalog) == game.state)
+        #expect(try game.sleep(86_400 * 30).state.ledger == game.state.ledger)
+    }
+}

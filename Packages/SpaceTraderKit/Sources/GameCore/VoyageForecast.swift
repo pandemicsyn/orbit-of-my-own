@@ -106,8 +106,10 @@ public extension GameState {
         }
         _ = try catalog.checkedVolume(of: ship)
         if let cabin {
-            guard offer == nil else {
-                throw CommandRejection(.offerUnavailable, "Choose either a private contract or public passengers for this flight.")
+            // Public parties can share a flight with an ordinary job. A
+            // private charter guest keeps the cabin to themselves.
+            if let offer, offer.lane.exclusiveCabin {
+                throw CommandRejection(.capacityConflict, "\(offer.lane.passenger?.name ?? "The charter guest") has chartered the cabin. Fly public passengers on another trip.")
             }
             try checkBoarding(cabin, on: ship, to: destination, at: departure, catalog: catalog)
             guard arrival <= cabin.dueAt else {
@@ -119,7 +121,8 @@ public extension GameState {
         var issue: CommandRejection?
         var singleSpotListing: MarketListing?
         var sales: [CargoSale] = []
-        // A passenger-only flight leaves the destination warehouse untouched.
+        // A flight that keeps its spare cargo and has no job leaves the
+        // destination warehouse untouched. A job always settles first.
         if !keepCargo || offer != nil {
             let buyer = try projectedBuyer(at: target, from: origin, departure: departure, arrival: arrival,
                                            offer: offer, catalog: catalog, spotArrivals: &spotArrivals)
@@ -144,7 +147,8 @@ public extension GameState {
             cargo: cargo, contract: contract, passengers: cabin.map { PassengerFlight(booking: $0, arrival: arrival) },
             fuelValue: value,
             fuelPurchases: try checkedCredits(Int128(ship.fuelPurchasesAtPort) + Int128(topUp)),
-            forecastSales: sales, keepExtras: keepCargo && !cargo.isEmpty ? true : nil
+            // `ship` has released the job's units. Only other goods are kept.
+            forecastSales: sales, keepExtras: keepCargo && !ship.cargo.isEmpty ? true : nil
         )
         return VoyageForecast(
             quote: quote, manifest: manifest, fuelToBuy: units, topUpCost: topUp,

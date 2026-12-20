@@ -159,11 +159,11 @@ extension GameState {
                           captain.work[receipt.lane]?.route.commission == stage.id,
                           captain.log.contains(where: { $0.id == stage.report.id && $0.at == receipt.at }) else { throw invalid }
                     if let voyage = ledger.voyages.first(where: {
-                        $0.manifest.contract?.commission == stage.id && !$0.late
+                        $0.manifest.contract?.commission == stage.id && !$0.contractLate
                     }) {
                         guard voyage.journey.arrivesAt == receipt.at, voyage.manifest.contract?.lane.id == receipt.lane,
                               voyage.manifest.contract?.quantity == receipt.quantity,
-                              voyage.deliveryPayment == receipt.credits else { throw invalid }
+                              voyage.contractPayment == receipt.credits else { throw invalid }
                     }
                     previous = receipt.at
                 }

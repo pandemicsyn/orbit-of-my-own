@@ -59,7 +59,8 @@ public struct PassengerDesk: Sendable {
             throw CommandRejection(.insufficientFuel, "Needs \(quote.fuelRequired) fuel · \(ship.fuelCapacity) tank. Try a slower burn or a smaller party.")
         }
         let forecast = try state.forecast(quote, catalog: catalog, cabin: booking, keepCargo: true)
-        return LoadPlan(purchases: [], forecast: forecast, affordable: forecast.topUpCost <= state.player.credits)
+        return LoadPlan(purchases: [], forecast: forecast, affordable: forecast.topUpCost <= state.player.credits,
+                        spareCargo: .keep, cashAfterPurchases: state.player.credits)
     }
 
     /// Use the same ranking for a hand-picked party as for a suggested load.
