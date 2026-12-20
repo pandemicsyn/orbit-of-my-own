@@ -467,7 +467,10 @@ struct MarketView: View {
             let buyers = dock.desk.buyers(for: ticket.item, buying: count)
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel("Reachable buyers", detail: "\(count + held) × \(dock.catalog.good(ticket.item))")
-                Text(count > 0 ? "Estimated net for the whole hold after buying \(count). Preview a route before you spend." : "Estimated net for the whole hold at current loading. Prices may change en route.")
+                let good = dock.catalog.good(ticket.item)
+                Text((count > 0 ? "Each estimate sells only \(good): all \(count + held) after buying \(count), as far as the buyer has room."
+                                : "Each estimate sells only the \(held) \(good) aboard, as far as the buyer has room.")
+                     + " Other cargo stays aboard and is not counted. Bids may change en route.")
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                 if buyers.isEmpty {
                     Text("No buyer in tank range. Check Ship for changes to range.").font(.callout)
@@ -478,6 +481,8 @@ struct MarketView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(dock.catalog.portName(load.destination)).font(.callout.bold())
+                                Text("Sells \(load.plannedSale[ticket.item]) of \(count + held) × \(dock.catalog.good(ticket.item))")
+                                    .font(.caption.bold()).accessibilityIdentifier("buyers.units.\(load.destination.rawValue)")
                                 if let book = try? dock.state.pricing(at: load.destination, for: ticket.item, catalog: dock.catalog) {
                                     Text("Bid \((book.bid ?? 0).credits) · \(book.warehouseRoom) open")
                                         .font(.caption).foregroundStyle(PortPalette.secondaryInk)

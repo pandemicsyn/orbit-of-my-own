@@ -113,6 +113,12 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
         Int(clamping: sales.reduce(Int128(0)) { $0 + Int128($1.basis.quantity) }
             + (supplied ?? []).reduce(Int128(0)) { $0 + Int128($1.quantity) })
     }
+    /// Goods of this arrival already sold, surrendered or supplied outside
+    /// the job, by any route: arrival screen, Market, an order or a tender.
+    public var disposedGoods: Set<CommodityID> {
+        Set(sales.filter { $0.kind != .contract }.map(\.basis.commodity) + (supplied ?? []).map(\.commodity))
+    }
+
     public var remaining: [CommodityID: Int] {
         var counts = manifest.cargo.reduce(into: [CommodityID: Int]()) { $0[$1.commodity] = $1.quantity }
         for sale in sales { counts[sale.basis.commodity, default: 0] -= sale.basis.quantity }

@@ -24,22 +24,22 @@ public struct ArrivalReport: Equatable, Sendable, Identifiable {
         bids.reduce(into: [:]) { $0[$1.basis.commodity, default: 0] += $1.basis.quantity }
     }
 
-    /// Start from the flight's own recorded plan, less what has already
-    /// left the hold, so a completed order sale or a partial hand sale is
-    /// never offered again. A plan that kept its goods selects nothing, and
-    /// a price never adds goods the plan did not name. The one price check
-    /// only ever keeps: a planned good whose remaining units would now sell
-    /// below their FIFO cost is not pre-selected, while the plan's other
-    /// goods still are. Either way only the captain's command sells.
+    /// Start from the flight's own recorded plan. A plan that kept its goods
+    /// selects nothing, and a price never adds goods the plan did not name.
+    /// Once any unit of a good has left this arrival outside the job (here,
+    /// in another window, through Market, an order or a tender), the rest of
+    /// that good defaults to staying aboard: a partial sale never re-arms
+    /// the units the captain held back. Goods untouched so far keep the
+    /// plan's suggestion. The one price check only ever keeps: a planned
+    /// good that would now sell below its FIFO cost is not pre-selected.
+    /// Only the captain's command sells, and more can always be selected.
     public let defaultSelection: CargoDisposal
 
     private static func planned(_ receipt: VoyageReceipt, offerable: [CommodityID: Int]) -> CargoDisposal {
         let planned = receipt.manifest.plannedSale
         guard !planned.keepsEverything else { return .keepAll }
-        let left = receipt.sales.filter { $0.kind != .contract }.reduce(into: planned.units) {
-            $0[$1.basis.commodity, default: 0] -= $1.basis.quantity
-        }
-        return CargoDisposal(selling: left).limited(to: offerable)
+        let touched = receipt.disposedGoods
+        return CargoDisposal(selling: planned.units.filter { !touched.contains($0.key) }).limited(to: offerable)
     }
 
     /// Units of this arrival already delivered, sold or handed to a tender.

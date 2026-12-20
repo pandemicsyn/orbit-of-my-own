@@ -12,11 +12,20 @@ struct VoyageLedgerView: View {
     @State private var page: Page = .arrival
 
     private var ledger: VoyageLedger { dock.state.ledger }
-    /// Nil follows the flight's own plan. Any edit is the captain's choice.
-    @State private var selection: CargoDisposal?
+    /// The captain's edit, tied to the arrival's progress when it was made.
+    /// Once anything else leaves the hold (a sale here or in another window,
+    /// Market, an order or a tender) the edit lapses and the default, which
+    /// keeps whatever has already been partly sold, takes over. No render can
+    /// re-arm units after their sale has landed.
+    private struct Choice: Equatable {
+        let units: CargoDisposal
+        let settled: Int
+    }
+    @State private var selection: Choice?
 
     private func chosen(_ report: ArrivalReport) -> CargoDisposal {
-        (selection ?? report.defaultSelection).limited(to: report.offerable)
+        let own = selection.flatMap { $0.settled == report.settled ? $0.units : nil }
+        return (own ?? report.defaultSelection).limited(to: report.offerable)
     }
 
     private func sale(_ report: ArrivalReport) -> ArrivalSale? {
@@ -96,7 +105,7 @@ struct VoyageLedgerView: View {
             selection = nil
         }
         // A completed sale starts the next choice from what is left.
-        .onChange(of: dock.desk.arrival?.receipt.sales.count) { selection = nil }
+        .onChange(of: dock.desk.arrival?.settled) { selection = nil }
         .onChange(of: dock.compact) { _, compact in
             if !compact && page == .loads { page = .arrival }
         }
@@ -151,7 +160,7 @@ struct VoyageLedgerView: View {
         let receipt = report.receipt
         return VStack(alignment: .leading, spacing: 12) {
             ArrivalBrief(dock: dock, report: report,
-                         selection: Binding(get: { chosen(report) }, set: { selection = $0 }),
+                         selection: Binding(get: { chosen(report) }, set: { selection = Choice(units: $0, settled: report.settled) }),
                          sale: sale(report),
                          compareLoads: { if dock.compact { page = .loads } }) {
                 page = .receipt
@@ -461,7 +470,7 @@ struct NextLoads: View {
                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
             if afterSale {
-                Text("Preview only. Sell the quoted cargo or choose Keep aboard to plan your next flight.")
+                Text("Preview only. Sell the selected cargo or choose Keep all to plan your next flight.")
                     .font(.system(size: 13)).foregroundStyle(PortPalette.brass)
             } else if keeping {
                 Text("Keeping cargo aboard").font(.caption.bold()).foregroundStyle(PortPalette.brass)
@@ -534,8 +543,10 @@ struct NextLoads: View {
             }
             if plan.forecast.net <= 0 {
                 Text(plan.forecast.net < 0 ? "Projected loss" : "Break-even only").font(.caption.bold()).foregroundStyle(PortPalette.warning)
-            } else if plan.forecast.unsold > 0 {
-                Text("\(plan.forecast.unsold) stay aboard at this bid.").font(.caption).foregroundStyle(PortPalette.brass)
+            } else if !plan.forecast.manifest.keptUnits.isEmpty {
+                Text("Keeps " + plan.forecast.manifest.keptUnits.sorted { $0.key.rawValue < $1.key.rawValue }
+                    .map { "\($0.value) × \(dock.catalog.good($0.key))" }.joined(separator: ", ") + " aboard at cost.")
+                    .font(.caption).foregroundStyle(PortPalette.brass)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())

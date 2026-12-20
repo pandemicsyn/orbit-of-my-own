@@ -198,13 +198,13 @@ enum GuideTopic: String, CaseIterable {
         case .plan:
             "Compare burns before you sign. Check the signing cutoff and the time left at arrival. A faster burn can earn a bonus, but it also burns more fuel. Sign & depart commits the flight."
         case .margin:
-            "Compare the buyer’s bid with what you paid for the lot. Prices change with each unit. Open Buyers to estimate net for the whole hold after cargo costs and fuel. Spot bids can move in flight."
+            "Compare the buyer’s bid with what you paid for the lot. Prices change with each unit. Open Buyers to estimate net for selling that good alone after its cost and fuel; other cargo stays aboard. Spot bids can move in flight."
         case .reserve:
             "Reserve is the fuel left at landing. A minimum top-up leaves the tank empty. Use Fuel at the dock to buy extra for the next leg. Propellant Cells are cargo and won’t refill your tank."
         case .time:
             "Change speed in flight to reach the next port sooner. Away from the game, travel runs at ×1. Pause freezes the clock even while you’re away."
         case .arrival:
-            "Ledger → Arrival shows what cleared. Trip net deducts the cost of cleared goods, fuel burned and fees. Keep aboard lets you compare onward loads without selling. Receipt lists the charges."
+            "Ledger → Arrival shows what cleared. Trip net deducts the cost of cleared goods, fuel burned and fees. Keep all lets you compare onward loads without selling. Receipt lists the charges."
         case .refit:
             "In Hangar → Refit, preview a part and check a loaded route before paying. A rack trades tank space for cargo. A tank does the reverse. Utility unlocks after \(UtilityFitting.requiredJobs) deliveries or passenger flights. Buying your first ship takes \(GameState.firstPurchaseTrips) paid trips."
         case .route:

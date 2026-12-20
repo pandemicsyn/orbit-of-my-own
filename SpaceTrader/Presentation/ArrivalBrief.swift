@@ -158,7 +158,7 @@ struct ArrivalBrief: View {
                             Text("Sell \(bid.basis.quantity) · \(bid.proceeds.credits) · \((bid.proceeds - bid.basis.cost).netText) vs cost")
                                 .foregroundStyle(bid.proceeds < bid.basis.cost ? PortPalette.warning : PortPalette.secondaryInk)
                         } else {
-                            Text(limit == 0 ? "No room at this warehouse" : "Keep aboard · \(limit) can sell here")
+                            Text(limit == 0 ? "No room at this warehouse" : "Keeping aboard · up to \(limit) can sell here")
                                 .foregroundStyle(PortPalette.secondaryInk)
                         }
                     }.font(.system(size: 12, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.7)

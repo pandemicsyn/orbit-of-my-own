@@ -394,6 +394,62 @@ struct FinancialConsistencyTests {
         #expect(sale.isEmpty && sale.command == nil)
     }
 
+    /// The beta 23 click-through: buy one water for the Vesta buyer, arrive,
+    /// sell two of the three preselected and keep one. Nothing may re-arm it.
+    @Test func aPartialArrivalSaleNeverReArmsTheUnitsTheCaptainHeldBack() throws {
+        var game = try OrderTestRun.pipit()
+        let plan = try #require(FreightDesk(state: game.state, catalog: game.catalog, planner: planner, windows: false)
+            .buyers(for: water, buying: 1).first { $0.destination == vesta })
+        let three = CargoDisposal(selling: [water: 3])
+        #expect(plan.spareCargo == .sellUnits(three))
+        try game.send(.buy(commodity: water, quantity: 1, station: ceres, ship: game.ship))
+        try game.send(.departVoyage(VoyageSelection(destination: vesta, burn: .economy, spareCargo: .sellUnits(three),
+                                                    maximumFuelCost: 10_000), ship: game.ship))
+        try game.send(.advanceTime(to: #require(game.state.activeJourney?.arrivesAt)))
+        let arrived = game
+        let first = try #require(ArrivalReport(state: game.state, catalog: game.catalog))
+        #expect(first.defaultSelection == three)
+
+        // Another window quotes the planned three before this one sells two.
+        let other = try #require(ArrivalSale(state: game.state, selecting: three, catalog: game.catalog))
+        let two = try #require(ArrivalSale(state: game.state, selecting: CargoDisposal(selling: [water: 2]), catalog: game.catalog))
+        try game.send(#require(two.command))
+        #expect(game.state.player.credits == two.cashAfter)
+        #expect(game.state.player.boardedShip?.cargo == [water: 1, machine: 1])
+
+        // What remains defaults to staying aboard: the button has nothing to
+        // sell, so a second press is a no-op, and stale quotes are refused.
+        func keepsTheRest(_ state: GameState, sourceLocation: SourceLocation = #_sourceLocation) throws {
+            let report = try #require(ArrivalReport(state: state, catalog: game.catalog), sourceLocation: sourceLocation)
+            #expect(report.defaultSelection.keepsEverything && report.defaultKeepAboard, sourceLocation: sourceLocation)
+            let button = try #require(ArrivalSale(state: state, selecting: report.defaultSelection, catalog: game.catalog),
+                                      sourceLocation: sourceLocation)
+            #expect(button.command == nil, sourceLocation: sourceLocation)
+            // More bids stay visible; nothing is hidden from a deliberate sale.
+            #expect(report.offerable[water, default: 0] > 0 && report.offerable[water] == report.receipt.remaining[water],
+                    sourceLocation: sourceLocation)
+        }
+        try keepsTheRest(game.state)
+        game.reject(try #require(two.command))
+        game.reject(try #require(other.command))
+
+        // The same holds after a relaunch.
+        let relaunched = try JSONDecoder().decode(SaveEnvelope.self, from: JSONEncoder().encode(
+            SaveEnvelope(savedAtUnixSeconds: 0, state: game.state, catalog: game.catalog))).state
+        try keepsTheRest(relaunched)
+
+        // Selling one of a good through Market also holds back the rest of it.
+        var market = arrived
+        try market.send(.sell(commodity: water, quantity: 1, station: vesta, ship: market.ship))
+        try keepsTheRest(market.state)
+
+        // A deliberate second sale is still one press, exactly once.
+        let last = try #require(ArrivalSale(state: game.state, selecting: CargoDisposal(selling: [water: 1]), catalog: game.catalog))
+        try game.send(#require(last.command))
+        #expect(game.state.player.boardedShip?.cargo == [machine: 1])
+        game.reject(try #require(last.command))
+    }
+
     @Test func malformedStaleAndReplayedArrivalQuotesNeverSell() throws {
         var game = try OrderTestRun.vestaPassengerArrival()
         let one = try #require(ArrivalSale(state: game.state, selecting: CargoDisposal(selling: [water: 1]),

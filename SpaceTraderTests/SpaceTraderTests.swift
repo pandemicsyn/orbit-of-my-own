@@ -2456,6 +2456,70 @@ extension SpaceTraderTests {
         #expect(game.forecasts.accounts.recent.last?.net == sale.netAfter)
         #expect(repo.savedEnvelope?.state == game.state)
         #expect(!game.send(command).wasAccepted)
+        // The rest of a partly sold good defaults to staying aboard, so the
+        // Sell button cannot re-arm it, now or after a relaunch. A deliberate
+        // further sale still quotes every remaining unit.
+        func holdsBack(_ store: GameStore, sourceLocation: SourceLocation = #_sourceLocation) throws {
+            let next = try #require(store.forecasts.arrival, sourceLocation: sourceLocation)
+            #expect(next.defaultSelection[good] == 0, sourceLocation: sourceLocation)
+            let button = store.forecasts.arrivalSale(next.defaultSelection)
+            #expect(button?.bids.contains { $0.basis.commodity == good } != true, sourceLocation: sourceLocation)
+            if aboard > 1 {
+                #expect(store.forecasts.arrivalSale(CargoDisposal(selling: [good: 1]))?.command != nil, sourceLocation: sourceLocation)
+            }
+        }
+        try holdsBack(game)
+        let saved = try #require(repo.savedEnvelope)
+        let relaunched = GameStore(scenario: GameContent.coreLoop, repository: MemoryRepository(loadResult: .loaded(saved)),
+                                   clock: FixedClock(now: 50))
+        try holdsBack(relaunched)
+    }
+
+    @Test @MainActor
+    func flightDepartsWithTheSaleItShowsAfterTheLoadOrJobChanges() throws {
+        let store = makeStore()
+        let start = store.state
+        let ship = try #require(start.player.activeShip), port = try #require(start.player.currentStation)
+        let aboard = start.player.boardedShip?.cargo[water] ?? 0
+        let plan = try #require(store.forecasts.buyers(for: water, buying: 1).first)
+        let intent = PlannerIntent(plan)
+        let units = try #require(intent.sale?.units)
+        #expect(units[water] == plan.plannedSale[water] && intent.purchase?.quantity == 1)
+        let buy = GameCommand.buy(commodity: water, quantity: 1, station: port, ship: ship)
+        let loaded = store.forecasts.flight(purchase: buy, cabin: nil, sale: intent.sale, preview: store.preview)
+        let route = try #require(loaded.quote(plan.destination, plan.forecast.quote.burnProfile, at: nil))
+        #expect(loaded.forecast(route, offer: nil)?.manifest.plannedSale == units)
+        #expect(loaded.departure(route, offer: nil) == .sellUnits(units))
+
+        // Remove the proposed load: Flight shows and launches only the water
+        // still aboard, never the plan's larger sale.
+        let cleared = store.forecasts.flight(purchase: nil, cabin: nil, sale: intent.sale, preview: store.preview)
+        let bare = try #require(cleared.quote(plan.destination, plan.forecast.quote.burnProfile, at: nil))
+        let shown = try #require(cleared.forecast(bare, offer: nil))
+        #expect(shown.manifest.plannedSale[water] <= aboard && shown.manifest.plannedSale[water] < units[water])
+        let launch = store.preview(.departVoyage(VoyageSelection(destination: plan.destination, burn: bare.burnProfile,
+                                                                 spareCargo: cleared.departure(bare, offer: nil),
+                                                                 maximumFuelCost: 10_000), ship: ship))
+        #expect(launch.result.wasAccepted)
+        #expect(launch.state.activeJourney?.manifest.plannedSale == shown.manifest.plannedSale)
+
+        // Pick a water job in Flight: its units are signed work, and only the
+        // spare water left after it can be in the sale.
+        if let job = start.board.offers.first(where: { $0.commodity == water && $0.origin == port }) {
+            let missing = job.quantity - aboard
+            let carry = missing > 0 ? GameCommand.buy(commodity: water, quantity: missing, station: port, ship: ship) : nil
+            let signed = store.forecasts.flight(purchase: carry, cabin: nil, sale: intent.sale, preview: store.preview)
+            try #require(signed.loaded != nil)
+            let trip = try #require(signed.quote(job.destination, .economy, at: nil))
+            let forecast = try #require(signed.forecast(trip, offer: job))
+            let spare = try #require(signed.loaded?.player.boardedShip?.cargo[water]) - job.quantity
+            #expect(forecast.manifest.plannedSale[water] <= min(spare, units[water]))
+            #expect(signed.departure(trip, offer: job) == .selling(forecast.manifest.plannedSale))
+            #expect(forecast.manifest.forecastSales.filter { $0.kind == .contract }.count == 1)
+        } else {
+            Issue.record("The opening board needs a water job from this port")
+        }
+        #expect(store.state == start && store.lastResult == nil)
     }
 
     @Test @MainActor
