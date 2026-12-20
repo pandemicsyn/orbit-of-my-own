@@ -24,7 +24,9 @@ public struct ItineraryStop: Codable, Equatable, Sendable {
     /// Tank units to keep after the burn.
     public var fuelReserve: Int
     /// An authorized sale of every free unit at this stop for at least this
-    /// total. Nil keeps the cargo aboard.
+    /// total. Nil keeps the cargo aboard. Approved orders sell on arrival.
+    /// Flown by hand, the sale is the captain's at the berth, and the next
+    /// departure is quoted again from the hold as it is.
     public var minimumSpotProceeds: Int?
 
     public init(
@@ -108,6 +110,10 @@ public struct VoyageItinerary: Codable, Equatable, Sendable {
         try check(copy)
         stops = copy
     }
+
+    /// The same rules every edit enforces, for a plan that arrived decoded
+    /// rather than edited.
+    public func validate() throws { try check(stops) }
 
     private func check(_ list: [ItineraryStop]) throws {
         let ports = [origin] + list.map(\.port)
@@ -219,6 +225,8 @@ extension CoreLoopCommandHandler {
         var blocked: CommandRejection?
         if state.isTravelling || state.player.currentStation != itinerary.origin {
             blocked = CommandRejection(.wrongStation, "Plan the itinerary from the ship's current berth.")
+        } else {
+            do { try itinerary.validate() } catch { blocked = (error as? CommandRejection) ?? .arithmetic }
         }
         for (index, stop) in itinerary.stops.enumerated() {
             if let reason = blocked {

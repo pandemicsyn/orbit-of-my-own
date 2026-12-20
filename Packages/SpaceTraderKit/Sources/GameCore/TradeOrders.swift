@@ -150,6 +150,9 @@ public struct OrderRun: Codable, Equatable, Sendable {
     public internal(set) var retryDeparture: GameTime?
     public internal(set) var usedAlternate: Bool?
     public internal(set) var retrySale: GameTime?
+    /// Signed work that had already closed in the second these orders were
+    /// approved. Its outcome is known to the captain and never stops them.
+    public internal(set) var closedAtIssue: [ConsignmentID]?
 
     public var original: ScheduledLeg? {
         guard case .route(let legs) = instruction, legs.indices.contains(index) else { return nil }
@@ -309,7 +312,9 @@ extension ScheduledLeg {
         }
         for job in jobs {
             // Direct-only work keeps its own rules; see `throughFreightIssue`.
-            guard job.eventID == nil, job.commission == nil, job.lane.passenger == nil, job.lane.requiredHull == nil else {
+            guard job.eventID == nil, job.commission == nil, job.lane.passenger == nil, job.lane.requiredHull == nil,
+                  catalog.project(for: job) == nil, catalog.construction(for: job.lane) == nil,
+                  !catalog.supplyPrograms.contains(where: { $0.successful.id == job.lane.id || $0.alternate.id == job.lane.id }) else {
                 throw CommandRejection(.offerUnavailable, "\(job.lane.name) flies direct to its buyer only.")
             }
             guard job.hasConsistentTerms, job.origin == origin, job.destination != origin, job.isOpen(at: departure),
@@ -411,7 +416,8 @@ extension OrderRun {
                       flight.manifest.contract == leg.offer, flight.manifest.passengers?.booking == leg.cabin,
                       leg.through.allSatisfy({ job in
                           let id = Consignment.id(for: job)
-                          return state.consignments.contains { $0.id == id } || state.outcome(of: id) != nil
+                          return state.player.ownedShips[ship]?.consignments.contains { $0.id == id } == true
+                              || state.outcome(of: id)?.ship == ship
                       }),
                       flight.projectedArrivalFuel >= leg.fuelReserve,
                       flight.departedAt <= state.currentTime, state.currentTime < flight.arrivesAt,

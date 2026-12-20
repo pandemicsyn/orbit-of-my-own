@@ -418,6 +418,53 @@ struct VoyageItineraryTests {
         #expect(game.state.ledger.latest == quote.stops.last?.projection?.receipt)
     }
 
+    @Test func aSponsoredCrossingStillPaysTheSignedFreightItDelivers() throws {
+        var game = try OrderTestRun.playtest()
+        let job = try game.job(coolant)
+        try game.send(.buy(commodity: water, quantity: 4, station: ceres, ship: game.ship))
+        let signed = try game.state.consign(job.id, ship: game.ship, catalog: game.catalog)
+        // Broke and dry, with only the signed water aboard.
+        try game.send(.sell(commodity: machinery, quantity: 1, station: ceres, ship: game.ship))
+        // Spend the balance on the books so the license still agrees with it.
+        game.state.ledger.cash.service += game.state.player.credits
+        game.state.player.credits = 0
+        game.state.player.ownedShips[game.ship]?.fuel = 0
+        let route = try #require(planner.sponsorship(for: game.state, catalog: game.catalog))
+        try #require(route.destination == vesta, "The nearest sponsor flies to \(route.destination.rawValue)")
+        try game.send(.sponsoredDeparture(destination: route.destination, waitUntil: route.waitUntil, ship: game.ship))
+        try game.send(.advanceTime(to: route.arrival))
+        let receipt = try #require(game.state.ledger.latest)
+        let paid = try #require(job.terms(at: receipt.journey.arrivesAt)?.payout)
+        #expect(receipt.manifest.sponsored && receipt.throughPayment == paid)
+        #expect(receipt.deliveryPayment == FlightManifest.sponsorshipPay + paid)
+        #expect(game.state.player.credits == receipt.deliveryPayment && game.state.ledger.paidTrips >= 1)
+        #expect(game.state.outcome(of: signed.id) == ConsignmentOutcome(
+            id: signed.id, ship: game.ship, kind: .delivered, at: receipt.journey.arrivesAt, payment: paid))
+        #expect(try game.reloaded() == game.state)
+    }
+
+    @Test func ordersApprovedInTheSecondAJobClosedAreNotStoppedByIt() throws {
+        var game = try OrderTestRun.playtest()
+        let job = try game.job(coolant)
+        try game.send(.buy(commodity: water, quantity: 4, station: ceres, ship: game.ship))
+        let signed = try game.state.consign(job.id, ship: game.ship, catalog: game.catalog)
+        // The captain releases the job, then approves a route in the same second.
+        try game.send(.releaseFreight(signed.id, ship: game.ship))
+        // Make the closing look like a buyer refusal, the case orders stop for.
+        let index = try #require(game.state.consignmentOutcomes.lastIndex { $0.id == signed.id })
+        let closed = game.state.consignmentOutcomes[index]
+        game.state.consignmentOutcomes[index] = ConsignmentOutcome(id: closed.id, ship: closed.ship, kind: .refused, at: closed.at, payment: 0)
+        var plan = VoyageItinerary(origin: ceres)
+        try plan.append(vesta)
+        try plan.update(at: 0) { $0.minimumSpotProceeds = 1 }
+        let quote = game.quote(plan)
+        #expect(quote.issue == nil, "\(String(describing: quote.issue))")
+        try game.send(.schedule(.route(quote.legs), ship: game.ship))
+        try game.send(.advanceTime(to: try #require(quote.stops.last?.arrival)))
+        #expect(game.state.orders.latest?.kind != .stopped, "\(String(describing: game.state.orders.latest?.message))")
+        #expect(game.state.player.currentStation == vesta && game.state.ledger.latest == quote.stops.last?.projection?.receipt)
+    }
+
     @Test func aPostingIsSignedOnceAcrossRevisits() throws {
         var game = try OrderTestRun.playtest()
         let job = try game.job(coolant)
@@ -541,4 +588,3 @@ struct VoyageItineraryTests {
         #expect(plan.ports == [ceres, vesta, mars])
     }
 }
-

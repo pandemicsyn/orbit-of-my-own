@@ -4,7 +4,9 @@ extension CoreLoopCommandHandler {
     func approve(
         _ instruction: TradeInstruction, ship: ShipID, in state: inout GameState, catalog: GameCatalog
     ) throws {
-        let run = OrderRun(ship: ship, issued: state.currentTime, instruction: instruction)
+        var run = OrderRun(ship: ship, issued: state.currentTime, instruction: instruction)
+        let known = state.consignmentOutcomes.filter { $0.at == state.currentTime }.map(\.id)
+        if !known.isEmpty { run.closedAtIssue = known }
         try run.check(in: state, catalog: catalog, approving: true)
         // Signed through freight flies on an explicit route or by hand.
         // Standing automation never takes a hull with signed cargo.
@@ -76,11 +78,15 @@ extension CoreLoopCommandHandler {
             // the plan. Its freed cargo is never sold as an approved extra.
             if let lost = state.consignmentOutcomes.last(where: {
                 $0.ship == run.ship && $0.at >= run.issued && ($0.kind == .lapsed || $0.kind == .refused)
+                    && !(run.closedAtIssue ?? []).contains($0.id)
             }) {
                 let name = lost.id.laneName(in: catalog)
                 let what = lost.kind == .lapsed ? "passed its deadline" : "was refused by the buyer"
+                // A leg that just landed still reports what it was paid.
+                let landed = run.journey.flatMap { id in state.ledger.latest.flatMap { $0.id == id ? $0 : nil } }
                 state.orders.stop(at: state.currentTime,
-                                  "\(label) · Signed freight \(what) (\(name)). Its cargo stays aboard. Review the route before continuing. No sale.")
+                                  "\(label) · Signed freight \(what) (\(name)). Its cargo stays aboard. Review the route before continuing. No sale.",
+                                  credits: landed?.deliveryPayment ?? 0, realizedNet: landed?.realizedNet)
                 return
             }
             if let id = run.journey {

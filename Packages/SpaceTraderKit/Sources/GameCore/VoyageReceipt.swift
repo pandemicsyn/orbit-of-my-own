@@ -84,8 +84,10 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
     /// Every committed payment on this crossing: the signed job (with any
     /// charter fare) plus public fares. A combined flight pays each once.
     public var deliveryPayment: Int {
-        if manifest.sponsored { return FlightManifest.sponsorshipPay }
-        return Int(clamping: Int128(manifest.passengers?.payout ?? 0) + Int128(contractPayment) + Int128(throughPayment))
+        // A sponsored crossing carries no direct job, but signed through
+        // freight it delivers is still paid on its own terms.
+        let base = manifest.sponsored ? FlightManifest.sponsorshipPay : manifest.passengers?.payout ?? 0
+        return Int(clamping: Int128(base) + Int128(contractPayment) + Int128(throughPayment))
     }
     /// Signed through freight delivered at this port, each job at its own
     /// frozen terms. A portion of `deliveryPayment` and `freightPayment`.

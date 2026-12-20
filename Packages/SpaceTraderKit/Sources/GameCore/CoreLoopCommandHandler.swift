@@ -209,6 +209,7 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
         let delivery = try checkedCredits(
             Int128(offer?.payout(at: GameTime(elapsedSeconds: quote.arrivalElapsedSeconds)) ?? 0)
                 + Int128(manifest.passengers?.payout ?? 0) + Int128(sponsored ? FlightManifest.sponsorshipPay : 0)
+                + Int128(manifest.forecastThroughPayment)
         )
         _ = try checkedCredits(Int128(state.player.credits) + Int128(delivery))
         _ = try checkedCredits(Int128(state.ledger.cash.deliveries) + Int128(delivery))

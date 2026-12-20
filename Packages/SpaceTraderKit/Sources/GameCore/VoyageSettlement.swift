@@ -11,9 +11,17 @@ extension GameState {
         let arrival = try VesselArrival(journey, vessel: ship, market: market, catalog: catalog)
         markets[journey.destination] = arrival.market
         var receipt = arrival.receipt
+        // Each delivery on this crossing is evidence against the stock the
+        // earlier ones already filled, never the same pre-arrival shortfall.
+        var evidence = market
+        func credited(_ item: CommodityID, _ units: Int) {
+            evidence.listings[item]?.stockMilli += units * 1_000
+            evidence.settlement = markets[journey.destination]?.settlement
+        }
         if let order = arrival.delivered {
             if catalog.project(for: order) == nil, catalog.construction(for: order.lane) == nil {
-                recordImport(order.commodity, units: order.quantity, on: journey, before: market, catalog: catalog)
+                recordImport(order.commodity, units: order.quantity, on: journey, before: evidence, catalog: catalog)
+                if !journey.manifest.sponsored { credited(order.commodity, order.quantity) }
             }
             if let result = try qualifySupplier(order, journey: journey.id) {
                 receipt.response = result
@@ -31,7 +39,8 @@ extension GameState {
         }
         for (item, _) in arrival.deliveredThrough {
             recordImport(item.offer.commodity, units: item.offer.quantity, from: item.offer.origin, at: journey.destination,
-                         departedAt: item.signedAt, arrivedAt: currentTime, before: market, catalog: catalog)
+                         departedAt: item.signedAt, arrivedAt: currentTime, before: evidence, catalog: catalog)
+            credited(item.offer.commodity, item.offer.quantity)
             if let registry = catalog.registry {
                 try captain?.delivered(item.offer, at: currentTime, repaired: false, registry: registry)
             }

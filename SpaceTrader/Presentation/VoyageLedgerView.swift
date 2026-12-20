@@ -170,12 +170,14 @@ struct VoyageLedgerView: View {
                     if let guest = receipt.manifest.passenger {
                         CabinNote(guest: guest, arrived: true)
                     }
-                    let bonus = receipt.deliveryPayment - job.lane.payment
-                    Text("\(job.lane.name) paid \(receipt.deliveryPayment.credits)\(bonus > 0 ? " including \(bonus.credits) bonus" : "").")
+                    // Signed through freight on the same crossing is listed on its own.
+                    let paid = receipt.deliveryPayment - receipt.throughPayment
+                    let bonus = paid - job.lane.payment
+                    Text("\(job.lane.name) paid \(paid.credits)\(bonus > 0 ? " including \(bonus.credits) bonus" : "").")
                         .font(.callout.bold()).foregroundStyle(PortPalette.good)
                 }
             } else if receipt.manifest.sponsored {
-                Text("Sealed crate delivered · \(receipt.deliveryPayment.credits) paid.")
+                Text("Sealed crate delivered · \((receipt.deliveryPayment - receipt.throughPayment).credits) paid.")
                     .font(.callout.bold()).foregroundStyle(PortPalette.good)
             }
             if !receipt.late, receipt.deliveryPayment > 0,
@@ -316,7 +318,7 @@ struct VoyageLedgerView: View {
         return VStack(alignment: .leading, spacing: 9) {
             DockRule()
             if manifest.sponsored {
-                AccountLine("Sealed delivery", receipt.deliveryPayment.credits)
+                AccountLine("Sealed delivery", (receipt.deliveryPayment - receipt.throughPayment).credits)
             }
             if let cabin = manifest.passengers?.booking {
                 AccountLine("Cabin fares · " + cabin.seatLabel, (receipt.late ? 0 : cabin.fare).credits)
@@ -329,8 +331,13 @@ struct VoyageLedgerView: View {
                 AccountLine("\(sale.basis.quantity) × \(dock.catalog.good(sale.basis.commodity)) proceeds", receipt.proceeds.credits)
             } else {
                 ForEach(Array(receipt.sales.enumerated()), id: \.offset) { _, sale in
-                    let kind = sale.kind == .contract ? "Job" : sale.kind == .spot ? "Spot" : "Surrender"
-                    let amount = sale.kind == .contract ? receipt.freightPayment : sale.proceeds
+                    let kind = switch sale.kind {
+                    case .contract: "Job"
+                    case .through: "Signed freight"
+                    case .spot: "Spot"
+                    case .surrender: "Surrender"
+                    }
+                    let amount = sale.kind == .contract ? receipt.freightPayment - receipt.throughPayment : sale.proceeds
                     AccountLine("\(kind) · \(sale.basis.quantity) × \(dock.catalog.good(sale.basis.commodity))", amount.credits)
                 }
                 AccountLine("Proceeds", receipt.proceeds.credits)

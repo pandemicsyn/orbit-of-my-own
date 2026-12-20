@@ -376,8 +376,10 @@ extension GameState {
             for item in ship.consignments {
                 let offer = item.offer
                 guard item.ship == shipID, seen.insert(item.id).inserted, !closedIDs.contains(item.id),
-                      offer.eventID == nil, offer.commission == nil, offer.lane.passenger == nil, offer.lane.requiredHull == nil,
-                      !supplyDecisions.contains(where: { $0.offer == offer }),
+                      // A save cannot pass off direct-only work (wire calls, commissions,
+                      // charters, model work, projects, construction or supplier trials)
+                      // as ordinary through freight.
+                      throughFreightIssue(offer, catalog: catalog) == nil,
                       offer.hasConsistentTerms, offer.postedAt >= .zero, offer.postedAt <= item.signedAt,
                       item.signedAt <= currentTime, offer.isOpen(at: item.signedAt), item.signedAt <= offer.dueAt,
                       FreightRoute(offer).isValid(offer.lane.id, in: catalog), catalog.hulls[ship.hull] != nil,

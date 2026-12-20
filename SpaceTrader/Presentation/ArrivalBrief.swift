@@ -34,9 +34,9 @@ struct ArrivalHail: View {
         if let passenger = receipt.manifest.passenger {
             return "\(passenger.name) has checked in. We’ve transferred the \(receipt.passengerFare.credits) fare."
         }
-        if receipt.manifest.sponsored { return "We have the sealed crate. \(receipt.deliveryPayment.credits) transferred." }
+        if receipt.manifest.sponsored { return "We have the sealed crate. \((receipt.deliveryPayment - receipt.throughPayment).credits) transferred." }
         if let job = receipt.manifest.contract {
-            return "\(job.lane.name) delivered. \(receipt.deliveryPayment.credits) transferred."
+            return "\(job.lane.name) delivered. \((receipt.deliveryPayment - receipt.throughPayment).credits) transferred."
         }
         if report.offered > 0 { return "The warehouse has a bid for \(report.offered.itemCount)." }
         if report.aboard > 0 { return "Warehouse full. Keep your cargo aboard for now." }

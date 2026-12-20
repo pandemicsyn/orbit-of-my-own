@@ -136,15 +136,18 @@ public extension GameState {
             contract = buyer.contract
             issue = buyer.issue
             if let delivery = try warehouse.deliver(contract, from: &ship, catalog: catalog) { sales.append(delivery) }
+            // A job delivered here already filled its reserved room. Only
+            // holds for work still in custody keep space from the spot sale.
+            var holds = throughFreightHolds.active(through: arrival)
             for item in due {
                 if let delivery = try warehouse.receive(item, from: &ship, catalog: catalog) {
                     sales.append(delivery)
                     ship.consignments.removeAll { $0.id == item.id }
+                    holds = holds.removing(item.offer)
                 }
             }
             if !keepCargo {
-                sales += try warehouse.spotSales(from: ship, upTo: ship.cargo, catalog: catalog,
-                                                 holds: throughFreightHolds.active(through: arrival))
+                sales += try warehouse.spotSales(from: ship, upTo: ship.cargo, catalog: catalog, holds: holds)
                 if offer == nil, cargo.count == 1, let item = cargo.first?.commodity {
                     singleSpotListing = warehouse.listings[item]
                 }
