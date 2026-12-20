@@ -40,7 +40,7 @@ struct StationView: View {
                         navigation.ticket.editing = true
                     },
                     plan: openPlanner, feedback: { feedback = $0 },
-                    cabinOpen: tab == .cabin && !layout.counter, cabinIntent: navigation.cabin,
+                    cabinOpen: tab == .cabin && !layout.counter, cabinIntent: navigation.cabin, cabinPicks: navigation.cabinPicks,
                     guideOpening: tab == .market && !navigation.ticket.reviewing && !layout.expanded &&
                         store.persistenceNotice == nil,
                     guidedJob: tab == .jobs && store.firstVoyage != nil &&
@@ -172,8 +172,11 @@ struct StationView: View {
             case .hangar: EmptyView()
             case .cabin:
                 PassengerBoardView(dock: dock)
-                    .onPreferenceChange(CabinSelectionKey.self) { [binding = $navigation.cabin] value in
+                    .onPreferenceChange(CabinSelectionKey.self) { [binding = $navigation.cabin, picks = $navigation.cabinPicks] value in
                         binding.wrappedValue = value
+                        // Remember a pick or a clear per route. Choosing the
+                        // gate's suggestion again forgets it.
+                        if let value { picks.wrappedValue[value.route] = value.picked ? value : nil }
                     }
             }
         }

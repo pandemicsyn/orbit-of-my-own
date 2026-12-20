@@ -95,6 +95,9 @@ struct Dock {
     var cabinOpen = false
     /// What the open Cabin shows, picked or suggested.
     var cabinIntent: CabinIntent?
+    /// The captain's own picks and clears in Cabin, per route, kept while
+    /// the ship stays at this port so a cleared cabin stays clear.
+    var cabinPicks: [StationID: CabinIntent] = [:]
     var guideOpening = false
     var guidedJob: String?
 

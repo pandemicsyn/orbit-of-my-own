@@ -309,9 +309,9 @@ extension GameStore {
 
 extension GameStore {
     /// The planned job to this party's port with the party on the same
-    /// crossing, quoted by the engine. Nil when no job goes there or the
-    /// two can't fly together.
-    func combinedEstimate(with cabin: CabinReservation, burn: BurnProfile, departing: GameTime?) -> (job: FreightOffer, plan: LoadPlan)? {
+    /// crossing, on the plan's own burn, quoted by the engine. Nil when no
+    /// job goes there or the two can't fly together.
+    func combinedEstimate(with cabin: CabinReservation, departing: GameTime?) -> (job: FreightOffer, plan: LoadPlan)? {
         guard let draft = voyageDraft, draft.origin == state.player.currentStation, cabin.origin == draft.origin,
               let job = draft.jobs.first(where: { $0.destination == cabin.destination }),
               let ship = state.player.ownedShips[draft.ship] else { return nil }
@@ -320,7 +320,7 @@ extension GameStore {
             let remaining = goods.remaining(aboard: ship.cargo[goods.item, default: 0])
             if remaining > 0 { buying[goods.item] = remaining }
         }
-        let selection = VoyageSelection(destination: cabin.destination, burn: burn, offer: job, cabin: cabin, spareCargo: draft.spareCargo)
+        let selection = VoyageSelection(destination: cabin.destination, burn: draft.burn, offer: job, cabin: cabin, spareCargo: draft.spareCargo)
         guard let plan = try? state.voyagePlan(selection, departing: departing, buying: buying, catalog: catalog, planner: transferPlanner)
         else { return nil }
         return (job, plan)

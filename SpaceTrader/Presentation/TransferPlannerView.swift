@@ -32,14 +32,14 @@ struct TransferPlannerView: View {
     private var here: Bool { draft?.origin == store.state.player.currentStation }
     private var destination: StationID? { here ? draft?.destination : nil }
     private var burnProfile: BurnProfile { draft?.burn ?? .economy }
-    private var preferWindow: Bool { draft?.timing == .window }
+    private var preferWindow: Bool { draft?.legTiming == .window }
     /// The contract for the first leg, with the terms the captain chose.
     private var offer: FreightOffer? { here ? draft?.firstLegJobs.first : nil }
     /// Public parties on the first leg. With a job too, both fly on one
     /// crossing and the cargo desk shows the passengers beside the job.
     private var cabin: CabinReservation? { here ? draft?.firstLegCabin : nil }
     private var boardingTime: GameTime? {
-        if case .shift(let time) = draft?.timing, cabin != nil { return time }
+        if case .shift(let time) = draft?.legTiming { return time }
         return nil
     }
     private var goods: VoyageDraft.Goods? { here ? draft?.goods.first : nil }
@@ -265,7 +265,7 @@ struct TransferPlannerView: View {
             }
             Divider().overlay(PortPalette.seam)
             VStack(spacing: 9) {
-                if let active, draft.map({ $0.timing == .now || $0.timing == .window }) ?? true,
+                if let active, draft.map({ $0.legTiming == .now || $0.legTiming == .window }) ?? true,
                    let timing = MissionTiming(offer, flight: active) {
                     MissionETA(timing: timing)
                 }
@@ -754,16 +754,24 @@ struct TransferPlannerView: View {
                     .buttonStyle(StationKeyStyle())
                     .accessibilityIdentifier("flight.dropJob")
                     .consoleHelp("Keep the route without \(offer.lane.name). " + spareCargoNote(withoutJob: offer.id))
-            } else if let later = draft?.timing, later != .now, later != .window, here {
+            } else if let later = draft?.legTiming, later != .now, later != .window, here {
                 approveLater(later)
             } else if let charge, let goodsCommand = charge.goods, case .buy(let item, let count, _, _) = goodsCommand {
                 let name = store.catalog.good(item).lowercased()
                 if let issue = charge.issue {
-                    caution(issue + " Nothing has been bought.")
+                    caution(issue + " The load isn’t bought.")
                         .accessibilityIdentifier("flight.overLimit")
+                    if !charge.reserveFits {
+                        Button("Lower reserve to \(charge.bestReserve) fuel") { edit { $0.fuelReserve = charge.bestReserve } }
+                            .buttonStyle(StationKeyStyle(primary: true))
+                            .accessibilityIdentifier("flight.lowerReserve")
+                            .consoleHelp("Change the plan’s reserve. Nothing is bought and nothing departs until you choose to.")
+                    }
                     Button("Remove proposed load") { edit { $0.goods.removeAll() } }.buttonStyle(StationKeyStyle())
-                    Button("Review limits in Orders") { openOrders(.route(PlannerIntent())) }
-                        .buttonStyle(.console).foregroundStyle(PortPalette.brass).font(.callout)
+                    if draft.map({ $0.limits.maximumSpend != nil || $0.limits.unitCeiling != nil }) == true {
+                        Button("Review limits in Orders") { openOrders(.route(PlannerIntent())) }
+                            .buttonStyle(.console).foregroundStyle(PortPalette.brass).font(.callout)
+                    }
                 } else {
                     Button("Buy \(count) \(name) · \(charge.goodsCost.credits)") { pay(.load) }
                         .buttonStyle(StationKeyStyle(primary: true, height: 46))
@@ -829,7 +837,7 @@ struct TransferPlannerView: View {
                     .consoleHelp(unavailableReason(candidate) ?? (projection == nil ? "No valid quote for this load." : offer == nil ? "Depart now. Cargo without a contract is exposed to changing bids." : "Sign this job and commit the flight now. Delivery settles on arrival."))
             }
             if flight.withinTank, store.state.orders.active == nil, projection?.contractIssue == nil,
-               draft.map({ $0.timing == .now || $0.timing == .window }) ?? true {
+               draft.map({ $0.legTiming == .now || $0.legTiming == .window }) ?? true {
                 scheduleButton(window: atWindow != nil)
             }
         } else {
@@ -949,7 +957,7 @@ struct TransferPlannerView: View {
     private func depart() {
         guard preview == nil, here else { return }
         // With no better window on the chart, the window plan leaves now.
-        if draft?.timing == .window { edit { $0.timing = .now } }
+        if draft?.legTiming == .window { edit { $0.timing = .now } }
         feedback = GameFeedback(result: store.departPlan(), catalog: store.catalog)
     }
 

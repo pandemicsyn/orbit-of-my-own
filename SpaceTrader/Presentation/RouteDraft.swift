@@ -45,6 +45,8 @@ struct RouteDraft {
     /// The leg's own cap is what is left of the captain's cap: moving the
     /// plan into Orders never restores money already spent.
     private(set) var alreadySpent = 0
+    /// The captain's cap and what it left for this leg, while unedited.
+    private var capLeft: (cap: Int, left: Int)?
 
     init?(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner, intent: PlannerIntent? = nil) {
         guard let port = state.player.currentStation, !state.isTravelling, let ship = state.player.boardedShip,
@@ -243,7 +245,11 @@ struct RouteDraft {
 
     /// Put kept limits back on the leg wherever it can show them.
     private mutating func reapplyLimits() {
-        if let spend = carried.maximumSpend { leg.maximumSpend = max(0, spend - min(spend, alreadySpent)); pinned.insert(.spend) }
+        if let spend = carried.maximumSpend {
+            leg.maximumSpend = max(0, spend - min(spend, alreadySpent))
+            capLeft = (spend, leg.maximumSpend)
+            pinned.insert(.spend)
+        }
         pinned.remove(.unit)
         if let ceiling = carried.unitCeiling, let item = leg.purchases.first?.item, carriedItem == nil || carriedItem == item {
             leg.purchases[0].unitCeiling = ceiling
@@ -327,7 +333,8 @@ struct RouteDraft {
         // confirms a change that drops it. A leg that can't show a limit
         // keeps it for the next leg that can.
         VoyageDraft.Limits(
-            maximumSpend: pinned.contains(.spend) ? Int(clamping: Int128(leg.maximumSpend) + Int128(alreadySpent)) : carried.maximumSpend,
+            maximumSpend: pinned.contains(.spend) ? capLeft.flatMap { $0.left == leg.maximumSpend ? $0.cap : nil }
+                ?? Int(clamping: Int128(leg.maximumSpend) + Int128(alreadySpent)) : carried.maximumSpend,
             unitCeiling: pinned.contains(.unit) ? leg.purchases.first?.unitCeiling : carried.unitCeiling,
             unitItem: pinned.contains(.unit) ? leg.purchases.first?.item ?? carriedItem : carriedItem,
             saleFloor: pinned.contains(.sale) ? leg.minimumSpotProceeds : carried.saleFloor,
@@ -597,6 +604,8 @@ extension VoyageDraft {
         timing = first.draftTiming
         fuelReserve = leg.fuelReserve
         limits = first.captainLimits
+        // The sale Orders shows is the sale the plan keeps.
+        saleAt = leg.offer == nil && leg.cabin == nil && leg.minimumSpotProceeds != nil ? leg.destination : nil
         response = leg.response
         touch(time)
     }

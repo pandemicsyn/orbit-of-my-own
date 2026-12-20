@@ -317,6 +317,10 @@ extension VoyageDraft {
             jobs.removeAll { $0.id == job.id || $0.destination == job.destination }
             jobs.append(job)
         }
+        // Once a job or party flies the leg, its spare cargo stays aboard
+        // unless the captain chooses to sell. Removing the work later never
+        // turns that into a sale.
+        if request.job != nil || request.cabin != nil { saleAt = nil }
         if let cabin = request.cabin {
             self.cabin = cabin
             if let shift = request.boardingTime { timing = .shift(shift) }
@@ -330,7 +334,8 @@ extension VoyageDraft {
                 proposal.quantity = min(buy.quantity, max(0, job.quantity - held[buy.commodity, default: 0]))
             }
             if proposal.quantity > 0 { goods.append(proposal) }
-            if request.job == nil, request.cabin == nil, let port = request.target {
+            if request.job == nil, request.cabin == nil, let port = request.target,
+               !jobs.contains(where: { $0.destination == port }), cabin?.destination != port {
                 saleAt = port
             }
         }
@@ -439,19 +444,19 @@ extension VoyageDraft {
         return next
     }
 
-    /// Record a purchase made for this leg from the plan.
     /// A purchase made outside the plan, kept for disclosure only.
     mutating func noteOutside(_ item: CommodityID, _ quantity: Int) {
         guard quantity > 0 else { return }
         var list = outside ?? []
         if let index = list.firstIndex(where: { $0.item == item }) {
-            list[index].quantity = Int(clamping: Int128(list[index].quantity) + Int128(quantity))
-        } else {
-            list.append(Outside(item: item, quantity: quantity))
+            list[index].quantity = min(1_000_000_000, Int(clamping: Int128(list[index].quantity) + Int128(quantity)))
+        } else if list.count < 16 {
+            list.append(Outside(item: item, quantity: min(1_000_000_000, quantity)))
         }
         outside = list
     }
 
+    /// Record a purchase made for this leg from the plan.
     mutating func record(_ result: CommandResult) {
         guard case .accepted(let receipt) = result else { return }
         let paid: Int
@@ -464,9 +469,23 @@ extension VoyageDraft {
         spent = overflow ? Int.max : sum
     }
 
-    /// The plan leaves from the dock now. Shifts, windows, delays and the
-    /// latest departure are approved in Orders instead.
-    var departsNow: Bool { timing == .now }
+    /// The first leg's timing as Orders can fly it: a shift boards a party,
+    /// a window or a delay waits with cargo, the latest departure needs a
+    /// job. Anything else leaves now, the same as Orders opens it.
+    var legTiming: Timing {
+        let party = firstLegCabin != nil
+        switch timing {
+        case .now: return .now
+        case .shift: return party ? timing : .now
+        case .window, .delay: return party ? .now : timing
+        case .latest: return firstLegJobs.isEmpty ? .now : .latest
+        }
+    }
+
+    /// The plan leaves from the dock now. A shift, a delay or the latest
+    /// departure is approved in Orders. Flight waits for a window at the
+    /// dock and then departs now.
+    var departsNow: Bool { legTiming == .now }
 
     /// What the spend cap still allows for this leg, if the captain set one.
     var capLeft: Int? { limits.maximumSpend.map { max(0, $0 - min($0, spent ?? 0)) } }

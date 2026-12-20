@@ -67,6 +67,9 @@ struct CabinIntent: Equatable {
     /// parties are the gate's suggestion and join the plan only when the
     /// captain confirms them.
     var picked: Bool
+    /// The engine can quote a flight for these parties. Review flight is
+    /// disabled otherwise, and the Flight key opens the plan unchanged.
+    var flyable = true
 
     var request: PlannerIntent {
         var request = PlannerIntent(destination: route, burn: burn)
@@ -82,7 +85,7 @@ extension Dock {
     /// The parties on screen are the plan's own, at the same shift.
     func inPlan(_ intent: CabinIntent) -> Bool {
         guard let draft = store.voyageDraft, let cabin = intent.cabin, draft.cabin == cabin else { return false }
-        if case .shift(let time) = draft.timing { return intent.boardingTime == time }
+        if case .shift(let time) = draft.legTiming { return intent.boardingTime == time }
         return intent.boardingTime == nil
     }
 
@@ -90,7 +93,7 @@ extension Dock {
     /// same as any desk's request. A suggestion asks first. With nothing
     /// selected, or the plan's own parties, the plan opens unchanged.
     func openPlan(from intent: CabinIntent?, ask: (CabinIntent) -> Void) {
-        guard let intent, intent.cabin?.origin == port, !inPlan(intent) else { return plan(PlannerIntent()) }
+        guard let intent, intent.cabin?.origin == port, intent.flyable, !inPlan(intent) else { return plan(PlannerIntent()) }
         if intent.picked { plan(intent.request) } else { ask(intent) }
     }
 }
@@ -269,12 +272,12 @@ private struct BookingPanel: View {
         // gate's suggestion. A group whose terms changed isn't restored. A
         // cabin the captain cleared stays clear.
         let draft = dock.store.voyageDraft
-        let pick = dock.cabinIntent.flatMap { $0.picked && $0.route == route.id ? $0 : nil }
+        let pick = dock.cabinPicks[route.id] ?? dock.cabinIntent.flatMap { $0.picked && $0.route == route.id ? $0 : nil }
         let candidates = [draft?.cabin, pick?.cabin].compactMap { $0 }
         let previous = candidates.first { $0.origin == dock.port && $0.destination == route.id && $0 == route.offer.reserving($0.partyIDs) }
         if let previous {
             var shift = false
-            if previous == draft?.cabin, case .shift = draft?.timing { shift = true }
+            if previous == draft?.cabin, case .shift = draft?.legTiming { shift = true }
             if previous == pick?.cabin, pick?.boardingTime != nil { shift = true }
             _later = State(initialValue: shift || previous.readyAt > dock.state.currentTime)
             _selection = State(initialValue: previous.partyIDs)
@@ -292,7 +295,7 @@ private struct BookingPanel: View {
 
     private var intent: CabinIntent {
         CabinIntent(route: route.id, cabin: selected, boardingTime: later ? offer.nextShift : nil,
-                    burn: plan?.forecast.quote.burnProfile ?? .economy, picked: picked)
+                    burn: plan?.forecast.quote.burnProfile ?? .economy, picked: picked, flyable: plan != nil)
     }
 
     private var planned: CabinReservation? {
@@ -530,8 +533,7 @@ private struct BookingPanel: View {
             }.font(.caption.monospacedDigit()).foregroundStyle(PortPalette.secondaryInk)
             HStack(spacing: 10) {
                 if let plan, let selected,
-                   let together = dock.store.combinedEstimate(with: selected, burn: plan.forecast.quote.burnProfile,
-                                                              departing: later ? offer.nextShift : nil) {
+                   let together = dock.store.combinedEstimate(with: selected, departing: later ? offer.nextShift : nil) {
                     // One crossing pays the job and the fares together.
                     VStack(alignment: .leading, spacing: 1) {
                         Text(together.plan.forecast.net.netText + " with job")

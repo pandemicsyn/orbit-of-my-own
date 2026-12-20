@@ -68,6 +68,7 @@ final class GameNavigation {
     var selectedJob: String?
     var service = ShipService.cargo
     var cabin: CabinIntent?
+    var cabinPicks: [StationID: CabinIntent] = [:]
     var harborDesk = HarborDesk.hangar
     struct DealerFocus: Hashable {
         let model: ShipHullID
@@ -117,6 +118,7 @@ final class GameNavigation {
         selectedJob = nil
         service = .cargo
         cabin = nil
+        cabinPicks = [:]
     }
 
     /// Open Flight on the shared voyage draft. Any request has already
