@@ -79,13 +79,13 @@ extension GameState {
               currentTime <= time, time <= run.arrival else { throw CommandRejection.arithmetic }
         if currentTime < run.handoff, time >= run.handoff {
             try advanceMarkets(to: run.handoff, catalog: catalog)
+            let arrival = ledger.voyages.firstIndex { $0.journey.ship == ship.id }
+                .flatMap { ledger.voyages[$0].journey.destination == run.hub ? $0 : nil }
             for supply in [run.food, run.machinery] {
+                // Provenance is read from the lots, so count before the unit leaves.
+                let inbound = arrival.map { unsoldArrival(ledger.voyages[$0], aboard: ship)[supply.commodity, default: 0] } ?? 0
                 guard try ship.consume(supply.commodity, quantity: 1) == supply else { throw CommandRejection.arithmetic }
-                if let i = ledger.voyages.firstIndex(where: { $0.journey.ship == ship.id }),
-                   ledger.voyages[i].journey.destination == run.hub,
-                   unsoldArrival(ledger.voyages[i], aboard: ship)[supply.commodity, default: 0] > 0 {
-                    ledger.voyages[i].allocateToShift(supply)
-                }
+                if let i = arrival, inbound > 0 { ledger.voyages[i].allocateToShift(supply) }
             }
             player.ownedShips[ship.id] = ship
         }

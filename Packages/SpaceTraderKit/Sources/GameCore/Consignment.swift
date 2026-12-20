@@ -185,7 +185,7 @@ public extension GameState {
         }
         guard hulls > 1 else { return found }
         // Signing order within a hull, hulls in a stable order.
-        let order = Dictionary(uniqueKeysWithValues: found.enumerated().map { ($0.element.id, $0.offset) })
+        let order = Dictionary(found.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: min)
         return found.sorted { ($0.ship.rawValue, order[$0.id] ?? 0) < ($1.ship.rawValue, order[$1.id] ?? 0) }
     }
 
@@ -209,8 +209,10 @@ public extension GameState {
     /// Only the through-freight part of the holds. Live bids and order limits
     /// exclude this space. The in-flight contract never shared a dock with
     /// its captain, so its room was never offered for sale either way.
-    var throughFreightHolds: WarehouseHolds {
-        WarehouseHolds(holds: consignments.filter { $0.dueAt >= currentTime }.map { .init(offer: $0.offer, until: $0.dueAt) })
+    var throughFreightHolds: WarehouseHolds { throughFreightHolds(from: currentTime) }
+
+    func throughFreightHolds(from date: GameTime) -> WarehouseHolds {
+        WarehouseHolds(holds: consignments.filter { $0.dueAt >= date }.map { .init(offer: $0.offer, until: $0.dueAt) })
     }
 
     /// Lots from this arrival that are still aboard, free and unsold.
@@ -400,6 +402,7 @@ extension GameState {
                 let offer = item.offer
                 guard item.ship == shipID, seen.insert(item.id).inserted, !closedIDs.contains(item.id),
                       offer.eventID == nil, offer.commission == nil, offer.lane.passenger == nil, offer.lane.requiredHull == nil,
+                      !supplyDecisions.contains(where: { $0.offer == offer }),
                       offer.hasConsistentTerms, offer.postedAt >= .zero, offer.postedAt <= item.signedAt,
                       item.signedAt <= currentTime, offer.isOpen(at: item.signedAt), item.signedAt <= offer.dueAt,
                       FreightRoute(offer).isValid(offer.lane.id, in: catalog), catalog.hulls[ship.hull] != nil,
@@ -408,6 +411,13 @@ extension GameState {
                       (try? ship.basis(of: offer.commodity, quantity: offer.quantity, from: .consignment(item.id))) == item.basis
                 else { throw invalid }
                 if position(of: shipID)?.station != nil, offer.dueAt < currentTime { throw invalid }
+            }
+        }
+        // Automated flights never run a hull that carries signed freight.
+        if let run = orders.active, player.ownedShips[run.ship]?.consignments.isEmpty == false {
+            switch run.instruction {
+            case .route, .standing: throw invalid
+            case .purchase: break
             }
         }
         // A signed or closed posting cannot be offered or flown again.

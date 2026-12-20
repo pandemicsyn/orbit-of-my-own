@@ -64,12 +64,14 @@ extension GameState {
     mutating func advanceWarehouses(to time: GameTime, events: [WorldEvent], catalog: GameCatalog) throws {
         let watches = orders.watches
         let intercept = activeJourney?.arrivesAt
-        let holds = warehouseHolds, through = throughFreightHolds
+        let holds = warehouseHolds, throughNow = throughFreightHolds
         var hits = [Int: (date: GameTime, price: Int)]()
         for (port, market) in markets {
             let local = watches.indices.filter { watches[$0].station == port }
             var sample: StockSample?
             if !local.isEmpty {
+                // A lagging market samples from its own last update.
+                let through = market.lastUpdatedAt == currentTime ? throughNow : throughFreightHolds(from: market.lastUpdatedAt)
                 sample = { date, item, listing in
                     guard date != intercept else { return }
                     for i in local where watches[i].item == item && hits[i] == nil {

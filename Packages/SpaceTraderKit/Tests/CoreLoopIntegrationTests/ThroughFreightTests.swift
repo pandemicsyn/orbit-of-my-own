@@ -504,7 +504,9 @@ struct ThroughFreightTests {
         func rejects(_ change: (inout GameState) throws -> Void, _ location: SourceLocation = #_sourceLocation) rethrows {
             var copy = base
             try change(&copy)
-            #expect(throws: CommandRejection.self, sourceLocation: location) { try copy.restored(in: game.catalog) }
+            // Rejected by the custody check itself, not by an unrelated rule.
+            let error = #expect(throws: CommandRejection.self, sourceLocation: location) { try copy.restored(in: game.catalog) }
+            #expect(error?.message == "Signed through freight and the hold disagree.", sourceLocation: location)
         }
         // A live job that already has an outcome of any kind cannot come back.
         for kind in [ConsignmentOutcome.Kind.released, .lapsed, .refused, .delivered] {
@@ -513,16 +515,21 @@ struct ThroughFreightTests {
                                                    payment: kind == .delivered ? 920 : 0)]
             }
         }
-        // The signed posting cannot be open on the board or flying as a direct contract.
+        // The signed posting cannot be open on the board.
         rejects { $0.board.offers.append(signed.offer) }
+        // Nor can a saved route or standing order run the hull that carries it.
+        let leg = ScheduledLeg(origin: ceres, destination: mars, burn: .economy, departure: game.now,
+                               latestDeparture: game.now.addingDays(5), maximumSpend: 0)
+        rejects { $0.orders.active = OrderRun(ship: game.ship, issued: game.now, instruction: .route([leg])) }
         // Terms and dates must match what was signed.
-        let ship = game.boarded
-        let other = try ship.basis(of: water, quantity: 6, from: .any)
+        let wrong = CargoBasis(commodity: water, quantity: 6, cost: signed.basis.cost + 1,
+                               openingQuantity: signed.basis.openingQuantity, openingCost: signed.basis.openingCost)
         for twin in [
-            Consignment(offer: signed.offer, ship: game.ship, signedAt: signed.signedAt, basis: other),
+            Consignment(offer: signed.offer, ship: game.ship, signedAt: signed.signedAt, basis: wrong),
             Consignment(offer: signed.offer, ship: game.ship, signedAt: game.now.addingDays(1), basis: signed.basis),
             Consignment(offer: signed.offer, ship: game.ship, signedAt: .zero, basis: signed.basis),
-        ] where twin != signed {
+        ] {
+            try #require(twin != signed)
             rejects { $0.player.ownedShips[game.ship]?.consignments = [twin] }
         }
         // The outcome log itself: payments, dates and duplicates.
@@ -563,8 +570,11 @@ struct ThroughFreightTests {
         let other = try game.job(arcadia)
         let signed = try game.signCoolant()
         game.reject(.schedule(.route([leg]), ship: game.ship))
+        let refusal = #expect(throws: CommandRejection.self) { try game.send(.schedule(.route([leg]), ship: game.ship)) }
+        #expect(refusal?.message.contains("Signed through freight") == true)
         let standing = StandingOrders(home: ceres, trips: 3, maximumSpend: 1_000, cashReserve: 200,
                                       fuelReserve: 2, minimumNet: 20, waitDays: 30, service: true)
+        // Standing orders keep their own empty-hold rule; signing relaxes nothing.
         game.reject(.schedule(.standing(standing), ship: game.ship))
         // Signing is by hand only while orders run.
         var released = game
