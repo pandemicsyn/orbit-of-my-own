@@ -669,7 +669,12 @@ extension MixedManifestTests {
         #expect(poorPlan.readiness(maximumFuelCost: topUp) == .needsCredits(shortfall: 1))
         let refused = engine.transition(for: .departVoyage(VoyageSelection(plan: poorPlan, maximumFuelCost: topUp), ship: ship),
                                         from: broke, catalog: voyage.run.catalog)
-        #expect(!refused.result.wasAccepted && refused.state == broke)
+        #expect(refused.state == broke)
+        guard case .rejected(let unpaid) = refused.result else {
+            Issue.record("A top-up the captain cannot pay for launched.")
+            return
+        }
+        #expect(unpaid.reason == .insufficientCredits)
     }
 
     @Test func aMantaFliesAnOrdinaryJobWithACrewAndTheirBagsInOneFullHold() throws {
