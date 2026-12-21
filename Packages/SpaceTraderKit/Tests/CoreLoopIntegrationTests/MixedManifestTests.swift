@@ -184,7 +184,10 @@ struct MixedManifestTests {
         let bids = try voyage.run.state.arrivalBids(catalog: voyage.run.catalog)
         let total = bids.reduce(0) { $0 + $1.proceeds }
         let paid = voyage.run.state.ledger.cash.deliveries
-        try voyage.run.send(.sellArrivalCargo(journey: receipt.id, bids: bids))
+        // A quoted sale names the arrival's progress; a replay is refused.
+        let sale = GameCommand.sellArrivalCargo(journey: receipt.id, bids: bids, after: receipt.settledUnits)
+        try voyage.run.send(sale)
+        voyage.run.reject(sale)
         #expect(voyage.run.state.ledger.cash.deliveries == paid)
         #expect(voyage.run.state.ledger.latest?.proceeds == receipt.deliveryPayment + total)
         #expect(voyage.run.state.ledger.paidTrips == 1 && voyage.run.state.ledger.combinedFlights == 1)
@@ -630,9 +633,11 @@ extension MixedManifestTests {
             #expect((later.forecast.manifest.forecastSpotProceeds > 0) == (choice == .sell))
         }
         #expect(manifests[0] == manifests[1])
-        // Existing desks keep their own dispositions.
+        // Existing desks keep their own dispositions. Since fix 4 a signed
+        // job keeps spare goods unless the captain names units to sell, so
+        // Jobs, Flight and Orders agree and no price implies a sale.
         let desk = FreightDesk(state: voyage.run.state, catalog: voyage.run.catalog, planner: planner, windows: false)
-        #expect(desk.jobs.compactMap(\.best).allSatisfy { $0.spareCargo == .sell })
+        #expect(!desk.jobs.isEmpty && desk.jobs.compactMap(\.best).allSatisfy { $0.spareCargo == .keep })
         let cabin = PassengerDesk(state: voyage.run.state, catalog: voyage.run.catalog, planner: planner)
         #expect(try cabin.plan(voyage.traveler, departing: voyage.run.now, burn: .economy).spareCargo == .keep)
     }

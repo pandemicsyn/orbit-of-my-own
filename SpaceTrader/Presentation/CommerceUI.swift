@@ -44,6 +44,10 @@ struct PlannerIntent {
     /// Nil leaves immediately. A named shift stays on its absolute date
     /// while the captain reviews different drive settings.
     var boardingTime: GameTime?
+    /// The chosen plan's disposition of spare goods. Nil is a manual
+    /// Flight plan, which keeps a job's or cabin's extras and otherwise
+    /// estimates selling the free hold.
+    var sale: SpareCargoDisposition?
 
     init(destination: StationID? = nil, burn: BurnProfile = .economy, job: FreightOffer? = nil, preferWindow: Bool = false) {
         self.destination = destination
@@ -57,9 +61,38 @@ struct PlannerIntent {
                   job: load.offer, preferWindow: load.waitSeconds > 0)
         purchase = load.purchases.first
         cabin = load.cabin
+        // The exact units the quote sold, never "every free unit": goods
+        // bought or freed later are not part of the sale that was shown.
+        sale = load.spareCargo == .sell ? .selling(load.plannedSale) : load.spareCargo
         if cabin != nil, load.waitSeconds > 0 {
             boardingTime = GameTime(elapsedSeconds: load.forecast.quote.departureElapsedSeconds)
         }
+    }
+}
+
+extension ItineraryStop {
+    /// The goods this stop's sale offers, in words.
+    func saleGoods(_ catalog: GameCatalog) -> String {
+        guard let units = saleUnits, !units.keepsEverything else { return "all free cargo" }
+        return units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
+    }
+
+    /// The stop's authorized arrival sale in one line, for the plan and Orders.
+    func saleSummary(_ catalog: GameCatalog) -> String {
+        guard let floor = minimumSpotProceeds else { return "Keeps all cargo aboard at \(catalog.portName(port))" }
+        return "Orders sell \(saleGoods(catalog)) at \(catalog.portName(port))"
+            + (floor > 0 ? " for at least \(floor.credits)" : " at any price") + ". The rest stays aboard. Flown by hand, you sell it yourself."
+    }
+}
+
+extension ScheduledLeg {
+    /// The approved arrival sale in words. A floor without named units is
+    /// an older order that offers the whole hold.
+    func saleSummary(catalog: GameCatalog) -> String {
+        guard let floor = minimumSpotProceeds else { return "Keep extras" }
+        guard let units = saleUnits else { return "Sell all extras ≥ \(floor.credits)" }
+        let goods = units.lines.map { "\($0.quantity) × \(catalog.good($0.item))" }.joined(separator: ", ")
+        return "Sell \(goods) ≥ \(floor.credits)"
     }
 }
 
@@ -120,7 +153,7 @@ struct Dock {
     @discardableResult
     func send(_ command: GameCommand) -> Bool {
         var arrivalItem: CommodityID?
-        if case .sellArrivalCargo = command, let sales = desk.arrival?.bids, sales.count == 1 {
+        if case .sellArrivalCargo(_, let quoted, _) = command, let sales = quoted ?? desk.arrival?.bids, sales.count == 1 {
             arrivalItem = sales.first?.basis.commodity
         }
         let result = store.send(command)

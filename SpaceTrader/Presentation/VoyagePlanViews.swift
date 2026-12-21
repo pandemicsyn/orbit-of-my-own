@@ -58,6 +58,11 @@ struct VoyagePlanPanel: View {
             if review.elsewhere {
                 StalePlanNotice(store: store, review: review)
             }
+            // Orders stopped here: the reason, on the stop it belongs to.
+            if store.state.orders.revision != nil, let held = store.stoppedPlan(),
+               held.itinerary.origin == draft.origin, held.planMatches || held.planEdited {
+                StoppedPlanBanner(held: held, catalog: catalog)
+            }
             SignedCargoList(store: store, review: review)
             ForEach(Array(draft.stops.enumerated()), id: \.element.key) { index, stop in
                 if index > 0 || review.locked == 0 {
@@ -399,9 +404,10 @@ struct ItineraryStopCard: View {
             }
             ForEach(stop.purchases, id: \.item) { buy in purchase(buy) }
             deliveries
-            if let floor = stop.minimumSpotProceeds {
-                Text("Orders sell spare cargo here" + (floor > 0 ? " for at least \(floor.credits)" : "") + ". Flown by hand, you sell it yourself.")
+            if stop.minimumSpotProceeds != nil {
+                Text(stop.saleSummary(catalog))
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("\(id).saleSummary")
             }
             if let issue = review.stopIssue(index, catalog) {
                 warning(issue).accessibilityIdentifier(quote?.issue != nil ? "\(id).issue" : "\(id).limits")
@@ -469,17 +475,16 @@ struct ItineraryStopCard: View {
     @ViewBuilder private var aboard: some View {
         let free = store.state.player.ownedShips[draft.ship]?.freeCargo.filter { $0.value > 0 } ?? [:]
         if !free.isEmpty {
-            let parts = Self.aboardParts(free, jobs: stop.jobs, catalog: catalog)
-            let use = stop.minimumSpotProceeds != nil ? "Orders sell what jobs don’t take at \(catalog.portName(stop.port))."
+            let parts = Self.aboardParts(free, stop: stop, catalog: catalog) + Self.owedParts(free, stop: stop, catalog: catalog)
+            let use = stop.minimumSpotProceeds != nil ? stop.saleSummary(catalog)
                 : "What jobs don’t take stays aboard."
-            var left = free
+            let shares = stop.heldShares(from: free)
             let covered = stop.jobs.compactMap { job -> String? in
-                let held = left[job.commodity, default: 0]
+                let held = shares[job.id, default: 0]
                 guard held > 0 else { return nil }
-                left[job.commodity] = max(0, held - job.quantity)
                 let rest = max(0, job.quantity - held)
-                return "\(job.lane.name) takes \(min(held, job.quantity)) from the hold, "
-                    + (rest == 0 ? "so none is bought." : "so only \(rest) more is bought.")
+                return "\(job.lane.name) takes \(held) from the hold, "
+                    + (rest == 0 ? "so none is bought for it." : "so \(rest) more is bought for it.")
             }
             Text(parts.joined(separator: " · "))
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
@@ -490,11 +495,12 @@ struct ItineraryStopCard: View {
 
     /// Free cargo split between the stop's jobs, by their port, and the
     /// rest, free.
-    static func aboardParts(_ free: [CommodityID: Int], jobs: [FreightOffer], catalog: GameCatalog) -> [String] {
+    static func aboardParts(_ free: [CommodityID: Int], stop: ItineraryStop, catalog: GameCatalog) -> [String] {
+        let shares = stop.heldShares(from: free)
         var left = free
         var parts: [String] = []
-        for job in jobs {
-            let take = min(left[job.commodity, default: 0], job.quantity)
+        for job in stop.jobs {
+            let take = shares[job.id, default: 0]
             guard take > 0 else { continue }
             left[job.commodity, default: 0] -= take
             parts.append("\(take) × \(catalog.good(job.commodity)) for \(catalog.portName(job.destination))")
@@ -503,6 +509,20 @@ struct ItineraryStopCard: View {
             parts.append("\(units) × \(catalog.good(item)) free")
         }
         return parts
+    }
+
+    /// Per good, where jobs on this leg share it: what is aboard against
+    /// what they need in all, and what the leg buys. Units are one pool,
+    /// so the totals are the honest figure.
+    static func owedParts(_ free: [CommodityID: Int], stop: ItineraryStop, catalog: GameCatalog) -> [String] {
+        let goods = Dictionary(grouping: stop.jobs, by: \.commodity).filter { $0.value.count > 1 }
+        return goods.keys.sorted { $0.rawValue < $1.rawValue }.map { item in
+            let need = goods[item, default: []].reduce(0) { $0 + $1.quantity }
+            let buys = stop.purchases.first { $0.item == item }?.quantity ?? 0
+            let name = catalog.good(item).lowercased()
+            return "\(name): \(free[item, default: 0]) aboard of \(need) for \(goods[item, default: []].count) jobs"
+                + (buys > 0 ? " · buys \(buys)" : "")
+        }
     }
 
     private var schedule: some View {
@@ -676,16 +696,11 @@ private struct JobLine: View {
 
     private func removal(_ offer: FreightOffer) -> some View {
         Button("Remove this job") {
-            let key = job.key
-            report(store.editVoyage(from: review.draft) { draft in
-                try draft.update(key) { stop in
-                    if stop.offer?.id == offer.id { stop.offer = nil }
-                    stop.through.removeAll { $0.id == offer.id }
-                }
-            }.refusal)
+            let removal = store.removeJob(offer, from: review)
+            report(removal.refusal ?? removal.account)
         }
         .accessibilityIdentifier("plan.job.\(offer.id).remove")
-        .consoleHelp("Take \(offer.lane.name) off the plan. Its cargo stays aboard. Other work stays.")
+        .consoleHelp("Take \(offer.lane.name) off the plan. Its cargo stays aboard. The buy drops by only what this job needed; other work and extra goods you planned stay.")
     }
 
     private func replace(_ offer: FreightOffer, with live: FreightOffer) {
@@ -773,18 +788,7 @@ private struct StopSettings: View {
             Stepper("Fuel reserve \(stop.fuelReserve)", value: binding(\.fuelReserve), in: 0...10_000)
                 .font(.caption).accessibilityIdentifier("\(id).reserve")
             cap
-            Toggle("Sell spare cargo on arrival", isOn: Binding(
-                get: { stop.minimumSpotProceeds != nil },
-                set: { on in
-                    let quoted = review.quote.stops[safe: index]?.limits?.spotProceeds ?? 0
-                    edit { $0.minimumSpotProceeds = on ? quoted : nil }
-                }))
-                .font(.caption).accessibilityIdentifier("\(id).sale")
-            if let floor = stop.minimumSpotProceeds {
-                Stepper("Only for at least \(floor.credits)", value: Binding(
-                    get: { floor }, set: { value in edit { $0.minimumSpotProceeds = max(0, value) } }), in: 0...10_000_000, step: 50)
-                    .font(.caption).accessibilityIdentifier("\(id).saleFloor")
-            }
+            StopSale(store: store, review: review, index: index, report: report)
             StopResponse(store: store, review: review, index: index)
         }
         .padding(8)
@@ -797,7 +801,7 @@ private struct StopSettings: View {
                 Text("Now").tag(0)
                 Text("Next window").tag(1)
                 Text("Latest for job").tag(2)
-                ForEach([1, 3, 7, 10, 14, 30], id: \.self) { Text("In \($0) days").tag(100 + $0) }
+                ForEach([1, 3, 7, 10, 14, 30], id: \.self) { Text($0 == 1 ? "In 1 day" : "In \($0) days").tag(100 + $0) }
                 if case .at(let time) = draft.timing { Text("At " + GameTimeText.stamp(time)).tag(-1) }
             }
             .font(.caption).accessibilityIdentifier("\(id).timing")
@@ -818,7 +822,7 @@ private struct StopSettings: View {
             Picker("Wait after arriving", selection: Binding(
                 get: { stop.waitSeconds },
                 set: { seconds in edit { $0.waitSeconds = seconds } })) {
-                ForEach(standard, id: \.self) { Text($0 == 0 ? "No wait" : "\($0 / day) days").tag($0) }
+                ForEach(standard, id: \.self) { Text($0 == 0 ? "No wait" : $0 == day ? "1 day" : "\($0 / day) days").tag($0) }
                 if !standard.contains(stop.waitSeconds) {
                     Text(GameTimeText.interval(stop.waitSeconds)).tag(stop.waitSeconds)
                 }
@@ -880,6 +884,194 @@ private struct StopSettings: View {
         report(store.editVoyage(from: draft) { try $0.update(key, change) }.refusal)
     }
 }
+
+/// What orders do with free cargo on arriving at one stop: keep it all,
+/// sell chosen quantities, or sell every free unit. Signed freight is never
+/// offered. Each choice is floored at the plan's quote for exactly those
+/// units, and approving records the units, so nothing widens it later.
+struct StopSale: View {
+    enum Mode: Hashable { case keep, chosen, all }
+
+    let store: GameStore
+    let review: VoyageReview
+    let index: Int
+    let report: (String?) -> Void
+
+    private var draft: VoyageDraft { review.draft }
+    private var stop: ItineraryStop { draft.stops[index] }
+    private var id: String { "plan.stop.\(index + 1)" }
+    private var catalog: GameCatalog { store.catalog }
+    private var quoted: ItineraryQuote.Stop? { review.quote.stops[safe: index] }
+
+    /// Bumped when a choice is refused, so the segmented control redraws
+    /// on the saved decision instead of keeping the refused segment lit.
+    @State private var resync = 0
+    @State private var refusal: String?
+
+    private var mode: Mode { StopSaleModel.mode(stop) }
+    private var goods: [StopSaleModel.Row] { StopSaleModel.rows(stop, quoted) }
+
+    /// Units the quote sells here, per good.
+    private var sold: [CommodityID: Int] {
+        (quoted?.projection?.receipt.sales ?? []).filter { $0.kind == .spot }
+            .reduce(into: [:]) { $0[$1.basis.commodity, default: 0] += $1.basis.quantity }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Picker("Cargo at \(catalog.portName(stop.port))", selection: Binding(get: { mode }, set: { choose($0) })) {
+                Text("Keep all").tag(Mode.keep)
+                Text("Sell chosen").tag(Mode.chosen)
+                Text("Sell all free").tag(Mode.all)
+            }
+            .pickerStyle(.segmented)
+            .font(.caption)
+            .id(resync)
+            .accessibilityIdentifier("\(id).sale")
+            .consoleHelp("Keep all sells nothing here. Sell chosen offers only the quantities you set. Sell all free offers every unit no job needs, as quoted now. Signed freight is never sold.")
+            if case .sellUnits(let units) = stop.disposition {
+                ForEach(goods, id: \.item) { good in
+                    let chosen = units[good.item]
+                    // The range reaches a stale request so it can be lowered;
+                    // the label always says what is really free.
+                    Stepper(StopSaleModel.label(good, chosen: chosen, catalog), value: Binding(
+                        get: { chosen },
+                        set: { value in sell(units.setting(good.item, to: min(good.range, max(0, value)))) }), in: 0...max(good.range, 0))
+                        .font(.caption)
+                        .accessibilityIdentifier("\(id).sale.\(good.item.rawValue)")
+                }
+                let short = units.lines.filter { sold[$0.item, default: 0] < $0.quantity }
+                if quoted?.projection != nil, !short.isEmpty {
+                    Text(short.map { "The buyer here takes \(sold[$0.item, default: 0]) of \($0.quantity) × \(catalog.good($0.item).lowercased())" }
+                        .joined(separator: "; ") + ". The rest stays aboard.")
+                        .font(.caption).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("\(id).sale.short")
+                }
+            }
+            if mode != .keep, goods.isEmpty {
+                Text(quoted?.projection == nil ? "Fix this stop to see the goods it can sell." : "No free cargo is projected aboard here.")
+                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+            }
+            if let refusal {
+                Text(refusal).font(.caption).foregroundStyle(PortPalette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("\(id).sale.refused")
+            }
+            if let floor = stop.minimumSpotProceeds {
+                Stepper("Only for at least \(floor.credits)", value: Binding(
+                    get: { floor }, set: { value in edit { $0.minimumSpotProceeds = max(0, value) } }), in: 0...10_000_000, step: 50)
+                    .font(.caption).accessibilityIdentifier("\(id).saleFloor")
+                if let limits = quoted?.limits {
+                    Text("Quoted \(limits.spotProceeds.credits) for these units now")
+                        .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                        .accessibilityIdentifier("\(id).saleQuote")
+                }
+            }
+        }
+    }
+
+    private func choose(_ next: Mode) {
+        guard next != mode else { return }
+        refusal = nil
+        switch next {
+        case .keep: edit { $0.keepCargo() }
+        case .all: sell(nil)
+        case .chosen:
+            switch StopSaleModel.start(stop, goods, projected: quoted?.projection != nil, current: mode) {
+            case .success(let units): sell(units)
+            case .failure(let why):
+                refusal = why.message
+                resync += 1
+            }
+        }
+    }
+
+    /// Saved onto the plan shown, floored at the new quote for these units.
+    private func sell(_ units: CargoDisposal?) {
+        let key = stop.key
+        let forecasts = store.forecasts
+        let result = store.editVoyage(from: draft) { draft in
+            try draft.authorizeSale(key, units: units) { forecasts.itinerary($0) }
+        }
+        if result.refusal != nil { resync += 1 }
+        report(result.refusal)
+    }
+
+    private func edit(_ change: @escaping (inout ItineraryStop) -> Void) {
+        let key = stop.key
+        let refusal = store.editVoyage(from: draft) { try $0.update(key, change) }.refusal
+        if refusal != nil { resync += 1 }
+        report(refusal)
+    }
+}
+
+/// What a stop's sale control shows, apart from the view so it is tested:
+/// the saved decision, the goods really free on arrival (never signed
+/// freight), and the captain's chosen units kept distinct from them.
+enum StopSaleModel {
+    struct Row: Equatable {
+        let item: CommodityID
+        /// Free units the plan projects aboard on arrival, before any sale.
+        let free: Int
+        /// Units the captain chose here, which may exceed `free` when the
+        /// plan changed since.
+        let chosen: Int
+        /// The quote projected this stop, so `free` is known. Unprojected,
+        /// no free count is claimed.
+        var known = true
+        /// The stepper's reach: enough to lower a stale request.
+        var range: Int { max(free, chosen) }
+    }
+
+    /// The segment that matches the saved decision, always.
+    static func mode(_ stop: ItineraryStop) -> StopSale.Mode {
+        switch stop.disposition {
+        case .keep: .keep
+        case .sell: .all
+        case .sellUnits: .chosen
+        }
+    }
+
+    static func rows(_ stop: ItineraryStop, _ quoted: ItineraryQuote.Stop?) -> [Row] {
+        var free = quoted?.freeCargo ?? [:]
+        for sale in quoted?.projection?.receipt.sales ?? [] where sale.kind == .spot {
+            free[sale.basis.commodity, default: 0] += sale.basis.quantity
+        }
+        let chosen = stop.saleUnits.map { Dictionary($0.lines.map { ($0.item, $0.quantity) }) { first, _ in first } } ?? [:]
+        let items = Set(free.filter { $0.value > 0 }.keys).union(chosen.filter { $0.value > 0 }.keys)
+        let known = quoted?.projection != nil
+        return items.sorted { $0.rawValue < $1.rawValue }
+            .map { Row(item: $0, free: free[$0, default: 0], chosen: chosen[$0, default: 0], known: known) }
+    }
+
+    static func label(_ row: Row, chosen: Int, _ catalog: GameCatalog) -> String {
+        let good = catalog.good(row.item).lowercased()
+        guard row.known else { return "Sell \(chosen) × \(good) · free units show once this stop can be quoted" }
+        return chosen > row.free
+            ? "Sell \(chosen) × \(good) · only \(row.free) free"
+            : "Sell \(chosen) of \(row.free) free × \(good)"
+    }
+
+    /// The first selection for Sell chosen: the free goods this leg buys,
+    /// else every free good. A purchase a job claims is never a spare, so
+    /// with none of it free the other free goods are offered instead. With
+    /// nothing free there is nothing to choose: refused, named.
+    static func start(_ stop: ItineraryStop, _ rows: [Row], projected: Bool,
+                      current: StopSale.Mode = .keep) -> Result<CargoDisposal, StopSaleRefusal> {
+        let free = rows.filter { $0.free > 0 }
+        let bought = Set(stop.purchases.map(\.item))
+        let start = free.contains { bought.contains($0.item) } ? free.filter { bought.contains($0.item) } : free
+        guard !start.isEmpty else {
+            let kept = current == .keep ? "Keep all stays." : "The saved sale stays as it is."
+            return .failure(StopSaleRefusal(message: projected
+                ? "No free cargo is projected aboard here, so there is nothing to choose. Signed freight is never sold. \(kept)"
+                : "Fix this stop to see the goods it can sell. \(kept)"))
+        }
+        return .success(CargoDisposal(selling: Dictionary(start.map { ($0.item, $0.free) }) { first, _ in first }))
+    }
+}
+
+struct StopSaleRefusal: Error, Equatable { let message: String }
 
 /// One line at the top of Jobs, Market and Cabin that opens the plan.
 struct VoyagePlanStrip: View {
@@ -968,6 +1160,12 @@ private struct VoyageChoiceDialog: ViewModifier {
         case .stale: return "Start a new plan at \(catalog.portName(choice.port))?"
         case .conflict: return "This can’t share the leg to \(catalog.portName(choice.target))"
         case .burn: return "Late on the planned burn"
+        case .suggestion:
+            if let planned = choice.current.destination, planned != choice.target {
+                return "Fly to \(catalog.portName(choice.target)) instead of \(catalog.portName(planned))?"
+            }
+            return "Your plan already flies to \(catalog.portName(choice.target))"
+        case .newTerms: return "Use the new terms for \(choice.request.job?.lane.name ?? "this job")?"
         case .refused: return "Plan unchanged"
         }
     }
@@ -975,6 +1173,12 @@ private struct VoyageChoiceDialog: ViewModifier {
 
 /// The words of a plan choice, shared with tests.
 enum VoyageChoiceText {
+    /// A sentence about signed freight an option makes late or skips: said
+    /// on its own, never counted as an item the option drops.
+    static func isSignedNote(_ text: String) -> Bool {
+        (text.hasPrefix("Skips ") && text.contains(". Signed ")) || (text.hasPrefix("Reaches ") && text.contains(" too late for signed "))
+    }
+
     static func label(_ option: VoyageChoice.Option, _ choice: VoyageChoice, _ catalog: GameCatalog) -> String {
         let target = catalog.portName(choice.target)
         let next = choice.current.destination.map { catalog.portName($0) } ?? "the plan"
@@ -984,14 +1188,29 @@ enum VoyageChoiceText {
             case .stale: return "Keep the old plan"
             case .refused: return "OK"
             case .conflict: return conflictNames(choice).map { "Keep \($0.planned)" } ?? "Keep the plan as it is"
+            case .suggestion: return "Keep my plan"
+            case .newTerms: return "Keep the planned terms"
             default: return "Keep the plan as it is"
             }
         case .replace:
             if choice.kind == .conflict, let names = conflictNames(choice) {
                 return "Replace \(names.planned) with \(names.requested)"
             }
-            guard case .plan(_, let removes)? = choice.outcome(.replace), !removes.isEmpty else { return "Replace the plan" }
-            return "Replace the plan · drop \(removes.count == 1 ? "1 item" : "\(removes.count) items")"
+            guard case .plan(_, let removes)? = choice.outcome(.replace) else { return "Replace the plan" }
+            let dropped = removes.filter { !isSignedNote($0) }.count
+            return dropped == 0 ? "Replace the plan" : "Replace the plan · drop \(dropped == 1 ? "1 item" : "\(dropped) items")"
+        case .useNewTerms:
+            return "Use the new terms"
+        case .adoptSuggestion:
+            let sale: String = switch choice.request.sale {
+            case nil: ""
+            case .keep?: " and keep the cargo"
+            case .sell?: " and sell all free cargo"
+            case .sellUnits(let units)?:
+                " and sell " + units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
+            }
+            let moves = choice.current.destination.map { $0 != choice.target } ?? false
+            return (moves ? "Fly to \(target) on " : "Fly ") + "\(choice.request.burn.rawValue.capitalized)\(sale)"
         case .adoptBurn:
             return "Add it and fly \(choice.request.burn.rawValue.capitalized) instead of \(choice.current.burn.rawValue.capitalized)"
         case .stopFirst:
@@ -1030,6 +1249,15 @@ enum VoyageChoiceText {
         if choice.kind == .refused {
             return (choice.reason ?? "The save refused this change.") + "\nNothing changed. The plan is as it was."
         }
+        if choice.kind == .newTerms {
+            var lines = [choice.reason ?? ""]
+            switch choice.outcome(.useNewTerms) {
+            case .plan(_, let notes)?: lines += notes
+            case .unavailable(let why)?: lines.append(why)
+            case nil: break
+            }
+            return lines.joined(separator: "\n")
+        }
         // A conflict says who can't ride together, what replacing gives up
         // and what stays aboard, once each.
         if choice.kind == .conflict {
@@ -1050,18 +1278,29 @@ enum VoyageChoiceText {
             lines.insert("The plan from \(catalog.portName(plan.origin)) can’t sign or load anything here.", at: 0)
         }
         if let reason = choice.reason { lines.insert(reason, at: 0) }
-        for option in [VoyageChoice.Option.stopFirst, .stopAfter, .flyFirst, .continueHere] {
+        // Every option that would change the plan names what it breaks,
+        // moves or makes late, a suggestion's other burn included.
+        var signedLate = false
+        for option in [VoyageChoice.Option.adoptSuggestion, .stopFirst, .stopAfter, .flyFirst, .continueHere] {
             if case .plan(_, let notes)? = choice.outcome(option), !notes.isEmpty {
+                signedLate = signedLate || notes.contains(where: isSignedNote)
                 lines.append(unavailableName(option, choice, catalog) + ": " + notes.joined(separator: " "))
             }
         }
         if case .plan(_, let removes)? = choice.outcome(.replace), !removes.isEmpty {
-            lines.append("Replacing drops " + removes.joined(separator: "; ") + ".")
+            // Signed freight a replacement makes late or skips is named in
+            // its own sentences; the rest is what the plan gives up.
+            let (signed, dropped) = removes.partitioned(VoyageChoiceText.isSignedNote)
+            signedLate = signedLate || !signed.isEmpty
+            if !dropped.isEmpty { lines.append("Replacing drops " + dropped.joined(separator: "; ") + ".") }
+            lines += signed.map { "Replacing " + $0.prefix(1).lowercased() + $0.dropFirst() }
         }
         for (option, why) in choice.unavailable {
             lines.append(unavailableName(option, choice, catalog) + " isn’t offered. " + why)
         }
-        lines.append("Cargo aboard and signed freight stay as they are.")
+        lines.append(signedLate
+            ? "Signed freight stays signed aboard whichever you choose; only a late arrival forfeits its pay."
+            : "Cargo aboard and signed freight stay as they are.")
         return lines.joined(separator: "\n")
     }
 
@@ -1075,6 +1314,54 @@ enum VoyageChoiceText {
         case .replace: return "Replacing"
         case .keep: return "Keeping"
         case .adoptBurn: return "Flying the request’s burn"
+        case .adoptSuggestion: return "Taking the suggestion"
+        case .useNewTerms: return "Using the new terms"
         }
+    }
+}
+
+
+/// Where held orders stopped, on the plan the captain is repairing: the
+/// berth itself when a landed leg's sale stopped them, otherwise stop 1.
+struct StoppedPlanBanner: View {
+    let held: StoppedPlan
+    let catalog: GameCatalog
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label("Orders stopped · \(Self.place(held, catalog))", systemImage: "exclamationmark.octagon.fill")
+                .font(.callout.bold()).foregroundStyle(PortPalette.warning)
+            Text(held.reason).font(.caption).fixedSize(horizontal: false, vertical: true)
+            Text(held.planMatches
+                 ? "These are the held stops, with the same numbers and work. Check each stop’s limits, repair them here, then approve again. Nothing runs until you do."
+                 : "This saved plan differs from the held route. Approving it authorizes these stops, not the held route.")
+                .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(8)
+        .background(PortPalette.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(Self.identifier(held))
+    }
+
+    /// The berth when a landed leg's sale held the route, else the stop
+    /// the problem is on: the first, or a later one the recheck caught.
+    static func place(_ held: StoppedPlan, _ catalog: GameCatalog) -> String {
+        guard !held.heldAtBerth, let index = held.stoppedStop else {
+            return "At this berth, \(catalog.portName(held.itinerary.origin)), after the landed leg settled"
+        }
+        let port = held.itinerary.stops[safe: index]?.port ?? held.itinerary.origin
+        return "Stop \(index + 1) · \(catalog.portName(port))"
+    }
+
+    static func identifier(_ held: StoppedPlan) -> String {
+        guard !held.heldAtBerth, let index = held.stoppedStop else { return "plan.stopped.berth" }
+        return "plan.stop.\(index + 1).stopped"
+    }
+}
+
+extension Array {
+    /// Elements matching `test`, then the rest, each in order.
+    func partitioned(_ test: (Element) -> Bool) -> ([Element], [Element]) {
+        reduce(into: ([], [])) { if test($1) { $0.0.append($1) } else { $0.1.append($1) } }
     }
 }

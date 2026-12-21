@@ -67,8 +67,12 @@ struct RouteResponseTests {
     @Test func aWaitingSalePaysSignedFreightExactlyOnce() throws {
         var game = try OrderTestRun(sellSpare: false)
         var leg = try game.first()
+        // A job plan keeps its spare goods; this order names the units it sells.
+        leg.spareCargo = nil
         leg.minimumSpotProceeds = 0
-        leg.minimumSpotProceeds = try game.projected(leg).spotProceeds
+        let quote = try game.projected(leg)
+        leg.spareCargo = .selling(quote.receipt.manifest.plannedSale)
+        leg.minimumSpotProceeds = quote.spotProceeds
         leg.response = .flexible(days: 5)
         let initial = game.state.player.credits
         let catalog = game.catalog

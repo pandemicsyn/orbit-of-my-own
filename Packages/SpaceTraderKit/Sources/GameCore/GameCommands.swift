@@ -51,7 +51,10 @@ public enum GameCommand: Equatable, Sendable {
     /// Approve the first `legs` stops of the hull's saved plan as orders.
     case approveVoyagePlan(ship: ShipID, legs: Int, revision: Int)
     case sponsoredDeparture(destination: StationID, waitUntil: GameTime?, ship: ShipID)
-    case sellArrivalCargo(journey: JourneyID, bids: [CargoSale]? = nil)
+    /// Sell the docked arrival's spare cargo. Nil bids sell everything at
+    /// live prices. Quoted bids must name the arrival's progress (`after`,
+    /// see `ArrivalReport.settled`) and match the live quote exactly.
+    case sellArrivalCargo(journey: JourneyID, bids: [CargoSale]? = nil, after: Int? = nil)
     case surrender(commodity: CommodityID, quantity: Int, station: StationID, ship: ShipID)
     case customize(ship: ShipID, name: String, livery: ShipLivery)
     indirect case service(ShipServiceQuote)
@@ -65,6 +68,9 @@ public enum GameCommand: Equatable, Sendable {
     case setPaused(Bool)
     case schedule(TradeInstruction, ship: ShipID)
     case cancelOrders
+    /// Walk away from the held route the captain reviewed: refused when it
+    /// changed since (another window, a retry or a new stop).
+    indirect case setAsideHeldRoute(OrderRun)
     case watch(PriceWatch)
     case removeWatch(PriceWatch)
     case readOrders

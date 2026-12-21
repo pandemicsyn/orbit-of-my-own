@@ -161,13 +161,30 @@ extension GameState {
         try ship.record.captain.add(proceeds: proceeds, profit: proceeds - basis.cost)
     }
 
-    mutating func sellRemainder(of id: JourneyID, accepting quote: [CargoSale]?, catalog: GameCatalog) throws -> CommandReceipt {
+    mutating func sellRemainder(of id: JourneyID, accepting quote: [CargoSale]?, after settled: Int? = nil,
+                                catalog: GameCatalog) throws -> CommandReceipt {
         guard !isTravelling, let last = dockedReceipt, last.journey.id == id,
               let station = player.currentStation, station == last.journey.destination else {
             throw CommandRejection(.wrongStation, "This voyage is no longer at the dock.")
         }
-        let bids = try arrivalBids(catalog: catalog)
-        if let quote, bids != quote {
+        // A quote names the exact units, lots and proceeds the captain
+        // approved at one point in this arrival's sales. Check its shape
+        // before any arithmetic, then require the same progress and the
+        // same live quote. Nothing is resized: any difference rejects it.
+        var selection: CargoDisposal?
+        if let quote {
+            guard !quote.isEmpty, quote.count <= catalog.commodities.count,
+                  Set(quote.map(\.basis.commodity)).count == quote.count,
+                  quote.allSatisfy({ $0.kind == .spot && $0.basis.quantity > 0 && $0.proceeds >= 0 && $0.basis.cost >= 0 }) else {
+                throw CommandRejection(.invalidQuantity, "Choose at least one unit of each good to sell, once.")
+            }
+            guard let settled, settled == last.settledUnits else {
+                throw CommandRejection(.staleQuote, "This arrival's cargo changed since the quote. Check the new quantities and offer.")
+            }
+            selection = CargoDisposal(selling: Dictionary(uniqueKeysWithValues: quote.map { ($0.basis.commodity, $0.basis.quantity) }))
+        }
+        let bids = try arrivalBids(selecting: selection, catalog: catalog)
+        if let quote, bids != quote.sorted(by: { $0.basis.commodity.rawValue < $1.basis.commodity.rawValue }) {
             throw CommandRejection(.staleQuote, "The warehouse bid changed. Check the new quantities and offer.")
         }
         var sold = 0, amount = 0

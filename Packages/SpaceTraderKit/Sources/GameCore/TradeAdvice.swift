@@ -6,7 +6,10 @@ public enum TradePriority: String, Codable, CaseIterable, Sendable {
 
 public extension LoadPlan {
     var isSpot: Bool { offer == nil && cabin == nil }
-    var readyToBook: Bool { waitSeconds == 0 || cabin != nil }
+    /// Bookable now. A cabin-only departure's seats can be reserved for a
+    /// later shift. A job, alone or with parties, is only signed at launch,
+    /// so a waiting departure with a job is not ready until then.
+    var readyToBook: Bool { waitSeconds == 0 || (cabin != nil && offer == nil) }
     var outlay: Int { cost + forecast.topUpCost }
 }
 
@@ -26,61 +29,82 @@ public struct TradeAdvice: Sendable {
     }
 
     /// Show distinct buyers when possible. A second burn or cargo for the
-    /// same port is useful when only one destination is within range.
+    /// same port is useful when only one destination is within range. A
+    /// projected loss never sits beside a profitable choice.
     public func shortlist(_ priority: TradePriority = .balanced, immediate: Bool = false) -> [LoadPlan] {
-        let options = ranked(priority, immediate: immediate)
-        guard let first = options.first else { return [] }
-        let second = options.first { $0.destination != first.destination } ?? options.dropFirst().first {
-            $0.purchases != first.purchases || $0.offer != first.offer || $0.cabin != first.cabin ||
-                $0.forecast.quote.burnProfile != first.forecast.quote.burnProfile
-        }
-        return [first] + [second].compactMap { $0 }
+        shortlist(candidates, priority, immediate: immediate, plan: { $0 }, net: \.forecast.net, rate: \.forecast.ratePerDay)
     }
 
     public func ranked(_ priority: TradePriority, immediate: Bool = false) -> [LoadPlan] {
-        let options = candidates.filter {
-            (priority != .spot || $0.isSpot) && (!immediate || $0.waitSeconds == 0)
+        ranked(candidates, priority, immediate: immediate, plan: { $0 }, net: \.forecast.net, rate: \.forecast.ratePerDay)
+    }
+
+    /// The same shortlist for outcomes built on these departures, such as
+    /// a flight plus a sale at this port. Losses are judged on `net`.
+    func shortlist<Outcome>(_ outcomes: [Outcome], _ priority: TradePriority, immediate: Bool,
+                            plan: (Outcome) -> LoadPlan, net: (Outcome) -> Int,
+                            rate: (Outcome) -> Double) -> [Outcome] {
+        var options = ranked(outcomes, priority, immediate: immediate, plan: plan, net: net, rate: rate)
+        guard let top = options.first else { return [] }
+        if net(top) > 0 { options = options.filter { net($0) > 0 } }
+        let first = plan(top)
+        let second = options.first { plan($0).destination != first.destination } ?? options.dropFirst().first {
+            let other = plan($0)
+            return other.purchases != first.purchases || other.offer != first.offer || other.cabin != first.cabin ||
+                other.forecast.quote.burnProfile != first.forecast.quote.burnProfile
+        }
+        return [top] + [second].compactMap { $0 }
+    }
+
+    /// Rank any outcome by its own total `net` and `rate`. Each outcome's
+    /// departure supplies only timing, outlay and destination tie-breaks.
+    func ranked<Outcome>(_ outcomes: [Outcome], _ priority: TradePriority, immediate: Bool,
+                         plan: (Outcome) -> LoadPlan, net: (Outcome) -> Int,
+                         rate: (Outcome) -> Double) -> [Outcome] {
+        let options = outcomes.filter {
+            let load = plan($0)
+            return load.affordable && (priority != .spot || load.isSpot) && (!immediate || load.waitSeconds == 0)
         }
         // Normalize across this ship's real opportunities. No hard-coded
         // stations, credit scale or advantage for a particular product.
-        let bestNet = Double(max(1, options.lazy.map { $0.forecast.net }.max() ?? 1))
-        let bestRate = max(0.001, options.lazy.map { $0.forecast.ratePerDay }.max() ?? 1)
-        func value(_ plan: LoadPlan) -> Double {
+        let bestNet = Double(max(1, options.lazy.map(net).max() ?? 1))
+        let bestRate = max(0.001, options.lazy.map(rate).max() ?? 1)
+        func value(_ item: Outcome) -> Double {
             switch priority {
-            case .daily: return plan.forecast.ratePerDay
-            case .perTrip: return Double(plan.forecast.net)
+            case .daily: return rate(item)
+            case .perTrip: return Double(net(item))
             case .balanced, .spot:
-                return 0.6 * Double(plan.forecast.net) / bestNet + 0.4 * plan.forecast.ratePerDay / bestRate
+                return 0.6 * Double(net(item)) / bestNet + 0.4 * rate(item) / bestRate
             }
         }
         // Sorting is stable. The desk enumerates catalog ids and burns in a
         // fixed order, so identical quotes survive reload and fast-forward.
-        var plans = options.sorted { a, b in
-            let positive = a.forecast.net > 0
-            if positive != (b.forecast.net > 0) { return positive }
+        var ordered = options.sorted { lhs, rhs in
+            let a = plan(lhs), b = plan(rhs)
+            let positive = net(lhs) > 0
+            if positive != (net(rhs) > 0) { return positive }
             if !positive {
                 if a.readyToBook != b.readyToBook { return a.readyToBook }
-                if a.forecast.net != b.forecast.net { return a.forecast.net > b.forecast.net }
+                if net(lhs) != net(rhs) { return net(lhs) > net(rhs) }
             } else {
                 if priority == .balanced && a.readyToBook != b.readyToBook { return a.readyToBook }
-                let lhs = value(a), rhs = value(b)
-                if lhs != rhs { return lhs > rhs }
+                let left = value(lhs), right = value(rhs)
+                if left != right { return left > right }
             }
-            if a.forecast.ratePerDay != b.forecast.ratePerDay { return a.forecast.ratePerDay > b.forecast.ratePerDay }
+            if rate(lhs) != rate(rhs) { return rate(lhs) > rate(rhs) }
             if a.outlay != b.outlay { return a.outlay < b.outlay }
             if a.forecast.unsold != b.forecast.unsold { return a.forecast.unsold < b.forecast.unsold }
             return a.destination.rawValue < b.destination.rawValue
         }
         // After a round trip, break a close call in favor of a different
         // market only when it actually pays more per trip or per day.
-        if priority == .balanced, let top = plans.first, top.destination == repeatedBuyer, top.forecast.net > 0,
-           let index = plans.firstIndex(where: {
-               $0.destination != repeatedBuyer && $0.readyToBook == top.readyToBook &&
-               value($0) >= 0.90 * value(top) &&
-               ($0.forecast.net > top.forecast.net || $0.forecast.ratePerDay > top.forecast.ratePerDay)
+        if priority == .balanced, let top = ordered.first, plan(top).destination == repeatedBuyer, net(top) > 0,
+           let index = ordered.firstIndex(where: {
+               plan($0).destination != repeatedBuyer && plan($0).readyToBook == plan(top).readyToBook &&
+               value($0) >= 0.90 * value(top) && (net($0) > net(top) || rate($0) > rate(top))
            }) {
-            plans.insert(plans.remove(at: index), at: 0)
+            ordered.insert(ordered.remove(at: index), at: 0)
         }
-        return plans
+        return ordered
     }
 }

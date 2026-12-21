@@ -50,7 +50,12 @@ public indirect enum RouteResponse: Codable, Equatable, Sendable {
 }
 
 /// One specific departure. Never substitute a renewed posting, a new burn or
-/// another hull. A nil sale floor means *keep* all non-contract cargo aboard.
+/// another hull. `spareCargo` is the captain's disposition of goods outside
+/// the job: `.keep` (no sale floor) or `.sellUnits` with a floor that both
+/// the departure forecast and the arrival sale must meet. A leg never stores
+/// `.sell`; scheduling records the plan's explicit units, so loading more
+/// later never enlarges the sale. A nil `spareCargo` is a pre-beta-23 order:
+/// no floor keeps everything, a floor offers the whole hold.
 public struct ScheduledLeg: Codable, Equatable, Sendable {
     public var origin: StationID
     public var destination: StationID
@@ -63,6 +68,7 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
     public var maximumSpend: Int
     public var fuelReserve: Int
     public var minimumSpotProceeds: Int?
+    public var spareCargo: SpareCargoDisposition?
     /// No additional permission means stop at the berth and report.
     public var response: RouteResponse?
     // Absent from beta 22 legs, which signed at most the direct job.
@@ -83,14 +89,16 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
         guard case .adaptive(let load) = response else { return nil }
         return ScheduledLeg(origin: origin, destination: load.destination, burn: burn, departure: departure,
                             latestDeparture: departure, purchases: [load.purchase], maximumSpend: maximumSpend,
-                            fuelReserve: fuelReserve, minimumSpotProceeds: load.minimumProceeds)
+                            fuelReserve: fuelReserve, minimumSpotProceeds: load.minimumProceeds,
+                            spareCargo: .selling(CargoDisposal(selling: [load.purchase.item: load.purchase.quantity])))
     }
 
     public init(
         origin: StationID, destination: StationID, burn: BurnProfile, departure: GameTime,
         latestDeparture: GameTime, offer: FreightOffer? = nil, cabin: CabinReservation? = nil,
         purchases: [PurchaseLimit] = [],
-        maximumSpend: Int, fuelReserve: Int = 0, minimumSpotProceeds: Int? = nil, through: [FreightOffer] = []
+        maximumSpend: Int, fuelReserve: Int = 0, minimumSpotProceeds: Int? = nil,
+        spareCargo: SpareCargoDisposition? = nil, through: [FreightOffer] = []
     ) {
         self.origin = origin
         self.destination = destination
@@ -103,15 +111,18 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
         self.maximumSpend = maximumSpend
         self.fuelReserve = fuelReserve
         self.minimumSpotProceeds = minimumSpotProceeds
+        self.spareCargo = spareCargo
         self.through = through
     }
 
-    /// Exact quote defaults. Keep spare cargo on signed jobs. A speculative
-    /// load defaults to selling the full hold only at the displayed proceeds.
+    /// Exact quote defaults. Keep what the plan keeps; offer exactly the
+    /// units it sells, at no less than the displayed proceeds.
     public init(plan: LoadPlan) {
         let flight = plan.forecast.quote
         let date = GameTime(elapsedSeconds: flight.departureElapsedSeconds)
-        let spot = plan.offer == nil && plan.cabin == nil && plan.forecast.unsold == 0 && plan.forecast.manifest.quantity > 0
+        let sale = plan.spareCargo.units ?? (plan.spareCargo == .keep ? .keepAll : plan.plannedSale)
+        let proceeds = plan.forecast.manifest.forecastSales.filter { $0.kind == .spot }
+            .reduce(Int128(0)) { $0 + Int128($1.proceeds) }
         self.init(
             origin: StationID(rawValue: flight.origin.rawValue), destination: plan.destination,
             burn: flight.burnProfile, departure: date,
@@ -119,14 +130,47 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
             offer: plan.offer, cabin: plan.cabin,
             purchases: plan.purchases.map { PurchaseLimit(item: $0.commodity, quantity: $0.quantity, unitCeiling: $0.lastUnitPrice) },
             maximumSpend: Int(clamping: Int128(plan.cost) + Int128(plan.forecast.topUpCost)),
-            minimumSpotProceeds: spot ? plan.forecast.manifest.forecastProceeds : nil
+            minimumSpotProceeds: sale.keepsEverything ? nil : Int(clamping: proceeds)
         )
+        spareCargo = .selling(sale)
+    }
+
+    /// The explicit units this leg sells, nil when it keeps its cargo or
+    /// is a pre-beta-23 whole-hold order.
+    public var saleUnits: CargoDisposal? { spareCargo?.units }
+
+    /// The disposition the departure forecast records.
+    var departureDisposition: SpareCargoDisposition {
+        if let spareCargo { return spareCargo }
+        return minimumSpotProceeds == nil ? .keep : .sell
+    }
+
+    /// The units this leg offers on arrival from `cargo`, the free hold
+    /// left after any signed delivery. Nil keeps everything aboard.
+    public func offered(from cargo: [CommodityID: Int]) -> [CommodityID: Int]? {
+        guard minimumSpotProceeds != nil else { return nil }
+        switch spareCargo {
+        case nil, .sell?: return cargo
+        case .keep?: return nil
+        case .sellUnits(let units)?: return units.units
+        }
     }
 }
 
 extension ScheduledLeg {
     /// Through jobs one departure may sign.
     public static let maximumThroughJobs = 4
+}
+
+public extension ScheduledLeg {
+    /// How long a flexible leg may hold its departure for better terms:
+    /// its approved days, cut short by its own latest departure. Zero
+    /// means a tripped limit stops the leg at once.
+    var departureWait: Int64 {
+        guard case .flexible(let days) = response else { return 0 }
+        let end = min(departure.addingDays(days), latestDeparture)
+        return max(0, end.elapsedSeconds - departure.elapsedSeconds)
+    }
 }
 
 public enum TradeInstruction: Codable, Equatable, Sendable {
@@ -158,6 +202,14 @@ public struct OrderRun: Codable, Equatable, Sendable {
     /// Its later stops are a continuation orders never fly; each launch
     /// rechecks that signed work still reaches its buyer on it.
     public internal(set) var followsPlan: Bool?
+    /// Held for review after this flight landed and settled, when only its
+    /// authorized sale fell short. Set only on a held revision.
+    public internal(set) var heldAfterLanding: JourneyID?
+    /// Why the route stopped, as the order log first said it. Kept on a
+    /// held revision so the reason outlives the log's rolling history.
+    public internal(set) var stopReason: String?
+    /// When it stopped, kept with the reason.
+    public internal(set) var stoppedAt: GameTime?
 
     public var original: ScheduledLeg? {
         guard case .route(let legs) = instruction, legs.indices.contains(index) else { return nil }
@@ -216,6 +268,10 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
     /// A failed, uncommitted instruction may be edited while stopped at
     /// this berth. It has no authority to move cargo or advance time.
     @OptionalSnapshot public internal(set) var revision: OrderRun?
+    /// The arrival whose final authorized sale fell short, and the stop
+    /// entry that said so. Its spares wait at the berth for the captain;
+    /// nothing is held for review. Read through `GameState.saleHeldAtBerth`.
+    public internal(set) var unsoldArrival: UnsoldArrival?
     public internal(set) var watches: [PriceWatch] = []
     public private(set) var entries: [OrderEntry] = []
     public internal(set) var readThrough = 0
@@ -256,14 +312,34 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
     }
 
     mutating func stop(at date: GameTime, _ message: String, credits: Int = 0, realizedNet: Int? = nil) {
-        if let active, active.standing == nil, active.journey == nil, active.retrySale == nil {
-            revision = active
+        unsoldArrival = nil
+        if var held = active, held.standing == nil, held.journey == nil, held.retrySale == nil {
+            held.stopReason = String(message.prefix(2_000))
+            held.stoppedAt = date
+            revision = held
         }
         // A local limit buy ends at an explicit decision point. A route
         // interruption relinquishes the accelerated clock to the berth.
         if case .purchase = active?.instruction { paused = true }
         active = nil
         record(.stopped, at: date, message, credits: credits, realizedNet: realizedNet)
+    }
+}
+
+public struct UnsoldArrival: Codable, Equatable, Sendable {
+    public let journey: JourneyID
+    public let entry: Int
+}
+
+extension GameState {
+    /// The docked arrival whose final authorized sale fell short, while
+    /// that stop is still the latest order news and nothing is held or
+    /// running. Its spare cargo is the captain's to sell or keep here.
+    public var saleHeldAtBerth: VoyageReceipt? {
+        guard let held = orders.unsoldArrival, orders.revision == nil, orders.active == nil,
+              orders.entries.first(where: { $0.kind != .price })?.id == held.entry,
+              let receipt = dockedReceipt, receipt.journey.id == held.journey else { return nil }
+        return receipt
     }
 }
 
@@ -340,6 +416,20 @@ extension ScheduledLeg {
               Set(purchases.map(\.item)).count == purchases.count else {
             throw CommandRejection(.invalidQuantity, "Check the spending cap, reserve and cargo limits.")
         }
+        switch spareCargo {
+        case nil: break
+        case .keep?:
+            guard minimumSpotProceeds == nil else {
+                throw CommandRejection(.invalidQuantity, "A leg that keeps its cargo has no sale floor.")
+            }
+        case .sell?:
+            throw CommandRejection(.invalidQuantity, "Name the units to sell on arrival, or keep them all aboard.")
+        case .sellUnits(let units)?:
+            guard minimumSpotProceeds != nil, !units.keepsEverything,
+                  units.isValid(in: catalog, capacity: ship.cargoCapacity) else {
+                throw CommandRejection(.invalidQuantity, "Choose the cargo to sell on arrival, or keep it all aboard.")
+            }
+        }
         // Validate the whole group even on a paused save, before an
         // arrival is projected. Two products may draw on the same tanks.
         if !purchases.isEmpty {
@@ -403,6 +493,12 @@ extension OrderRun {
             // Without a matching saved plan the continuation is empty, so a
             // launch can only become stricter. Only the flag's form is checked.
             guard followsPlan != false else { throw CommandRejection(.invalidState, "Unexpected itinerary flag.") }
+            guard heldAfterLanding == nil || (revision && index > 0) else {
+                throw CommandRejection(.invalidState, "Only a held route records the landing it stopped after.")
+            }
+            guard stopReason.map({ revision && $0.count <= 2_000 }) ?? true, stoppedAt == nil || revision else {
+                throw CommandRejection(.invalidState, "Only a held route records why it stopped.")
+            }
             let end = issued.addingDays(TradeInstruction.maximumRouteDays)
             guard (1...TradeInstruction.maximumLegs).contains(legs.count), let leg, revision || state.currentTime <= end else {
                 throw CommandRejection(.invalidState, "Approve one to \(TradeInstruction.maximumLegs) flights at a time.")

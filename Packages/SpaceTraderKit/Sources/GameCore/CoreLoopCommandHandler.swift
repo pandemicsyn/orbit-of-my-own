@@ -48,7 +48,23 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             case .schedule(let instruction, let ship):
                 try approve(instruction, ship: ship, in: &next, catalog: catalog)
                 return .scheduled
+            case .setAsideHeldRoute(let shown):
+                // A route held for review after a stop has no authority.
+                // Setting it aside walks away from exactly the route the
+                // captain reviewed: nothing is flown, bought, signed or
+                // sold, and the saved plan stays as it is.
+                guard next.orders.active == nil, let held = next.orders.revision else {
+                    throw CommandRejection(.invalidState, "There is no held route to set aside.")
+                }
+                guard held == shown else {
+                    throw CommandRejection(.staleQuote, "The held route changed since you reviewed it. Review it again.")
+                }
+                next.orders.revision = nil
+                next.orders.record(.cancelled, at: next.currentTime,
+                                   "Held route set aside. Nothing was flown, bought, signed or sold. The saved plan is unchanged.")
+                return .ordersCancelled
             case .cancelOrders:
+                // A held route is set aside only as reviewed; see above.
                 guard next.orders.active != nil else {
                     throw CommandRejection(.invalidState, "There are no pending orders.")
                 }
@@ -84,8 +100,8 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 return receipt
             case .sell(let item, let quantity, let station, let ship):
                 return try next.clear(.sell, item, quantity, at: station, ship: ship, catalog: catalog).receipt
-            case .sellArrivalCargo(let id, let bids):
-                return try next.sellRemainder(of: id, accepting: bids, catalog: catalog)
+            case .sellArrivalCargo(let id, let bids, let settled):
+                return try next.sellRemainder(of: id, accepting: bids, after: settled, catalog: catalog)
             case .surrender(let item, let quantity, let station, let ship):
                 return try next.surrender(item, quantity: quantity, at: station, ship: ship, catalog: catalog)
             case .refuel(let units, let station, let ship):
@@ -176,7 +192,8 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
     func depart(
         to destination: StationID, burn: BurnProfile, ship id: ShipID,
         offer: FreightOffer? = nil, sponsored: Bool = false, cabin: CabinReservation? = nil,
-        fuelLimit: Int? = nil, keepCargo: Bool? = nil, in state: inout GameState, catalog: GameCatalog
+        fuelLimit: Int? = nil, spareCargo: SpareCargoDisposition? = nil, exactSale: Bool = true,
+        in state: inout GameState, catalog: GameCatalog
     ) throws -> CommandReceipt {
         var ship = try state.dockedShip(id, at: state.player.currentStation)
         guard let origin = state.player.currentStation, state.currentTime >= .zero else { throw CommandRejection.arithmetic }
@@ -203,8 +220,16 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             throw CommandRejection(.insufficientFuel, "Buy \(quote.fuelRequired - ship.fuel) more tank units to depart.")
         }
 
-        let plan = try state.forecast(quote, catalog: catalog, offer: offer, cabin: cabin,
-                                      keepCargo: keepCargo ?? (cabin != nil && fuelLimit != nil))
+        // Older commands keep their recorded estimates: a cabin bought with
+        // a fuel limit keeps its hold, every other flight prices the whole
+        // spare hold. `.departVoyage` and orders pass the captain's choice.
+        let disposition = spareCargo ?? (cabin != nil && fuelLimit != nil ? .keep : .sell)
+        let plan = try state.forecast(quote, catalog: catalog, offer: offer, cabin: cabin, spareCargo: disposition)
+        // An explicit sale launches only if every named unit can clear. A
+        // projection prices what the buyer takes; the plan flags the rest.
+        if exactSale, let units = disposition.units, plan.manifest.plannedSale != units {
+            throw CommandRejection(.staleQuote, "The destination can no longer take every unit you chose to sell. Review the sale.")
+        }
         if let issue = plan.contractIssue { throw issue }
         if let fuelLimit {
             guard plan.topUpCost <= fuelLimit else {
@@ -220,7 +245,7 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             manifest = FlightManifest(
                 cargo: manifest.cargo, sponsoredFuel: plan.fuelToBuy,
                 fuelValue: manifest.fuelValue - plan.topUpCost, fuelPurchases: ship.fuelPurchasesAtPort,
-                forecastSales: manifest.forecastSales
+                forecastSales: manifest.forecastSales, keepExtras: manifest.keepExtras
             )
         }
         // A combined flight settles the job and every party, each once.

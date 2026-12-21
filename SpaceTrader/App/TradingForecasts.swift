@@ -9,6 +9,10 @@ final class TradingForecasts {
     private let catalog: GameCatalog
     private let planner: GameTransferPlanner
 
+    /// Job-plus-party advice: the shared voyage editor carries both
+    /// commitments, the purchase and the quoted sale to launch.
+    static let mixedAdvice = true
+
     init(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner) {
         self.state = state
         self.catalog = catalog
@@ -16,14 +20,19 @@ final class TradingForecasts {
     }
 
     private(set) lazy var arrival = ArrivalReport(state: state, catalog: catalog)
+    /// The held route read against the plan, quoted once per revision so
+    /// Orders, the plan banner and every redraw share one quote.
+    private(set) lazy var stoppedPlan = state.stoppedPlan(catalog: catalog, planner: planner)
     private(set) lazy var accounts = CaptainAccounts(state: state, catalog: catalog)
     private lazy var freight = FreightDesk(state: state, catalog: catalog, planner: planner)
     private(set) lazy var assistance = planner.departureAssistance(for: state, catalog: catalog)
     private(set) lazy var passengers = PassengerDesk(state: state, catalog: catalog, planner: planner)
     private(set) lazy var departures = passengers.departures
     private(set) lazy var jobs = freight.jobs
-    private(set) lazy var advice = freight.advice(using: jobs)
-    private(set) lazy var recommendations = advice.shortlist()
+    /// Every ship class sees the same candidates, including a public party
+    /// for a single private berth. Advice never books, buys or sells.
+    private(set) lazy var advice = freight.onward(using: jobs, mixed: TradingForecasts.mixedAdvice)
+    private(set) lazy var recommendations = advice.shortlist().map(\.plan)
 
     // A dispatch card should only solve its own routes, even when the full
     // board hasn't been opened. Preserve authored offer order across ports.
@@ -48,15 +57,31 @@ final class TradingForecasts {
         return plans
     }
 
-    private var sold: (journey: JourneyID, advice: TradeAdvice)?
-    func afterSelling(_ journey: JourneyID, preview: () -> CommandTransition) -> TradeAdvice {
-        if let sold, sold.journey == journey { return sold.advice }
+    /// Next loads after the selected arrival sale, from the hold and wallet
+    /// that sale leaves, beside the hold as it is, on one basis. Nil
+    /// `selection` is the whole quoted bid.
+    private var sold: (journey: JourneyID, selection: CargoDisposal?, advice: OnwardAdvice)?
+    func afterSelling(_ journey: JourneyID, selection: CargoDisposal? = nil,
+                      preview: () -> CommandTransition) -> OnwardAdvice {
+        if let sold, sold.journey == journey, sold.selection == selection { return sold.advice }
         let result = preview()
-        guard result.result.wasAccepted else { return TradeAdvice([], ledger: state.ledger) }
+        guard result.result.wasAccepted else {
+            // No sale to compare. Keep the kept-hold advice and remember
+            // the refusal so redraws don't preview the same sale again.
+            let failed = OnwardAdvice(keeping: advice.keeping.candidates, state: state, catalog: catalog)
+            sold = (journey, selection, failed)
+            return failed
+        }
         let desk = FreightDesk(state: result.state, catalog: catalog, planner: planner)
-        let advice = desk.advice(using: desk.jobs)
-        sold = (journey, advice)
+        let advice = freight.onward(using: jobs, selling: desk, keeping: self.advice.keeping.candidates,
+                                    mixed: TradingForecasts.mixedAdvice)
+        sold = (journey, selection, advice)
         return advice
+    }
+
+    /// The live quote for a selected part of the arrival cargo.
+    func arrivalSale(_ selection: CargoDisposal) -> ArrivalSale? {
+        ArrivalSale(state: state, selecting: selection, catalog: catalog)
     }
 
     private var lastQuote: (itinerary: VoyageItinerary, quote: ItineraryQuote)?
@@ -126,6 +151,9 @@ final class TradingForecasts {
     }
 
     private var draft: FlightProjections?
+    /// `spareCargo` carries the disposition a Market or Loads plan chose,
+    /// so Flight shows, departs and schedules the same figures. Nil is a
+    /// manual plan; see `FlightProjections.disposition(offer:)`.
     func flight(purchase: GameCommand?, cabin: CabinReservation?, spareCargo: SpareCargoDisposition? = nil,
                 preview: (GameCommand) -> CommandTransition) -> FlightProjections {
         if let draft, draft.purchase == purchase, draft.cabin == cabin, draft.spareCargo == spareCargo { return draft }
@@ -142,8 +170,7 @@ final class TradingForecasts {
 final class FlightProjections {
     fileprivate let purchase: GameCommand?
     fileprivate let cabin: CabinReservation?
-    /// The captain's choice for cargo outside the job. Nil keeps it on a
-    /// passenger flight and prices a sale otherwise, as before.
+    /// The disposition a Market or Loads plan chose. Nil is a manual plan.
     fileprivate let spareCargo: SpareCargoDisposition?
     let loading: CommandTransition?
     let loaded: GameState?
@@ -191,10 +218,20 @@ final class FlightProjections {
         if let cached = forecasts.first(where: { $0.flight == flight && $0.offer == offer }) {
             return cached.forecast
         }
-        let result = try? loaded?.forecast(flight, catalog: catalog, offer: offer,
-                                           cabin: cabin, keepCargo: spareCargo.map { $0 == .keep } ?? (cabin != nil))
+        let result = try? loaded?.forecast(flight, catalog: catalog, offer: offer, cabin: cabin,
+                                           spareCargo: disposition(offer: offer))
         forecasts.append((flight, offer, result))
         return result
+    }
+
+    /// The disposition Flight forecasts with, matching Orders. A plan's own
+    /// choice wins. A job or cabin keeps its extras, as on the Jobs desk. A
+    /// bare purchase offers exactly the goods it buys. Anything else aboard
+    /// stays unless the captain names it: a bid is never permission to sell.
+    func disposition(offer: FreightOffer?) -> SpareCargoDisposition {
+        if let spareCargo { return spareCargo }
+        guard offer == nil, cabin == nil, case .buy(let item, let quantity, _, _)? = purchase else { return .keep }
+        return .selling(CargoDisposal(selling: [item: quantity]))
     }
 }
 
@@ -226,6 +263,9 @@ struct PlanLeg: Equatable {
     let signedOnward: [CommodityID: Int]
     let issue: String?
     let waitsOnLimits: Bool
+    /// Only the authorized sale on arrival misses its floor. A hand flight
+    /// sells nothing, so the leg itself still flies.
+    let floorShort: Bool
 
     init(_ stop: ItineraryQuote.Stop) {
         let projection = stop.projection
@@ -251,6 +291,7 @@ struct PlanLeg: Equatable {
         signedOnward = stop.signedCargo
         issue = stop.issue?.message
         waitsOnLimits = stop.waitsOnLimits
+        floorShort = stop.onlySaleFloorFails
     }
 
     var flightSeconds: Int64? {
@@ -259,5 +300,7 @@ struct PlanLeg: Equatable {
     }
 
     /// Nothing stops the leg from flying as quoted.
-    var flies: Bool { issue == nil && net != nil && !waitsOnLimits }
+    /// A sale floor alone never grounds the leg: by hand nothing is sold,
+    /// and orders hold or stop on it as the stop's retry says.
+    var flies: Bool { net != nil && (floorShort || (issue == nil && !waitsOnLimits)) }
 }

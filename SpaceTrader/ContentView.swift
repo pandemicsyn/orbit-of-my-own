@@ -92,7 +92,10 @@ struct ContentView: View {
         .accessibilityHidden(orders != nil)
         .overlay {
             if let orders {
-                OrderDesk(store: store, request: orders.request, close: closeOrders)
+                OrderDesk(store: store, request: orders.request, close: closeOrders, openArrival: {
+                    closeOrders()
+                    navigation.openArrival()
+                })
                     .id(orders.id)
                     .transition(surfaceTransition)
             }

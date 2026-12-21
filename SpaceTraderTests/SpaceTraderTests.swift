@@ -21,7 +21,7 @@ struct SpaceTraderTests {
         let direct = FreightDesk(state: store.state, catalog: store.catalog, planner: store.transferPlanner)
         #expect(snapshot.jobs(to: [mars, mars]) == direct.jobs.filter { $0.offer.destination == mars })
         #expect(snapshot.jobs == direct.jobs)
-        #expect(snapshot.recommendations == direct.recommendations)
+        #expect(snapshot.recommendations == direct.onward(using: direct.jobs, mixed: TradingForecasts.mixedAdvice).shortlist().map(\.plan))
         #expect(snapshot.buyers(for: water, buying: 2) == direct.buyers(for: water, buying: 2))
         #expect(snapshot.buyers(for: water, buying: 0) == direct.buyers(for: water, buying: 0))
         let order = GameCommand.buy(commodity: water, quantity: 1, station: ceres, ship: shipID)
@@ -39,7 +39,9 @@ struct SpaceTraderTests {
         let loaded = try #require(first.loaded)
         #expect(loaded != store.state)
         let route = try #require(first.quote(mars, .standard, at: nil))
-        let predicted = try loaded.forecast(route, catalog: store.catalog)
+        // A bare purchase offers exactly what it buys, as Orders does.
+        let predicted = try loaded.forecast(route, catalog: store.catalog,
+                                            spareCargo: .sellUnits(CargoDisposal(selling: [water: 1])))
         #expect(first.forecast(route, offer: nil) == predicted)
         #expect(same.forecast(route, offer: nil) == predicted)
         let invalid = GameCommand.buy(commodity: water, quantity: -1, station: ceres, ship: shipID)
@@ -144,19 +146,50 @@ struct SpaceTraderTests {
         #expect(report.id == flight.id)
         #expect(report.offered > 0)
         #expect(report.bidMargin < 0)
-        #expect(report.defaultKeepAboard)
+        // Selling everything loses money, but the water alone sells above cost.
+        #expect(!report.defaultKeepAboard)
+        #expect(report.defaultSelection == CargoDisposal(selling: [water: 2]))
         #expect(report.dueAt == nil)
         let paid = game.preview(report.sale)
         #expect(paid.result.wasAccepted)
-        let after = desk.afterSelling(report.id) { paid }.shortlist()
+        let comparison = desk.afterSelling(report.id) { paid }
+        // Rank on the state after the full sale. A job that would buy back
+        // goods sold here is shown with those goods kept instead, and every
+        // option is ranked and filtered on its flight plus its sale here.
+        let raw = try #require(comparison.selling)
+        let after = raw.shortlist()
+        let shown = comparison.shortlist()
+        #expect(!shown.isEmpty)
+        // A profit is on offer here, so no loss is shown beside it.
+        try #require(shown.contains { $0.net > 0 })
+        #expect(shown.allSatisfy { $0.net > 0 })
+        let ranked = comparison.ranked(.balanced, sell: true)
+        // This arrival has a machinery job that would buy back the crate.
+        let variants = ranked.filter { !raw.candidates.contains($0.plan) }
+        #expect(!variants.isEmpty)
+        for option in variants {
+            let twin = try #require(raw.candidates.first {
+                $0.offer?.id == option.plan.offer?.id && $0.destination == option.plan.destination &&
+                    $0.forecast.quote.burnProfile == option.plan.forecast.quote.burnProfile &&
+                    $0.forecast.quote.departureElapsedSeconds == option.plan.forecast.quote.departureElapsedSeconds
+            })
+            #expect(option.partialSale && option.rebuys.isEmpty)
+            #expect(option.net > OnwardOption(twin, sale: comparison.sale, seats: 0).net)
+            #expect(!ranked.contains { $0.plan == twin })
+        }
+        for option in ranked where raw.candidates.contains(option.plan) { #expect(option.sale == comparison.sale) }
         let alternate = desk.afterSelling(report.id) {
             Issue.record("Changing the ranking unexpectedly ran the sale again")
             return paid
         }.shortlist(.spot)
-        #expect(alternate.allSatisfy { $0.isSpot && $0.affordable })
+        #expect(alternate.allSatisfy { $0.plan.isSpot && $0.plan.affordable && $0.sale != nil })
         let retained = desk.recommendations
-        #expect(after == FreightDesk(state: paid.state, catalog: game.catalog, planner: game.transferPlanner).recommendations)
-        #expect(retained == FreightDesk(state: before, catalog: game.catalog, planner: game.transferPlanner).recommendations)
+        let sold = FreightDesk(state: paid.state, catalog: game.catalog, planner: game.transferPlanner)
+        #expect(after == sold.onward(using: sold.jobs, mixed: TradingForecasts.mixedAdvice).keeping.shortlist())
+        let kept = FreightDesk(state: before, catalog: game.catalog, planner: game.transferPlanner)
+        #expect(retained == kept.onward(using: kept.jobs, mixed: TradingForecasts.mixedAdvice).shortlist().map(\.plan))
+        #expect(comparison.shortlist(sell: false).map(\.plan) == retained)
+        #expect(comparison.sale?.proceeds == paid.state.player.credits - before.player.credits)
         #expect(desk.accounts.recent.last?.net == report.receipt.realizedNet)
         #expect(before == game.state)
         game.dismissArrivalSummary()
@@ -171,6 +204,87 @@ struct SpaceTraderTests {
         #expect(repo.savedEnvelope?.state == paid.state)
         #expect(!game.send(report.sale).wasAccepted)
         #expect(game.state == paid.state)
+    }
+
+    /// Beta 22: a full Pipit lands at Vesta on day 30. Next loads must lead
+    /// with the carry-on passenger, not with losses on the cargo aboard.
+    @Test @MainActor
+    func aFullPipitAtVestaLeadsNextLoadsWithTheCarryOnPassenger() throws {
+        var scenario = GameContent.newCareer
+        scenario.initialState.worldSeed = 31
+        let game = GameStore(scenario: scenario, repository: nil, clock: FixedClock(now: 0))
+        var license = try #require(game.catalog.registry?.draft())
+        license.origin = .ownName
+        try #require(game.send(.signLicense(license)).wasAccepted)
+        let ship = try #require(game.state.player.activeShip)
+        let vesta = StationID(rawValue: "station.vesta-quiet-works")
+        let machinery = CommodityID(rawValue: "commodity.machinery")
+        try #require(game.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
+        let party = try #require(game.forecasts.passengers.offers.first { $0.id == vesta })
+        let rafi = try #require(party.parties.first { $0.lead.name == "Rafi Haddad" })
+        let booking = try #require(party.reserving([rafi.id]))
+        try #require(game.send(.carryPassengers(booking, burn: .express, maximumFuelCost: 10_000, ship: ship)).wasAccepted)
+        let flight = try #require(game.state.activeJourney)
+        try #require(game.send(.advanceTime(to: flight.arrivesAt)).wasAccepted)
+        #expect(game.state.player.boardedShip?.cargo == [water: 6, machinery: 1])
+
+        let before = game.state
+        let best = try #require(game.forecasts.advice.shortlist().first)
+        #expect(best.work == .cabin && best.reviewOnly && best.net == 521)
+        #expect(best.plan.destination == ceres && best.plan.cabin?.parties.map(\.lead.name) == ["Mira Sen"])
+        #expect(game.forecasts.recommendations.first == best.plan)
+        #expect(game.forecasts.advice.shortlist().allSatisfy { $0.net > 0 })
+        // The planner intent carries the party for review. Nothing is booked.
+        let intent = PlannerIntent(best.plan)
+        #expect(intent.cabin == best.plan.cabin && intent.destination == ceres && intent.boardingTime == nil)
+
+        // The arrival ledger prices both choices without selling.
+        let report = try #require(game.forecasts.arrival)
+        let both = game.forecasts.afterSelling(report.id) { game.preview(report.sale) }
+        #expect(both.shortlist(sell: false).first?.plan == best.plan)
+        #expect(both.keepAdvantage().map { $0 == best.net - (both.shortlist(sell: true).first?.net ?? 0) } == true)
+        #expect(both.shortlist(.perTrip, sell: true).allSatisfy { $0.work != .freight || $0.rebuys.isEmpty })
+        #expect(game.state == before)
+    }
+
+    /// The same full Pipit at Vesta, Keep all, no plan yet: following the
+    /// first Spot resale of the cargo aboard plans exactly its burn, port
+    /// and quoted units, floored at the quote, through a reload and into
+    /// the approval. Nothing is widened or cleared.
+    @Test @MainActor
+    func aResaleOfCargoAboardKeepsItsExactSaleWithNoPlanYet() throws {
+        var scenario = GameContent.newCareer
+        scenario.initialState.worldSeed = 31
+        let game = GameStore(scenario: scenario, repository: nil, clock: FixedClock(now: 0))
+        var license = try #require(game.catalog.registry?.draft())
+        license.origin = .ownName
+        try #require(game.send(.signLicense(license)).wasAccepted)
+        let ship = try #require(game.state.player.activeShip)
+        let vesta = StationID(rawValue: "station.vesta-quiet-works")
+        try #require(game.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
+        let party = try #require(game.forecasts.passengers.offers.first { $0.id == vesta })
+        let rafi = try #require(party.parties.first { $0.lead.name == "Rafi Haddad" })
+        try #require(game.send(.carryPassengers(try #require(party.reserving([rafi.id])), burn: .express,
+                                                maximumFuelCost: 10_000, ship: ship)).wasAccepted)
+        try #require(game.send(.advanceTime(to: try #require(game.state.activeJourney).arrivesAt)).wasAccepted)
+        #expect(game.voyageDraft == nil)
+        let resale = try #require(game.forecasts.advice.shortlist(.spot, sell: false).first {
+            $0.plan.offer == nil && $0.plan.cabin == nil && $0.plan.purchases.isEmpty && $0.plan.spareCargo != .keep
+        }, "A Spot resale of the cargo aboard")
+        // The quote's sale is its exact units, never "every free unit".
+        let sale = try #require(PlannerIntent(resale.plan).sale)
+        let units = try #require(sale.units, "\(sale)")
+        #expect(units == resale.plan.plannedSale)
+        #expect(game.proposeVoyage(PlannerIntent(resale.plan)) == nil)
+        let stop = try #require(game.voyageDraft?.first)
+        #expect(stop.port == resale.plan.destination && stop.burn == resale.plan.forecast.quote.burnProfile)
+        #expect(stop.disposition == sale && stop.minimumSpotProceeds != nil, "\(stop.disposition) vs \(sale)")
+        #expect(stop.saleUnits == units)
+        let reloaded = try JSONDecoder().decode(GameState.self, from: JSONEncoder().encode(game.state))
+        #expect(reloaded.voyagePlan(for: ship)?.itinerary.stops.first?.disposition == sale)
+        let approval = try game.planAuthorization(.approve(legs: 1)).get()
+        let leg = try #require(approval.legs.first)
+        #expect(leg.floor != nil && leg.sale == sale.units?.units, "\(String(describing: leg.sale))")
     }
 
     @Test @MainActor
@@ -1030,7 +1144,15 @@ struct SpaceTraderTests {
         let forecast = try proposed.state.forecast(flight, catalog: store.catalog, offer: offer)
         #expect(forecast.manifest.quantity == 11)
         #expect(forecast.manifest.contract == offer)
-        #expect(forecast.manifest.forecastSales.count == 2)
+        // The legacy estimate counts the spare machinery's bid. The Jobs
+        // desk keeps it instead: keeping is a choice, not a price inference.
+        let machinery = CommodityID(rawValue: "commodity.machinery")
+        #expect(forecast.manifest.forecastSales.map(\.kind) == [.contract, .spot])
+        #expect(forecast.manifest.keptUnits.isEmpty)
+        let kept = try proposed.state.forecast(flight, catalog: store.catalog, offer: offer, spareCargo: .keep)
+        #expect(kept.manifest.forecastSales.map(\.kind) == [.contract])
+        #expect(kept.manifest.keptUnits == [machinery: 1])
+        #expect(kept.keptBids.map(\.basis.commodity) == [machinery])
         #expect(store.state == old)
     }
 
@@ -1992,7 +2114,9 @@ extension SpaceTraderTests {
         #expect(!store.preview(.schedule(.route([approved]), ship: shipID)).result.wasAccepted)
         // The stopped leg returns to the shared plan on its own terms and
         // limits. The new price is shown, never adopted without the captain.
-        #expect(store.reviewStoppedLeg(approved))
+        let held = try #require(store.stoppedPlan())
+        #expect(held.approved == [approved] && !held.planMatches)
+        #expect(store.reviewStoppedRoute(held)?.wasAccepted == true)
         let draft = try #require(store.voyageDraft)
         #expect(draft.first?.offer == approved.offer)
         #expect(draft.first?.maximumSpend == approved.maximumSpend && draft.first?.purchases == approved.purchases)
@@ -2009,6 +2133,10 @@ extension SpaceTraderTests {
         let approval = try store.planAuthorization(.approve(legs: 1)).get()
         #expect(store.approvePlan(approval).wasAccepted)
         #expect(store.state.orders.active?.leg?.offer == live && store.state.orders.active?.leg?.maximumSpend == approved.maximumSpend)
+        // The held leg keeps its own departure: the job is signed then.
+        let departure = try #require(store.state.orders.active?.leg?.departure)
+        #expect(departure == approved.departure && store.state.activeJourney == nil)
+        try #require(store.send(.advanceTime(to: departure.addingDays(1))).wasAccepted)
         #expect(store.state.activeJourney?.manifest.contract == live)
     }
 
@@ -2357,5 +2485,69 @@ struct CabinPlanningTests {
             return
         }
         #expect(recap?.contains(party.seatLabel) == true)
+    }
+}
+
+// Fix 4: selected arrival sales and explicit per-good order sales.
+extension SpaceTraderTests {
+    @Test @MainActor
+    func aSelectedPartOfTheArrivalCargoSellsOnceAndKeepsTheRest() throws {
+        let repo = MemoryRepository(loadResult: .missing)
+        let game = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: FixedClock(now: 50))
+        #expect(game.send(.depart(destination: mars, burnProfile: .standard, ship: shipID)).wasAccepted)
+        let flight = try #require(game.state.activeJourney)
+        #expect(game.send(.advanceTime(to: flight.arrivesAt)).wasAccepted)
+        let desk = game.forecasts
+        let report = try #require(desk.arrival)
+        let good = try #require(report.offerable.keys.sorted { $0.rawValue < $1.rawValue }.first)
+        let aboard = try #require(game.state.player.boardedShip?.cargo[good])
+        try #require(aboard >= 1)
+        let one = CargoDisposal(selling: [good: 1])
+        let sale = try #require(desk.arrivalSale(one))
+        #expect(sale.selection == one)
+        #expect(sale.bids.map(\.basis.quantity) == [1])
+        #expect(sale.kept[good, default: 0] == aboard - 1)
+        #expect(sale.cashAfter == game.state.player.credits + sale.proceeds)
+        #expect(desk.arrivalSale(.keepAll)?.command == nil)
+        let command = try #require(sale.command)
+        let paid = game.preview(command)
+        #expect(paid.result.wasAccepted)
+        let before = game.state
+        let selected = desk.afterSelling(report.id, selection: one) { paid }
+        let cached = desk.afterSelling(report.id, selection: one) {
+            Issue.record("The same selection ran its sale again")
+            return paid
+        }
+        #expect(selected.shortlist() == cached.shortlist())
+        var everything = false
+        _ = desk.afterSelling(report.id, selection: .everything(in: report.offerable)) {
+            everything = true
+            return game.preview(report.sale)
+        }
+        #expect(everything)
+        #expect(game.state == before)
+        #expect(game.send(command).wasAccepted)
+        #expect(game.state.player.boardedShip?.cargo[good, default: 0] == aboard - 1)
+        #expect(game.state.player.credits == sale.cashAfter)
+        #expect(game.forecasts.accounts.recent.last?.net == sale.netAfter)
+        #expect(repo.savedEnvelope?.state == game.state)
+        #expect(!game.send(command).wasAccepted)
+        // The rest of a partly sold good defaults to staying aboard, so the
+        // Sell button cannot re-arm it, now or after a relaunch. A deliberate
+        // further sale still quotes every remaining unit.
+        func holdsBack(_ store: GameStore, sourceLocation: SourceLocation = #_sourceLocation) throws {
+            let next = try #require(store.forecasts.arrival, sourceLocation: sourceLocation)
+            #expect(next.defaultSelection[good] == 0, sourceLocation: sourceLocation)
+            let button = store.forecasts.arrivalSale(next.defaultSelection)
+            #expect(button?.bids.contains { $0.basis.commodity == good } != true, sourceLocation: sourceLocation)
+            if aboard > 1 {
+                #expect(store.forecasts.arrivalSale(CargoDisposal(selling: [good: 1]))?.command != nil, sourceLocation: sourceLocation)
+            }
+        }
+        try holdsBack(game)
+        let saved = try #require(repo.savedEnvelope)
+        let relaunched = GameStore(scenario: GameContent.coreLoop, repository: MemoryRepository(loadResult: .loaded(saved)),
+                                   clock: FixedClock(now: 50))
+        try holdsBack(relaunched)
     }
 }

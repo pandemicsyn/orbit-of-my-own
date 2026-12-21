@@ -169,6 +169,17 @@ struct ThroughFreightTests {
         #expect(game.boarded.consignments == [signed] && game.boarded.signedQuantity(signed.id) == 6)
         #expect(game.state.unsoldArrival(leg, aboard: game.boarded)[water] == nil)
         #expect(try game.state.arrivalBids(catalog: game.catalog).allSatisfy { $0.basis.commodity != water })
+        // The signed water's exact cost is carried on, never kept cargo.
+        let signedCost = game.boarded.lots.filter { $0.consignment == signed.id }.reduce(0) { $0 + $1.quantity * $1.unitCost }
+        #expect(leg.signedOnward == [water: 6] && leg.signedOnwardCost == signedCost && signedCost > 0)
+        #expect(StopAccount(receipt: leg).kept[water] == nil)
+        #expect(StopAccount(receipt: leg).carriedCost == max(0, leg.carriedBasis - signedCost))
+        // Releasing part of it frees exactly the released lots' cost.
+        var released = leg
+        released.freeOnward(water, 2, cost: 2 * 7)
+        #expect(released.signedOnward == [water: 4] && released.signedOnwardCost == signedCost - 14)
+        released.freeOnward(water, 4, cost: signedCost - 14)
+        #expect(released.signedOnward.isEmpty && released.signedOnwardCost == 0)
         game.reject(.sell(commodity: water, quantity: 1, station: mars, ship: game.ship))
         game.reject(.surrender(commodity: water, quantity: 1, station: mars, ship: game.ship))
         #expect(game.state.warehouseHolds.reserved(for: water, at: vesta, catalog: game.catalog) == 6)
@@ -200,6 +211,13 @@ struct ThroughFreightTests {
         #expect(receipt.throughPayment == payment && receipt.deliveryPayment == payment && receipt.freightPayment == payment)
         #expect(receipt.sales.filter { $0.kind == .through }.map(\.basis) == [signed.basis])
         #expect(!receipt.deliveredContract && receipt.deliveredJobs == 1 && receipt.remaining[water] == nil)
+        // The stop's accounts count it once, as through pay, never as a
+        // spot sale or a kept or disposed good.
+        let account = StopAccount(receipt: receipt)
+        #expect(account.payments.total == payment && account.spotProceeds == 0 && account.kept.isEmpty)
+        #expect(account.payments.through + account.payments.throughBonus == payment && account.payments.throughJobs.count == 1)
+        #expect(account.payments.through == min(payment, signed.offer.lane.payment))
+        #expect(receipt.disposedGoods.isEmpty, "A delivery is not a deliberate sale")
         #expect(game.state.player.credits == departed + payment)
         #expect(game.state.ledger.completedJobs == jobs + 1 && game.state.ledger.paidTrips == paidTrips + 1)
         #expect(game.state.markets[vesta]?.listings[water]?.stockMilli ?? 0 >= stock + 6_000 - 1_000)

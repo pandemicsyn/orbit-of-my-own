@@ -146,7 +146,7 @@ final class GameStore {
     private static func checksCutoff(_ command: GameCommand) -> Bool {
         switch command {
         case .schedule(.route(let legs), _): legs.contains { $0.cabin != nil }
-        case .book, .carryPassengers, .cancelPassage, .purchase, .setPaused, .cancelOrders,
+        case .book, .carryPassengers, .cancelPassage, .purchase, .setPaused, .cancelOrders, .setAsideHeldRoute,
              .signAndDepart, .departVoyage, .flyVoyagePlan, .approveVoyagePlan, .reviewSupply, .declineSupply, .declineCampaign: true
         default: false
         }

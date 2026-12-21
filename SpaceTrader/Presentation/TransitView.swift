@@ -178,36 +178,21 @@ struct TransitView: View {
         let load = journey.manifest
         return VStack(alignment: .leading, spacing: 10) {
             SectionLabel("Manifest", detail: "\(journey.projectedArrivalFuel) fuel on arrival")
-            if let service = load.passengers {
-                let booking = service.booking
-                Label(booking.seatLabel + " · " + booking.baggageLabel, systemImage: "person.2.fill")
-                    .font(.callout.bold()).foregroundStyle(PortPalette.brass)
-                CabinList(booking: booking)
-                row("Cabin fares", booking.fare.credits)
-                if service.payout > booking.fare { row("Early arrival bonus", booking.bonus.credits) }
-                row("Connect by", GameTimeText.deadline(booking.dueAt))
-            } else if let job = load.contract {
-                Label(job.lane.name, systemImage: "lock.fill")
-                    .font(.callout.bold()).foregroundStyle(PortPalette.brass)
-                if let guest = load.passenger {
-                    HStack(spacing: 10) {
-                        CabinPortrait(guest: guest, side: 40)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(guest.name).font(.callout.bold())
-                            Text(guest.role + "  ·  Passenger aboard")
-                                .font(.caption).foregroundStyle(PortPalette.keyLight)
-                        }
+            // A public party and a direct job can share one crossing: each
+            // gets its own block, named and paid on its own terms. A charter
+            // guest rides with the job and is never a second party.
+            ForEach(Self.sections(load), id: \.self) { section in
+                switch section {
+                case .party: if let service = load.passengers { party(service) }
+                case .job: if let job = load.contract { directJob(job, guest: load.passenger) }
+                case .sponsored:
+                    if let units = load.sponsoredFuel {
+                        row("Sealed crate · 1 hold", FlightManifest.sponsorshipPay.credits)
+                        row("Authority fuel", "\(units) units")
                     }
-                    row("Cabin fare", (job.payout(at: journey.arrivesAt) > 0 ? guest.fare : 0).credits)
+                case .empty:
+                    Text("Empty transfer").font(.callout).foregroundStyle(PortPalette.secondaryInk)
                 }
-                let freight = job.freightPayout(at: journey.arrivesAt)
-                row("Locked · \(job.quantity) × \(store.catalog.good(job.commodity))", freight.credits)
-                row("Deliver by", GameTimeText.deadline(job.dueAt))
-            } else if let units = load.sponsoredFuel {
-                row("Sealed crate · 1 hold", FlightManifest.sponsorshipPay.credits)
-                row("Authority fuel", "\(units) units")
-            } else if load.cargo.isEmpty {
-                Text("Empty transfer").font(.callout).foregroundStyle(PortPalette.secondaryInk)
             }
             // Free cargo only: signed units are listed with their buyer and
             // the direct job's units in its Locked row.
@@ -238,6 +223,58 @@ struct TransitView: View {
             }
             AccountLine("Estimated net", load.forecastNet.netText, color: load.forecastNet.netColor)
         }
+    }
+
+    enum ManifestSection: Hashable { case party, job, sponsored, empty }
+
+    /// The work blocks a manifest shows, in order: the public party, then
+    /// the direct job. A sealed crate or an empty transfer only stands alone.
+    static func sections(_ load: FlightManifest) -> [ManifestSection] {
+        var sections: [ManifestSection] = []
+        if load.passengers != nil { sections.append(.party) }
+        if load.contract != nil { sections.append(.job) }
+        if sections.isEmpty {
+            if load.sponsoredFuel != nil { sections.append(.sponsored) } else if load.cargo.isEmpty { sections.append(.empty) }
+        }
+        return sections
+    }
+
+    private func party(_ service: PassengerFlight) -> some View {
+        let booking = service.booking
+        return VStack(alignment: .leading, spacing: 6) {
+            Label(booking.seatLabel + " · " + booking.baggageLabel, systemImage: "person.2.fill")
+                .font(.callout.bold()).foregroundStyle(PortPalette.brass)
+            CabinList(booking: booking)
+            row("Cabin fares", booking.fare.credits)
+            if service.payout > booking.fare { row("Early arrival bonus", booking.bonus.credits) }
+            row("Connect by", GameTimeText.deadline(booking.dueAt))
+        }
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("transit.party")
+    }
+
+    private func directJob(_ job: FreightOffer, guest: CabinBooking?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(job.lane.name, systemImage: "lock.fill")
+                .font(.callout.bold()).foregroundStyle(PortPalette.brass)
+            if let guest {
+                HStack(spacing: 10) {
+                    CabinPortrait(guest: guest, side: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(guest.name).font(.callout.bold())
+                        Text(guest.role + "  ·  Passenger aboard")
+                            .font(.caption).foregroundStyle(PortPalette.keyLight)
+                    }
+                }
+                row("Cabin fare", (job.payout(at: journey.arrivesAt) > 0 ? guest.fare : 0).credits)
+            }
+            row("Locked · \(job.quantity) × \(store.catalog.good(job.commodity))", job.freightPayout(at: journey.arrivesAt).credits)
+            row("Deliver by", GameTimeText.deadline(job.dueAt))
+        }
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("transit.job")
     }
 
     /// Free units of each good: the manifest less signed freight and the
