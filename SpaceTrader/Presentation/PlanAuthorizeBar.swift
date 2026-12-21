@@ -3,15 +3,18 @@ import SwiftUI
 
 /// What one authorization buys, signs, boards, sells, costs and risks, a
 /// line per leg. A flight by hand never sells: the sale is the captain's at
-/// the berth. Orders sell only where the captain authorized it.
+/// the berth. Orders sell only where the captain authorized it. Money the
+/// button already names is not repeated here.
 struct PlanTerms {
     let lines: [String]
-    /// One line for a compact desk: the money and the ceiling.
+    /// Anything the button doesn't say: a backup, a sale. Empty if none.
     let summary: String
 
     init(_ authorization: PlanAuthorization, review: VoyageReview, catalog: GameCatalog) {
         let manual = authorization.kind == .fly
+        let several = authorization.legs.count > 1
         var lines: [String] = []
+        var sales: [String] = []
         for (index, leg) in authorization.legs.enumerated() {
             let from = review.draft.itinerary.ports[safe: index].map { catalog.portName($0) } ?? ""
             let to = catalog.portName(leg.destination)
@@ -26,12 +29,10 @@ struct PlanTerms {
                 let ceiling = price.unitCeiling < VoyageItinerary.maximumQuantity ? " (≤\(price.unitCeiling.credits)/u)" : ""
                 parts.append("buy \(price.quantity) × \(catalog.good(price.item).lowercased()) ≈\(price.total.credits)\(ceiling)")
             }
-            if leg.fuelCost > 0 || leg.fuelUnits != nil {
-                parts.append("fuel ≈\(leg.fuelCost.credits)" + (leg.fuelUnits.map { " for \($0) units" } ?? ""))
+            parts.append(Self.fuel(leg))
+            if several {
+                parts.append(leg.followsQuote ? "≈\(leg.spend.credits)" : "≈\(leg.spend.credits), limit \(leg.maximumSpend.credits)")
             }
-            if leg.fuelReserve > 0 { parts.append("keeps reserve \(leg.fuelReserve)") }
-            parts.append(leg.followsQuote ? "spends exactly the quote ≈\(leg.spend.credits)"
-                         : "quote ≈\(leg.spend.credits), cap \(leg.maximumSpend.credits)")
             if !leg.offers.isEmpty {
                 parts.append("signs " + leg.offers.map {
                     "\($0.lane.name) (\($0.quantity) × \(catalog.good($0.commodity).lowercased()), base \($0.lane.payment.credits))"
@@ -46,9 +47,11 @@ struct PlanTerms {
             if let floor = leg.floor {
                 let goods = spare.isEmpty ? "spare cargo" : spare
                 if manual {
-                    parts.append("no sale by hand: \(goods) stays aboard for you to sell at \(to)")
+                    parts.append("you decide what to sell at \(to): \(goods) stays aboard")
+                    sales.append("You decide what to sell at \(to)")
                 } else {
                     parts.append("orders sell \(goods) at \(to) ≈\(leg.spotProceeds.credits)" + (floor > 0 ? ", never below \(floor.credits)" : ""))
+                    sales.append("Orders sell spare cargo at \(to)")
                 }
             } else if !spare.isEmpty {
                 parts.append("keeps \(spare) aboard, unsold")
@@ -72,21 +75,31 @@ struct PlanTerms {
             lines.append(parts.joined(separator: " · "))
         }
         self.lines = lines
-        var summary = manual ? "Pays ≈\(authorization.spend.credits) at departure"
-            : authorization.ceiling > authorization.spend
-                ? "Quote ≈\(authorization.spend.credits) · authorized up to \(authorization.ceiling.credits)"
-                : "Authorized at the quote, ≈\(authorization.spend.credits)"
-        if !manual, authorization.hasBackup { summary += " · a backup flies instead within the same limit" }
-        if authorization.legs.contains(where: { $0.floor != nil }) {
-            summary += manual ? " · no sale by hand" : " · sells spare cargo where set"
+        var notes: [String] = []
+        if !manual, authorization.hasBackup { notes.append("A backup may fly instead, within the same limit") }
+        notes += sales
+        summary = notes.joined(separator: " · ")
+    }
+
+    /// What the leg burns, what it buys first and the reserve it keeps:
+    /// "fuel: buy 14 ≈154 · burns 50 · keeps 1 in reserve".
+    static func fuel(_ leg: PlanAuthorization.Leg) -> String {
+        var fuel: [String] = []
+        if let bought = leg.fuelBought, bought > 0 {
+            fuel.append("buy \(bought) ≈\(leg.fuelCost.credits)")
+        } else if leg.fuelCost > 0 {
+            fuel.append("buy ≈\(leg.fuelCost.credits)")
         }
-        self.summary = summary
+        if let burned = leg.fuelUnits { fuel.append("burns \(burned)" + (fuel.isEmpty ? " from the tank" : "")) }
+        if leg.fuelReserve > 0 { fuel.append("keeps \(leg.fuelReserve) in reserve") }
+        return "fuel: " + (fuel.isEmpty ? "from the tank" : fuel.joined(separator: " · "))
     }
 }
 
 /// Fly the next leg by hand, or approve the first stops as orders. Each
 /// press carries exactly the terms shown and is checked again against the
-/// live dock first; nothing is bought or signed before the press.
+/// live dock first; nothing is bought or signed before the press. One
+/// action leads: flying now when the leg is due, otherwise approving it.
 struct PlanAuthorizeBar: View {
     enum Mode { case flight, orders }
 
@@ -96,7 +109,8 @@ struct PlanAuthorizeBar: View {
     var done: (() -> Void)?
     @State private var prefix = 1
     @State private var message: String?
-    @State private var showTerms = false
+    @State private var showFlightTerms = false
+    @State private var showOrderTerms = false
 
     var body: some View {
         if let review = store.voyageReview(), !review.draft.stops.isEmpty {
@@ -111,8 +125,10 @@ struct PlanAuthorizeBar: View {
                     }
                 } else {
                     let flown = mode == .flight ? store.planAuthorization(.fly) : nil
+                    let canFly = if case .success? = flown { true } else { false }
                     if let flown { fly(review, flown) }
-                    approve(review, flyRefusal: flown.flatMap { if case .failure(let why) = $0 { why.message } else { nil } })
+                    approve(review, leads: !canFly,
+                            flyRefusal: flown.flatMap { if case .failure(let why) = $0 { why.message } else { nil } })
                 }
                 if let message {
                     Text(message).font(.caption).foregroundStyle(PortPalette.warning)
@@ -124,19 +140,22 @@ struct PlanAuthorizeBar: View {
         }
     }
 
-    private func terms(_ terms: PlanTerms, always: Bool, id: String) -> some View {
+    /// The legs' full terms behind one labelled toggle per action.
+    private func terms(_ terms: PlanTerms, label: String, shown: Binding<Bool>, always: Bool, id: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(terms.summary).font(.caption.bold()).foregroundStyle(PortPalette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("\(id).summary")
-            if always || showTerms {
+            if !terms.summary.isEmpty {
+                Text(terms.summary).font(.caption.bold()).foregroundStyle(PortPalette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("\(id).summary")
+            }
+            if always || shown.wrappedValue {
                 ForEach(terms.lines, id: \.self) { line in
                     Text(line).font(.caption).foregroundStyle(PortPalette.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             if !always {
-                Button(showTerms ? "Hide the full terms" : "Show the full terms") { showTerms.toggle() }
+                Button((shown.wrappedValue ? "Hide " : "Show ") + label) { shown.wrappedValue.toggle() }
                     .buttonStyle(.console).font(.caption.bold()).foregroundStyle(PortPalette.brass)
                     .accessibilityIdentifier("\(id).toggle")
             }
@@ -149,7 +168,6 @@ struct PlanAuthorizeBar: View {
         let catalog = store.catalog
         switch result {
         case .success(let shown):
-            terms(PlanTerms(shown, review: review, catalog: catalog), always: false, id: "plan.fly.terms")
             Button {
                 let result = store.flyPlan(shown)
                 message = result.wasAccepted ? nil : result.refusal
@@ -163,14 +181,16 @@ struct PlanAuthorizeBar: View {
             }
             .buttonStyle(StationKeyStyle(primary: true, height: 46))
             .accessibilityIdentifier("plan.fly")
-            .consoleHelp("Buy the listed goods and fuel, sign the listed jobs, board the listed parties and depart, all at once. Nothing is sold by hand. The rest of the plan stays for you.")
+            .consoleHelp("By hand, now: buy the listed goods and fuel, sign the listed jobs, board the listed parties and depart, all at once. Nothing is sold by hand. The rest of the plan stays for you.")
+            terms(PlanTerms(shown, review: review, catalog: catalog), label: "flight terms", shown: $showFlightTerms,
+                  always: false, id: "plan.fly.terms")
         case .failure(let rejection):
-            Label(rejection.message, systemImage: "exclamationmark.triangle.fill")
-                .font(.caption).foregroundStyle(PortPalette.warning)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("plan.blocked")
             switch store.dockWait() {
             case .safe(let time)?:
+                Label(rejection.message, systemImage: "clock")
+                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("plan.blocked")
                 Button("Wait at the dock until \(GameTimeText.stamp(time))") {
                     let result = store.waitForDeparture(until: time)
                     message = result.wasAccepted ? nil : result.refusal
@@ -180,43 +200,39 @@ struct PlanAuthorizeBar: View {
                 .accessibilityIdentifier("plan.wait")
                 .consoleHelp("Advance time here. Prices keep moving. Nothing planned lapses before the leg is due. You fly by hand when it is due.")
             case .loses(let time, let why)?:
-                Text(why + " Waiting here by hand would lose it. Approving the next leg as orders now holds it at today’s terms and leaves \(GameTimeText.stamp(time)). Nothing is paid until it leaves.")
+                // Waiting by hand loses the work: approving below is the one way.
+                Text(why + " Approve it as orders now to hold today’s terms; it leaves \(GameTimeText.stamp(time)).")
                     .font(.caption).foregroundStyle(PortPalette.keyLight)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("plan.wait.loses")
-                if case .success(let next) = store.planAuthorization(.approve(legs: 1)) {
-                    Button("Approve the next leg now · leaves \(GameTimeText.stamp(time))") {
-                        let result = store.approvePlan(next)
-                        message = result.wasAccepted ? nil : result.refusal
-                        if result.wasAccepted { done?() }
-                    }
-                    .buttonStyle(StationKeyStyle(primary: true, height: 40))
-                    .accessibilityIdentifier("plan.wait.approve")
-                }
             case nil:
-                EmptyView()
+                Label(rejection.message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(PortPalette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("plan.blocked")
             }
         }
     }
 
-    @ViewBuilder private func approve(_ review: VoyageReview, flyRefusal: String?) -> some View {
+    @ViewBuilder private func approve(_ review: VoyageReview, leads: Bool, flyRefusal: String?) -> some View {
         let count = review.draft.stops.count
         let chosen = min(max(1, prefix), count)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text(mode == .flight ? "Or approve as orders" : "Approve").font(.caption.bold())
+                Text(mode == .orders ? "Approve" : leads ? "Approve as orders" : "Or approve as orders").font(.caption.bold())
                     .foregroundStyle(PortPalette.secondaryInk)
                 Spacer(minLength: 2)
-                ForEach(1...count, id: \.self) { legs in
-                    Button(legs == count && count > 1 ? "Full route" : legs == 1 ? "Next leg" : "\(legs) stops") { prefix = legs }
-                        .buttonStyle(StationKeyStyle(selected: legs == chosen, height: 28, expand: false))
-                        .accessibilityAddTraits(legs == chosen ? .isSelected : [])
-                        .accessibilityIdentifier("plan.prefix.\(legs)")
+                if count > 1 {
+                    ForEach(1...count, id: \.self) { legs in
+                        Button(legs == count ? "Full route" : legs == 1 ? "Next leg" : "\(legs) stops") { prefix = legs }
+                            .buttonStyle(StationKeyStyle(selected: legs == chosen, height: 28, expand: false))
+                            .accessibilityAddTraits(legs == chosen ? .isSelected : [])
+                            .accessibilityIdentifier("plan.prefix.\(legs)")
+                    }
                 }
             }
             switch store.planAuthorization(.approve(legs: chosen)) {
             case .success(let shown):
-                terms(PlanTerms(shown, review: review, catalog: store.catalog), always: mode == .orders, id: "plan.terms")
                 Button {
                     let result = store.approvePlan(shown)
                     message = result.wasAccepted ? nil : result.refusal
@@ -224,9 +240,11 @@ struct PlanAuthorizeBar: View {
                 } label: {
                     Text(Self.approveLabel(shown, chosen: chosen, count: count)).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(StationKeyStyle(primary: mode == .orders, height: 40))
+                .buttonStyle(StationKeyStyle(primary: mode == .orders || leads, height: 40))
                 .accessibilityIdentifier("plan.authorize")
-                .consoleHelp("Orders fly these stops with these limits and sell only where a sale is set. Later stops stay in the plan for you to fly or approve.")
+                .consoleHelp("Automated: orders fly these stops when due, within these limits, and sell only where a sale is set. Later stops stay in the plan for you to fly or approve.")
+                terms(PlanTerms(shown, review: review, catalog: store.catalog), label: "order terms", shown: $showOrderTerms,
+                      always: mode == .orders, id: "plan.terms")
             case .failure(let rejection):
                 if rejection.message != flyRefusal {
                     Text(rejection.message).font(.caption).foregroundStyle(PortPalette.warning)
@@ -237,12 +255,14 @@ struct PlanAuthorizeBar: View {
         }
     }
 
-    /// The approve button's words: the quote, and the ceiling when a cap
-    /// authorizes more. A backup flies within its leg's cap.
+    /// The approve button's words: what it approves and the money, said
+    /// once. A cap that authorizes more than the quote is named as the
+    /// limit. A backup flies within its leg's cap.
     static func approveLabel(_ shown: PlanAuthorization, chosen: Int, count: Int) -> String {
         let what = chosen == count && count > 1 ? "the whole route" : chosen == 1 ? "the next leg" : "\(chosen) stops"
         let top = shown.ceiling
-        let money = top > shown.spend ? "≈\(shown.spend.credits), up to \(top.credits)" : "≈\(shown.spend.credits)"
+        let money = top > shown.spend ? "≈\(shown.spend.credits), up to \(top.credits)"
+            : shown.spend > 0 ? "≈\(shown.spend.credits)" : "nothing to buy"
         return "Approve \(what) · \(money)"
     }
 }

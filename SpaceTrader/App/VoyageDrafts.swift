@@ -205,7 +205,9 @@ struct PlanAuthorization: Equatable, Sendable {
         let payout: Int?
         let purchases: [ItineraryQuote.Price]
         let fuelCost: Int
+        /// Propellant the leg burns, and what it buys first to do so.
         let fuelUnits: Int?
+        let fuelBought: Int?
         /// The quoted spend on goods and propellant.
         let spend: Int
         /// The most the leg may spend: the captain's cap, or the quote.
@@ -315,6 +317,7 @@ extension GameStore {
         // Whether the leg before moves with the clock, and where it lands.
         var moving = false
         var landed: GameTime?
+        var tank: Int? = ship.fuel
         for stop in stops {
             guard let leg = stop.leg, let limits = stop.limits else { break }
             let arrival = stop.arrival
@@ -332,6 +335,7 @@ extension GameStore {
                 payout: leg.cabin.flatMap { cabin in arrival.map { cabin.payout(at: $0) } },
                 purchases: limits.purchases, fuelCost: limits.fuelCost,
                 fuelUnits: stop.projection?.flight.fuelCommitted,
+                fuelBought: Self.fuelBought(before: tank, stop: stop, ship: draft.ship),
                 spend: limits.spend, maximumSpend: limits.maximumSpend, followsQuote: limits.followsQuote,
                 fuelReserve: leg.fuelReserve, floor: limits.floor, spotProceeds: limits.spotProceeds,
                 freeBefore: free, signedBefore: signed, response: leg.response,
@@ -339,6 +343,7 @@ extension GameStore {
                 arrival: follows ? nil : arrival))
             free = stop.freeCargo
             signed = stop.signedCargo
+            tank = stop.projection?.arrival.player.ownedShips[draft.ship]?.fuel
         }
         guard legs.count == kind.legs else {
             return .failure(CommandRejection(reason: .invalidState, message: "This plan can’t be quoted right now."))
@@ -347,6 +352,14 @@ extension GameStore {
         return .success(PlanAuthorization(kind: kind, ship: draft.ship, hull: ship.hull, revision: draft.revision,
                                           legs: legs, promises: promises,
                                           signed: ship.consignments.map(\.id.rawValue).sorted()))
+    }
+
+    /// Propellant bought before a leg: what it lands with and burns, less
+    /// what the tank held before it.
+    private static func fuelBought(before: Int?, stop: ItineraryQuote.Stop, ship: ShipID) -> Int? {
+        guard let before, let projection = stop.projection,
+              let landed = projection.arrival.player.ownedShips[ship]?.fuel else { return nil }
+        return max(0, landed + projection.flight.fuelCommitted - before)
     }
 
     /// Bring the dock up to date, then confirm it still offers exactly what

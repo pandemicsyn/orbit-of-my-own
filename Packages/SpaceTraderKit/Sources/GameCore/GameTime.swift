@@ -19,3 +19,6 @@ public struct GameTime: Codable, Comparable, Hashable, Sendable {
         lhs.elapsedSeconds < rhs.elapsedSeconds
     }
 }
+
+/// "1 hold unit", "3 hold units".
+func holdUnits(_ count: Int) -> String { count == 1 ? "1 hold unit" : "\(count) hold units" }

@@ -569,7 +569,7 @@ struct VoyagePlanTests {
         #expect(orders.ceiling > orders.spend ? label.hasSuffix("up to \(orders.ceiling.credits)") : !label.contains("up to"))
         let terms = PlanTerms(orders, review: try #require(store.voyageReview()), catalog: store.catalog)
         #expect(terms.lines[0].contains("a backup flies instead to") && terms.lines[0].contains("within this leg’s \(orders.legs[0].maximumSpend.credits)"))
-        #expect(terms.summary.contains("a backup flies instead within the same limit") && !terms.summary.contains("more"))
+        #expect(terms.summary.contains("A backup may fly instead, within the same limit") && !terms.summary.contains("more"))
         let saved = try #require(store.voyageDraft)
         var extended = saved
         try extended.extend(earth)
@@ -668,8 +668,9 @@ struct VoyagePlanTests {
         let fly = try authorize(store, .fly)
         #expect(fly.legs[0].freeBefore[water] == 5 && fly.legs[0].purchases.isEmpty, "Paid water is aboard, not bought again")
         let manual = PlanTerms(fly, review: try #require(store.voyageReview()), catalog: store.catalog)
-        #expect(manual.lines[0].contains("no sale by hand: 1 × machinery, 5 × water stays aboard"))
-        #expect(!manual.lines[0].contains("orders sell") && manual.summary.contains("no sale by hand"))
+        #expect(manual.lines[0].contains("you decide what to sell at") && manual.lines[0].contains(": 1 × machinery, 5 × water stays aboard"))
+        #expect(!manual.lines[0].contains("orders sell") && manual.summary.hasPrefix("You decide what to sell at"))
+        #expect(!manual.lines[0].contains("no sale by hand"))
         let orders = PlanTerms(try authorize(store, .approve(legs: 1)), review: try #require(store.voyageReview()), catalog: store.catalog)
         #expect(orders.lines[0].contains("orders sell 1 × machinery, 5 × water at") && orders.lines[0].contains("never below 50"))
 
@@ -1289,7 +1290,15 @@ struct VoyagePlanTests {
         let terms = PlanTerms(full, review: try #require(store.voyageReview()), catalog: store.catalog)
         #expect(terms.lines[1].contains("leaves ≈" + GameTimeText.stamp(leaves)))
         #expect(terms.lines[0].contains("boards \(nell.partyLabel)") && terms.lines[0].contains("Gauge House · Cooling loop pays"))
-        #expect(terms.lines.count == 2 && terms.summary.hasPrefix("Authorized at the quote"))
+        #expect(terms.lines.count == 2 && !terms.summary.contains("Authorized") && !terms.summary.contains("≈"))
+        // Fuel says what each leg buys apart from what it burns.
+        for (line, leg) in zip(terms.lines, full.legs) {
+            #expect(line.contains(PlanTerms.fuel(leg)) && !line.contains(" for \(leg.fuelUnits ?? -1) units"))
+            if let bought = leg.fuelBought, bought > 0 {
+                #expect(PlanTerms.fuel(leg).hasPrefix("fuel: buy \(bought) ≈\(leg.fuelCost.credits)"))
+            }
+            if let burned = leg.fuelUnits { #expect(PlanTerms.fuel(leg).contains("burns \(burned)")) }
+        }
     }
 
     // MARK: Native views

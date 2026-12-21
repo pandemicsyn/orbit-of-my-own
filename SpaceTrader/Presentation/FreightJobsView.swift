@@ -15,7 +15,7 @@ struct OpeningDispatch: View {
         guard let job = dock.openingJob else { return nil }
         if let spare = dock.spareSale(for: job), let units = dock.catalog.commodities[spare.commodity]?.cargoUnitsPerItem,
            let call = dock.state.captain?.license.callsign {
-            return PortHint(.spare, "Welcome, \(call). Sell the spare to free \(units) hold units, or keep it and check Jobs.")
+            return PortHint(.spare, "Welcome, \(call). Sell the spare to free \(units == 1 ? "1 hold unit" : "\(units) hold units"), or keep it and check Jobs.")
         }
         return PortHint.cargo(job, catalog: dock.catalog)
     }

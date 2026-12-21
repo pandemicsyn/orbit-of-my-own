@@ -69,7 +69,7 @@ extension GameState {
                 throw CommandRejection(.cargoFull, reason)
             }
             guard orderSize <= available else {
-                throw CommandRejection(.cargoFull, "Free \(orderSize - available) hold units to load this order.")
+                throw CommandRejection(.cargoFull, "Free \(holdUnits(orderSize - available)) to load this order.")
             }
         } else if ship.freeCargo[commodity, default: 0] < quantity {
             let signed = ship.cargo[commodity, default: 0] - ship.freeCargo[commodity, default: 0]

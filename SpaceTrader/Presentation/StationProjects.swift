@@ -395,7 +395,7 @@ private struct ProjectOperations: View {
             AccountLine("Sign by \(GameTimeText.stamp(posted.acceptUntil))", "Up to +\(terms.priorityBonus.credits)")
         } else {
             let units = (catalog.commodities[lane.commodity]?.cargoUnitsPerItem ?? 0) * lane.quantity
-            AccountLine(lane.name, "\(units) hold units")
+            AccountLine(lane.name, units == 1 ? "1 hold unit" : "\(units) hold units")
         }
         if state.isTravelling {
             Text("Check Jobs at \(pickup) after docking.").orderHint()
