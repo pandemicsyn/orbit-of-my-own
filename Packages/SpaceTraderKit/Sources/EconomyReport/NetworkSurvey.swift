@@ -58,10 +58,12 @@ extension Playthrough {
         var selection = VoyageSelection(plan: plan)
         var review: (chose: CargoDisposal, sells: CargoDisposal)?
         if let chose = plan.spareCargo.units {
+            // The launch's own quote and forecast: the plan's parties and
+            // their bags aboard, as `.departVoyage` charts the flight.
             let quote = try planner.quote(destination: plan.destination, burnProfile: flight.burnProfile,
-                                          ship: ship, state: state, catalog: catalog)
-            let sells = try state.forecast(quote, catalog: catalog, offer: plan.offer, spareCargo: plan.spareCargo)
-                .manifest.plannedSale
+                                          ship: ship, state: state, catalog: catalog, cabin: plan.cabin)
+            let sells = try state.forecast(quote, catalog: catalog, offer: plan.offer, cabin: plan.cabin,
+                                           spareCargo: plan.spareCargo).manifest.plannedSale
             if sells != chose {
                 let landing = GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)
                 guard let reviewed = reviewedSale(for: plan, buyerTakes: sells, shocked: { shocked($0, before: landing) })
@@ -91,11 +93,7 @@ extension Playthrough {
             sale.kind == .spot && shocked(sale.basis.commodity, before: journey.arrivesAt)
         }
         let protected = expected.forecastSales.filter { !exposed($0) }
-        let repriced = FlightManifest(cargo: expected.cargo, contract: expected.contract,
-                                      sponsoredFuel: expected.sponsoredFuel, fuelValue: expected.fuelValue,
-                                      fuelPurchases: expected.fuelPurchases, fees: expected.fees,
-                                      forecastSales: loaded.forecastSales,
-                                      keepExtras: review == nil ? expected.keepExtras : true)
+        let repriced = repricedManifest(expected, loaded: loaded, reviewed: review != nil)
         func spotNet(_ sales: [CargoSale]) -> Int {
             sales.filter(exposed).reduce(0) { $0 + $1.proceeds - $1.basis.cost }
         }
@@ -117,60 +115,86 @@ extension Playthrough {
     /// plan's unit limits and spend cap at the departure, the job signed
     /// then, the parties boarded and the plan's own sale made on arrival.
     /// Only the cargo price may move from the quote, and it is checked
-    /// independently: the quote's purchases are bought on a copy now and
-    /// again at the departure, and the wallet must move by exactly the
-    /// receipt's payments less that purchase, fuel and fees. A story that
-    /// changes the sale, or a price over the plan's limits, stops the
-    /// orders at the berth; the probe reports that as a failed forecast
-    /// rather than reviewing it.
+    /// independently, good by good: the quote's purchases are bought on a
+    /// copy now and again at the departure, and the wallet must move by
+    /// exactly the receipt's payments less that purchase, the top-up and
+    /// fees. The spend cap is the quoted purchase and top-up, so only a
+    /// price at or under the quote can fly. A story that changes the sale,
+    /// or a price over the plan's limits, stops the orders at the berth;
+    /// the probe reports that as a failed forecast rather than reviewing it.
     mutating func approveAhead(_ plan: LoadPlan) throws {
         guard let origin = state.player.currentStation else { throw ProbeError.missingContent }
         let flight = plan.forecast.quote
         let departure = GameTime(elapsedSeconds: flight.departureElapsedSeconds)
-        func spend(_ game: Playthrough) throws -> Int {
-            var copy = game
-            return try plan.purchases.reduce(0) {
-                $0 - (try copy.send(.buy(commodity: $1.commodity, quantity: $1.quantity, station: origin, ship: copy.ship)))
+        func spend(_ game: Playthrough) throws -> [CommodityID: Int] {
+            var copy = game, paid: [CommodityID: Int] = [:]
+            for order in plan.purchases {
+                paid[order.commodity, default: 0] -= try copy.send(
+                    .buy(commodity: order.commodity, quantity: order.quantity, station: origin, ship: copy.ship))
             }
+            return paid
         }
-        guard try spend(self) == plan.cost else { throw ProbeError.inconsistentForecast }
+        let quotedCost = plan.purchases.reduce(into: [CommodityID: Int]()) { $0[$1.commodity, default: 0] += $1.total }
+        guard try spend(self) == quotedCost else { throw ProbeError.inconsistentForecast }
         var later = self
         try later.send(.advanceTime(to: departure))
         let paid = try spend(later)
+        let drift = paid.reduce(into: [CommodityID: Int]()) { $0[$1.key] = $1.value - quotedCost[$1.key, default: 0] }
+            .filter { $0.value != 0 }
+        let total = drift.values.reduce(0, +)
 
         let old = state.ledger.paidTrips, wallet = state.player.credits
         try send(.schedule(.route([ScheduledLeg(plan: plan)]), ship: ship))
         try send(.advanceTime(to: GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)))
         let quoted = plan.forecast.manifest
-        func sold(_ sales: [CargoSale]) -> Int { sales.reduce(0) { $0 + $1.basis.cost } }
+        func cost(_ sales: [CargoSale], of item: CommodityID? = nil) -> Int {
+            sales.filter { item == nil || $0.basis.commodity == item }.reduce(0) { $0 + $1.basis.cost }
+        }
         guard let receipt = state.ledger.latest, state.ledger.paidTrips == old + 1,
               receipt.journey.departedAt == departure, state.player.currentStation == plan.destination,
               state.orders.active == nil,
-              purchaseDrift(receipt.manifest, from: quoted) == paid - plan.cost,
+              purchaseDrifts(receipt.manifest, from: quoted)?.filter({ $0.value != 0 }) == drift,
               receipt.sales.map(saleTerms) == quoted.forecastSales.map(saleTerms),
-              receipt.realizedNet == plan.forecast.net - (sold(receipt.sales) - sold(quoted.forecastSales)),
-              state.player.credits - wallet == receipt.proceeds - paid - quoted.fuelPurchases - quoted.fees
+              receipt.realizedNet == plan.forecast.net - (cost(receipt.sales) - cost(quoted.forecastSales)),
+              state.player.credits - wallet
+                == receipt.proceeds - paid.values.reduce(0, +) - plan.forecast.topUpCost - quoted.fees
         else { throw ProbeError.inconsistentForecast }
-        if paid != plan.cost {
-            print("  Orders bought at departure · cargo \(paid - plan.cost > 0 ? "+" : "")\(paid - plan.cost) cr against the quote · " +
+        // A good sold in full carries its whole price change into the net.
+        for (item, change) in drift {
+            let units = quoted.cargo.filter { $0.commodity == item }.reduce(0) { $0 + $1.quantity }
+            let sold = quoted.forecastSales.filter { $0.basis.commodity == item }.reduce(0) { $0 + $1.basis.quantity }
+            guard sold < units || cost(receipt.sales, of: item) - cost(quoted.forecastSales, of: item) == change else {
+                throw ProbeError.inconsistentForecast
+            }
+        }
+        if total != 0 {
+            print("  Orders bought at departure · cargo \(total > 0 ? "+" : "")\(total) cr against the quote · " +
                   "\(plan.forecast.net) cr forecast · \(receipt.realizedNet) cr realized")
         }
         if state.isPaused { try send(.setPaused(false)) }
     }
 }
 
-/// How much more (or less) `actual` paid for its cargo than `quoted`, nil
-/// if anything else differs: goods, units, job, parties, fuel, fees, sale
-/// proceeds or what was kept. Orders buy when they depart, so only the
-/// purchase price may move between a quote and a later departure.
-func purchaseDrift(_ actual: FlightManifest, from quoted: FlightManifest) -> Int? {
+/// What each good's lots cost in `actual` less in `quoted`, nil if anything
+/// else differs: goods, units, job, parties, fuel, fees, sale proceeds or
+/// what was kept. Orders buy when they depart, so only the purchase price
+/// may move between a quote and a later departure.
+func purchaseDrifts(_ actual: FlightManifest, from quoted: FlightManifest) -> [CommodityID: Int]? {
     guard actual.contract == quoted.contract, actual.passengers == quoted.passengers,
           actual.sponsoredFuel == quoted.sponsoredFuel, actual.fuelValue == quoted.fuelValue,
           actual.fuelPurchases == quoted.fuelPurchases, actual.fees == quoted.fees,
           actual.keepExtras == quoted.keepExtras,
           actual.cargo.map(lotTerms) == quoted.cargo.map(lotTerms),
           actual.forecastSales.map(saleTerms) == quoted.forecastSales.map(saleTerms) else { return nil }
-    return actual.cargo.reduce(0) { $0 + $1.cost } - quoted.cargo.reduce(0) { $0 + $1.cost }
+    var drift: [CommodityID: Int] = [:]
+    for (now, then) in zip(actual.cargo, quoted.cargo) { drift[now.commodity, default: 0] += now.cost - then.cost }
+    return drift
+}
+
+/// The total of `purchaseDrifts`: how much more (or less) `actual` paid
+/// for its cargo than `quoted`, nil if anything else differs.
+func purchaseDrift(_ actual: FlightManifest, from quoted: FlightManifest) -> Int? {
+    purchaseDrifts(actual, from: quoted)?.values.reduce(0, +)
 }
 
 /// A lot's good, units and opening stock: everything but what it cost.
@@ -180,6 +204,16 @@ func lotTerms(_ basis: CargoBasis) -> [String] {
 
 /// A sale's lot terms, proceeds and kind: everything but the lot's cost.
 func saleTerms(_ sale: CargoSale) -> [String] { lotTerms(sale.basis) + [String(sale.proceeds), sale.kind.rawValue] }
+
+/// The manifest a launch must carry when only news moved its spot sales:
+/// the quoted cargo, job, parties, fuel and fees with the sales as loaded.
+/// A reviewed sale keeps the rest of the hold aboard.
+func repricedManifest(_ expected: FlightManifest, loaded: FlightManifest, reviewed: Bool) -> FlightManifest {
+    FlightManifest(cargo: expected.cargo, contract: expected.contract, passengers: expected.passengers,
+                   sponsoredFuel: expected.sponsoredFuel, fuelValue: expected.fuelValue,
+                   fuelPurchases: expected.fuelPurchases, fees: expected.fees,
+                   forecastSales: loaded.forecastSales, keepExtras: reviewed ? true : expected.keepExtras)
+}
 
 /// Whether a Wire story published after the quote moves `item` at `port`
 /// by `arrival`. Only such news may change a replayed sale.

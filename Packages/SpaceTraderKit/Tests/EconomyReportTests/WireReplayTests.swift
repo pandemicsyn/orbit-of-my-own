@@ -163,12 +163,18 @@ struct WireReplayTests {
             spareCargo: .selling(CargoDisposal(selling: [machinery: 24]))
         )
         try #require(plan.plannedSale.quantity < 24)
+        // No story is still to come before landing, so only this replay
+        // runs: it refuses before buying or launching anything.
+        let landing = GameTime(elapsedSeconds: plan.forecast.quote.arrivalElapsedSeconds)
+        try #require(career.state.world?.nextAnnouncement.map { $0 >= landing } ?? true)
+        let before = career.state
         #expect {
             try career.execute(plan)
         } throws: { error in
             if case ProbeError.inconsistentForecast = error { return true }
             return false
         }
+        #expect(career.state == before)
     }
 
     @Test func aSaleThatNeverClearedIsNotReviewedWhateverTheNews() throws {
@@ -194,15 +200,54 @@ struct WireReplayTests {
         #expect(reviewedSale(for: never, buyerTakes: fewer, shocked: moved) == nil)
         // The named units alone would pass the review: the quote is what stops it.
         #expect(reviewedSale(chose: CargoDisposal(selling: [machinery: 30]), buyerTakes: fewer, shocked: moved) == fewer)
-        // Replayed, it is refused before anything is bought or launched.
-        var flown = career
-        #expect {
-            try flown.execute(never)
-        } throws: { error in
-            if case ProbeError.inconsistentForecast = error { return true }
-            return false
-        }
-        #expect(flown.state == career.state)
+    }
+
+    /// A Manta at Mars on day 1435 with a party for Venus and one unit of
+    /// machinery named for sale there: parties and sale are one selection.
+    private func partyAndSale() throws -> (career: Playthrough, plan: LoadPlan) {
+        var career = Playthrough()
+        career.catalog.stories.removeAll { $0.kind != .printer }
+        try career.openWire(seed: 3)
+        try career.send(.advanceTime(to: GameTime(elapsedSeconds: 1435 * EconomyReport.day)))
+        let manta = try #require(career.catalog.hulls[.init(rawValue: "hull.manta")])
+        career = career.docked(manta, at: mars, cash: 3_000_000)
+        let desk = PassengerDesk(state: career.state, catalog: career.catalog, planner: planner)
+        let party = try #require(desk.departures.first { $0.offer.id == venus }?.now?.cabin)
+        let sale = CargoDisposal(selling: [machinery: 1])
+        let selection = VoyageSelection(destination: venus, burn: .economy, offer: nil, cabin: party, spareCargo: .selling(sale))
+        let plan = try career.state.voyagePlan(selection, buying: [machinery: 1], catalog: career.catalog, planner: planner)
+        try #require(plan.affordable && plan.plannedSale == sale && plan.waitSeconds == 0 && party.baggage > 0)
+        return (career, plan)
+    }
+
+    @Test func aPartyAndANamedSaleLaunchTogetherAndLandAsQuoted() throws {
+        // The launch re-quotes the named sale with the parties and their
+        // bags aboard, as the launch itself charts the flight.
+        var (career, plan) = try partyAndSale()
+        try career.execute(plan)
+        let receipt = try #require(career.state.ledger.latest)
+        #expect(receipt.manifest == plan.forecast.manifest && receipt.realizedNet == plan.forecast.net)
+        #expect(receipt.manifest.passengers?.booking == plan.cabin && receipt.passengerFare > 0)
+        #expect(receipt.sales.filter { $0.basis.commodity == machinery }.reduce(0) { $0 + $1.basis.quantity } == 1)
+    }
+
+    @Test func newsRepricesOnlyTheSalesAndKeepsTheParties() throws {
+        let expected = try partyAndSale().plan.forecast.manifest
+        try #require(expected.passengers != nil && expected.forecastSales.contains { $0.kind == .spot })
+        // What the launch loads after a story moved the spot price.
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(expected)) as? [String: Any])
+        var sales = try #require(object["forecastSales"] as? [[String: Any]])
+        let index = try #require(sales.firstIndex { $0["kind"] as? String == "spot" })
+        sales[index]["proceeds"] = try #require(sales[index]["proceeds"] as? Int) - 40
+        object["forecastSales"] = sales
+        let loaded = try JSONDecoder().decode(FlightManifest.self, from: JSONSerialization.data(withJSONObject: object))
+        try #require(loaded != expected && loaded.passengers == expected.passengers)
+        // The parties, job, cargo, fuel and fees are the quote's; only the
+        // sales are the launch's.
+        #expect(repricedManifest(expected, loaded: loaded, reviewed: false) == loaded)
+        let reviewed = repricedManifest(expected, loaded: loaded, reviewed: true)
+        #expect(reviewed.passengers == expected.passengers && reviewed.keepExtras == true)
+        #expect(reviewed.forecastSales == loaded.forecastSales && reviewed.cargo == expected.cargo)
     }
 
     @Test func onlyNewsForThisCargoHereBeforeArrivalCounts() throws {
