@@ -118,6 +118,30 @@ extension Dock {
         return intent.boardingTime == nil
     }
 
+    /// Why these parties can't join the planned leg to their port: a
+    /// charter, too many seats, too many bags, or a shift the planned
+    /// departure misses. Nil when they can, or no leg goes there.
+    func cabinConflict(_ cabin: CabinReservation, boarding: GameTime?) -> String? {
+        guard let draft = store.voyageDraft, draft.origin == port, var stop = draft.first, stop.port == cabin.destination else { return nil }
+        let names = cabin.parties.map(\.lead.name).joined(separator: ", ")
+        if !stop.jobs.isEmpty {
+            stop.cabin = cabin
+            if let proposer = VoyageProposer(state: state, catalog: catalog, planner: store.transferPlanner),
+               let why = proposer.manifestConflict(stop, from: port) {
+                return why
+            }
+        }
+        if case .at(let leaves) = draft.timing, draft.firstLegCabin != cabin, leaves != boarding {
+            if leaves > cabin.closesAt {
+                return "\(names) must board by \(GameTimeText.stamp(cabin.closesAt)). The plan leaves \(GameTimeText.stamp(leaves)): a missed shift."
+            }
+            if leaves < cabin.readyAt {
+                return "\(names) aren’t ready until \(GameTimeText.stamp(cabin.readyAt)). The plan leaves \(GameTimeText.stamp(leaves))."
+            }
+        }
+        return nil
+    }
+
     /// Open the plan from Cabin. Parties the captain picked join it, the
     /// same as any desk's request. A suggestion asks first. With nothing
     /// selected, or the plan's own parties, the plan opens unchanged.
@@ -138,7 +162,8 @@ struct CabinSuggestionPrompt: ViewModifier {
             get: { asking != nil }, set: { if !$0 { asking = nil } }
         ), titleVisibility: .visible, presenting: asking) { intent in
             if let cabin = intent.cabin {
-                Button("Add \(cabin.seatLabel) and review") { dock.plan(intent.request) }
+                let conflict = dock.cabinConflict(cabin, boarding: intent.boardingTime)
+                Button(conflict == nil ? "Add \(cabin.seatLabel) and review" : "Review the conflict in Flight") { dock.plan(intent.request) }
                     .accessibilityIdentifier("cabin.prompt.add")
             }
             Button("Review plan without them") { dock.plan(PlannerIntent()) }
@@ -146,7 +171,9 @@ struct CabinSuggestionPrompt: ViewModifier {
             Button("Cancel", role: .cancel) {}
         } message: { intent in
             let names = intent.cabin.map { $0.parties.map(\.lead.name).joined(separator: ", ") } ?? ""
-            Text("The gate suggests \(names) for \(dock.catalog.portName(intent.route)), \(intent.cabin?.fare.credits ?? "") in fares. They aren’t in your plan yet. Nobody boards until you depart.")
+            let conflict = intent.cabin.flatMap { dock.cabinConflict($0, boarding: intent.boardingTime) }
+            Text("The gate suggests \(names) for \(dock.catalog.portName(intent.route)), \(intent.cabin?.fare.credits ?? "") in base fares. They aren’t in your plan yet. Nobody boards until you depart."
+                 + (conflict.map { "\n\($0) Nothing is added: Flight asks whether to keep the plan or replace its work." } ?? ""))
         }
     }
 }
@@ -340,8 +367,12 @@ private struct BookingPanel: View {
     private func commit() {
         guard dock.state.player.activeShip != nil else { return }
         if selected == nil {
-            if planned?.destination == route.id {
-                dock.store.editVoyage { try $0.updateFirst { $0.cabin = nil } }
+            if let planned, planned.destination == route.id, let draft = dock.store.voyageDraft {
+                // Only the booking this window showed is taken off.
+                dock.store.editVoyage(from: draft) { draft in
+                    guard draft.firstLegCabin == planned else { return }
+                    try draft.updateFirst { $0.cabin = nil }
+                }
             }
             return
         }
@@ -351,12 +382,8 @@ private struct BookingPanel: View {
     /// Why these parties can't share the planned job's crossing, from the
     /// engine's structural check: a charter, seats, service or bag room.
     private var jobConflict: String? {
-        guard let selected, let draft = dock.store.voyageDraft, draft.origin == dock.port,
-              let job = draft.first?.offer, job.destination == route.id,
-              let ship = dock.state.player.boardedShip else { return nil }
-        let together = VoyageSelection(destination: route.id, burn: draft.burn, offer: job, cabin: selected,
-                                       spareCargo: draft.spareCargo)
-        return together.conflict(on: ship, at: dock.port, catalog: dock.catalog).map { "With \(job.lane.name): " + $0.message }
+        guard let selected else { return nil }
+        return dock.cabinConflict(selected, boarding: later ? offer.nextShift : nil)
     }
 
     private var offer: PassengerOffer { route.offer }

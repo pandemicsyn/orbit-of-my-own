@@ -23,18 +23,26 @@ extension GameStore {
     /// The saved plan with live statuses and the engine's quote.
     func voyageReview() -> VoyageReview? { voyageDraft.map { forecasts.review($0) } }
 
-    /// A plan with no stops is no plan: the edit clears it.
+    /// A plan with no stops is no plan: the edit clears it. The save
+    /// refuses a draft read at another revision, so another window's change
+    /// is never overwritten; a draft for a hull the captain no longer
+    /// commands is refused here.
     @discardableResult
     func saveVoyage(_ draft: VoyageDraft) -> CommandResult {
-        send(.editVoyagePlan(draft.itinerary.stops.isEmpty ? nil : draft.itinerary, ship: draft.ship,
-                             revision: draft.revision))
+        guard state.player.activeShip == draft.ship else {
+            return .rejected(CommandRejection(reason: .staleQuote, message: "The boarded ship changed since this plan was shown. Nothing changed."))
+        }
+        return send(.editVoyagePlan(draft.itinerary.stops.isEmpty ? nil : draft.itinerary, ship: draft.ship,
+                                    revision: draft.revision))
     }
 
-    /// Edit the saved plan in place. The closure works on a copy read now.
+    /// Edit exactly the plan a control showed. If the plan, its revision or
+    /// the boarded ship changed since, nothing changes and the refusal says
+    /// so: an old control never edits a newer or another hull's plan.
     @discardableResult
-    func editVoyage(_ change: (inout VoyageDraft) throws -> Void) -> CommandResult {
-        guard var draft = voyageDraft else {
-            return .rejected(CommandRejection(reason: .invalidState, message: "There is no plan to edit."))
+    func editVoyage(from shown: VoyageDraft, _ change: (inout VoyageDraft) throws -> Void) -> CommandResult {
+        guard state.player.activeShip == shown.ship, var draft = voyageDraft, draft == shown else {
+            return .rejected(CommandRejection(reason: .staleQuote, message: "The plan changed since this was shown. Nothing changed. Check it again."))
         }
         do {
             try change(&draft)
@@ -43,8 +51,18 @@ extension GameStore {
         } catch {
             return .rejected(CommandRejection(reason: .invalidState, message: "This edit can’t be made."))
         }
-        guard draft != voyageDraft else { return .accepted(.voyagePlanSaved(ship: draft.ship, revision: draft.revision)) }
+        guard draft != shown else { return .accepted(.voyagePlanSaved(ship: draft.ship, revision: draft.revision)) }
         return saveVoyage(draft)
+    }
+
+    /// Edit the saved plan as it is now. For a desk that shows no plan of
+    /// its own; a control that showed one uses ``editVoyage(from:_:)``.
+    @discardableResult
+    func editVoyage(_ change: (inout VoyageDraft) throws -> Void) -> CommandResult {
+        guard let draft = voyageDraft else {
+            return .rejected(CommandRejection(reason: .invalidState, message: "There is no plan to edit."))
+        }
+        return editVoyage(from: draft, change)
     }
 
     /// Explicit removal of the whole plan. Signed freight, cargo aboard and
@@ -56,18 +74,25 @@ extension GameStore {
     }
 
     /// Merge a request from any desk. Compatible work joins the plan now.
-    /// Anything that would move, replace or drop work returns a choice and
-    /// changes nothing until the captain answers it.
+    /// Anything that would move, replace or drop work, or that can't share
+    /// a leg with it, returns a choice and changes nothing until the
+    /// captain answers it. If the save refuses the merge, the choice says
+    /// why: a refused edit never looks like a success.
     @discardableResult
     func proposeVoyage(_ request: PlannerIntent) -> VoyageChoice? {
-        guard let proposer = VoyageProposer(state: state, catalog: catalog) else { return nil }
-        switch proposer.propose(request, onto: voyageDraft) {
+        guard let proposer = VoyageProposer(state: state, catalog: catalog, planner: transferPlanner) else { return nil }
+        let plan = voyageDraft
+        switch proposer.propose(request, onto: plan) {
         case .unchanged: return nil
         case .choose(let choice): return choice
         case .applied(let itinerary):
-            guard let ship = state.player.activeShip else { return nil }
-            let revision = state.voyagePlan(for: ship)?.revision ?? 0
-            send(.editVoyagePlan(itinerary, ship: ship, revision: revision))
+            // The same plan again is not an edit: an open control stays bound.
+            if let plan, plan.ship == proposer.ship, plan.itinerary == itinerary { return nil }
+            let revision = state.voyagePlan(for: proposer.ship)?.revision ?? 0
+            if case .rejected(let rejection) = send(.editVoyagePlan(itinerary, ship: proposer.ship, revision: revision)) {
+                let current = plan ?? VoyageDraft(ship: proposer.ship, itinerary: VoyageItinerary(origin: proposer.port), revision: revision)
+                return proposer.refusal(request, onto: current, reason: rejection.message)
+            }
             return nil
         }
     }
@@ -81,7 +106,7 @@ extension GameStore {
     }
 
     /// Apply the captain's answer, checked against the live dock first:
-    /// the same ship, port and cargo, no active orders, the plan at the
+    /// the same ship, port and free cargo, no active orders, the plan at the
     /// same revision and the job's posted terms unchanged.
     @discardableResult
     func resolveVoyage(_ choice: VoyageChoice, _ option: VoyageChoice.Option) -> Resolution {
@@ -95,7 +120,7 @@ extension GameStore {
         if let job = choice.request.job, !state.board.offers.contains(job) {
             return .refused("\(job.lane.name) changed or closed on the board. Nothing changed. Review the job again.")
         }
-        let held = state.player.ownedShips[choice.ship]?.cargo ?? [:]
+        let held = state.player.ownedShips[choice.ship]?.freeCargo ?? [:]
         guard (state.voyagePlan(for: choice.ship)?.revision ?? 0) == choice.current.revision, held == choice.held else {
             return proposeVoyage(choice.request).map(Resolution.ask) ?? .done
         }
@@ -154,9 +179,10 @@ extension GameStore {
 // MARK: - Authorization
 
 /// Exactly what a fly or approve button showed: the hull, the plan's
-/// revision, how many stops it authorizes and each leg's terms, money
-/// and deadlines. Clock seconds are not part of it, so time passing at
-/// the dock never blocks a press; any change to the terms does.
+/// revision, how many stops it authorizes and each leg's terms, money,
+/// cargo and deadlines. A departure "now" and its ticking arrival are not
+/// part of it, so seconds passing at the dock never block a press; any
+/// material change to the terms does.
 struct PlanAuthorization: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         /// Fly the first leg now, by hand.
@@ -170,16 +196,49 @@ struct PlanAuthorization: Equatable, Sendable {
         let destination: StationID
         let burn: BurnProfile
         let jobs: [String]
+        /// Each job's full posted terms: payment, deadlines, load.
+        let offers: [FreightOffer]
         let parties: Set<Int>
+        /// The booking's full terms: fares, bonus, boarding and connection.
+        let cabin: CabinReservation?
+        /// What the parties pay at the quoted arrival, bonus included.
+        let payout: Int?
         let purchases: [ItineraryQuote.Price]
         let fuelCost: Int
+        let fuelUnits: Int?
+        /// The quoted spend on goods and propellant.
         let spend: Int
+        /// The most the leg may spend: the captain's cap, or the quote.
         let maximumSpend: Int
+        let followsQuote: Bool
         let fuelReserve: Int
         let floor: Int?
+        /// Spot proceeds orders would take for the authorized sale.
+        let spotProceeds: Int
+        /// Free and signed cargo aboard when the leg departs.
+        let freeBefore: [CommodityID: Int]
+        let signedBefore: [CommodityID: Int]
+        let response: RouteResponse?
         let departsNow: Bool
         /// A scheduled departure is part of the terms; "now" is not.
         let scheduled: GameTime?
+        /// A scheduled leg's landing. A leg leaving now lands as it flies.
+        let arrival: GameTime?
+
+        /// Free cargo the authorized sale would offer on arrival: the hold
+        /// at departure, the goods bought, less the freight signed here.
+        var spare: [CommodityID: Int] {
+            var hold = freeBefore
+            for price in purchases { hold[price.item, default: 0] += price.quantity }
+            for offer in offers { hold[offer.commodity, default: 0] -= offer.quantity }
+            return hold.filter { $0.value > 0 }
+        }
+
+        /// The most a backup load may buy if this departure fails.
+        var backupCeiling: Int {
+            guard case .adaptive(let load)? = response else { return 0 }
+            return Int(clamping: Int128(load.purchase.quantity) * Int128(load.purchase.unitCeiling))
+        }
     }
 
     struct Promise: Equatable, Sendable {
@@ -194,9 +253,15 @@ struct PlanAuthorization: Equatable, Sendable {
     let revision: Int
     let legs: [Leg]
     let promises: [Promise]
+    /// Signed freight aboard before the first leg, by consignment.
+    let signed: [String]
 
-    /// Cash this authorization may spend on goods and propellant.
+    /// The quoted spend on goods and propellant across these legs.
     var spend: Int { legs.reduce(0) { Int(clamping: Int128($0) + Int128($1.spend)) } }
+    /// The most these legs are authorized to spend: each cap, or the quote.
+    var ceiling: Int { legs.reduce(0) { Int(clamping: Int128($0) + Int128($1.maximumSpend)) } }
+    /// What backup loads may buy on top, only if a departure fails.
+    var backupCeiling: Int { legs.reduce(0) { Int(clamping: Int128($0) + Int128($1.backupCeiling)) } }
 }
 
 extension GameStore {
@@ -226,27 +291,49 @@ extension GameStore {
             return .failure(CommandRejection(reason: .offerUnavailable, message: "\(party.planned.partyLabel): \(why)"))
         }
         let quote = review.quote
+        // A stop's own problem is named with its stop and port.
+        if let flagged = quote.stops.prefix(kind.legs).first(where: { $0.issue != nil }), let issue = flagged.issue {
+            return .failure(CommandRejection(reason: issue.reason, message: review.stopIssue(flagged.index, catalog) ?? issue.message))
+        }
         if let issue = quote.authorizationIssue(forFirst: kind.legs) { return .failure(issue) }
         let stops = Array(quote.stops.prefix(kind.legs))
-        if let refused = stops.lazy.compactMap({ $0.limits?.issue }).first { return .failure(refused) }
+        if let refused = stops.first(where: { $0.limits?.issue != nil }), let issue = refused.limits?.issue {
+            return .failure(CommandRejection(reason: issue.reason, message: review.stopIssue(refused.index, catalog) ?? issue.message))
+        }
         if kind == .fly, stops.first?.departsNow != true {
             let when = stops.first?.departure.map { GameTimeText.stamp($0) } ?? "later"
             return .failure(CommandRejection(reason: .invalidState, message: "This leg is set to leave \(when). Approve it as orders, or fly it when it is due."))
         }
-        let legs: [PlanAuthorization.Leg] = stops.compactMap { stop in
-            guard let leg = stop.leg, let limits = stop.limits else { return nil }
-            return PlanAuthorization.Leg(
-                destination: leg.destination, burn: leg.burn, jobs: ([leg.offer].compactMap { $0 } + leg.through).map(\.id),
-                parties: leg.cabin?.partyIDs ?? [], purchases: limits.purchases, fuelCost: limits.fuelCost,
-                spend: limits.spend, maximumSpend: limits.maximumSpend, fuelReserve: leg.fuelReserve,
-                floor: limits.floor, departsNow: stop.departsNow, scheduled: stop.departsNow ? nil : leg.departure)
+        var free = ship.freeCargo
+        var signed: [CommodityID: Int] = [:]
+        for item in ship.consignments { signed[item.offer.commodity, default: 0] += ship.signedQuantity(item.id) }
+        var legs: [PlanAuthorization.Leg] = []
+        for stop in stops {
+            guard let leg = stop.leg, let limits = stop.limits else { break }
+            let arrival = stop.arrival
+            legs.append(PlanAuthorization.Leg(
+                destination: leg.destination, burn: leg.burn,
+                jobs: ([leg.offer].compactMap { $0 } + leg.through).map(\.id),
+                offers: [leg.offer].compactMap { $0 } + leg.through,
+                parties: leg.cabin?.partyIDs ?? [], cabin: leg.cabin,
+                payout: leg.cabin.flatMap { cabin in arrival.map { cabin.payout(at: $0) } },
+                purchases: limits.purchases, fuelCost: limits.fuelCost,
+                fuelUnits: stop.projection?.flight.fuelCommitted,
+                spend: limits.spend, maximumSpend: limits.maximumSpend, followsQuote: limits.followsQuote,
+                fuelReserve: leg.fuelReserve, floor: limits.floor, spotProceeds: limits.spotProceeds,
+                freeBefore: free, signedBefore: signed, response: leg.response,
+                departsNow: stop.departsNow, scheduled: stop.departsNow ? nil : leg.departure,
+                arrival: stop.departsNow ? nil : arrival))
+            free = stop.freeCargo
+            signed = stop.signedCargo
         }
         guard legs.count == kind.legs else {
             return .failure(CommandRejection(reason: .invalidState, message: "This plan can’t be quoted right now."))
         }
         let promises = quote.commitments.map { PlanAuthorization.Promise(job: $0.offer.id, status: $0.status, payment: $0.payment) }
         return .success(PlanAuthorization(kind: kind, ship: draft.ship, hull: ship.hull, revision: draft.revision,
-                                          legs: legs, promises: promises))
+                                          legs: legs, promises: promises,
+                                          signed: ship.consignments.map(\.id.rawValue).sorted()))
     }
 
     /// Bring the dock up to date, then confirm it still offers exactly what
@@ -258,7 +345,7 @@ extension GameStore {
             return .failure(rejection)
         case .success(let live):
             guard live == shown else {
-                return .failure(CommandRejection(reason: .staleQuote, message: "The plan or its prices changed since this button was shown. Nothing was paid or signed. Check the new terms."))
+                return .failure(CommandRejection(reason: .staleQuote, message: "The plan or its terms changed since this button was shown. Nothing was paid or signed. Check the new terms."))
             }
             return .success(live)
         }
@@ -287,5 +374,68 @@ extension GameStore {
         case .success(let live):
             return send(.approveVoyagePlan(ship: live.ship, legs: count, revision: live.revision), synchronizing: false)
         }
+    }
+}
+
+// MARK: - Waiting for a scheduled departure
+
+/// Waiting at the dock, by hand, for a first leg that isn't due yet.
+enum DockWait: Equatable {
+    /// Nothing planned lapses before the leg is due.
+    case safe(GameTime)
+    /// Waiting by hand would lose planned work before the leg is due. Only
+    /// approving the leg as orders now holds it, at today's terms.
+    case loses(GameTime, String)
+}
+
+extension VoyageReview {
+    /// What on the first leg lapses before `departure` if the ship just
+    /// waits at the dock: a booking at the gate's shift change or its
+    /// boarding cutoff, or a job's signing deadline.
+    func lapses(by departure: GameTime, _ catalog: GameCatalog) -> String? {
+        guard let first = draft.first else { return nil }
+        if let cabin = first.cabin {
+            if departure >= cabin.nextShift {
+                return "\(cabin.partyLabel)’s booking ends when the gate changes shift at \(GameTimeText.stamp(cabin.nextShift)), before this leg is due."
+            }
+            if departure > cabin.closesAt {
+                return "\(cabin.partyLabel) must board by \(GameTimeText.stamp(cabin.closesAt)), before this leg is due."
+            }
+        }
+        if let job = first.jobs.first(where: { departure > $0.acceptUntil }) {
+            return "\(job.lane.name) can only be signed until \(GameTimeText.stamp(job.acceptUntil)), before this leg is due."
+        }
+        return nil
+    }
+}
+
+extension GameStore {
+    /// Whether waiting at the dock for the first leg's departure is safe.
+    /// Nil when the leg is due, can't fly as planned, or orders run.
+    func dockWait() -> DockWait? {
+        guard let review = voyageReview(), !review.elsewhere, !review.blocked, state.orders.active == nil,
+              let first = review.quote.stops.first, first.issue == nil, !first.departsNow,
+              let departure = first.departure, departure > state.currentTime else { return nil }
+        if let why = review.lapses(by: departure, catalog) { return .loses(departure, why) }
+        return .safe(departure)
+    }
+
+    /// Wait at the dock until the first leg is due. Checked on the engine
+    /// first: if anything planned would lapse on the way, time doesn't move.
+    @discardableResult
+    func waitForDeparture(until time: GameTime) -> CommandResult {
+        synchronizeClock()
+        guard case .safe(let due)? = dockWait(), due == time, let draft = voyageDraft else {
+            return .rejected(CommandRejection(reason: .staleQuote, message: "The plan or the dock changed. Nothing waited. Check the plan again."))
+        }
+        let after = preview(.advanceTime(to: time))
+        let later = TradingForecasts(state: after.state, catalog: catalog, planner: transferPlanner).review(draft)
+        if let lapsed = later.jobs.first(where: { $0.key == draft.first?.key && $0.status.blocksDeparture }) {
+            return .rejected(CommandRejection(reason: .offerUnavailable, message: "Waiting would lose \(lapsed.planned.lane.name). Nothing waited."))
+        }
+        if let party = later.parties.first(where: { $0.key == draft.first?.key && $0.status.blocksDeparture }) {
+            return .rejected(CommandRejection(reason: .offerUnavailable, message: "Waiting would lose \(party.planned.partyLabel). Nothing waited."))
+        }
+        return send(.advanceTime(to: time))
     }
 }

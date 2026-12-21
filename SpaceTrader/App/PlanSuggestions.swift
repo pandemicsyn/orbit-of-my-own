@@ -95,12 +95,13 @@ extension PlanSuggestions {
         return PlanSuggestions(loads: loads, departures: departures, lead: nil)
     }
 
-    /// What a later stop can take: work for its own port, and jobs for a
+    /// What a later stop can take: work for its own port, including
+    /// parties boarding at arrival or at the next shift, and jobs for a
     /// later stop that may ride through.
     func work(for stop: Int, of draft: VoyageDraft, state: GameState, catalog: GameCatalog) -> [LoadPlan] {
         guard let port = draft.stops[safe: stop]?.port else { return [] }
         let later = Set(draft.ports.dropFirst(stop + 1))
-        let direct = (jobs + cabins.filter { $0.waitSeconds == 0 } + spot).filter { $0.destination == port }
+        let direct = (jobs + cabins + spot).filter { $0.destination == port }
         let through = jobs.filter { plan in
             guard let offer = plan.offer else { return false }
             return later.contains(offer.destination) && state.throughFreightIssue(offer, catalog: catalog) == nil
@@ -112,33 +113,68 @@ extension PlanSuggestions {
 extension VoyageDraft {
     /// Give a stop the work of one suggestion. Work for this stop's port
     /// becomes its job, party or spot load; a job for a later stop rides
-    /// through. Returns the planned work it replaces, named.
+    /// through with the goods its load needs. The stop keeps its limits,
+    /// ceilings, sale and wait; a party for the next shift lengthens the
+    /// wait. A charter never shares the cabin with a party. Returns every
+    /// planned item the pick replaces and every setting it changes, named,
+    /// for the captain's confirmation.
     mutating func assign(_ plan: LoadPlan, to key: Int, _ catalog: GameCatalog) throws -> [String] {
-        guard let stop = stop(key) else { throw CommandRejection(reason: .invalidState, message: "This stop is no longer on the plan.") }
-        var replaced: [String] = []
-        if let offer = plan.offer, offer.destination != stop.port {
-            try update(key) { leg in
-                if !leg.through.contains(where: { $0.id == offer.id }) { leg.through.append(offer) }
-            }
-            return replaced
+        guard let index = itinerary.index(of: key) else {
+            throw CommandRejection(reason: .invalidState, message: "This stop is no longer on the plan.")
         }
-        if plan.offer != nil, let old = stop.offer, old.id != plan.offer?.id { replaced.append(old.lane.name) }
-        if plan.cabin != nil, let old = stop.cabin, old != plan.cabin { replaced.append(old.partyLabel) }
-        _ = try keepingAllowedBackups { draft in
-            try draft.update(key) { leg in
-                leg.burn = plan.forecast.quote.burnProfile
-                if let offer = plan.offer { leg.offer = offer }
-                if let cabin = plan.cabin { leg.cabin = cabin }
-                for buy in plan.purchases {
-                    leg.purchases.removeAll { $0.item == buy.commodity }
-                    leg.purchases.append(PurchaseLimit(item: buy.commodity, quantity: buy.quantity, unitCeiling: VoyageItinerary.maximumQuantity))
-                }
-                if plan.offer == nil, plan.cabin == nil, !plan.purchases.isEmpty {
-                    leg.minimumSpotProceeds = leg.minimumSpotProceeds ?? 0
-                }
+        let stop = stops[index]
+        let from = itinerary.ports[index]
+        var leg = stop
+        var changes: [String] = []
+        let direct = plan.offer.map { $0.destination == stop.port } ?? true
+        if let offer = plan.offer {
+            if direct {
+                if let old = stop.offer, old.id != offer.id { changes.append("Replaces " + Self.jobName(old, catalog) + ".") }
+                leg.through.removeAll { $0.id == offer.id }
+                leg.offer = offer
+            } else if !leg.through.contains(where: { $0.id == offer.id }) {
+                leg.through.append(offer)
             }
-            return []
         }
-        return replaced
+        if let cabin = plan.cabin {
+            if let old = stop.cabin, old != cabin { changes.append("Replaces " + Self.partyName(old, catalog) + ".") }
+            leg.cabin = cabin
+        }
+        if let cabin = leg.cabin, let charter = leg.jobs.first(where: { $0.lane.exclusiveCabin }) {
+            let guest = charter.lane.passenger?.name ?? "A charter guest"
+            if plan.cabin != nil {
+                changes.append("Replaces \(Self.jobName(charter, catalog)): \(guest) charters the whole cabin.")
+                if leg.offer?.id == charter.id { leg.offer = nil }
+                leg.through.removeAll { $0.id == charter.id }
+            } else {
+                changes.append("Replaces \(Self.partyName(cabin, catalog)): \(guest) charters the whole cabin.")
+                leg.cabin = nil
+            }
+        }
+        for buy in plan.purchases {
+            let good = catalog.good(buy.commodity).lowercased()
+            if let at = leg.purchases.firstIndex(where: { $0.item == buy.commodity }) {
+                let was = leg.purchases[at].quantity
+                leg.purchases[at].quantity = was + buy.quantity
+                changes.append("Buys \(was + buy.quantity) × \(good) at \(catalog.portName(from)) instead of \(was), within the same unit ceiling.")
+            } else {
+                leg.purchases.append(PurchaseLimit(item: buy.commodity, quantity: buy.quantity, unitCeiling: VoyageItinerary.maximumQuantity))
+            }
+        }
+        if plan.offer == nil, plan.cabin == nil, !plan.purchases.isEmpty {
+            leg.minimumSpotProceeds = leg.minimumSpotProceeds ?? 0
+        }
+        let burn = plan.forecast.quote.burnProfile
+        if direct, burn != stop.burn {
+            leg.burn = burn
+            changes.append("The leg to \(catalog.portName(stop.port)) flies \(burn.rawValue.capitalized), as quoted, instead of \(stop.burn.rawValue.capitalized).")
+        }
+        if plan.cabin != nil, plan.waitSeconds > stop.waitSeconds {
+            leg.waitSeconds = plan.waitSeconds
+            changes.append("The ship waits \(GameTimeText.interval(plan.waitSeconds)) at \(catalog.portName(from)) for the party’s shift.")
+        }
+        let placed = leg
+        try keepingAllowedBackups { draft in try draft.update(key) { $0 = placed } }
+        return changes
     }
 }
