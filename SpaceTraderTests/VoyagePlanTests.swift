@@ -1046,8 +1046,13 @@ struct VoyagePlanTests {
         let selling = try #require(store.voyageDraft)
         let asked = try #require(store.proposeVoyage(PlannerIntent(otherPlan)))
         #expect(asked.kind == .destination && store.voyageDraft == selling)
-        #expect(VoyageChoiceText.message(asked, store.catalog).contains("keeps it where it is"))
-        #expect(VoyageChoiceText.message(asked, store.catalog).contains("Replacing drops the sale of all free cargo at \(store.catalog.portName(vesta))"))
+        // Said in a few lines: the kept sale, what Replace drops (the sale
+        // and the captain's retry and timing), and the refused option.
+        let short = VoyageChoiceText.message(asked, store.catalog)
+        #expect(VoyageChoiceText.saleOnly(asked) == .addFirst && short.split(separator: "\n").count <= 6, "\(short)")
+        #expect(short.contains("Your \(store.catalog.portName(vesta)) sale stays planned: all free cargo, at least \(40.credits)."))
+        #expect(short.contains("Replacing the plan drops the \(store.catalog.portName(vesta)) sale") && short.contains("leaving no earlier than"))
+        #expect(short.contains("Continuing to \(store.catalog.portName(other.offer.destination)) afterwards isn’t offered"), "\(short)")
 
         // Without a sale, settings carry over to the new port with no dialog.
         try #require(store.editVoyage { try $0.updateFirst { $0.minimumSpotProceeds = nil; $0.spareCargo = nil } }.wasAccepted)
@@ -1061,6 +1066,56 @@ struct VoyagePlanTests {
         } else {
             #expect(moved.first?.minimumSpotProceeds == nil)
         }
+    }
+
+    /// A bare plan that only sells, met by another port, is said in a few
+    /// lines from the choice's own outcomes: both prices when the same goods
+    /// can go to one buyer or the other; the kept sale when a party must
+    /// fly first. Every decision stays offered.
+    @Test func aSaleOnlyPlanMetByAnotherPortIsSaidInAFewLines() throws {
+        let store = try career()
+        let free = try #require(store.state.player.boardedShip?.freeCargo.filter { $0.value > 0 }.min { $0.key.rawValue < $1.key.rawValue })
+        let one = CargoDisposal(selling: [free.key: 1])
+        #expect(store.proposeVoyage(PlannerIntent(destination: vesta)) == nil)
+        try #require(store.editVoyage { try $0.updateFirst { $0.sell(one, floor: 37) } }.wasAccepted)
+        let planned = try #require(store.voyageDraft)
+        let goods = try #require(planned.first?.saleGoods(store.catalog))
+        func count(_ text: String, _ part: String) -> Int { text.components(separatedBy: part).count - 1 }
+
+        var resale = PlannerIntent(destination: mars)
+        resale.sale = .sellUnits(one)
+        let swap = try #require(store.proposeVoyage(resale))
+        #expect(VoyageChoiceText.saleOnly(swap) == .swap && store.voyageDraft == planned)
+        guard case .plan(let replaced?, _)? = swap.outcome(.replace) else { Issue.record("Replace is offered"); return }
+        let marsFloor = try #require(replaced.stops.first?.minimumSpotProceeds)
+        let text = VoyageChoiceText.message(swap, store.catalog)
+        let lines = text.split(separator: "\n")
+        #expect((3...6).contains(lines.count), "\(text)")
+        #expect(text.contains("Both buyers want the same \(goods)") && text.contains("only enough aboard for one sale"), "\(text)")
+        #expect(text.contains(37.credits) && (marsFloor == 0 ? text.contains("no minimum") : text.contains("minimum to \(marsFloor.credits)")), "\(text)")
+        #expect(text.contains("Nothing is sold now.") && count(text, goods) == 1)
+        #expect(!text.contains("never the old buyer") && !text.contains("Replacing drops the sale of"))
+        #expect(swap.options == [.keep, .replace] && Set(swap.unavailable.map(\.0)) == [.stopFirst, .stopAfter])
+
+        var request = PlannerIntent(destination: mars)
+        request.cabin = try party(store, to: mars, named: "Nell Ward")
+        let add = try #require(store.proposeVoyage(request))
+        #expect(VoyageChoiceText.saleOnly(add) == .addFirst && store.voyageDraft == planned)
+        let added = VoyageChoiceText.message(add, store.catalog)
+        #expect((2...6).contains(added.split(separator: "\n").count), "\(added)")
+        #expect(added.contains("Nell Ward boards here at \(store.catalog.portName(ceres)), so \(store.catalog.portName(mars)) comes first"), "\(added)")
+        #expect(added.contains("Your \(store.catalog.portName(vesta)) sale stays planned: \(goods), at least \(37.credits).") && count(added, goods) == 1)
+        #expect(added.contains("Replacing the plan drops the \(store.catalog.portName(vesta)) sale"), "\(added)")
+        #expect(add.options.contains(.stopFirst) && add.options.contains(.replace))
+        guard case .plan(let first?, _)? = add.outcome(.stopFirst) else { Issue.record("Stop first is offered"); return }
+        #expect(first.stops.map(\.port) == [mars, vesta] && first.stops[1].minimumSpotProceeds == 37)
+
+        // With a purchase as well, the plan isn't bare: the full message.
+        try #require(store.editVoyage { try $0.updateFirst {
+            $0.purchases = [PurchaseLimit(item: water, quantity: 1, unitCeiling: VoyageItinerary.maximumQuantity)]
+        } }.wasAccepted)
+        let full = try #require(store.proposeVoyage(resale))
+        #expect(VoyageChoiceText.saleOnly(full) == nil && VoyageChoiceText.message(full, store.catalog).contains("Replacing drops"))
     }
 
     /// A work-free plan's sale belongs to its buyer. Choosing another port
@@ -1083,8 +1138,8 @@ struct VoyagePlanTests {
             let choice = try #require(store.proposeVoyage(resale), "Never applied silently")
             #expect(choice.kind == .destination && store.voyageDraft == planned)
             let message = VoyageChoiceText.message(choice, store.catalog)
-            #expect(message.contains("can’t also be sold at \(store.catalog.portName(mars))") && message.contains("Replacing drops the sale of")
-                    && message.contains("never the old buyer’s") && !message.contains("keeps it where it is"), "\(message)")
+            #expect(message.contains("only enough aboard for one sale") && message.contains("Nothing is sold now."), "\(message)")
+            #expect(message.contains(floor > 0 ? "a \(floor.credits) minimum" : "no minimum"), "\(message)")
             // Keep (or closing the dialog) leaves everything alone.
             guard case .plan(let kept?, _)? = choice.outcome(.keep) else { Issue.record("Keep is offered"); return }
             #expect(kept == planned.itinerary)
