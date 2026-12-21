@@ -11,7 +11,7 @@ func surveySettlements() throws {
     let origin = GameContent.newCareer.initialState.currentTime.addingDays(10 * 365)
     let end = origin.addingDays(500 * 365)
     print("Three histories · 500 years each · annual stock and price samples · starter checks every 25 years")
-    print("Seed\tHistory\tOpening trips\tMule trips\tMule day\tReserve\tFunded jobs\tProfitable now\tDepart now\tWindows\tWait max days\tRescues\tNet/flight day\tSeats\tCeres seats\tMars seats\tMedian save B\tMax save B\tFinal save B\tCatch-up ms\tDry years\tBid/base range\tCeres tools\tMars ore\tShifts")
+    print("Seed\tHistory\tOpening trips\tMule trips\tMule day\tReserve\tFunded jobs\tProfitable now\tDepart now\tWindows\tWait max days\tRescues\tNet/flight day\tSeats\tCeres seats\tMars seats\tMedian save B\tMax save B\tFinal save B\tCatch-up ms\tDry years\tBid/base range\tCeres tools\tMars ore\tShifts\tPlant-fed years")
     for seed: UInt64 in [31, 812, 1] {
         var networks: Set<String> = []
         for visit in [SettlementVisit.prospect, .operating, .needle] {
@@ -46,17 +46,57 @@ func surveySettlements() throws {
             }
             let ms = Double(elapsed.components.seconds) * 1_000 + Double(elapsed.components.attoseconds) / 1e15
             let row = [String(seed), visit.rawValue, String(start), String(purchase.trips), String(purchase.days),
-                       String(purchase.cash)] + sample.fields(ms) + [String(tools), String(ore), profile.isEmpty ? "No expansion" : profile]
+                       String(purchase.cash)] + sample.fields(ms) +
+                [String(tools), String(ore), profile.isEmpty ? "No expansion" : profile, sample.plantFed]
             print(row.joined(separator: "\t"))
             try sample.validate()
         }
     }
 }
 
-private struct NetworkSample {
+/// Every listing's order book at one instant, read once so a classification
+/// never sees a different exchange from the one it was asked about.
+func exchangeBooks(_ state: GameState, catalog: GameCatalog) throws -> [StationID: [CommodityID: MarketPricing]] {
+    var books: [StationID: [CommodityID: MarketPricing]] = [:]
+    for (port, station) in catalog.stations {
+        for item in station.marketRules.keys { books[port, default: [:]][item] = try state.pricing(at: port, for: item, catalog: catalog) }
+    }
+    return books
+}
+
+/// Goods a port can make itself, read from the catalog whether or not the
+/// line runs today: authored output, economy recipes, workshops, and any
+/// settlement shift, project line or concession plant placed at the port.
+func localGoods(at port: StationID, in catalog: GameCatalog) -> Set<CommodityID> {
+    var goods = Set((catalog.stations[port]?.marketRules ?? [:]).filter { $0.value.productionMilliPerDay > 0 }.keys)
+    goods.formUnion(catalog.economyRecipes[port, default: []].map(\.output.item))
+    goods.formUnion(catalog.workshops.filter { $0.station == port }.map(\.recipe.output))
+    goods.formUnion(catalog.industries.filter { $0.station == port }.map(\.output))
+    goods.formUnion([catalog.settlements[port]?.recipe.output, catalog.projects[port]?.production.output].compactMap { $0 })
+    return goods
+}
+
+/// An empty listing is a drought unless every piece of evidence shows an
+/// import being worked by the port's own plant: the port has no way to make
+/// the good itself, the exchange still bids for deliveries, a captain could
+/// buy whole units at another port, and at the next midnight a recipe here
+/// consumes some of it with room left for its product. A stalled, blocked
+/// or unsupplied plant, or a good the port makes, is still a drought.
+func plantIntake(of item: CommodityID, at port: StationID, in state: GameState, catalog: GameCatalog,
+                 books: [StationID: [CommodityID: MarketPricing]]) throws -> EconomyModule.Recipe? {
+    guard let order = books[port]?[item], order.ask == nil, order.bid != nil, !localGoods(at: port, in: catalog).contains(item),
+          books.contains(where: { $0.key != port && $0.value[item]?.ask != nil }) else { return nil }
+    return try state.factories(at: port, catalog: catalog).first { $0.consumed(item) > 0 && !$0.storageLimited }?.recipe
+}
+
+struct NetworkSample {
     private let planner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
+    /// Empty annual samples with no working plant behind them, counted
+    /// since the listing last had a whole unit for sale. A plant-fed year
+    /// pauses the count but never clears it.
     private var dry: [String: Int] = [:]
-    private var drought = ""
+    private var fed: [String: (years: Int, label: String)] = [:]
+    private(set) var drought = ""
     private var longest = 0, full = 0, all = 0, funded = 0, profitable = 0, rescued = 0
     private var files = [Int]()
     private var low = Double.greatestFiniteMagnitude, high = 0.0, rates = 0.0
@@ -65,16 +105,28 @@ private struct NetworkSample {
     private var waits: [Int64] = []
     private var starts = 0
 
+    var plantFed: String {
+        fed.isEmpty ? "None" : fed.sorted { $0.key < $1.key }.map { "\($0.value.label) \($0.value.years)" }.joined(separator: "; ")
+    }
+
     mutating func visit(_ game: Playthrough, year: Int) throws {
         let state = game.state, catalog = game.catalog
+        let books = try exchangeBooks(state, catalog: catalog)
         for (port, station) in catalog.stations.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
             for (item, rule) in station.marketRules.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-                let order = try state.pricing(at: port, for: item, catalog: catalog)
+                guard let order = books[port]?[item] else { throw ProbeError.missingContent }
                 let key = port.rawValue + "/" + item.rawValue
-                dry[key] = order.ask == nil ? (dry[key] ?? 0) + 1 : 0
+                let name = "\(station.displayName) / \(catalog.commodities[item]?.displayName ?? item.rawValue)"
+                if order.ask != nil {
+                    dry[key] = 0
+                } else if let plant = try plantIntake(of: item, at: port, in: state, catalog: catalog, books: books) {
+                    fed[key] = ((fed[key]?.years ?? 0) + 1, name + " to " + plant.name)
+                } else {
+                    dry[key, default: 0] += 1
+                }
                 if let years = dry[key], years > longest {
                     longest = years
-                    drought = "\(station.displayName) / \(catalog.commodities[item]?.displayName ?? item.rawValue) through Y\(year)"
+                    drought = "\(name) through Y\(year)"
                 }
                 if let bid = order.bid {
                     let ratio = Double(bid) / Double(rule.basePrice)
@@ -141,7 +193,7 @@ private struct NetworkSample {
         guard full + waits.count == all, earningRoutes.count == starts, rescued == all, profitable * 5 >= all * 4, longest < 5, low > 0, high < 3,
               (files.max() ?? 0) < (files.first ?? 0) + 64 * 1_024 else {
             print("No departure", all - full - waits.count, "missing earnings", starts - earningRoutes.count, "no rescue", all - rescued,
-                  "empty exchanges", dry.filter { $0.value > 0 })
+                  "empty exchanges", dry.filter { $0.value > 0 }, "plant-fed", plantFed)
             throw ProbeError.inconsistentForecast
         }
     }
