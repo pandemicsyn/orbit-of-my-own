@@ -89,10 +89,35 @@ struct OrderDesk: View {
             }
             Button("Keep orders", role: .cancel) {}
         } message: {
-            Text(state.isTravelling
-                 ? "This flight and its signed delivery will finish. Spot sales and later departures will be cancelled."
-                 : "The ship stays here. No more purchases or flights will be made.")
+            Text(Self.cancelMessage(state, catalog))
         }
+    }
+
+    /// What cancelling leaves behind, named. A flight in progress still
+    /// lands and settles what is owed at that port; signed freight for a
+    /// later port rides on, stays owed there, and no order will carry it.
+    static func cancelMessage(_ state: GameState, _ catalog: GameCatalog) -> String {
+        guard let flight = state.activeJourney else {
+            return "The ship stays here. No more purchases or flights will be made."
+        }
+        let port = catalog.portName(flight.destination)
+        let held = state.consignments.filter { $0.ship == flight.ship }
+        var lines: [String] = []
+        let landing = held.filter { $0.destination == flight.destination }
+        if flight.manifest.contract != nil || !landing.isEmpty {
+            lines.append("This flight still lands at \(port) and delivers the work signed for \(port).")
+        } else {
+            lines.append("This flight still lands at \(port).")
+        }
+        let later = Dictionary(grouping: held.filter { $0.destination != flight.destination }, by: \.destination)
+        for (destination, lots) in later.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+            let units = lots.reduce(0) { $0 + $1.basis.quantity }
+            let goods = Set(lots.map { catalog.good($0.basis.commodity) }).sorted().joined(separator: ", ")
+            let due = lots.map(\.dueAt).min().map { " by " + GameTimeText.day($0) } ?? ""
+            lines.append("\(units) × \(goods) rides on to \(port) and is still owed at \(catalog.portName(destination))\(due). Cancelled orders won’t deliver it: plan that leg yourself.")
+        }
+        lines.append("Spot sales and later departures will be cancelled.")
+        return lines.joined(separator: " ")
     }
 
     private func header(width: CGFloat) -> some View {

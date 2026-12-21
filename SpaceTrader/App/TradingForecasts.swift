@@ -70,6 +70,27 @@ final class TradingForecasts {
         return quote
     }
 
+    private var variants: [(itinerary: VoyageItinerary, leg: PlanLeg?)] = []
+    /// The saved plan's first leg with one choice changed (a burn, a
+    /// timing, a job), quoted by the same engine walk as the plan itself.
+    /// Comparisons on Flight use these, so a figure beside a burn or job
+    /// is what approving the plan with that one change would fly.
+    func firstLeg(of itinerary: VoyageItinerary, changing change: (inout ItineraryStop) -> Void) -> PlanLeg? {
+        var next = itinerary
+        guard !next.stops.isEmpty, (try? next.update(at: 0, change)) != nil else { return nil }
+        return firstLeg(of: next)
+    }
+
+    /// The first leg of any variant of the plan, cached for this revision.
+    func firstLeg(of itinerary: VoyageItinerary) -> PlanLeg? {
+        if let lastQuote, lastQuote.itinerary == itinerary { return lastQuote.quote.stops.first.map(PlanLeg.init) }
+        if let found = variants.first(where: { $0.itinerary == itinerary }) { return found.leg }
+        let leg = state.itineraryQuote(itinerary, catalog: catalog, planner: planner).stops.first.map(PlanLeg.init)
+        if variants.count > 16 { variants.removeFirst() }
+        variants.append((itinerary, leg))
+        return leg
+    }
+
     /// Work to start a plan from this berth. Computed once per revision.
     private(set) lazy var suggestions = PlanSuggestions(
         loads: FreightDesk(state: state, catalog: catalog, planner: planner, windows: false).singleLoads(),
@@ -175,4 +196,68 @@ final class FlightProjections {
         forecasts.append((flight, offer, result))
         return result
     }
+}
+
+/// One stop's leg as the engine quotes it for the saved plan, frozen as
+/// plain figures so a preview can hold them while the dock clock runs.
+struct PlanLeg: Equatable {
+    let port: StationID
+    let burn: BurnProfile?
+    let departure: GameTime?
+    let arrival: GameTime?
+    let departsNow: Bool
+    /// Fuel the leg buys at the berth before it leaves, in credits.
+    let fuelCost: Int
+    let purchases: [ItineraryQuote.Price]
+    /// Fuel and goods together, against the plan's cap.
+    let spend: Int
+    let maximumSpend: Int?
+    /// Paid on arrival: direct job, signed through freight and fares.
+    let delivery: Int
+    let through: [ThroughDelivery]
+    let fares: Int
+    let spot: Int
+    let net: Int?
+    let ratePerDay: Double?
+    let cash: Int?
+    let fuelUsed: Int?
+    let arrivalFuel: Int?
+    /// Signed units still aboard after this arrival, owed further on.
+    let signedOnward: [CommodityID: Int]
+    let issue: String?
+    let waitsOnLimits: Bool
+
+    init(_ stop: ItineraryQuote.Stop) {
+        let projection = stop.projection
+        let receipt = projection?.receipt
+        port = stop.port
+        burn = stop.leg?.burn
+        departure = stop.departure
+        arrival = stop.arrival
+        departsNow = stop.departsNow
+        fuelCost = stop.limits?.fuelCost ?? projection?.fuelCost ?? 0
+        purchases = stop.limits?.purchases ?? []
+        spend = stop.limits?.spend ?? projection?.spend ?? 0
+        maximumSpend = stop.limits?.maximumSpend
+        delivery = receipt?.deliveryPayment ?? 0
+        through = receipt?.throughDeliveries ?? []
+        fares = receipt?.passengerFare ?? 0
+        spot = projection?.spotProceeds ?? 0
+        net = projection?.net
+        ratePerDay = projection.map(\.ratePerDay)
+        cash = stop.cash
+        fuelUsed = receipt?.journey.fuelCommitted
+        arrivalFuel = receipt?.journey.projectedArrivalFuel
+        signedOnward = stop.signedCargo
+        issue = stop.issue?.message
+        waitsOnLimits = stop.waitsOnLimits
+    }
+
+    var flightSeconds: Int64? {
+        guard let departure, let arrival else { return nil }
+        return arrival.elapsedSeconds - departure.elapsedSeconds
+    }
+
+    /// Nothing stops the leg from flying as quoted.
+    var flies: Bool { issue == nil && net != nil && !waitsOnLimits }
 }

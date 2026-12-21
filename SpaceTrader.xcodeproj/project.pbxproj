@@ -24,6 +24,7 @@
 		A000000000000000000002EF /* ShipArtTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000001EF /* ShipArtTests.swift */; };
 		D86B929B3493D36DEF6FDD7A /* NavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9A4F6146CB39192DA3491DE /* NavigationTests.swift */; };
 		5D1A0C0000000000000B0004 /* VoyagePlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D1A0C0000000000000A0004 /* VoyagePlanTests.swift */; };
+		5D1A0C0000000000000B0005 /* ItineraryFlightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D1A0C0000000000000A0005 /* ItineraryFlightTests.swift */; };
 		15EAC8A5A5DE47D1B29FFAF9 /* PortGuideTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97C99FC127684183A14913A8 /* PortGuideTests.swift */; };
 		43643539F6F84B80834E1D66 /* CaptainLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D418AFD37942C09B9A06F1 /* CaptainLibraryTests.swift */; };
 		A00000000000000000000266 /* PortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000166 /* PortTests.swift */; };
@@ -168,6 +169,7 @@
 		A000000000000000000001EF /* ShipArtTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShipArtTests.swift; sourceTree = "<group>"; };
 		B9A4F6146CB39192DA3491DE /* NavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationTests.swift; sourceTree = "<group>"; };
 		5D1A0C0000000000000A0004 /* VoyagePlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyagePlanTests.swift; sourceTree = "<group>"; };
+		5D1A0C0000000000000A0005 /* ItineraryFlightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItineraryFlightTests.swift; sourceTree = "<group>"; };
 		97C99FC127684183A14913A8 /* PortGuideTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortGuideTests.swift; sourceTree = "<group>"; };
 		E2D418AFD37942C09B9A06F1 /* CaptainLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptainLibraryTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000166 /* PortTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortTests.swift; sourceTree = "<group>"; };
@@ -352,6 +354,7 @@
 				A000000000000000000001EF /* ShipArtTests.swift */,
 				B9A4F6146CB39192DA3491DE /* NavigationTests.swift */,
 				5D1A0C0000000000000A0004 /* VoyagePlanTests.swift */,
+				5D1A0C0000000000000A0005 /* ItineraryFlightTests.swift */,
 				97C99FC127684183A14913A8 /* PortGuideTests.swift */,
 				E2D418AFD37942C09B9A06F1 /* CaptainLibraryTests.swift */,
 				D00000000000000000000105 /* SoundTests.swift */,
@@ -734,6 +737,7 @@
 				A000000000000000000002EF /* ShipArtTests.swift in Sources */,
 				D86B929B3493D36DEF6FDD7A /* NavigationTests.swift in Sources */,
 				5D1A0C0000000000000B0004 /* VoyagePlanTests.swift in Sources */,
+				5D1A0C0000000000000B0005 /* ItineraryFlightTests.swift in Sources */,
 				15EAC8A5A5DE47D1B29FFAF9 /* PortGuideTests.swift in Sources */,
 				43643539F6F84B80834E1D66 /* CaptainLibraryTests.swift in Sources */,
 				D00000000000000000000205 /* SoundTests.swift in Sources */,

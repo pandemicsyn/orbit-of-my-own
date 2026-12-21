@@ -381,7 +381,9 @@ struct MixedManifestTests {
         #expect(voyage.run.state.orders.latest?.credits == receipt.deliveryPayment)
         // The completion names both commitments the crossing settled.
         let done = try #require(voyage.run.state.orders.latest?.message)
-        #expect(done.contains("Job delivered · \(receipt.contractPayment) cr.") && done.contains("disembarked") && done.contains("Route complete."))
+        let bonus = receipt.contractPayment - voyage.job.lane.payment
+        let split = bonus > 0 ? " (\(voyage.job.lane.payment) base + \(bonus) bonus)" : ""
+        #expect(done.contains("Job delivered · \(voyage.job.lane.name) · \(receipt.contractPayment) cr\(split).") && done.contains("disembarked") && done.contains("Route complete."))
         #expect(voyage.run.state.ledger.paidTrips == 1 && voyage.run.state.ledger.combinedFlights == 1)
         #expect(voyage.run.state.orders.active == nil && voyage.run.state.isPaused)
     }

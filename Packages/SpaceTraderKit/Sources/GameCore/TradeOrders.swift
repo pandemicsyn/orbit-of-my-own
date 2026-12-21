@@ -298,9 +298,16 @@ extension ScheduledLeg {
         }
         if let cabin {
             // An ordinary job may share the flight. A charter guest may not.
-            guard offer?.lane.exclusiveCabin != true, latestDeparture <= cabin.closesAt,
-                  let hull = catalog.hulls[ship.hull] else {
-                throw CommandRejection(.offerUnavailable, "Check the cabin terms and boarding cutoff.")
+            if let offer, offer.lane.exclusiveCabin {
+                let guest = offer.lane.passenger?.name ?? "The charter guest"
+                throw CommandRejection(.offerUnavailable, "\(guest) has chartered the cabin on \(offer.lane.name). Fly public passengers on another leg.")
+            }
+            guard latestDeparture <= cabin.closesAt else {
+                let who = cabin.parties.map(\.lead.name).joined(separator: ", ")
+                throw CommandRejection(.offerUnavailable, "\(who.isEmpty ? "The party" : who) must board by \(cabin.closesAt.dayStamp). This leg may leave later.")
+            }
+            guard let hull = catalog.hulls[ship.hull] else {
+                throw CommandRejection(.incompatibleHull, "This ship can’t carry passengers.")
             }
             try cabin.check(on: hull, from: origin, to: destination, at: departure)
         }

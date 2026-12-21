@@ -119,6 +119,129 @@ private extension OrderTestRun {
         #expect(again.saved == locked)
     }
 
+    @Test func everyAcceptedEditIsOneARestoreAccepts() throws {
+        var game = try OrderTestRun.pipit()
+        // An empty itinerary is never stored: with no plan it changes nothing,
+        // over a plan it clears it.
+        let counter = game.state.planCounter
+        try game.send(.editVoyagePlan(VoyageItinerary(origin: ceres), ship: game.ship, revision: 0))
+        #expect(game.saved == nil && game.state.planCounter == counter)
+        game.reject(.departItinerary(VoyageItinerary(origin: ceres), ship: game.ship))
+        let plan = try game.gatePlan()
+        try game.save(plan)
+        try game.save(VoyageItinerary(origin: ceres))
+        #expect(game.saved == nil && game.state.planCounter == counter + 2)
+        #expect(try game.reloaded() == game.state)
+
+        // Backup payloads are bounded before any arithmetic.
+        var final = VoyageItinerary(origin: ceres)
+        try final.append(mars)
+        let buy = PurchaseLimit(item: water, quantity: 2, unitCeiling: 40)
+        let good = AlternateLoad(destination: vesta, purchase: buy, minimumProceeds: 10, minimumNet: 1)
+        for bad in [
+            AlternateLoad(destination: vesta, purchase: PurchaseLimit(item: water, quantity: 0, unitCeiling: 40), minimumProceeds: 10, minimumNet: 1),
+            AlternateLoad(destination: vesta, purchase: buy, minimumProceeds: -1, minimumNet: 1),
+            AlternateLoad(destination: vesta, purchase: buy, minimumProceeds: 10, minimumNet: Int.min),
+            AlternateLoad(destination: ceres, purchase: buy, minimumProceeds: 10, minimumNet: 1),
+        ] {
+            #expect(throws: CommandRejection.self) { try final.update(at: 0) { $0.response = .adaptive(bad) } }
+        }
+        try final.update(at: 0) { $0.response = .adaptive(good) }
+        try game.save(final)
+        #expect(try game.reloaded() == game.state)
+
+        // A party boards once on the whole itinerary.
+        let party = try game.party(to: mars)
+        var twice = VoyageItinerary(origin: ceres)
+        try twice.append(mars)
+        try twice.update(at: 0) { $0.cabin = party }
+        try twice.append(vesta)
+        #expect(throws: CommandRejection.self) { try twice.update(at: 1) { $0.cabin = party } }
+
+        // The revision counter never passes the bound a restore checks.
+        game.state.planCounter = Int.max - 2
+        let before = game.state
+        game.reject(.editVoyagePlan(plan, ship: game.ship, revision: game.revision))
+        #expect(game.state == before)
+    }
+
+    @Test func workSignedOutsideThePlanCantBeAuthoredAgain() throws {
+        var game = try OrderTestRun.pipit()
+        let job = try game.coolantJob()
+        var plan = VoyageItinerary(origin: ceres)
+        try plan.append(vesta)
+        try plan.update(at: 0) { $0.offer = job }
+        try game.save(plan)
+        // The captain signs the same job directly from the board.
+        try game.send(.buy(commodity: water, quantity: 4, station: ceres, ship: game.ship))
+        let quote = try planner.quote(destination: vesta, burnProfile: .economy, ship: game.ship, state: game.state, catalog: game.catalog)
+        if quote.fuelRequired > game.boarded.fuel {
+            try game.send(.refuel(units: quote.fuelRequired - game.boarded.fuel, station: ceres, ship: game.ship))
+        }
+        try game.send(.departVoyage(VoyageSelection(destination: vesta, burn: .express, offer: job), ship: game.ship))
+        // A different burn is not the authored leg: the plan is not consumed
+        // or locked, and it reloads for the captain to repair.
+        #expect(game.state.lockedStops(for: game.ship) == 0 && game.saved?.itinerary == plan)
+        try game.land()
+        #expect(game.saved?.itinerary == plan)
+        #expect(try game.reloaded() == game.state)
+        // Any edit that still authors the delivered job is refused.
+        var waited = plan
+        try waited.update(at: 0) { $0.waitSeconds = 86_400 }
+        game.reject(.editVoyagePlan(waited, ship: game.ship, revision: game.revision))
+        try game.save(nil)
+        #expect(game.saved == nil)
+    }
+
+    @Test func theOrdersLogNamesSignedWorkPaymentsAndWhatRemains() throws {
+        var game = try OrderTestRun.pipit()
+        let job = try game.coolantJob()
+        try game.save(try game.gatePlan())
+        // One approved leg: the departure names the job signed for Vesta,
+        // and the Mars arrival says one planned stop and the water remain.
+        try game.send(.approveVoyagePlan(ship: game.ship, legs: 1, revision: game.revision))
+        let departed = try #require(game.state.orders.entries.first { $0.kind == .departed }?.message)
+        #expect(departed.contains("Signed \(job.lane.name) for "))
+        try game.land()
+        let docked = try #require(game.state.orders.entries.first { $0.kind == .arrived }?.message)
+        #expect(docked.contains("Approved legs complete. 1 planned stop remains: "), "\(docked)")
+        #expect(docked.contains("Still signed aboard: "), "\(docked)")
+        #expect(!docked.contains("Route complete"))
+
+        // The whole plan approved: the Vesta arrival names the delivery
+        // with the payment the engine settled, and nothing remains.
+        var full = try OrderTestRun.pipit()
+        try full.save(try full.gatePlan())
+        try full.send(.approveVoyagePlan(ship: full.ship, legs: 2, revision: full.revision))
+        try full.land()
+        let stop = try #require(full.state.orders.entries.first { $0.kind == .arrived }?.message)
+        #expect(stop.contains("Docked. Leg 2/2 next."), "\(stop)")
+        try full.land()
+        let paid = try #require(full.state.ledger.lastVoyage(of: full.ship)?.throughDeliveries.first)
+        #expect(paid.offer.id == job.id && paid.payment > 0)
+        let done = try #require(full.state.orders.entries.first { $0.kind == .arrived }?.message)
+        let bonus = paid.payment - job.lane.payment
+        let split = bonus > 0 ? " (\(job.lane.payment) base + \(bonus) bonus)" : ""
+        #expect(done.contains("Signed freight delivered · \(job.lane.name) · \(paid.payment) cr\(split)."), "\(done)")
+        #expect(done.contains("Route complete. All 2 approved legs flown."), "\(done)")
+    }
+
+    @Test func aCharterConflictNamesTheGuest() throws {
+        let game = try OrderTestRun.pipit()
+        let charter = try #require(game.state.board.offers.first { $0.lane.exclusiveCabin })
+        let guest = try #require(charter.lane.passenger?.name)
+        let leg = ScheduledLeg(origin: ceres, destination: charter.destination, burn: .economy, departure: game.now,
+                               latestDeparture: game.now, offer: charter, cabin: try game.party(to: mars), maximumSpend: 0)
+        do {
+            try leg.check(for: game.boarded, catalog: game.catalog)
+            Issue.record("A charter shared its cabin.")
+        } catch let error as CommandRejection {
+            #expect(error.reason == .offerUnavailable)
+            #expect(error.message.contains(guest) && error.message.contains("chartered the cabin"), "\(error.message)")
+            #expect(!error.message.contains("boarding cutoff"))
+        }
+    }
+
     @Test func aSecondWindowsStaleEditOrLaunchIsRefused() throws {
         var game = try OrderTestRun.pipit()
         let plan = try game.gatePlan()

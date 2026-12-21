@@ -212,6 +212,16 @@ struct TransitView: View {
             ForEach(load.cargo, id: \.commodity) { item in
                 row("\(item.quantity) × \(store.catalog.good(item.commodity))", "\(item.cost.credits) cost")
             }
+            // Signed freight rides protected to its own buyer: paid here on
+            // its signed terms, or carried on and still owed further on.
+            ForEach(store.state.consignments.filter { $0.ship == journey.ship }) { lot in
+                let here = lot.destination == journey.destination
+                let pay = lot.offer.payout(at: journey.arrivesAt)
+                row("Signed · \(lot.basis.quantity) × \(store.catalog.good(lot.basis.commodity)) for \(store.catalog.portName(lot.destination))",
+                    here ? (pay > 0 ? PaymentText.paid(pay, base: lot.offer.lane.payment) + " here" : "Late · unpaid")
+                         : "Owed by " + GameTimeText.day(lot.dueAt))
+                    .accessibilityIdentifier("transit.signed")
+            }
             ForEach(load.forecastSales.filter { $0.kind == .spot }, id: \.basis.commodity) { sale in
                 row("Spot est. · \(sale.basis.quantity) × \(store.catalog.good(sale.basis.commodity))", sale.proceeds.credits)
             }

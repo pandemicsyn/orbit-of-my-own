@@ -236,6 +236,21 @@ extension VoyageReceipt {
     }
 }
 
+enum PaymentText {
+    /// A payment with its base and any bonus named apart, so a job posted
+    /// at 920 and paid 1035 never reads as two different prices.
+    static func paid(_ payment: Int, base: Int) -> String {
+        payment > base && base > 0 ? "\(payment.credits) (\(base.credits) base + \((payment - base).credits) bonus)" : payment.credits
+    }
+
+    /// What signed work still pays: its base, and the most it pays with
+    /// every bonus it can still reach after `now`.
+    static func owed(_ job: FreightOffer, now: GameTime) -> String {
+        let best = job.payout(at: now)
+        return best > job.lane.payment ? "\(job.lane.payment.credits) base · up to \(best.credits)" : "\(job.lane.payment.credits) base"
+    }
+}
+
 struct DeliveryMargin: Equatable {
     let seconds: Int64
 
@@ -267,6 +282,15 @@ struct MissionTiming {
         self.offer = offer
         arrival = GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)
         openAtDeparture = offer.isOpen(at: GameTime(elapsedSeconds: flight.departureElapsedSeconds))
+    }
+
+    /// The job on the saved plan's leg, timed as the engine quotes it.
+    init?(_ offer: FreightOffer?, leg: PlanLeg?) {
+        guard let offer, let leg, let arrival = leg.arrival, let departure = leg.departure,
+              offer.destination == leg.port else { return nil }
+        self.offer = offer
+        self.arrival = arrival
+        openAtDeparture = offer.isOpen(at: departure)
     }
 
     var margin: DeliveryMargin { DeliveryMargin(arriving: arrival, by: offer.dueAt) }

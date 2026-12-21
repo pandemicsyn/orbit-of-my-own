@@ -1,0 +1,368 @@
+import AppKit
+import Foundation
+import GameContent
+import GamePersistence
+import GameCore
+import OrbitalMechanics
+import SwiftUI
+import Testing
+@testable import SpaceTrader
+
+private struct StillClock: UnixWallClock {
+    func nowUnixSeconds() -> Int64 { 0 }
+}
+
+private final class SavedCareer: GameSaveRepository, @unchecked Sendable {
+    var saved: SaveEnvelope?
+    init(_ saved: SaveEnvelope? = nil) { self.saved = saved }
+    func load() throws -> SaveLoadResult { saved.map { .loaded($0) } ?? .missing }
+    func archiveRejectedSave() throws {}
+    func save(_ envelope: SaveEnvelope) throws { saved = envelope }
+}
+
+private let ceres = StationID(rawValue: "station.ceres-mining-one")
+private let mars = StationID(rawValue: "station.mars-arcadia-exchange")
+private let vesta = StationID(rawValue: "station.vesta-quiet-works")
+private let water = CommodityID(rawValue: "commodity.water")
+private let machinery = CommodityID(rawValue: "commodity.machinery")
+
+/// Flight, Arrival, Market and Orders read the one saved itinerary. Seed
+/// 31: a Pipit at Ceres on day 12 with 2 water and 1 machinery, Quiet
+/// Works' six-water job to Vesta, Nell Ward for Mars and Rafi Haddad for
+/// Vesta at the gate.
+@MainActor
+struct ItineraryFlightTests {
+    private func career(repository: SavedCareer? = nil) throws -> GameStore {
+        var scenario = GameContent.newCareer
+        scenario.initialState.worldSeed = 31
+        let store = GameStore(scenario: scenario, repository: repository, clock: StillClock(),
+                              gameSecondsPerRealSecond: 1, uptime: { 1_000 })
+        if store.needsLicense {
+            var license = try #require(store.catalog.registry?.draft())
+            license.origin = .ownName
+            try #require(store.send(.signLicense(license)).wasAccepted)
+        }
+        return store
+    }
+
+    private func coolant(_ store: GameStore) throws -> (offer: FreightOffer, plan: LoadPlan) {
+        let preview = try #require(store.forecasts.jobs.first { $0.offer.id.hasPrefix("board:quiet.coolant") })
+        return (preview.offer, try #require(preview.best))
+    }
+
+    private func party(_ store: GameStore, to port: StationID, named name: String) throws -> CabinReservation {
+        let gate = try #require(store.state.passengerOffers(catalog: store.catalog).first { $0.id == port })
+        let party = try #require(gate.parties.first { $0.lead.name == name })
+        return try #require(gate.reserving([party.id]))
+    }
+
+    private func authorize(_ store: GameStore, _ kind: PlanAuthorization.Kind) throws -> PlanAuthorization {
+        try store.planAuthorization(kind).get()
+    }
+
+    private func land(_ store: GameStore) throws {
+        let flight = try #require(store.state.activeJourney)
+        try #require(store.send(.advanceTime(to: flight.arrivesAt)).wasAccepted)
+    }
+
+    /// Jobs → Load, buy the water, then Nell for Mars, stopping there first:
+    /// the Vesta job signs at Ceres and rides through Mars.
+    private func gatePlan(_ store: GameStore) throws -> FreightOffer {
+        let ship = try #require(store.state.player.activeShip)
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        try #require(store.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
+        var request = PlannerIntent(destination: mars)
+        request.cabin = try party(store, to: mars, named: "Nell Ward")
+        let choice = try #require(store.proposeVoyage(request))
+        #expect(store.resolveVoyage(choice, .stopFirst) == .done)
+        #expect(store.voyageDraft?.ports == [mars, vesta])
+        return job.offer
+    }
+
+    /// Approve the first leg and land at the Mars layover with the water
+    /// signed for Vesta.
+    private func layover(_ store: GameStore) throws -> FreightOffer {
+        let job = try gatePlan(store)
+        try #require(store.approvePlan(try authorize(store, .approve(legs: 1))).wasAccepted)
+        try land(store)
+        if store.state.isPaused { try #require(store.send(.setPaused(false)).wasAccepted) }
+        #expect(store.state.player.currentStation == mars && store.voyageDraft?.ports == [vesta])
+        return job
+    }
+
+    /// Flight in a real window, so it appears and runs its first pass.
+    private func openFlight(_ store: GameStore) -> (NSWindow, NSHostingView<some View>) {
+        let navigation = GameNavigation()
+        navigation.reconcile(NavigationContext(store))
+        let view = TransferPlannerView(store: store, navigation: navigation, returnTo: "Jobs") {}
+            .frame(width: 1_140, height: 780).environment(\.colorScheme, .dark)
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1_140, height: 780), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        host.layoutSubtreeIfNeeded()
+        return (window, host)
+    }
+
+    // MARK: Clearing stays cleared
+
+    /// Clear plan never comes back as another route: Flight offers a
+    /// suggestion and saves nothing, and the save reloads with no plan.
+    @Test func aClearedPlanStaysClearedThroughFlightAndReload() throws {
+        let repository = SavedCareer()
+        let store = try career(repository: repository)
+        let ship = try #require(store.state.player.activeShip)
+        _ = try gatePlan(store)
+        let revision = try #require(store.state.voyagePlan(for: ship)?.revision)
+        try #require(store.send(.editVoyagePlan(nil, ship: ship, revision: revision)).wasAccepted)
+        #expect(store.voyageDraft == nil)
+        let cleared = store.state
+
+        let (window, host) = openFlight(store)
+        defer { window.close() }
+        #expect(store.voyageDraft == nil && store.state.voyagePlans == cleared.voyagePlans, "Opening Flight saved nothing")
+
+        let reopened = try career(repository: SavedCareer(repository.saved))
+        #expect(reopened.voyageDraft == nil)
+        #expect(reopened.state.voyagePlan(for: ship) == nil)
+    }
+
+    // MARK: The Mars layover
+
+    /// At Mars the 6 water are signed for Vesta: never free, never for
+    /// sale, named in the arrival and still owed when the captain detours.
+    @Test func theMarsLayoverNamesTheSignedWaterEverywhere() throws {
+        let store = try career()
+        let job = try gatePlan(store)
+        try #require(store.approvePlan(try authorize(store, .approve(legs: 1))).wasAccepted)
+
+        // Cancelling in flight: the water rides on to Mars and stays owed.
+        let cancel = OrderDesk.cancelMessage(store.state, store.catalog)
+        #expect(cancel.contains("6 × Water rides on to Mars") && cancel.contains("still owed at Vesta"), "\(cancel)")
+        #expect(!cancel.contains("will finish"))
+
+        try land(store)
+        if store.state.isPaused { try #require(store.send(.setPaused(false)).wasAccepted) }
+        let hull = try #require(store.state.player.boardedShip)
+        #expect(hull.cargo[water] == 6 && hull.freeCargo[water] == nil && hull.freeCargo[machinery] == 1)
+        let report = try #require(ArrivalReport(state: store.state, catalog: store.catalog))
+        #expect(report.owed.map(\.offer) == [job] && report.owed.first?.destination == vesta)
+        #expect(report.free[water] == nil, "Signed water is never listed as free cargo")
+        #expect(!report.bids.contains { $0.basis.commodity == water }, "Signed water is never bid on")
+        #expect(PaymentText.owed(job, now: store.state.currentTime).contains("base"))
+
+        // Picking Ceres on the chart asks first and keeps Vesta.
+        let draft = try #require(store.voyageDraft)
+        let detour = try #require(FlightDetour(to: ceres, from: draft, state: store.state, catalog: store.catalog))
+        #expect(detour.detour?.ports == [ceres, vesta])
+        #expect(detour.message.contains("signed for Vesta stays aboard and is still owed there"), "\(detour.message)")
+        #expect(detour.keepLabel == "Ceres, then Vesta" && store.voyageDraft == draft, "Asking saves nothing")
+        try #require(store.saveVoyage(try #require(detour.detour)).wasAccepted)
+        #expect(store.voyageDraft?.ports == [ceres, vesta])
+
+        // A plan that no longer reaches Vesta offers Vesta back.
+        try #require(store.editVoyage { _ = try $0.itinerary.remove(at: 1) }.wasAccepted)
+        #expect(FlightDetour.unreached(store.state, plan: store.voyageDraft) == [vesta])
+        try #require(store.editVoyage { try FlightDetour.addOwed(to: &$0, state: store.state) }.wasAccepted)
+        #expect(store.voyageDraft?.ports == [ceres, vesta])
+        #expect(FlightDetour.unreached(store.state, plan: store.voyageDraft).isEmpty)
+    }
+
+    /// A short tank never blocks Fly or Approve: the plan buys its fuel.
+    @Test func aShortTankIsNoReasonNotToFly() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        var short = try store.transferPlanner.quote(destination: vesta, burnProfile: .economy, ship: ship,
+                                                    state: store.state, catalog: store.catalog)
+        short.feasibility = .insufficientCurrentFuel
+        #expect(TransferPlannerView.unavailableReason(short, planned: true) == nil)
+        short.feasibility = .exceedsTankCapacity
+        #expect(TransferPlannerView.unavailableReason(short, planned: true) != nil)
+        #expect(TransferPlannerView.unavailableReason(nil, planned: false) == nil, "No plan, no blocker")
+    }
+
+    // MARK: One projection
+
+    /// Flight's burn cards and readout are the plan's own leg: the figures
+    /// the Fly button authorizes, and, for another burn, exactly the plan
+    /// with that burn saved.
+    @Test func flightShowsThePlansOwnLegOnEveryBurn() throws {
+        let store = try career()
+        let job = try gatePlan(store)
+        let review = try #require(store.voyageReview())
+        let shown = try #require(review.quote.stops.first.map(PlanLeg.init))
+        let fly = try authorize(store, .fly)
+        #expect(shown.fuelCost == fly.legs[0].fuelCost && shown.spend == fly.legs[0].spend)
+        #expect(shown.signedOnward[water] == 6, "The water is still signed aboard at Mars")
+        #expect(shown.flies && shown.departure == review.quote.stops.first?.departure)
+
+        let draft = try #require(store.voyageDraft)
+        let other: BurnProfile = draft.burn == .express ? .economy : .express
+        let compared = try #require(store.forecasts.firstLeg(of: draft.itinerary) { $0.burn = other })
+        try #require(store.editVoyage { try $0.updateFirst { $0.burn = other } }.wasAccepted)
+        let saved = try #require(store.voyageReview()?.quote.stops.first.map(PlanLeg.init))
+        #expect(compared == saved, "A compared burn is the plan with that burn")
+        #expect(compared.burn == other && compared.arrival != shown.arrival)
+
+        // The Vesta stop pays the signed job once, base and bonus named.
+        let last = try #require(store.voyageReview()?.quote.stops.last.map(PlanLeg.init))
+        let paid = try #require(last.through.first { $0.offer == job })
+        let label = PaymentText.paid(paid.payment, base: job.lane.payment)
+        #expect(paid.payment > job.lane.payment ? label.contains("base") && label.contains("bonus") : label == paid.payment.credits)
+    }
+
+    enum GatePath: String, CaseIterable { case byHand, approveFirstThenReload, approveAll }
+
+    /// Ceres job, then Nell for Mars with Stop first, flown three ways: by
+    /// hand, approving the first leg and reloading at the layover, or
+    /// approving both. Each pays Nell's 595 at Mars and the job's 1035 once
+    /// at Vesta on day 72.56, ending on 3,413 cr, and every log names it.
+    @Test(arguments: GatePath.allCases)
+    func everyGatePathPaysOnceAndSaysWhatRemains(_ path: GatePath) throws {
+        let repository = SavedCareer()
+        var store = try career(repository: repository)
+        let job = try gatePlan(store)
+        switch path {
+        case .byHand:
+            try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
+            try land(store)
+        case .approveFirstThenReload, .approveAll:
+            let legs = path == .approveAll ? 2 : 1
+            try #require(store.approvePlan(try authorize(store, .approve(legs: legs))).wasAccepted)
+            try land(store)
+        }
+        let atMars = try #require(store.state.ledger.voyages.first { $0.journey.destination == mars })
+        #expect(atMars.passengerFare == 595 && atMars.throughPayment == 0)
+        if path != .approveAll {
+            if path == .approveFirstThenReload {
+                let log = try #require(store.state.orders.entries.first { $0.kind == .arrived }?.message)
+                #expect(log.contains("Approved legs complete. 1 planned stop remains: Vesta"), "\(log)")
+                #expect(log.contains("Still signed aboard: \(job.lane.name) for Vesta"), "\(log)")
+                let ship = try #require(store.state.player.activeShip)
+                let saved = try #require(store.state.voyagePlan(for: ship))
+                store = try career(repository: SavedCareer(repository.saved))
+                #expect(store.state.voyagePlan(for: ship) == saved, "The layover's plan reloads as it was")
+            }
+            if store.state.isPaused { try #require(store.send(.setPaused(false)).wasAccepted) }
+            #expect(store.voyageDraft?.ports == [vesta])
+            try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
+        }
+        try land(store)
+        let paid = store.state.ledger.voyages.filter { $0.throughPayment > 0 }
+        #expect(paid.count == 1 && paid.first?.throughPayment == 1_035 && paid.first?.journey.destination == vesta)
+        let landed = try #require(paid.first?.journey.arrivesAt)
+        #expect(abs(Double(landed.elapsedSeconds) / 86_400 - 72.56) < 0.01, "Day \(Double(landed.elapsedSeconds) / 86_400)")
+        #expect(store.state.player.credits == 3_413)
+        #expect(store.state.player.boardedShip?.consignments.isEmpty == true && store.voyageDraft == nil)
+        if path == .approveAll {
+            let log = try #require(store.state.orders.entries.first { $0.kind == .arrived }?.message)
+            #expect(log.contains("Signed freight delivered · \(job.lane.name) · 1035 cr") && log.contains("Route complete"), "\(log)")
+        }
+    }
+
+    // MARK: Ported from the original itinerary desks
+
+    /// Looking at Mars with the loaded Vesta job asks first; it never
+    /// replaces the plan or needs a detour (nothing is signed yet).
+    @Test func lookingAtMarsNeverWipesTheLoadedVestaJob() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let job = try coolant(store)
+        try #require(store.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
+        let wallet = store.state.player.credits
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        let planned = try #require(store.voyageDraft)
+        #expect(planned.first?.offer == job.offer && planned.goods.isEmpty, "Cargo already bought is never proposed again")
+        #expect(FlightDetour(to: mars, from: planned, state: store.state, catalog: store.catalog) == nil)
+        let choice = try #require(store.proposeVoyage(PlannerIntent(destination: mars)))
+        #expect(choice.kind == .destination)
+        #expect(store.voyageDraft == planned && store.state.player.credits == wallet && store.state.activeJourney == nil)
+    }
+
+    /// A hand flight that did not carry the plan's job leaves the plan for
+    /// the captain to review at the new port.
+    @Test func aFlightWithoutThePlannedJobLeavesThePlanForReview() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        try #require(store.editVoyage { draft in
+            try draft.updateFirst { $0.purchases.removeAll() }
+            try draft.extend(mars)
+        }.wasAccepted)
+        let planned = try #require(store.voyageDraft)
+        let quote = try store.transferPlanner.quote(destination: vesta, burnProfile: planned.burn, ship: ship,
+                                                    state: store.state, catalog: store.catalog)
+        let fuel = try #require(store.state.player.boardedShip?.fuel)
+        if quote.fuelRequired > fuel {
+            try #require(store.send(.refuel(units: quote.fuelRequired - fuel, station: ceres, ship: ship)).wasAccepted)
+        }
+        try #require(store.send(.depart(destination: vesta, burnProfile: planned.burn, ship: ship)).wasAccepted)
+        #expect(store.voyageDraft?.itinerary == planned.itinerary, "An unrelated flight never consumes the plan")
+        try land(store)
+        #expect(store.voyageDraft?.itinerary == planned.itinerary)
+        let review = try #require(store.voyageReview())
+        #expect(review.elsewhere && review.blocked)
+    }
+
+    /// Signing the planned job and flying its leg by hand moves the plan on
+    /// past that leg only.
+    @Test func signingTheDirectFlightConsumesOnlyThatLeg() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let job = try coolant(store)
+        try #require(store.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        try #require(store.editVoyage { try $0.extend(mars) }.wasAccepted)
+        let burn = try #require(store.voyageDraft?.burn)
+        let quote = try store.transferPlanner.quote(destination: vesta, burnProfile: burn, ship: ship,
+                                                    state: store.state, catalog: store.catalog)
+        if let fuel = store.state.player.boardedShip?.fuel, quote.fuelRequired > fuel {
+            try #require(store.send(.refuel(units: quote.fuelRequired - fuel, station: ceres, ship: ship)).wasAccepted)
+        }
+        try #require(store.send(.signAndDepart(offer: job.offer.id, burnProfile: burn, ship: ship)).wasAccepted)
+        try land(store)
+        let next = try #require(store.voyageDraft)
+        #expect(next.origin == vesta && next.ports == [mars] && next.jobs.isEmpty)
+        #expect(store.voyageReview()?.blocked == false)
+    }
+
+    /// Rafi and the Vesta job share one Express crossing straight from
+    /// Ceres. Planning spends nothing; the landing pays each once.
+    @Test func directRafiAndTheVestaJobFlyOneCrossingAndPayEachOnce() throws {
+        let store = try career()
+        let job = try coolant(store)
+        let cash = store.state.player.credits
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        let rafi = try party(store, to: vesta, named: "Rafi Haddad")
+        var request = PlannerIntent(destination: vesta)
+        request.cabin = rafi
+        #expect(store.proposeVoyage(request) == nil, "Job and traveler share the Vesta stop")
+        try #require(store.editVoyage { try $0.updateFirst { $0.burn = .express } }.wasAccepted)
+        #expect(store.state.player.credits == cash, "Planning spends nothing")
+        let review = try #require(store.voyageReview())
+        #expect(!review.blocked)
+        let leg = try #require(review.quote.stops.first.map(PlanLeg.init))
+        let fly = try authorize(store, .fly)
+        #expect(fly.legs.count == 1 && fly.legs[0].burn == .express && fly.legs[0].jobs == [job.offer.id])
+        #expect(fly.legs[0].parties == rafi.partyIDs && fly.legs[0].spend == leg.spend)
+        try #require(store.flyPlan(fly).wasAccepted)
+        let journey = try #require(store.state.activeJourney)
+        #expect(journey.burnProfile == .express && journey.arrivesAt == leg.arrival)
+        #expect(journey.manifest.contract?.id == job.offer.id && journey.manifest.passengers?.booking == rafi)
+        try land(store)
+        let receipt = try #require(store.state.ledger.latest)
+        #expect(receipt.deliveredContract && receipt.passengerFare > 0 && receipt.deliveryPayment == leg.delivery)
+        #expect(store.voyageDraft == nil, "The flown leg was the whole plan")
+    }
+
+    @Test func paymentsNameTheirBaseAndBonus() {
+        #expect(PaymentText.paid(1_035, base: 920) == "\(1_035.credits) (\(920.credits) base + \(115.credits) bonus)")
+        #expect(PaymentText.paid(920, base: 920) == 920.credits)
+    }
+}

@@ -218,11 +218,21 @@ public struct VoyageItinerary: Codable, Equatable, Sendable {
                 guard (1...30).contains(days) else {
                     throw CommandRejection(.invalidState, "Allow between one and thirty days for a retry.")
                 }
-            case .adaptive:
+            case .adaptive(let load):
                 guard index == list.count - 1, stop.through.isEmpty, stop.cabin == nil, stop.offer?.lane.passenger == nil else {
                     throw CommandRejection(.invalidState, "Only the final stop can divert, without signed or passenger work.")
                 }
+                guard (1...bound).contains(load.purchase.quantity), (0...bound).contains(load.purchase.unitCeiling),
+                      (0...bound).contains(load.minimumProceeds), (-bound...bound).contains(load.minimumNet),
+                      load.destination != ports[index] else {
+                    throw CommandRejection(.invalidQuantity, "The backup load's destination, quantity and limits must be in range.")
+                }
             }
+        }
+        // A party boards once: never twice on one booking or on two stops.
+        let parties = list.compactMap(\.cabin).flatMap { $0.parties.map(\.id) }
+        guard Set(parties).count == parties.count, list.allSatisfy({ $0.cabin.map { !$0.parties.isEmpty } ?? true }) else {
+            throw CommandRejection(.invalidState, "Each passenger party boards once on the itinerary.")
         }
     }
 }
@@ -555,6 +565,15 @@ extension GameTime {
     var dayStamp: String { "day \(elapsedSeconds / CoreLoopCommandHandler.gameDaySeconds)" }
 }
 
+extension ItineraryStop {
+    /// Whether an approved leg is this stop as authored: its port, burn
+    /// and work. A route that only shares a destination is not.
+    func authored(_ leg: ScheduledLeg) -> Bool {
+        port == leg.destination && burn == leg.burn && offer?.id == leg.offer?.id
+            && cabin?.partyIDs == leg.cabin?.partyIDs && through.map(\.id) == leg.through.map(\.id)
+    }
+}
+
 extension GameState {
     public func voyagePlan(for ship: ShipID) -> VoyagePlan? { voyagePlans.first { $0.ship == ship } }
 
@@ -565,12 +584,14 @@ extension GameState {
         let stops = plan.itinerary.stops
         var count = 0
         if let flight = activeJourney, flight.ship == ship, flight.origin == plan.itinerary.origin,
-           stops.first?.port == flight.destination { count = 1 }
+           let first = stops.first, first.port == flight.destination, flight.burnProfile == first.burn,
+           flight.manifest.contract?.id == first.offer?.id,
+           flight.manifest.passengers?.booking.partyIDs == first.cabin?.partyIDs { count = 1 }
         if let run = orders.active, run.ship == ship, run.followsPlan == true, case .route(let legs) = run.instruction,
            legs.indices.contains(run.index) {
             let ahead = Array(legs[run.index...])
             if ahead.first?.origin == plan.itinerary.origin, stops.count >= ahead.count,
-               zip(stops, ahead).allSatisfy({ $0.port == $1.destination }) { count = max(count, ahead.count) }
+               zip(stops, ahead).allSatisfy({ $0.authored($1) }) { count = max(count, ahead.count) }
         }
         return count
     }
@@ -607,6 +628,7 @@ extension GameState {
             throw CommandRejection(.staleQuote, "This plan changed in another window or after a flight. Nothing was saved. Review it again.")
         }
         let locked = lockedStops(for: ship)
+        let itinerary = itinerary.flatMap { $0.stops.isEmpty ? nil : $0 }
         if let itinerary {
             if locked > 0 {
                 guard let current, current.itinerary.origin == itinerary.origin, itinerary.stops.count >= locked,
@@ -624,8 +646,10 @@ extension GameState {
             guard locked == 0 else {
                 throw CommandRejection(.invalidState, "Orders are flying this plan. Cancel them before clearing it.")
             }
-            voyagePlans.removeAll { $0.ship == ship }
-            planCounter += 1
+            if current != nil {
+                planCounter = try nextPlanRevision()
+                voyagePlans.removeAll { $0.ship == ship }
+            }
         }
         return .voyagePlanSaved(ship: ship, revision: voyagePlan(for: ship)?.revision ?? 0)
     }
@@ -633,8 +657,8 @@ extension GameState {
     /// Store a plan with a new revision after the same checks a restore runs.
     mutating func storeVoyagePlan(_ itinerary: VoyageItinerary, ship: ShipID, catalog: GameCatalog) throws {
         try checkPlan(itinerary, catalog: catalog)
-        guard planCounter < Int.max - 1 else { throw CommandRejection.arithmetic }
-        planCounter += 1
+        try checkWork(itinerary, ship: ship, locked: lockedStops(for: ship))
+        planCounter = try nextPlanRevision()
         let plan = VoyagePlan(ship: ship, itinerary: itinerary, revision: planCounter, drafted: currentTime)
         voyagePlans = voyagePlans.filter { $0.ship != ship } + [plan]
     }
@@ -646,8 +670,12 @@ extension GameState {
     mutating func advanceVoyagePlan(after journey: ActiveJourney) {
         guard let index = voyagePlans.firstIndex(where: { $0.ship == journey.ship }) else { return }
         let plan = voyagePlans[index]
+        guard let revision = try? nextPlanRevision() else { return }
+        // Only the leg as authored: same ports, burn and work. Another
+        // flight to the same port leaves the plan for the captain.
         guard let first = plan.itinerary.stops.first, plan.itinerary.origin == journey.origin,
-              first.port == journey.destination, journey.manifest.contract?.id == first.offer?.id,
+              first.port == journey.destination, journey.burnProfile == first.burn,
+              journey.manifest.contract?.id == first.offer?.id,
               journey.manifest.passengers?.booking.partyIDs == first.cabin?.partyIDs else { return }
         let signed = Set((player.ownedShips[journey.ship]?.consignments ?? []).map(\.id))
             .union(consignmentOutcomes.filter { $0.ship == journey.ship && $0.at >= journey.departedAt }.map(\.id))
@@ -655,12 +683,11 @@ extension GameState {
         guard first.through.allSatisfy({ signed.contains(Consignment.id(for: $0)) }) else { return }
         var next = plan.itinerary
         guard (try? next.reorigin(journey.destination, dropping: 1)) != nil else { return }
+        planCounter = revision
         if next.stops.isEmpty {
             voyagePlans.remove(at: index)
-            planCounter += 1
         } else {
-            planCounter += 1
-            voyagePlans[index] = VoyagePlan(ship: plan.ship, itinerary: next, revision: planCounter, drafted: currentTime)
+            voyagePlans[index] = VoyagePlan(ship: plan.ship, itinerary: next, revision: revision, drafted: currentTime)
         }
     }
 
@@ -669,7 +696,7 @@ extension GameState {
     /// work, limits and stops stay as the captain set them.
     mutating func absorbPurchase(_ item: CommodityID, _ quantity: Int, at station: StationID, ship: ShipID) {
         guard quantity > 0, let index = voyagePlans.firstIndex(where: { $0.ship == ship }), lockedStops(for: ship) == 0,
-              planCounter < Int.max - 1 else { return }
+              let revision = try? nextPlanRevision() else { return }
         var itinerary = voyagePlans[index].itinerary
         guard itinerary.origin == station, let first = itinerary.stops.first,
               let slot = first.purchases.firstIndex(where: { $0.item == item }) else { return }
@@ -677,8 +704,26 @@ extension GameState {
             let left = stop.purchases[slot].quantity - min(quantity, stop.purchases[slot].quantity)
             if left > 0 { stop.purchases[slot].quantity = left } else { stop.purchases.remove(at: slot) }
         })) != nil else { return }
-        planCounter += 1
-        voyagePlans[index] = VoyagePlan(ship: ship, itinerary: itinerary, revision: planCounter, drafted: currentTime)
+        planCounter = revision
+        voyagePlans[index] = VoyagePlan(ship: ship, itinerary: itinerary, revision: revision, drafted: currentTime)
+    }
+
+    /// The next plan revision, kept inside the bound a restore accepts.
+    func nextPlanRevision() throws -> Int {
+        guard planCounter >= 0, planCounter < Int.max - 2 else { throw CommandRejection.arithmetic }
+        return planCounter + 1
+    }
+
+    /// Editable stops never author work already signed, delivered or
+    /// closed: a plan can't authorize a second signature. Stops in flight
+    /// or approved as orders carry their own, signed at departure.
+    func checkWork(_ itinerary: VoyageItinerary, ship: ShipID, locked: Int) throws {
+        let taken = Set(consignments.map(\.id)).union(consignmentOutcomes.map(\.id))
+        for stop in itinerary.stops.dropFirst(locked) {
+            for job in [stop.offer].compactMap({ $0 }) + stop.through where taken.contains(Consignment.id(for: job)) {
+                throw CommandRejection(.offerUnavailable, "\(job.lane.name) is already signed or closed. Remove it from the plan.")
+            }
+        }
     }
 
     /// Bounds and structure only: today's catalog lists are checked when
@@ -686,6 +731,9 @@ extension GameState {
     func checkPlan(_ itinerary: VoyageItinerary, catalog: GameCatalog) throws {
         let invalid = CommandRejection(.invalidState, "A saved itinerary is malformed.")
         try itinerary.validate()
+        // An empty plan is no plan: it is cleared, never stored, so every
+        // accepted edit is one a restore accepts too.
+        guard !itinerary.stops.isEmpty else { throw CommandRejection(.invalidState, "Add a stop, or clear the plan.") }
         guard itinerary.ports.allSatisfy({ catalog.stations[$0] != nil }),
               (itinerary.readyAt ?? .zero) <= currentTime.addingDays(TradeInstruction.maximumRouteDays) else { throw invalid }
         for stop in itinerary.stops {
@@ -709,6 +757,8 @@ extension GameState {
         for plan in plans {
             guard player.ownedShips[plan.ship] != nil, plan.revision > 0, plan.revision <= planCounter,
                   plan.drafted >= .zero, plan.drafted <= currentTime, !plan.itinerary.stops.isEmpty else { throw invalid }
+            // Work signed elsewhere since the plan was saved stays on it for
+            // the captain to remove: the next edit or departure refuses it.
             try checkPlan(plan.itinerary, catalog: catalog)
         }
     }

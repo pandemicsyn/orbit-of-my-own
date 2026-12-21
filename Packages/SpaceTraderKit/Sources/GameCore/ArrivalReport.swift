@@ -14,6 +14,11 @@ public struct ArrivalReport: Equatable, Sendable, Identifiable {
     public let aboard: Int
     /// Units from this arrival still signed to a buyer at another port.
     public let signedAboard: Int
+    /// Free units from this arrival still aboard, by good.
+    public let free: [CommodityID: Int]
+    /// Every signed job still aboard this hull: protected cargo owed at a
+    /// later port, never offered for sale here.
+    public let owed: [Consignment]
     public var offered: Int { bids.reduce(0) { $0 + $1.basis.quantity } }
     public var bidTotal: Int { Int(clamping: bids.reduce(Int128(0)) { $0 + Int128($1.proceeds) }) }
     public var bidMargin: Int {
@@ -35,5 +40,7 @@ public struct ArrivalReport: Equatable, Sendable, Identifiable {
         let units = state.player.ownedShips[receipt.journey.ship].map { state.arrivalUnits(receipt, aboard: $0) }
         aboard = units?.free.values.reduce(0, +) ?? 0
         signedAboard = units?.signed.values.reduce(0, +) ?? 0
+        free = units?.free ?? [:]
+        owed = state.consignments.filter { $0.ship == receipt.journey.ship }
     }
 }

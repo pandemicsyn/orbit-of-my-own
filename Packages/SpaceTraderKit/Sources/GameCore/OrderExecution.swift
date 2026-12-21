@@ -163,9 +163,12 @@ extension CoreLoopCommandHandler {
                 let cost = trial.player.credits - state.player.credits
                 trial.checkWatches(catalog: catalog)
                 let guests = choice.cabin.map { " \($0.seats) aboard." } ?? ""
+                let signing = choice.through.map { job in
+                    " Signed \(job.lane.name) for \(catalog.stations[job.destination]?.displayName ?? job.destination.rawValue)."
+                }.joined()
                 let destination = catalog.stations[choice.destination]?.displayName ?? choice.destination.rawValue
                 trial.orders.record(.departed, at: state.currentTime,
-                                    "\(label) · \(note)Underway to \(destination).\(guests) \(flight.fuelCommitted) fuel committed.",
+                                    "\(label) · \(note)Underway to \(destination).\(signing)\(guests) \(flight.fuelCommitted) fuel committed.",
                                     credits: cost)
                 state = trial
                 return
@@ -190,12 +193,8 @@ extension CoreLoopCommandHandler {
             throw CommandRejection.arithmetic
         }
         let paid = firstArrival ? receipt.deliveryPayment : 0
-        // A combined crossing names both commitments it settled.
-        let job = firstArrival && receipt.deliveredContract && receipt.manifest.passengers != nil
-            ? " Job delivered · \(receipt.contractPayment) cr." : ""
-        let guest = job + (firstArrival ? receipt.manifest.passengers.map {
-            " \($0.booking.seats) disembarked · \($0.payout) cr in fares."
-        } ?? receipt.manifest.passenger.map { " \($0.name) disembarked." } ?? "" : "")
+        // Name every commitment this landing settled, each with its own pay.
+        let guest = firstArrival ? Self.settled(receipt) : ""
         var arrival = state
         do {
             try sellExtras(leg, ship: run.ship, in: &arrival, catalog: catalog, enforceLimits: true)
@@ -215,14 +214,29 @@ extension CoreLoopCommandHandler {
         state = arrival
         state.checkWatches(catalog: catalog)
         let finished = run.index + 1 == legs.count
-        var summary = finished ? "Route complete." : "Docked."
-        // Approved legs may end before signed work reaches its buyer. It
-        // stays signed aboard for the captain to fly on.
-        if finished, let signed = state.player.ownedShips[run.ship]?.consignments, !signed.isEmpty {
-            let due = signed.map { job in
-                "\(job.offer.lane.name) for \(catalog.stations[job.destination]?.displayName ?? job.destination.rawValue) by \(job.dueAt.dayStamp)"
+        var summary = finished ? "Route complete." : "Docked. Leg \(run.index + 2)/\(legs.count) next."
+        if finished {
+            // Approved legs may end before the plan or its signed work does.
+            // Later stops and signed freight stay for the captain.
+            let here = state.player.currentStation
+            let rest = state.voyagePlan(for: run.ship).flatMap { $0.itinerary.origin == here ? $0.itinerary.stops : nil } ?? []
+            let signed = state.player.ownedShips[run.ship]?.consignments ?? []
+            var parts: [String] = []
+            if !rest.isEmpty {
+                let names = rest.map { catalog.stations[$0.port]?.displayName ?? $0.port.rawValue }
+                parts.append("\(rest.count) planned \(rest.count == 1 ? "stop remains" : "stops remain"): \(names.joined(separator: " → ")).")
             }
-            summary = "Approved legs complete. Still signed aboard: \(due.joined(separator: "; ")). Continue by hand."
+            if !signed.isEmpty {
+                let due = signed.map { job in
+                    "\(job.offer.lane.name) for \(catalog.stations[job.destination]?.displayName ?? job.destination.rawValue) by \(job.dueAt.dayStamp)"
+                }
+                parts.append("Still signed aboard: \(due.joined(separator: "; ")).")
+            }
+            if !parts.isEmpty {
+                summary = "Approved legs complete. " + parts.joined(separator: " ") + " Continue by hand or approve them."
+            } else if !legs.isEmpty {
+                summary = "Route complete. All \(legs.count) approved \(legs.count == 1 ? "leg" : "legs") flown."
+            }
         }
         state.orders.record(.arrived, at: state.currentTime, "\(label) · \(port).\(guest) \(summary)",
                             credits: revenue, realizedNet: state.ledger.latest?.realizedNet)
@@ -237,6 +251,29 @@ extension CoreLoopCommandHandler {
                 state.stopForChangedTerms(catalog: catalog)
             }
         }
+    }
+
+    /// The jobs paid and passengers landed by one arrival, each with the
+    /// amount the engine settled for it.
+    static func settled(_ receipt: VoyageReceipt) -> String {
+        var parts: [String] = []
+        // A bonus is named apart from the base it was paid on.
+        func split(_ payment: Int, _ job: FreightOffer) -> String {
+            let base = job.lane.payment, bonus = payment - base
+            return bonus > 0 && base > 0 && job.lane.passenger == nil ? " (\(base) base + \(bonus) bonus)" : ""
+        }
+        if receipt.deliveredContract, let job = receipt.manifest.contract {
+            parts.append("Job delivered · \(job.lane.name) · \(receipt.contractPayment) cr\(split(receipt.contractPayment, job)).")
+        }
+        for delivery in receipt.throughDeliveries {
+            parts.append("Signed freight delivered · \(delivery.offer.lane.name) · \(delivery.payment) cr\(split(delivery.payment, delivery.offer)).")
+        }
+        if let party = receipt.manifest.passengers {
+            parts.append("\(party.booking.seats) disembarked · \(party.payout) cr in fares.")
+        } else if let guest = receipt.manifest.passenger {
+            parts.append("\(guest.name) disembarked.")
+        }
+        return parts.isEmpty ? "" : " " + parts.joined(separator: " ")
     }
 
     private func waitForTerms(_ run: OrderRun, leg: ScheduledLeg, sale: Bool, reason: String,

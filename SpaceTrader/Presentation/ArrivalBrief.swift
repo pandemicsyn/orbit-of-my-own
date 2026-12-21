@@ -19,7 +19,9 @@ struct ArrivalHail: View {
     private var status: String {
         let receipt = report.receipt
         if stopped { return "Orders on hold. Check the dispatch log before departure." }
-        let signed = receipt.throughPayment > 0 ? " Signed freight paid \(receipt.throughPayment.credits)." : ""
+        let signed = receipt.throughDeliveries.map {
+            " Signed freight paid · \($0.offer.lane.name) · " + PaymentText.paid($0.payment, base: $0.offer.lane.payment) + "."
+        }.joined()
         if receipt.manifest.isCombined, let job = receipt.manifest.contract, let cabin = receipt.manifest.passengers?.booking {
             // Each commitment settles on its own terms.
             let delivery = receipt.contractLate ? "\(job.lane.name) missed its deadline; cargo still aboard."
@@ -49,9 +51,8 @@ struct ArrivalHail: View {
         if let job = receipt.manifest.contract {
             return "\(job.lane.name) delivered. \((receipt.deliveryPayment - receipt.throughPayment).credits) transferred.\(signed)"
         }
-        if let first = receipt.throughDeliveries.first {
-            let more = receipt.throughDeliveries.count > 1 ? " and \(receipt.throughDeliveries.count - 1) more" : ""
-            return "\(first.offer.lane.name)\(more) delivered. \(receipt.throughPayment.credits) transferred."
+        if !receipt.throughDeliveries.isEmpty {
+            return String(signed.dropFirst())
         }
         if report.offered > 0 { return "The warehouse has a bid for \(report.offered.itemCount)." }
         if report.aboard > 0 { return "Warehouse full. Keep your cargo aboard for now." }
@@ -153,25 +154,68 @@ struct ArrivalBrief: View {
             }) {
                 WorksLink(report: site, catalog: dock.catalog) { openWire.works(site.id, dock: dock) }
             }
+            if !report.owed.isEmpty {
+                owed
+            }
             if report.aboard > 0 {
                 cargo
             }
         }
     }
 
+    /// Signed freight stays aboard, protected, until its own buyer. It is
+    /// never offered here and never counts as room or as free cargo.
+    @ViewBuilder private var owed: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            InstrumentLabel("Signed · still owed", tone: PortPalette.keyLight)
+            ForEach(report.owed) { lot in
+                HStack(spacing: 8) {
+                    CommodityIcon(id: lot.basis.commodity, size: 26)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(lot.basis.quantity) × \(dock.catalog.good(lot.basis.commodity)) for \(dock.catalog.portName(lot.destination))")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text(lot.offer.lane.name + " · due " + GameTimeText.day(lot.dueAt))
+                            .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    }
+                    Spacer(minLength: 0)
+                    Text(PaymentText.owed(lot.offer, now: dock.state.currentTime))
+                        .font(.system(size: 13, weight: .medium, design: .monospaced))
+                        .foregroundStyle(PortPalette.secondaryInk)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Text(nextStops)
+                .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("arrival.owed")
+    }
+
+    /// Where the signed freight goes next, and whether the plan goes there.
+    private var nextStops: String {
+        let ports = Array(Set(report.owed.map(\.destination))).sorted { $0.rawValue < $1.rawValue }
+        let names = ports.map { dock.catalog.portName($0) }.joined(separator: ", ")
+        let planned = Set(dock.store.voyageDraft?.ports ?? [])
+        let missing = ports.filter { !planned.contains($0) }
+        if missing.isEmpty { return "Protected aboard. Your plan carries it on to \(names)." }
+        return "Protected aboard. Your plan doesn’t reach " + missing.map { dock.catalog.portName($0) }.joined(separator: ", ")
+            + " yet: add it in Flight to deliver."
+    }
+
     @ViewBuilder private var cargo: some View {
-        let remaining = receipt.remaining
+        // Only free cargo from this arrival. Signed units are listed above.
+        let remaining = report.free
         ForEach(remaining.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { id in
             let bid = report.bids.first { $0.basis.commodity == id }
             HStack(spacing: 8) {
                 CommodityIcon(id: id, size: 30)
-                Text("\(remaining[id, default: 0]) × \(dock.catalog.good(id)) aboard")
+                Text("\(remaining[id, default: 0]) × \(dock.catalog.good(id)) free aboard")
                     .font(.system(size: 14, weight: .semibold))
                 Spacer(minLength: 0)
                 if remaining.count == 1 && bid != nil {
                     netAfterSale
                 } else {
-                    Text(bid.map { "\($0.proceeds.credits) for \($0.basis.quantity)" } ?? "No room")
+                    Text(bid.map { "\($0.proceeds.credits) for \($0.basis.quantity)" } ?? "No bid here")
                         .font(.system(size: 14, weight: .medium, design: .monospaced))
                         .foregroundStyle(PortPalette.secondaryInk)
                 }
