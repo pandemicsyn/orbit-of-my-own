@@ -6,9 +6,11 @@ import Testing
 @testable import EconomyReport
 
 /// The probe replays the plan the captain saw, with its own spare-cargo
-/// choice. In world seed 3 the Venus printer story is announced on day 1436
-/// and cuts machinery from day 1531, so a Mars–Venus load can meet it in
-/// flight or during a dock wait.
+/// choice. With only the printer story in the calendar, world seed 3
+/// announces it on day 1436 and cuts Venus machinery from day 1531, so a
+/// Mars–Venus load meets it in flight or during a dock wait. The days come
+/// from the shipped story calendar: a content change that moves them fails
+/// the `#require` premises loudly rather than passing without the story.
 struct WireReplayTests {
     private let planner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
     private let venus = StationID(rawValue: "station.venus-aerostat-exchange")
@@ -43,43 +45,8 @@ struct WireReplayTests {
         career.state.player.ownedShips[career.ship]?.cargo[item] ?? 0
     }
 
-    /// The next leg from Venus buys one other good and names only it. Goods
-    /// a short sale left aboard must stay aboard, exactly as forecast.
-    private func flyOnKeeping(_ career: inout Playthrough, kept: Int) throws {
-        let goods = career.catalog.commodities.keys.filter { $0 != machinery }.sorted { $0.rawValue < $1.rawValue }
-        let ports = career.catalog.stations.keys.filter { $0 != venus }.sorted { $0.rawValue < $1.rawValue }
-        var next: LoadPlan?
-        search: for port in ports {
-            guard let quote = try? planner.quote(destination: port, burnProfile: .economy, ship: career.ship,
-                                                 state: career.state, catalog: career.catalog) else { continue }
-            for item in goods {
-                let units = min(career.state.maximumOrder(.buy, for: item, catalog: career.catalog), 20)
-                let sale = CargoDisposal(selling: [item: units])
-                // Every named unit clears; the kept machinery is the only unsold cargo.
-                guard units > 0, let plan = try? career.state.loadPlan(
-                    for: quote, buying: [item: units], offer: nil, catalog: career.catalog, planner: planner,
-                    spareCargo: .selling(sale)
-                ), plan.affordable, plan.plannedSale == sale, plan.forecast.unsold == kept, plan.waitSeconds == 0 else { continue }
-                next = plan
-                break search
-            }
-        }
-        let plan = try #require(next)
-        #expect(plan.forecast.manifest.keepExtras == true)
-        #expect(!plan.forecast.manifest.forecastSales.contains { $0.basis.commodity == machinery })
-        // A default launch would sell the leftover machinery: the forecast
-        // the captain saw differs from it, so only the plan's own choice fits.
-        let quote = plan.forecast.quote
-        let sellAll = try career.state.forecast(quote, catalog: career.catalog, offer: nil, spareCargo: .sell)
-        #expect(sellAll.manifest.forecastSales.contains { $0.basis.commodity == machinery })
-        try career.execute(plan)
-        let receipt = try #require(career.state.ledger.latest)
-        #expect(receipt.manifest == plan.forecast.manifest && receipt.realizedNet == plan.forecast.net)
-        #expect(!receipt.sales.contains { $0.basis.commodity == machinery })
-        #expect(aboard(career, machinery) == kept)
-    }
-
-    @Test func spareCargoLeftByAMidFlightStoryStaysAboardOnTheNextPlannedFlight() throws {
+    /// Machinery a short sale at Venus left aboard after the mid-flight story.
+    private func leftAtVenus() throws -> (career: Playthrough, kept: Int) {
         var career = try atMars(on: 1435)
         let plan = try machineryRun(career)
         let arrival = GameTime(elapsedSeconds: plan.forecast.quote.arrivalElapsedSeconds)
@@ -97,7 +64,67 @@ struct WireReplayTests {
         #expect(sold > 0 && sold < 24)
         #expect(receipt.realizedNet < plan.forecast.net)
         #expect(aboard(career, machinery) == 24 - sold)
-        try flyOnKeeping(&career, kept: 24 - sold)
+        return (career, 24 - sold)
+    }
+
+    /// True when a launch that sells the whole spare hold, as the probe's
+    /// old default departure did, would also sell the kept machinery.
+    private func sellAllTakesMachinery(_ career: Playthrough, _ plan: LoadPlan) throws -> Bool {
+        let all = try? career.state.forecast(plan.forecast.quote, catalog: career.catalog, offer: plan.offer, spareCargo: .sell)
+        return all?.manifest.forecastSales.contains { $0.basis.commodity == machinery } == true
+    }
+
+    /// Fly `plan`, which keeps the machinery aboard, and check it lands
+    /// exactly as forecast with the machinery still unsold.
+    private func flyKeeping(_ career: inout Playthrough, _ plan: LoadPlan, kept: Int) throws {
+        #expect(plan.forecast.manifest.keepExtras == true)
+        #expect(!plan.forecast.manifest.forecastSales.contains { $0.basis.commodity == machinery })
+        try career.execute(plan)
+        let receipt = try #require(career.state.ledger.latest)
+        #expect(receipt.manifest == plan.forecast.manifest && receipt.realizedNet == plan.forecast.net)
+        #expect(!receipt.sales.contains { $0.basis.commodity == machinery })
+        #expect(aboard(career, machinery) == kept)
+    }
+
+    /// The next leg buys one other good and names only it, to a port whose
+    /// buyer would take the machinery on a sell-everything launch.
+    private func spotPlanKeeping(_ career: Playthrough, kept: Int) throws -> LoadPlan {
+        let goods = career.catalog.commodities.keys.filter { $0 != machinery }.sorted { $0.rawValue < $1.rawValue }
+        let ports = career.catalog.stations.keys.filter { $0 != venus }.sorted { $0.rawValue < $1.rawValue }
+        for port in ports {
+            guard let quote = try? planner.quote(destination: port, burnProfile: .economy, ship: career.ship,
+                                                 state: career.state, catalog: career.catalog) else { continue }
+            for item in goods {
+                let units = min(career.state.maximumOrder(.buy, for: item, catalog: career.catalog), 20)
+                let sale = CargoDisposal(selling: [item: units])
+                // Every named unit clears; the kept machinery is the only unsold cargo.
+                guard units > 0, let plan = try? career.state.loadPlan(
+                    for: quote, buying: [item: units], offer: nil, catalog: career.catalog, planner: planner,
+                    spareCargo: .selling(sale)
+                ), plan.affordable, plan.plannedSale == sale, plan.forecast.unsold == kept, plan.waitSeconds == 0,
+                      try sellAllTakesMachinery(career, plan) else { continue }
+                return plan
+            }
+        }
+        throw ProbeError.missingContent
+    }
+
+    @Test func spareCargoLeftByAMidFlightStoryStaysAboardOnTheNextSpotFlight() throws {
+        var (career, kept) = try leftAtVenus()
+        let plan = try spotPlanKeeping(career, kept: kept)
+        try flyKeeping(&career, plan, kept: kept)
+    }
+
+    @Test func aSignedJobKeepsTheLeftoverStockAboardAsItsPlanSays() throws {
+        var (career, kept) = try leftAtVenus()
+        let desk = FreightDesk(state: career.state, catalog: career.catalog, planner: planner, windows: false, profiles: [.economy])
+        // A job's plan keeps spare goods; the old signed departure sold them.
+        let plan = try #require(desk.jobs.compactMap(\.best).first {
+            $0.offer != nil && $0.affordable && $0.waitSeconds == 0 && (try? sellAllTakesMachinery(career, $0)) == true
+        })
+        #expect(plan.spareCargo == .keep)
+        try flyKeeping(&career, plan, kept: kept)
+        #expect(career.state.ledger.latest?.deliveredContract == true)
     }
 
     @Test func aStoryDuringADockWaitReviewsTheSaleToWhatTheBuyerTakes() throws {
@@ -118,7 +145,8 @@ struct WireReplayTests {
         #expect(receipt.manifest.plannedSale == CargoDisposal(selling: [machinery: sold]))
         #expect(receipt.manifest.keepExtras == true)
         #expect(aboard(career, machinery) == 24 - sold)
-        try flyOnKeeping(&career, kept: 24 - sold)
+        let next = try spotPlanKeeping(career, kept: 24 - sold)
+        try flyKeeping(&career, next, kept: 24 - sold)
     }
 
     @Test func namedUnitsTheBuyerCannotTakeWithoutNewsStillFail() throws {
@@ -139,5 +167,39 @@ struct WireReplayTests {
             if case ProbeError.inconsistentForecast = error { return true }
             return false
         }
+    }
+
+    @Test func onlyNewsForThisCargoHereBeforeArrivalCounts() throws {
+        let career = try atMars(on: 1440)
+        let story = try #require(printer(career))
+        let cut = try #require(story.impacts.first { $0.station == venus && $0.commodity == machinery })
+        let begins = story.begins(cut)
+        let before = GameTime(elapsedSeconds: story.announcedAt.elapsedSeconds - 1)
+        let history = career.state.world?.history ?? []
+        let landing = GameTime(elapsedSeconds: begins.elapsedSeconds + 1)
+        #expect(wireShock(machinery, at: venus, after: before, before: landing, in: history))
+        // Another good, another port, published before the quote, or not
+        // yet in effect at arrival: none of these may change a sale.
+        #expect(!wireShock(water, at: venus, after: before, before: landing, in: history))
+        #expect(!wireShock(machinery, at: mars, after: before, before: landing, in: history))
+        #expect(!wireShock(machinery, at: venus, after: story.announcedAt, before: landing, in: history))
+        #expect(!wireShock(machinery, at: venus, after: before, before: begins, in: history))
+    }
+
+    @Test func aReviewOnlyShrinksGoodsTheNewsMoved() {
+        let chose = CargoDisposal(selling: [machinery: 24, water: 10])
+        let moved: (CommodityID) -> Bool = { $0 == machinery }
+        // The moved good sells fewer units; the other sells as chosen.
+        let fewer = CargoDisposal(selling: [machinery: 10, water: 10])
+        #expect(reviewedSale(chose: chose, buyerTakes: fewer, shocked: moved) == fewer)
+        let none = CargoDisposal(selling: [water: 10])
+        #expect(reviewedSale(chose: chose, buyerTakes: none, shocked: moved) == none)
+        // Unchanged, an unmoved good that drops, a good that grows or a
+        // good the captain never named are not reviews.
+        #expect(reviewedSale(chose: chose, buyerTakes: chose, shocked: moved) == nil)
+        #expect(reviewedSale(chose: chose, buyerTakes: CargoDisposal(selling: [machinery: 24, water: 4]), shocked: moved) == nil)
+        #expect(reviewedSale(chose: chose, buyerTakes: CargoDisposal(selling: [machinery: 30, water: 10]), shocked: { _ in true }) == nil)
+        #expect(reviewedSale(chose: chose, buyerTakes: CargoDisposal(selling: [machinery: 10, water: 10, cells: 1]),
+                             shocked: { _ in true }) == nil)
     }
 }

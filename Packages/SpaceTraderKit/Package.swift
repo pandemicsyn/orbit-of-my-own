@@ -53,7 +53,7 @@ let package = Package(
         ),
         .testTarget(
             name: "EconomyReportTests",
-            dependencies: ["EconomyReport", "GameCore", "GameContent"]
+            dependencies: ["EconomyReport", "GameCore", "GameContent", "OrbitalMechanics"]
         ),
         .testTarget(
             name: "CoreLoopIntegrationTests",

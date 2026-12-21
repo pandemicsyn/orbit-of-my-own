@@ -34,14 +34,8 @@ extension Playthrough {
         if plan.waitSeconds > 0 {
             try send(.advanceTime(to: GameTime(elapsedSeconds: flight.departureElapsedSeconds)))
         }
-        // Only Wire stories published after the quote, for this cargo at
-        // this destination and in effect by arrival, may change a sale.
         func shocked(_ item: CommodityID, before arrival: GameTime) -> Bool {
-            (state.world?.history ?? []).contains { event in
-                event.announcedAt > quotedAt && event.impacts.contains {
-                    $0.station == plan.destination && $0.commodity == item && event.begins($0) < arrival
-                }
-            }
+            wireShock(item, at: plan.destination, after: quotedAt, before: arrival, in: state.world?.history ?? [])
         }
         // Launch exactly the reviewed plan: its job, burn and spare-cargo
         // choice, so goods an earlier short sale left aboard stay unsold
@@ -57,12 +51,13 @@ extension Playthrough {
             let sells = try state.forecast(quote, catalog: catalog, offer: plan.offer, spareCargo: plan.spareCargo)
                 .manifest.plannedSale
             if sells != chose {
+                // A plan that never cleared every named unit has nothing to review.
                 let landing = GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)
-                guard sells.goods.isSubset(of: chose.goods),
-                      chose.goods.allSatisfy({ sells[$0] == chose[$0] || (sells[$0] < chose[$0] && shocked($0, before: landing)) })
+                guard chose == plan.plannedSale,
+                      let reviewed = reviewedSale(chose: chose, buyerTakes: sells, shocked: { shocked($0, before: landing) })
                 else { throw ProbeError.inconsistentForecast }
-                selection.spareCargo = .selling(sells)
-                review = (chose, sells)
+                selection.spareCargo = .selling(reviewed)
+                review = (chose, reviewed)
             }
         }
         try send(.departVoyage(selection, ship: ship))
@@ -90,7 +85,7 @@ extension Playthrough {
                                       sponsoredFuel: expected.sponsoredFuel, fuelValue: expected.fuelValue,
                                       fuelPurchases: expected.fuelPurchases, fees: expected.fees,
                                       forecastSales: loaded.forecastSales,
-                                      keepExtras: review == nil ? expected.keepExtras : loaded.keepExtras)
+                                      keepExtras: review == nil ? expected.keepExtras : true)
         func spotNet(_ sales: [CargoSale]) -> Int {
             sales.filter(exposed).reduce(0) { $0 + $1.proceeds - $1.basis.cost }
         }
@@ -104,7 +99,31 @@ extension Playthrough {
         }
         print("  Wire update · \(plan.forecast.net) cr forecast · \(receipt.realizedNet) cr realized")
     }
+}
 
+/// Whether a Wire story published after the quote moves `item` at `port`
+/// by `arrival`. Only such news may change a replayed sale.
+func wireShock(_ item: CommodityID, at port: StationID, after quotedAt: GameTime, before arrival: GameTime,
+               in history: [WorldEvent]) -> Bool {
+    history.contains { event in
+        event.announcedAt > quotedAt && event.impacts.contains {
+            $0.station == port && $0.commodity == item && event.begins($0) < arrival
+        }
+    }
+}
+
+/// The sale a captain reviews to when news shrank what the buyer takes:
+/// every named good sells as chosen or, if the news moved it, fewer units.
+/// Nil for any other change, which the probe treats as a failed forecast.
+func reviewedSale(chose: CargoDisposal, buyerTakes sells: CargoDisposal,
+                  shocked: (CommodityID) -> Bool) -> CargoDisposal? {
+    guard sells != chose, sells.goods.isSubset(of: chose.goods),
+          chose.goods.allSatisfy({ sells[$0] == chose[$0] || (sells[$0] < chose[$0] && shocked($0)) })
+    else { return nil }
+    return sells
+}
+
+extension Playthrough {
     /// Sample mixed loads using half-hold pairs and by filling spare space on
     /// signed jobs. This is a reproducible strategy, not an optimality claim.
     func mixedLoads(basedOn plans: [LoadPlan]) throws -> [LoadPlan] {
