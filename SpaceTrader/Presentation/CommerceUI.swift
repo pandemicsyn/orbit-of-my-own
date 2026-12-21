@@ -251,6 +251,32 @@ enum PaymentText {
     }
 }
 
+/// Signed freight owed at one port, counted per good and due date, so
+/// mixed lots never read as one total of several goods.
+enum OwedText {
+    struct Group: Equatable {
+        let units: Int
+        let good: String
+        let due: GameTime
+        var text: String { "\(units) × \(good) by \(GameTimeText.day(due))" }
+    }
+
+    static func groups(_ lots: [Consignment], catalog: GameCatalog) -> [Group] {
+        Dictionary(grouping: lots) { "\($0.basis.commodity.rawValue)|\($0.dueAt.elapsedSeconds)" }.values.compactMap { lots in
+            lots.first.map { Group(units: lots.reduce(0) { $0 + $1.basis.quantity },
+                                   good: catalog.good($0.basis.commodity), due: $0.dueAt) }
+        }
+        .sorted { ($0.due, $0.good) < ($1.due, $1.good) }
+    }
+
+    /// "6 × Water by Day 190 and 2 × Machinery by Day 205".
+    static func lots(_ lots: [Consignment], catalog: GameCatalog) -> String {
+        let parts = groups(lots, catalog: catalog).map(\.text)
+        guard parts.count > 1 else { return parts.first ?? "" }
+        return parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1]
+    }
+}
+
 struct DeliveryMargin: Equatable {
     let seconds: Int64
 

@@ -329,6 +329,54 @@ private extension OrderTestRun {
         other.reject(.editVoyagePlan(kept.itinerary, ship: other.ship, revision: other.revision))
     }
 
+    /// A blank Ceres → Mars → Vesta plan on the economy burn. Orders the
+    /// captain approved apart from the plan, or a hand departure, fly the
+    /// same port and burn but never the plan's stop.
+    @Test(arguments: [false, true])
+    func anUnrelatedLaunchToThePlannedPortNeverFliesItsStop(byOrders: Bool) throws {
+        var game = try OrderTestRun.pipit()
+        var plan = VoyageItinerary(origin: ceres)
+        try plan.append(mars)
+        try plan.append(vesta)
+        try game.save(plan)
+        let kept = try #require(game.saved)
+        let quote = try planner.quote(destination: mars, burnProfile: .economy, ship: game.ship, state: game.state,
+                                      catalog: game.catalog)
+        if quote.fuelRequired > game.boarded.fuel {
+            try game.send(.refuel(units: quote.fuelRequired - game.boarded.fuel, station: ceres, ship: game.ship))
+        }
+        if byOrders {
+            let now = game.state.currentTime
+            let leg = ScheduledLeg(origin: ceres, destination: mars, burn: .economy, departure: now,
+                                   latestDeparture: now, maximumSpend: 0)
+            try game.send(.schedule(.route([leg]), ship: game.ship))
+            let flight = try #require(game.state.activeJourney)
+            #expect(game.state.orders.active?.journey == flight.id)
+        } else {
+            try game.send(.depart(destination: mars, burnProfile: .economy, ship: game.ship))
+        }
+        // Nothing of the plan is locked: it is the captain's to change.
+        #expect(game.state.lockedStops(for: game.ship) == 0 && game.saved == kept)
+        try game.land()
+        #expect(game.state.player.currentStation == mars && game.saved == kept)
+        #expect(try game.reloaded() == game.state)
+
+        // The same blank stop flown from the plan is the plan's own launch.
+        var flown = try OrderTestRun.pipit()
+        try flown.save(plan)
+        if quote.fuelRequired > flown.boarded.fuel {
+            try flown.send(.refuel(units: quote.fuelRequired - flown.boarded.fuel, station: ceres, ship: flown.ship))
+        }
+        try flown.send(.flyVoyagePlan(ship: flown.ship, revision: flown.revision))
+        let flight = try #require(flown.state.activeJourney)
+        #expect(flown.saved?.launched == flight.id && flown.state.lockedStops(for: flown.ship) == 1)
+        // The in-flight save keeps which flight flies the stop.
+        #expect(try flown.reloaded() == flown.state)
+        try flown.land()
+        #expect(flown.saved?.itinerary.origin == mars && flown.saved?.itinerary.stops.map(\.port) == [vesta])
+        #expect(flown.saved?.launched == nil)
+    }
+
     @Test func aPortCanBeRevisitedAndEachStopKeepsItsOwnKey() throws {
         let game = try OrderTestRun.pipit()
         var plan = VoyageItinerary(origin: ceres)

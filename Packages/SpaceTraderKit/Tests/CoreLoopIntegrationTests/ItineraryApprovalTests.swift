@@ -81,6 +81,20 @@ private extension OrderTestRun {
         try cancelled.send(.cancelOrders)
         #expect(cancelled.boarded.consignments.isEmpty && cancelled.boarded == before.player.ownedShips[game.ship])
         #expect(try cancelled.reloaded().voyagePlan(for: game.ship)?.itinerary == plan)
+        // The continuation is signed against, never approved: when the
+        // captain edits it so the job no longer reaches Vesta, the launch
+        // refuses before signing or buying anything.
+        var rerouted = game
+        var detour = plan
+        _ = try detour.remove(at: 1)
+        try detour.append(ceres)
+        let revision = try #require(rerouted.state.voyagePlan(for: rerouted.ship)?.revision)
+        try rerouted.send(.editVoyagePlan(detour, ship: rerouted.ship, revision: revision))
+        try rerouted.send(.setPaused(false))
+        try rerouted.send(.advanceTime(to: rerouted.now.addingDays(1)))
+        #expect(rerouted.state.orders.active == nil && rerouted.state.orders.latest?.kind == .stopped)
+        #expect(rerouted.boarded.consignments.isEmpty && rerouted.boarded == before.player.ownedShips[game.ship])
+        #expect(rerouted.state.player.currentStation == before.player.currentStation)
         // Approved prefix, flown by the clock, and the same thing offline.
         var offline = game
         try game.send(.setPaused(false))

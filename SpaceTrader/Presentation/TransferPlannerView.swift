@@ -82,9 +82,24 @@ struct TransferPlannerView: View {
         return store.forecasts.firstLeg(of: draft.itinerary)
     }
 
-    /// Change the first leg of the saved plan. A refusal is shown.
-    private func editFirst(_ change: @escaping (inout ItineraryStop) -> Void) {
+    /// Change the first leg of the saved plan, as this view showed it at
+    /// `shown`. A refusal is shown.
+    private func editFirst(_ shown: Int?, _ change: @escaping (inout ItineraryStop) -> Void) {
+        guard isShown(shown) else { return }
         report(store.editVoyage { try $0.updateFirst(change) })
+    }
+
+    static let stale = "The plan changed in another window or after a flight. Nothing was changed. Review it again."
+
+    /// Whether the saved plan is still the one a button or confirmation was
+    /// made from (`shown`, its revision; nil for no plan). If not, nothing
+    /// is changed and the view says why.
+    private func isShown(_ shown: Int?) -> Bool {
+        guard store.voyageDraft?.revision == shown else {
+            report(.rejected(CommandRejection(reason: .staleQuote, message: Self.stale)))
+            return false
+        }
+        return true
     }
 
     /// Show why the engine refused an edit; nothing changed.
@@ -121,44 +136,61 @@ struct TransferPlannerView: View {
     /// A pick on the chart. A plan without work just changes its route;
     /// a pick that drops planned stops or leaves signed freight owed
     /// elsewhere asks first, names the obligation and offers the detour.
-    private func select(_ station: StationID) {
+    private func select(_ station: StationID, shown: Int?) {
         guard station != destination || draft == nil else { return }
         console()
         preview = nil
         feedback = nil
+        guard isShown(shown) else { return }
         if let draft, here, let found = FlightDetour(to: station, from: draft, state: store.state, catalog: store.catalog) {
             detour = found
             return
         }
-        plan(PlannerIntent(destination: station, burn: burnProfile))
+        plan(PlannerIntent(destination: station, burn: burnProfile), shown: shown)
     }
 
     /// Ask the shared proposer, as every desk does; a change it applies
     /// is saved here so the engine's own refusal is shown, never lost.
-    private func plan(_ intent: PlannerIntent) {
+    /// `shown` is the plan revision the button was drawn from.
+    private func plan(_ intent: PlannerIntent, shown: Int?) {
+        guard isShown(shown) else { return }
         suggested = nil
+        let draft = store.voyageDraft
         guard let proposer = VoyageProposer(state: store.state, catalog: store.catalog),
               let ship = store.state.player.activeShip else { return }
-        switch proposer.propose(intent, onto: store.voyageDraft) {
+        switch proposer.propose(intent, onto: draft) {
         case .unchanged: return
         case .choose(let choice): navigation.choice = choice
         case .applied(let itinerary):
-            report(store.send(.editVoyagePlan(itinerary, ship: ship, revision: store.state.voyagePlan(for: ship)?.revision ?? 0)))
+            report(store.send(.editVoyagePlan(itinerary, ship: ship, revision: draft?.revision ?? 0)))
         }
+    }
+
+    /// Replace the plan the detour was shown for with the picked port
+    /// alone, exactly as the confirmation named it. A newer plan, from
+    /// another window or a landing, is never replaced.
+    private func planOnly(_ detour: FlightDetour) {
+        self.detour = nil
+        guard isShown(detour.plan.revision) else { return }
+        guard let only = detour.only else {
+            report(.rejected(CommandRejection(reason: .invalidState, message: "This plan can’t be replaced here.")))
+            return
+        }
+        report(store.saveVoyage(only))
     }
 
     /// Fly to the picked port first, then on to every later stop and to
     /// each port still owed signed freight. Saved at the revision shown.
     private func takeDetour(_ detour: FlightDetour) {
         self.detour = nil
-        guard let next = detour.detour else { return }
+        guard isShown(detour.plan.revision), let next = detour.detour else { return }
         report(store.saveVoyage(next))
     }
 
     /// Add each port owed signed freight back to the end of the plan.
     /// Anything that costs, a backup load, is named and confirmed first.
-    private func addOwedBack() {
-        guard let draft else { return }
+    private func addOwedBack(_ shown: Int?) {
+        guard isShown(shown), let draft else { return }
         var next = draft
         do { try FlightDetour.addOwed(to: &next, state: store.state) } catch let error as CommandRejection {
             report(.rejected(error)); return
@@ -228,7 +260,7 @@ struct TransferPlannerView: View {
             get: { addBack != nil }, set: { if !$0 { addBack = nil } }
         ), titleVisibility: .visible) {
             Button("Add them back") {
-                if let next = addBack?.next { report(store.saveVoyage(next)) }
+                if let next = addBack?.next, isShown(next.revision) { report(store.saveVoyage(next)) }
                 addBack = nil
             }
             Button("Keep the plan", role: .cancel) { addBack = nil }
@@ -242,10 +274,7 @@ struct TransferPlannerView: View {
                             isPresented: Binding(get: { detour != nil }, set: { if !$0 { detour = nil } }),
                             titleVisibility: .visible, presenting: detour) { detour in
             if detour.detour != nil { Button(detour.keepLabel) { takeDetour(detour) } }
-            Button(detour.replaceLabel, role: .destructive) {
-                self.detour = nil
-                plan(PlannerIntent(destination: detour.port, burn: burnProfile))
-            }
+            Button(detour.replaceLabel, role: .destructive) { planOnly(detour) }
             Button("Keep the plan", role: .cancel) { self.detour = nil }
         } message: { detour in
             Text(detour.message)
@@ -257,7 +286,8 @@ struct TransferPlannerView: View {
 
     private func chart(_ plan: TransferQuote?, origin: StationDefinition?, station: StationDefinition?) -> some View {
         var choose: ((StationID) -> Void)?
-        if here || draft == nil { choose = { select($0) } }
+        let shown = draft?.revision
+        if here || draft == nil { choose = { select($0, shown: shown) } }
         return VStack(spacing: 0) {
             HStack(spacing: 10) {
                 BackKey(destination: preview == nil ? returnTo : "live plan") {
@@ -311,9 +341,10 @@ struct TransferPlannerView: View {
     @ViewBuilder private func controls(
         station: StationDefinition?, plans: [TransferQuote], selected: TransferQuote?, compact: Bool
     ) -> some View {
+        let shown = draft?.revision
         if let cabin, offer == nil, goods.isEmpty {
             CabinFlightPanel(store: store, booking: cabin, departure: planLeg?.departure, quotes: plans, leg: { leg($0) },
-                             burn: Binding(get: { burnProfile }, set: { value in editFirst { $0.burn = value } }),
+                             burn: Binding(get: { burnProfile }, set: { value in editFirst(shown) { $0.burn = value } }),
                              preview: $preview, review: review, edit: goBack)
         } else {
             cargoControls(station: station, plans: plans, selected: selected, compact: compact)
@@ -411,16 +442,16 @@ struct TransferPlannerView: View {
     /// buyer offers the repair.
     @ViewBuilder private var obligations: some View {
         let missing = unreached
+        let shown = draft?.revision
         if !owed.isEmpty && (draft == nil || !missing.isEmpty) {
             VStack(alignment: .leading, spacing: 7) {
                 InstrumentLabel("Signed freight aboard", tone: PortPalette.keyLight)
                 ForEach(owed, id: \.port) { port, lots in
-                    let units = lots.reduce(0) { $0 + $1.basis.quantity }
-                    let goods = Set(lots.map { store.catalog.good($0.basis.commodity) }).sorted().joined(separator: ", ")
-                    let due = lots.map(\.dueAt).min()
-                    AccountLine("\(units) × \(goods) · owed at \(store.catalog.portName(port))",
-                                due.map { "by " + GameTimeText.day($0) } ?? "",
-                                color: missing.contains(port) || draft == nil ? PortPalette.warning : PortPalette.ink)
+                    ForEach(OwedText.groups(lots, catalog: store.catalog), id: \.text) { group in
+                        AccountLine("\(group.units) × \(group.good) · owed at \(store.catalog.portName(port))",
+                                    "by " + GameTimeText.day(group.due),
+                                    color: missing.contains(port) || draft == nil ? PortPalette.warning : PortPalette.ink)
+                    }
                     // A ship that can't reach the buyer may give the work up
                     // at its berth. Never sold, never paid.
                     if missing.contains(port) || draft == nil, store.state.orders.active == nil, !store.state.isTravelling {
@@ -433,7 +464,7 @@ struct TransferPlannerView: View {
                 }
                 if draft == nil, here || unplanned, let port = owed.first?.port {
                     Button("Plan delivery to \(store.catalog.portName(port))") {
-                        plan(PlannerIntent(destination: port, burn: burnProfile))
+                        plan(PlannerIntent(destination: port, burn: burnProfile), shown: nil)
                     }
                     .buttonStyle(StationKeyStyle(primary: true))
                     .accessibilityIdentifier("flight.planOwed")
@@ -441,7 +472,7 @@ struct TransferPlannerView: View {
                     Text("This plan doesn’t reach " + missing.map { store.catalog.portName($0) }.joined(separator: ", ")
                          + ". The freight stays signed and is still owed there.")
                         .font(.caption).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
-                    Button("Add " + missing.map { store.catalog.portName($0) }.joined(separator: ", ") + " back") { addOwedBack() }
+                    Button("Add " + missing.map { store.catalog.portName($0) }.joined(separator: ", ") + " back") { addOwedBack(shown) }
                         .buttonStyle(StationKeyStyle(primary: true))
                         .disabled(store.state.orders.active != nil)
                         .accessibilityIdentifier("flight.addOwedBack")
@@ -467,7 +498,7 @@ struct TransferPlannerView: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text("No plan is saved. This route is a suggestion until you plan it.")
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
-                Button("Plan \(store.catalog.portName(port)) · \(suggested.burn.rawValue.capitalized)") { plan(suggested) }
+                Button("Plan \(store.catalog.portName(port)) · \(suggested.burn.rawValue.capitalized)") { plan(suggested, shown: nil) }
                     .buttonStyle(StationKeyStyle(primary: owed.isEmpty))
                     .accessibilityIdentifier("flight.planSuggested")
             }
@@ -490,7 +521,8 @@ struct TransferPlannerView: View {
         let selected = station.id == destination
         let layout = inline ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 4))
         let side: CGFloat = inline ? 22 : 31
-        return Button { select(station.id) } label: {
+        let shown = draft?.revision
+        return Button { select(station.id, shown: shown) } label: {
             layout {
                 if let icon = station.visualIdentity.mapIconAssetName {
                     Image(icon).resizable().interpolation(.none).scaledToFit()
@@ -541,12 +573,13 @@ struct TransferPlannerView: View {
                 .accessibilityIdentifier("flight.burnAssumption")
             HStack(spacing: 6) {
                 ForEach(plans, id: \.burnProfile) { option in
+                    let shown = draft?.revision
                     let selected = option.burnProfile == burnProfile
                     let quoted = leg(option.burnProfile)
                     Button {
                         // A window plan looks for the new burn's window. The
                         // captain's timing never changes with the burn.
-                        if here { editFirst { $0.burn = option.burnProfile } }
+                        if here { editFirst(shown) { $0.burn = option.burnProfile } }
                         else if unplanned { suggested?.burn = option.burnProfile }
                         preview = preview?.changingBurn(to: option)
                         feedback = nil
@@ -730,7 +763,11 @@ struct TransferPlannerView: View {
                 Text("Markets and jobs advance while you wait. You’ll stay docked.")
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                 if !preferWindow, draft?.firstLegCabin == nil {
-                    Button("Plan to leave at this window") { report(store.editVoyage { try $0.setTiming(.window) }) }
+                    let shown = draft?.revision
+                    Button("Plan to leave at this window") {
+                        guard isShown(shown) else { return }
+                        report(store.editVoyage { try $0.setTiming(.window) })
+                    }
                         .buttonStyle(StationKeyStyle())
                         .disabled(store.state.orders.active != nil || locked)
                         .accessibilityIdentifier("flight.planWindow")
@@ -807,10 +844,11 @@ struct TransferPlannerView: View {
                     Spacer()
                 }
                 ForEach(goods, id: \.item) { limit in
+                    let shown = draft?.revision
                     HStack {
                         CargoName(item: limit.item, catalog: store.catalog, quantity: limit.quantity)
                         Spacer()
-                        Button("Remove") { editFirst { $0.purchases.removeAll { $0.item == limit.item } } }
+                        Button("Remove") { editFirst(shown) { $0.purchases.removeAll { $0.item == limit.item } } }
                             .buttonStyle(.console).foregroundStyle(PortPalette.brass)
                             .accessibilityIdentifier("flight.removeLoad." + limit.item.rawValue)
                             .consoleHelp("Remove this purchase. Other purchases and any job stay in your plan.")
@@ -856,9 +894,9 @@ struct TransferPlannerView: View {
             feedback = nil
             guard job != offer else { return }
             if let job {
-                plan(PlannerIntent(destination: job.destination, burn: burnProfile, job: job))
+                plan(PlannerIntent(destination: job.destination, burn: burnProfile, job: job), shown: draft.revision)
             } else if offer != nil {
-                editFirst { $0.offer = nil }
+                editFirst(draft.revision) { $0.offer = nil }
             }
         } label: {
             VStack(alignment: .leading, spacing: 5) {
@@ -1000,8 +1038,13 @@ struct FlightDetour {
     /// The plan with the picked port flown first, every later stop and
     /// each owed port kept. Nil when the plan cannot take the detour.
     let detour: VoyageDraft?
+    /// The plan replaced by one blank stop at the picked port, at the
+    /// revision shown: same burn, reserve and spending cap, no work.
+    let only: VoyageDraft?
     let notes: [String]
     let dropped: [StationID]
+    /// Every job, party and purchase planning only the pick gives up.
+    let droppedWork: [String]
     let signed: [(port: StationID, lots: [Consignment])]
     let catalog: GameCatalog
 
@@ -1032,6 +1075,14 @@ struct FlightDetour {
         detour = refusal == nil && next.ports.first == station ? next : nil
         self.notes = refusal.map { [$0] } ?? notes + Self.changes(from: plan, to: next, catalog: catalog)
         dropped = plan.ports.filter { $0 != station }
+        droppedWork = plan.stops.flatMap { plan.workNames(on: $0.key, catalog) }
+        var single = VoyageItinerary(origin: plan.origin)
+        if (try? single.append(station, burn: plan.burn)) != nil, let first = plan.first,
+           (try? single.update(at: 0, { $0.fuelReserve = first.fuelReserve; $0.maximumSpend = first.maximumSpend })) != nil {
+            only = VoyageDraft(ship: plan.ship, itinerary: single, revision: plan.revision)
+        } else {
+            only = nil
+        }
         self.signed = signed
         self.catalog = catalog
     }
@@ -1080,13 +1131,11 @@ struct FlightDetour {
     var message: String {
         var lines: [String] = []
         for (port, lots) in signed {
-            let units = lots.reduce(0) { $0 + $1.basis.quantity }
-            let goods = Set(lots.map { catalog.good($0.basis.commodity) }).sorted().joined(separator: ", ")
-            let due = lots.map(\.dueAt).min().map { " by " + GameTimeText.day($0) } ?? ""
-            lines.append("\(units) × \(goods) signed for \(catalog.portName(port)) stays aboard and is still owed there\(due).")
+            lines.append("Signed for \(catalog.portName(port)) and still owed there: \(OwedText.lots(lots, catalog: catalog)).")
         }
         if !dropped.isEmpty {
-            lines.append("Planning only \(name) drops " + dropped.map { catalog.portName($0) }.joined(separator: ", ") + " from the plan.")
+            lines.append("Planning only \(name) drops " + dropped.map { catalog.portName($0) }.joined(separator: ", ") + " from the plan"
+                         + (droppedWork.isEmpty ? "." : ", with " + droppedWork.joined(separator: ", ") + "."))
         } else if !signed.isEmpty {
             lines.append("Planning only \(name) leaves that freight with no stop to deliver it.")
         }

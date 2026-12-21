@@ -144,7 +144,7 @@ struct ItineraryFlightTests {
 
         // Cancelling in flight: the water rides on to Mars and stays owed.
         let cancel = OrderDesk.cancelMessage(store.state, store.catalog)
-        #expect(cancel.contains("6 × Water rides on to Mars") && cancel.contains("still owed at Vesta"), "\(cancel)")
+        #expect(cancel.contains("Still owed at Vesta and riding on to Mars: 6 × Water by Day 190."), "\(cancel)")
         #expect(!cancel.contains("will finish"))
 
         try land(store)
@@ -159,13 +159,13 @@ struct ItineraryFlightTests {
 
         // Cancelling at the berth still names what stays owed.
         let docked = OrderDesk.cancelMessage(store.state, store.catalog)
-        #expect(docked.contains("6 × Water stays aboard, still owed at Vesta"), "\(docked)")
+        #expect(docked.contains("Still owed at Vesta and staying aboard: 6 × Water by Day 190."), "\(docked)")
 
         // Picking Ceres on the chart asks first and keeps Vesta.
         let draft = try #require(store.voyageDraft)
         let detour = try #require(FlightDetour(to: ceres, from: draft, state: store.state, catalog: store.catalog))
         #expect(detour.detour?.ports == [ceres, vesta])
-        #expect(detour.message.contains("signed for Vesta stays aboard and is still owed there"), "\(detour.message)")
+        #expect(detour.message.contains("Signed for Vesta and still owed there: 6 × Water by Day 190."), "\(detour.message)")
         #expect(detour.keepLabel == "Ceres, then Vesta" && store.voyageDraft == draft, "Asking saves nothing")
         try #require(store.saveVoyage(try #require(detour.detour)).wasAccepted)
         #expect(store.voyageDraft?.ports == [ceres, vesta])
@@ -188,6 +188,63 @@ struct ItineraryFlightTests {
         #expect(restored.ports == [ceres, vesta])
         let costs = FlightDetour.changes(from: onlyCeres, to: restored, catalog: store.catalog)
         #expect(costs.contains { $0.contains("backup load to Vesta") }, "\(costs)")
+    }
+
+    /// Mixed signed lots for one port are counted per good and due date,
+    /// never as one total of several goods.
+    @Test func owedFreightIsNamedPerGoodAndDueDate() throws {
+        let store = try career()
+        _ = try layover(store)
+        let lot = try #require(store.state.consignments.first)
+        func variant(_ change: (inout [String: Any]) -> Void) throws -> Consignment {
+            var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(lot)) as? [String: Any])
+            change(&json)
+            return try JSONDecoder().decode(Consignment.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        let parts = try variant { json in
+            var basis = json["basis"] as? [String: Any] ?? [:]
+            basis["commodity"] = machinery.rawValue
+            basis["quantity"] = 2
+            json["basis"] = basis
+        }
+        let text = OwedText.lots([lot, parts], catalog: store.catalog)
+        #expect(text == "2 × Machinery by Day 190 and 6 × Water by Day 190", "\(text)")
+        #expect(!text.contains("8 ×"))
+        #expect(OwedText.lots([lot, lot], catalog: store.catalog) == "12 × Water by Day 190")
+    }
+
+    /// "Plan only" replaces exactly the plan the confirmation described,
+    /// names every piece of work it gives up, and never touches a plan
+    /// changed since in another window.
+    @Test func planningOnlyThePickNamesItsCostAndNeverReplacesANewerPlan() throws {
+        let store = try career()
+        _ = try gatePlan(store)
+        let draft = try #require(store.voyageDraft)
+        let pick = try #require(store.catalog.destinations(from: ceres).first { ![ceres, mars, vesta].contains($0.id) }).id
+        let detour = try #require(FlightDetour(to: pick, from: draft, state: store.state, catalog: store.catalog))
+        #expect(detour.detour.map { $0.ports.first == pick } ?? true)
+        let names = draft.stops.flatMap { draft.workNames(on: $0.key, store.catalog) }
+        #expect(!names.isEmpty && detour.droppedWork == names)
+        for name in names { #expect(detour.message.contains(name), "\(name) in \(detour.message)") }
+        let only = try #require(detour.only)
+        #expect(only.ports == [pick] && only.revision == draft.revision && only.burn == draft.burn)
+        #expect(only.first?.hasWork == false && only.first?.purchases.isEmpty == true)
+        #expect(only.fuelReserve == draft.fuelReserve && only.first?.maximumSpend == draft.first?.maximumSpend)
+        #expect(store.voyageDraft == draft, "Asking saves nothing")
+
+        // Another window changes the plan while the confirmation is open.
+        let other: BurnProfile = draft.burn == .express ? .economy : .express
+        try #require(store.editVoyage { try $0.updateFirst { $0.burn = other } }.wasAccepted)
+        let newer = try #require(store.voyageDraft)
+        #expect(newer.revision != draft.revision)
+        for stale in [only] + [detour.detour].compactMap({ $0 }) {
+            let result = store.saveVoyage(stale)
+            #expect(!result.wasAccepted && store.voyageDraft == newer)
+        }
+        // Planned from the current plan, it replaces it in one save.
+        let fresh = try #require(FlightDetour(to: pick, from: newer, state: store.state, catalog: store.catalog))
+        try #require(store.saveVoyage(try #require(fresh.only)).wasAccepted)
+        #expect(store.voyageDraft?.ports == [pick] && store.voyageDraft?.burn == other)
     }
 
     /// With the plan cleared at Mars the signed water is still owed, shown

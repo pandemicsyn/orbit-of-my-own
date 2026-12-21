@@ -160,6 +160,12 @@ extension CoreLoopCommandHandler {
                     note = "\(reason) Using approved alternate · \(load.purchase.quantity) × \(cargo). "
                 }
                 trial.orders.active?.journey = flight.id
+                // The approved start of the plan flies its first stop, with
+                // the primary load or the approved backup.
+                if run.followsPlan == true, let plan = trial.voyagePlan(for: run.ship)?.itinerary,
+                   plan.origin == leg.origin, plan.stops.first?.authored(leg) == true {
+                    trial.markLaunched(flight, ship: run.ship)
+                }
                 let cost = trial.player.credits - state.player.credits
                 trial.checkWatches(catalog: catalog)
                 let guests = choice.cabin.map { " \($0.seats) aboard." } ?? ""

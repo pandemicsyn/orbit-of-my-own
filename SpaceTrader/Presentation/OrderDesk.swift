@@ -102,10 +102,7 @@ struct OrderDesk: View {
             let ship = state.orders.active?.ship ?? state.player.activeShip
             let held = state.consignments.filter { $0.ship == ship }
             for (destination, lots) in Dictionary(grouping: held, by: \.destination).sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-                let units = lots.reduce(0) { $0 + $1.basis.quantity }
-                let goods = Set(lots.map { catalog.good($0.basis.commodity) }).sorted().joined(separator: ", ")
-                let due = lots.map(\.dueAt).min().map { " by " + GameTimeText.day($0) } ?? ""
-                lines.append("\(units) × \(goods) stays aboard, still owed at \(catalog.portName(destination))\(due). Cancelled orders won’t deliver it: plan that leg yourself.")
+                lines.append("Still owed at \(catalog.portName(destination)) and staying aboard: \(OwedText.lots(lots, catalog: catalog)). Cancelled orders won’t deliver it: plan that leg yourself.")
             }
             return lines.joined(separator: " ")
         }
@@ -120,10 +117,7 @@ struct OrderDesk: View {
         }
         let later = Dictionary(grouping: held.filter { $0.destination != flight.destination }, by: \.destination)
         for (destination, lots) in later.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-            let units = lots.reduce(0) { $0 + $1.basis.quantity }
-            let goods = Set(lots.map { catalog.good($0.basis.commodity) }).sorted().joined(separator: ", ")
-            let due = lots.map(\.dueAt).min().map { " by " + GameTimeText.day($0) } ?? ""
-            lines.append("\(units) × \(goods) rides on to \(port) and is still owed at \(catalog.portName(destination))\(due). Cancelled orders won’t deliver it: plan that leg yourself.")
+            lines.append("Still owed at \(catalog.portName(destination)) and riding on to \(port): \(OwedText.lots(lots, catalog: catalog)). Cancelled orders won’t deliver it: plan that leg yourself.")
         }
         lines.append("Spot sales and later departures will be cancelled.")
         return lines.joined(separator: " ")

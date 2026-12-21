@@ -513,6 +513,7 @@ extension CoreLoopCommandHandler {
         }
         try dispatch(leg, ship: id, in: &state, catalog: catalog, enforceLimits: true)
         guard let flight = state.activeJourney else { throw CommandRejection.arithmetic }
+        state.markLaunched(flight, ship: id)
         return .departed(journey: flight.id, ship: id, destination: flight.destination,
                          fuelCommitted: flight.fuelCommitted, arrivesAt: flight.arrivesAt)
     }
@@ -558,6 +559,25 @@ public struct VoyagePlan: Codable, Equatable, Sendable {
     public internal(set) var revision: Int
     /// When the plan last changed.
     public internal(set) var drafted: GameTime
+    /// The flight this plan's first stop launched as, by hand from the
+    /// plan or as its approved orders. Only that flight, or one carrying
+    /// the stop's own direct job or parties, flies the stop; any other
+    /// launch to the same port leaves the plan as it was.
+    public internal(set) var launched: JourneyID?
+
+    /// Whether `journey` flies this plan's first stop. A standing run or
+    /// another hand flight to the same port, on the same burn, does not.
+    func fliesFirstStop(_ journey: ActiveJourney) -> Bool {
+        guard journey.ship == ship, let first = itinerary.stops.first, itinerary.origin == journey.origin,
+              first.port == journey.destination else { return false }
+        if launched == journey.id { return true }
+        // Named work is unique to one launch: the flight that carried it
+        // carried this stop. A stop with only goods or through freight
+        // ahead of it is never matched by its port and burn alone.
+        guard first.offer != nil || first.cabin != nil else { return false }
+        return journey.burnProfile == first.burn && journey.manifest.contract?.id == first.offer?.id
+            && journey.manifest.passengers?.booking.partyIDs == first.cabin?.partyIDs
+    }
 }
 
 extension GameTime {
@@ -583,10 +603,7 @@ extension GameState {
         guard let plan = voyagePlan(for: ship) else { return 0 }
         let stops = plan.itinerary.stops
         var count = 0
-        if let flight = activeJourney, flight.ship == ship, flight.origin == plan.itinerary.origin,
-           let first = stops.first, first.port == flight.destination, flight.burnProfile == first.burn,
-           flight.manifest.contract?.id == first.offer?.id,
-           flight.manifest.passengers?.booking.partyIDs == first.cabin?.partyIDs { count = 1 }
+        if let flight = activeJourney, plan.fliesFirstStop(flight) { count = 1 }
         if let run = orders.active, run.ship == ship, run.followsPlan == true, case .route(let legs) = run.instruction,
            legs.indices.contains(run.index) {
             let ahead = Array(legs[run.index...])
@@ -657,10 +674,21 @@ extension GameState {
     /// Store a plan with a new revision after the same checks a restore runs.
     mutating func storeVoyagePlan(_ itinerary: VoyageItinerary, ship: ShipID, catalog: GameCatalog) throws {
         try checkPlan(itinerary, catalog: catalog)
-        try checkWork(itinerary, ship: ship, locked: lockedStops(for: ship))
+        let locked = lockedStops(for: ship)
+        try checkWork(itinerary, ship: ship, locked: locked)
         planCounter = try nextPlanRevision()
-        let plan = VoyagePlan(ship: ship, itinerary: itinerary, revision: planCounter, drafted: currentTime)
+        var plan = VoyagePlan(ship: ship, itinerary: itinerary, revision: planCounter, drafted: currentTime)
+        // An edit after a stop in flight keeps that stop, and the flight
+        // that flies it.
+        if locked > 0 { plan.launched = voyagePlan(for: ship)?.launched }
         voyagePlans = voyagePlans.filter { $0.ship != ship } + [plan]
+    }
+
+    /// Remember that `flight` launched the plan's first stop.
+    mutating func markLaunched(_ flight: ActiveJourney, ship: ShipID) {
+        guard let index = voyagePlans.firstIndex(where: { $0.ship == ship }),
+              voyagePlans[index].itinerary.stops.first?.port == flight.destination else { return }
+        voyagePlans[index].launched = flight.id
     }
 
     /// The flight carried the plan's first leg as authored: its direct job,
@@ -670,13 +698,11 @@ extension GameState {
     mutating func advanceVoyagePlan(after journey: ActiveJourney) {
         guard let index = voyagePlans.firstIndex(where: { $0.ship == journey.ship }) else { return }
         let plan = voyagePlans[index]
-        guard let revision = try? nextPlanRevision() else { return }
-        // Only the leg as authored: same ports, burn and work. Another
-        // flight to the same port leaves the plan for the captain.
-        guard let first = plan.itinerary.stops.first, plan.itinerary.origin == journey.origin,
-              first.port == journey.destination, journey.burnProfile == first.burn,
-              journey.manifest.contract?.id == first.offer?.id,
-              journey.manifest.passengers?.booking.partyIDs == first.cabin?.partyIDs else { return }
+        if plan.launched == journey.id { voyagePlans[index].launched = nil }
+        // Only the plan's own launch, or a flight carrying the stop's named
+        // work. Another flight to the same port leaves the plan as it was.
+        guard plan.fliesFirstStop(journey), let first = plan.itinerary.stops.first,
+              let revision = try? nextPlanRevision() else { return }
         let signed = Set((player.ownedShips[journey.ship]?.consignments ?? []).map(\.id))
             .union(consignmentOutcomes.filter { $0.ship == journey.ship && $0.at >= journey.departedAt }.map(\.id))
             .union((ledger.lastVoyage(of: journey.ship).map { $0.journey.id == journey.id ? $0.throughDeliveries : [] } ?? []).map(\.id))
