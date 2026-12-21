@@ -114,6 +114,14 @@ struct TransferPlannerView: View {
         feedback = result.wasAccepted ? nil : GameFeedback(result: result, catalog: store.catalog)
     }
 
+    /// The Orders lesson beside the plan, with the limit approving the
+    /// whole route would carry. Never during the guided first dispatch.
+    private func routeHint(_ review: VoyageReview) -> PortHint? {
+        guard here, store.state.orders.active == nil, store.firstVoyage != .plan,
+              case .success(let shown) = store.planAuthorization(.approve(legs: review.draft.stops.count)) else { return nil }
+        return PortHint.route(shown, paused: store.state.isPaused)
+    }
+
     /// The first leg is approved as orders or flying: it can't change here.
     private var locked: Bool { review.map { $0.locked > 0 } ?? false }
 
@@ -375,13 +383,14 @@ struct TransferPlannerView: View {
                     destinationsStrip
                     if preview == nil, let review {
                         VoyagePlanPanel(store: store, review: review, compact: compact)
+                            .portHint(routeHint(review))
                     }
                     if preview == nil { obligations }
                     if !compact { Divider().overlay(PortPalette.seam) }
                     profiles(plans)
-                        .portHint(preview == nil && store.state.orders.active == nil && planLeg == nil ? selected.flatMap {
-                            PortHint.reserve($0, fuel: ship?.fuel ?? 0)
-                        } : nil)
+                        .portHint(preview == nil && store.state.orders.active == nil
+                                  ? planLeg.map(PortHint.reserve) ?? selected.flatMap { PortHint.reserve($0, fuel: ship?.fuel ?? 0) }
+                                  : nil)
                     if let selected {
                         if let preview, let origin, let station {
                             FlightProgress(
@@ -443,6 +452,10 @@ struct TransferPlannerView: View {
     @ViewBuilder private var obligations: some View {
         let missing = unreached
         let shown = shownNow
+        // With no plan, delivering what is owed is the one route offered:
+        // the suggestion shows only when it is a different trip.
+        let owedPort = draft == nil && (here || unplanned) ? owed.first?.port : nil
+        let owedBurn = suggested?.destination == owedPort ? suggested?.burn ?? burnProfile : burnProfile
         if !owed.isEmpty && (draft == nil || !missing.isEmpty) {
             VStack(alignment: .leading, spacing: 7) {
                 InstrumentLabel("Signed freight aboard", tone: PortPalette.keyLight)
@@ -462,10 +475,11 @@ struct TransferPlannerView: View {
                         }
                     }
                 }
-                if draft == nil, here || unplanned, let port = owed.first?.port {
-                    Button("Plan delivery to \(store.catalog.portName(port))") {
-                        plan(PlannerIntent(destination: port, burn: burnProfile), shown: shown)
+                if let port = owedPort {
+                    Button("Plan delivery to \(store.catalog.portName(port)) · \(owedBurn.rawValue.capitalized)") {
+                        plan(PlannerIntent(destination: port, burn: owedBurn), shown: shown)
                     }
+                    .consoleHelp("Saves a plan to \(store.catalog.portName(port)) on this burn. Compare other burns on the cards first.")
                     .buttonStyle(StationKeyStyle(primary: true))
                     .accessibilityIdentifier("flight.planOwed")
                 } else if here, !missing.isEmpty {
@@ -494,7 +508,7 @@ struct TransferPlannerView: View {
                 Text("You give up \(lot.offer.lane.name). It pays nothing and can’t be signed again. The \(lot.basis.quantity) × \(store.catalog.good(lot.basis.commodity).lowercased()) stay aboard as your own cargo.")
             }
         }
-        if unplanned, let suggested, let port = suggested.destination {
+        if unplanned, let suggested, let port = suggested.destination, port != owedPort {
             VStack(alignment: .leading, spacing: 7) {
                 Text("No plan is saved. This route is a suggestion until you plan it.")
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)

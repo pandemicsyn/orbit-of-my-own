@@ -880,9 +880,9 @@ struct VoyageProposer {
         var reason = reason
         if kind == .conflict, let paid = paidGoods(for: plan), !paid.isEmpty {
             let sale = plan.first?.minimumSpotProceeds.map { floor in
-                " Flown as orders, the leg’s sale offers it at \(catalog.portName(plan.first?.port ?? port))" + (floor > 0 ? ", never below \(floor.credits)." : ".")
-            } ?? " Nothing is sold unless you set a sale on the leg."
-            reason = (reason ?? "") + " Replacing keeps \(paid) aboard as your own cargo." + sale
+                " Orders offer it for sale at \(catalog.portName(plan.first?.port ?? port))" + (floor > 0 ? ", never below \(floor.credits)." : ".")
+            } ?? ""
+            reason = (reason ?? "") + "\nEither way, \(paid) stays aboard as your own cargo." + sale
         }
         return VoyageChoice(id: UUID(), kind: kind, ship: ship, port: port, request: request, target: target,
                             current: plan, held: held, outcomes: outcomes, reason: reason)

@@ -180,6 +180,8 @@ struct PlanAuthorizeBar: View {
                 }
             }
             .buttonStyle(StationKeyStyle(primary: true, height: 46))
+            .guideTarget(Self.guided(store, shown))
+            .accessibilityHint(Self.guided(store, shown) ? "Guided step: sign the job and fly it now." : "")
             .accessibilityIdentifier("plan.fly")
             .consoleHelp("By hand, now: buy the listed goods and fuel, sign the listed jobs, board the listed parties and depart, all at once. Nothing is sold by hand. The rest of the plan stays for you.")
             terms(PlanTerms(shown, review: review, catalog: catalog), label: "flight terms", shown: $showFlightTerms,
@@ -253,6 +255,12 @@ struct PlanAuthorizeBar: View {
                 }
             }
         }
+    }
+
+    /// The guided first dispatch is flown here: a job on the first leg,
+    /// ready to fly now.
+    static func guided(_ store: GameStore, _ shown: PlanAuthorization) -> Bool {
+        store.firstVoyage == .plan && shown.kind == .fly && shown.legs.first?.offers.isEmpty == false
     }
 
     /// The approve button's words: what it approves and the money, said

@@ -469,8 +469,13 @@ struct MarketView: View {
         // for the buyer it was signed to.
         let held = dock.ship.freeCargo[ticket.item, default: 0]
         let signed = dock.ship.cargo[ticket.item, default: 0] - held
-        if signed > 0 {
-            Text("\(signed) × \(dock.catalog.good(ticket.item)) signed for another port is protected and not offered here.")
+        // Selling with nothing free, the ticket already says the units are
+        // signed and for where: nothing more to add here.
+        let onlySigned = ticket.side == .sell && held == 0 && signed > 0
+        if signed > 0, !onlySigned {
+            let ports = Set(dock.ship.consignments.filter { $0.offer.commodity == ticket.item }.map(\.destination))
+                .map { dock.catalog.portName($0) }.sorted()
+            Text("\(signed) × \(dock.catalog.good(ticket.item)) signed for \(ports.isEmpty ? "another port" : ports.joined(separator: " and ")) is protected and not offered here.")
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                 .accessibilityIdentifier("exchange.signedNote")
         }
@@ -508,7 +513,7 @@ struct MarketView: View {
                     }.buttonStyle(.console)
                 }
             }
-        } else {
+        } else if !onlySigned {
             Text("Choose a quantity you can buy or select cargo already aboard to preview routes.")
                 .font(.callout).foregroundStyle(PortPalette.secondaryInk)
         }

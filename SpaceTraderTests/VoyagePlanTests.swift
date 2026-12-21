@@ -238,6 +238,9 @@ struct VoyagePlanTests {
         let hull = try #require(store.state.player.boardedShip)
         #expect(hull.signedQuantity(ConsignmentID(rawValue: job.id)) == 6 && hull.freeCargo[water] == nil)
         #expect(hull.freeCargo[machinery] == 1)
+        let sale = store.send(.sell(commodity: water, quantity: 1, station: mars, ship: ship))
+        guard case .rejected(let refused) = sale else { Issue.record("Signed water sold"); return }
+        #expect(refused.message.contains("signed for Vesta"), "\(refused.message)")
         let layover = try #require(store.voyageDraft)
         #expect(layover.origin == mars && layover.ports == [vesta] && layover.jobs.isEmpty)
         let review = try #require(store.voyageReview())
@@ -299,6 +302,41 @@ struct VoyagePlanTests {
         #expect(store.state.player.currentStation == vesta && store.state.activeJourney == nil)
         #expect(store.state.player.credits == 3_413 && store.state.player.boardedShip?.consignments.isEmpty == true)
         #expect(!store.state.board.offers.contains(job))
+    }
+
+    /// Reopening keeps the captain's pause, with or without approved orders.
+    @Test(arguments: [false, true], [false, true])
+    func aReopenedSaveKeepsItsPause(_ paused: Bool, _ approved: Bool) throws {
+        let store = try career()
+        _ = try gatePlan(store)
+        if approved { try #require(store.approvePlan(try authorize(store, .approve(legs: 1))).wasAccepted) }
+        if store.state.isPaused != paused { try #require(store.send(.setPaused(paused)).wasAccepted) }
+        let saved = SaveEnvelope(savedAtUnixSeconds: 0, state: store.state)
+        let reopened = try career(repository: PlanRepository(try JSONDecoder().decode(SaveEnvelope.self, from: JSONEncoder().encode(saved))))
+        #expect(reopened.state.isPaused == paused)
+        #expect((reopened.state.orders.active != nil) == approved)
+        #expect(reopened.state.player.credits == store.state.player.credits && reopened.state.ledger == store.state.ledger)
+    }
+
+    /// The gate's plan reads in context: what the first leg burns and keeps,
+    /// what approving the route may spend, and what is aboard for whom.
+    @Test func theGateHintsAndAboardLineReadFromThePlan() throws {
+        let store = try career()
+        let (job, _) = try gatePlan(store)
+        let review = try #require(store.voyageReview())
+        let leg = PlanLeg(try #require(review.quote.stops.first))
+        let reserve = try #require(PortHint.reserve(leg))
+        #expect(reserve.text.contains("burns \(try #require(leg.fuelUsed)) fuel"))
+        #expect(reserve.text.contains(leg.arrivalFuel == 0 ? "empty tank" : "\(try #require(leg.arrivalFuel)) in reserve"))
+        let full = try authorize(store, .approve(legs: 2))
+        let route = PortHint.route(full, paused: true)
+        #expect(route.text.contains("2 stops") && route.text.contains("Resume"))
+        #expect(route.text.contains(full.ceiling == 0 ? "can’t buy" : full.ceiling.credits), "\(route.text)")
+        #expect(PortHint.route(full, paused: false).text.contains("when each leg is due"))
+        let parts = ItineraryStopCard.aboardParts([water: 2, machinery: 1], jobs: [job], catalog: store.catalog)
+        #expect(parts == ["2 × Water for Vesta", "1 × Machinery free"], "\(parts)")
+        let more = ItineraryStopCard.aboardParts([water: 8], jobs: [job], catalog: store.catalog)
+        #expect(more == ["6 × Water for Vesta", "2 × Water free"], "\(more)")
     }
 
     @Test func approvingOneLegThenFlyingTheRestByHand() throws {
@@ -824,7 +862,12 @@ struct VoyagePlanTests {
         #expect(store.voyageDraft == charter, "Nothing joins before the captain answers")
         guard case .plan(_, let drops)? = choice.outcome(.replace) else { Issue.record("Replace is offered"); return }
         #expect(drops.count == 1 && drops[0].hasPrefix("Relief engineer (6 × water, signs at") && drops[0].contains("Jo Ibarra’s charter"))
-        #expect(VoyageChoiceText.label(.keep, choice, store.catalog).hasPrefix("Cancel"))
+        // Named buttons, and each fact said once.
+        #expect(VoyageChoiceText.label(.keep, choice, store.catalog) == "Keep Jo’s charter")
+        #expect(VoyageChoiceText.label(.replace, choice, store.catalog) == "Replace Jo’s charter with Nell Ward")
+        let words = VoyageChoiceText.message(choice, store.catalog)
+        #expect(words.components(separatedBy: "Relief engineer (6 × water").count == 2, "\(words)")
+        #expect(words.contains("Nell Ward can’t board") && words.contains("stays aboard as your own cargo") && !words.contains("not yet signed"))
 
         // Keeping it: the charter alone still flies.
         #expect(store.resolveVoyage(choice, .keep) == .done && store.voyageDraft == charter)
@@ -841,6 +884,8 @@ struct VoyagePlanTests {
         #expect(back.kind == .conflict && store.voyageDraft?.firstLegCabin == nell && store.voyageDraft?.first?.offer == nil)
         guard case .plan(_, let gone)? = back.outcome(.replace) else { Issue.record("Replace is offered"); return }
         #expect(gone.count == 1 && gone[0].hasPrefix("Nell Ward (1 seat"))
+        #expect(VoyageChoiceText.label(.replace, back, store.catalog) == "Replace Nell Ward with Jo’s charter")
+        #expect(VoyageChoiceText.label(.keep, back, store.catalog) == "Keep Nell Ward")
     }
 
     /// The coolant job with Rafi on Vesta's next shift, saved and reopened.

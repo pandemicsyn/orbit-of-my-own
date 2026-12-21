@@ -576,8 +576,10 @@ struct FreightJobsView: View {
                 InstrumentLabel("In your plan", tone: PortPalette.keyLight)
                 VoyageStatusTag(status: entry.status)
                 Spacer(minLength: 2)
+                let shown = review.draft
                 Button("Remove") {
-                    dock.store.editVoyage { draft in
+                    // Only from the plan this row was drawn from.
+                    dock.store.editVoyage(from: shown) { draft in
                         try draft.update(entry.key) { stop in
                             if stop.offer?.id == offer.id { stop.offer = nil }
                             stop.through.removeAll { $0.id == offer.id }

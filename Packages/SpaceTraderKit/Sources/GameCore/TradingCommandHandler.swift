@@ -73,8 +73,11 @@ extension GameState {
             }
         } else if ship.freeCargo[commodity, default: 0] < quantity {
             let signed = ship.cargo[commodity, default: 0] - ship.freeCargo[commodity, default: 0]
+            let ports = Set(ship.consignments.filter { $0.offer.commodity == commodity }.map(\.destination))
+                .compactMap { catalog.stations[$0]?.displayName }.sorted()
+            let buyer = ports.isEmpty ? "for delivery" : "for " + ports.joined(separator: " and ")
             throw CommandRejection(.insufficientCargo, signed >= quantity || ship.cargo[commodity, default: 0] >= quantity
-                ? "\(signed) aboard \(signed == 1 ? "is" : "are") signed for delivery and cannot be sold here."
+                ? "\(signed) aboard \(signed == 1 ? "is" : "are") signed \(buyer) and can’t be sold here."
                 : "There are fewer items in the hold than this order needs.")
         }
         let order = try book.order(side, commodity: commodity, quantity: quantity)

@@ -461,28 +461,44 @@ struct ItineraryStopCard: View {
         .foregroundStyle(PortPalette.ink)
     }
 
-    /// Free cargo already aboard and paid for: what the first leg carries
-    /// for its jobs, sells, or keeps. Never bought again.
+    /// Free cargo aboard and what it is for, in one line: "6 × Water for
+    /// Vesta · 1 × Machinery free". The proof (paid for, what each job no
+    /// longer buys, what orders sell) is in the help text.
     @ViewBuilder private var aboard: some View {
         let free = store.state.player.ownedShips[draft.ship]?.freeCargo.filter { $0.value > 0 } ?? [:]
         if !free.isEmpty {
-            let goods = free.sorted { $0.key.rawValue < $1.key.rawValue }
-                .map { "\($0.value) × \(catalog.good($0.key).lowercased())" }.joined(separator: ", ")
-            let use = stop.minimumSpotProceeds != nil ? "orders sell what jobs don’t take at \(catalog.portName(stop.port))"
-                : "kept aboard unless a job here takes it"
-            // Why a job's purchase is smaller, or gone: the hold covers it.
+            let parts = Self.aboardParts(free, jobs: stop.jobs, catalog: catalog)
+            let use = stop.minimumSpotProceeds != nil ? "Orders sell what jobs don’t take at \(catalog.portName(stop.port))."
+                : "What jobs don’t take stays aboard."
             let covered = stop.jobs.compactMap { job -> String? in
                 let held = free[job.commodity, default: 0]
                 guard held > 0 else { return nil }
-                let good = catalog.good(job.commodity).lowercased()
                 let rest = max(0, job.quantity - held)
-                return "\(job.lane.name) takes \(min(held, job.quantity)) × \(good) from the hold, "
-                    + (rest == 0 ? "so it needs none bought" : "so it needs only \(rest) more")
+                return "\(job.lane.name) takes \(min(held, job.quantity)) from the hold, "
+                    + (rest == 0 ? "so none is bought." : "so only \(rest) more is bought.")
             }
-            Text((["Aboard, already paid for: \(goods) · \(use)"] + covered).joined(separator: " · "))
+            Text(parts.joined(separator: " · "))
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                .consoleHelp((["Already aboard and paid for."] + covered + [use]).joined(separator: " "))
                 .accessibilityIdentifier("\(id).aboard")
         }
+    }
+
+    /// Free cargo split between the stop's jobs, by their port, and the
+    /// rest, free.
+    static func aboardParts(_ free: [CommodityID: Int], jobs: [FreightOffer], catalog: GameCatalog) -> [String] {
+        var left = free
+        var parts: [String] = []
+        for job in jobs {
+            let take = min(left[job.commodity, default: 0], job.quantity)
+            guard take > 0 else { continue }
+            left[job.commodity, default: 0] -= take
+            parts.append("\(take) × \(catalog.good(job.commodity)) for \(catalog.portName(job.destination))")
+        }
+        for (item, units) in left.sorted(by: { $0.key.rawValue < $1.key.rawValue }) where units > 0 {
+            parts.append("\(units) × \(catalog.good(item)) free")
+        }
+        return parts
     }
 
     private var schedule: some View {
@@ -963,12 +979,14 @@ enum VoyageChoiceText {
             switch choice.kind {
             case .stale: return "Keep the old plan"
             case .refused: return "OK"
-            case .conflict: return "Cancel · keep the plan as it is"
+            case .conflict: return conflictNames(choice).map { "Keep \($0.planned)" } ?? "Keep the plan as it is"
             default: return "Keep the plan as it is"
             }
         case .replace:
+            if choice.kind == .conflict, let names = conflictNames(choice) {
+                return "Replace \(names.planned) with \(names.requested)"
+            }
             guard case .plan(_, let removes)? = choice.outcome(.replace), !removes.isEmpty else { return "Replace the plan" }
-            if choice.kind == .conflict { return "Replace · drop " + removes.joined(separator: "; ") }
             return "Replace the plan · drop \(removes.count == 1 ? "1 item" : "\(removes.count) items")"
         case .adoptBurn:
             return "Add it and fly \(choice.request.burn.rawValue.capitalized) instead of \(choice.current.burn.rawValue.capitalized)"
@@ -981,10 +999,38 @@ enum VoyageChoiceText {
         }
     }
 
+    /// Who can't share the leg, by name: "Jo’s charter" and "Nell Ward".
+    static func conflictNames(_ choice: VoyageChoice) -> (planned: String, requested: String)? {
+        func charter(_ job: FreightOffer) -> String {
+            job.lane.passenger.map { "\($0.name.split(separator: " ").first.map(String.init) ?? $0.name)’s charter" } ?? job.lane.name
+        }
+        func party(_ cabin: CabinReservation) -> String {
+            ListFormatter.localizedString(byJoining: cabin.parties.map(\.lead.name))
+        }
+        let first = choice.current.first
+        if let cabin = choice.request.cabin, let held = first?.jobs.first(where: { $0.lane.exclusiveCabin }) {
+            return (charter(held), party(cabin))
+        }
+        if let job = choice.request.job, job.lane.exclusiveCabin, let cabin = first?.cabin {
+            return (party(cabin), charter(job))
+        }
+        if let cabin = choice.request.cabin, let planned = first?.cabin { return (party(planned), party(cabin)) }
+        return nil
+    }
+
     static func message(_ choice: VoyageChoice, _ catalog: GameCatalog) -> String {
         let plan = choice.current
         if choice.kind == .refused {
             return (choice.reason ?? "The save refused this change.") + "\nNothing changed. The plan is as it was."
+        }
+        // A conflict says who can't ride together, what replacing gives up
+        // and what stays aboard, once each.
+        if choice.kind == .conflict {
+            var lines = [choice.reason ?? "This can’t share the leg with the planned work."]
+            if case .plan(_, let removes)? = choice.outcome(.replace), !removes.isEmpty {
+                lines.append("Replacing gives up " + removes.joined(separator: "; ") + ".")
+            }
+            return lines.joined(separator: "\n")
         }
         var work: [String] = plan.jobs.map { VoyageDraft.jobName($0, catalog) }
         work += plan.cabins.map { VoyageDraft.partyName($0, catalog) }
