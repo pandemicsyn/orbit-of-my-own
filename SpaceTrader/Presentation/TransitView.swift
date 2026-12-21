@@ -209,15 +209,11 @@ struct TransitView: View {
             } else if load.cargo.isEmpty {
                 Text("Empty transfer").font(.callout).foregroundStyle(PortPalette.secondaryInk)
             }
-            // Free cargo only: signed units are listed with their buyer.
-            let signed = store.state.consignments.filter { $0.ship == journey.ship }
-                .reduce(into: [CommodityID: Int]()) { $0[$1.basis.commodity, default: 0] += $1.basis.quantity }
-            ForEach(load.cargo, id: \.commodity) { item in
-                let free = item.quantity - min(item.quantity, signed[item.commodity, default: 0])
-                if free > 0 {
-                    row("\(free) × \(store.catalog.good(item.commodity))",
-                        "\((free == item.quantity ? item.cost : item.cost / item.quantity * free).credits) cost")
-                }
+            // Free cargo only: signed units are listed with their buyer and
+            // the direct job's units in its Locked row.
+            let held = store.state.consignments.filter { $0.ship == journey.ship }
+            ForEach(Self.freeRows(load, signed: held), id: \.item) { row in
+                self.row("\(row.units) × \(store.catalog.good(row.item))", row.cost.map { "\($0.credits) cost" } ?? "free")
             }
             // Signed freight rides protected to its own buyer: paid here on
             // its signed terms, or carried on and still owed further on.
@@ -232,8 +228,7 @@ struct TransitView: View {
             ForEach(load.forecastSales.filter { $0.kind == .spot }, id: \.basis.commodity) { sale in
                 row("Spot est. · \(sale.basis.quantity) × \(store.catalog.good(sale.basis.commodity))", sale.proceeds.credits)
             }
-            let signedUnits = min(load.quantity, signed.values.reduce(0, +))
-            let unsold = max(0, load.quantity - signedUnits - load.forecastQuantity)
+            let unsold = Self.unsold(load, signed: held, landing: journey.destination)
             if load.keepExtras == true, unsold > 0 {
                 Text("Keep \(unsold.itemCount) aboard at arrival.")
                     .font(.caption).foregroundStyle(PortPalette.instrumentBlue)
@@ -243,6 +238,25 @@ struct TransitView: View {
             }
             AccountLine("Estimated net", load.forecastNet.netText, color: load.forecastNet.netColor)
         }
+    }
+
+    /// Free units of each good: the manifest less signed freight and the
+    /// direct job's load. Cost shows only where no other lot is mixed in.
+    static func freeRows(_ load: FlightManifest, signed: [Consignment]) -> [(item: CommodityID, units: Int, cost: Int?)] {
+        load.cargo.compactMap { item in
+            var taken = signed.filter { $0.basis.commodity == item.commodity }.reduce(0) { $0 + $1.basis.quantity }
+            if let job = load.contract, job.commodity == item.commodity { taken += job.quantity }
+            let free = item.quantity - min(item.quantity, taken)
+            return free > 0 ? (item.commodity, free, taken == 0 ? item.cost : nil) : nil
+        }
+    }
+
+    /// Units that may land without a buyer: the manifest less every
+    /// forecast sale (job, signed freight paid here, spot) and signed
+    /// freight riding on to a later port, as the engine counts it.
+    static func unsold(_ load: FlightManifest, signed: [Consignment], landing: StationID) -> Int {
+        let onward = signed.filter { $0.destination != landing }.reduce(0) { $0 + $1.basis.quantity }
+        return max(0, load.quantity - load.forecastQuantity - onward)
     }
 
     private func row(_ label: String, _ value: String) -> some View {

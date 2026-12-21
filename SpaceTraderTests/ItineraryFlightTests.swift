@@ -208,6 +208,34 @@ struct ItineraryFlightTests {
         #expect(hull.consignments.isEmpty && hull.freeCargo[water] == 6 && store.state.player.credits == cash)
     }
 
+    /// In flight, Transit lists only free cargo and counts as unsold only
+    /// what has no buyer: not freight signed for a later port, and not
+    /// signed freight paid where the ship lands.
+    @Test func transitCountsOnlyFreeCargoWithoutABuyer() throws {
+        let store = try career()
+        let job = try gatePlan(store)
+        try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
+        var flight = try #require(store.state.activeJourney)
+        var held = store.state.consignments.filter { $0.ship == flight.ship }
+        #expect(held.map(\.offer) == [job])
+        let outbound = TransitView.freeRows(flight.manifest, signed: held)
+        #expect(outbound.map(\.item) == [machinery] && outbound.first?.units == 1, "Signed water is never a free row")
+        let machinerySold = flight.manifest.forecastSales.filter { $0.basis.commodity == machinery }.reduce(0) { $0 + $1.basis.quantity }
+        #expect(TransitView.unsold(flight.manifest, signed: held, landing: mars) == 1 - machinerySold)
+
+        try land(store)
+        if store.state.isPaused { try #require(store.send(.setPaused(false)).wasAccepted) }
+        try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
+        flight = try #require(store.state.activeJourney)
+        held = store.state.consignments.filter { $0.ship == flight.ship }
+        let through = flight.manifest.forecastSales.filter { $0.kind == .through }.reduce(0) { $0 + $1.basis.quantity }
+        #expect(through == 6, "The water is forecast as paid at Vesta")
+        let free = flight.manifest.quantity - 6
+        let spot = flight.manifest.forecastQuantity - through
+        #expect(TransitView.unsold(flight.manifest, signed: held, landing: vesta) == max(0, free - spot),
+                "Water paid here is counted once, never twice")
+    }
+
     /// A short tank never blocks Fly or Approve: the plan buys its fuel.
     @Test func aShortTankIsNoReasonNotToFly() throws {
         let store = try career()

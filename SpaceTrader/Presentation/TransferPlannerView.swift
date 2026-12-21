@@ -133,14 +133,17 @@ struct TransferPlannerView: View {
         plan(PlannerIntent(destination: station, burn: burnProfile))
     }
 
+    /// Ask the shared proposer, as every desk does; a change it applies
+    /// is saved here so the engine's own refusal is shown, never lost.
     private func plan(_ intent: PlannerIntent) {
         suggested = nil
-        let before = store.voyageDraft
-        if let choice = store.proposeVoyage(intent) {
-            navigation.choice = choice
-        } else if store.voyageDraft == before, intent.destination != before?.destination || before == nil {
-            feedback = GameFeedback(result: .rejected(CommandRejection(reason: .invalidState,
-                message: "The plan didn’t change. Check Orders: approved legs can’t be replaced here.")), catalog: store.catalog)
+        guard let proposer = VoyageProposer(state: store.state, catalog: store.catalog),
+              let ship = store.state.player.activeShip else { return }
+        switch proposer.propose(intent, onto: store.voyageDraft) {
+        case .unchanged: return
+        case .choose(let choice): navigation.choice = choice
+        case .applied(let itinerary):
+            report(store.send(.editVoyagePlan(itinerary, ship: ship, revision: store.state.voyagePlan(for: ship)?.revision ?? 0)))
         }
     }
 
@@ -586,7 +589,7 @@ struct TransferPlannerView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.console)
-                    .disabled(!here && !unplanned || locked)
+                    .disabled(!here && !unplanned || locked && preview == nil)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("flight.\(option.burnProfile.rawValue)")
                     .consoleHelp(quoted?.issue ?? (option.withinTank ? "Compare this burn on the saved plan. You stay docked." : "Even a full tank cannot cover this burn. Compare a slower burn or a later window."))
