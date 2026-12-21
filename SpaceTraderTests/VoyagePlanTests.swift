@@ -1470,6 +1470,15 @@ struct VoyagePlanTests {
         try #require(store.editVoyage { try $0.itinerary.append(vesta, burn: .economy) }.wasAccepted)
         var request = PlannerIntent(destination: vesta)
         request.sale = .sellUnits(one)
+        // While Mars sells every free unit first, the quote can't promise
+        // these goods at Vesta: it asks, and the plan stays as it is.
+        let mars1 = try #require(store.voyageDraft?.first?.key)
+        try #require(store.editVoyage { try $0.update(mars1) { $0.sell(nil, floor: 1) } }.wasAccepted)
+        let sellingFirst = try #require(store.voyageDraft)
+        let first = try #require(store.proposeVoyage(request))
+        #expect(first.kind == .laterStop && first.reason?.contains("an earlier stop sells cargo first") == true)
+        #expect(store.voyageDraft == sellingFirst)
+        try #require(store.editVoyage { try $0.update(mars1) { $0.keepCargo() } }.wasAccepted)
         #expect(store.proposeVoyage(request) == nil)
         let later = try #require(store.voyageDraft?.stops.last)
         #expect(later.port == vesta && later.saleUnits == one && later.minimumSpotProceeds != nil)

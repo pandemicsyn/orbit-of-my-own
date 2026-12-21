@@ -719,7 +719,7 @@ struct StoppedRouteCard: View {
         func stops(_ count: Int) -> String { count == 1 ? "1 stop" : "\(count) stops" }
         var note = "Restoring replaces your plan (\(stops(held.itinerary.stops.count))) with the held route’s \(stops(held.rebuilt.stops.count)). "
             + "Every edit since the stop is dropped."
-        if held.unrebuilt > 0 { note += " \(stops(held.unrebuilt).capitalized) of the held route couldn’t be rebuilt and \(held.unrebuilt == 1 ? "is" : "are") left off." }
+        if held.unrebuilt > 0 { note += " \(stops(held.unrebuilt)) of the held route couldn’t be rebuilt and \(held.unrebuilt == 1 ? "is" : "are") left off." }
         return note
     }
 

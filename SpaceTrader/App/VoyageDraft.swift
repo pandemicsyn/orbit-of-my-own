@@ -885,12 +885,15 @@ struct VoyageProposer {
             // own sale as set; a pure resale has nothing else, so it asks.
             if let sale = request.sale, sale != .keep, let index = next.stops.indices.dropFirst().first(where: { next.stops[$0].port == target }) {
                 let stop = next.stops[index]
-                let earlier = next.stops[..<index].contains { $0.minimumSpotProceeds != nil }
-                if stop.spareCargo == nil, stop.minimumSpotProceeds == nil, !earlier {
+                let open = stop.spareCargo == nil && stop.minimumSpotProceeds == nil
+                let earlier = next.stops[..<index].contains { Self.sellsFirst($0, of: sale) }
+                if open, !earlier {
                     try next.authorizeSale(stop.key, units: sale.units, quote: quote)
-                } else if stop.disposition != sale, request.job == nil, request.cabin == nil, request.purchase == nil {
+                } else if (!open && stop.disposition != sale) || (open && earlier), request.job == nil, request.cabin == nil {
+                    // A resale, bought here or already aboard: its sale is
+                    // the point, so it asks rather than merge without it.
                     return .choose(choice(.laterStop, request, target, plan,
-                                          reason: laterSaleReason(sale, at: stop, earlierSale: earlier && stop.minimumSpotProceeds == nil)))
+                                          reason: laterSaleReason(sale, at: stop, earlierSale: earlier && open)))
                 }
             }
             if let stop = next.first, let why = manifestConflict(stop, from: port) {
@@ -1177,9 +1180,9 @@ struct VoyageProposer {
         if plan.ports.last == target {
             return .unavailable("\(catalog.portName(target)) is already the last stop.")
         }
-        // A pure resale can't promise goods an earlier stop's sale may take.
-        if let sale = request.sale, sale != .keep, request.job == nil, request.cabin == nil, request.purchase == nil,
-           plan.stops.contains(where: { $0.minimumSpotProceeds != nil }) {
+        // A resale can't promise goods an earlier stop's sale may take.
+        if let sale = request.sale, sale != .keep, request.job == nil, request.cabin == nil,
+           plan.stops.contains(where: { Self.sellsFirst($0, of: sale) }) {
             return .unavailable("An earlier stop sells cargo first, so this quote’s sale at \(catalog.portName(target)) can’t be promised after it. Set that stop’s sale in the plan instead.")
         }
         var next = plan
@@ -1197,7 +1200,7 @@ struct VoyageProposer {
             // the plan's own quote there.
             // Unless an earlier stop's sale may take those goods first.
             if let sale = request.sale, sale != .keep, let key = next.stops.last?.key,
-               !next.stops.dropLast().contains(where: { $0.minimumSpotProceeds != nil }) {
+               !next.stops.dropLast().contains(where: { Self.sellsFirst($0, of: sale) }) {
                 try next.authorizeSale(key, units: sale.units, quote: quote)
             }
         } catch let rejection as CommandRejection {
@@ -1361,6 +1364,14 @@ struct VoyageProposer {
         // A slower burn may break a party's connection or make signed
         // freight late at this stop or a later one: named, or refused.
         return checked(next, against: plan, RouteEdit())
+    }
+
+    /// An earlier stop whose sale may take goods this sale names: every
+    /// free unit, or units of the same goods.
+    static func sellsFirst(_ stop: ItineraryStop, of sale: SpareCargoDisposition) -> Bool {
+        guard stop.minimumSpotProceeds != nil else { return false }
+        guard let earlier = stop.saleUnits, let quoted = sale.units else { return true }
+        return !Set(earlier.units.filter { $0.value > 0 }.keys).isDisjoint(with: quoted.units.filter { $0.value > 0 }.keys)
     }
 
     /// Why a quoted sale isn't added to a later stop that has its own.

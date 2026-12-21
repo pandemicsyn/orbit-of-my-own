@@ -1281,7 +1281,7 @@ enum VoyageChoiceText {
         // Every option that would change the plan names what it breaks,
         // moves or makes late, a suggestion's other burn included.
         var signedLate = false
-        for option in [VoyageChoice.Option.adoptSuggestion, .adoptBurn, .stopFirst, .stopAfter, .flyFirst, .continueHere] {
+        for option in [VoyageChoice.Option.adoptSuggestion, .stopFirst, .stopAfter, .flyFirst, .continueHere] {
             if case .plan(_, let notes)? = choice.outcome(option), !notes.isEmpty {
                 signedLate = signedLate || notes.contains(where: isSignedNote)
                 lines.append(unavailableName(option, choice, catalog) + ": " + notes.joined(separator: " "))
@@ -1291,6 +1291,7 @@ enum VoyageChoiceText {
             // Signed freight a replacement makes late or skips is named in
             // its own sentences; the rest is what the plan gives up.
             let (signed, dropped) = removes.partitioned(VoyageChoiceText.isSignedNote)
+            signedLate = signedLate || !signed.isEmpty
             if !dropped.isEmpty { lines.append("Replacing drops " + dropped.joined(separator: "; ") + ".") }
             lines += signed.map { "Replacing " + $0.prefix(1).lowercased() + $0.dropFirst() }
         }

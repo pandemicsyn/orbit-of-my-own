@@ -236,6 +236,33 @@ struct FinancialConsistencyTests {
         #expect(next.saleHeldAtBerth == nil)
     }
 
+    /// The change list names a wider sale at the same floor and through
+    /// freight released, added or revised, never only the direct job.
+    @Test func theChangeListNamesSoldUnitsAndThroughFreight() throws {
+        var game = try OrderTestRun.pipit()
+        let job = try game.offer("quiet.coolant")
+        let one = CargoDisposal(selling: [water: 1]), wider = CargoDisposal(selling: [water: 1, machine: 1])
+        let selection = VoyageSelection(destination: vesta, burn: .express, offer: nil, spareCargo: .sellUnits(one))
+        var approved = ScheduledLeg(plan: try game.state.voyagePlan(selection, catalog: game.catalog, planner: planner))
+        approved.minimumSpotProceeds = 10
+        approved.through = [job]
+        var now = approved
+        now.spareCargo = .sellUnits(wider)
+        now.through = []
+        var changes = GameTransferPlanner.differences([approved], [now], projections: [nil], holds: [nil]).map(\.kind)
+        #expect(changes.contains(.saleChanged(from: one, to: wider)) && changes.contains(.jobReleased(job.lane.name)))
+        now = approved
+        var revised = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(job)) as? [String: Any])
+        var lane = try #require(revised["lane"] as? [String: Any])
+        lane["payment"] = (lane["payment"] as? Int ?? 0) + 9
+        revised["lane"] = lane
+        if let base = revised["basePayment"] as? Int { revised["basePayment"] = base + 9 }
+        let repost = try JSONDecoder().decode(FreightOffer.self, from: JSONSerialization.data(withJSONObject: revised))
+        now.through = [repost]
+        changes = GameTransferPlanner.differences([approved], [now], projections: [nil], holds: [nil]).map(\.kind)
+        #expect(changes == [.termsChanged(from: job, to: repost)], "\(changes)")
+    }
+
     @Test func anExplicitSaleNeverGrowsWithLaterLoadingOrARequote() throws {
         var game = try OrderTestRun.pipit()
         let job = try game.offer("quiet.coolant")
