@@ -375,6 +375,18 @@ private extension OrderTestRun {
         try flown.land()
         #expect(flown.saved?.itinerary.origin == mars && flown.saved?.itinerary.stops.map(\.port) == [vesta])
         #expect(flown.saved?.launched == nil)
+
+        // Approved as the plan's own orders, the blank stop flies too.
+        var ordered = try OrderTestRun.pipit()
+        try ordered.save(plan)
+        if quote.fuelRequired > ordered.boarded.fuel {
+            try ordered.send(.refuel(units: quote.fuelRequired - ordered.boarded.fuel, station: ceres, ship: ordered.ship))
+        }
+        try ordered.send(.approveVoyagePlan(ship: ordered.ship, legs: 1, revision: ordered.revision))
+        let launched = try #require(ordered.state.activeJourney)
+        #expect(ordered.saved?.launched == launched.id && ordered.state.lockedStops(for: ordered.ship) == 1)
+        try ordered.land()
+        #expect(ordered.saved?.itinerary.origin == mars && ordered.saved?.itinerary.stops.map(\.port) == [vesta])
     }
 
     @Test func aPortCanBeRevisitedAndEachStopKeepsItsOwnKey() throws {

@@ -211,6 +211,14 @@ struct ItineraryFlightTests {
         #expect(text == "2 × Machinery by Day 190 and 6 × Water by Day 190", "\(text)")
         #expect(!text.contains("8 ×"))
         #expect(OwedText.lots([lot, lot], catalog: store.catalog) == "12 × Water by Day 190")
+        // The same good due on two dates is two amounts, earliest first.
+        let later = try variant { json in
+            var offer = json["offer"] as? [String: Any] ?? [:]
+            offer["dueAt"] = ["elapsedSeconds": lot.dueAt.elapsedSeconds + 15 * 86_400]
+            json["offer"] = offer
+        }
+        #expect(later.dueAt != lot.dueAt)
+        #expect(OwedText.lots([later, lot], catalog: store.catalog) == "6 × Water by Day 190 and 6 × Water by Day 205")
     }
 
     /// "Plan only" replaces exactly the plan the confirmation described,
@@ -219,12 +227,21 @@ struct ItineraryFlightTests {
     @Test func planningOnlyThePickNamesItsCostAndNeverReplacesANewerPlan() throws {
         let store = try career()
         _ = try gatePlan(store)
+        // A backup load and a later departure are given up too.
+        let backup = AlternateLoad(destination: ceres, purchase: PurchaseLimit(item: water, quantity: 1, unitCeiling: 40),
+                                   minimumProceeds: 0, minimumNet: 0)
+        try #require(store.editVoyage { draft in
+            try draft.updateFirst { $0.waitSeconds = 86_400 }
+            try draft.update(try #require(draft.stops.last).key) { $0.response = .adaptive(backup) }
+        }.wasAccepted)
         let draft = try #require(store.voyageDraft)
         let pick = try #require(store.catalog.destinations(from: ceres).first { ![ceres, mars, vesta].contains($0.id) }).id
         let detour = try #require(FlightDetour(to: pick, from: draft, state: store.state, catalog: store.catalog))
         #expect(detour.detour.map { $0.ports.first == pick } ?? true)
         let names = draft.stops.flatMap { draft.workNames(on: $0.key, store.catalog) }
-        #expect(!names.isEmpty && detour.droppedWork == names)
+        #expect(!names.isEmpty && Array(detour.droppedWork.prefix(names.count)) == names)
+        #expect(detour.message.contains("backup load to Ceres") && detour.message.contains("planned departure timing"),
+                "\(detour.message)")
         for name in names { #expect(detour.message.contains(name), "\(name) in \(detour.message)") }
         let only = try #require(detour.only)
         #expect(only.ports == [pick] && only.revision == draft.revision && only.burn == draft.burn)

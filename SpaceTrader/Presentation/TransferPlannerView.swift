@@ -83,10 +83,13 @@ struct TransferPlannerView: View {
     }
 
     /// Change the first leg of the saved plan, as this view showed it at
-    /// `shown`. A refusal is shown.
-    private func editFirst(_ shown: Int?, _ change: @escaping (inout ItineraryStop) -> Void) {
-        guard isShown(shown) else { return }
-        report(store.editVoyage { try $0.updateFirst(change) })
+    /// `shown`. A refusal is shown; returns whether the edit was saved.
+    @discardableResult
+    private func editFirst(_ shown: Int?, _ change: @escaping (inout ItineraryStop) -> Void) -> Bool {
+        guard isShown(shown) else { return false }
+        let result = store.editVoyage { try $0.updateFirst(change) }
+        report(result)
+        return result.wasAccepted
     }
 
     static let stale = "The plan changed in another window or after a flight. Nothing was changed. Review it again."
@@ -137,11 +140,11 @@ struct TransferPlannerView: View {
     /// a pick that drops planned stops or leaves signed freight owed
     /// elsewhere asks first, names the obligation and offers the detour.
     private func select(_ station: StationID, shown: Int?) {
+        feedback = nil
+        guard isShown(shown) else { return }
         guard station != destination || draft == nil else { return }
         console()
         preview = nil
-        feedback = nil
-        guard isShown(shown) else { return }
         if let draft, here, let found = FlightDetour(to: station, from: draft, state: store.state, catalog: store.catalog) {
             detour = found
             return
@@ -579,10 +582,16 @@ struct TransferPlannerView: View {
                     Button {
                         // A window plan looks for the new burn's window. The
                         // captain's timing never changes with the burn.
-                        if here { editFirst(shown) { $0.burn = option.burnProfile } }
-                        else if unplanned { suggested?.burn = option.burnProfile }
-                        preview = preview?.changingBurn(to: option)
+                        // While a locked leg's preview plays, a card only
+                        // changes the preview. A refused edit keeps its reason
+                        // on screen and the preview where it was.
                         feedback = nil
+                        if here, !locked {
+                            guard editFirst(shown, { $0.burn = option.burnProfile }) else { return }
+                        } else if unplanned {
+                            suggested?.burn = option.burnProfile
+                        }
+                        preview = preview?.changingBurn(to: option)
                     } label: {
                         VStack(spacing: 5) {
                             Text(option.burnProfile.rawValue.capitalized)
@@ -1075,14 +1084,21 @@ struct FlightDetour {
         detour = refusal == nil && next.ports.first == station ? next : nil
         self.notes = refusal.map { [$0] } ?? notes + Self.changes(from: plan, to: next, catalog: catalog)
         dropped = plan.ports.filter { $0 != station }
-        droppedWork = plan.stops.flatMap { plan.workNames(on: $0.key, catalog) }
         var single = VoyageItinerary(origin: plan.origin)
+        var replacement: VoyageDraft?
         if (try? single.append(station, burn: plan.burn)) != nil, let first = plan.first,
            (try? single.update(at: 0, { $0.fuelReserve = first.fuelReserve; $0.maximumSpend = first.maximumSpend })) != nil {
-            only = VoyageDraft(ship: plan.ship, itinerary: single, revision: plan.revision)
-        } else {
-            only = nil
+            replacement = VoyageDraft(ship: plan.ship, itinerary: single, revision: plan.revision)
         }
+        only = replacement
+        // Work by name, then what else a blank stop gives up: any backup
+        // load and the first leg's planned departure timing.
+        var given = plan.stops.flatMap { plan.workNames(on: $0.key, catalog) }
+        if let replacement { given += plan.backupsLost(in: replacement, catalog) }
+        if let first = plan.first, first.departure != nil || first.waitSeconds != 0 || plan.itinerary.readyAt != nil {
+            given.append("the first leg’s planned departure timing (it would leave now)")
+        }
+        droppedWork = given
         self.signed = signed
         self.catalog = catalog
     }

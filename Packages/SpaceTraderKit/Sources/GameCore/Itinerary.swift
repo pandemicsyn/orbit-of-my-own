@@ -680,7 +680,10 @@ extension GameState {
         var plan = VoyagePlan(ship: ship, itinerary: itinerary, revision: planCounter, drafted: currentTime)
         // An edit after a stop in flight keeps that stop, and the flight
         // that flies it.
-        if locked > 0 { plan.launched = voyagePlan(for: ship)?.launched }
+        if locked > 0, let old = voyagePlan(for: ship), old.itinerary.origin == itinerary.origin,
+           Array(old.itinerary.stops.prefix(locked)) == Array(itinerary.stops.prefix(locked)) {
+            plan.launched = old.launched
+        }
         voyagePlans = voyagePlans.filter { $0.ship != ship } + [plan]
     }
 
