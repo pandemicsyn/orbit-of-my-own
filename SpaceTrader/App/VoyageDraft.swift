@@ -109,22 +109,25 @@ struct VoyageDraft: Equatable, Sendable {
         itinerary = next
     }
 
-    /// Plan a purchase at this berth for the first leg. Units still to buy
-    /// only: free cargo already aboard for a job is never bought again (the
-    /// stop card names it). A unit ceiling the captain set for the item
-    /// stays. A job joining the stop (`joining`) never shrinks a larger buy
-    /// the captain already planned there; a job already planned follows its
-    /// need, so the hold covering it removes the buy; a bid with no job
+    /// Plan a purchase at this berth for the first leg. For a job, units
+    /// still to buy only: every job of that good signed here needs its
+    /// load, and the free cargo aboard counts once for all of them, never
+    /// once per job. A job's request only ever tops a buy up: a larger buy
+    /// the captain planned stays, whether the job is new or proposed again.
+    /// A unit ceiling the captain set for the item stays. A bid with no job
     /// sets the quantity it names.
     mutating func plan(_ purchase: OrderQuote, for job: FreightOffer?, held: [CommodityID: Int], joining: Bool = false) throws {
-        var quantity = purchase.quantity
-        if let job, job.commodity == purchase.commodity {
-            quantity = min(quantity, max(0, job.quantity - held[purchase.commodity, default: 0]))
-        }
+        let item = purchase.commodity
         try updateFirst { stop in
-            let ceiling = stop.purchases.first { $0.item == purchase.commodity }?.unitCeiling ?? VoyageItinerary.maximumQuantity
-            if let at = stop.purchases.firstIndex(where: { $0.item == purchase.commodity }) {
-                if job != nil, joining { quantity = max(quantity, stop.purchases[at].quantity) }
+            var quantity = purchase.quantity
+            let existing = stop.purchases.first { $0.item == item }?.quantity
+            if let job, job.commodity == item {
+                let jobs = stop.jobs.contains { $0.id == job.id } ? stop.jobs : stop.jobs + [job]
+                let need = jobs.filter { $0.commodity == item }.reduce(0) { $0 + $1.quantity }
+                quantity = max(max(0, need - held[item, default: 0]), existing ?? 0)
+            }
+            let ceiling = stop.purchases.first { $0.item == item }?.unitCeiling ?? VoyageItinerary.maximumQuantity
+            if let at = stop.purchases.firstIndex(where: { $0.item == item }) {
                 if quantity > 0 { stop.purchases[at].quantity = quantity } else { stop.purchases.remove(at: at) }
             } else if quantity > 0 {
                 stop.purchases.append(PurchaseLimit(item: purchase.commodity, quantity: quantity, unitCeiling: ceiling))

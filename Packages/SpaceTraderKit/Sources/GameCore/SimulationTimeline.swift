@@ -70,3 +70,18 @@ extension GameState {
         return events
     }
 }
+
+extension GameState {
+    /// This dock as it will be at `time` while the ship waits there:
+    /// markets, the freight board and the passenger gate move on; nothing
+    /// is bought, signed or flown and no orders run. Nil when the ship is
+    /// in flight, orders are active or the time is in the past.
+    public func waitingAtDock(until time: GameTime, catalog: GameCatalog) -> GameState? {
+        guard !isTravelling, orders.active == nil, time >= currentTime else { return nil }
+        guard time > currentTime else { return self }
+        var later = self
+        guard (try? later.advanceTravel(to: time, catalog: catalog)) != nil, later.currentTime == time,
+              later.player.currentStation == player.currentStation else { return nil }
+        return later
+    }
+}

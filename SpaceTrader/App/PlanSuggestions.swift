@@ -10,6 +10,11 @@ struct PlanSuggestions {
     let jobs: [LoadPlan]
     let cabins: [LoadPlan]
     let spot: [LoadPlan]
+    /// For a later leg: when the projected dock was read (the leg's quoted
+    /// departure, after any wait) and the free cargo aboard then. A pick's
+    /// own wait counts from that moment.
+    var asOf: GameTime?
+    var held: [CommodityID: Int]?
 
     var isEmpty: Bool { jobs.isEmpty && cabins.isEmpty && spot.isEmpty }
 
@@ -84,15 +89,22 @@ enum BackupLoads {
 
 extension PlanSuggestions {
     /// Work posted where a later leg departs, as the plan projects that
-    /// dock when the ship arrives there. Nil for the first leg, which the
-    /// live dock answers, or when the plan can't project that far.
+    /// dock when the leg leaves: after the ship lands there and waits as
+    /// planned, so a pickup reads the shift and the board of that moment.
+    /// Nil for the first leg, which the live dock answers, or when the plan
+    /// can't quote that leg: no standalone guess stands in for it.
     static func forLeg(_ index: Int, of draft: VoyageDraft, quote: ItineraryQuote, catalog: GameCatalog,
                        planner: GameTransferPlanner) -> PlanSuggestions? {
-        guard index > 0, let start = quote.stops[safe: index - 1]?.projection?.arrival,
-              start.player.currentStation == draft.itinerary.ports[index] else { return nil }
+        guard index > 0, let landed = quote.stops[safe: index - 1]?.projection?.arrival,
+              landed.player.currentStation == draft.itinerary.ports[index],
+              let departs = quote.stops[safe: index]?.leg?.departure,
+              let start = landed.waitingAtDock(until: max(departs, landed.currentTime), catalog: catalog) else { return nil }
         let loads = FreightDesk(state: start, catalog: catalog, planner: planner, windows: false).singleLoads()
         let departures = PassengerDesk(state: start, catalog: catalog, planner: planner).departures
-        return PlanSuggestions(loads: loads, departures: departures, lead: nil)
+        var found = PlanSuggestions(loads: loads, departures: departures, lead: nil)
+        found.asOf = start.currentTime
+        found.held = start.player.boardedShip?.freeCargo ?? [:]
+        return found
     }
 
     /// What a later stop can take: work for its own port, including
@@ -121,8 +133,13 @@ extension VoyageDraft {
     /// the stop's departure dock; a party who would miss its shift after
     /// the stop's planned wait is refused. `departs` is the stop's quoted
     /// departure, which counts its window or latest-departure rule.
+    /// `asOf` is when the pick was quoted (its own wait counts from then)
+    /// and `held` the free cargo projected aboard at that dock: goods are
+    /// topped up to what every job of that good on the leg needs, once,
+    /// and a larger buy the captain planned is kept.
     mutating func assign(_ plan: LoadPlan, to key: Int, _ catalog: GameCatalog, docked: GameTime? = nil,
-                         departs: GameTime? = nil) throws -> [String] {
+                         departs: GameTime? = nil, asOf: GameTime? = nil,
+                         held: [CommodityID: Int]? = nil) throws -> [String] {
         guard let index = itinerary.index(of: key) else {
             throw CommandRejection(reason: .invalidState, message: "This stop is no longer on the plan.")
         }
@@ -131,6 +148,9 @@ extension VoyageDraft {
         var leg = stop
         var changes: [String] = []
         let direct = plan.offer.map { $0.destination == stop.port } ?? true
+        // The pick's wait, counted from the dock's arrival.
+        let before = max(0, (asOf?.elapsedSeconds ?? 0) - (docked?.elapsedSeconds ?? asOf?.elapsedSeconds ?? 0))
+        let pickWait = plan.waitSeconds > 0 ? before + plan.waitSeconds : 0
         if let offer = plan.offer {
             if direct {
                 if let old = stop.offer, old.id != offer.id { changes.append("Replaces " + Self.jobName(old, catalog) + ".") }
@@ -141,7 +161,7 @@ extension VoyageDraft {
             }
         }
         if let cabin = plan.cabin, let docked {
-            let wait = max(stop.waitSeconds, plan.waitSeconds)
+            let wait = max(stop.waitSeconds, pickWait)
             let waited = GameTime(elapsedSeconds: docked.elapsedSeconds + wait)
             let leaves = max(waited, departs ?? waited)
             if leaves > cabin.closesAt {
@@ -165,17 +185,23 @@ extension VoyageDraft {
             }
         }
         for buy in plan.purchases {
-            let good = catalog.good(buy.commodity).lowercased()
-            if let at = leg.purchases.firstIndex(where: { $0.item == buy.commodity }) {
+            let item = buy.commodity
+            let good = catalog.good(item).lowercased()
+            // What the leg's jobs of this good need beyond the free cargo
+            // projected aboard, counted once for all of them. Picking the
+            // same job again, or another needing the same goods, never adds
+            // a second load.
+            var need = buy.quantity
+            if plan.offer != nil, let held {
+                need = max(0, leg.jobs.filter { $0.commodity == item }.reduce(0) { $0 + $1.quantity } - held[item, default: 0])
+            }
+            if let at = leg.purchases.firstIndex(where: { $0.item == item }) {
                 let was = leg.purchases[at].quantity
-                // A replaced job's goods are this pick's to use, not extra.
-                let replaced = direct && stop.offer.map { $0.id != plan.offer?.id && $0.commodity == buy.commodity } == true
-                let now = replaced ? max(was, buy.quantity) : was + buy.quantity
-                guard now != was else { continue }
-                leg.purchases[at].quantity = now
-                changes.append("Buys \(now) × \(good) at \(catalog.portName(from)) instead of \(was), within the same unit ceiling.")
-            } else {
-                leg.purchases.append(PurchaseLimit(item: buy.commodity, quantity: buy.quantity, unitCeiling: VoyageItinerary.maximumQuantity))
+                guard need > was else { continue }
+                leg.purchases[at].quantity = need
+                changes.append("Buys \(need) × \(good) at \(catalog.portName(from)) instead of \(was), within the same unit ceiling.")
+            } else if need > 0 {
+                leg.purchases.append(PurchaseLimit(item: item, quantity: need, unitCeiling: VoyageItinerary.maximumQuantity))
             }
         }
         if plan.offer == nil, plan.cabin == nil, !plan.purchases.isEmpty, leg.minimumSpotProceeds == nil {
@@ -187,9 +213,9 @@ extension VoyageDraft {
             leg.burn = burn
             changes.append("The leg to \(catalog.portName(stop.port)) flies \(burn.rawValue.capitalized), as quoted, instead of \(stop.burn.rawValue.capitalized).")
         }
-        if plan.cabin != nil, plan.waitSeconds > stop.waitSeconds {
-            leg.waitSeconds = plan.waitSeconds
-            changes.append("The ship waits \(GameTimeText.interval(plan.waitSeconds)) at \(catalog.portName(from)) for the party’s shift.")
+        if plan.cabin != nil, pickWait > stop.waitSeconds {
+            leg.waitSeconds = pickWait
+            changes.append("The ship waits \(GameTimeText.interval(pickWait)) at \(catalog.portName(from)) for the party’s shift, instead of \(stop.waitSeconds > 0 ? GameTimeText.interval(stop.waitSeconds) : "leaving on arrival").")
         }
         let placed = leg
         try keepingAllowedBackups { draft in try draft.update(key) { $0 = placed } }

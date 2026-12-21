@@ -259,12 +259,12 @@ struct StopWorkMenu: View {
 
     var body: some View {
         let from = catalog.portName(draft.itinerary.ports[index])
-        let options = store.forecasts.suggestions(forLeg: index, of: draft)?
-            .work(for: index, of: draft, state: store.state, catalog: catalog) ?? []
+        let found = store.forecasts.suggestions(forLeg: index, of: draft)
+        let options = found?.work(for: index, of: draft, state: store.state, catalog: catalog) ?? []
         VStack(alignment: .leading, spacing: 3) {
             Menu {
                 ForEach(Array(options.enumerated()), id: \.offset) { _, plan in
-                    Button(label(plan)) { pick(plan) }
+                    Button(label(plan, asOf: found?.asOf)) { pick(plan, from: found) }
                         .accessibilityIdentifier("\(id).work.\(key(plan))")
                 }
             } label: {
@@ -290,10 +290,18 @@ struct StopWorkMenu: View {
         }
     }
 
-    private func label(_ plan: LoadPlan) -> String {
+    /// When the ship is at this stop's departure dock.
+    private var docked: GameTime? {
+        index == 0 ? max(store.state.currentTime, draft.itinerary.readyAt ?? store.state.currentTime)
+            : review.quote.stops[safe: index - 1]?.arrival
+    }
+
+    private func label(_ plan: LoadPlan, asOf: GameTime?) -> String {
         if let cabin = plan.cabin {
             let planned = draft.stops[safe: index]?.waitSeconds ?? 0
-            let when = plan.waitSeconds > planned ? "boards next shift, waits \(GameTimeText.interval(plan.waitSeconds))"
+            let before = max(0, (asOf?.elapsedSeconds ?? 0) - (docked?.elapsedSeconds ?? asOf?.elapsedSeconds ?? 0))
+            let total = before + plan.waitSeconds
+            let when = plan.waitSeconds > 0 ? "boards next shift, waits \(GameTimeText.interval(total)) in all"
                 : planned > 0 ? "boards during the planned \(GameTimeText.interval(planned)) wait" : "boards on arrival"
             return "\(cabin.parties.map(\.lead.name).joined(separator: ", ")) · \(cabin.seatLabel) → \(catalog.portName(plan.destination)) · \(when) · \(plan.forecast.net.credits) net"
         }
@@ -312,16 +320,13 @@ struct StopWorkMenu: View {
         return "load"
     }
 
-    private func pick(_ plan: LoadPlan) {
+    private func pick(_ plan: LoadPlan, from found: PlanSuggestions?) {
         var next = draft
         guard let key = draft.stops[safe: index]?.key else { return }
         do {
-            // When the ship is at this stop's departure dock, for shift checks.
-            let docked = index == 0
-                ? max(store.state.currentTime, draft.itinerary.readyAt ?? store.state.currentTime)
-                : review.quote.stops[safe: index - 1]?.arrival
             let departs = review.quote.stops[safe: index]?.leg?.departure
-            let names = try next.assign(plan, to: key, catalog, docked: docked, departs: departs) + draft.backupsLost(in: next, catalog).map { "Drops \($0)." }
+            let names = try next.assign(plan, to: key, catalog, docked: docked, departs: departs, asOf: found?.asOf,
+                                        held: found?.held) + draft.backupsLost(in: next, catalog).map { "Drops \($0)." }
             if names.isEmpty { save(next, over: draft) } else { changing = (draft, next, names) }
         } catch {
             notice = (error as? CommandRejection)?.message ?? "This work can’t join the stop."
