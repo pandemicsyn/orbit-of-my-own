@@ -43,6 +43,13 @@ public enum GameCommand: Equatable, Sendable {
     /// Approve the first `legs` stops of a reviewed itinerary as orders.
     /// The later stops stay with the hull's plan and are flown by hand.
     indirect case scheduleItinerary(VoyageItinerary, legs: Int, ship: ShipID)
+    /// Replace the hull's plan, made from `revision` (zero for none). Nil
+    /// clears it. Never buys, signs, books or moves anything.
+    indirect case editVoyagePlan(VoyageItinerary?, ship: ShipID, revision: Int)
+    /// Fly the first stop of the hull's saved plan now, by hand.
+    case flyVoyagePlan(ship: ShipID, revision: Int)
+    /// Approve the first `legs` stops of the hull's saved plan as orders.
+    case approveVoyagePlan(ship: ShipID, legs: Int, revision: Int)
     case sponsoredDeparture(destination: StationID, waitUntil: GameTime?, ship: ShipID)
     case sellArrivalCargo(journey: JourneyID, bids: [CargoSale]? = nil)
     case surrender(commodity: CommodityID, quantity: Int, station: StationID, ship: ShipID)
@@ -96,6 +103,7 @@ public enum CommandReceipt: Codable, Equatable, Sendable {
     case refunded(ticket: Int, totalCredits: Int)
     case clockPaused(Bool)
     case scheduled
+    case voyagePlanSaved(ship: ShipID, revision: Int)
     case ordersCancelled
     case watchUpdated
     case ordersRead

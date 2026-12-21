@@ -75,12 +75,12 @@ private extension OrderTestRun {
         try game.send(.scheduleItinerary(plan, legs: 1, ship: game.ship))
         guard case .route(let legs)? = game.state.orders.active?.instruction else { Issue.record("No route"); return }
         #expect(legs == [quote.legs[0]] && game.state.orders.active?.followsPlan == true)
-        #expect(game.state.voyagePlan(for: game.ship)?.remaining == plan)
+        #expect(game.state.voyagePlan(for: game.ship)?.itinerary == plan)
         // Cancelled before launch: nothing signed, nothing bought, the plan kept.
         var cancelled = game
         try cancelled.send(.cancelOrders)
         #expect(cancelled.boarded.consignments.isEmpty && cancelled.boarded == before.player.ownedShips[game.ship])
-        #expect(try cancelled.reloaded().voyagePlan(for: game.ship)?.remaining == plan)
+        #expect(try cancelled.reloaded().voyagePlan(for: game.ship)?.itinerary == plan)
         // Approved prefix, flown by the clock, and the same thing offline.
         var offline = game
         try game.send(.setPaused(false))
@@ -95,7 +95,7 @@ private extension OrderTestRun {
             #expect(run.boarded.signedQuantity(id) == 6)
             let report = try #require(run.state.orders.latest)
             #expect(report.kind == .arrived && report.message.contains("Still signed aboard: \(job.lane.name)"))
-            #expect(run.state.voyagePlan(for: run.ship)?.remaining.stops == [plan.stops[1]])
+            #expect(run.state.voyagePlan(for: run.ship)?.itinerary.stops == [plan.stops[1]])
         }
         #expect(offline.boarded == game.boarded && offline.state.player.credits == game.state.player.credits)
         // Accounts never call signed water for Vesta unsold at Mars.
@@ -123,7 +123,7 @@ private extension OrderTestRun {
         try released.send(.advanceTime(to: atMars.addingDays(1)))
         #expect(released.quote(later).stops.first?.departsNow == true)
         // The captain continues by hand on the reviewed rest of the plan.
-        let rest = try #require(game.state.voyagePlan(for: game.ship)?.remaining)
+        let rest = try #require(game.state.voyagePlan(for: game.ship)?.itinerary)
         let tail = game.quote(rest)
         #expect(tail.stops.first?.departsNow == true && tail.issue == nil)
         // Finished orders pause the clock at the last approved port.
@@ -153,7 +153,10 @@ private extension OrderTestRun {
         #expect(throws: CommandRejection.self) { try long.append(mars) }
         // A wait past the horizon is flagged at its own stop.
         var late = plan
-        try late.update(at: 2) { $0.waitSeconds = Int64(TradeInstruction.maximumRouteDays + 1) * 86_400 }
+        try late.update(at: 2) { $0.waitSeconds = Int64(TradeInstruction.maximumRouteDays) * 86_400 }
+        // A longer wait is refused by the editor itself.
+        var longer = late
+        #expect(throws: CommandRejection.self) { try longer.update(at: 2) { $0.waitSeconds += 1 } }
         let flagged = game.quote(late)
         #expect(flagged.stops[0].issue == nil && flagged.stops[1].issue == nil)
         #expect(flagged.stops[2].issue?.message.contains("horizon") == true)
@@ -285,7 +288,7 @@ private extension OrderTestRun {
         #expect(game.boarded.consignments.isEmpty && game.boarded.cargo == before.player.ownedShips[game.ship]?.cargo)
         #expect(game.state.player.credits == before.player.credits && game.state.player.currentStation == ceres)
         // The reviewed plan stays for the captain to change.
-        #expect(game.state.voyagePlan(for: game.ship)?.remaining == plan)
+        #expect(game.state.voyagePlan(for: game.ship)?.itinerary == plan)
         #expect(try game.reloaded() == game.state)
     }
 }

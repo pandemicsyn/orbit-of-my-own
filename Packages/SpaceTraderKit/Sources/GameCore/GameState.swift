@@ -240,12 +240,19 @@ public struct GameState: Codable, Equatable, Sendable {
         get { savedConsignmentOutcomes ?? [] }
         set { savedConsignmentOutcomes = newValue.isEmpty ? nil : newValue }
     }
-    // Absent until a captain flies or approves an itinerary.
+    // Absent until a captain plans a stop.
     private var savedVoyagePlans: [VoyagePlan]?
-    /// Reviewed itineraries, one per hull. They authorize nothing.
+    private var savedPlanCounter: Int?
+    /// The captain's working itineraries, one per hull. They authorize
+    /// nothing. Every desk shows and edits the same one.
     public internal(set) var voyagePlans: [VoyagePlan] {
         get { savedVoyagePlans ?? [] }
         set { savedVoyagePlans = newValue.isEmpty ? nil : newValue }
+    }
+    /// Never reused, so a revision names one version of one plan.
+    var planCounter: Int {
+        get { savedPlanCounter ?? 0 }
+        set { savedPlanCounter = newValue == 0 ? nil : newValue }
     }
 
     public init(
@@ -283,7 +290,7 @@ extension GameState {
         try copy.checkLocations(catalog: catalog)
         if let flight = copy.activeJourney { try copy.checkJourney(flight, catalog: catalog) }
         try copy.checkConsignments(catalog: catalog)
-        try copy.checkVoyagePlans()
+        try copy.checkVoyagePlans(catalog: catalog)
         try copy.checkCampaigns(catalog: catalog)
         try copy.checkSettlements(catalog: catalog)
         try copy.checkWarehouses(catalog: catalog)

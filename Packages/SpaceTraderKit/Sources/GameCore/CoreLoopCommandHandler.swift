@@ -113,6 +113,15 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 try approve(.route(Array(plan.legs.prefix(legs))), ship: ship, followsPlan: true, checked: plan,
                             in: &next, catalog: catalog)
                 return .scheduled
+            case .editVoyagePlan(let itinerary, let ship, let revision):
+                return try next.editVoyagePlan(itinerary, ship: ship, revision: revision, catalog: catalog)
+            case .flyVoyagePlan(let ship, let revision):
+                return try flyVoyagePlan(ship: ship, revision: revision, in: &next, catalog: catalog)
+            case .approveVoyagePlan(let ship, let legs, let revision):
+                let plan = try approvePlanLegs(legs, ship: ship, revision: revision, in: next, catalog: catalog)
+                try approve(.route(Array(plan.legs.prefix(legs))), ship: ship, followsPlan: true, checked: plan,
+                            in: &next, catalog: catalog)
+                return .scheduled
             case .depart(let destination, let profile, let ship):
                 return try depart(to: destination, burn: profile, ship: ship, in: &next, catalog: catalog)
             case .startBeltShift(let terms):

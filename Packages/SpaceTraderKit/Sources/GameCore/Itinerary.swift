@@ -1,27 +1,42 @@
 import Foundation
 import OrbitalMechanics
 
+/// When a stop's leg leaves, after its wait.
+public enum StopDeparture: String, Codable, Equatable, Sendable, CaseIterable {
+    /// The next efficient window for the loaded burn.
+    case window
+    /// The last departure that still meets the leg's direct job.
+    case latest
+}
+
 /// One port on a planned voyage and the work authored for the leg that
 /// reaches it. A new stop carries no work, purchase or sale until the
 /// captain adds one.
-public struct ItineraryStop: Codable, Equatable, Sendable {
+public struct ItineraryStop: Codable, Equatable, Sendable, Identifiable {
+    /// Stable identity on its itinerary, separate from the port, so a port
+    /// can be visited more than once and an edit names the stop it means.
+    public internal(set) var key: Int
     public var port: StationID
     public var burn: BurnProfile
     /// Time at the previous port before this leg departs: after arrival for
-    /// a later stop, from now for the first.
+    /// a later stop, from the itinerary's ready time for the first.
     public var waitSeconds: Int64
+    /// Nil leaves as soon as the wait ends.
+    public var departure: StopDeparture?
     /// A direct job delivered here, signed when this leg departs.
     public var offer: FreightOffer?
-    /// Public parties who disembark here.
+    /// Public parties who board at the previous port and disembark here.
     public var cabin: CabinReservation?
     /// Ordinary jobs signed when this leg departs, on these reviewed terms,
     /// and delivered here or at a later stop.
     public var through: [FreightOffer]
     /// Goods bought at the previous port before this leg departs.
     public var purchases: [PurchaseLimit]
-    /// The most this leg may spend on its purchases and propellant.
-    public var maximumSpend: Int
-    /// Tank units to keep after the burn.
+    /// The most this leg may spend on its purchases and propellant. Nil
+    /// follows the quote: a flight by hand spends what it shows, and
+    /// approved orders are capped at exactly the quoted spend.
+    public var maximumSpend: Int?
+    /// Tank units to keep after the burn. Propellant is topped up to it.
     public var fuelReserve: Int
     /// An authorized sale of every free unit at this stop for at least this
     /// total. Nil keeps the cargo aboard. Approved orders sell on arrival.
@@ -34,15 +49,20 @@ public struct ItineraryStop: Codable, Equatable, Sendable {
     /// itinerary's final stop, and never with signed or passenger work.
     public var response: RouteResponse?
 
+    public var id: Int { key }
+
     public init(
         port: StationID, burn: BurnProfile = .economy, waitSeconds: Int64 = 0, offer: FreightOffer? = nil,
         cabin: CabinReservation? = nil, through: [FreightOffer] = [], purchases: [PurchaseLimit] = [],
-        maximumSpend: Int = 0, fuelReserve: Int = 0, minimumSpotProceeds: Int? = nil, response: RouteResponse? = nil
+        maximumSpend: Int? = nil, fuelReserve: Int = 0, minimumSpotProceeds: Int? = nil, response: RouteResponse? = nil,
+        departure: StopDeparture? = nil
     ) {
+        key = 0
         self.response = response
         self.port = port
         self.burn = burn
         self.waitSeconds = waitSeconds
+        self.departure = departure
         self.offer = offer
         self.cabin = cabin
         self.through = through
@@ -51,6 +71,9 @@ public struct ItineraryStop: Codable, Equatable, Sendable {
         self.fuelReserve = fuelReserve
         self.minimumSpotProceeds = minimumSpotProceeds
     }
+
+    /// Jobs and parties authored on this stop's leg.
+    public var hasWork: Bool { offer != nil || cabin != nil || !through.isEmpty }
 }
 
 /// The captain's route from the current port. Editing changes only the
@@ -59,37 +82,55 @@ public struct ItineraryStop: Codable, Equatable, Sendable {
 public struct VoyageItinerary: Codable, Equatable, Sendable {
     /// The same bound as an approved route, so a whole plan can be approved.
     public static let maximumStops = TradeInstruction.maximumLegs
+    /// Bounds checked on every edit and on every saved plan.
+    public static let maximumJobsPerStop = 8
+    public static let maximumPurchasesPerStop = 4
+    public static let maximumQuantity = 1_000_000_000
     public var origin: StationID
     public private(set) var stops: [ItineraryStop]
-    /// The first stop's wait counts from here. When nil it counts from the
-    /// hull's last arrival at this berth (or the start of play), never
-    /// from "now", so a wait that has been served can be flown by hand. A
-    /// continuation counts from the arrival that ended the approved legs.
+    /// The earliest moment the first leg may leave, chosen by the captain
+    /// as a delay from now or a party's shift. Nil counts the first wait
+    /// from the hull's last arrival at this berth (or the start of play),
+    /// never from "now", so a wait that has been served can be flown by
+    /// hand. Later waits count from each arrival.
     public var readyAt: GameTime?
+    /// The key the next added stop receives.
+    public private(set) var nextKey: Int
 
     public init(origin: StationID, stops: [ItineraryStop] = [], readyAt: GameTime? = nil) {
         self.origin = origin
-        self.stops = stops
         self.readyAt = readyAt
+        self.stops = stops.enumerated().map { index, stop in
+            var keyed = stop
+            keyed.key = index + 1
+            return keyed
+        }
+        nextKey = stops.count + 1
     }
 
     public var ports: [StationID] { [origin] + stops.map(\.port) }
+
+    /// The index of the stop with this key, if it is still on the route.
+    public func index(of key: Int) -> Int? { stops.firstIndex { $0.key == key } }
 
     /// Extend the route past its current destination.
     public mutating func append(_ port: StationID, burn: BurnProfile = .economy) throws {
         try insert(port, at: stops.count, burn: burn)
     }
 
-    /// Add a stop before the stop at `index`. Inserting before the
+    /// Add a blank stop before the stop at `index`. Inserting before the
     /// destination (`stops.count - 1`) keeps the final port.
     public mutating func insert(_ port: StationID, at index: Int, burn: BurnProfile = .economy) throws {
         guard stops.count < Self.maximumStops, (0...stops.count).contains(index) else {
             throw CommandRejection(.invalidState, "An itinerary holds up to \(Self.maximumStops) stops.")
         }
+        var stop = ItineraryStop(port: port, burn: burn)
+        stop.key = nextKey
         var copy = stops
-        copy.insert(ItineraryStop(port: port, burn: burn), at: index)
+        copy.insert(stop, at: index)
         try check(copy)
         stops = copy
+        nextKey += 1
     }
 
     /// Move a stop and the work authored for its leg.
@@ -115,27 +156,60 @@ public struct VoyageItinerary: Codable, Equatable, Sendable {
         return removed
     }
 
-    /// Change one stop in place, the first one included.
+    /// Change one stop in place, the first one included. The key stays.
     public mutating func update(at index: Int, _ change: (inout ItineraryStop) -> Void) throws {
         guard stops.indices.contains(index) else { throw CommandRejection(.invalidState, "Choose a stop on this itinerary.") }
         var copy = stops
+        let key = copy[index].key
         change(&copy[index])
+        copy[index].key = key
         try check(copy)
         stops = copy
     }
 
+    /// Start the same stops from another port, as after a missed leg.
+    public mutating func reorigin(_ port: StationID, dropping count: Int) throws {
+        guard (0...stops.count).contains(count) else { throw CommandRejection(.invalidState, "Choose a stop on this itinerary.") }
+        var copy = self
+        copy.origin = port
+        copy.stops = Array(stops.dropFirst(count))
+        copy.readyAt = nil
+        try copy.check(copy.stops)
+        self = copy
+    }
+
     /// The same rules every edit enforces, for a plan that arrived decoded
-    /// rather than edited.
-    public func validate() throws { try check(stops) }
+    /// rather than edited. Every count, quantity and date is bounded before
+    /// any of it is used.
+    public func validate() throws {
+        let invalid = CommandRejection(.invalidState, "This itinerary is malformed.")
+        let keys = stops.map(\.key)
+        guard stops.count <= Self.maximumStops, nextKey > 0, nextKey < Int.max - Self.maximumStops,
+              keys.allSatisfy({ $0 > 0 && $0 < nextKey }), Set(keys).count == keys.count,
+              (readyAt?.elapsedSeconds ?? 0) >= 0 else { throw invalid }
+        try check(stops)
+    }
 
     private func check(_ list: [ItineraryStop]) throws {
         let ports = [origin] + list.map(\.port)
         guard list.count <= Self.maximumStops, zip(ports, ports.dropFirst()).allSatisfy({ $0 != $1 }) else {
             throw CommandRejection(.sameDestination, "Consecutive stops must be different ports.")
         }
-        guard list.allSatisfy({ $0.waitSeconds >= 0 && $0.maximumSpend >= 0 && $0.fuelReserve >= 0 &&
-            ($0.minimumSpotProceeds ?? 0) >= 0 }) else {
-            throw CommandRejection(.invalidQuantity, "Waits, limits and reserves must be zero or more.")
+        let bound = Self.maximumQuantity
+        func inRange(_ value: Int?) -> Bool { value.map { (0...bound).contains($0) } ?? true }
+        guard list.allSatisfy({ stop in
+            (0...Int64(TradeInstruction.maximumRouteDays) * CoreLoopCommandHandler.gameDaySeconds).contains(stop.waitSeconds)
+                && inRange(stop.maximumSpend) && inRange(stop.fuelReserve) && inRange(stop.minimumSpotProceeds)
+                && stop.through.count <= Self.maximumJobsPerStop && stop.purchases.count <= Self.maximumPurchasesPerStop
+                && stop.purchases.allSatisfy { (1...bound).contains($0.quantity) && (0...bound).contains($0.unitCeiling) }
+                && Set(stop.purchases.map(\.item)).count == stop.purchases.count
+        }) else {
+            throw CommandRejection(.invalidQuantity, "Waits, limits, reserves and quantities must be in range.")
+        }
+        // A job is authored once on the whole route.
+        let jobs = list.flatMap { [$0.offer].compactMap { $0 } + $0.through }.map(\.id)
+        guard Set(jobs).count == jobs.count else {
+            throw CommandRejection(.invalidState, "Each job appears once on the itinerary.")
         }
         for (index, stop) in list.enumerated() {
             switch stop.response {
@@ -170,7 +244,10 @@ public struct ItineraryQuote: Sendable {
     public struct Limits: Sendable, Equatable {
         /// Cargo and propellant bought at the previous port for this leg.
         public let spend: Int
+        /// The captain's cap, or the quoted spend when the stop follows it.
         public let maximumSpend: Int
+        /// No cap was set: the leg is authorized at exactly this quote.
+        public let followsQuote: Bool
         public let fuelCost: Int
         public let purchases: [Price]
         /// Spot proceeds of the authorized sale here, if any.
@@ -366,7 +443,8 @@ extension CoreLoopCommandHandler {
     /// Absolute dates for one stop. The latest departure is the earliest
     /// signing or boarding cutoff of its work, and a flexible stop may
     /// wait up to its window within those cutoffs.
-    func resolve(_ stop: ItineraryStop, from origin: StationID, at departure: GameTime) -> ScheduledLeg {
+    /// `cash` stands in for an open cap while the leg is projected.
+    func resolve(_ stop: ItineraryStop, from origin: StationID, at departure: GameTime, cash: Int = 0) -> ScheduledLeg {
         let cutoffs = [stop.offer?.acceptUntil, stop.cabin?.closesAt].compactMap { $0 } + stop.through.map(\.acceptUntil)
         var latest = cutoffs.min() ?? departure
         if case .flexible(let days) = stop.response {
@@ -375,7 +453,7 @@ extension CoreLoopCommandHandler {
         var leg = ScheduledLeg(
             origin: origin, destination: stop.port, burn: stop.burn, departure: departure,
             latestDeparture: max(departure, latest), offer: stop.offer, cabin: stop.cabin,
-            purchases: stop.purchases, maximumSpend: stop.maximumSpend, fuelReserve: stop.fuelReserve,
+            purchases: stop.purchases, maximumSpend: stop.maximumSpend ?? max(0, cash), fuelReserve: stop.fuelReserve,
             minimumSpotProceeds: stop.minimumSpotProceeds, through: stop.through
         )
         leg.response = stop.response
@@ -395,14 +473,24 @@ extension CoreLoopCommandHandler {
 
     /// Fly the first stop now on the same path approved orders use. A stop
     /// that is not due yet is scheduled: the berth clock or approved orders
-    /// reach it; flying by hand never skips time. The plan is kept with
-    /// the hull so the rest can be flown by hand.
+    /// reach it; flying by hand never skips time. The plan stays with the
+    /// hull so the rest can be flown by hand.
     func departItinerary(
         _ itinerary: VoyageItinerary, ship id: ShipID, in state: inout GameState, catalog: GameCatalog
     ) throws -> CommandReceipt {
+        try state.storeVoyagePlan(itinerary, ship: id, catalog: catalog)
+        return try flyVoyagePlan(ship: id, revision: state.voyagePlan(for: id)?.revision ?? 0, in: &state, catalog: catalog)
+    }
+
+    /// Fly the hull's saved plan as the captain last saw it.
+    func flyVoyagePlan(ship id: ShipID, revision: Int, in state: inout GameState, catalog: GameCatalog) throws -> CommandReceipt {
+        let itinerary = try state.currentPlan(for: id, revision: revision)
         guard let port = state.player.currentStation, port == itinerary.origin, state.player.activeShip == id,
               !itinerary.stops.isEmpty else {
             throw CommandRejection(.wrongStation, "Board the ship at the itinerary's first port.")
+        }
+        guard state.orders.active == nil else {
+            throw CommandRejection(.invalidState, "Orders are running for this ship. Cancel them to fly by hand.")
         }
         _ = try state.dockedShip(id, at: port)
         let plan = quote(itinerary, from: state, catalog: catalog)
@@ -413,55 +501,53 @@ extension CoreLoopCommandHandler {
         guard first.departsNow else {
             throw CommandRejection(.invalidState, "This stop is scheduled for \(leg.departure.dayStamp). Approve it as orders, or fly it when it is due.")
         }
-        state.setVoyagePlan(VoyagePlan(ship: id, itinerary: itinerary))
         try dispatch(leg, ship: id, in: &state, catalog: catalog, enforceLimits: true)
         guard let flight = state.activeJourney else { throw CommandRejection.arithmetic }
         return .departed(journey: flight.id, ship: id, destination: flight.destination,
                          fuelCommitted: flight.fuelCommitted, arrivesAt: flight.arrivesAt)
     }
 
-    /// Approve the first `count` stops as orders, checked against the whole
-    /// reviewed itinerary. Later stops are a continuation that orders never
-    /// fly: they only show that signed work still reaches its buyer.
-    /// Returns the legs to approve with `followsPlan`, after saving the plan.
+    /// Save the itinerary as the hull's plan, then authorize its first
+    /// `count` stops. See `approvePlanLegs`.
     func itineraryLegs(
         _ itinerary: VoyageItinerary, count: Int, ship id: ShipID, in state: inout GameState, catalog: GameCatalog
     ) throws -> ItineraryQuote {
+        try state.storeVoyagePlan(itinerary, ship: id, catalog: catalog)
+        return try approvePlanLegs(count, ship: id, revision: state.voyagePlan(for: id)?.revision ?? 0, in: state, catalog: catalog)
+    }
+
+    /// Check the first `count` stops of the saved plan for approval,
+    /// against the whole plan. Later stops are a continuation that orders
+    /// never fly: they only show that signed work still reaches its buyer.
+    /// One authorization per hull: running orders are never replaced here.
+    func approvePlanLegs(_ count: Int, ship id: ShipID, revision: Int, in state: GameState,
+                         catalog: GameCatalog) throws -> ItineraryQuote {
+        let itinerary = try state.currentPlan(for: id, revision: revision)
         guard state.player.currentStation == itinerary.origin, state.player.activeShip == id, !state.isTravelling else {
             throw CommandRejection(.wrongStation, "Board the ship at the itinerary's first port.")
         }
+        guard state.orders.active == nil else {
+            throw CommandRejection(.invalidState, "Orders are already running for this ship. Cancel them before approving another route.")
+        }
         let plan = quote(itinerary, from: state, catalog: catalog)
         if let issue = plan.authorizationIssue(forFirst: count) { throw issue }
-        state.setVoyagePlan(VoyagePlan(ship: id, itinerary: itinerary))
         return plan
     }
 }
 
-/// The captain's reviewed itinerary for one hull. It authorizes nothing:
-/// orders fly only their approved legs. It records how far the hull has
-/// come so the rest can be quoted and flown by hand after any stop,
-/// cancellation or reload.
+/// The captain's working itinerary for one hull: the single plan every
+/// desk shows and edits. It authorizes nothing. A hand flight or approved
+/// orders act on it only by an explicit command naming its revision.
+/// After each leg it flew, the plan starts from the new port.
 public struct VoyagePlan: Codable, Equatable, Sendable {
     public let ship: ShipID
-    /// The itinerary as reviewed, from its first port.
-    public let itinerary: VoyageItinerary
-    /// Stops reached on this plan so far.
-    public internal(set) var reached = 0
-    /// When the hull docked at the last stop reached.
-    public internal(set) var dockedAt: GameTime?
-
-    init(ship: ShipID, itinerary: VoyageItinerary) {
-        self.ship = ship
-        self.itinerary = itinerary
-    }
-
-    /// The stops still ahead, from the port the hull has reached. Waits
-    /// count from that arrival.
-    public var remaining: VoyageItinerary {
-        guard reached > 0 else { return itinerary }
-        return VoyageItinerary(origin: itinerary.stops[reached - 1].port, stops: Array(itinerary.stops.dropFirst(reached)),
-                               readyAt: dockedAt)
-    }
+    /// The stops ahead, from the port the hull is at or departed from.
+    public internal(set) var itinerary: VoyageItinerary
+    /// Changes with every edit and every flown leg. A command carries the
+    /// revision it was made from; any other is refused as stale.
+    public internal(set) var revision: Int
+    /// When the plan last changed.
+    public internal(set) var drafted: GameTime
 }
 
 extension GameTime {
@@ -472,45 +558,141 @@ extension GameTime {
 extension GameState {
     public func voyagePlan(for ship: ShipID) -> VoyagePlan? { voyagePlans.first { $0.ship == ship } }
 
-    /// The reviewed stops after a route's remaining legs, when the hull's
-    /// plan still matches those legs. Orders never fly them.
+    /// Stops at the front of the plan that cannot be edited: the leg in
+    /// flight and legs approved as orders. Cancel orders to change them.
+    public func lockedStops(for ship: ShipID) -> Int {
+        guard let plan = voyagePlan(for: ship) else { return 0 }
+        let stops = plan.itinerary.stops
+        var count = 0
+        if let flight = activeJourney, flight.ship == ship, flight.origin == plan.itinerary.origin,
+           stops.first?.port == flight.destination { count = 1 }
+        if let run = orders.active, run.ship == ship, run.followsPlan == true, case .route(let legs) = run.instruction,
+           legs.indices.contains(run.index) {
+            let ahead = Array(legs[run.index...])
+            if ahead.first?.origin == plan.itinerary.origin, stops.count >= ahead.count,
+               zip(stops, ahead).allSatisfy({ $0.port == $1.destination }) { count = max(count, ahead.count) }
+        }
+        return count
+    }
+
+    /// The saved plan's stops after a route's remaining legs, when the plan
+    /// still matches those legs. Orders never fly them.
     func continuation(after legs: [ScheduledLeg], ship: ShipID) -> [ItineraryStop] {
         guard let plan = voyagePlan(for: ship), let first = legs.first else { return [] }
-        let rest = plan.remaining
+        let rest = plan.itinerary
         guard rest.origin == first.origin, rest.stops.count >= legs.count,
               zip(rest.stops, legs).allSatisfy({ $0.port == $1.destination }) else { return [] }
         return Array(rest.stops.dropFirst(legs.count))
     }
 
-    mutating func setVoyagePlan(_ plan: VoyagePlan) {
-        voyagePlans = voyagePlans.filter { $0.ship != plan.ship } + [plan]
+    /// The saved itinerary at exactly the revision a command was made from.
+    func currentPlan(for ship: ShipID, revision: Int) throws -> VoyageItinerary {
+        guard let plan = voyagePlan(for: ship) else {
+            throw CommandRejection(.invalidState, "This ship has no saved plan. Plan a stop first.")
+        }
+        guard plan.revision == revision else {
+            throw CommandRejection(.staleQuote, "This plan changed in another window or after a flight. Nothing happened. Review it again.")
+        }
+        return plan.itinerary
     }
 
-    /// An arrival on the plan's next stop moves it forward; any other
-    /// arrival of that hull ends it. A finished plan is removed.
-    mutating func advanceVoyagePlan(after journey: ActiveJourney) {
-        guard var plan = voyagePlan(for: journey.ship) else { return }
-        let rest = plan.remaining
-        voyagePlans.removeAll { $0.ship == journey.ship }
-        guard rest.origin == journey.origin, rest.stops.first?.port == journey.destination else { return }
-        plan.reached += 1
-        plan.dockedAt = journey.arrivesAt
-        if plan.reached < plan.itinerary.stops.count { voyagePlans.append(plan) }
-    }
-
-    func checkVoyagePlans() throws {
-        let invalid = CommandRejection(.invalidState, "A saved itinerary does not match its ship.")
-        guard Set(voyagePlans.map(\.ship)).count == voyagePlans.count else { throw invalid }
-        for plan in voyagePlans {
-            let rest = plan.remaining
-            guard player.ownedShips[plan.ship] != nil, (0..<plan.itinerary.stops.count).contains(plan.reached),
-                  (plan.reached == 0) == (plan.dockedAt == nil), (plan.dockedAt ?? .zero) <= currentTime,
-                  (try? plan.itinerary.validate()) != nil else { throw invalid }
-            if let flight = activeJourney, flight.ship == plan.ship {
-                guard flight.origin == rest.origin else { throw invalid }
-            } else if let station = position(of: plan.ship)?.station, station != rest.origin {
-                throw invalid
+    /// The captain's edit of a hull's plan, made from `revision` (zero when
+    /// there was none). Nil clears it. Never buys, signs, books or moves
+    /// anything. Legs in flight or approved as orders stay as they are.
+    mutating func editVoyagePlan(_ itinerary: VoyageItinerary?, ship: ShipID, revision: Int,
+                                 catalog: GameCatalog) throws -> CommandReceipt {
+        guard player.ownedShips[ship] != nil else { throw CommandRejection(.unknownShip, "This ship is unavailable.") }
+        let current = voyagePlan(for: ship)
+        guard (current?.revision ?? 0) == revision else {
+            throw CommandRejection(.staleQuote, "This plan changed in another window or after a flight. Nothing was saved. Review it again.")
+        }
+        let locked = lockedStops(for: ship)
+        if let itinerary {
+            if locked > 0 {
+                guard let current, current.itinerary.origin == itinerary.origin, itinerary.stops.count >= locked,
+                      Array(itinerary.stops.prefix(locked)) == Array(current.itinerary.stops.prefix(locked)) else {
+                    throw CommandRejection(.invalidState, "Legs in flight or approved as orders can’t change here. Cancel the orders first, or edit the stops after them.")
+                }
+            } else {
+                let here = position(of: ship)?.station
+                guard itinerary.origin == here || (here == nil && itinerary.origin == current?.itinerary.origin) else {
+                    throw CommandRejection(.wrongStation, "Plan from the port where this ship is docked.")
+                }
             }
+            try storeVoyagePlan(itinerary, ship: ship, catalog: catalog)
+        } else {
+            guard locked == 0 else {
+                throw CommandRejection(.invalidState, "Orders are flying this plan. Cancel them before clearing it.")
+            }
+            voyagePlans.removeAll { $0.ship == ship }
+            planCounter += 1
+        }
+        return .voyagePlanSaved(ship: ship, revision: voyagePlan(for: ship)?.revision ?? 0)
+    }
+
+    /// Store a plan with a new revision after the same checks a restore runs.
+    mutating func storeVoyagePlan(_ itinerary: VoyageItinerary, ship: ShipID, catalog: GameCatalog) throws {
+        try checkPlan(itinerary, catalog: catalog)
+        guard planCounter < Int.max - 1 else { throw CommandRejection.arithmetic }
+        planCounter += 1
+        let plan = VoyagePlan(ship: ship, itinerary: itinerary, revision: planCounter, drafted: currentTime)
+        voyagePlans = voyagePlans.filter { $0.ship != ship } + [plan]
+    }
+
+    /// The flight carried the plan's first leg as authored: its direct job,
+    /// its parties and every job it signs. Then the plan moves on from the
+    /// new port. Any other arrival leaves the plan for the captain, who
+    /// sees that it was made at another port.
+    mutating func advanceVoyagePlan(after journey: ActiveJourney) {
+        guard let index = voyagePlans.firstIndex(where: { $0.ship == journey.ship }) else { return }
+        let plan = voyagePlans[index]
+        guard let first = plan.itinerary.stops.first, plan.itinerary.origin == journey.origin,
+              first.port == journey.destination, journey.manifest.contract?.id == first.offer?.id,
+              journey.manifest.passengers?.booking.partyIDs == first.cabin?.partyIDs else { return }
+        let signed = Set((player.ownedShips[journey.ship]?.consignments ?? []).map(\.id))
+            .union(consignmentOutcomes.filter { $0.ship == journey.ship && $0.at >= journey.departedAt }.map(\.id))
+            .union((ledger.lastVoyage(of: journey.ship).map { $0.journey.id == journey.id ? $0.throughDeliveries : [] } ?? []).map(\.id))
+        guard first.through.allSatisfy({ signed.contains(Consignment.id(for: $0)) }) else { return }
+        var next = plan.itinerary
+        guard (try? next.reorigin(journey.destination, dropping: 1)) != nil else { return }
+        if next.stops.isEmpty {
+            voyagePlans.remove(at: index)
+            planCounter += 1
+        } else {
+            planCounter += 1
+            voyagePlans[index] = VoyagePlan(ship: plan.ship, itinerary: next, revision: planCounter, drafted: currentTime)
+        }
+    }
+
+    /// Bounds and structure only: today's catalog lists are checked when
+    /// work is signed, so retired content never strands a saved plan.
+    func checkPlan(_ itinerary: VoyageItinerary, catalog: GameCatalog) throws {
+        let invalid = CommandRejection(.invalidState, "A saved itinerary is malformed.")
+        try itinerary.validate()
+        guard itinerary.ports.allSatisfy({ catalog.stations[$0] != nil }),
+              (itinerary.readyAt ?? .zero) <= currentTime.addingDays(TradeInstruction.maximumRouteDays) else { throw invalid }
+        for stop in itinerary.stops {
+            if let offer = stop.offer, !offer.hasConsistentTerms { throw invalid }
+            if let cabin = stop.cabin, !(cabin.parties.count <= 64 && cabin.parties.allSatisfy(\.valid)) { throw invalid }
+            // Direct-only work can never be authored as through freight.
+            guard stop.through.allSatisfy({ job in
+                job.hasConsistentTerms && job.eventID == nil && job.commission == nil && job.lane.passenger == nil
+                    && job.lane.requiredHull == nil && catalog.construction(for: job.lane) == nil
+            }) else { throw invalid }
+        }
+    }
+
+    /// Validate every saved plan before any of it is used. A plan may be
+    /// stale, made at a port the hull has left; the captain repairs it.
+    func checkVoyagePlans(catalog: GameCatalog) throws {
+        let invalid = CommandRejection(.invalidState, "A saved itinerary does not match its ship.")
+        let plans = voyagePlans
+        guard plans.count <= max(1, player.ownedShips.count), Set(plans.map(\.ship)).count == plans.count,
+              planCounter >= 0, planCounter < Int.max - 1 else { throw invalid }
+        for plan in plans {
+            guard player.ownedShips[plan.ship] != nil, plan.revision > 0, plan.revision <= planCounter,
+                  plan.drafted >= .zero, plan.drafted <= currentTime, !plan.itinerary.stops.isEmpty else { throw invalid }
+            try checkPlan(plan.itinerary, catalog: catalog)
         }
     }
 }
@@ -560,6 +742,8 @@ private final class PlanWalker {
     var work: [ConsignmentID: Work] = [:]
     var order: [ConsignmentID] = []
     var limitsBroken = false
+    /// Stops whose cap follows the quote.
+    var openCaps = Set<Int>()
 
     init(handler: CoreLoopCommandHandler, start state: GameState, readyAt: GameTime?, blocked: CommandRejection?,
          lenientLimits: Bool, catalog: GameCatalog) {
@@ -633,12 +817,40 @@ private final class PlanWalker {
                 flag(index, stop.port, nil, CommandRejection(.invalidQuantity, "Choose a shorter wait."))
                 return nil
             }
-            let departure = max(clock, GameTime(elapsedSeconds: sum))
+            var departure = max(clock, GameTime(elapsedSeconds: sum))
             guard departure <= horizon else {
                 flag(index, stop.port, nil, CommandRejection(.invalidState, "This wait passes the planning horizon."))
                 return nil
             }
-            return handler.resolve(stop, from: origin, at: departure)
+            if stop.maximumSpend == nil { openCaps.insert(index) }
+            let cash = current.value.player.credits
+            let planned = handler.resolve(stop, from: origin, at: departure, cash: cash)
+            switch stop.departure {
+            case nil:
+                return planned
+            case .window:
+                guard let window = (try? handler.planner.window(for: planned, from: current.value, catalog: catalog)) ?? nil else {
+                    flag(index, stop.port, planned, CommandRejection(.unavailableRoute, "No better window is open. Choose another departure or burn."))
+                    return nil
+                }
+                departure = max(departure, window)
+            case .latest:
+                guard planned.offer != nil else {
+                    flag(index, stop.port, planned, CommandRejection(.invalidState, "The latest departure follows a direct job, and this leg has none. Choose another departure."))
+                    return nil
+                }
+                guard let latest = (try? handler.planner.latestDeparture(for: planned, from: current.value, catalog: catalog)) ?? nil,
+                      latest >= departure else {
+                    flag(index, stop.port, planned, CommandRejection(.deadlineMissed, "No departure after this wait meets the job's deadline with this burn, load and reserve."))
+                    return nil
+                }
+                departure = latest
+            }
+            guard departure <= horizon else {
+                flag(index, stop.port, planned, CommandRejection(.invalidState, "This departure passes the planning horizon."))
+                return nil
+            }
+            return handler.resolve(stop, from: origin, at: departure, cash: cash)
         }
     }
 
@@ -671,8 +883,12 @@ private final class PlanWalker {
     }
 
     @inline(never)
-    private func record(_ index: Int, _ leg: ScheduledLeg, _ projection: LegProjection) {
+    private func record(_ index: Int, _ authored: ScheduledLeg, _ projection: LegProjection) {
         guard let ship = current.value.player.boardedShip else { return }
+        // An open cap authorizes exactly the quoted spend.
+        var leg = authored
+        let open = openCaps.contains(index)
+        if open { leg.maximumSpend = projection.spend }
         let arrival = projection.flight.arrivesAt
         let landed = projection.arrival
         register(index, leg)
@@ -697,7 +913,7 @@ private final class PlanWalker {
                                  lastUnitPrice: order.lastUnitPrice, unitCeiling: limit.unitCeiling)
         }
         let limits = ItineraryQuote.Limits(
-            spend: projection.spend, maximumSpend: leg.maximumSpend, fuelCost: projection.fuelCost,
+            spend: projection.spend, maximumSpend: leg.maximumSpend, followsQuote: open, fuelCost: projection.fuelCost,
             purchases: prices, spotProceeds: projection.receipt.sales.filter { $0.kind == .spot }.reduce(0) { $0 + $1.proceeds },
             floor: leg.minimumSpotProceeds)
         if let id = lost.first, let item = work[id] {

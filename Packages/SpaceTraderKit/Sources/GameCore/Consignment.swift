@@ -367,11 +367,10 @@ extension GameState {
     /// Safety checks that never depend on today's catalog lists: a closed
     /// job never comes back, no posting is both signed and open, and every
     /// lot and amount agrees. Restrictions checked at signing (hull
-    /// equipment, the standing, supplier, story, commission, project and
-    /// construction lists) are not re-run, so a re-issued or retired
-    /// program cannot strand a legitimate save: signed work settles on its
-    /// frozen terms and never credits a site's own ledger. An unsigned
-    /// launch is still checked against today's lists when it signs.
+    /// equipment, the standing, supplier, story and commission lists) are
+    /// not re-run, so a re-issued or retired program cannot strand a
+    /// legitimate save: signed work settles on its frozen terms. An
+    /// unsigned launch is still checked against today's lists when it signs.
     func checkConsignments(catalog: GameCatalog) throws {
         let invalid = CommandRejection(.invalidState, "Signed through freight and the hold disagree.")
         let closed = consignmentOutcomes
@@ -389,9 +388,13 @@ extension GameState {
                 guard item.ship == shipID, seen.insert(item.id).inserted, !closedIDs.contains(item.id),
                       // A save cannot pass off direct-only work as ordinary through
                       // freight: wire and campaign calls, commissions, charters, model
-                      // work or recorded supplier trials, all frozen on the offer.
+                      // work or recorded supplier trials, all frozen on the offer. Nor
+                      // a project or construction delivery: those sites keep their own
+                      // ledgers. Both match by the frozen lane and commission, so a
+                      // retired site never strands a legitimate save.
                       offer.eventID == nil, offer.commission == nil, offer.lane.passenger == nil, offer.lane.requiredHull == nil,
                       !supplyDecisions.contains(where: { $0.offer == offer }),
+                      catalog.project(for: offer) == nil, catalog.construction(for: offer.lane) == nil,
                       offer.hasConsistentTerms, offer.postedAt >= .zero, offer.postedAt <= item.signedAt,
                       item.signedAt <= currentTime, offer.isOpen(at: item.signedAt), item.signedAt <= offer.dueAt,
                       // Physical facts only: both ports still trade the good.

@@ -341,6 +341,9 @@ struct GameFeedback: Identifiable {
             case .scheduled:
                 title = "Orders approved"
                 message = "Check Orders for progress."
+            case .voyagePlanSaved:
+                title = "Plan saved"
+                message = "Nothing is bought or signed until you fly or approve it."
             case .ordersCancelled:
                 title = "Orders cancelled"
                 message = "All signed flights keep their terms."

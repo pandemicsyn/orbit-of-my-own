@@ -1,0 +1,331 @@
+import Foundation
+import GameContent
+@testable import GameCore
+import GamePersistence
+import OrbitalMechanics
+import Testing
+
+private let planner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
+private let water = CommodityID(rawValue: "commodity.water")
+private let ceres = StationID(rawValue: "station.ceres-mining-one")
+private let mars = StationID(rawValue: "station.mars-arcadia-exchange")
+private let vesta = StationID(rawValue: "station.vesta-quiet-works")
+private let coolant = FreightLaneID(rawValue: "quiet.coolant")
+
+/// The saved plan is the one itinerary every desk edits. Seed 31, the
+/// young captain's Pipit at Ceres on day 12.
+private extension OrderTestRun {
+    static func pipit(seed: UInt64 = 31) throws -> OrderTestRun {
+        try OrderTestRun(sellSpare: false, origin: .ownName, seed: seed)
+    }
+
+    var boarded: ShipState { state.player.ownedShips[ship]! }
+    var saved: VoyagePlan? { state.voyagePlan(for: ship) }
+    var revision: Int { saved?.revision ?? 0 }
+
+    func coolantJob() throws -> FreightOffer {
+        try #require(state.board.offers.first { $0.lane.id == coolant && $0.commission == nil && $0.eventID == nil })
+    }
+
+    func party(to port: StationID) throws -> CabinReservation {
+        let desk = PassengerDesk(state: state, catalog: catalog, planner: planner)
+        return try #require(desk.departures.first { $0.offer.id == port }?.now?.cabin)
+    }
+
+    func quote(_ plan: VoyageItinerary) -> ItineraryQuote { state.itineraryQuote(plan, catalog: catalog, planner: planner) }
+
+    /// Ceres → Mars → Vesta: buy four water, sign the Vesta job at Ceres.
+    func gatePlan() throws -> VoyageItinerary {
+        var plan = VoyageItinerary(origin: ceres)
+        try plan.append(mars)
+        try plan.append(vesta)
+        let ask = try #require(state.pricing(at: ceres, for: water, catalog: catalog).ask)
+        let job = try coolantJob()
+        try plan.update(at: 0) {
+            $0.through = [job]
+            $0.purchases = [PurchaseLimit(item: water, quantity: 4, unitCeiling: ask * 2)]
+        }
+        return plan
+    }
+
+    mutating func save(_ plan: VoyageItinerary?) throws {
+        try send(.editVoyagePlan(plan, ship: ship, revision: revision))
+    }
+
+    mutating func land() throws {
+        let flight = try #require(state.activeJourney)
+        try send(.advanceTime(to: flight.arrivesAt))
+    }
+
+    func reloaded() throws -> GameState {
+        let saved = SaveEnvelope(savedAtUnixSeconds: 0, state: state, catalog: catalog)
+        let copy = try JSONDecoder().decode(SaveEnvelope.self, from: JSONEncoder().encode(saved))
+        return try copy.state.restored(in: catalog)
+    }
+
+    /// Edit the first saved plan in the save's JSON, then decode and restore.
+    func restoreEdited(_ change: (inout [String: Any]) -> Void) throws -> GameState {
+        let saved = SaveEnvelope(savedAtUnixSeconds: 0, state: state, catalog: catalog)
+        var root = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
+        var game = try #require(root["state"] as? [String: Any])
+        var plans = try #require(game["savedVoyagePlans"] as? [[String: Any]])
+        change(&plans[0])
+        game["savedVoyagePlans"] = plans
+        root["state"] = game
+        let data = try JSONSerialization.data(withJSONObject: root)
+        return try JSONDecoder().decode(SaveEnvelope.self, from: data).state.restored(in: catalog)
+    }
+}
+
+@Suite struct VoyagePlanStateTests {
+    @Test func editingThePlanNeverSpendsSignsOrMovesAnything() throws {
+        var game = try OrderTestRun.pipit()
+        let plan = try game.gatePlan()
+        let before = game.state
+        try game.save(plan)
+        #expect(game.saved?.itinerary == plan && game.revision > 0)
+        #expect(game.boarded == before.player.ownedShips[game.ship] && game.state.player.credits == before.player.credits)
+        #expect(game.state.board == before.board && game.state.orders == before.orders)
+        #expect(try game.reloaded() == game.state)
+        // Clearing is an explicit edit too.
+        try game.save(nil)
+        #expect(game.saved == nil && game.boarded == before.player.ownedShips[game.ship])
+    }
+
+    @Test func aSecondWindowsStaleEditOrLaunchIsRefused() throws {
+        var game = try OrderTestRun.pipit()
+        let plan = try game.gatePlan()
+        try game.save(plan)
+        let seen = game.revision
+        // Window A changes the plan; window B still holds the old revision.
+        var edited = plan
+        try edited.update(at: 1) { $0.waitSeconds = 86_400 }
+        try game.send(.editVoyagePlan(edited, ship: game.ship, revision: seen))
+        game.reject(.editVoyagePlan(plan, ship: game.ship, revision: seen))
+        game.reject(.flyVoyagePlan(ship: game.ship, revision: seen))
+        game.reject(.approveVoyagePlan(ship: game.ship, legs: 1, revision: seen))
+        // A window that never saw a plan cannot create one over it.
+        game.reject(.editVoyagePlan(plan, ship: game.ship, revision: 0))
+        // Approving twice never replaces the running authorization.
+        game.state.orders.paused = true
+        try game.send(.approveVoyagePlan(ship: game.ship, legs: 1, revision: game.revision))
+        let orders = game.state.orders
+        game.reject(.approveVoyagePlan(ship: game.ship, legs: 2, revision: game.revision))
+        game.reject(.scheduleItinerary(edited, legs: 2, ship: game.ship))
+        game.reject(.flyVoyagePlan(ship: game.ship, revision: game.revision))
+        #expect(game.state.orders == orders)
+    }
+
+    @Test func approvedAndInFlightStopsAreLockedButLaterStopsStayEditable() throws {
+        var game = try OrderTestRun.pipit()
+        let plan = try game.gatePlan()
+        try game.save(plan)
+        game.state.orders.paused = true
+        try game.send(.approveVoyagePlan(ship: game.ship, legs: 1, revision: game.revision))
+        #expect(game.state.lockedStops(for: game.ship) == 1)
+        var changed = plan
+        try changed.update(at: 0) { $0.burn = .express }
+        game.reject(.editVoyagePlan(changed, ship: game.ship, revision: game.revision))
+        game.reject(.editVoyagePlan(nil, ship: game.ship, revision: game.revision))
+        // The tail is the captain's to edit while the approved leg waits.
+        var tail = plan
+        try tail.update(at: 1) { $0.waitSeconds = 2 * 86_400 }
+        try game.save(tail)
+        #expect(game.saved?.itinerary == tail)
+        // Cancelling orders unlocks the plan and keeps it.
+        try game.send(.cancelOrders)
+        #expect(game.state.lockedStops(for: game.ship) == 0 && game.saved?.itinerary == tail)
+        try game.save(changed)
+    }
+
+    @Test func aFlownLegMovesThePlanOnAndAnotherFlightLeavesItForReview() throws {
+        var game = try OrderTestRun.pipit()
+        let plan = try game.gatePlan()
+        try game.save(plan)
+        let job = try game.coolantJob()
+        try game.send(.flyVoyagePlan(ship: game.ship, revision: game.revision))
+        // In flight, the first stop is locked; the plan still starts at Ceres.
+        #expect(game.saved?.itinerary.origin == ceres && game.state.lockedStops(for: game.ship) == 1)
+        let inFlight = game.revision
+        try game.land()
+        let rest = try #require(game.saved)
+        #expect(rest.itinerary.origin == mars && rest.itinerary.stops == [plan.stops[1]] && rest.revision != inFlight)
+        #expect(rest.itinerary.readyAt == nil && game.boarded.signedQuantity(Consignment.id(for: job)) == 6)
+        #expect(try game.reloaded() == game.state)
+
+        // A flight that did not carry the first leg's work leaves the plan.
+        var other = try OrderTestRun.pipit()
+        try other.save(try other.gatePlan())
+        let kept = try #require(other.saved)
+        let quote = try planner.quote(destination: mars, burnProfile: .economy, ship: other.ship, state: other.state,
+                                      catalog: other.catalog)
+        if quote.fuelRequired > other.boarded.fuel {
+            try other.send(.refuel(units: quote.fuelRequired - other.boarded.fuel, station: ceres, ship: other.ship))
+        }
+        try other.send(.depart(destination: mars, burnProfile: .economy, ship: other.ship))
+        try other.land()
+        #expect(other.saved == kept && other.state.player.currentStation == mars)
+        // The stale plan reloads and the captain repairs it from Mars.
+        #expect(try other.reloaded() == other.state)
+        var repaired = kept.itinerary
+        try repaired.reorigin(mars, dropping: 1)
+        try other.save(repaired)
+        #expect(other.saved?.itinerary.origin == mars && other.saved?.itinerary.stops.map(\.port) == [vesta])
+        // An edit that pretends to start at Ceres is refused at Mars.
+        other.reject(.editVoyagePlan(kept.itinerary, ship: other.ship, revision: other.revision))
+    }
+
+    @Test func aPortCanBeRevisitedAndEachStopKeepsItsOwnKey() throws {
+        let game = try OrderTestRun.pipit()
+        var plan = VoyageItinerary(origin: ceres)
+        for port in [mars, ceres, vesta] { try plan.append(port) }
+        try plan.insert(mars, at: 2)
+        #expect(plan.ports == [ceres, mars, ceres, mars, vesta])
+        #expect(Set(plan.stops.map(\.key)).count == 4 && plan.index(of: plan.stops[3].key) == 3)
+        let quote = game.quote(plan)
+        #expect(quote.stops.count == 4 && quote.stops.allSatisfy { $0.issue == nil })
+        // Dropping the Ceres revisit would put Mars after Mars: refused, the
+        // plan unchanged. Dropping the second Mars visit keeps the first one
+        // and every other stop's key.
+        let copy = plan
+        #expect(throws: CommandRejection.self) { try plan.remove(at: 1) }
+        #expect(plan == copy)
+        let keys = [plan.stops[0].key, plan.stops[1].key, plan.stops[3].key]
+        try plan.remove(at: 2)
+        #expect(plan.ports == [ceres, mars, ceres, vesta] && plan.stops.map(\.key) == keys)
+    }
+
+    @Test func anOpenCapAuthorizesExactlyTheQuotedSpend() throws {
+        var game = try OrderTestRun.pipit()
+        let plan = try game.gatePlan()
+        let quote = game.quote(plan)
+        let limits = try #require(quote.stops[0].limits)
+        #expect(limits.followsQuote && limits.maximumSpend == limits.spend && limits.overspend == 0)
+        #expect(quote.legs[0].maximumSpend == limits.spend)
+        try game.save(plan)
+        game.state.orders.paused = true
+        try game.send(.approveVoyagePlan(ship: game.ship, legs: 2, revision: game.revision))
+        guard case .route(let legs)? = game.state.orders.active?.instruction else { Issue.record("No route"); return }
+        #expect(legs.map(\.maximumSpend) == quote.legs.map(\.maximumSpend))
+    }
+
+    @Test func aDelayFromNowIsKeptAndChecksThePassengersCanStillBoard() throws {
+        var game = try OrderTestRun.pipit()
+        let party = try game.party(to: mars)
+        var plan = VoyageItinerary(origin: ceres, readyAt: game.now.addingDays(10))
+        try plan.append(mars)
+        // Ten days from now: day 22. Never quietly turned into "now".
+        let quote = game.quote(plan)
+        #expect(quote.stops[0].departure == game.now.addingDays(10) && !quote.stops[0].departsNow)
+        try plan.update(at: 0) { $0.cabin = party }
+        let boarding = game.quote(plan)
+        let latest = party.parties.map(\.boardBy).min() ?? party.closesAt
+        if latest < game.now.addingDays(10) {
+            #expect(boarding.stops[0].issue != nil && boarding.legs.isEmpty)
+        } else {
+            #expect(boarding.stops[0].departure == game.now.addingDays(10))
+        }
+        try game.save(plan)
+        game.reject(.flyVoyagePlan(ship: game.ship, revision: game.revision))
+        // The delay survives elapsed dock time and a reload.
+        try game.send(.advanceTime(to: game.now.addingDays(3)))
+        #expect(game.saved?.itinerary.readyAt == game.now.addingDays(7))
+        #expect(try game.reloaded().voyagePlan(for: game.ship)?.itinerary.readyAt == plan.readyAt)
+    }
+
+    @Test func theLatestDepartureFollowsTheDirectJob() throws {
+        let game = try OrderTestRun.pipit()
+        let job = try game.coolantJob()
+        var plan = VoyageItinerary(origin: ceres)
+        try plan.append(vesta)
+        try plan.update(at: 0) { $0.departure = .latest }
+        #expect(game.quote(plan).stops[0].issue != nil)
+        try plan.update(at: 0) {
+            $0.offer = job
+            $0.purchases = [PurchaseLimit(item: water, quantity: 4, unitCeiling: 1_000)]
+        }
+        let latest = game.quote(plan)
+        let leg = try #require(latest.stops[0].leg)
+        #expect(leg.departure > game.now && leg.departure <= job.acceptUntil && !latest.stops[0].departsNow)
+    }
+
+    @Test func malformedOrLegacyPlansAreRefusedBeforeAnyUse() throws {
+        var game = try OrderTestRun.pipit()
+        try game.save(try game.gatePlan())
+        #expect(try game.reloaded() == game.state)
+        func refuses(_ label: String, _ change: (inout [String: Any]) -> Void) {
+            #expect(throws: (any Error).self, "\(label)") { try game.restoreEdited(change) }
+        }
+        func editItinerary(_ change: @escaping (inout [String: Any]) -> Void) -> (inout [String: Any]) -> Void {
+            { plan in
+                var itinerary = plan["itinerary"] as? [String: Any] ?? [:]
+                change(&itinerary)
+                plan["itinerary"] = itinerary
+            }
+        }
+        func editStops(_ change: @escaping (inout [[String: Any]]) -> Void) -> (inout [String: Any]) -> Void {
+            editItinerary { itinerary in
+                var stops = itinerary["stops"] as? [[String: Any]] ?? []
+                change(&stops)
+                itinerary["stops"] = stops
+            }
+        }
+        // The old cursor shape, an empty plan and out-of-range cursors.
+        refuses("legacy cursor") { $0["reached"] = 7; $0["dockedAt"] = ["elapsedSeconds": 1]; $0.removeValue(forKey: "revision") }
+        refuses("empty plan", editStops { $0.removeAll() })
+        refuses("revision zero") { $0["revision"] = 0 }
+        refuses("revision ahead") { $0["revision"] = Int.max }
+        refuses("drafted ahead") { $0["drafted"] = ["elapsedSeconds": Int64.max] }
+        refuses("seven stops", editStops { stops in
+            for key in 3...7 { var extra = stops[stops.count - 1]; extra["key"] = key; stops.append(extra) }
+        })
+        refuses("duplicate key", editStops { $0[1]["key"] = $0[0]["key"] })
+        refuses("key past next", editItinerary { $0["nextKey"] = 1 })
+        refuses("next key overflow", editItinerary { $0["nextKey"] = Int.max })
+        refuses("negative wait", editStops { $0[0]["waitSeconds"] = -1 })
+        refuses("wait overflow", editStops { $0[1]["waitSeconds"] = Int64.max })
+        refuses("negative reserve", editStops { $0[0]["fuelReserve"] = -5 })
+        refuses("huge purchase", editStops { stops in
+            var buys = stops[0]["purchases"] as? [[String: Any]] ?? []
+            buys[0]["quantity"] = Int.max
+            stops[0]["purchases"] = buys
+        })
+        refuses("repeated port", editStops { $0[1]["port"] = $0[0]["port"] })
+        refuses("unknown port", editStops { $0[1]["port"] = "station.nowhere" })
+        refuses("negative ready time", editItinerary { $0["readyAt"] = ["elapsedSeconds": -1] })
+        refuses("through charter", editStops { stops in
+            var jobs = stops[0]["through"] as? [[String: Any]] ?? []
+            jobs[0]["eventID"] = "wire.fake"
+            stops[0]["through"] = jobs
+        })
+        refuses("unowned ship") { $0["ship"] = "ship.player.99" }
+        // Two plans for one hull.
+        #expect(throws: (any Error).self) {
+            let saved = SaveEnvelope(savedAtUnixSeconds: 0, state: game.state, catalog: game.catalog)
+            var root = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
+            var state = try #require(root["state"] as? [String: Any])
+            let plans = try #require(state["savedVoyagePlans"] as? [[String: Any]])
+            state["savedVoyagePlans"] = plans + plans
+            root["state"] = state
+            let data = try JSONSerialization.data(withJSONObject: root)
+            _ = try JSONDecoder().decode(SaveEnvelope.self, from: data).state.restored(in: game.catalog)
+        }
+        // A retired lane never strands a valid saved plan.
+        var retired = game.catalog
+        retired.freightLanes.removeAll { $0.id == coolant }
+        #expect(throws: Never.self) { try game.state.restored(in: retired) }
+    }
+
+    @Test func plansAreKeptPerHullAndPerWorld() throws {
+        for seed: UInt64 in [31, 17] {
+            var game = try OrderTestRun.pipit(seed: seed)
+            var plan = VoyageItinerary(origin: ceres)
+            try plan.append(mars)
+            try game.save(plan)
+            #expect(game.state.voyagePlans.count == 1 && game.saved?.ship == game.ship)
+            #expect(try game.reloaded().voyagePlan(for: game.ship)?.itinerary == plan)
+            // Another hull's plan is not this one's.
+            game.reject(.editVoyagePlan(plan, ship: ShipID(rawValue: "ship.player.2"), revision: 0))
+        }
+    }
+}

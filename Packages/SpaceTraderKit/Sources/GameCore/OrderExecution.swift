@@ -305,7 +305,8 @@ extension CoreLoopCommandHandler {
 extension GameCommand {
     var compatibleWithOrders: Bool {
         switch self {
-        case .startBeltShift, .setPaused, .advanceTime, .cancelOrders, .watch, .removeWatch, .readOrders, .saveFor, .readCaptainLog, .sendPostcard:
+        case .startBeltShift, .setPaused, .advanceTime, .cancelOrders, .watch, .removeWatch, .readOrders, .saveFor, .readCaptainLog, .sendPostcard,
+             .editVoyagePlan:
             true
         default:
             false

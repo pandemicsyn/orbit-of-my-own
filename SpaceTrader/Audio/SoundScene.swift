@@ -134,7 +134,7 @@ struct SoundScene: Equatable {
             if report.contains(.localNews) { return [STWire] }
             return []
         case .supplyUpdated: return [STMessage]
-        case .departed, .shiftStarted, .ordersRead, .logRead: return []
+        case .departed, .shiftStarted, .ordersRead, .logRead, .voyagePlanSaved: return []
         }
     }
 }

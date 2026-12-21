@@ -198,7 +198,7 @@ struct VoyageItineraryTests {
         let job = try #require(quote.legs.first?.through.first)
         let id = Consignment.id(for: job)
         try game.send(.advanceTime(to: try #require(quote.stops[0].arrival)))
-        #expect(game.state.voyagePlan(for: game.ship)?.reached == 1)
+        #expect(game.state.voyagePlan(for: game.ship)?.itinerary.origin == mars)
         #expect(game.state.player.currentStation == mars && game.state.orders.active != nil)
         // An offline absence across the arrival agrees with the foreground.
         let save = try game.reloaded()
@@ -209,9 +209,9 @@ struct VoyageItineraryTests {
         #expect(game.state.warehouseHolds.reserved(for: water, at: vesta, catalog: game.catalog) == 6)
         let cash = game.state.player.credits
         // The rest of the reviewed plan survives the cancellation and a reload.
-        let rest = try #require(game.state.voyagePlan(for: game.ship)?.remaining)
-        #expect(rest.origin == mars && rest.stops == [plan.stops[1]] && rest.readyAt == quote.stops[0].arrival)
-        #expect(try game.reloaded().voyagePlan(for: game.ship)?.remaining == rest)
+        let rest = try #require(game.state.voyagePlan(for: game.ship)?.itinerary)
+        #expect(rest.origin == mars && rest.stops == [plan.stops[1]] && rest.readyAt == nil)
+        #expect(try game.reloaded().voyagePlan(for: game.ship)?.itinerary == rest)
         // Flying by hand never skips the wait: the leg is due in two days.
         let early = game.quote(rest)
         #expect(early.stops.first?.departsNow == false && early.stops.first?.departure == quote.stops[1].departure)
@@ -640,7 +640,10 @@ struct VoyageItineraryTests {
         var plan = try game.playtestPlan()
         let earth = StationID(rawValue: "station.earth-luna-gateway")
         try plan.append(earth)
-        #expect(plan.stops.last == ItineraryStop(port: earth))
+        // A blank stop with its own key: a port may be revisited later.
+        var blank = ItineraryStop(port: earth)
+        blank.key = 3
+        #expect(plan.stops.last == blank && Set(plan.stops.map(\.key)).count == 3)
         // Reordering moves each leg's work with it and flags what no longer fits.
         try plan.move(from: 0, to: 1)
         #expect(plan.ports == [ceres, vesta, mars, earth] && plan.stops[1].through.count == 1)
