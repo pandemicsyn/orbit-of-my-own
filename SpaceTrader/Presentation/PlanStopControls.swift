@@ -79,6 +79,7 @@ struct StopResponse: View {
     let store: GameStore
     let review: VoyageReview
     let index: Int
+    @State private var notice: String?
 
     private var draft: VoyageDraft { review.draft }
     private var stop: ItineraryStop { draft.stops[index] }
@@ -118,6 +119,7 @@ struct StopResponse: View {
                 Text("A backup load needs the final stop, an empty hold, no passengers and a profitable load on this burn.")
                     .font(.caption2).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
             }
+            EditRefusal(text: notice)
         }
     }
 
@@ -151,7 +153,7 @@ struct StopResponse: View {
 
     private func set(_ response: RouteResponse?) {
         let key = stop.key
-        store.editVoyage { try $0.update(key) { $0.response = response } }
+        notice = store.editVoyage(from: draft) { try $0.update(key) { $0.response = response } }.refusal
     }
 
     private func edit(_ change: @escaping (inout AlternateLoad) -> Void) {
@@ -168,6 +170,7 @@ struct StopPurchases: View {
     let store: GameStore
     let review: VoyageReview
     let index: Int
+    @State private var notice: String?
 
     private var draft: VoyageDraft { review.draft }
     private var stop: ItineraryStop { draft.stops[index] }
@@ -203,7 +206,9 @@ struct StopPurchases: View {
                 ForEach(goods, id: \.self) { item in
                     Button(catalog.good(item)) {
                         let key = stop.key
-                        store.editVoyage { try $0.update(key) { $0.purchases.append(PurchaseLimit(item: item, quantity: 1, unitCeiling: VoyageItinerary.maximumQuantity)) } }
+                        notice = store.editVoyage(from: draft) {
+                            try $0.update(key) { $0.purchases.append(PurchaseLimit(item: item, quantity: 1, unitCeiling: VoyageItinerary.maximumQuantity)) }
+                        }.refusal
                     }
                     .accessibilityIdentifier("\(id).buy.add.\(item.rawValue)")
                 }
@@ -213,6 +218,7 @@ struct StopPurchases: View {
             .menuStyle(.borderlessButton).fixedSize()
             .disabled(goods.isEmpty)
             .accessibilityIdentifier("\(id).buy.add")
+            EditRefusal(text: notice)
         }
         .font(.caption)
     }
@@ -226,23 +232,25 @@ struct StopPurchases: View {
 
     private func edit(_ item: CommodityID, _ change: @escaping (inout PurchaseLimit) -> Void) {
         let key = stop.key
-        store.editVoyage { draft in
+        notice = store.editVoyage(from: draft) { draft in
             try draft.update(key) { stop in
                 guard let at = stop.purchases.firstIndex(where: { $0.item == item }) else { return }
                 change(&stop.purchases[at])
             }
-        }
+        }.refusal
     }
 }
 
 /// Jobs, passengers and spot loads for a later stop, from the dock the
 /// plan projects at that leg's departure. Nothing is signed until the leg
-/// departs; a pick that replaces planned work asks first.
+/// departs. A pick that replaces planned work or changes the stop's burn,
+/// goods or wait asks first, naming each change.
 struct StopWorkMenu: View {
     let store: GameStore
     let review: VoyageReview
     let index: Int
-    @State private var replacing: (plan: LoadPlan, names: [String])?
+    /// The plan the question described, and the plan confirming saves.
+    @State private var changing: (shown: VoyageDraft, next: VoyageDraft, names: [String])?
     @State private var notice: String?
 
     private var draft: VoyageDraft { review.draft }
@@ -269,26 +277,30 @@ struct StopWorkMenu: View {
                 Text("Nothing posted at \(from) is projected to fit this stop.")
                     .font(.caption2).foregroundStyle(PortPalette.secondaryInk)
             }
-            if let notice {
-                Text(notice).font(.caption2).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
-            }
+            EditRefusal(text: notice)
         }
-        .confirmationDialog("Replace planned work?", isPresented: Binding(
-            get: { replacing != nil }, set: { if !$0 { replacing = nil } }
-        ), titleVisibility: .visible, presenting: replacing) { item in
-            Button("Replace " + item.names.joined(separator: ", "), role: .destructive) { save(item.plan) }
+        .confirmationDialog("Change this stop?", isPresented: Binding(
+            get: { changing != nil }, set: { if !$0 { changing = nil } }
+        ), titleVisibility: .visible, presenting: changing) { item in
+            Button("Add it and make these changes", role: .destructive) { save(item.next, over: item.shown) }
                 .accessibilityIdentifier("\(id).work.replace")
             Button("Keep the plan as it is", role: .cancel) {}
         } message: { item in
-            Text("Removes " + item.names.joined(separator: "; ") + " from this stop. Other stops keep their work.")
+            Text(item.names.joined(separator: " ") + " Other stops keep their work.")
         }
     }
 
     private func label(_ plan: LoadPlan) -> String {
-        if let cabin = plan.cabin { return "\(cabin.seatLabel) → \(catalog.portName(plan.destination)) · \(plan.forecast.net.credits) net" }
+        if let cabin = plan.cabin {
+            let planned = draft.stops[safe: index]?.waitSeconds ?? 0
+            let when = plan.waitSeconds > planned ? "boards next shift, waits \(GameTimeText.interval(plan.waitSeconds))"
+                : planned > 0 ? "boards during the planned \(GameTimeText.interval(planned)) wait" : "boards on arrival"
+            return "\(cabin.parties.map(\.lead.name).joined(separator: ", ")) · \(cabin.seatLabel) → \(catalog.portName(plan.destination)) · \(when) · \(plan.forecast.net.credits) net"
+        }
         if let offer = plan.offer {
             let via = offer.destination == draft.stops[index].port ? "" : " · rides through"
-            return "\(offer.lane.name) · \(offer.quantity) × \(catalog.good(offer.commodity)) → \(catalog.portName(offer.destination))\(via)"
+            let buys = plan.purchases.isEmpty ? "" : " · buys " + plan.purchases.map { "\($0.quantity) × \(catalog.good($0.commodity).lowercased())" }.joined(separator: ", ")
+            return "\(offer.lane.name) · \(offer.quantity) × \(catalog.good(offer.commodity)) → \(catalog.portName(offer.destination))\(via)\(buys)"
         }
         let goods = plan.purchases.map { "\($0.quantity) × \(catalog.good($0.commodity))" }.joined(separator: ", ")
         return "Spot load · \(goods) → \(catalog.portName(plan.destination)) · \(plan.forecast.net.credits) net"
@@ -296,7 +308,7 @@ struct StopWorkMenu: View {
 
     private func key(_ plan: LoadPlan) -> String {
         if let offer = plan.offer { return "job.\(offer.id)" }
-        if plan.cabin != nil { return "cabin" }
+        if plan.cabin != nil { return plan.waitSeconds > 0 ? "cabin.shift" : "cabin" }
         return "load"
     }
 
@@ -304,20 +316,35 @@ struct StopWorkMenu: View {
         var next = draft
         guard let key = draft.stops[safe: index]?.key else { return }
         do {
-            let names = try next.assign(plan, to: key, catalog) + draft.backupsLost(in: next, catalog)
-            if names.isEmpty { save(plan) } else { replacing = (plan, names) }
+            // When the ship is at this stop's departure dock, for shift checks.
+            let docked = index == 0
+                ? max(store.state.currentTime, draft.itinerary.readyAt ?? store.state.currentTime)
+                : review.quote.stops[safe: index - 1]?.arrival
+            let departs = review.quote.stops[safe: index]?.leg?.departure
+            let names = try next.assign(plan, to: key, catalog, docked: docked, departs: departs) + draft.backupsLost(in: next, catalog).map { "Drops \($0)." }
+            if names.isEmpty { save(next, over: draft) } else { changing = (draft, next, names) }
         } catch {
             notice = (error as? CommandRejection)?.message ?? "This work can’t join the stop."
         }
     }
 
-    private func save(_ plan: LoadPlan) {
-        guard let key = draft.stops[safe: index]?.key else { return }
-        let catalog = catalog
-        if case .rejected(let rejection) = store.editVoyage({ _ = try $0.assign(plan, to: key, catalog) }) {
-            notice = rejection.message
-        } else {
-            notice = nil
+    /// Exactly the change the menu named, saved only onto the plan it
+    /// showed. Another window's edit since then refuses it.
+    private func save(_ next: VoyageDraft, over shown: VoyageDraft) {
+        notice = store.editVoyage(from: shown) { $0 = next }.refusal
+    }
+}
+
+/// Why an edit wasn't saved, under the control that made it.
+struct EditRefusal: View {
+    let text: String?
+
+    var body: some View {
+        if let text {
+            Label(text, systemImage: "exclamationmark.triangle.fill")
+                .font(.caption2).foregroundStyle(PortPalette.warning)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("plan.edit.refused")
         }
     }
 }

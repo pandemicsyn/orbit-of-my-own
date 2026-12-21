@@ -110,20 +110,44 @@ struct VoyageDraft: Equatable, Sendable {
     }
 
     /// Plan a purchase at this berth for the first leg. Units still to buy
-    /// only: cargo already aboard for a job is never bought again.
-    mutating func plan(_ purchase: OrderQuote, for job: FreightOffer?, held: [CommodityID: Int]) throws {
+    /// only: free cargo already aboard for a job is never bought again (the
+    /// stop card names it). A unit ceiling the captain set for the item
+    /// stays. A job joining the stop (`joining`) never shrinks a larger buy
+    /// the captain already planned there; a job already planned follows its
+    /// need, so the hold covering it removes the buy; a bid with no job
+    /// sets the quantity it names.
+    mutating func plan(_ purchase: OrderQuote, for job: FreightOffer?, held: [CommodityID: Int], joining: Bool = false) throws {
         var quantity = purchase.quantity
         if let job, job.commodity == purchase.commodity {
             quantity = min(quantity, max(0, job.quantity - held[purchase.commodity, default: 0]))
         }
         try updateFirst { stop in
-            stop.purchases.removeAll { $0.item == purchase.commodity }
-            if quantity > 0 {
-                stop.purchases.append(PurchaseLimit(item: purchase.commodity, quantity: quantity,
-                                                    unitCeiling: VoyageItinerary.maximumQuantity))
+            let ceiling = stop.purchases.first { $0.item == purchase.commodity }?.unitCeiling ?? VoyageItinerary.maximumQuantity
+            if let at = stop.purchases.firstIndex(where: { $0.item == purchase.commodity }) {
+                if job != nil, joining { quantity = max(quantity, stop.purchases[at].quantity) }
+                if quantity > 0 { stop.purchases[at].quantity = quantity } else { stop.purchases.remove(at: at) }
+            } else if quantity > 0 {
+                stop.purchases.append(PurchaseLimit(item: purchase.commodity, quantity: quantity, unitCeiling: ceiling))
             }
         }
     }
+
+    /// The captain's own instructions on a stop, named for a confirmation:
+    /// its leg's limits, departure rule and retry, then the wait before it.
+    func instructionNames(on key: Int, _ catalog: GameCatalog) -> [String] {
+        guard let index = itinerary.index(of: key) else { return [] }
+        let wait = stops[index].waitSeconds
+        return legInstructionNames(on: key, catalog)
+            + (wait > 0 ? ["the \(GameTimeText.interval(wait)) wait at \(catalog.portName(itinerary.ports[index]))"] : [])
+    }
+}
+
+/// What a route edit removes and changes, in words, for the confirmation
+/// the captain answers before anything is saved.
+struct RouteEdit: Equatable {
+    var removed: [String] = []
+    var notes: [String] = []
+    var isEmpty: Bool { removed.isEmpty && notes.isEmpty }
 }
 
 extension ItineraryStop {
@@ -218,71 +242,150 @@ extension VoyageDraft {
     /// The work authored on a stop, named for a removal confirmation.
     func workNames(on key: Int, _ catalog: GameCatalog) -> [String] {
         guard let stop = stop(key) else { return [] }
-        var names = stop.jobs.map { "\($0.lane.name) (\($0.quantity) × \(catalog.good($0.commodity)))" }
-        if let cabin = stop.cabin { names.append(cabin.partyLabel) }
-        names += stop.purchases.map { "buying \($0.quantity) × \(catalog.good($0.item).lowercased())" }
-        if stop.minimumSpotProceeds != nil { names.append("the sale of spare cargo at \(catalog.portName(stop.port))") }
-        return names
+        var names = stop.jobs.map { Self.jobName($0, catalog) }
+        if let cabin = stop.cabin { names.append(Self.partyName(cabin, catalog)) }
+        names += stop.purchases.map { purchaseName($0, at: itinerary.ports[itinerary.index(of: key) ?? 0], catalog) }
+        if let floor = stop.minimumSpotProceeds { names.append(saleName(floor, at: stop.port, catalog)) }
+        return names + instructionNames(on: key, catalog)
+    }
+
+    /// A job in full: its name, load, signing port and buyer.
+    static func jobName(_ job: FreightOffer, _ catalog: GameCatalog) -> String {
+        let charter = job.lane.exclusiveCabin ? ", \(job.lane.passenger?.name ?? "a guest")’s charter" : ""
+        return "\(job.lane.name) (\(job.quantity) × \(catalog.good(job.commodity).lowercased()), signs at \(catalog.portName(job.origin)) for \(catalog.portName(job.destination))\(charter))"
+    }
+
+    /// Parties in full: every lead's name, where they board and leave.
+    static func partyName(_ cabin: CabinReservation, _ catalog: GameCatalog) -> String {
+        "\(cabin.parties.map(\.lead.name).joined(separator: ", ")) (\(seatCount(cabin.seats)), boards at \(catalog.portName(cabin.origin)) for \(catalog.portName(cabin.destination)))"
+    }
+
+    func purchaseName(_ buy: PurchaseLimit, at port: StationID, _ catalog: GameCatalog) -> String {
+        let ceiling = buy.unitCeiling < VoyageItinerary.maximumQuantity ? " (at most \(buy.unitCeiling.credits) a unit)" : ""
+        return "buying \(buy.quantity) × \(catalog.good(buy.item).lowercased()) at \(catalog.portName(port))\(ceiling)"
+    }
+
+    func saleName(_ floor: Int, at port: StationID, _ catalog: GameCatalog) -> String {
+        "the sale of spare cargo at \(catalog.portName(port))" + (floor > 0 ? " for at least \(floor.credits)" : "")
     }
 }
 
 // MARK: - Route edits that keep work
 
 extension VoyageDraft {
-    /// After a reorder or insert, keep each job, party and purchase with
-    /// the leg that leaves the port where it is signed, boarded or bought.
-    /// A job whose own leg no longer reaches its buyer directly is carried
-    /// through when it may be; a party needs a direct leg. Anything that
-    /// can't be placed stays on its stop, where ``breaks(_:_:)`` names it.
-    /// Returns what changed in words.
-    mutating func rehome(from old: VoyageDraft, _ state: GameState, _ catalog: GameCatalog) throws -> [String] {
+    /// The dock call the leg at `index` departs from: nil for this berth,
+    /// otherwise the key of the stop that arrived there. Goods and waits are
+    /// instructions for a dock call, so they stay with it when stops move.
+    func departureVisit(_ index: Int) -> Int? { index == 0 ? nil : stops[safe: index - 1]?.key }
+
+    static func departureRule(_ departure: StopDeparture?) -> String {
+        switch departure {
+        case .window?: "at the next window"
+        case .latest?: "at the latest departure for its job"
+        case nil: "as soon as it may"
+        }
+    }
+
+    /// Limits that belong to a stop's own leg, named: cap, reserve,
+    /// departure rule and retry. Its wait belongs to the dock call.
+    func legInstructionNames(on key: Int, _ catalog: GameCatalog) -> [String] {
+        guard let index = itinerary.index(of: key) else { return [] }
+        let stop = stops[index]
+        let from = catalog.portName(itinerary.ports[index])
+        let leg = "the leg to \(catalog.portName(stop.port))"
+        var names: [String] = []
+        if let cap = stop.maximumSpend { names.append("the \(cap.credits) spending cap on \(leg)") }
+        if stop.fuelReserve > 0 { names.append("the fuel reserve of \(stop.fuelReserve) on \(leg)") }
+        if stop.departure != nil { names.append("leaving \(from) \(Self.departureRule(stop.departure))") }
+        if case .flexible(let days)? = stop.response { names.append("retrying \(leg) for \(days) \(days == 1 ? "day" : "days")") }
+        return names
+    }
+
+    /// After a reorder, insert or removal, keep every instruction where the
+    /// captain set it. Goods and waits stay with their dock call and go to
+    /// whichever leg now leaves it; caps, reserves, burns, sales, departure
+    /// rules and retries stay on their own leg. A job or party whose leg no
+    /// longer suits it moves to a leg that leaves its port, the same dock
+    /// call first; anything that can't be placed stays, and
+    /// ``breaks(_:_:)`` names it. Every move and drop is listed for the
+    /// captain's confirmation. Nothing is silently merged or overwritten.
+    mutating func rehome(from old: VoyageDraft, _ state: GameState, _ catalog: GameCatalog) throws -> RouteEdit {
         var stops = itinerary.stops
         let ports = itinerary.ports
-        var notes: [String] = []
-        var jobs: [(job: FreightOffer, home: Int)] = []
-        var parties: [(cabin: CabinReservation, home: Int)] = []
-        var buys: [(port: StationID, purchases: [PurchaseLimit], cap: Int?, home: Int)] = []
-        // The first leg's timing belongs to whichever stop leaves first.
-        if let was = old.first?.key, was != stops.first?.key, let index = stops.firstIndex(where: { $0.key == was }) {
-            stops[0].departure = stops[index].departure
-            stops[0].waitSeconds = stops[index].waitSeconds
-            stops[index].departure = nil
+        var edit = RouteEdit()
+        let alive = Set(stops.map(\.key))
+        var departing: [Int?: Int] = [:]
+        for index in stops.indices { departing[departureVisit(index)] = index }
+
+        // Goods and waits: the dock call's own.
+        for index in stops.indices {
+            stops[index].purchases = []
             stops[index].waitSeconds = 0
         }
+        for (oldIndex, was) in old.stops.enumerated() where !was.purchases.isEmpty || was.waitSeconds > 0 {
+            let visit = old.departureVisit(oldIndex)
+            let port = old.itinerary.ports[oldIndex]
+            let at = catalog.portName(port)
+            let wait = GameTimeText.interval(was.waitSeconds)
+            if visit.map(alive.contains) ?? true, let index = departing[visit] {
+                stops[index].purchases = was.purchases
+                stops[index].waitSeconds = was.waitSeconds
+                guard stops[index].key != was.key else { continue }
+                let to = catalog.portName(stops[index].port), from = catalog.portName(was.port)
+                if !was.purchases.isEmpty {
+                    let goods = was.purchases.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
+                    var note = "Buying \(goods) at \(at) now loads for the leg to \(to) instead of \(from)."
+                    if alive.contains(was.key), let cap = was.maximumSpend {
+                        note += " The \(cap.credits) cap stays on the leg to \(from)."
+                    }
+                    if let cap = stops[index].maximumSpend { note += " The leg to \(to) keeps its own \(cap.credits) cap." }
+                    edit.notes.append(note)
+                }
+                if was.waitSeconds > 0 {
+                    edit.notes.append("The \(wait) wait at \(at) now comes before the leg to \(to) instead of \(from).")
+                }
+            } else {
+                edit.removed += was.purchases.map { old.purchaseName($0, at: port, catalog) }
+                if was.waitSeconds > 0 { edit.removed.append("the \(wait) wait at \(at)") }
+            }
+        }
+        if let was = old.first, let now = stops.first, was.key != now.key, was.departure != now.departure {
+            edit.notes.append("The first leg, now to \(catalog.portName(now.port)), leaves \(Self.departureRule(now.departure)) by its own setting, not \(Self.departureRule(was.departure)).")
+        }
+
+        // Work: each job and party on a leg that leaves where it signs or boards.
+        var jobs: [(job: FreightOffer, home: Int, visit: Int?)] = []
+        var parties: [(cabin: CabinReservation, home: Int, visit: Int?)] = []
         for index in stops.indices {
             let from = ports[index]
+            let visit = old.itinerary.index(of: stops[index].key).map { old.departureVisit($0) } ?? departureVisit(index)
             if let offer = stops[index].offer, offer.origin != from || offer.destination != stops[index].port {
-                jobs.append((offer, index))
+                jobs.append((offer, index, visit))
                 stops[index].offer = nil
             }
             // A pickup bound for this stop's own port becomes its direct job.
             for job in stops[index].through where job.origin != from || !ports[(index + 2)...].contains(job.destination) {
-                jobs.append((job, index))
+                jobs.append((job, index, visit))
             }
             stops[index].through.removeAll { job in jobs.contains { $0.job.id == job.id } }
             if let cabin = stops[index].cabin, cabin.origin != from || cabin.destination != stops[index].port {
-                parties.append((cabin, index))
+                parties.append((cabin, index, visit))
                 stops[index].cabin = nil
-            }
-            if let was = old.departurePort(of: stops[index].key), was != from,
-               !stops[index].purchases.isEmpty || stops[index].maximumSpend != nil {
-                buys.append((was, stops[index].purchases, stops[index].maximumSpend, index))
-                stops[index].purchases = []
-                stops[index].maximumSpend = nil
             }
         }
         // Clear first so no intermediate state holds a job twice.
         let stripped = stops
         for index in stripped.indices { try itinerary.update(at: index) { $0 = stripped[index] } }
-        for (job, home) in jobs {
+        for (job, home, visit) in jobs {
             let legs = stops.indices.filter { ports[$0] == job.origin && stops[$0...].contains { $0.port == job.destination } }
+            let leg = legs.first { departureVisit($0) == visit } ?? legs.first
             let direct = state.throughFreightIssue(job, catalog: catalog)
-            if let leg = legs.first, stops[leg].port == job.destination, stops[leg].offer == nil {
+            if let leg, stops[leg].port == job.destination, stops[leg].offer == nil {
                 stops[leg].offer = job
-            } else if let leg = legs.first, direct == nil {
+            } else if let leg, direct == nil {
                 stops[leg].through.append(job)
                 if leg != home || old.stop(stops[leg].key)?.through.contains(where: { $0.id == job.id }) != true {
-                    notes.append("\(job.lane.name) still signs at \(catalog.portName(job.origin)) and rides through to \(catalog.portName(job.destination)).")
+                    edit.notes.append("\(job.lane.name) still signs at \(catalog.portName(job.origin)) and rides through to \(catalog.portName(job.destination)).")
                 }
             } else {
                 // Left where it was: the plan flags it for the captain.
@@ -290,34 +393,25 @@ extension VoyageDraft {
                 else { stops[home].through.append(job) }
             }
         }
-        for (cabin, home) in parties {
-            if let leg = stops.indices.first(where: { ports[$0] == cabin.origin && stops[$0].port == cabin.destination && stops[$0].cabin == nil }) {
-                stops[leg].cabin = cabin
-            } else {
-                stops[home].cabin = cabin
-            }
+        for (cabin, home, visit) in parties {
+            let legs = stops.indices.filter { ports[$0] == cabin.origin && stops[$0].port == cabin.destination && stops[$0].cabin == nil }
+            stops[(legs.first { departureVisit($0) == visit } ?? legs.first) ?? home].cabin = cabin
         }
-        for buy in buys {
-            if let leg = stops.indices.first(where: { ports[$0] == buy.port && stops[$0].purchases.isEmpty }) {
-                stops[leg].purchases = buy.purchases
-                stops[leg].maximumSpend = buy.cap
-            } else {
-                stops[buy.home].purchases = buy.purchases
-                stops[buy.home].maximumSpend = buy.cap
-                if !buy.purchases.isEmpty {
-                    notes.append("Buying " + buy.purchases.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
-                                 + " moves from \(catalog.portName(buy.port)) to \(catalog.portName(ports[buy.home])).")
-                }
-            }
+        // "The latest departure for its job" needs that job on the leg.
+        // A leg whose direct job moved away leaves as soon as it may, named.
+        for index in stops.indices where stops[index].departure == .latest && stops[index].offer == nil {
+            stops[index].departure = nil
+            let from = catalog.portName(ports[index])
+            edit.removed.append("leaving \(from) at the latest departure for its job: no job is signed for that leg now")
         }
         let placed = stops
         for index in placed.indices { try itinerary.update(at: index) { $0 = placed[index] } }
-        return notes
+        return edit
     }
 
     /// Add a blank stop before the stop at `index`: an insertion before
     /// that stop's deliveries, which still reach it afterwards.
-    mutating func insertStop(_ port: StationID, before index: Int, _ state: GameState, _ catalog: GameCatalog) throws -> [String] {
+    mutating func insertStop(_ port: StationID, before index: Int, _ state: GameState, _ catalog: GameCatalog) throws -> RouteEdit {
         let old = self
         return try keepingAllowedBackups {
             try $0.itinerary.insert(port, at: index, burn: $0.stops[safe: index]?.burn ?? $0.burn)
@@ -327,14 +421,14 @@ extension VoyageDraft {
 
     /// Add a blank stop after the last one.
     mutating func extend(_ port: StationID) throws {
-        _ = try keepingAllowedBackups {
+        try keepingAllowedBackups {
             try $0.itinerary.append(port, burn: $0.stops.last?.burn ?? $0.burn)
-            return []
         }
     }
 
-    /// Move a stop. Work stays with the port where it signs or boards.
-    mutating func moveStop(_ key: Int, to target: Int, _ state: GameState, _ catalog: GameCatalog) throws -> [String] {
+    /// Move a stop. Work stays with the port where it signs or boards;
+    /// goods and waits with their dock call; limits with their leg.
+    mutating func moveStop(_ key: Int, to target: Int, _ state: GameState, _ catalog: GameCatalog) throws -> RouteEdit {
         guard let index = itinerary.index(of: key) else { throw CommandRejection(reason: .invalidState, message: "This stop is no longer on the plan.") }
         let old = self
         return try keepingAllowedBackups {
@@ -343,36 +437,42 @@ extension VoyageDraft {
         }
     }
 
-    /// Remove a stop with only the work bound for its port: its direct
-    /// job and its party. Pickups for later ports and purchases move to the
-    /// next leg from the same port. Returns the work removed.
-    mutating func removeStop(_ key: Int, _ state: GameState, _ catalog: GameCatalog) throws -> (removed: [String], notes: [String]) {
+    /// Remove a stop with the work bound for its port, its sale and its
+    /// leg's own limits. Pickups for later ports, and the goods and wait of
+    /// the dock call it left from, pass to the next leg, which now leaves
+    /// that dock call. Goods and a wait set for the removed port's own dock
+    /// call go, named. Returns everything removed and moved.
+    mutating func removeStop(_ key: Int, _ state: GameState, _ catalog: GameCatalog) throws -> RouteEdit {
         guard let index = itinerary.index(of: key) else { throw CommandRejection(reason: .invalidState, message: "This stop is no longer on the plan.") }
         let old = self
         let stop = stops[index]
+        let from = itinerary.ports[index]
         var removed: [String] = []
-        if let offer = stop.offer { removed.append("\(offer.lane.name) (\(offer.quantity) × \(catalog.good(offer.commodity)) to \(catalog.portName(offer.destination)))") }
-        if let cabin = stop.cabin { removed.append("\(cabin.partyLabel) to \(catalog.portName(cabin.destination))") }
-        if stop.minimumSpotProceeds != nil { removed.append("the sale of spare cargo at \(catalog.portName(stop.port))") }
+        if let offer = stop.offer { removed.append(Self.jobName(offer, catalog)) }
+        if let cabin = stop.cabin { removed.append(Self.partyName(cabin, catalog)) }
         let carried = stop.through.filter { $0.destination != stop.port }
-        removed += stop.through.filter { $0.destination == stop.port }.map { "\($0.lane.name) to \(catalog.portName($0.destination))" }
-        if index + 1 >= stops.count {
-            removed += carried.map { "\($0.lane.name) to \(catalog.portName($0.destination))" }
-            removed += stop.purchases.map { "buying \($0.quantity) × \(catalog.good($0.item).lowercased())" }
-        }
-        let notes = try keepingAllowedBackups { draft in
+        removed += stop.through.filter { $0.destination == stop.port }.map { Self.jobName($0, catalog) }
+        if index + 1 >= stops.count { removed += carried.map { Self.jobName($0, catalog) } }
+        if let floor = stop.minimumSpotProceeds { removed.append(saleName(floor, at: stop.port, catalog)) }
+        removed += legInstructionNames(on: key, catalog)
+        var edit = try keepingAllowedBackups { draft -> RouteEdit in
             if index + 1 < draft.stops.count {
                 let next = draft.stops[index + 1].key
-                try draft.itinerary.update(at: index) { $0.through = []; $0.purchases = []; $0.maximumSpend = nil }
+                try draft.itinerary.update(at: index) { $0.through = [] }
                 try draft.update(next) { leg in
                     leg.through += carried.filter { job in !leg.through.contains { $0.id == job.id } }
-                    if leg.purchases.isEmpty { leg.purchases = stop.purchases; leg.maximumSpend = leg.maximumSpend ?? stop.maximumSpend }
                 }
             }
             try draft.itinerary.remove(at: index)
-            return draft.itinerary.stops.isEmpty ? [] : try draft.rehome(from: old, state, catalog)
+            guard !draft.itinerary.stops.isEmpty else {
+                var gone = stop.purchases.map { old.purchaseName($0, at: from, catalog) }
+                if stop.waitSeconds > 0 { gone.append("the \(GameTimeText.interval(stop.waitSeconds)) wait at \(catalog.portName(from))") }
+                return RouteEdit(removed: gone)
+            }
+            return try draft.rehome(from: old, state, catalog)
         }
-        return (removed, notes)
+        edit.removed = removed + edit.removed
+        return edit
     }
 }
 
@@ -380,20 +480,21 @@ extension VoyageDraft {
     /// Run a route change with backup loads set aside, then put each back
     /// where the engine still allows one: the final stop, with no signed or
     /// passenger work. ``backupsLost(in:_:)`` names any that can't return.
-    mutating func keepingAllowedBackups(_ change: (inout VoyageDraft) throws -> [String]) throws -> [String] {
+    @discardableResult
+    mutating func keepingAllowedBackups<Result>(_ change: (inout VoyageDraft) throws -> Result) throws -> Result {
         var backups: [Int: AlternateLoad] = [:]
         for index in stops.indices {
             guard case .adaptive(let load) = stops[index].response else { continue }
             backups[stops[index].key] = load
             try itinerary.update(at: index) { $0.response = nil }
         }
-        let notes = try change(&self)
+        let result = try change(&self)
         for (key, load) in backups {
             if let index = itinerary.index(of: key), AlternateLoad.allowed(on: index, of: self) {
                 try itinerary.update(at: index) { $0.response = .adaptive(load) }
             }
         }
-        return notes
+        return result
     }
 
     /// Backup loads this plan approves that `next` no longer does, named.
@@ -412,8 +513,9 @@ extension Array {
 
 // MARK: - Requests from the desks
 
-/// A request that would move, replace or drop planned work. The plan is
-/// untouched until the captain picks one of the offered options.
+/// A request that would move, replace or drop planned work, or that can't
+/// share a leg with it. The plan is untouched until the captain picks one
+/// of the offered options.
 struct VoyageChoice: Equatable, Identifiable {
     enum Kind: Equatable {
         /// The request is for a port that isn't on the route.
@@ -424,6 +526,13 @@ struct VoyageChoice: Equatable, Identifiable {
         case laterStop
         /// The plan was made at another port.
         case stale
+        /// The request can't share its leg with the planned work: a
+        /// charter, too many seats or too many bags. ``reason`` says which.
+        case conflict
+        /// On the leg's planned burn the request's work arrives late.
+        case burn
+        /// The save refused the change. Nothing changed; ``reason`` says why.
+        case refused
     }
 
     enum Option: String, CaseIterable, Identifiable {
@@ -440,10 +549,13 @@ struct VoyageChoice: Equatable, Identifiable {
         case flyFirst
         /// Keep the old plan's later stops, flown from this port.
         case continueHere
+        /// Add the work and fly the leg on the request's burn instead.
+        case adoptBurn
         var id: String { rawValue }
     }
 
-    /// One option's result, or why it can't be offered.
+    /// One option's result, or why it can't be offered. `removes` lists, in
+    /// words, everything the option drops or moves.
     enum Outcome: Equatable {
         case plan(VoyageItinerary?, removes: [String])
         case unavailable(String)
@@ -457,10 +569,13 @@ struct VoyageChoice: Equatable, Identifiable {
     let request: PlannerIntent
     let target: StationID
     let current: VoyageDraft
-    /// Cargo aboard when the request was made.
+    /// Free cargo aboard when the request was made.
     let held: [CommodityID: Int]
     /// Every option the dialog lists or explains, in order.
     let outcomes: [(Option, Outcome)]
+    /// Why the request can't simply join, for a conflict, a late burn or a
+    /// refusal.
+    var reason: String?
 
     var options: [Option] {
         outcomes.compactMap { option, outcome in if case .plan = outcome { option } else { nil } }
@@ -485,36 +600,62 @@ enum VoyageProposal: Equatable {
 
 /// Builds edits from desk requests: Jobs, Market, Cabin, the chart and
 /// Orders. Pure and engine-checked: every candidate passes the same
-/// structural rules the save enforces before it is offered.
+/// structural rules the save enforces before it is offered. Merges keep
+/// every setting the captain made: burn, timing, waits, limits, ceilings,
+/// sale and backup. A request that can't share a leg with the plan, or
+/// that would change any of them, asks first.
 struct VoyageProposer {
     let state: GameState
     let catalog: GameCatalog
+    let planner: GameTransferPlanner
     let ship: ShipID
     let port: StationID
+    /// Free cargo: signed freight aboard is never counted as stock.
     let held: [CommodityID: Int]
 
-    init?(state: GameState, catalog: GameCatalog) {
+    init?(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner) {
         guard let ship = state.player.activeShip, let port = state.player.currentStation, !state.isTravelling else { return nil }
         self.state = state
         self.catalog = catalog
+        self.planner = planner
         self.ship = ship
         self.port = port
-        held = state.player.ownedShips[ship]?.cargo ?? [:]
+        held = state.player.ownedShips[ship]?.freeCargo ?? [:]
     }
 
     private var now: GameTime { state.currentTime }
 
     func propose(_ request: PlannerIntent, onto current: VoyageDraft?) -> VoyageProposal {
         guard !request.isEmpty, let target = request.target, target != port else { return .unchanged }
-        let plan = current.flatMap { $0.ship == ship ? $0 : nil }
-        guard let plan, plan.hasWork || (plan.origin == port && plan.stops.count > 1) else {
-            // A plan with no work is only a route and the captain's settings.
-            return fresh(request, settings: plan).map(VoyageProposal.applied) ?? .unchanged
+        guard let plan = current.flatMap({ $0.ship == ship ? $0 : nil }) else {
+            return fresh(request, settings: nil, keepTiming: false).map(VoyageProposal.applied) ?? .unchanged
         }
-        if plan.origin != port { return .choose(choice(.stale, request, target, plan)) }
+        let authored = plan.hasWork || plan.stops.count > 1 || protects(plan) || plan.stops.contains { $0.backup != nil }
+        if plan.origin != port {
+            if authored { return .choose(choice(.stale, request, target, plan)) }
+            return fresh(request, settings: nil, keepTiming: false).map(VoyageProposal.applied) ?? .unchanged
+        }
         if plan.destination == target { return mergeFirst(request, into: plan, target: target) }
+        if !authored {
+            // A route with no work is the captain's settings: they carry over.
+            return fresh(request, settings: plan, keepTiming: true).map(VoyageProposal.applied) ?? .unchanged
+        }
         if plan.ports.dropFirst().contains(target) { return mergeLater(request, into: plan, target: target) }
         return .choose(choice(.destination, request, target, plan))
+    }
+
+    /// The choice the desks show when the save refused an applied merge.
+    func refusal(_ request: PlannerIntent, onto plan: VoyageDraft, reason: String) -> VoyageChoice {
+        VoyageChoice(id: UUID(), kind: .refused, ship: ship, port: port, request: request,
+                     target: request.target ?? plan.destination ?? port, current: plan, held: held,
+                     outcomes: [(.keep, .plan(plan.itinerary, removes: []))], reason: reason)
+    }
+
+    /// The plan routes through the buyer of freight already signed aboard.
+    /// Its destination is protected: a request never silently rewrites it.
+    private func protects(_ plan: VoyageDraft) -> Bool {
+        let signed = Set(state.player.ownedShips[ship]?.consignments.map(\.destination) ?? [])
+        return plan.ports.contains { signed.contains($0) }
     }
 
     // MARK: Merges that change no other work
@@ -530,14 +671,24 @@ struct VoyageProposer {
         if let cabin = request.cabin, let planned = first.cabin, !planned.acceptsEdit(cabin) {
             return .choose(choice(.sameStop, request, target, plan))
         }
+        // The captain's departure time stays; a party it would strand is
+        // not added. Changing the time is the captain's call, in Flight.
+        if let cabin = request.cabin,
+           let why = Self.shiftConflict(cabin, plan: plan, departs: state.itineraryQuote(plan.itinerary, catalog: catalog, planner: planner).stops.first?.leg?.departure) {
+            return .choose(refusal(request, onto: plan, reason: why + " Nothing was added. Change when the plan leaves first."))
+        }
         var next = plan
         do {
             try adopt(request, onFirstOf: &next, key: first.key)
-            if !plan.backupsLost(in: next, catalog).isEmpty { return .choose(choice(.sameStop, request, target, plan)) }
-            return .applied(next.itinerary)
         } catch {
             return .choose(choice(.sameStop, request, target, plan))
         }
+        if let stop = next.first, let why = manifestConflict(stop, from: port) {
+            return .choose(choice(.conflict, request, target, plan, reason: why))
+        }
+        if !plan.backupsLost(in: next, catalog).isEmpty { return .choose(choice(.sameStop, request, target, plan)) }
+        if let why = lateOnPlannedBurn(request, next) { return .choose(choice(.burn, request, target, plan, reason: why)) }
+        return .applied(next.itinerary)
     }
 
     private func mergeLater(_ request: PlannerIntent, into plan: VoyageDraft, target: StationID) -> VoyageProposal {
@@ -549,12 +700,12 @@ struct VoyageProposer {
         if let job = request.job, plan.jobs.contains(where: { $0.id == job.id }), request.purchase == nil { return .unchanged }
         var next = plan
         do {
-            _ = try next.keepingAllowedBackups { next in
+            try next.keepingAllowedBackups { next in
+                let joining = request.job.map { job in !next.jobs.contains { $0.id == job.id } } ?? false
                 try next.updateFirst { stop in
                     if let job = request.job, !stop.through.contains(where: { $0.id == job.id }) { stop.through.append(job) }
                 }
-                if let buy = request.purchase { try next.plan(buy, for: request.job, held: held) }
-                return []
+                if let buy = request.purchase { try next.plan(buy, for: request.job, held: held, joining: joining) }
             }
             if !plan.backupsLost(in: next, catalog).isEmpty { return .choose(choice(.laterStop, request, target, plan)) }
             return .applied(next.itinerary)
@@ -565,15 +716,15 @@ struct VoyageProposer {
 
     /// Put the request's work on the leg that reaches its port from here.
     private func adopt(_ request: PlannerIntent, onFirstOf draft: inout VoyageDraft, key: Int) throws {
-        _ = try draft.keepingAllowedBackups { draft in
+        try draft.keepingAllowedBackups { draft in
             try adoptWork(request, onFirstOf: &draft, key: key)
-            return []
         }
     }
 
+    /// The leg keeps its burn, timing, limits and sale: only work joins.
     private func adoptWork(_ request: PlannerIntent, onFirstOf draft: inout VoyageDraft, key: Int) throws {
+        let joining = request.job.map { job in !draft.jobs.contains { $0.id == job.id } } ?? false
         try draft.update(key) { stop in
-            if request.job != nil || request.cabin != nil || request.purchase != nil { stop.burn = request.burn }
             if let job = request.job {
                 stop.through.removeAll { $0.id == job.id }
                 stop.offer = job
@@ -581,9 +732,9 @@ struct VoyageProposer {
             if let cabin = request.cabin { stop.cabin = cabin }
         }
         if let buy = request.purchase {
-            try draft.plan(buy, for: request.job, held: held)
+            try draft.plan(buy, for: request.job, held: held, joining: joining)
             // Goods proposed with no job or party are for sale at that port.
-            if request.job == nil, request.cabin == nil, draft.first?.hasWork == false {
+            if request.job == nil, request.cabin == nil, draft.stop(key)?.hasWork == false {
                 try draft.update(key) { $0.minimumSpotProceeds = $0.minimumSpotProceeds ?? 0 }
             }
         }
@@ -594,18 +745,26 @@ struct VoyageProposer {
         }
     }
 
-    /// A new plan from this berth for the request, keeping only the
-    /// captain's reserve and spending cap from an empty earlier plan.
-    private func fresh(_ request: PlannerIntent, settings: VoyageDraft?) -> VoyageItinerary? {
+    /// A new plan from this berth for the request. A route with no work
+    /// passes on all its first leg's settings; replacing a plan keeps only
+    /// the captain's reserve and spending cap.
+    private func fresh(_ request: PlannerIntent, settings: VoyageDraft?, keepTiming: Bool) -> VoyageItinerary? {
         guard let target = request.target else { return nil }
         let carried = settings.flatMap { $0.origin == port ? $0.first : nil }
-        var draft = VoyageDraft(ship: ship, itinerary: VoyageItinerary(origin: port), revision: settings?.revision ?? 0)
+        let ready = keepTiming && settings?.origin == port ? settings?.itinerary.readyAt : nil
+        var draft = VoyageDraft(ship: ship, itinerary: VoyageItinerary(origin: port, readyAt: ready), revision: settings?.revision ?? 0)
         do {
             try draft.itinerary.append(target, burn: request.burn)
             if let carried {
                 try draft.updateFirst { stop in
                     stop.fuelReserve = carried.fuelReserve
                     stop.maximumSpend = carried.maximumSpend
+                    if keepTiming {
+                        stop.waitSeconds = carried.waitSeconds
+                        stop.departure = carried.departure
+                        stop.minimumSpotProceeds = carried.minimumSpotProceeds
+                        if case .flexible = carried.response { stop.response = carried.response }
+                    }
                 }
             }
             if let key = draft.first?.key { try adopt(request, onFirstOf: &draft, key: key) }
@@ -615,25 +774,121 @@ struct VoyageProposer {
         }
     }
 
+    // MARK: Checks
+
+    /// Why these parties can't board the plan's first leg at the moment it
+    /// is set to leave: a shift they would miss, or one they aren't ready
+    /// for. `departs` is the quoted first departure, which counts a delay,
+    /// a wait at the berth and a window or latest-departure rule.
+    /// `boarding` is the shift the captain picked for them, if any. A plan
+    /// set to leave now with no wait adopts the party's own boarding time.
+    static func shiftConflict(_ cabin: CabinReservation, plan: VoyageDraft, departs: GameTime?,
+                              boarding: GameTime? = nil) -> String? {
+        guard plan.firstLegCabin != cabin, let first = plan.first else { return nil }
+        if plan.timing == .now, first.waitSeconds == 0 { return nil }
+        let set: GameTime? = if case .at(let time) = plan.timing { time } else { nil }
+        guard let leaves = departs ?? set, leaves != boarding ?? cabin.readyAt else { return nil }
+        let names = cabin.parties.map(\.lead.name).joined(separator: ", ")
+        if leaves > cabin.closesAt {
+            return "\(names) must board by \(GameTimeText.stamp(cabin.closesAt)). The plan leaves \(GameTimeText.stamp(leaves)): a missed shift."
+        }
+        if leaves < cabin.readyAt {
+            return "\(names) aren’t ready until \(GameTimeText.stamp(cabin.readyAt)). The plan leaves \(GameTimeText.stamp(leaves))."
+        }
+        return nil
+    }
+
+    /// Why these parties can't share this leg with its jobs: a charter,
+    /// too many seats, the wrong service or too many bags.
+    func manifestConflict(_ stop: ItineraryStop, from origin: StationID) -> String? {
+        guard let cabin = stop.cabin, let hull = state.player.ownedShips[ship] else { return nil }
+        let names = cabin.parties.map(\.lead.name).joined(separator: ", ")
+        if let charter = stop.jobs.first(where: { $0.lane.exclusiveCabin }) {
+            let guest = charter.lane.passenger?.name ?? "A charter guest"
+            return "\(guest) has chartered the whole cabin for \(charter.lane.name). \(names) can’t board that leg with them."
+        }
+        let seats = catalog.hulls[hull.hull]?.passengerSeats ?? 0
+        if cabin.seats > seats {
+            return "\(names) need \(seatCount(cabin.seats)). This ship has \(seatCount(seats))."
+        }
+        let selection = VoyageSelection(destination: stop.port, burn: stop.burn, offer: stop.offer, cabin: cabin, spareCargo: .keep)
+        if let rejection = selection.conflict(on: hull, at: origin, catalog: catalog), rejection.reason != .wrongStation {
+            return "\(names): \(rejection.message)"
+        }
+        return nil
+    }
+
+    /// The request's job or party misses its deadline on the leg's planned
+    /// burn, while the request's own burn was quoted to make it.
+    private func lateOnPlannedBurn(_ request: PlannerIntent, _ next: VoyageDraft) -> String? {
+        guard let stop = next.first, stop.burn != request.burn, request.job != nil || request.cabin != nil else { return nil }
+        let quote = state.itineraryQuote(next.itinerary, catalog: catalog, planner: planner)
+        let planned = stop.burn.rawValue.capitalized
+        if let job = request.job, let promise = quote.commitments.first(where: { $0.offer.id == job.id }),
+           promise.status == .missed || (promise.eta.map { $0 > job.dueAt } ?? false) {
+            return "On the planned \(planned) burn, \(job.lane.name) misses its deadline. It was quoted on \(request.burn.rawValue.capitalized)."
+        }
+        if let cabin = request.cabin, let arrival = quote.stops.first?.arrival, arrival > cabin.dueAt {
+            return "On the planned \(planned) burn, \(cabin.partyLabel) misses the connection. They were quoted on \(request.burn.rawValue.capitalized)."
+        }
+        return nil
+    }
+
+    /// Signed freight aboard that `next` no longer delivers on time, though
+    /// `plan` does, named with what it costs.
+    private func signedLosses(_ next: VoyageDraft, against plan: VoyageDraft) -> [String] {
+        guard let signed = state.player.ownedShips[ship]?.consignments, !signed.isEmpty else { return [] }
+        func delivered(_ draft: VoyageDraft) -> Set<String> {
+            Set(state.itineraryQuote(draft.itinerary, catalog: catalog, planner: planner).commitments
+                .filter { $0.isDelivered && $0.issue == nil }.map(\.offer.id))
+        }
+        let before = delivered(plan), after = delivered(next)
+        return signed.filter { before.contains($0.offer.id) && !after.contains($0.offer.id) }.map { item in
+            "signed \(item.offer.lane.name) (\(item.offer.quantity) × \(catalog.good(item.offer.commodity).lowercased()) to \(catalog.portName(item.destination))) is no longer delivered on time: it earns nothing on this plan and stays signed aboard"
+        }
+    }
+
     // MARK: Choices
 
     private func choice(_ kind: VoyageChoice.Kind, _ request: PlannerIntent, _ target: StationID,
-                        _ plan: VoyageDraft) -> VoyageChoice {
+                        _ plan: VoyageDraft, reason: String? = nil) -> VoyageChoice {
         var outcomes: [(VoyageChoice.Option, VoyageChoice.Outcome)] = [(.keep, .plan(plan.itinerary, removes: []))]
         switch kind {
         case .destination:
             outcomes.append((.stopFirst, stopFirst(request, target, plan)))
             outcomes.append((.stopAfter, stopAfter(request, target, plan)))
+            outcomes.append((.replace, replace(request, kind, plan)))
         case .laterStop:
             outcomes.append((.flyFirst, flyFirst(request, target, plan)))
+            outcomes.append((.replace, replace(request, kind, plan)))
         case .stale:
             outcomes.append((.continueHere, continueHere(plan)))
+            outcomes.append((.replace, replace(request, kind, plan)))
         case .sameStop:
+            outcomes.append((.replace, replace(request, kind, plan)))
+        case .conflict:
+            outcomes.append((.replace, replaceConflict(request, plan)))
+        case .burn:
+            outcomes.append((.adoptBurn, adoptBurn(request, plan)))
+            outcomes.append((.replace, replace(request, kind, plan)))
+        case .refused:
             break
         }
-        outcomes.append((.replace, replace(request, kind, plan)))
+        var reason = reason
+        if kind == .conflict, let paid = paidGoods(for: plan), !paid.isEmpty {
+            let sale = plan.first?.minimumSpotProceeds.map { floor in
+                " Flown as orders, the leg’s sale offers it at \(catalog.portName(plan.first?.port ?? port))" + (floor > 0 ? ", never below \(floor.credits)." : ".")
+            } ?? " Nothing is sold unless you set a sale on the leg."
+            reason = (reason ?? "") + " Replacing keeps \(paid) aboard as your own cargo." + sale
+        }
         return VoyageChoice(id: UUID(), kind: kind, ship: ship, port: port, request: request, target: target,
-                            current: plan, held: held, outcomes: outcomes)
+                            current: plan, held: held, outcomes: outcomes, reason: reason)
+    }
+
+    /// Goods already aboard and paid for that the first leg's job carries.
+    private func paidGoods(for plan: VoyageDraft) -> String? {
+        guard let job = plan.first?.offer, let have = held[job.commodity], have > 0 else { return nil }
+        return "the \(min(have, job.quantity)) × \(catalog.good(job.commodity).lowercased()) already bought"
     }
 
     /// The new port becomes the first stop. Work signed here for the old
@@ -642,8 +897,9 @@ struct VoyageProposer {
     /// explained instead.
     private func stopFirst(_ request: PlannerIntent, _ target: StationID, _ plan: VoyageDraft) -> VoyageChoice.Outcome {
         var next = plan
+        let edit: RouteEdit
         do {
-            _ = try next.insertStop(target, before: 0, state, catalog)
+            edit = try next.insertStop(target, before: 0, state, catalog)
             guard let key = next.first?.key else { return .unavailable("This plan can’t take another stop.") }
             try next.update(key) { $0.burn = request.burn }
             try adopt(request, onFirstOf: &next, key: key)
@@ -652,7 +908,8 @@ struct VoyageProposer {
         } catch {
             return .unavailable("This plan can’t take another stop.")
         }
-        return checked(next, against: plan)
+        if let stop = next.first, let why = manifestConflict(stop, from: port) { return .unavailable(why) }
+        return checked(next, against: plan, edit)
     }
 
     /// The new port is added after the last stop. A party or direct-only
@@ -670,22 +927,22 @@ struct VoyageProposer {
         }
         var next = plan
         do {
-            _ = try next.keepingAllowedBackups { next in
+            try next.keepingAllowedBackups { next in
+                let joining = request.job.map { job in !next.jobs.contains { $0.id == job.id } } ?? false
                 try next.itinerary.append(target, burn: request.burn)
                 if let job = request.job {
                     try next.updateFirst { stop in
                         if !stop.through.contains(where: { $0.id == job.id }) { stop.through.append(job) }
                     }
                 }
-                if let buy = request.purchase { try next.plan(buy, for: request.job, held: held) }
-                return []
+                if let buy = request.purchase { try next.plan(buy, for: request.job, held: held, joining: joining) }
             }
         } catch let rejection as CommandRejection {
             return .unavailable(rejection.message)
         } catch {
             return .unavailable("This plan can’t take another stop.")
         }
-        return checked(next, against: plan)
+        return checked(next, against: plan, RouteEdit())
     }
 
     /// Move a later stop to the front for a party or direct-only job.
@@ -695,15 +952,17 @@ struct VoyageProposer {
         }
         var next = plan
         let key = plan.stops[index].key
+        let edit: RouteEdit
         do {
-            _ = try next.moveStop(key, to: 0, state, catalog)
+            edit = try next.moveStop(key, to: 0, state, catalog)
             try adopt(request, onFirstOf: &next, key: key)
         } catch let rejection as CommandRejection {
             return .unavailable(rejection.message)
         } catch {
             return .unavailable("This plan can’t be reordered.")
         }
-        return checked(next, against: plan)
+        if let stop = next.first, let why = manifestConflict(stop, from: port) { return .unavailable(why) }
+        return checked(next, against: plan, edit)
     }
 
     /// The old plan's stops from here on, after the stop at this port or
@@ -738,30 +997,98 @@ struct VoyageProposer {
             } catch {
                 return .unavailable("This work can’t replace the plan’s.")
             }
+            if let stop = next.first, let why = manifestConflict(stop, from: port) { return .unavailable(why) }
             var removed: [String] = []
-            if request.job != nil, let job = first.offer { removed.append(job.lane.name) }
-            if request.cabin != nil, let cabin = first.cabin { removed.append(cabin.partyLabel) }
+            if request.job != nil, let job = first.offer { removed.append(VoyageDraft.jobName(job, catalog)) }
+            if request.cabin != nil, let cabin = first.cabin { removed.append(VoyageDraft.partyName(cabin, catalog)) }
             removed += plan.backupsLost(in: next, catalog)
             return .plan(next.itinerary, removes: removed)
         }
-        guard let fresh = fresh(request, settings: plan.origin == port ? plan : nil) else {
+        guard let fresh = fresh(request, settings: plan.origin == port ? plan : nil, keepTiming: false) else {
             return .unavailable("This request can’t start a plan here.")
         }
-        return .plan(fresh, removes: plan.stops.flatMap { plan.workNames(on: $0.key, catalog) })
+        var removed = plan.stops.flatMap { stop in
+            plan.workNames(on: stop.key, catalog).filter { name in
+                // The reserve and cap carry over to a new plan from this port.
+                !(plan.origin == port && stop.key == plan.first?.key
+                  && (name.contains("spending cap") || name.contains("fuel reserve")))
+            }
+        }
+        if let ready = plan.itinerary.readyAt { removed.append("leaving no earlier than \(GameTimeText.stamp(ready))") }
+        let next = VoyageDraft(ship: ship, itinerary: fresh, revision: plan.revision)
+        removed += plan.backupsLost(in: next, catalog)
+        if plan.origin == port { removed += signedLosses(next, against: plan) }
+        return .plan(fresh, removes: removed)
     }
 
-    /// A candidate is offered only when it adds no break to a party.
-    /// Other new breaks are named in the option.
-    private func checked(_ next: VoyageDraft, against plan: VoyageDraft) -> VoyageChoice.Outcome {
+    /// The request takes the leg from the planned work it can't share the
+    /// cabin with. Everything else on the plan stays.
+    private func replaceConflict(_ request: PlannerIntent, _ plan: VoyageDraft) -> VoyageChoice.Outcome {
+        guard let first = plan.first else { return .unavailable("Choose a destination first.") }
+        var next = plan
+        var removed: [String] = []
+        do {
+            try next.update(first.key) { stop in
+                if request.cabin != nil, let job = stop.offer, request.job?.id != job.id {
+                    removed.append(VoyageDraft.jobName(job, catalog))
+                    stop.offer = nil
+                    for buy in stop.purchases where buy.item == job.commodity {
+                        removed.append(plan.purchaseName(buy, at: port, catalog))
+                    }
+                    stop.purchases.removeAll { $0.item == job.commodity }
+                }
+                if request.job != nil, request.cabin == nil, let cabin = stop.cabin {
+                    removed.append(VoyageDraft.partyName(cabin, catalog))
+                    stop.cabin = nil
+                }
+            }
+            try adopt(request, onFirstOf: &next, key: first.key)
+        } catch let rejection as CommandRejection {
+            return .unavailable(rejection.message)
+        } catch {
+            return .unavailable("This work can’t replace the plan’s.")
+        }
+        if let stop = next.first, let why = manifestConflict(stop, from: port) { return .unavailable(why) }
+        return .plan(next.itinerary, removes: removed + plan.backupsLost(in: next, catalog))
+    }
+
+    /// Add the work and fly the first leg on the request's burn.
+    private func adoptBurn(_ request: PlannerIntent, _ plan: VoyageDraft) -> VoyageChoice.Outcome {
+        guard let first = plan.first else { return .unavailable("Choose a destination first.") }
+        var next = plan
+        do {
+            try adopt(request, onFirstOf: &next, key: first.key)
+            try next.update(first.key) { $0.burn = request.burn }
+        } catch let rejection as CommandRejection {
+            return .unavailable(rejection.message)
+        } catch {
+            return .unavailable("This burn can’t be planned.")
+        }
+        let change = "the leg to \(catalog.portName(first.port)) flies \(request.burn.rawValue.capitalized) instead of \(first.burn.rawValue.capitalized)"
+        return .plan(next.itinerary, removes: [change] + plan.backupsLost(in: next, catalog))
+    }
+
+    /// A candidate is offered only when it adds no break to a party. Other
+    /// new breaks, every moved or dropped instruction and any signed
+    /// freight it would make late are named in the option.
+    private func checked(_ next: VoyageDraft, against plan: VoyageDraft, _ edit: RouteEdit) -> VoyageChoice.Outcome {
         let added = plan.newBreaks(next, state, catalog)
         if let party = added.first(where: \.isParty) { return .unavailable(party.message) }
-        return .plan(next.itinerary, removes: added.map(\.message) + plan.backupsLost(in: next, catalog).map { "Drops \($0)." })
+        let lost = plan.backupsLost(in: next, catalog).map { "Drops \($0)." }
+        let signed = signedLosses(next, against: plan).map { $0.prefix(1).uppercased() + $0.dropFirst() + "." }
+        let dropped = edit.removed.isEmpty ? [] : ["Drops " + edit.removed.joined(separator: "; ") + "."]
+        return .plan(next.itinerary, removes: added.map(\.message) + dropped + edit.notes + lost + signed)
     }
 }
 
-private extension VoyageDraft {
+extension ItineraryStop {
+    /// The backup load approved for this stop, if any.
+    var backup: AlternateLoad? { if case .adaptive(let load)? = response { load } else { nil } }
+}
+
+extension VoyageDraft {
     /// Work other than the request already on the first leg.
-    func hasWorkBeyond(_ request: PlannerIntent) -> Bool {
+    fileprivate func hasWorkBeyond(_ request: PlannerIntent) -> Bool {
         guard let first else { return false }
         return first.jobs.contains { $0.id != request.job?.id } || (first.cabin != nil && first.cabin != request.cabin)
     }
@@ -910,6 +1237,16 @@ struct VoyageReview {
             guard case .delivered(let at) = item.status, at == index else { return false }
             return !jobs.contains { $0.id == item.offer.id && $0.status.blocksDeparture }
         }
+    }
+
+    /// A stop's problem in words, naming the stop and its port: its own
+    /// reason, or the earlier stop it waits on.
+    func stopIssue(_ index: Int, _ catalog: GameCatalog) -> String? {
+        guard let stop = quote.stops[safe: index], let issue = stop.issue ?? stop.limits?.issue else { return nil }
+        if let earlier = quote.stops.prefix(index).first(where: { $0.issue != nil }) {
+            return "Stop \(index + 1), \(catalog.portName(stop.port)), waits on stop \(earlier.index + 1), \(catalog.portName(earlier.port))."
+        }
+        return "Stop \(index + 1), \(catalog.portName(stop.port)): \(issue.message)"
     }
 
     /// The party leaving the ship at this stop, unless its booking lapsed.

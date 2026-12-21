@@ -67,11 +67,12 @@ struct VoyagePlanPanel: View {
                 }
                 ItineraryStopCard(store: store, review: review, index: index, open: $open,
                                   move: { target in move(stop.key, to: target) },
-                                  remove: { remove(stop.key) })
+                                  remove: { remove(stop.key) },
+                                  report: { notice = $0 })
             }
             if !draft.stops.isEmpty {
                 ExtendRouteButton(store: store, draft: draft) { port in
-                    apply("Extend to \(catalog.portName(port))", { try $0.extend(port); return [] })
+                    apply("Extend to \(catalog.portName(port))", { try $0.extend(port); return RouteEdit() })
                 }
             }
             PlanIssues(store: store, review: review)
@@ -116,7 +117,9 @@ struct VoyagePlanPanel: View {
                 Button("Clear") {
                     var cleared = draft
                     cleared.itinerary = VoyageItinerary(origin: draft.origin)
-                    let names = draft.stops.flatMap { draft.workNames(on: $0.key, catalog) }
+                    var names = draft.stops.flatMap { draft.workNames(on: $0.key, catalog) }
+                    if let ready = draft.itinerary.readyAt { names.append("leaving no earlier than \(GameTimeText.stamp(ready))") }
+                    names += draft.backupsLost(in: cleared, catalog)
                     confirming = PlanEditConfirmation(
                         title: "Clear the whole plan?", action: "Clear plan",
                         detail: (names.isEmpty ? "The route goes. " : "Removes " + names.joined(separator: "; ") + ". ")
@@ -129,22 +132,25 @@ struct VoyagePlanPanel: View {
         }
     }
 
-    /// What the plan has done: nothing is signed until a leg departs.
+    /// What the plan has done. New work signs only when its leg departs;
+    /// freight signed earlier is already aboard and is said so.
     private var standing: String {
         if review.locked > 0 { return review.locked == 1 ? "1 leg approved or flying" : "\(review.locked) legs approved or flying" }
         if draft.stops.isEmpty { return "No stops" }
-        return "Planned · nothing signed until departure"
+        let signed = store.state.player.ownedShips[draft.ship]?.consignments.count ?? 0
+        if signed > 0 { return "Planned · \(signed) signed aboard · new work signs when its leg departs" }
+        return review.jobs.isEmpty && review.parties.isEmpty ? "Planned route" : "Planned · new work signs when its leg departs"
     }
 
     private func move(_ key: Int, to target: Int) {
         var next = draft
         do {
-            let notes = try next.moveStop(key, to: target, store.state, catalog)
+            let edit = try next.moveStop(key, to: target, store.state, catalog)
             if let party = draft.newBreaks(next, store.state, catalog).first(where: \.isParty) {
                 notice = party.message + " The stop stays where it is."
                 return
             }
-            confirmOrSave(next, title: "Move \(catalog.portName(draft.stop(key)?.port ?? draft.origin))?", action: "Move stop", notes: notes)
+            confirmOrSave(next, title: "Move \(catalog.portName(draft.stop(key)?.port ?? draft.origin))?", action: "Move stop", edit: edit)
         } catch {
             notice = (error as? CommandRejection)?.message ?? "This stop can’t move there."
         }
@@ -153,56 +159,49 @@ struct VoyagePlanPanel: View {
     private func remove(_ key: Int) {
         var next = draft
         do {
-            let result = try next.removeStop(key, store.state, catalog)
+            let edit = try next.removeStop(key, store.state, catalog)
             let port = catalog.portName(draft.stop(key)?.port ?? draft.origin)
-            let added = draft.newBreaks(next, store.state, catalog).map(\.message)
-            let removed = result.removed + draft.backupsLost(in: next, catalog)
-            if removed.isEmpty && added.isEmpty && result.notes.isEmpty {
-                save(next)
-            } else {
-                var parts: [String] = []
-                if !removed.isEmpty { parts.append("Removes " + removed.joined(separator: "; ") + ".") }
-                parts += result.notes
-                if !added.isEmpty { parts.append("Needs repair after: " + added.joined(separator: " ")) }
-                parts.append("Cargo aboard stays aboard.")
-                confirming = PlanEditConfirmation(title: "Remove \(port)?", action: "Remove \(port)",
-                                                  detail: parts.joined(separator: " "), draft: next)
-            }
+            confirmOrSave(next, title: "Remove \(port)?", action: "Remove \(port)", edit: edit, always: true)
         } catch {
             notice = (error as? CommandRejection)?.message ?? "This stop can’t be removed."
         }
     }
 
-    private func apply(_ title: String, _ change: (inout VoyageDraft) throws -> [String]) {
+    private func apply(_ title: String, _ change: (inout VoyageDraft) throws -> RouteEdit) {
         var next = draft
         do {
-            let notes = try change(&next)
+            let edit = try change(&next)
             if let party = draft.newBreaks(next, store.state, catalog).first(where: \.isParty) {
                 notice = party.message + " Nothing changed."
                 return
             }
-            confirmOrSave(next, title: title + "?", action: title, notes: notes)
+            confirmOrSave(next, title: title + "?", action: title, edit: edit)
         } catch {
             notice = (error as? CommandRejection)?.message ?? "This change can’t be made."
         }
     }
 
-    private func confirmOrSave(_ next: VoyageDraft, title: String, action: String, notes: [String]) {
+    /// Save a route change only after the captain has read every drop and
+    /// move it makes. One that changes nothing else is saved at once.
+    private func confirmOrSave(_ next: VoyageDraft, title: String, action: String, edit: RouteEdit, always: Bool = false) {
         let added = draft.newBreaks(next, store.state, catalog).map(\.message)
-        let lost = draft.backupsLost(in: next, catalog)
-        if added.isEmpty && lost.isEmpty {
-            notice = notes.isEmpty ? nil : notes.joined(separator: " ")
+        let removed = edit.removed + draft.backupsLost(in: next, catalog)
+        guard always || !removed.isEmpty || !edit.notes.isEmpty || !added.isEmpty else {
+            notice = nil
             save(next)
-        } else {
-            var parts = notes
-            if !lost.isEmpty { parts.append("Removes " + lost.joined(separator: "; ") + ".") }
-            if !added.isEmpty { parts += ["Needs repair after:"] + added + ["Other work is not removed."] }
-            confirming = PlanEditConfirmation(title: title, action: action, detail: parts.joined(separator: " "), draft: next)
+            return
         }
+        var parts: [String] = []
+        if !removed.isEmpty { parts.append("Removes " + removed.joined(separator: "; ") + ".") }
+        parts += edit.notes
+        if !added.isEmpty { parts += ["Needs repair after:"] + added + ["Other work is not removed."] }
+        parts.append("Cargo aboard stays aboard and signed freight stays signed.")
+        confirming = PlanEditConfirmation(title: title, action: action, detail: parts.joined(separator: " "), draft: next)
     }
 
+    /// Saved only onto the plan this panel showed.
     private func save(_ next: VoyageDraft) {
-        if case .rejected(let rejection) = store.saveVoyage(next) { notice = rejection.message }
+        notice = store.editVoyage(from: draft) { $0 = next }.refusal
     }
 }
 
@@ -210,6 +209,7 @@ struct VoyagePlanPanel: View {
 private struct StalePlanNotice: View {
     let store: GameStore
     let review: VoyageReview
+    @State private var notice: String?
 
     var body: some View {
         let draft = review.draft
@@ -222,15 +222,14 @@ private struct StalePlanNotice: View {
                 if here < draft.stops.count {
                     let later = draft.ports.dropFirst(here).map { catalog.portName($0) }.joined(separator: " → ")
                     Button("Keep \(later) from here") {
-                        var next = draft
-                        guard (try? next.itinerary.reorigin(port, dropping: here)) != nil else { return }
-                        store.saveVoyage(next)
+                        notice = store.editVoyage(from: draft) { try $0.itinerary.reorigin(port, dropping: here) }.refusal
                     }
                     .buttonStyle(StationKeyStyle(height: 34))
                     .accessibilityIdentifier("plan.continueHere")
                     .consoleHelp("Fly the later stops from \(catalog.portName(port)). Work from \(catalog.portName(draft.origin)) stays flagged for you to review.")
                 }
             }
+            EditRefusal(text: notice)
         }
         .accessibilityIdentifier("plan.stale")
     }
@@ -374,6 +373,8 @@ struct ItineraryStopCard: View {
     @Binding var open: Int?
     let move: (Int) -> Void
     let remove: () -> Void
+    /// Shows why an edit from this card wasn't saved.
+    var report: (String?) -> Void = { _ in }
 
     private var draft: VoyageDraft { review.draft }
     private var stop: ItineraryStop { draft.stops[index] }
@@ -387,22 +388,25 @@ struct ItineraryStopCard: View {
         VStack(alignment: .leading, spacing: 4) {
             title
             schedule
-            ForEach(review.jobs.filter { $0.key == stop.key }) { job in JobLine(store: store, review: review, job: job, locked: locked) }
-            ForEach(review.parties.filter { $0.key == stop.key }) { party in PartyLine(store: store, review: review, party: party, locked: locked) }
+            if index == 0, !locked { aboard }
+            ForEach(review.jobs.filter { $0.key == stop.key }) { job in
+                JobLine(store: store, review: review, job: job, locked: locked, report: report)
+            }
+            ForEach(review.parties.filter { $0.key == stop.key }) { party in
+                PartyLine(store: store, review: review, party: party, locked: locked, report: report)
+            }
             ForEach(stop.purchases, id: \.item) { buy in purchase(buy) }
             deliveries
             if let floor = stop.minimumSpotProceeds {
-                Text("Sells spare cargo here" + (floor > 0 ? " for at least \(floor.credits)" : ""))
-                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                Text("Orders sell spare cargo here" + (floor > 0 ? " for at least \(floor.credits)" : "") + ". Flown by hand, you sell it yourself.")
+                    .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
             }
-            if let issue = quote?.issue {
-                warning(issue.message).accessibilityIdentifier("\(id).issue")
-            } else if let limits = quote?.limits?.issue {
-                warning(limits.message).accessibilityIdentifier("\(id).limits")
+            if let issue = review.stopIssue(index, catalog) {
+                warning(issue).accessibilityIdentifier(quote?.issue != nil ? "\(id).issue" : "\(id).limits")
             }
             ForEach(review.breaks.filter { $0.key == stop.key }, id: \.self) { problem in warning(problem.message) }
             if open == stop.key, !locked {
-                StopSettings(store: store, review: review, index: index)
+                StopSettings(store: store, review: review, index: index, report: report)
             }
         }
         .padding(.leading, 6)
@@ -457,8 +461,35 @@ struct ItineraryStopCard: View {
         .foregroundStyle(PortPalette.ink)
     }
 
+    /// Free cargo already aboard and paid for: what the first leg carries
+    /// for its jobs, sells, or keeps. Never bought again.
+    @ViewBuilder private var aboard: some View {
+        let free = store.state.player.ownedShips[draft.ship]?.freeCargo.filter { $0.value > 0 } ?? [:]
+        if !free.isEmpty {
+            let goods = free.sorted { $0.key.rawValue < $1.key.rawValue }
+                .map { "\($0.value) × \(catalog.good($0.key).lowercased())" }.joined(separator: ", ")
+            let use = stop.minimumSpotProceeds != nil ? "orders sell what jobs don’t take at \(catalog.portName(stop.port))"
+                : "kept aboard unless a job here takes it"
+            // Why a job's purchase is smaller, or gone: the hold covers it.
+            let covered = stop.jobs.compactMap { job -> String? in
+                let held = free[job.commodity, default: 0]
+                guard held > 0 else { return nil }
+                let good = catalog.good(job.commodity).lowercased()
+                let rest = max(0, job.quantity - held)
+                return "\(job.lane.name) takes \(min(held, job.quantity)) × \(good) from the hold, "
+                    + (rest == 0 ? "so it needs none bought" : "so it needs only \(rest) more")
+            }
+            Text((["Aboard, already paid for: \(goods) · \(use)"] + covered).joined(separator: " · "))
+                .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("\(id).aboard")
+        }
+    }
+
     private var schedule: some View {
         var parts: [String] = [stop.burn.rawValue.capitalized]
+        if stop.waitSeconds > 0 {
+            parts.append("waits \(GameTimeText.interval(stop.waitSeconds)) at \(catalog.portName(draft.itinerary.ports[index]))")
+        }
         if let departure = quote?.departure {
             parts.append(quote?.departsNow == true ? "leaves now" : "leaves " + GameTimeText.stamp(departure))
         }
@@ -477,7 +508,7 @@ struct ItineraryStopCard: View {
         let price = quote?.limits?.purchases.first { $0.item == buy.item }
         return HStack(spacing: 6) {
             Image(systemName: "cart").font(.caption).foregroundStyle(PortPalette.secondaryInk)
-            Text("Buy \(buy.quantity) × \(catalog.good(buy.item)) at \(catalog.portName(draft.itinerary.ports[index]))")
+            Text("To buy \(buy.quantity) × \(catalog.good(buy.item)) at \(catalog.portName(draft.itinerary.ports[index])) · unpaid")
                 .font(.caption).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 2)
             if let price { Text("≈" + price.total.credits).font(.system(.caption, design: .monospaced, weight: .semibold)) }
@@ -485,7 +516,10 @@ struct ItineraryStopCard: View {
                 Text("≤\(buy.unitCeiling.credits)/u").font(.caption2).foregroundStyle(PortPalette.secondaryInk)
             }
             if !locked {
-                Button { store.editVoyage { try $0.update(stop.key) { $0.purchases.removeAll { $0.item == buy.item } } } } label: {
+                Button {
+                    let key = stop.key
+                    report(store.editVoyage(from: draft) { try $0.update(key) { $0.purchases.removeAll { $0.item == buy.item } } }.refusal)
+                } label: {
                     Image(systemName: "minus.circle").frame(width: 20, height: 20)
                 }
                 .buttonStyle(.console).foregroundStyle(PortPalette.secondaryInk)
@@ -505,7 +539,9 @@ struct ItineraryStopCard: View {
                 HStack {
                     Text("Delivers \(item.offer.quantity) × \(catalog.good(item.offer.commodity))").font(.caption.bold())
                     Spacer(minLength: 2)
-                    Text(item.payment.credits).font(.system(.caption, design: .monospaced, weight: .semibold))
+                    let base = item.offer.lane.payment
+                    Text(item.payment == base ? "pays \(item.payment.credits)" : "pays \(item.payment.credits) at this ETA · base \(base.credits)")
+                        .font(.system(.caption, design: .monospaced, weight: .semibold))
                         .foregroundStyle(PortPalette.good)
                 }
                 MarginRow(label: "Freight due", margin: item.dueMargin)
@@ -517,10 +553,16 @@ struct ItineraryStopCard: View {
         }
         if let cabin = review.disembarking(at: index), let arrival = quote?.arrival {
             VStack(alignment: .leading, spacing: 1) {
-                Text("\(cabin.partyLabel) leaves the ship here").font(.caption.bold())
+                HStack {
+                    Text("\(cabin.partyLabel) leaves the ship here").font(.caption.bold())
+                    Spacer(minLength: 2)
+                    let payout = cabin.payout(at: arrival)
+                    Text(payout == cabin.fare ? "pays \(payout.credits) · base fares" : "pays \(payout.credits) at this ETA · base \(cabin.fare.credits)")
+                        .font(.system(.caption, design: .monospaced, weight: .semibold)).foregroundStyle(PortPalette.good)
+                }
                 MarginRow(label: "Passenger connection", margin: cabin.dueAt.elapsedSeconds - arrival.elapsedSeconds)
                 if cabin.bonus > 0 {
-                    MarginRow(label: "Passenger bonus", margin: cabin.priorityBy.elapsedSeconds - arrival.elapsedSeconds)
+                    MarginRow(label: "Early bonus of up to \(cabin.bonus.credits)", margin: cabin.priorityBy.elapsedSeconds - arrival.elapsedSeconds)
                 }
             }
             .accessibilityElement(children: .contain)
@@ -560,6 +602,7 @@ private struct JobLine: View {
     let review: VoyageReview
     let job: VoyageReview.Job
     let locked: Bool
+    let report: (String?) -> Void
 
     var body: some View {
         let offer = job.planned
@@ -570,10 +613,11 @@ private struct JobLine: View {
                 Text("\(offer.quantity) × \(catalog.good(offer.commodity))").font(.callout.bold()).fixedSize()
                 VoyageStatusTag(status: job.status).fixedSize()
                 Spacer(minLength: 2)
-                Text(offer.lane.payment.credits).font(.system(.caption, design: .monospaced, weight: .semibold))
-                    .foregroundStyle(PortPalette.good).fixedSize()
+                Text("base " + offer.lane.payment.credits).font(.system(.caption, design: .monospaced, weight: .semibold))
+                    .foregroundStyle(job.status.blocksDeparture ? PortPalette.secondaryInk : PortPalette.good).fixedSize()
             }
-            Text(offer.lane.name + " · signs at \(catalog.portName(offer.origin))"
+            Text(offer.lane.name + (job.status.blocksDeparture ? " · was posted at \(catalog.portName(offer.origin)) · can’t be signed as planned"
+                                    : " · signs at \(catalog.portName(offer.origin)) when its leg departs")
                  + (through ? " · rides through to \(catalog.portName(offer.destination))" : ""))
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk).lineLimit(2)
             switch job.status {
@@ -612,24 +656,26 @@ private struct JobLine: View {
 
     private func removal(_ offer: FreightOffer) -> some View {
         Button("Remove this job") {
-            store.editVoyage { draft in
-                try draft.update(job.key) { stop in
+            let key = job.key
+            report(store.editVoyage(from: review.draft) { draft in
+                try draft.update(key) { stop in
                     if stop.offer?.id == offer.id { stop.offer = nil }
                     stop.through.removeAll { $0.id == offer.id }
                 }
-            }
+            }.refusal)
         }
         .accessibilityIdentifier("plan.job.\(offer.id).remove")
         .consoleHelp("Take \(offer.lane.name) off the plan. Its cargo stays aboard. Other work stays.")
     }
 
     private func replace(_ offer: FreightOffer, with live: FreightOffer) {
-        store.editVoyage { draft in
-            try draft.update(job.key) { stop in
+        let key = job.key
+        report(store.editVoyage(from: review.draft) { draft in
+            try draft.update(key) { stop in
                 if stop.offer?.id == offer.id { stop.offer = live }
                 if let at = stop.through.firstIndex(where: { $0.id == offer.id }) { stop.through[at] = live }
             }
-        }
+        }.refusal)
     }
 }
 
@@ -639,6 +685,7 @@ private struct PartyLine: View {
     let review: VoyageReview
     let party: VoyageReview.Party
     let locked: Bool
+    let report: (String?) -> Void
 
     var body: some View {
         let cabin = party.planned
@@ -649,10 +696,12 @@ private struct PartyLine: View {
                 Text(cabin.partyLabel).font(.callout.bold()).lineLimit(1)
                 VoyageStatusTag(status: party.status).fixedSize()
                 Spacer(minLength: 2)
-                Text(cabin.fare.credits).font(.system(.caption, design: .monospaced, weight: .semibold))
-                    .foregroundStyle(PortPalette.good).fixedSize()
+                Text("base " + cabin.fare.credits).font(.system(.caption, design: .monospaced, weight: .semibold))
+                    .foregroundStyle(party.status.blocksDeparture ? PortPalette.secondaryInk : PortPalette.good).fixedSize()
             }
-            Text("Boards at \(catalog.portName(cabin.origin)) · leaves at \(catalog.portName(cabin.destination)) · \(cabin.baggageLabel)")
+            Text((party.status.blocksDeparture ? "Was to board at \(catalog.portName(cabin.origin))"
+                  : "Boards at \(catalog.portName(cabin.origin)) by \(GameTimeText.stamp(cabin.closesAt))")
+                 + " · leaves at \(catalog.portName(cabin.destination)) · \(cabin.baggageLabel)")
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk).lineLimit(2)
             if case .expired(let detail) = party.status { note(detail) }
             if case .changed(let detail) = party.status { note(detail) }
@@ -667,7 +716,8 @@ private struct PartyLine: View {
 
     private var removal: some View {
         Button("Remove passengers") {
-            store.editVoyage { draft in try draft.update(party.key) { $0.cabin = nil } }
+            let key = party.key
+            report(store.editVoyage(from: review.draft) { draft in try draft.update(key) { $0.cabin = nil } }.refusal)
         }
         .accessibilityIdentifier("plan.party.\(party.key).remove")
         .consoleHelp("The parties stay at the gate. Other work stays.")
@@ -684,6 +734,7 @@ private struct StopSettings: View {
     let store: GameStore
     let review: VoyageReview
     let index: Int
+    let report: (String?) -> Void
 
     private var draft: VoyageDraft { review.draft }
     private var stop: ItineraryStop { draft.stops[index] }
@@ -730,11 +781,27 @@ private struct StopSettings: View {
                 if case .at(let time) = draft.timing { Text("At " + GameTimeText.stamp(time)).tag(-1) }
             }
             .font(.caption).accessibilityIdentifier("\(id).timing")
+            if stop.waitSeconds > 0 {
+                HStack {
+                    Text("Then waits \(GameTimeText.interval(stop.waitSeconds)) more at \(store.catalog.portName(draft.origin))")
+                        .foregroundStyle(PortPalette.secondaryInk)
+                    Button("Don’t wait") { edit { $0.waitSeconds = 0 } }
+                        .buttonStyle(.console).accessibilityIdentifier("\(id).wait.clear")
+                }
+                .font(.caption).accessibilityIdentifier("\(id).wait")
+            }
         } else {
+            // The exact wait is shown, never rounded to whole days: a party's
+            // shift may need part of one.
+            let day = CoreLoopCommandHandler.gameDaySeconds
+            let standard = [0, 1, 2, 3, 5, 7, 14, 30].map { Int64($0) * day }
             Picker("Wait after arriving", selection: Binding(
-                get: { Int(stop.waitSeconds / CoreLoopCommandHandler.gameDaySeconds) },
-                set: { days in edit { $0.waitSeconds = Int64(days) * CoreLoopCommandHandler.gameDaySeconds } })) {
-                ForEach([0, 1, 2, 3, 5, 7, 14, 30], id: \.self) { Text($0 == 0 ? "No wait" : "\($0) days").tag($0) }
+                get: { stop.waitSeconds },
+                set: { seconds in edit { $0.waitSeconds = seconds } })) {
+                ForEach(standard, id: \.self) { Text($0 == 0 ? "No wait" : "\($0 / day) days").tag($0) }
+                if !standard.contains(stop.waitSeconds) {
+                    Text(GameTimeText.interval(stop.waitSeconds)).tag(stop.waitSeconds)
+                }
             }
             .font(.caption).accessibilityIdentifier("\(id).wait")
             Picker("Then leave", selection: Binding(
@@ -780,16 +847,17 @@ private struct StopSettings: View {
         case -1: draft.timing
         default: .now
         }
-        store.editVoyage { try $0.setTiming(next) }
+        report(store.editVoyage(from: draft) { try $0.setTiming(next) }.refusal)
     }
 
     private func binding<Value>(_ path: WritableKeyPath<ItineraryStop, Value>) -> Binding<Value> {
         Binding(get: { stop[keyPath: path] }, set: { value in edit { $0[keyPath: path] = value } })
     }
 
+    /// Saved only onto the plan these controls showed.
     private func edit(_ change: @escaping (inout ItineraryStop) -> Void) {
         let key = stop.key
-        store.editVoyage { try $0.update(key, change) }
+        report(store.editVoyage(from: draft) { try $0.update(key, change) }.refusal)
     }
 }
 
@@ -858,7 +926,7 @@ private struct VoyageChoiceDialog: ViewModifier {
                 .accessibilityIdentifier("plan.choice.\(option.rawValue)")
             }
             Button(VoyageChoiceText.label(.keep, choice, catalog), role: .cancel) { self.choice = nil }
-                .accessibilityIdentifier("plan.choice.keep")
+                .accessibilityIdentifier(choice.kind == .refused ? "plan.choice.ok" : "plan.choice.keep")
         } message: { choice in
             Text(VoyageChoiceText.message(choice, catalog))
         }
@@ -878,6 +946,9 @@ private struct VoyageChoiceDialog: ViewModifier {
         case .sameStop: return "Replace planned work?"
         case .laterStop: return "\(catalog.portName(choice.target)) is a later stop"
         case .stale: return "Start a new plan at \(catalog.portName(choice.port))?"
+        case .conflict: return "This can’t share the leg to \(catalog.portName(choice.target))"
+        case .burn: return "Late on the planned burn"
+        case .refused: return "Plan unchanged"
         }
     }
 }
@@ -888,10 +959,19 @@ enum VoyageChoiceText {
         let target = catalog.portName(choice.target)
         let next = choice.current.destination.map { catalog.portName($0) } ?? "the plan"
         switch option {
-        case .keep: return choice.kind == .stale ? "Keep the old plan" : "Keep the plan as it is"
+        case .keep:
+            switch choice.kind {
+            case .stale: return "Keep the old plan"
+            case .refused: return "OK"
+            case .conflict: return "Cancel · keep the plan as it is"
+            default: return "Keep the plan as it is"
+            }
         case .replace:
             guard case .plan(_, let removes)? = choice.outcome(.replace), !removes.isEmpty else { return "Replace the plan" }
+            if choice.kind == .conflict { return "Replace · drop " + removes.joined(separator: "; ") }
             return "Replace the plan · drop \(removes.count == 1 ? "1 item" : "\(removes.count) items")"
+        case .adoptBurn:
+            return "Add it and fly \(choice.request.burn.rawValue.capitalized) instead of \(choice.current.burn.rawValue.capitalized)"
         case .stopFirst:
             let carried = choice.current.firstLegJobs.contains { $0.destination != choice.target }
             return "Stop at \(target) first, then \(next)" + (carried ? " · freight still signs here" : "")
@@ -903,16 +983,24 @@ enum VoyageChoiceText {
 
     static func message(_ choice: VoyageChoice, _ catalog: GameCatalog) -> String {
         let plan = choice.current
-        var work: [String] = plan.jobs.map { "\($0.lane.name) (\($0.quantity) × \(catalog.good($0.commodity)) to \(catalog.portName($0.destination)))" }
-        work += plan.cabins.map { "\($0.partyLabel) to \(catalog.portName($0.destination))" }
-        work += plan.goods.map { "buy \($0.quantity) × \(catalog.good($0.item).lowercased())" }
+        if choice.kind == .refused {
+            return (choice.reason ?? "The save refused this change.") + "\nNothing changed. The plan is as it was."
+        }
+        var work: [String] = plan.jobs.map { VoyageDraft.jobName($0, catalog) }
+        work += plan.cabins.map { VoyageDraft.partyName($0, catalog) }
+        for (index, stop) in plan.stops.enumerated() {
+            work += stop.purchases.map { plan.purchaseName($0, at: plan.itinerary.ports[index], catalog) }
+        }
         let route = plan.ports.map { catalog.portName($0) }.joined(separator: " → ")
-        var lines = [work.isEmpty ? "Planned route: \(route)." : "Planned, not signed: " + work.joined(separator: "; ") + "."]
+        var lines = [work.isEmpty ? "Planned route: \(route)." : "Planned (\(route)), not yet signed or bought: " + work.joined(separator: "; ") + "."]
         if choice.kind == .stale {
             lines.insert("The plan from \(catalog.portName(plan.origin)) can’t sign or load anything here.", at: 0)
         }
-        if case .plan(_, let notes)? = choice.outcome(.stopFirst), !notes.isEmpty {
-            lines.append("Stopping first: " + notes.joined(separator: " "))
+        if let reason = choice.reason { lines.insert(reason, at: 0) }
+        for option in [VoyageChoice.Option.stopFirst, .stopAfter, .flyFirst, .continueHere] {
+            if case .plan(_, let notes)? = choice.outcome(option), !notes.isEmpty {
+                lines.append(unavailableName(option, choice, catalog) + ": " + notes.joined(separator: " "))
+            }
         }
         if case .plan(_, let removes)? = choice.outcome(.replace), !removes.isEmpty {
             lines.append("Replacing drops " + removes.joined(separator: "; ") + ".")
@@ -933,6 +1021,7 @@ enum VoyageChoiceText {
         case .continueHere: return "Keeping the later stops"
         case .replace: return "Replacing"
         case .keep: return "Keeping"
+        case .adoptBurn: return "Flying the request’s burn"
         }
     }
 }
