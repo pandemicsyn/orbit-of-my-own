@@ -21,12 +21,16 @@ extension Playthrough {
     private mutating func replay(_ plan: LoadPlan, quotedAt: GameTime) throws {
         // Public parties alone, hold kept, fly the passenger path. A job or
         // a sale with parties is one selection: job, parties and sale go
-        // together. Parties for a later shift are booked ahead, so that
-        // departure is approved as orders, as the Ledger requires.
+        // together. A hand launch re-checks the cabin board of its own
+        // shift, so parties booked for a later shift leave as approved
+        // one-stop orders.
         if plan.cabin != nil, plan.offer == nil, plan.spareCargo == .keep {
             try carry(plan)
             return
         }
+        // Named units the quote itself never cleared are a forecast error,
+        // before any launch and whatever news follows.
+        if let chose = plan.spareCargo.units, chose != plan.plannedSale { throw ProbeError.inconsistentForecast }
         if plan.cabin != nil, plan.waitSeconds > 0 {
             try approveAhead(plan)
             return
@@ -108,24 +112,47 @@ extension Playthrough {
 }
 
 extension Playthrough {
-    /// A departure with parties booked for a later shift. Hand launches
-    /// re-check the current cabin board, so the plan flies as the one-stop
-    /// orders the Ledger approves: cargo bought within the plan's unit
-    /// limits at the departure, the job signed then, the parties boarded
-    /// and the plan's own sale made on arrival. The receipt must equal the
-    /// forecast except for what the cargo cost at departure.
+    /// A departure with parties booked for a later shift, flown as the
+    /// one-stop orders `ScheduledLeg(plan:)` builds: cargo bought within the
+    /// plan's unit limits and spend cap at the departure, the job signed
+    /// then, the parties boarded and the plan's own sale made on arrival.
+    /// Only the cargo price may move from the quote, and it is checked
+    /// independently: the quote's purchases are bought on a copy now and
+    /// again at the departure, and the wallet must move by exactly the
+    /// receipt's payments less that purchase, fuel and fees. A story that
+    /// changes the sale, or a price over the plan's limits, stops the
+    /// orders at the berth; the probe reports that as a failed forecast
+    /// rather than reviewing it.
     mutating func approveAhead(_ plan: LoadPlan) throws {
-        let old = state.ledger.paidTrips
+        guard let origin = state.player.currentStation else { throw ProbeError.missingContent }
         let flight = plan.forecast.quote
+        let departure = GameTime(elapsedSeconds: flight.departureElapsedSeconds)
+        func spend(_ game: Playthrough) throws -> Int {
+            var copy = game
+            return try plan.purchases.reduce(0) {
+                $0 - (try copy.send(.buy(commodity: $1.commodity, quantity: $1.quantity, station: origin, ship: copy.ship)))
+            }
+        }
+        guard try spend(self) == plan.cost else { throw ProbeError.inconsistentForecast }
+        var later = self
+        try later.send(.advanceTime(to: departure))
+        let paid = try spend(later)
+
+        let old = state.ledger.paidTrips, wallet = state.player.credits
         try send(.schedule(.route([ScheduledLeg(plan: plan)]), ship: ship))
         try send(.advanceTime(to: GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)))
+        let quoted = plan.forecast.manifest
+        func sold(_ sales: [CargoSale]) -> Int { sales.reduce(0) { $0 + $1.basis.cost } }
         guard let receipt = state.ledger.latest, state.ledger.paidTrips == old + 1,
-              state.player.currentStation == plan.destination, state.orders.active == nil,
-              let drift = purchaseDrift(receipt.manifest, from: plan.forecast.manifest),
-              receipt.realizedNet == plan.forecast.net - drift
+              receipt.journey.departedAt == departure, state.player.currentStation == plan.destination,
+              state.orders.active == nil,
+              purchaseDrift(receipt.manifest, from: quoted) == paid - plan.cost,
+              receipt.sales.map(saleTerms) == quoted.forecastSales.map(saleTerms),
+              receipt.realizedNet == plan.forecast.net - (sold(receipt.sales) - sold(quoted.forecastSales)),
+              state.player.credits - wallet == receipt.proceeds - paid - quoted.fuelPurchases - quoted.fees
         else { throw ProbeError.inconsistentForecast }
-        if drift != 0 {
-            print("  Orders bought at departure · cargo \(drift > 0 ? "+" : "")\(drift) cr against the quote · " +
+        if paid != plan.cost {
+            print("  Orders bought at departure · cargo \(paid - plan.cost > 0 ? "+" : "")\(paid - plan.cost) cr against the quote · " +
                   "\(plan.forecast.net) cr forecast · \(receipt.realizedNet) cr realized")
         }
         if state.isPaused { try send(.setPaused(false)) }
@@ -137,18 +164,22 @@ extension Playthrough {
 /// proceeds or what was kept. Orders buy when they depart, so only the
 /// purchase price may move between a quote and a later departure.
 func purchaseDrift(_ actual: FlightManifest, from quoted: FlightManifest) -> Int? {
-    func units(_ basis: CargoBasis) -> [String] {
-        [basis.commodity.rawValue, String(basis.quantity), String(basis.openingQuantity), String(basis.openingCost)]
-    }
-    func sold(_ sale: CargoSale) -> [String] { units(sale.basis) + [String(sale.proceeds), sale.kind.rawValue] }
     guard actual.contract == quoted.contract, actual.passengers == quoted.passengers,
           actual.sponsoredFuel == quoted.sponsoredFuel, actual.fuelValue == quoted.fuelValue,
           actual.fuelPurchases == quoted.fuelPurchases, actual.fees == quoted.fees,
           actual.keepExtras == quoted.keepExtras,
-          actual.cargo.map(units) == quoted.cargo.map(units),
-          actual.forecastSales.map(sold) == quoted.forecastSales.map(sold) else { return nil }
+          actual.cargo.map(lotTerms) == quoted.cargo.map(lotTerms),
+          actual.forecastSales.map(saleTerms) == quoted.forecastSales.map(saleTerms) else { return nil }
     return actual.cargo.reduce(0) { $0 + $1.cost } - quoted.cargo.reduce(0) { $0 + $1.cost }
 }
+
+/// A lot's good, units and opening stock: everything but what it cost.
+func lotTerms(_ basis: CargoBasis) -> [String] {
+    [basis.commodity.rawValue, String(basis.quantity), String(basis.openingQuantity), String(basis.openingCost)]
+}
+
+/// A sale's lot terms, proceeds and kind: everything but the lot's cost.
+func saleTerms(_ sale: CargoSale) -> [String] { lotTerms(sale.basis) + [String(sale.proceeds), sale.kind.rawValue] }
 
 /// Whether a Wire story published after the quote moves `item` at `port`
 /// by `arrival`. Only such news may change a replayed sale.

@@ -194,6 +194,15 @@ struct WireReplayTests {
         #expect(reviewedSale(for: never, buyerTakes: fewer, shocked: moved) == nil)
         // The named units alone would pass the review: the quote is what stops it.
         #expect(reviewedSale(chose: CargoDisposal(selling: [machinery: 30]), buyerTakes: fewer, shocked: moved) == fewer)
+        // Replayed, it is refused before anything is bought or launched.
+        var flown = career
+        #expect {
+            try flown.execute(never)
+        } throws: { error in
+            if case ProbeError.inconsistentForecast = error { return true }
+            return false
+        }
+        #expect(flown.state == career.state)
     }
 
     @Test func onlyNewsForThisCargoHereBeforeArrivalCounts() throws {

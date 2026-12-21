@@ -119,23 +119,58 @@ struct MixedCardReplayTests {
         // cargo price may move from the quote, and the net moves with it.
         let receipt = try fly(&career, plan)
         let drift = try #require(purchaseDrift(receipt.manifest, from: plan.forecast.manifest))
+        try #require(drift != 0, "The cargo price moves during this wait, so the sign below is exercised")
         #expect(receipt.realizedNet == plan.forecast.net - drift)
         #expect(receipt.journey.departedAt.elapsedSeconds == plan.forecast.quote.departureElapsedSeconds)
         for order in plan.purchases {
-            let paid = receipt.manifest.cargo.filter { $0.commodity == order.commodity }.reduce(0) { $0 + $1.cost }
+            let paid = receipt.manifest.cargo.filter { $0.commodity == order.commodity }
+                .reduce(0) { $0 + $1.cost - $1.openingCost }
             #expect(paid <= order.quantity * order.lastUnitPrice)
         }
     }
 
     @Test func onlyTheCargoPriceMayDriftFromAQuote() throws {
-        var career = try atMars()
-        let first = try #require(advice(career).shortlist(.daily).first?.plan)
-        let one = try fly(&career, first)
-        try career.maintain(track: .freight, reserve: 1_150)
-        let second = try #require(advice(career).shortlist(.daily).first?.plan)
-        let two = try fly(&career, second)
-        #expect(purchaseDrift(one.manifest, from: one.manifest) == 0)
-        // Another job, other parties or other goods are not a price drift.
-        #expect(purchaseDrift(two.manifest, from: one.manifest) == nil)
+        let career = try atMars()
+        let manifest = try #require(advice(career).shortlist(.daily).first?.plan.forecast.manifest)
+        try #require(manifest.contract != nil && manifest.passengers != nil)
+        try #require(!manifest.cargo.isEmpty && !manifest.forecastSales.isEmpty)
+        /// The manifest with one stored field changed, through its own coding.
+        func changed(_ edit: (inout [String: Any]) throws -> Void) throws -> FlightManifest {
+            var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest)) as? [String: Any])
+            try edit(&object)
+            return try JSONDecoder().decode(FlightManifest.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        func bump(_ key: String, by change: Int) -> (inout [String: Any]) throws -> Void {
+            { $0[key] = try #require($0[key] as? Int) + change }
+        }
+        func lot(_ key: String, by change: Int) -> (inout [String: Any]) throws -> Void {
+            { object in
+                var lots = try #require(object["cargo"] as? [[String: Any]])
+                try bump(key, by: change)(&lots[0])
+                object["cargo"] = lots
+            }
+        }
+        func sale(_ edit: @escaping (inout [String: Any]) throws -> Void) -> (inout [String: Any]) throws -> Void {
+            { object in
+                var sales = try #require(object["forecastSales"] as? [[String: Any]])
+                try edit(&sales[0])
+                object["forecastSales"] = sales
+            }
+        }
+        #expect(purchaseDrift(try changed { _ in }, from: manifest) == 0)
+        // Paying more or less for the same lot is the drift, signed.
+        #expect(purchaseDrift(try changed(lot("cost", by: 5)), from: manifest) == 5)
+        #expect(purchaseDrift(try changed(lot("cost", by: -3)), from: manifest) == -3)
+        // Anything else is not a price drift.
+        let others: [(String, (inout [String: Any]) throws -> Void)] = [
+            ("fees", bump("fees", by: 1)), ("fuel bought", bump("fuelPurchases", by: 1)),
+            ("fuel burned", bump("fuelValue", by: 1)), ("units", lot("quantity", by: 1)),
+            ("opening stock", lot("openingCost", by: 1)), ("sale proceeds", sale(bump("proceeds", by: 1))),
+            ("kept extras", { $0["keepExtras"] = !(($0["keepExtras"] as? Bool) ?? false) }),
+            ("no parties", { $0["passengers"] = nil }), ("no job", { $0["contract"] = nil }),
+        ]
+        for (name, edit) in others {
+            #expect(purchaseDrift(try changed(edit), from: manifest) == nil, "\(name)")
+        }
     }
 }

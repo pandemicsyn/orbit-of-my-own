@@ -177,8 +177,14 @@ struct RouteMarketForecastTests {
 
         // Approving the old terms is refused; taking the new ones is one edit.
         try game.save(held.itinerary)
-        #expect(throws: CommandRejection.self) {
+        do {
             try game.send(.approveVoyagePlan(ship: game.ship, legs: 2, revision: game.revision))
+            Issue.record("Approved on terms that changed")
+        } catch let rejection as CommandRejection {
+            // The changed-terms gate itself, naming the job: not a quote,
+            // revision or limit issue.
+            #expect(rejection.reason == .offerUnavailable && rejection.message.contains(job.lane.name)
+                        && rejection.message.contains("no longer posted on the approved terms"), "\(rejection)")
         }
         var repaired = held.itinerary
         try repaired.update(at: 1) { $0.through = [live] }
@@ -226,8 +232,14 @@ struct RouteMarketForecastTests {
         #expect(game.state.orders.active == nil && game.state.consignments == signed)
         let saved = try #require(game.state.voyagePlan(for: game.ship))
         #expect(saved.itinerary.stops.count == 2 && saved.itinerary.stops[1].through == [job])
-        #expect(throws: CommandRejection.self) {
+        do {
             try game.send(.approveVoyagePlan(ship: game.ship, legs: 2, revision: game.revision))
+            Issue.record("Approved on terms that changed")
+        } catch let rejection as CommandRejection {
+            // The changed-terms gate itself, naming the job: not a quote,
+            // revision or limit issue.
+            #expect(rejection.reason == .offerUnavailable && rejection.message.contains(job.lane.name)
+                        && rejection.message.contains("no longer posted on the approved terms"), "\(rejection)")
         }
         #expect(game.state.activeJourney == nil && game.state.consignments == signed)
     }
