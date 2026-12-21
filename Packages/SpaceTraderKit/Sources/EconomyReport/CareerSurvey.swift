@@ -182,8 +182,9 @@ extension Playthrough {
     }
 }
 
-private func launchCareer(origin: CaptainOrigin, seed: UInt64) throws -> (Playthrough, Int) {
-    var game = Playthrough(GameContent.newCareer)
+private func launchCareer(origin: CaptainOrigin, seed: UInt64,
+                          demand: FreightDemandRules?? = SurveyDemand.override) throws -> (Playthrough, Int) {
+    var game = Playthrough(GameContent.newCareer, demand: demand)
     game.state.worldSeed = seed
     guard let registry = game.catalog.registry else { throw ProbeError.missingContent }
     var license = registry.draft()
@@ -650,50 +651,159 @@ func firstFreighter(in career: Playthrough) throws -> (trips: Int, days: Int, ca
     throw ProbeError.inconsistentForecast
 }
 
+/// What one flown load carried. A load can mix signed freight, a cabin
+/// party and spot cargo; each part is named, joined with "+".
+struct LoadMix: Equatable {
+    var freight = false, cabin = false, spot = false
+
+    init(freight: Bool = false, cabin: Bool = false, spot: Bool = false) {
+        self.freight = freight
+        self.cabin = cabin
+        self.spot = spot
+    }
+
+    init(_ manifest: FlightManifest) {
+        self.init(freight: manifest.contract != nil || manifest.forecastSales.contains { $0.kind == .through },
+                  cabin: manifest.passengers != nil,
+                  spot: manifest.forecastSales.contains { $0.kind == .spot })
+    }
+
+    var name: String {
+        let parts = [freight ? "freight" : nil, cabin ? "cabin" : nil, spot ? "spot" : nil].compactMap { $0 }
+        return parts.isEmpty ? "empty" : parts.joined(separator: "+")
+    }
+
+    var isMixed: Bool { [freight, cabin, spot].filter { $0 }.count > 1 }
+}
+
+/// A recommended trip as the survey prints it.
+struct RecommendationTrip: Equatable {
+    let trip: Int
+    let corridor: String
+    let mix: LoadMix
+    let forecast: Int
+    let realized: Int
+    let days: Double
+    let cash: Int
+}
+
+/// Why a career ended before its last trip: with `--immediate`, the desk
+/// has work at this dock but all of it waits for a window. A desk with no
+/// work at all, or an empty list without `--immediate`, throws instead.
+struct RecommendationStop: Equatable {
+    let trip: Int
+    let port: StationID
+    let reason: String
+}
+
+struct RecommendationRun: Equatable {
+    var trips: [RecommendationTrip] = []
+    var stop: RecommendationStop?
+}
+
+/// A survey fault, as opposed to a dock with nothing to fly.
+struct SurveyFailure: Error, CustomStringConvertible {
+    let description: String
+}
+
+/// Fly the desk's first recommendation from each dock. With `immediate`,
+/// only loads that leave now qualify: no waiting for a window, no invented
+/// departure. A dock with no such load ends that career with its reason.
+func recommendationRun(origin: CaptainOrigin, seed: UInt64, priority: TradePriority, immediate: Bool,
+                       demand: FreightDemandRules?? = SurveyDemand.override,
+                       trips: ClosedRange<Int> = 2...25) throws -> RecommendationRun {
+    var (game, _) = try launchCareer(origin: origin, seed: seed, demand: demand)
+    var run = RecommendationRun()
+    let career = "\(origin.rawValue) seed \(seed)"
+    for trip in trips {
+        try game.maintain(track: .freight, reserve: 1_150)
+        guard let port = game.state.player.currentStation, let ship = game.state.player.boardedShip,
+              game.state.activeJourney == nil else {
+            throw SurveyFailure(description: "\(career) trip \(trip): the captain is not docked aboard a ship")
+        }
+        let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: navigation)
+        let advice = desk.advice(using: desk.jobs)
+        guard let plan = advice.shortlist(priority, immediate: immediate).first else {
+            let fuel = "tank \(ship.fuel)/\(ship.fuelCapacity), \(game.state.player.credits) cr"
+            // Work this ranking would take if waiting were allowed. All of it
+            // waits, since none qualified to leave now.
+            let waiting = advice.ranked(priority)
+            guard immediate, let next = waiting.min(by: {
+                ($0.waitSeconds, $0.destination.rawValue) < ($1.waitSeconds, $1.destination.rawValue)
+            }), next.waitSeconds > 0 else {
+                throw SurveyFailure(description: "\(career) trip \(trip): the desk recommends nothing at \(port.rawValue) " +
+                                    "for \(priority.rawValue); \(fuel)")
+            }
+            let ports = Set(waiting.map(\.destination.rawValue)).sorted().joined(separator: ", ")
+            let best = waiting.map(\.forecast.net).max() ?? 0
+            let reason = "no load leaves now; \(waiting.count) loads to \(ports) wait for a window, the first in " +
+                String(format: "%.1f", Double(next.waitSeconds) / Double(day)) + " days, best net \(best) cr; \(fuel)"
+            run.stop = RecommendationStop(trip: trip, port: port, reason: reason)
+            break
+        }
+        let start = game.state.currentTime
+        let corridor = [port.rawValue, plan.destination.rawValue].sorted().joined(separator: "/")
+        try game.execute(plan)
+        guard game.state.activeJourney == nil, game.state.player.currentStation == plan.destination else {
+            throw SurveyFailure(description: "\(career) trip \(trip): the ship did not arrive at \(plan.destination.rawValue)")
+        }
+        guard let receipt = game.state.ledger.latest, receipt.journey.origin == port,
+              receipt.journey.destination == plan.destination, receipt.journey.departedAt >= start else {
+            throw SurveyFailure(description: "\(career) trip \(trip): no receipt for the flight to \(plan.destination.rawValue)")
+        }
+        run.trips.append(RecommendationTrip(
+            trip: trip, corridor: corridor, mix: LoadMix(receipt.manifest), forecast: plan.forecast.net,
+            realized: receipt.realizedNet, days: Double(game.state.currentTime.elapsedSeconds - start.elapsedSeconds) / Double(day),
+            cash: game.state.player.credits))
+    }
+    return run
+}
+
 /// Follow the first card, including forecast misses. Count two directions
 /// together to catch a desk that sends every origin down one corridor.
-func surveyRecommendations() throws {
-    let immediate = CommandLine.arguments.contains("--immediate")
-    var priority = TradePriority.balanced
-    if let index = CommandLine.arguments.firstIndex(of: "--priority") {
-        guard CommandLine.arguments.indices.contains(index + 1),
-              let selected = TradePriority(rawValue: CommandLine.arguments[index + 1]) else { throw ProbeError.missingContent }
-        priority = selected
+func surveyRecommendations(_ arguments: ReportArguments) throws {
+    let immediate = arguments.has("--immediate")
+    guard let priority = TradePriority(rawValue: arguments.values["--priority"] ?? TradePriority.balanced.rawValue) else {
+        throw SurveyFailure(description: "--priority: unknown value")
     }
-    var lanes: [String: Int] = [:]
-    var net = 0, days = 0.0, jobs = 0, cabins = 0, losses = 0
+    var lanes: [String: Int] = [:], mixes: [String: Int] = [:]
+    var net = 0, days = 0.0, losses = 0, careers = 0, mixed = 0
+    var stops: [String] = []
     print("Origin\tSeed\tTrip\tCorridor\tMode\tForecast\tRealized\tDays\tCash")
     for seed: UInt64 in [1, 31, 812, 998] {
         for origin in CaptainOrigin.allCases {
-            var (game, _) = try launchCareer(origin: origin, seed: seed)
-            for trip in 2...25 {
-                try game.maintain(track: .freight, reserve: 1_150)
-                let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: navigation)
-                let start = game.state.currentTime
-                guard let plan = desk.advice(using: desk.jobs).shortlist(priority, immediate: immediate).first, let port = game.state.player.currentStation else {
-                    throw ProbeError.missingContent
-                }
-                let lane = [port.rawValue, plan.destination.rawValue].sorted().joined(separator: "/")
-                let mode = plan.offer != nil ? "freight" : plan.cabin != nil ? "cabin" : "spot"
-                try game.execute(plan)
-                guard let receipt = game.state.ledger.latest else { throw ProbeError.missingContent }
-                let elapsed = Double(game.state.currentTime.elapsedSeconds - start.elapsedSeconds) / Double(day)
-                days += elapsed
-                net += receipt.realizedNet
-                if receipt.realizedNet <= 0 { losses += 1 }
-                lanes[lane, default: 0] += 1
-                jobs += plan.offer == nil ? 0 : 1
-                cabins += plan.cabin == nil ? 0 : 1
-                print([origin.rawValue, String(seed), String(trip), lane, mode, String(plan.forecast.net),
-                       String(receipt.realizedNet), String(elapsed), String(game.state.player.credits)].joined(separator: "\t"))
+            let run = try recommendationRun(origin: origin, seed: seed, priority: priority, immediate: immediate)
+            careers += 1
+            for row in run.trips {
+                days += row.days
+                net += row.realized
+                if row.realized <= 0 { losses += 1 }
+                lanes[row.corridor, default: 0] += 1
+                mixes[row.mix.name, default: 0] += 1
+                if row.mix.isMixed { mixed += 1 }
+                print([origin.rawValue, String(seed), String(row.trip), row.corridor, row.mix.name, String(row.forecast),
+                       String(row.realized), String(row.days), String(row.cash)].joined(separator: "\t"))
+            }
+            if let stop = run.stop {
+                stops.append("\(origin.rawValue) seed \(seed) at \(stop.port.rawValue) before trip \(stop.trip), " +
+                             "after \(run.trips.count) recommended trips: \(stop.reason)")
             }
         }
     }
     let total = lanes.values.reduce(0, +)
-    let leader = lanes.keys.sorted().max { lanes[$0]! < lanes[$1]! }!
-    print("Top corridor \(leader) · \(lanes[leader]!)/\(total) trips across \(lanes.count) corridors")
-    print("Freight \(jobs) · Cabins \(cabins) · Spot \(total - jobs - cabins) · Nonpositive \(losses)")
-    print("Realized \(net) cr · \(net / total) cr/trip · \(String(format: "%.2f", Double(net) / days)) cr/day")
+    print("Careers \(careers) · completed \(careers - stops.count) · stopped early \(stops.count) · trips \(total)")
+    for stop in stops { print("Stopped: " + stop) }
+    guard total > 0 else {
+        print("No recommended trips flown")
+        return
+    }
+    let leader = lanes.max { ($0.value, $1.key) < ($1.value, $0.key) }
+    if let leader {
+        print("Top corridor \(leader.key) · \(leader.value)/\(total) trips across \(lanes.count) corridors")
+    }
+    print("Loads " + mixes.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: " · ") +
+          " · Mixed \(mixed) · Nonpositive \(losses)")
+    print("Realized \(net) cr · \(net / total) cr/trip · " + (days > 0 ? String(format: "%.2f", Double(net) / days) : "-") + " cr/day")
 }
 
 /// Authorize the same run a player can sign and let the normal offline

@@ -68,6 +68,8 @@ Within one spot comparison the [freight desk](Packages/SpaceTraderKit/Sources/Ga
 
 **Beta 18 calibration.** With the outer ports open, Mix chose Ceres–Vesta 236 times and ten corridors in all. The same test settled 510 freight contracts and 66 market loads. All 576 voyages earned positive net, totaling 832,221 cr or 26.92 cr per game day.
 
+**Leave now at catalog rates.** With `--immediate --demand off`, 12 of 24 careers stop early. These are all three Cicada starts (Belt Rat, Dockworker and Corporate Expat) in all four worlds. Each takes a 298 cr job from Venus to Mercury on trip 9 and lands with an empty tank. The only route out, to Venus, waits 109 days for its window, so Leave now has nothing to fly. The twelve that finish fly 288 trips; with the 96 trips the stopped careers flew first, the survey realizes 466,424 cr over 384 trips with no losing trip. The 15 other combinations of ranking, Leave now and rates complete all 24 careers. The desk does not yet weigh whether a ship can leave the port a load takes it to.
+
 ## Reading the supply chain
 
 Pick a commodity in **Market**, then **Supply chain**. The table shows stock, the price of the next unit and net local flow across the network. Positive flow means local production exceeds local use. The price depends on what is still on the shelf. Select an ingredient or output to follow it to another port. **Trade** opens the ticket at the current dock without submitting it. When your ship lacks the required tanks, **View** opens the local listing, price alerts and a link to a compatible ship.

@@ -83,4 +83,36 @@ struct ReportArgumentsTests {
         #expect(surveyMedian([10, 20]) == 15)
         #expect(surveyMedian([5, 5, 1, 9]) == 5)
     }
+
+    /// Beta 22 and `--recommendations --immediate --demand off` failed with
+    /// "Economy check failed missingContent" here. The Belt Rat's Cicada,
+    /// world 1, reaches Mercury on trip 9 with an empty tank; the only route
+    /// out, to Venus, waits 109 days for its window. Leave-now advice has
+    /// nothing to fly, so this career stops with that reason and the rest
+    /// of the survey continues.
+    @Test func anImmediateDryDockStopsOneCareerWithItsReason() throws {
+        let run = try recommendationRun(origin: .beltRat, seed: 1, priority: .balanced, immediate: true,
+                                        demand: .some(nil))
+        #expect(run.trips.map(\.trip) == Array(2...9))
+        let last = try #require(run.trips.last)
+        #expect(last.corridor == "station.mercury-helios-forge/station.venus-aerostat-exchange")
+        #expect(last.mix == LoadMix(freight: true) && last.forecast == 298 && last.realized == 298 && last.cash == 10_137)
+        #expect(run.stop == RecommendationStop(
+            trip: 10, port: StationID(rawValue: "station.mercury-helios-forge"),
+            reason: "no load leaves now; 13 loads to station.venus-aerostat-exchange wait for a window, " +
+                "the first in 109.3 days, best net 890 cr; tank 0/68, 10137 cr"))
+        // Waiting is allowed without --immediate: the same career flies on.
+        let waiting = try recommendationRun(origin: .beltRat, seed: 1, priority: .balanced, immediate: false,
+                                            demand: .some(nil), trips: 2...10)
+        #expect(waiting.stop == nil && waiting.trips.count == 9)
+    }
+
+    @Test func loadModesNameEveryPartOfAMixedLoad() {
+        #expect(LoadMix().name == "empty" && !LoadMix().isMixed)
+        #expect(LoadMix(freight: true).name == "freight")
+        #expect(LoadMix(cabin: true).name == "cabin")
+        #expect(LoadMix(spot: true).name == "spot")
+        #expect(LoadMix(freight: true, spot: true).name == "freight+spot" && LoadMix(freight: true, spot: true).isMixed)
+        #expect(LoadMix(freight: true, cabin: true, spot: true).name == "freight+cabin+spot")
+    }
 }

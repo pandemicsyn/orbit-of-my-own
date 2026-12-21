@@ -77,7 +77,7 @@ do {
     case "--outer": try surveyOuter()
     case "--routes": try surveyRoutes(RouteSurveyOptions(arguments))
     case "--standing": try surveyStanding()
-    case "--recommendations": try surveyRecommendations()
+    case "--recommendations": try surveyRecommendations(arguments)
     case "--settlements": try surveySettlements()
     case "--builders": try surveyBuilders()
     case "--shipyards": try surveyShipyards()
