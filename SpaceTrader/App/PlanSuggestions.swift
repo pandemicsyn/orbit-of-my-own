@@ -119,8 +119,10 @@ extension VoyageDraft {
     /// planned item the pick replaces and every setting it changes, named,
     /// for the captain's confirmation. `docked` is when the ship is at
     /// the stop's departure dock; a party who would miss its shift after
-    /// the stop's planned wait is refused.
-    mutating func assign(_ plan: LoadPlan, to key: Int, _ catalog: GameCatalog, docked: GameTime? = nil) throws -> [String] {
+    /// the stop's planned wait is refused. `departs` is the stop's quoted
+    /// departure, which counts its window or latest-departure rule.
+    mutating func assign(_ plan: LoadPlan, to key: Int, _ catalog: GameCatalog, docked: GameTime? = nil,
+                         departs: GameTime? = nil) throws -> [String] {
         guard let index = itinerary.index(of: key) else {
             throw CommandRejection(reason: .invalidState, message: "This stop is no longer on the plan.")
         }
@@ -140,7 +142,8 @@ extension VoyageDraft {
         }
         if let cabin = plan.cabin, let docked {
             let wait = max(stop.waitSeconds, plan.waitSeconds)
-            let leaves = GameTime(elapsedSeconds: docked.elapsedSeconds + wait)
+            let waited = GameTime(elapsedSeconds: docked.elapsedSeconds + wait)
+            let leaves = max(waited, departs ?? waited)
             if leaves > cabin.closesAt {
                 let names = cabin.parties.map(\.lead.name).joined(separator: ", ")
                 throw CommandRejection(reason: .offerUnavailable, message: "\(names) must board by \(GameTimeText.stamp(cabin.closesAt)). After the planned \(GameTimeText.interval(wait)) wait the ship leaves \(catalog.portName(from)) at \(GameTimeText.stamp(leaves)): a missed shift. Shorten the wait first.")
@@ -165,8 +168,12 @@ extension VoyageDraft {
             let good = catalog.good(buy.commodity).lowercased()
             if let at = leg.purchases.firstIndex(where: { $0.item == buy.commodity }) {
                 let was = leg.purchases[at].quantity
-                leg.purchases[at].quantity = was + buy.quantity
-                changes.append("Buys \(was + buy.quantity) × \(good) at \(catalog.portName(from)) instead of \(was), within the same unit ceiling.")
+                // A replaced job's goods are this pick's to use, not extra.
+                let replaced = direct && stop.offer.map { $0.id != plan.offer?.id && $0.commodity == buy.commodity } == true
+                let now = replaced ? max(was, buy.quantity) : was + buy.quantity
+                guard now != was else { continue }
+                leg.purchases[at].quantity = now
+                changes.append("Buys \(now) × \(good) at \(catalog.portName(from)) instead of \(was), within the same unit ceiling.")
             } else {
                 leg.purchases.append(PurchaseLimit(item: buy.commodity, quantity: buy.quantity, unitCeiling: VoyageItinerary.maximumQuantity))
             }

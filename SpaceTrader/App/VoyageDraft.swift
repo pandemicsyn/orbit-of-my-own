@@ -673,7 +673,8 @@ struct VoyageProposer {
         }
         // The captain's departure time stays; a party it would strand is
         // not added. Changing the time is the captain's call, in Flight.
-        if let cabin = request.cabin, let why = Self.shiftConflict(cabin, plan: plan) {
+        if let cabin = request.cabin,
+           let why = Self.shiftConflict(cabin, plan: plan, departs: state.itineraryQuote(plan.itinerary, catalog: catalog, planner: planner).stops.first?.leg?.departure) {
             return .choose(refusal(request, onto: plan, reason: why + " Nothing was added. Change when the plan leaves first."))
         }
         var next = plan
@@ -700,10 +701,11 @@ struct VoyageProposer {
         var next = plan
         do {
             try next.keepingAllowedBackups { next in
+                let joining = request.job.map { job in !next.jobs.contains { $0.id == job.id } } ?? false
                 try next.updateFirst { stop in
                     if let job = request.job, !stop.through.contains(where: { $0.id == job.id }) { stop.through.append(job) }
                 }
-                if let buy = request.purchase { try next.plan(buy, for: request.job, held: held) }
+                if let buy = request.purchase { try next.plan(buy, for: request.job, held: held, joining: joining) }
             }
             if !plan.backupsLost(in: next, catalog).isEmpty { return .choose(choice(.laterStop, request, target, plan)) }
             return .applied(next.itinerary)
@@ -776,9 +778,16 @@ struct VoyageProposer {
 
     /// Why these parties can't board the plan's first leg at the moment it
     /// is set to leave: a shift they would miss, or one they aren't ready
-    /// for. `boarding` is the shift the captain picked for them, if any.
-    static func shiftConflict(_ cabin: CabinReservation, plan: VoyageDraft, boarding: GameTime? = nil) -> String? {
-        guard case .at(let leaves) = plan.timing, plan.firstLegCabin != cabin, leaves != boarding ?? cabin.readyAt else { return nil }
+    /// for. `departs` is the quoted first departure, which counts a delay,
+    /// a wait at the berth and a window or latest-departure rule.
+    /// `boarding` is the shift the captain picked for them, if any. A plan
+    /// set to leave now with no wait adopts the party's own boarding time.
+    static func shiftConflict(_ cabin: CabinReservation, plan: VoyageDraft, departs: GameTime?,
+                              boarding: GameTime? = nil) -> String? {
+        guard plan.firstLegCabin != cabin, let first = plan.first else { return nil }
+        if plan.timing == .now, first.waitSeconds == 0 { return nil }
+        let set: GameTime? = if case .at(let time) = plan.timing { time } else { nil }
+        guard let leaves = departs ?? set, leaves != boarding ?? cabin.readyAt else { return nil }
         let names = cabin.parties.map(\.lead.name).joined(separator: ", ")
         if leaves > cabin.closesAt {
             return "\(names) must board by \(GameTimeText.stamp(cabin.closesAt)). The plan leaves \(GameTimeText.stamp(leaves)): a missed shift."
@@ -919,13 +928,14 @@ struct VoyageProposer {
         var next = plan
         do {
             try next.keepingAllowedBackups { next in
+                let joining = request.job.map { job in !next.jobs.contains { $0.id == job.id } } ?? false
                 try next.itinerary.append(target, burn: request.burn)
                 if let job = request.job {
                     try next.updateFirst { stop in
                         if !stop.through.contains(where: { $0.id == job.id }) { stop.through.append(job) }
                     }
                 }
-                if let buy = request.purchase { try next.plan(buy, for: request.job, held: held) }
+                if let buy = request.purchase { try next.plan(buy, for: request.job, held: held, joining: joining) }
             }
         } catch let rejection as CommandRejection {
             return .unavailable(rejection.message)

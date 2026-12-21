@@ -130,7 +130,8 @@ extension Dock {
                 return why
             }
         }
-        return VoyageProposer.shiftConflict(cabin, plan: draft, boarding: boarding)
+        return VoyageProposer.shiftConflict(cabin, plan: draft, departs: store.voyageReview()?.quote.stops.first?.leg?.departure,
+                                            boarding: boarding)
     }
 
     /// Open the plan from Cabin. Parties the captain picked join it, the
@@ -359,8 +360,9 @@ private struct BookingPanel: View {
         if selected == nil {
             guard let shown, shown.destination == route.id, let draft = dock.store.voyageDraft,
                   draft.origin == dock.port, draft.first?.port == route.id, draft.firstLegCabin != nil else { return }
-            // Only the booking this window showed is taken off.
-            guard draft.firstLegCabin == shown else {
+            // Only a booking this window showed is taken off: the plan's
+            // own, or the plan's within a larger pick still waiting in Flight.
+            guard let booked = draft.firstLegCabin, booked.partyIDs.isSubset(of: shown.partyIDs) else {
                 refused = "The plan’s booking changed in another window. Nothing was removed. Check it again."
                 return
             }

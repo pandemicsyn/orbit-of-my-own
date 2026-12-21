@@ -1041,6 +1041,40 @@ struct VoyagePlanTests {
         #expect(store.voyageDraft?.first?.offer == job.offer && store.voyageDraft?.goods.map(\.quantity) == [4])
     }
 
+    /// A wait at the berth that outlasts a party's shift refuses the party,
+    /// named, the same as a set delay.
+    @Test func aBerthWaitPastTheShiftRefusesTheParty() throws {
+        let store = try career()
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        try #require(store.editVoyage { try $0.updateFirst { $0.waitSeconds = 30 * CoreLoopCommandHandler.gameDaySeconds } }.wasAccepted)
+        let waiting = try #require(store.voyageDraft)
+        let departs = try #require(store.voyageReview()?.quote.stops.first?.leg?.departure)
+        #expect(departs > day(19), "The wait holds the ship past Rafi's shift")
+        var request = PlannerIntent(destination: vesta, burn: waiting.burn)
+        request.cabin = try party(store, to: vesta, named: "Rafi Haddad")
+        let refused = try #require(store.proposeVoyage(request))
+        #expect(refused.kind == .refused && refused.reason?.contains("missed shift") == true && store.voyageDraft == waiting)
+        #expect(try dock(store).cabinConflict(try #require(request.cabin), boarding: nil)?.contains("missed shift") == true)
+    }
+
+    /// A job riding through to a later stop never shrinks the buy the
+    /// captain planned on the first leg.
+    @Test func aThroughJobKeepsTheCaptainsLargerBuy() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let job = try coolant(store)
+        let itinerary = VoyageItinerary(origin: ceres, stops: [
+            ItineraryStop(port: mars, purchases: [PurchaseLimit(item: water, quantity: 6, unitCeiling: 90)]),
+            ItineraryStop(port: vesta),
+        ])
+        try #require(store.saveVoyage(VoyageDraft(ship: ship, itinerary: itinerary, revision: 0)).wasAccepted)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        let draft = try #require(store.voyageDraft)
+        #expect(draft.first?.through == [job.offer])
+        #expect(draft.goods == [PurchaseLimit(item: water, quantity: 6, unitCeiling: 90)], "The job needs 4; the captain's 6 at 90 stays")
+    }
+
     /// Replacing a plan names the timing it drops and keeps the reserve
     /// and spending cap.
     @Test func replacingAPlanNamesItsTimingAndKeepsReserveAndCap() throws {
@@ -1147,6 +1181,10 @@ struct VoyagePlanTests {
         var onTime = draft
         _ = try onTime.assign(shift, to: ceresKey, store.catalog, docked: docked)
         #expect(onTime.stop(ceresKey)?.cabin == cabin)
+        // A window or latest-departure rule that leaves after the shift closes refuses it too.
+        var windowed = draft
+        let late = GameTime(elapsedSeconds: cabin.closesAt.elapsedSeconds + 1)
+        #expect(throws: CommandRejection.self) { try windowed.assign(shift, to: ceresKey, store.catalog, docked: docked, departs: late) }
 
         // Jo's charter onto Nell's leg replaces her, named, never both.
         let jo = try #require(store.forecasts.jobs.first { $0.offer.id.hasPrefix("board:cabin.relief-engineer") }?.best)

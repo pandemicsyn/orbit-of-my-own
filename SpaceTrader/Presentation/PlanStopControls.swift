@@ -320,7 +320,8 @@ struct StopWorkMenu: View {
             let docked = index == 0
                 ? max(store.state.currentTime, draft.itinerary.readyAt ?? store.state.currentTime)
                 : review.quote.stops[safe: index - 1]?.arrival
-            let names = try next.assign(plan, to: key, catalog, docked: docked) + draft.backupsLost(in: next, catalog).map { "Drops \($0)." }
+            let departs = review.quote.stops[safe: index]?.leg?.departure
+            let names = try next.assign(plan, to: key, catalog, docked: docked, departs: departs) + draft.backupsLost(in: next, catalog).map { "Drops \($0)." }
             if names.isEmpty { save(next, over: draft) } else { changing = (draft, next, names) }
         } catch {
             notice = (error as? CommandRejection)?.message ?? "This work can’t join the stop."
