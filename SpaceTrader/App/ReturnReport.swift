@@ -124,7 +124,9 @@ struct ReturnReport {
             // buyer couldn't take it. Its goods are free cargo now.
             let carried = Dictionary(saved.consignments.filter { $0.ship == flight.ship }.map { ($0.id, $0) }) { first, _ in first }
             let lost = state.consignmentOutcomes.filter {
-                $0.ship == flight.ship && ($0.kind == .lapsed || $0.kind == .refused) && $0.at >= flight.arrivesAt
+                // A lapse is dated at its deadline, before the landing: what
+                // is new since the save, for freight this flight carried.
+                $0.ship == flight.ship && ($0.kind == .lapsed || $0.kind == .refused)
                     && !saved.consignmentOutcomes.contains($0)
             }.compactMap { outcome in carried[outcome.id].map { (outcome.kind, $0) } }
             for kind in [ConsignmentOutcome.Kind.lapsed, .refused] {
@@ -132,7 +134,7 @@ struct ReturnReport {
                 guard !names.isEmpty else { continue }
                 recap += " " + ListFormatter.localizedString(byJoining: names)
                     + (kind == .lapsed ? " missed the deadline, unpaid." : " couldn’t be received, unpaid.")
-                    + " Its goods are your own cargo now."
+                    + (names.count == 1 ? " Its goods are" : " Their goods are") + " your own cargo now."
             }
             let left = receipt.unsold.values.reduce(0, +)
             if left > 0 { recap += " \(left) unsold item\(left == 1 ? "" : "s") aboard." }

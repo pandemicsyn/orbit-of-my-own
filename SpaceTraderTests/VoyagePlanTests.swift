@@ -1234,6 +1234,28 @@ struct VoyagePlanTests {
         #expect(!text.contains("7 unsold"))
     }
 
+    /// Away through the landing at Mars and on past the Vesta water's
+    /// deadline: the recap says it lapsed unpaid and is the captain's cargo
+    /// now, never a quiet "unsold" or still "signed".
+    @Test func aThroughJobThatLapsesWhileAwayIsNamedInTheRecap() throws {
+        let store = try career()
+        let (job, _) = try gatePlan(store)
+        try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
+        let flight = try #require(store.state.activeJourney)
+        let saved = store.state
+        try #require(store.send(.advanceTime(to: flight.arrivesAt)).wasAccepted)
+        if store.state.isPaused { try #require(store.send(.setPaused(false)).wasAccepted) }
+        try #require(store.send(.advanceTime(to: GameTime(elapsedSeconds: job.dueAt.elapsedSeconds + 86_400))).wasAccepted)
+        #expect(store.state.consignmentOutcomes.contains { $0.kind == .lapsed })
+        let seconds = store.state.currentTime.elapsedSeconds - saved.currentTime.elapsedSeconds
+        let detail = ReturnReport(state: store.state, catalog: store.catalog, report: store.lastReport,
+                                  projects: [], expansion: nil, yards: nil)
+        guard case .offlineProgress(_, _, let text)? = detail.notice(since: saved, seconds: seconds, capped: false),
+              let text else { Issue.record("No landing recap"); return }
+        #expect(text.contains("\(job.lane.name) missed the deadline, unpaid. Its goods are your own cargo now."), "\(text)")
+        #expect(!text.contains("Signed freight aboard"), "\(text)")
+    }
+
     /// The desk's request for a posted job with nothing to buy: the job
     /// alone is covered by the hold.
     private func job(_ store: GameStore, _ prefix: String) throws -> PlannerIntent {

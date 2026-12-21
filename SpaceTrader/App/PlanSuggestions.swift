@@ -198,7 +198,9 @@ extension VoyageDraft {
         // A job's goods are counted whether or not the pick names a buy:
         // two jobs each covered by the hold alone may need a top-up together.
         let picked = plan.purchases.map(\.commodity) + (plan.offer.map { [$0.commodity] } ?? [])
-        for item in picked.reduce(into: [CommodityID]()) { if !$0.contains($1) { $0.append($1) } } {
+        // Each good once, in the order the pick names it.
+        let goods = picked.reduce(into: [CommodityID]()) { if !$0.contains($1) { $0.append($1) } }
+        for item in goods {
             let good = catalog.good(item).lowercased()
             // What the leg's jobs of this good need beyond the free cargo
             // projected aboard, counted once for all of them. Picking the

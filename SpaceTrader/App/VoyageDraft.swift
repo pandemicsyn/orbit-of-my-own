@@ -920,8 +920,13 @@ struct VoyageProposer {
 
     /// Goods already aboard and paid for that the first leg's job carries.
     private func paidGoods(for plan: VoyageDraft) -> String? {
-        guard let job = plan.first?.offer, let have = held[job.commodity], have > 0 else { return nil }
-        return "the \(min(have, job.quantity)) × \(catalog.good(job.commodity).lowercased()) already bought"
+        guard let first = plan.first, let job = first.offer, let have = held[job.commodity], have > 0 else { return nil }
+        // Jobs riding through take their share of the held goods first:
+        // only what the direct job alone used is freed by replacing it.
+        let others = first.through.filter { $0.commodity == job.commodity }.reduce(0) { $0 + $1.quantity }
+        let freed = min(max(0, have - others), job.quantity)
+        guard freed > 0 else { return nil }
+        return "the \(freed) × \(catalog.good(job.commodity).lowercased()) already bought"
     }
 
     /// The new port becomes the first stop. Work signed here for the old
