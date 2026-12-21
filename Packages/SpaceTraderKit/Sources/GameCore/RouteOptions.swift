@@ -53,7 +53,7 @@ public extension GameTransferPlanner {
               let ship = try? state.dockedShip(id, at: origin),
               let fuelPrice = catalog.stations[origin]?.services.propellantUnitPrice, fuelPrice > 0,
               (try? catalog.checkedVolume(of: ship)) != nil else { return nil }
-        let destitute = state.player.credits == 0 && !ship.cargo.keys.contains { id in
+        let destitute = state.player.credits == 0 && !ship.freeCargo.keys.contains { id in
             guard let pricing = try? state.pricing(at: origin, for: id, catalog: catalog) else { return false }
             return (pricing.bid ?? 0) > 0
         }

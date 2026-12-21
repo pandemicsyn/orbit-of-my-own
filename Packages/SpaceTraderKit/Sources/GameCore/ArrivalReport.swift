@@ -10,7 +10,15 @@ public struct ArrivalReport: Equatable, Sendable, Identifiable {
     public var duration: Int64 {
         receipt.journey.arrivesAt.elapsedSeconds - receipt.journey.departedAt.elapsedSeconds
     }
-    public var aboard: Int { receipt.remaining.values.reduce(0, +) }
+    /// Free units from this arrival still aboard: the only ones on offer.
+    public let aboard: Int
+    /// Units from this arrival still signed to a buyer at another port.
+    public let signedAboard: Int
+    /// Free units from this arrival still aboard, by good.
+    public let free: [CommodityID: Int]
+    /// Every signed job still aboard this hull: protected cargo owed at a
+    /// later port, never offered for sale here.
+    public let owed: [Consignment]
     public var offered: Int { bids.reduce(0) { $0 + $1.basis.quantity } }
     public var bidTotal: Int { Int(clamping: bids.reduce(Int128(0)) { $0 + Int128($1.proceeds) }) }
     public var bidMargin: Int {
@@ -55,6 +63,11 @@ public struct ArrivalReport: Equatable, Sendable, Identifiable {
         self.receipt = receipt
         let bids = (try? state.arrivalBids(catalog: catalog)) ?? []
         self.bids = bids
+        let units = state.player.ownedShips[receipt.journey.ship].map { state.arrivalUnits(receipt, aboard: $0) }
+        aboard = units?.free.values.reduce(0, +) ?? 0
+        signedAboard = units?.signed.values.reduce(0, +) ?? 0
+        free = units?.free ?? [:]
+        owed = state.consignments.filter { $0.ship == receipt.journey.ship }
         let offerable = bids.reduce(into: [CommodityID: Int]()) { $0[$1.basis.commodity, default: 0] += $1.basis.quantity }
         let selection = Self.planned(receipt, offerable: offerable)
         let quoted = (try? state.arrivalBids(selecting: selection, catalog: catalog)) ?? []
@@ -70,7 +83,8 @@ public struct ArrivalReport: Equatable, Sendable, Identifiable {
 public struct ArrivalSale: Equatable, Sendable {
     public let journey: JourneyID
     public let bids: [CargoSale]
-    /// Units of the arrival cargo that stay aboard after this sale.
+    /// Free units of the arrival cargo that stay aboard after this sale.
+    /// Signed freight owed at a later port is never counted here.
     public let kept: [CommodityID: Int]
     public let realizedNetBefore: Int
     public let cashBefore: Int
@@ -91,13 +105,13 @@ public struct ArrivalSale: Equatable, Sendable {
         bids.isEmpty ? nil : .sellArrivalCargo(journey: journey, bids: bids, after: settled)
     }
 
-    /// Quote only units the arrival still has and the warehouse can take.
+    /// Quote only free units the arrival still has and the warehouse can take.
     public init?(state: GameState, selecting selection: CargoDisposal, catalog: GameCatalog) {
-        guard let receipt = state.dockedReceipt,
+        guard let receipt = state.dockedReceipt, let ship = state.player.ownedShips[receipt.journey.ship],
               let bids = try? state.arrivalBids(selecting: selection, catalog: catalog) else { return nil }
         journey = receipt.id
         self.bids = bids
-        var kept = receipt.remaining
+        var kept = state.unsoldArrival(receipt, aboard: ship)
         for bid in bids { kept[bid.basis.commodity, default: 0] -= bid.basis.quantity }
         self.kept = kept.filter { $0.value > 0 }
         realizedNetBefore = receipt.realizedNet

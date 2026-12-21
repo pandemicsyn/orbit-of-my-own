@@ -26,17 +26,33 @@ public struct StopAccount: Equatable, Sendable {
         /// Public parties' on-time bonus.
         public internal(set) var fareBonus = 0
         public internal(set) var sponsorship = 0
+        /// Signed through freight delivered here: base pay, then early or
+        /// priority pay, summed over the jobs in `throughJobs`.
+        public internal(set) var through = 0
+        public internal(set) var throughBonus = 0
+        /// Each through job paid here, on its own frozen terms.
+        public internal(set) var throughJobs: [ThroughDelivery] = []
         /// A signed job on this flight that pays nothing: missed deadline.
         public internal(set) var jobMissed = false
         /// Booked parties that pay nothing: missed connection, fares returned.
         public internal(set) var faresMissed = false
 
-        public var contracted: Int { StopAccount.sum([job, charterFare, fares, sponsorship]) }
-        public var bonuses: Int { StopAccount.sum([jobBonus, fareBonus]) }
+        public var contracted: Int { StopAccount.sum([job, charterFare, fares, sponsorship, through]) }
+        public var bonuses: Int { StopAccount.sum([jobBonus, fareBonus, throughBonus]) }
         public var total: Int { StopAccount.sum([contracted, bonuses]) }
 
-        init(_ manifest: FlightManifest, jobPaid: Int?, faresPaid: Int) {
+        /// `throughPaid` is the total when the jobs themselves are unknown,
+        /// as on an old departure estimate; it is then all base pay.
+        init(_ manifest: FlightManifest, jobPaid: Int?, faresPaid: Int,
+             throughJobs: [ThroughDelivery], throughPaid: Int? = nil) {
             if manifest.sponsored { sponsorship = FlightManifest.sponsorshipPay }
+            self.throughJobs = throughJobs
+            for delivery in throughJobs {
+                let base = min(delivery.payment, delivery.offer.lane.payment)
+                through = StopAccount.sum([through, base])
+                throughBonus = StopAccount.sum([throughBonus, delivery.payment - base])
+            }
+            if throughJobs.isEmpty, let throughPaid { through = throughPaid }
             if let offer = manifest.contract {
                 if let paid = jobPaid, paid > 0 {
                     let base = min(paid, offer.lane.payment)
@@ -116,7 +132,7 @@ public struct StopAccount: Equatable, Sendable {
         self.departure = departure
         self.arrival = arrival
         self.payments = payments
-        spotProceeds = Self.sum(sales.filter { $0.kind != .contract }.map(\.proceeds))
+        spotProceeds = Self.sum(sales.filter { $0.kind == .spot }.map(\.proceeds))
         costOfGoods = Self.sum(sales.map(\.basis.cost))
         fuelBurned = manifest.fuelValue
         fees = manifest.fees
@@ -136,14 +152,16 @@ public struct StopAccount: Equatable, Sendable {
                   departure: journey.departedAt, arrival: journey.arrivesAt, manifest: receipt.manifest,
                   sales: receipt.sales,
                   payments: Payments(receipt.manifest, jobPaid: receipt.contractPayment,
-                                     faresPaid: receipt.manifest.passengers?.payout ?? 0),
-                  kept: receipt.remaining, carriedCost: receipt.carriedBasis, keptBids: keptBids,
+                                     faresPaid: receipt.manifest.passengers?.payout ?? 0,
+                                     throughJobs: receipt.throughDeliveries),
+                  kept: receipt.unsold, carriedCost: receipt.carriedBasis, keptBids: keptBids,
                   cargoBought: cargoBought, fuelBought: fuelBought, cashBefore: cashBefore, cashAfter: cashAfter)
     }
 
-    private static func forecastPayments(_ manifest: FlightManifest) -> Payments {
+    private static func forecastPayments(_ manifest: FlightManifest, through: [ThroughDelivery]? = nil) -> Payments {
         Payments(manifest, jobPaid: manifest.forecastSales.first { $0.kind == .contract }?.proceeds,
-                 faresPaid: manifest.passengers?.payout ?? 0)
+                 faresPaid: manifest.passengers?.payout ?? 0,
+                 throughJobs: through ?? [], throughPaid: manifest.forecastThroughPayment)
     }
 
     /// A quote before departure. `purchases` are the cargo bought for it
@@ -151,10 +169,11 @@ public struct StopAccount: Equatable, Sendable {
     public init(forecast: VoyageForecast, purchases: [OrderQuote] = [], cashBefore: Int? = nil) {
         let manifest = forecast.manifest
         let flight = forecast.quote
-        let payments = Self.forecastPayments(manifest)
+        let payments = Self.forecastPayments(manifest, through: forecast.throughJobs)
         let bought = Self.sum(purchases.map(\.total))
         let carried = Self.sum(manifest.cargo.map(\.cost)) - Self.sum(manifest.forecastSales.map(\.basis.cost))
-        let spot = Self.sum(manifest.forecastSales.filter { $0.kind != .contract }.map(\.proceeds))
+        let spot = Self.sum(manifest.forecastSales.filter { $0.kind == .spot }.map(\.proceeds))
+        let kept = forecast.keptUnits
         let after = cashBefore.map {
             Int(clamping: Int128($0) - Int128(bought) - Int128(forecast.topUpCost) - Int128(manifest.fees)
                 + Int128(payments.total) + Int128(spot))
@@ -164,8 +183,8 @@ public struct StopAccount: Equatable, Sendable {
                   departure: GameTime(elapsedSeconds: flight.departureElapsedSeconds),
                   arrival: GameTime(elapsedSeconds: flight.arrivalElapsedSeconds),
                   manifest: manifest, sales: manifest.forecastSales, payments: payments,
-                  kept: manifest.keptUnits, carriedCost: carried,
-                  keptBids: manifest.keptUnits.isEmpty || forecast.keptBids.isEmpty ? nil : forecast.keptBids,
+                  kept: kept, carriedCost: carried,
+                  keptBids: kept.isEmpty || forecast.keptBids.isEmpty ? nil : forecast.keptBids,
                   cargoBought: bought, fuelBought: forecast.topUpCost, cashBefore: cashBefore, cashAfter: after)
     }
 
@@ -179,7 +198,7 @@ public struct StopAccount: Equatable, Sendable {
         let receipt = projection.receipt
         let bids = catalog.flatMap { try? projection.arrival.arrivalBids(catalog: $0) }
         self.init(source: .forecast, receipt: receipt,
-                  keptBids: receipt.remaining.isEmpty || bids?.isEmpty != false ? nil : bids,
+                  keptBids: receipt.unsold.isEmpty || bids?.isEmpty != false ? nil : bids,
                   cargoBought: Self.sum(projection.purchases.map(\.total)), fuelBought: projection.fuelCost,
                   cashBefore: projection.startCredits, cashAfter: projection.arrival.player.credits)
     }
@@ -198,7 +217,7 @@ public struct StopAccount: Equatable, Sendable {
         self.init(source: .forecast, origin: journey.origin, destination: journey.destination,
                   departure: journey.departedAt, arrival: journey.arrivesAt, manifest: manifest,
                   sales: manifest.forecastSales, payments: Self.forecastPayments(manifest),
-                  kept: manifest.keptUnits, carriedCost: carried, keptBids: nil,
+                  kept: manifest.keptUnits(excluding: receipt.signedOnward), carriedCost: carried, keptBids: nil,
                   cargoBought: nil, fuelBought: manifest.fuelPurchases, cashBefore: nil, cashAfter: nil)
     }
 }

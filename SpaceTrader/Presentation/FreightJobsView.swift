@@ -15,7 +15,7 @@ struct OpeningDispatch: View {
         guard let job = dock.openingJob else { return nil }
         if let spare = dock.spareSale(for: job), let units = dock.catalog.commodities[spare.commodity]?.cargoUnitsPerItem,
            let call = dock.state.captain?.license.callsign {
-            return PortHint(.spare, "Welcome, \(call). Sell the spare to free \(units) hold units, or keep it and check Jobs.")
+            return PortHint(.spare, "Welcome, \(call). Sell the spare to free \(units == 1 ? "1 hold unit" : "\(units) hold units"), or keep it and check Jobs.")
         }
         return PortHint.cargo(job, catalog: dock.catalog)
     }
@@ -152,7 +152,10 @@ struct OpeningDispatch: View {
 
     private func purchase(_ order: OrderQuote, spot: Bool) -> some View {
         Button {
-            dock.send(.buy(commodity: order.commodity, quantity: order.quantity, station: dock.port, ship: dock.ship.id))
+            if dock.send(.buy(commodity: order.commodity, quantity: order.quantity, station: dock.port, ship: dock.ship.id)),
+               let job = dock.openingJob {
+                dock.addToPlan(job.offer, burn: job.best?.forecast.quote.burnProfile)
+            }
         } label: {
             VStack(spacing: 1) {
                 Text("Load \(order.quantity) \(spot ? "incl. spot" : "for job")")
@@ -238,6 +241,9 @@ struct FreightJobsView: View {
     let dock: Dock
     @Binding var selected: String?
     @Environment(\.openWire) private var openWire
+    /// What the last Remove did to this job's buy and cargo, or why the
+    /// plan refused it. Shown under the job until another is chosen.
+    @State private var removal: (job: String, result: JobRemoval)?
 
     var body: some View {
         let desk = dock.desk
@@ -256,6 +262,7 @@ struct FreightJobsView: View {
                         .padding(.horizontal, 18).frame(minHeight: 51)
                         .background(PortPalette.instrument)
                     DockRule()
+                    VoyagePlanStrip(dock: dock)
                     if let region = dock.catalog.belt, region.hub == dock.port,
                        let claim = dock.state.beltClaim(in: dock.catalog) {
                         BeltPosting(region: region, claim: claim, now: dock.state.currentTime)
@@ -449,8 +456,21 @@ struct FreightJobsView: View {
             HStack {
                 CargoName(item: offer.commodity, catalog: dock.catalog, quantity: offer.quantity)
                 Spacer()
-                Text(job.missing == 0 ? "Ready" : "\(offer.quantity - job.missing) aboard")
-                    .font(.callout.bold()).foregroundStyle(job.missing == 0 ? PortPalette.good : PortPalette.secondaryInk)
+                if let stock = stock(for: offer) {
+                    Text(stock.text)
+                        .font(.callout.bold()).foregroundStyle(stock.ready ? PortPalette.good : PortPalette.secondaryInk)
+                        .consoleHelp(stock.help)
+                        .accessibilityIdentifier("job.stock")
+                }
+            }
+            planState(offer)
+            if let removal, removal.job == offer.id {
+                let text = removal.result.refusal ?? removal.result.account ?? ""
+                Label(text, systemImage: removal.result.refusal == nil ? "info.circle" : "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(removal.result.refusal == nil ? PortPalette.secondaryInk : PortPalette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("job.removal")
             }
             if dock.state.captain != nil, let specialty = MerchantEndorsement.allCases.first(where: {
                 $0.credits(offer.commodity, in: dock.catalog)
@@ -538,8 +558,10 @@ struct FreightJobsView: View {
                         .consoleHelp("See how this flight would pay before buying cargo.")
                 }
                 Button("Buy \(purchase.quantity) \(dock.catalog.good(purchase.commodity)) · \(purchase.total.credits)") {
-                    dock.send(.buy(commodity: purchase.commodity, quantity: purchase.quantity,
-                                   station: dock.port, ship: dock.ship.id))
+                    if dock.send(.buy(commodity: purchase.commodity, quantity: purchase.quantity,
+                                      station: dock.port, ship: dock.ship.id)) {
+                        dock.addToPlan(offer, burn: job.best?.forecast.quote.burnProfile)
+                    }
                 }.buttonStyle(StationKeyStyle(primary: true, height: 46)).accessibilityIdentifier("job.load")
                     .consoleHelp("Buy the missing cargo now. You sign for the delivery at departure.")
             }
@@ -558,6 +580,65 @@ struct FreightJobsView: View {
             }.buttonStyle(StationKeyStyle(primary: true, height: 46)).accessibilityIdentifier("job.plan")
                 .consoleHelp("Check the deadline and choose a burn before signing.")
                 .portHint(guided ? nil : PortHint.cargo(job, catalog: dock.catalog))
+        }
+    }
+
+    /// Goods aboard for a job not yet in the plan, after the plan's own
+    /// first-leg jobs take their share: free units are one pool, so the
+    /// same water is never shown as ready for two jobs. A planned job's
+    /// status is on its plan row instead.
+    private func stock(for offer: FreightOffer) -> (text: String, ready: Bool, help: String)? {
+        let review = dock.store.voyageReview()
+        if review?.jobs.contains(where: { $0.id == offer.id }) == true { return nil }
+        let free = dock.state.player.boardedShip?.freeCargo[offer.commodity, default: 0] ?? 0
+        let first = review.flatMap { $0.elsewhere ? nil : $0.draft.first }
+        let claimed = first.map { stop in
+            stop.heldShares(from: dock.state.player.boardedShip?.freeCargo ?? [:])
+                .filter { id, _ in stop.jobs.contains { $0.id == id && $0.commodity == offer.commodity } }
+                .values.reduce(0, +)
+        } ?? 0
+        let open = max(0, free - claimed)
+        let have = min(open, offer.quantity)
+        let good = dock.catalog.good(offer.commodity).lowercased()
+        let help = "\(free) × \(good) free aboard" + (claimed > 0 ? ", \(claimed) of it for jobs already in your plan" : "")
+            + ". This job needs \(offer.quantity)."
+        if have >= offer.quantity { return ("Goods aboard", true, help) }
+        return (claimed > 0 ? "\(have)/\(offer.quantity) free · \(claimed) planned" : "\(have)/\(offer.quantity) aboard", false, help)
+    }
+
+    /// Where this job stands in the shared voyage plan. Loading cargo or
+    /// planning a delivery adds it. Only departure or orders sign it.
+    @ViewBuilder private func planState(_ offer: FreightOffer) -> some View {
+        if let review = dock.store.voyageReview(), let entry = review.jobs.first(where: { $0.id == offer.id }) {
+            HStack(spacing: 8) {
+                InstrumentLabel("In your plan", tone: PortPalette.keyLight)
+                VoyageStatusTag(status: entry.status)
+                Spacer(minLength: 2)
+                Button("Remove") {
+                    // Only from the plan this row was drawn from, by the
+                    // same rule as Flight. A refusal is shown, not dropped.
+                    removal = (offer.id, dock.store.removeJob(offer, from: review))
+                }
+                .buttonStyle(.console).font(.callout.bold()).foregroundStyle(PortPalette.brass)
+                .accessibilityIdentifier("job.removeFromPlan")
+                .consoleHelp("Remove this job from your voyage plan. Cargo already aboard stays aboard. The buy drops by only what this job needed; other work and extra goods you planned stay.")
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .accessibilityIdentifier("job.planState")
+        } else if dock.store.voyage.leftOut.contains(offer.id),
+                  let ship = dock.state.player.boardedShip, ship.freeCargo[offer.commodity, default: 0] >= offer.quantity {
+            // Loaded for this job, but the plan holds other work. Adding
+            // it asks the captain first, never replaces the plan here.
+            HStack(spacing: 8) {
+                InstrumentLabel("Loaded · not in your plan", tone: PortPalette.brass)
+                Spacer(minLength: 2)
+                Button("Review flight") { dock.plan(PlannerIntent(destination: offer.destination, job: offer)) }
+                    .buttonStyle(.console).font(.callout.bold()).foregroundStyle(PortPalette.brass)
+                    .accessibilityIdentifier("job.reviewPlan")
+                    .consoleHelp("Open Flight to keep your plan, replace it or add \(dock.catalog.portName(offer.destination)) as a stop.")
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .accessibilityIdentifier("job.planState")
         }
     }
 

@@ -34,6 +34,22 @@ public enum GameCommand: Equatable, Sendable {
     /// Sign any posted job, board any public parties and launch in one
     /// atomic step. See `VoyageSelection` for the compatibility rules.
     indirect case departVoyage(VoyageSelection, ship: ShipID)
+    /// Fly the first stop of an itinerary on the approved-orders path,
+    /// signing its through jobs at the real departure.
+    indirect case departItinerary(VoyageItinerary, ship: ShipID)
+    /// Give up signed freight at the ship's berth. Unpaid; the posting
+    /// cannot be signed again.
+    case releaseFreight(ConsignmentID, ship: ShipID)
+    /// Approve the first `legs` stops of a reviewed itinerary as orders.
+    /// The later stops stay with the hull's plan and are flown by hand.
+    indirect case scheduleItinerary(VoyageItinerary, legs: Int, ship: ShipID)
+    /// Replace the hull's plan, made from `revision` (zero for none). Nil
+    /// clears it. Never buys, signs, books or moves anything.
+    indirect case editVoyagePlan(VoyageItinerary?, ship: ShipID, revision: Int)
+    /// Fly the first stop of the hull's saved plan now, by hand.
+    case flyVoyagePlan(ship: ShipID, revision: Int)
+    /// Approve the first `legs` stops of the hull's saved plan as orders.
+    case approveVoyagePlan(ship: ShipID, legs: Int, revision: Int)
     case sponsoredDeparture(destination: StationID, waitUntil: GameTime?, ship: ShipID)
     /// Sell the docked arrival's spare cargo. Nil bids sell everything at
     /// live prices. Quoted bids must name the arrival's progress (`after`,
@@ -79,6 +95,7 @@ public enum CommandReceipt: Codable, Equatable, Sendable {
     indirect case shiftStarted(BeltShift)
     case soldManifest(journey: JourneyID, quantity: Int, totalCredits: Int)
     case surrendered(commodity: CommodityID, quantity: Int)
+    case freightReleased(ConsignmentOutcome)
     case customized(ship: ShipID)
     case serviced(ship: ShipID, totalCredits: Int)
     case outfitted(ship: ShipID, fit: ShipPlanFit, totalCredits: Int)
@@ -89,6 +106,7 @@ public enum CommandReceipt: Codable, Equatable, Sendable {
     case refunded(ticket: Int, totalCredits: Int)
     case clockPaused(Bool)
     case scheduled
+    case voyagePlanSaved(ship: ShipID, revision: Int)
     case ordersCancelled
     case watchUpdated
     case ordersRead

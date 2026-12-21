@@ -83,9 +83,14 @@ public extension FlightManifest {
     }
 
     /// Free cargo the plan deliberately leaves aboard after any delivery and sale.
-    var keptUnits: [CommodityID: Int] {
+    var keptUnits: [CommodityID: Int] { keptUnits(excluding: [:]) }
+
+    /// Signed through freight still owed at a later port (`onward`) is
+    /// neither kept nor unsold, so it is left out.
+    func keptUnits(excluding onward: [CommodityID: Int]) -> [CommodityID: Int] {
         var counts = cargo.reduce(into: [CommodityID: Int]()) { $0[$1.commodity, default: 0] += $1.quantity }
         for sale in forecastSales { counts[sale.basis.commodity, default: 0] -= sale.basis.quantity }
+        for (item, units) in onward { counts[item, default: 0] -= units }
         return counts.filter { $0.value > 0 }
     }
 }
@@ -96,15 +101,17 @@ extension MarketState {
     /// cargo is offered. Explicit units are never enlarged; a warehouse
     /// that cannot take them all yields fewer, which a launch rejects.
     func spotSales(
-        from ship: ShipState, disposition: SpareCargoDisposition, catalog: GameCatalog
+        from ship: ShipState, disposition: SpareCargoDisposition, catalog: GameCatalog, holds: WarehouseHolds = nil
     ) throws -> [CargoSale] {
+        // Free units only: signed freight, even of the same good, is never sold.
+        let free = ship.freeCargo
         switch disposition {
         case .keep:
             return []
         case .sell:
-            return try spotSales(from: ship, upTo: ship.cargo, catalog: catalog)
+            return try spotSales(from: ship, upTo: free, catalog: catalog, holds: holds)
         case .sellUnits(let units):
-            return try spotSales(from: ship, upTo: units.limited(to: ship.cargo).units, catalog: catalog)
+            return try spotSales(from: ship, upTo: units.limited(to: free).units, catalog: catalog, holds: holds)
         }
     }
 }

@@ -71,6 +71,15 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
     public var spareCargo: SpareCargoDisposition?
     /// No additional permission means stop at the berth and report.
     public var response: RouteResponse?
+    // Absent from beta 22 legs, which signed at most the direct job.
+    private var throughJobs: [FreightOffer]?
+    /// Ordinary jobs signed at this leg's real departure, on exactly these
+    /// reviewed terms, and carried to their buyers here or at a later stop.
+    /// Their cargo must be aboard or bought by this leg's purchases.
+    public var through: [FreightOffer] {
+        get { throughJobs ?? [] }
+        set { throughJobs = newValue.isEmpty ? nil : newValue }
+    }
 
     public var policyName: String {
         switch response { case nil: "Conservative"; case .flexible: "Flexible"; case .adaptive: "Adaptive" }
@@ -88,7 +97,8 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
         origin: StationID, destination: StationID, burn: BurnProfile, departure: GameTime,
         latestDeparture: GameTime, offer: FreightOffer? = nil, cabin: CabinReservation? = nil,
         purchases: [PurchaseLimit] = [],
-        maximumSpend: Int, fuelReserve: Int = 0, minimumSpotProceeds: Int? = nil, spareCargo: SpareCargoDisposition? = nil
+        maximumSpend: Int, fuelReserve: Int = 0, minimumSpotProceeds: Int? = nil,
+        spareCargo: SpareCargoDisposition? = nil, through: [FreightOffer] = []
     ) {
         self.origin = origin
         self.destination = destination
@@ -102,6 +112,7 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
         self.fuelReserve = fuelReserve
         self.minimumSpotProceeds = minimumSpotProceeds
         self.spareCargo = spareCargo
+        self.through = through
     }
 
     /// Exact quote defaults. Keep what the plan keeps; offer exactly the
@@ -146,12 +157,18 @@ public struct ScheduledLeg: Codable, Equatable, Sendable {
     }
 }
 
+extension ScheduledLeg {
+    /// Through jobs one departure may sign.
+    public static let maximumThroughJobs = 4
+}
+
 public enum TradeInstruction: Codable, Equatable, Sendable {
     case purchase(LimitOrder)
     case route([ScheduledLeg])
     indirect case standing(StandingOrders)
 
-    public static let maximumLegs = 3
+    /// One bound for approved routes and authored itineraries.
+    public static let maximumLegs = 6
     public static let maximumBuyDays = 365
     public static let maximumRouteDays = 50 * 365
 }
@@ -167,6 +184,13 @@ public struct OrderRun: Codable, Equatable, Sendable {
     public internal(set) var retryDeparture: GameTime?
     public internal(set) var usedAlternate: Bool?
     public internal(set) var retrySale: GameTime?
+    /// Signed work that had already closed in the second these orders were
+    /// approved. Its outcome is known to the captain and never stops them.
+    public internal(set) var closedAtIssue: [ConsignmentID]?
+    /// The legs are the approved start of the hull's reviewed itinerary.
+    /// Its later stops are a continuation orders never fly; each launch
+    /// rechecks that signed work still reaches its buyer on it.
+    public internal(set) var followsPlan: Bool?
 
     public var original: ScheduledLeg? {
         guard case .route(let legs) = instruction, legs.indices.contains(index) else { return nil }
@@ -220,11 +244,11 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
     public static let maximumWatches = 14
     static let historyLimit = 48
     public internal(set) var paused = false
-    public internal(set) var active: OrderRun?
-    public internal(set) var standing: StandingReport?
+    @OptionalSnapshot public internal(set) var active: OrderRun?
+    @OptionalSnapshot public internal(set) var standing: StandingReport?
     /// A failed, uncommitted instruction may be edited while stopped at
     /// this berth. It has no authority to move cargo or advance time.
-    public internal(set) var revision: OrderRun?
+    @OptionalSnapshot public internal(set) var revision: OrderRun?
     public internal(set) var watches: [PriceWatch] = []
     public private(set) var entries: [OrderEntry] = []
     public internal(set) var readThrough = 0
@@ -307,9 +331,16 @@ extension ScheduledLeg {
         }
         if let cabin {
             // An ordinary job may share the flight. A charter guest may not.
-            guard offer?.lane.exclusiveCabin != true, latestDeparture <= cabin.closesAt,
-                  let hull = catalog.hulls[ship.hull] else {
-                throw CommandRejection(.offerUnavailable, "Check the cabin terms and boarding cutoff.")
+            if let offer, offer.lane.exclusiveCabin {
+                let guest = offer.lane.passenger?.name ?? "The charter guest"
+                throw CommandRejection(.offerUnavailable, "\(guest) has chartered the cabin on \(offer.lane.name). Fly public passengers on another leg.")
+            }
+            guard latestDeparture <= cabin.closesAt else {
+                let who = cabin.parties.map(\.lead.name).joined(separator: ", ")
+                throw CommandRejection(.offerUnavailable, "\(who.isEmpty ? "The party" : who) must board by \(cabin.closesAt.dayStamp). This leg may leave later.")
+            }
+            guard let hull = catalog.hulls[ship.hull] else {
+                throw CommandRejection(.incompatibleHull, "This ship can’t carry passengers.")
             }
             try cabin.check(on: hull, from: origin, to: destination, at: departure)
         }
@@ -317,6 +348,24 @@ extension ScheduledLeg {
             guard offer.hasConsistentTerms, offer.origin == origin, offer.destination == destination, offer.isOpen(at: departure),
                   latestDeparture <= offer.acceptUntil else {
                 throw CommandRejection(.offerUnavailable, "The freight posting closes before this departure window.")
+            }
+        }
+        let jobs = through
+        guard jobs.count <= ScheduledLeg.maximumThroughJobs, Set(jobs.map(\.id)).count == jobs.count,
+              !jobs.contains(where: { $0.id == offer?.id }) else {
+            throw CommandRejection(.invalidState, "List each through job once, apart from the direct job.")
+        }
+        for job in jobs {
+            // Direct-only work keeps its own rules; see `throughFreightIssue`.
+            // Only facts frozen in the offer are read here, so a later change
+            // to supplier or project lists never invalidates saved orders.
+            // Approval and signing check today's lists.
+            guard job.eventID == nil, job.commission == nil, job.lane.passenger == nil, job.lane.requiredHull == nil else {
+                throw CommandRejection(.offerUnavailable, "\(job.lane.name) flies direct to its buyer only.")
+            }
+            guard job.hasConsistentTerms, job.origin == origin, job.destination != origin, job.isOpen(at: departure),
+                  latestDeparture <= job.acceptUntil, departure <= job.dueAt else {
+                throw CommandRejection(.offerUnavailable, "\(job.lane.name) must be signed here before its posting closes.")
             }
         }
         guard maximumSpend >= 0, (0...ship.fuelCapacity).contains(fuelReserve),
@@ -357,7 +406,7 @@ extension ScheduledLeg {
                 throw CommandRejection(.invalidState, "Allow between one and thirty days for a retry.")
             }
         case .adaptive(let backup):
-            guard cabin == nil, offer?.lane.passenger == nil, backup.minimumNet >= 0,
+            guard cabin == nil, offer?.lane.passenger == nil, through.isEmpty, backup.minimumNet >= 0,
                   let other = alternative, other.destination != destination || other.purchases != purchases || offer != nil else {
                 throw CommandRejection(.invalidState, "Choose a different spot load without passenger commitments.")
             }
@@ -385,9 +434,25 @@ extension OrderRun {
                 throw CommandRejection(.invalidState, "Set a local spending limit and an expiry within one year.")
             }
         case .route(let legs):
+            // Outcomes the captain already saw at approval. Each one closed in
+            // that second on this hull; none is work these orders could carry.
+            if let known = closedAtIssue {
+                let carried = Set(legs.flatMap(\.through).map { Consignment.id(for: $0) })
+                    .union((state.player.ownedShips[ship]?.consignments ?? []).map(\.id))
+                guard !known.isEmpty, known.count <= ConsignmentOutcome.retained, Set(known).count == known.count,
+                      known.allSatisfy({ id in
+                          !carried.contains(id)
+                              && state.outcome(of: id).map { $0.at == issued && $0.ship == ship } ?? (issued < state.currentTime)
+                      }) else {
+                    throw CommandRejection(.invalidState, "The orders list signed freight that did not close at approval.")
+                }
+            }
+            // Without a matching saved plan the continuation is empty, so a
+            // launch can only become stricter. Only the flag's form is checked.
+            guard followsPlan != false else { throw CommandRejection(.invalidState, "Unexpected itinerary flag.") }
             let end = issued.addingDays(TradeInstruction.maximumRouteDays)
             guard (1...TradeInstruction.maximumLegs).contains(legs.count), let leg, revision || state.currentTime <= end else {
-                throw CommandRejection(.invalidState, "Approve one to three flights at a time.")
+                throw CommandRejection(.invalidState, "Approve one to \(TradeInstruction.maximumLegs) flights at a time.")
             }
             for (i, step) in legs.enumerated() {
                 try step.check(for: vessel, catalog: catalog)
@@ -425,6 +490,11 @@ extension OrderRun {
                       flight.origin == leg.origin, flight.destination == leg.destination,
                       flight.burnProfile == leg.burn, flight.departedAt == leg.departure,
                       flight.manifest.contract == leg.offer, flight.manifest.passengers?.booking == leg.cabin,
+                      leg.through.allSatisfy({ job in
+                          let id = Consignment.id(for: job)
+                          return state.player.ownedShips[ship]?.consignments.contains { $0.id == id } == true
+                              || state.outcome(of: id)?.ship == ship
+                      }),
                       flight.projectedArrivalFuel >= leg.fuelReserve,
                       flight.departedAt <= state.currentTime, state.currentTime < flight.arrivesAt,
                       flight.arrivesAt <= end else {

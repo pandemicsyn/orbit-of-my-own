@@ -286,6 +286,37 @@ struct BeltTests {
         #expect(try game.sleep(0).state == game.state)
     }
 
+    /// The last inbound unit handed to the crew leaves the receipt, so a
+    /// unit bought at the hub later is a port trade, never arrival cargo.
+    @Test func theLastInboundSupplyUnitLeavesTheReceipt() throws {
+        var game = try OrderTestRun()
+        let region = try #require(game.catalog.belt)
+        let home = region.hub
+        let mars = region.buyer
+        try game.send(.depart(destination: mars, burnProfile: .economy, ship: game.ship))
+        game.state = try game.sleep().state
+        try game.send(.buy(commodity: region.machinery, quantity: 1, station: mars, ship: game.ship))
+        let tank = try #require(game.state.player.boardedShip)
+        try game.send(.refuel(units: tank.fuelCapacity - tank.fuel, station: mars, ship: game.ship))
+        try game.send(.depart(destination: home, burnProfile: .economy, ship: game.ship))
+        game.state = try game.sleep().state
+        let inbound = try #require(game.state.ledger.latest)
+        #expect(inbound.remaining[region.machinery] == 1)
+        let shift = try #require(game.tender().shift)
+        #expect(shift.machineryBought == 0)
+        try game.send(.startBeltShift(shift))
+        game.state = try game.sleep().state
+        let prior = try #require(game.state.ledger.voyages.first { $0.id == inbound.id })
+        #expect(prior.remaining[region.machinery] == nil)
+        #expect(prior.carriedBasis == inbound.carriedBasis - shift.machinery.cost)
+        let trips = game.state.ledger.paidTrips
+        let sales = prior.sales
+        try game.send(.buy(commodity: region.machinery, quantity: 1, station: home, ship: game.ship))
+        try game.send(.sell(commodity: region.machinery, quantity: 1, station: home, ship: game.ship))
+        #expect(game.state.ledger.voyages.first { $0.id == inbound.id }?.sales == sales)
+        #expect(game.state.ledger.paidTrips == trips)
+    }
+
     @Test func invalidManifestAndOverlappingReceiptsCannotResume() throws {
         var game = try OrderTestRun(sellSpare: false)
         let run = try #require(game.tender().shift)

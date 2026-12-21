@@ -10,7 +10,18 @@ public struct LegProjection: Sendable {
     public let purchases: [OrderQuote]
     public let fuelCost: Int
     public let receipt: VoyageReceipt
-    public let arrival: GameState
+    /// Held by reference: chained projections stay small on the stack.
+    private let landed: StateBox
+    public var arrival: GameState { landed.value }
+
+    init(start: GameTime, startCredits: Int, purchases: [OrderQuote], fuelCost: Int, receipt: VoyageReceipt, arrival: GameState) {
+        self.start = start
+        self.startCredits = startCredits
+        self.purchases = purchases
+        self.fuelCost = fuelCost
+        self.receipt = receipt
+        landed = StateBox(arrival)
+    }
 
     public var flight: ActiveJourney { receipt.journey }
     public var spend: Int { purchases.reduce(fuelCost) { $0 + $1.total } }
@@ -18,6 +29,12 @@ public struct LegProjection: Sendable {
     public var spotProceeds: Int { receipt.proceeds - receipt.deliveryPayment }
     public var duration: Int64 { flight.arrivesAt.elapsedSeconds - start.elapsedSeconds }
     public var ratePerDay: Double { Double(net) * Double(CoreLoopCommandHandler.gameDaySeconds) / Double(duration) }
+}
+
+/// An immutable game state on the heap.
+final class StateBox: Sendable {
+    let value: GameState
+    init(_ value: GameState) { self.value = value }
 }
 
 public extension GameTransferPlanner {
@@ -83,6 +100,17 @@ public extension GameTransferPlanner {
         return nil
     }
 
+    /// The loaded landing time for a leg that cannot be flown, so a quote
+    /// can show how late it would be. Nothing is committed.
+    func landing(for leg: ScheduledLeg, from state: GameState, catalog: GameCatalog) -> GameTime? {
+        guard var input = try? loadedRequest(for: leg, from: state, catalog: catalog) else { return nil }
+        input.searchForWindow = false
+        input.departureElapsedSeconds = leg.departure.elapsedSeconds
+        let flight = transferQuoting.quote(for: input)
+        guard flight.arrivalElapsedSeconds > leg.departure.elapsedSeconds else { return nil }
+        return GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)
+    }
+
     func project(_ leg: ScheduledLeg, from state: GameState, catalog: GameCatalog) throws -> LegProjection {
         try CoreLoopCommandHandler(transferQuoting: transferQuoting).project(leg, from: state, catalog: catalog)
     }
@@ -140,6 +168,11 @@ extension CoreLoopCommandHandler {
         if let offer = leg.offer, state.board.uniqueOffer(offer.id)?.matches(offer) != true || !offer.isOpen(at: state.currentTime) {
             throw CommandRejection(.offerUnavailable, "\(offer.lane.name) is no longer posted on the approved terms.")
         }
+        for job in leg.through {
+            guard state.board.uniqueOffer(job.id)?.matches(job) == true else {
+                throw CommandRejection(.offerUnavailable, "\(job.lane.name) is no longer posted on the approved terms.")
+            }
+        }
         let before = state.player.credits
         var loads: [OrderQuote] = []
         for buy in leg.purchases {
@@ -149,6 +182,11 @@ extension CoreLoopCommandHandler {
                 throw CommandRejection(.staleQuote, "\(item) reached \(order.lastUnitPrice) cr per unit, above your \(buy.unitCeiling) cr limit.")
             }
             loads.append(order)
+        }
+        // Sign at the real departure, after the cargo is aboard. A failure
+        // here discards the whole departure, purchases included.
+        for job in leg.through {
+            try state.consign(job.id, ship: id, catalog: catalog)
         }
         let ship = try state.dockedShip(id, at: leg.origin)
         let quote = try planner.quote(destination: leg.destination, burnProfile: leg.burn, ship: id,
@@ -185,8 +223,11 @@ extension CoreLoopCommandHandler {
         if enforceLimits, let floor = leg.minimumSpotProceeds {
             let sales = flight.manifest.forecastSales.filter { $0.kind == .spot }
             let expected = Int(clamping: sales.reduce(Int128(0)) { $0 + Int128($1.proceeds) })
+            // Signed freight for a later port is never part of the sale.
+            guard let vessel = state.player.ownedShips[id] else { throw CommandRejection.arithmetic }
+            let onward = vessel.consignments.filter { $0.destination != leg.destination }.reduce(0) { $0 + $1.offer.quantity }
             let complete = sale.units.map { flight.manifest.plannedSale == $0 }
-                ?? (flight.manifest.forecastQuantity == flight.manifest.quantity)
+                ?? (flight.manifest.forecastQuantity + onward == flight.manifest.quantity)
             guard complete, expected >= floor else {
                 throw CommandRejection(.staleQuote, "Expected spot sales of \(expected) cr no longer cover the selected cargo at your \(floor) cr floor.")
             }
@@ -202,10 +243,12 @@ extension CoreLoopCommandHandler {
         catalog: GameCatalog, enforceLimits: Bool
     ) throws {
         let ship = try state.dockedShip(id, at: leg.destination)
-        guard let floor = leg.minimumSpotProceeds, let offered = leg.offered(from: ship.cargo) else { return }
+        guard let floor = leg.minimumSpotProceeds, let offered = leg.offered(from: ship.freeCargo) else { return }
         let before = state.player.credits
+        // Signed through freight is never spare cargo.
+        let free = ship.freeCargo
         for (item, count) in offered.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-            let aboard = ship.cargo[item, default: 0]
+            let aboard = free[item, default: 0]
             guard count > 0, aboard >= count else {
                 let name = catalog.commodities[item]?.displayName ?? item.rawValue
                 throw CommandRejection(.insufficientCargo, "Only \(aboard) of \(count) \(name) aboard to sell.")

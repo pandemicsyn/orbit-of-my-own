@@ -8,6 +8,14 @@ public struct VoyageForecast: Equatable, Sendable {
     public let topUpCost: Int
     public let elapsedSeconds: Int64
     public let contractIssue: CommandRejection?
+    /// Signed through freight that stays aboard for a later port.
+    public let signedOnward: Int
+    /// The same, by good.
+    public let onward: [CommodityID: Int]
+    /// Signed through jobs this arrival pays, each on its frozen terms.
+    public let throughJobs: [ThroughDelivery]
+    /// Free cargo the plan leaves aboard: never signed onward freight.
+    public var keptUnits: [CommodityID: Int] { manifest.keptUnits(excluding: onward) }
     // Reuse the projected buyer's stock for marginal sizing. This is a
     // transient market snapshot, never a price guarantee on a signed flight.
     let singleSpotListing: MarketListing?
@@ -16,7 +24,9 @@ public struct VoyageForecast: Equatable, Sendable {
     public let keptBids: [CargoSale]
     public var net: Int { manifest.forecastNet }
     public var ratePerDay: Double { Double(net) * Double(CoreLoopCommandHandler.gameDaySeconds) / Double(elapsedSeconds) }
-    public var unsold: Int { manifest.quantity - manifest.forecastQuantity }
+    /// Free units neither delivered nor sold at the destination. Signed
+    /// freight for a later port is committed, not unsold.
+    public var unsold: Int { manifest.quantity - manifest.forecastQuantity - signedOnward }
 }
 
 extension MarketState {
@@ -41,16 +51,20 @@ extension MarketState {
         return CargoSale(basis: basis, proceeds: credits, kind: .contract)
     }
 
+    /// Signed lots are never offered, and room held for other signed
+    /// freight is never filled by a spot sale.
     func spotSales(
-        from ship: ShipState, upTo cargo: [CommodityID: Int], catalog: GameCatalog
+        from ship: ShipState, upTo cargo: [CommodityID: Int], catalog: GameCatalog, holds: WarehouseHolds = nil
     ) throws -> [CargoSale] {
         var sales: [CargoSale] = []
+        let free = ship.freeCargo
         for (id, units) in cargo.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
             guard let rule = catalog.stations[station]?.marketRules[id], let listing = listings[id] else {
                 throw CommandRejection(.unknownCommodity, "No local bid for this cargo.")
             }
             let book = try MarketPricing(rule: rule, listing: listing)
-            let quantity = min(units, book.warehouseRoom)
+                .holding(holds.reserved(for: id, at: station, catalog: catalog))
+            let quantity = min(units, book.warehouseRoom, free[id, default: 0])
             guard quantity > 0 else { continue }
             let order = try book.order(.sell, commodity: id, quantity: quantity)
             let basis = try ship.basis(of: id, quantity: quantity)
@@ -79,8 +93,11 @@ public extension GameState {
         guard let last = dockedReceipt, last.journey.destination == player.currentStation,
               let market = markets[last.journey.destination] else { return [] }
         let ship = try dockedShip(last.journey.ship, at: last.journey.destination)
-        let units = selection.map { $0.limited(to: last.remaining).units } ?? last.remaining
-        return try market.spotSales(from: ship, upTo: units, catalog: catalog)
+        // Only free arrival units are on offer: never signed onward goods,
+        // even of the same commodity, nor anything bought at this dock.
+        let free = unsoldArrival(last, aboard: ship)
+        let units = selection.map { $0.limited(to: free).units } ?? free
+        return try market.spotSales(from: ship, upTo: units, catalog: catalog, holds: throughFreightHolds)
     }
 
     /// The same loaded ship for "now" and "wait". A lapsed offer yields a
@@ -138,22 +155,37 @@ public extension GameState {
         var singleSpotListing: MarketListing?
         var sales: [CargoSale] = []
         var keptBids: [CargoSale] = []
-        var keepsCargo = spareCargo != .sell && !cargo.isEmpty
+        var throughJobs: [ThroughDelivery] = []
+        var keepsCargo = spareCargo != .sell && !ship.freeCargo.isEmpty
         // A flight that keeps its spare cargo and has no job leaves the
-        // destination warehouse untouched. A job always settles first.
-        if offer != nil || (spareCargo != .keep && !cargo.isEmpty) {
+        // destination warehouse untouched. A job always settles first, then
+        // through freight signed for this buyer, each on its frozen terms.
+        let due = ship.consignments.filter { $0.destination == destination && arrival <= $0.dueAt }
+        if offer != nil || !due.isEmpty || (spareCargo != .keep && !ship.freeCargo.isEmpty) {
             let buyer = try projectedBuyer(at: target, from: origin, departure: departure, arrival: arrival,
                                            offer: offer, catalog: catalog, spotArrivals: &spotArrivals)
             var warehouse = buyer.market
             contract = buyer.contract
             issue = buyer.issue
             if let delivery = try warehouse.deliver(contract, from: &ship, catalog: catalog) { sales.append(delivery) }
-            let spot = try warehouse.spotSales(from: ship, disposition: spareCargo, catalog: catalog)
+            // A job delivered here already filled its reserved room. Only
+            // holds for work still in custody keep space from the spot sale.
+            var holds = throughFreightHolds.active(through: arrival)
+            for item in due {
+                if let delivery = try warehouse.receive(item, from: &ship, catalog: catalog) {
+                    sales.append(delivery)
+                    throughJobs.append(ThroughDelivery(offer: item.offer, signedAt: item.signedAt, payment: delivery.proceeds))
+                    ship.consignments.removeAll { $0.id == item.id }
+                    holds = holds.removing(item.offer)
+                }
+            }
+            // Only free units can be sold; signed onward goods stay aboard.
+            let spot = try warehouse.spotSales(from: ship, disposition: spareCargo, catalog: catalog, holds: holds)
             sales += spot
-            var remaining = ship.cargo
+            var remaining = ship.freeCargo
             for item in spot { remaining[item.basis.commodity, default: 0] -= item.basis.quantity }
             let left = remaining.values.contains { $0 > 0 }
-            // `ship` has released the job's units. Only goods the captain
+            // `ship` has released the job's units. Only free goods the captain
             // chose to keep mark the manifest; unsold goods of a whole-hold
             // sale stay unmarked, as before.
             keepsCargo = spareCargo != .sell && left
@@ -163,14 +195,14 @@ public extension GameState {
                 // next FIFO lots as their basis.
                 var after = ship
                 for item in spot { _ = try after.consume(item.basis.commodity, quantity: item.basis.quantity) }
-                var whole = after.cargo
+                var whole = after.freeCargo
                 var counted: [CommodityID: (units: Int, proceeds: Int)] = [:]
                 for item in spot {
                     whole[item.basis.commodity, default: 0] += item.basis.quantity
                     let prior = counted[item.basis.commodity] ?? (0, 0)
                     counted[item.basis.commodity] = (prior.units + item.basis.quantity, prior.proceeds + item.proceeds)
                 }
-                for bid in try warehouse.spotSales(from: ship, upTo: whole, catalog: catalog) {
+                for bid in try warehouse.spotSales(from: ship, upTo: whole, catalog: catalog, holds: holds) {
                     let item = bid.basis.commodity
                     let sold = counted[item] ?? (0, 0)
                     let extra = bid.basis.quantity - sold.units
@@ -197,7 +229,9 @@ public extension GameState {
         return VoyageForecast(
             quote: quote, manifest: manifest, fuelToBuy: units, topUpCost: topUp,
             elapsedSeconds: arrival.elapsedSeconds - currentTime.elapsedSeconds, contractIssue: issue,
-            singleSpotListing: singleSpotListing, keptBids: keptBids
+            signedOnward: ship.lots.reduce(0) { $0 + ($1.consignment == nil ? 0 : $1.quantity) },
+            onward: ship.lots.reduce(into: [:]) { if $1.consignment != nil { $0[$1.commodity, default: 0] += $1.quantity } },
+            throughJobs: throughJobs, singleSpotListing: singleSpotListing, keptBids: keptBids
         )
     }
 
@@ -214,7 +248,8 @@ public extension GameState {
         var contract: FreightOffer?
         var issue: CommandRejection?
         let changes = announcedChanges(through: arrival, excluding: offer, catalog: catalog)
-        var warehouse = try target.projected(to: departure, changes: changes, catalog: catalog, events: liveEvents)
+        var warehouse = try target.projected(to: departure, changes: changes, catalog: catalog,
+                                             reservation: warehouseHolds, events: liveEvents)
         if let offer {
             do {
                 var projected = self
@@ -237,10 +272,12 @@ public extension GameState {
         let pending = contract == nil && offer != nil
             ? announcedChanges(through: arrival, excluding: nil, catalog: catalog) : changes
         if contract == nil && offer != nil && changes != pending {
-            warehouse = try target.projected(to: departure, changes: pending, catalog: catalog, events: liveEvents)
+            warehouse = try target.projected(to: departure, changes: pending, catalog: catalog,
+                                             reservation: warehouseHolds, events: liveEvents)
         }
         warehouse = try warehouse.projected(to: arrival, changes: pending, catalog: catalog,
-                                            reservation: contract, events: liveEvents)
+                                            reservation: warehouseHolds + WarehouseHolds(contract, until: arrival),
+                                            events: liveEvents)
         if offer == nil { spotArrivals?[key] = warehouse }
         return (warehouse, contract, issue)
     }

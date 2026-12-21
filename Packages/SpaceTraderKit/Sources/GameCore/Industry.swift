@@ -163,7 +163,7 @@ extension MarketState {
     /// Walk a single quoted warehouse through the same midnight boundaries
     /// as the live economy, retaining space for the proposed signed load.
     func projected(to date: GameTime, changes: [IndustryNotice], catalog: GameCatalog,
-                   reservation: FreightOffer? = nil, events: [WorldEvent]) throws -> MarketState {
+                   reservation: WarehouseHolds = nil, events: [WorldEvent]) throws -> MarketState {
         var result = self
         for notice in changes where notice.at > lastUpdatedAt && notice.at <= date {
             guard catalog.industries.contains(where: { $0.station == station && $0.id == notice.change.site }) else { continue }

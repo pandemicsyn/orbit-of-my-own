@@ -256,7 +256,7 @@ public extension GameState {
         }
         try booking.check(on: hull, from: port, to: destination, at: departure)
         guard catalog.availableVolume(on: ship) >= booking.baggage else {
-            throw CommandRejection(.cargoFull, "Leave \(booking.baggage) hold units free for the group’s luggage.")
+            throw CommandRejection(.cargoFull, "Leave \(holdUnits(booking.baggage)) free here for the group’s luggage.")
         }
         guard booking.baggage <= passengerBaggageLimit(at: departure, catalog: catalog) else {
             throw CommandRejection(.offerUnavailable, "Dock strike · the gate can check only one hold unit. Try a smaller party.")

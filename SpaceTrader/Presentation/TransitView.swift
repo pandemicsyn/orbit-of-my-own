@@ -113,8 +113,15 @@ struct TransitView: View {
                 )
                 VStack(spacing: 8) {
                     AccountLine("Docking", GameTimeText.stamp(journey.arrivesAt))
-                    if let margin = display.margin {
-                        AccountLine(journey.manifest.passengers == nil ? "Delivery margin" : "Connection margin",
+                    if journey.manifest.isCombined, let job = journey.manifest.contract, let party = journey.manifest.passengers {
+                        // Each commitment keeps its own deadline and payment.
+                        let delivery = DeliveryMargin(arriving: journey.arrivesAt, by: job.dueAt)
+                        let connection = DeliveryMargin(arriving: journey.arrivesAt, by: party.booking.dueAt)
+                        AccountLine("Freight due margin", delivery.label, color: delivery.color)
+                        AccountLine("Passenger connection margin", connection.label, color: connection.color)
+                        AccountLine("Fares · " + party.booking.seatLabel, party.payout.credits, color: PortPalette.good)
+                    } else if let margin = display.margin {
+                        AccountLine(journey.manifest.passengers == nil ? "Freight due margin" : "Passenger connection margin",
                                     margin.label, color: margin.color)
                     }
                     if display.payment > 0, journey.manifest.contract == nil {
@@ -171,52 +178,122 @@ struct TransitView: View {
         let load = journey.manifest
         return VStack(alignment: .leading, spacing: 10) {
             SectionLabel("Manifest", detail: "\(journey.projectedArrivalFuel) fuel on arrival")
-            if let service = load.passengers {
-                let booking = service.booking
-                Label(booking.seatLabel + " · " + booking.baggageLabel, systemImage: "person.2.fill")
-                    .font(.callout.bold()).foregroundStyle(PortPalette.brass)
-                CabinList(booking: booking)
-                row("Cabin fares", booking.fare.credits)
-                if service.payout > booking.fare { row("Early arrival bonus", booking.bonus.credits) }
-                row("Connect by", GameTimeText.deadline(booking.dueAt))
-            } else if let job = load.contract {
-                Label(job.lane.name, systemImage: "lock.fill")
-                    .font(.callout.bold()).foregroundStyle(PortPalette.brass)
-                if let guest = load.passenger {
-                    HStack(spacing: 10) {
-                        CabinPortrait(guest: guest, side: 40)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(guest.name).font(.callout.bold())
-                            Text(guest.role + "  ·  Passenger aboard")
-                                .font(.caption).foregroundStyle(PortPalette.keyLight)
-                        }
+            // A public party and a direct job can share one crossing: each
+            // gets its own block, named and paid on its own terms. A charter
+            // guest rides with the job and is never a second party.
+            ForEach(Self.sections(load), id: \.self) { section in
+                switch section {
+                case .party: if let service = load.passengers { party(service) }
+                case .job: if let job = load.contract { directJob(job, guest: load.passenger) }
+                case .sponsored:
+                    if let units = load.sponsoredFuel {
+                        row("Sealed crate · 1 hold", FlightManifest.sponsorshipPay.credits)
+                        row("Authority fuel", "\(units) units")
                     }
-                    row("Cabin fare", (job.payout(at: journey.arrivesAt) > 0 ? guest.fare : 0).credits)
+                case .empty:
+                    Text("Empty transfer").font(.callout).foregroundStyle(PortPalette.secondaryInk)
                 }
-                let freight = job.freightPayout(at: journey.arrivesAt)
-                row("Locked · \(job.quantity) × \(store.catalog.good(job.commodity))", freight.credits)
-                row("Deliver by", GameTimeText.deadline(job.dueAt))
-            } else if let units = load.sponsoredFuel {
-                row("Sealed crate · 1 hold", FlightManifest.sponsorshipPay.credits)
-                row("Authority fuel", "\(units) units")
-            } else if load.cargo.isEmpty {
-                Text("Empty transfer").font(.callout).foregroundStyle(PortPalette.secondaryInk)
             }
-            ForEach(load.cargo, id: \.commodity) { item in
-                row("\(item.quantity) × \(store.catalog.good(item.commodity))", "\(item.cost.credits) cost")
+            // Free cargo only: signed units are listed with their buyer and
+            // the direct job's units in its Locked row.
+            let held = store.state.consignments.filter { $0.ship == journey.ship }
+            ForEach(Self.freeRows(load, signed: held), id: \.item) { row in
+                self.row("\(row.units) × \(store.catalog.good(row.item))", row.cost.map { "\($0.credits) cost" } ?? "free")
+            }
+            // Signed freight rides protected to its own buyer: paid here on
+            // its signed terms, or carried on and still owed further on.
+            ForEach(store.state.consignments.filter { $0.ship == journey.ship }) { lot in
+                let here = lot.destination == journey.destination
+                let pay = lot.offer.payout(at: journey.arrivesAt)
+                row("Signed · \(lot.basis.quantity) × \(store.catalog.good(lot.basis.commodity)) for \(store.catalog.portName(lot.destination))",
+                    here ? (pay > 0 ? PaymentText.paid(pay, base: lot.offer.lane.payment) + " here" : "Late · unpaid")
+                         : "Owed by " + GameTimeText.day(lot.dueAt))
+                    .accessibilityIdentifier("transit.signed")
             }
             ForEach(load.forecastSales.filter { $0.kind == .spot }, id: \.basis.commodity) { sale in
                 row("Spot est. · \(sale.basis.quantity) × \(store.catalog.good(sale.basis.commodity))", sale.proceeds.credits)
             }
-            if load.keepExtras == true {
-                Text("Keep \((load.quantity - load.forecastQuantity).itemCount) aboard at arrival.")
+            let unsold = Self.unsold(load, signed: held, landing: journey.destination)
+            if load.keepExtras == true, unsold > 0 {
+                Text("Keep \(unsold.itemCount) aboard at arrival.")
                     .font(.caption).foregroundStyle(PortPalette.instrumentBlue)
-            } else if load.quantity > load.forecastQuantity {
-                Text("\((load.quantity - load.forecastQuantity).itemCount) may remain unsold.")
+            } else if unsold > 0 {
+                Text("\(unsold.itemCount) may remain unsold.")
                     .font(.caption).foregroundStyle(PortPalette.warning)
             }
             AccountLine("Estimated net", load.forecastNet.netText, color: load.forecastNet.netColor)
         }
+    }
+
+    enum ManifestSection: Hashable { case party, job, sponsored, empty }
+
+    /// The work blocks a manifest shows, in order: the public party, then
+    /// the direct job. A sealed crate or an empty transfer only stands alone.
+    static func sections(_ load: FlightManifest) -> [ManifestSection] {
+        var sections: [ManifestSection] = []
+        if load.passengers != nil { sections.append(.party) }
+        if load.contract != nil { sections.append(.job) }
+        if sections.isEmpty {
+            if load.sponsoredFuel != nil { sections.append(.sponsored) } else if load.cargo.isEmpty { sections.append(.empty) }
+        }
+        return sections
+    }
+
+    private func party(_ service: PassengerFlight) -> some View {
+        let booking = service.booking
+        return VStack(alignment: .leading, spacing: 6) {
+            Label(booking.seatLabel + " · " + booking.baggageLabel, systemImage: "person.2.fill")
+                .font(.callout.bold()).foregroundStyle(PortPalette.brass)
+            CabinList(booking: booking)
+            row("Cabin fares", booking.fare.credits)
+            if service.payout > booking.fare { row("Early arrival bonus", booking.bonus.credits) }
+            row("Connect by", GameTimeText.deadline(booking.dueAt))
+        }
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("transit.party")
+    }
+
+    private func directJob(_ job: FreightOffer, guest: CabinBooking?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(job.lane.name, systemImage: "lock.fill")
+                .font(.callout.bold()).foregroundStyle(PortPalette.brass)
+            if let guest {
+                HStack(spacing: 10) {
+                    CabinPortrait(guest: guest, side: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(guest.name).font(.callout.bold())
+                        Text(guest.role + "  ·  Passenger aboard")
+                            .font(.caption).foregroundStyle(PortPalette.keyLight)
+                    }
+                }
+                row("Cabin fare", (job.payout(at: journey.arrivesAt) > 0 ? guest.fare : 0).credits)
+            }
+            row("Locked · \(job.quantity) × \(store.catalog.good(job.commodity))", job.freightPayout(at: journey.arrivesAt).credits)
+            row("Deliver by", GameTimeText.deadline(job.dueAt))
+        }
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("transit.job")
+    }
+
+    /// Free units of each good: the manifest less signed freight and the
+    /// direct job's load. Cost shows only where no other lot is mixed in.
+    static func freeRows(_ load: FlightManifest, signed: [Consignment]) -> [(item: CommodityID, units: Int, cost: Int?)] {
+        load.cargo.compactMap { item in
+            var taken = signed.filter { $0.basis.commodity == item.commodity }.reduce(0) { $0 + $1.basis.quantity }
+            if let job = load.contract, job.commodity == item.commodity { taken += job.quantity }
+            let free = item.quantity - min(item.quantity, taken)
+            return free > 0 ? (item.commodity, free, taken == 0 ? item.cost : nil) : nil
+        }
+    }
+
+    /// Units that may land without a buyer: the manifest less every
+    /// forecast sale (job, signed freight paid here, spot) and signed
+    /// freight riding on to a later port, as the engine counts it.
+    static func unsold(_ load: FlightManifest, signed: [Consignment], landing: StationID) -> Int {
+        let onward = signed.filter { $0.destination != landing }.reduce(0) { $0 + $1.basis.quantity }
+        return max(0, load.quantity - load.forecastQuantity - onward)
     }
 
     private func row(_ label: String, _ value: String) -> some View {

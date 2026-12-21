@@ -596,7 +596,7 @@ struct FinancialConsistencyTests {
 
         // Missed deadlines pay nothing and say so; nothing is counted twice.
         let manifest = receipt.manifest
-        let late = StopAccount.Payments(manifest, jobPaid: 0, faresPaid: 0)
+        let late = StopAccount.Payments(manifest, jobPaid: 0, faresPaid: 0, throughJobs: [])
         #expect(late.jobMissed && late.total == 0 && !late.faresMissed)
     }
 

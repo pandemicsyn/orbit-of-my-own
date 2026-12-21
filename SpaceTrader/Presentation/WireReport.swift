@@ -234,7 +234,7 @@ struct WireReport: View {
         close()
         if let dock = request.dock {
             if item.station == local {
-                let held = dock.ship.cargo[item.commodity, default: 0]
+                let held = dock.ship.freeCargo[item.commodity, default: 0]
                 dock.trade(MarketTicket(item: item.commodity, side: held > 0 ? .sell : .buy))
             } else {
                 dock.plan(PlannerIntent(destination: item.station))

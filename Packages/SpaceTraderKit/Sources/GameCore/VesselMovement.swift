@@ -54,6 +54,10 @@ struct VesselArrival {
     let market: MarketState
     let receipt: VoyageReceipt
     let delivered: FreightOffer?
+    /// Through freight due here and paid on its signed terms.
+    let deliveredThrough: [(job: Consignment, sale: CargoSale)]
+    /// Through freight due here that this warehouse cannot take.
+    let refusedThrough: [Consignment]
 
     init(_ journey: ActiveJourney, vessel: ShipState, market: MarketState, catalog: GameCatalog) throws {
         guard vessel.id == journey.ship, market.station == journey.destination,
@@ -70,6 +74,25 @@ struct VesselArrival {
         } else {
             delivered = nil
         }
+        // Signed through freight for this buyer settles after the direct job,
+        // each on its own frozen terms. Lots for other ports stay aboard.
+        var through: [(job: Consignment, sale: CargoSale)] = [], refused: [Consignment] = []
+        for item in ship.consignments where item.destination == journey.destination && journey.arrivesAt <= item.dueAt {
+            if let sale = try stock.receive(item, from: &ship, catalog: catalog) {
+                try receipt.recordThrough(sale, for: item)
+                ship.consignments.removeAll { $0.id == item.id }
+                through.append((item, sale))
+            } else {
+                refused.append(item)
+            }
+        }
+        deliveredThrough = through
+        refusedThrough = refused
+        // Signed lots for later buyers pass through this port untouched.
+        let onward = Set(ship.consignments.filter { $0.destination != journey.destination }.map(\.id))
+        receipt.recordOnward(ship.lots.reduce(into: [:]) { units, lot in
+            if let id = lot.consignment, onward.contains(id) { units[lot.commodity, default: 0] += lot.quantity }
+        })
         try ship.logArrival(receipt, volume: volume)
         receipt.inspection = .init(name: ship.displayName, registration: ship.registration,
                                    condition: ship.condition, wear: vessel.condition - ship.condition)

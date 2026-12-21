@@ -69,10 +69,16 @@ extension GameState {
                 throw CommandRejection(.cargoFull, reason)
             }
             guard orderSize <= available else {
-                throw CommandRejection(.cargoFull, "Free \(orderSize - available) hold units to load this order.")
+                throw CommandRejection(.cargoFull, "Free \(holdUnits(orderSize - available)) to load this order.")
             }
-        } else if ship.cargo[commodity, default: 0] < quantity {
-            throw CommandRejection(.insufficientCargo, "There are fewer items in the hold than this order needs.")
+        } else if ship.freeCargo[commodity, default: 0] < quantity {
+            let signed = ship.cargo[commodity, default: 0] - ship.freeCargo[commodity, default: 0]
+            let ports = Set(ship.consignments.filter { $0.offer.commodity == commodity }.map(\.destination))
+                .compactMap { catalog.stations[$0]?.displayName }.sorted()
+            let buyer = ports.isEmpty ? "for delivery" : "for " + ports.joined(separator: " and ")
+            throw CommandRejection(.insufficientCargo, signed >= quantity || ship.cargo[commodity, default: 0] >= quantity
+                ? "\(signed) aboard \(signed == 1 ? "is" : "are") signed \(buyer) and can’t be sold here."
+                : "There are fewer items in the hold than this order needs.")
         }
         let order = try book.order(side, commodity: commodity, quantity: quantity)
         switch side {
@@ -112,7 +118,7 @@ extension GameState {
         var lower = 0
         var upper = side == .buy
             ? min(book.listing.stock, catalog.availableVolume(on: ship, for: commodity) / item.cargoUnitsPerItem)
-            : min(book.warehouseRoom, ship.cargo[commodity, default: 0])
+            : min(book.warehouseRoom, ship.freeCargo[commodity, default: 0])
         while lower < upper {
             let count = lower + (upper - lower + 1) / 2
             if (try? orderQuote(side, commodity: commodity, quantity: count, station: station, ship: ship.id, catalog: catalog)) != nil {
@@ -132,7 +138,7 @@ extension GameState {
         guard let index = ledger.voyages.firstIndex(where: { $0.journey.ship == ship.id }),
               ledger.voyages[index].journey.destination == player.currentStation else { return }
         let arrival = ledger.voyages[index]
-        let count = min(quantity, arrival.remaining[id, default: 0])
+        let count = min(quantity, unsoldArrival(arrival, aboard: ship)[id, default: 0])
         guard count > 0 else { return }
         let basis = try ship.basis(of: id, quantity: count)
         var proceeds = 0, needed = count

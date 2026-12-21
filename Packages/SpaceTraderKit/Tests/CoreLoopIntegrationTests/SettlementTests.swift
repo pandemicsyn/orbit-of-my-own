@@ -113,7 +113,7 @@ struct SettlementTests {
         #expect(landed.settlement?.phase == .fitting)
         #expect(landed.settlement?.nextReview == flight.arrivesAt.addingDays(180))
         #expect(landed.settlement?.built?.credits == flight.manifest.contract?.payout(at: flight.arrivesAt))
-        #expect(landed.reservedSpace(for: .bearings, reservation: flight.manifest.contract, catalog: game.catalog) == 0)
+        #expect(landed.reservedSpace(for: .bearings, reservation: WarehouseHolds(flight.manifest.contract), catalog: game.catalog) == 0)
         #expect(game.state.withdrawn(plan.construction, catalog: game.catalog))
         #expect(!landed.accepts(plan.construction, commission: nil, catalog: game.catalog))
         #expect(try game.sleep(86400 * 300).state == game.state)

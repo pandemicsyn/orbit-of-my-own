@@ -1447,34 +1447,35 @@ extension SpaceTraderTests {
     }
 
     @Test @MainActor
-    func routeDeskOffersAnExplicitAlternativeAndSharesTheCaptainsLimits() throws {
+    func routeDeskOffersAnExplicitBackupOnTheFinalStopAndSharesTheCaptainsLimits() throws {
         let store = try firstWire()
         let original = store.state
-        var draft = try #require(RouteDraft(state: original, catalog: store.catalog, planner: store.transferPlanner))
-        #expect(draft.leg.policyName == "Conservative")
-        let options = draft.alternatives
+        let ship = try #require(original.player.boardedShip)
+        for (item, units) in ship.cargo where units > 0 {
+            try #require(store.send(.sell(commodity: item, quantity: units, station: try #require(original.player.currentStation),
+                                          ship: ship.id)).wasAccepted)
+        }
+        let load = try #require(store.forecasts.suggestions.spot.first)
+        #expect(store.proposeVoyage(PlannerIntent(load)) == nil)
+        try #require(store.editVoyage { try $0.updateFirst { $0.maximumSpend = 2_000; $0.fuelReserve = 2 } }.wasAccepted)
+        let draft = try #require(store.voyageDraft)
+        let options = store.forecasts.backups(draft)
         try #require(!options.isEmpty)
         for quote in options {
-            draft.setResponse(.adaptive(quote.load))
-            #expect(draft.issue == nil)
-            #expect(draft.alternateProjection?.net == quote.net)
-            #expect(draft.leg.maximumSpend >= (draft.alternateProjection?.spend ?? 0))
+            #expect(quote.net > 0 && quote.load.minimumNet == 1)
+            #expect(quote.load.destination != draft.destination || quote.load.purchase.item != draft.goods.first?.item)
+            var adaptive = draft
+            try adaptive.updateFirst { $0.response = .adaptive(quote.load) }
+            #expect(store.forecasts.itinerary(adaptive.itinerary).stops.first?.issue == nil)
         }
         let backup = try #require(options.last?.load)
-        let projection = try #require(draft.alternateProjection)
-        let alternate = try #require(draft.leg.alternative)
-        #expect(alternate.destination == backup.destination)
-        #expect(alternate.purchases.first?.unitCeiling == projection.purchases.first?.lastUnitPrice)
-        #expect(alternate.minimumSpotProceeds == projection.spotProceeds)
-        #expect(alternate.maximumSpend == draft.leg.maximumSpend)
-        #expect(alternate.fuelReserve == draft.leg.fuelReserve)
-        draft.setSpend(0)
-        #expect(draft.leg.alternative?.maximumSpend == 0)
-        #expect(draft.limitWarning != nil)
-        draft.setResponse(.flexible(days: 4))
-        #expect(draft.alternateProjection == nil)
-        #expect(draft.leg.alternative == nil)
-        #expect(store.state == original)
+        try #require(store.editVoyage { try $0.updateFirst { $0.response = .adaptive(backup) } }.wasAccepted)
+        let saved = try #require(store.voyageDraft)
+        #expect(saved.first?.response == .adaptive(backup))
+        #expect(saved.first?.maximumSpend == 2_000 && saved.fuelReserve == 2, "The backup shares the leg's cap and reserve")
+        try #require(store.editVoyage { try $0.updateFirst { $0.response = .flexible(days: 4) } }.wasAccepted)
+        #expect(store.voyageDraft?.first?.response == .flexible(days: 4))
+        #expect(store.state.board == original.board && store.state.orders == original.orders)
     }
 
     @Test @MainActor
@@ -2001,17 +2002,26 @@ extension SpaceTraderTests {
         #expect(before.orders.revision?.leg == approved)
         #expect(before.player == prior.state.player)
         #expect(!store.preview(.schedule(.route([approved]), ship: shipID)).result.wasAccepted)
-        var editor = try #require(RouteDraft(state: before, catalog: store.catalog, planner: store.transferPlanner))
-        editor.review(approved)
-        #expect(editor.projection != nil)
-        #expect(editor.leg.offer?.id == approved.offer?.id)
-        #expect(editor.leg.offer?.lane.payment == scenario.catalog.freightLanes[index].payment)
-        #expect(editor.leg.maximumSpend == approved.maximumSpend)
-        #expect(editor.leg.purchases == approved.purchases)
-        #expect(store.state == before)
-        #expect(store.send(.schedule(.route([editor.leg]), ship: shipID)).wasAccepted)
-        #expect(store.state.orders.active?.leg == editor.leg)
-        #expect(store.state.activeJourney?.manifest.contract == editor.leg.offer)
+        // The stopped leg returns to the shared plan on its own terms and
+        // limits. The new price is shown, never adopted without the captain.
+        #expect(store.reviewStoppedLeg(approved))
+        let draft = try #require(store.voyageDraft)
+        #expect(draft.first?.offer == approved.offer)
+        #expect(draft.first?.maximumSpend == approved.maximumSpend && draft.first?.purchases == approved.purchases)
+        let review = try #require(store.voyageReview())
+        guard case .changed? = review.jobs.first?.status else {
+            Issue.record("The repriced posting needs review")
+            return
+        }
+        let live = try #require(review.jobs.first?.live)
+        #expect(live.id == approved.offer?.id && live.lane.payment == scenario.catalog.freightLanes[index].payment)
+        #expect(throws: CommandRejection.self) { try store.planAuthorization(.approve(legs: 1)).get() }
+        #expect(store.state.player == before.player && store.state.orders == before.orders)
+        try #require(store.editVoyage { try $0.updateFirst { $0.offer = live } }.wasAccepted)
+        let approval = try store.planAuthorization(.approve(legs: 1)).get()
+        #expect(store.approvePlan(approval).wasAccepted)
+        #expect(store.state.orders.active?.leg?.offer == live && store.state.orders.active?.leg?.maximumSpend == approved.maximumSpend)
+        #expect(store.state.activeJourney?.manifest.contract == live)
     }
 
     @Test(arguments: CaptainOrigin.allCases)
@@ -2026,13 +2036,17 @@ extension SpaceTraderTests {
         #expect(store.send(.signLicense(license)).wasAccepted)
         let start = store.state
         let lead = try #require(start.firstDispatch(in: store.catalog))
-        let draft = try #require(RouteDraft(state: start, catalog: store.catalog, planner: store.transferPlanner))
-        #expect(draft.leg.offer == lead)
-        let quote = try #require(draft.projection)
-        #expect(quote.receipt.manifest.passenger == lead.lane.passenger)
-        #expect(quote.receipt.realizedNet > 0)
-        #expect(quote.spend <= start.player.credits)
-        #expect(store.state == start)
+        let suggested = try #require(store.forecasts.suggestions.lead)
+        #expect(suggested.offer == lead)
+        #expect(store.proposeVoyage(PlannerIntent(suggested)) == nil)
+        let draft = try #require(store.voyageDraft)
+        #expect(draft.first?.offer == lead)
+        let quote = try #require(store.voyageReview()?.quote.stops.first)
+        let projection = try #require(quote.projection)
+        #expect(projection.receipt.manifest.passenger == lead.lane.passenger)
+        #expect(projection.receipt.realizedNet > 0)
+        #expect((quote.limits?.spend ?? .max) <= start.player.credits)
+        #expect(store.state.player == start.player && store.state.board == start.board)
     }
 
     @Test @MainActor
@@ -2044,109 +2058,58 @@ extension SpaceTraderTests {
         let job = try #require(desk.jobs.first { $0.offer.lane.name == "Arcadia coolant" }?.best)
         var intent = PlannerIntent(job)
         intent.preferWindow = true
-        var draft = try #require(RouteDraft(state: start, catalog: store.catalog, planner: store.transferPlanner, intent: intent))
-        #expect(draft.leg.offer == job.offer)
-        #expect(draft.leg.purchases.first?.quantity == job.purchases.first?.quantity)
+        #expect(store.proposeVoyage(intent) == nil)
+        var draft = try #require(store.voyageDraft)
+        #expect(draft.first?.offer == job.offer)
+        #expect(draft.goods.first?.quantity == job.purchases.first?.quantity)
         #expect(draft.timing == .window)
-        #expect(draft.leg.departure == draft.window)
-        #expect(draft.issue != nil && draft.projection == nil)
-        draft.chooseDestination(mars)
-        #expect(draft.leg.offer == nil)
-        #expect(draft.projection != nil)
-        #expect(draft.leg.purchases.first?.item == water)
-        draft.setTiming(.delay)
-        draft.setSpotSale(true)
-        draft.setCeiling(35)
-        draft.setSpend(740)
-        draft.setFloor(135)
-        draft.setDelay(4)
-        draft.setBurn(.standard)
-        draft.setQuantity(6)
-        draft.setReserve(9)
-        #expect(draft.leg.departure == start.currentTime.addingDays(4))
-        #expect(draft.leg.maximumSpend == 740)
-        #expect(draft.leg.purchases.first?.unitCeiling == 35)
-        #expect(draft.leg.minimumSpotProceeds == 135)
-        let forecast = try #require(draft.projection)
-        draft.matchQuote()
-        #expect(draft.leg.purchases.first?.unitCeiling == forecast.purchases.first?.lastUnitPrice)
-        #expect(draft.leg.maximumSpend == forecast.spend)
-        #expect(draft.leg.minimumSpotProceeds == forecast.spotProceeds)
-        #expect(forecast.flight.projectedArrivalFuel >= draft.leg.fuelReserve)
-        #expect(store.state == start && store.lastResult == nil)
-    }
-
-    @Test @MainActor
-    func aJobKeepsItsSpareGoodsInJobsFlightAndOrdersAlike() throws {
-        let store = makeStore()
-        let start = store.state
-        let desk = FreightDesk(state: start, catalog: store.catalog, planner: store.transferPlanner,
-                               windows: false, profiles: [.economy])
-        let job = try #require(desk.jobs.first { $0.offer.lane.name == "Arcadia coolant" }?.best)
-        // A good bid is not permission to sell: the job plan keeps extras.
-        #expect(job.spareCargo == .keep)
-        #expect(job.forecast.manifest.plannedSale.keepsEverything)
-        let intent = PlannerIntent(job)
-        #expect(intent.sale == .keep)
-        let flight = store.forecasts.flight(purchase: nil, cabin: nil, sale: intent.sale, preview: store.preview)
-        #expect(flight.disposition(offer: job.offer) == .keep)
-        #expect(flight.disposition(offer: nil) == .keep)
-        // A manual Flight plan matches Orders: goods already aboard stay
-        // unless named, and a bare purchase offers exactly what it buys.
-        let manual = store.forecasts.flight(purchase: nil, cabin: nil, preview: store.preview)
-        #expect(manual.disposition(offer: job.offer) == .keep)
-        #expect(manual.disposition(offer: nil) == .keep)
-        let ship = try #require(start.player.activeShip), port = try #require(start.player.currentStation)
-        let buying = store.forecasts.flight(purchase: .buy(commodity: water, quantity: 3, station: port, ship: ship),
-                                            cabin: nil, preview: store.preview)
-        #expect(buying.disposition(offer: nil) == .sellUnits(CargoDisposal(selling: [water: 3])))
-        #expect(buying.disposition(offer: job.offer) == .keep)
-        var bare = PlannerIntent(destination: mars)
-        bare.purchase = nil
-        let orders = try #require(RouteDraft(state: start, catalog: store.catalog, planner: store.transferPlanner, intent: bare))
-        #expect(orders.leg.spareCargo == .keep && orders.saleSummary == "Keep extras")
-        // Flight departs with the units its forecast sells: a plan's sale of
-        // goods that are not aboard launches as keep, never as a stale sale.
-        let stale = store.forecasts.flight(purchase: nil, cabin: nil,
-                                           sale: .sellUnits(CargoDisposal(selling: [water: 99])), preview: store.preview)
-        let route = try #require(stale.quote(mars, .economy, at: nil))
-        let shown = try #require(stale.forecast(route, offer: nil))
-        #expect(stale.departure(route, offer: nil) == .selling(shown.manifest.plannedSale))
-        #expect(shown.manifest.plannedSale[water] <= start.player.boardedShip?.cargo[water] ?? 0)
-        let launch = store.preview(.departVoyage(VoyageSelection(destination: mars, burn: .economy,
-                                                                 spareCargo: stale.departure(route, offer: nil),
-                                                                 maximumFuelCost: 10_000), ship: ship))
-        #expect(launch.result.wasAccepted)
-        #expect(launch.state.activeJourney?.manifest.plannedSale == shown.manifest.plannedSale)
-        let draft = try #require(RouteDraft(state: start, catalog: store.catalog, planner: store.transferPlanner, intent: intent))
-        #expect(draft.leg.spareCargo == .keep && draft.leg.minimumSpotProceeds == nil)
-        #expect(draft.saleSummary == "Keep extras")
-        #expect(store.state == start && store.lastResult == nil)
+        let window = try #require(store.voyageReview()?.quote.stops.first)
+        #expect(!window.departsNow, "A window departure is approved, not flown now")
+        // Every limit the captain sets stays with the leg.
+        let delay = start.currentTime.addingDays(4)
+        let edited = store.editVoyage { draft in
+            try draft.setTiming(.at(delay))
+            try draft.updateFirst { leg in
+                leg.burn = .standard
+                leg.fuelReserve = 9
+                leg.maximumSpend = 740
+                leg.purchases[0].unitCeiling = 35
+                leg.minimumSpotProceeds = 135
+            }
+        }
+        try #require(edited.wasAccepted)
+        draft = try #require(store.voyageDraft)
+        #expect(draft.timing == .at(delay) && draft.burn == .standard && draft.fuelReserve == 9)
+        #expect(draft.first?.maximumSpend == 740 && draft.goods.first?.unitCeiling == 35)
+        #expect(draft.first?.minimumSpotProceeds == 135)
+        let delayed = try #require(store.voyageReview()?.quote.stops.first)
+        #expect(delayed.departure == delay)
+        // Following the quote again clears only the cap.
+        try #require(store.editVoyage { try $0.updateFirst { $0.maximumSpend = nil } }.wasAccepted)
+        let follows = try #require(store.voyageReview()?.quote.stops.first?.limits)
+        #expect(follows.followsQuote && store.voyageDraft?.goods.first?.unitCeiling == 35)
+        #expect(store.state.player == start.player && store.state.board == start.board)
     }
 
     @Test @MainActor
     func threeLegDraftProposesContinuationsAndUndoRestoresExactTerms() throws {
         let store = makeStore()
         let initial = store.state
-        let one = try #require(RouteDraft(state: initial, catalog: store.catalog, planner: store.transferPlanner))
-        var route = OrderRoute(current: one)
-        let original = route.instruction
-        route.add()
-        #expect(route.current.start == one.projection?.arrival)
-        #expect(route.rows.count == 2)
-        #expect(route.current.leg.origin == one.leg.destination)
-        route.add()
-        #expect(route.rows.count == 3)
-        #expect(!route.canAdd)
-        #expect(route.duration == (route.current.projection?.flight.arrivesAt.elapsedSeconds ?? 0) - initial.currentTime.elapsedSeconds)
-        #expect(route.rate == Double(route.net) * 86_400 / Double(route.duration))
-        let proposed = store.preview(.schedule(route.instruction, ship: shipID))
+        let one = try planSuggestedRoute(store, legs: 1)
+        let draft = try planSuggestedRoute(store, legs: 3)
+        #expect(draft.stops.count == 3 && draft.stops.first == one.stops.first)
+        let quote = try #require(store.voyageReview()?.quote)
+        #expect(quote.issue == nil && quote.stops.allSatisfy { $0.projection != nil })
+        #expect(quote.stops[1].projection?.start == quote.stops[0].projection?.arrival.currentTime)
+        let proposed = store.preview(.approveVoyagePlan(ship: shipID, legs: 3, revision: draft.revision))
         #expect(proposed.result.wasAccepted)
-        #expect(store.state == initial)
-        route.remove()
-        route.remove()
-        #expect(route.instruction == original)
-        #expect(store.state == initial)
+        #expect(store.state.player == initial.player && store.state.orders == initial.orders)
+        let catalog = store.catalog, state = store.state
+        let edited = store.editVoyage { draft in
+            for key in draft.stops.dropFirst().map(\.key).reversed() { _ = try draft.removeStop(key, state, catalog) }
+        }
+        try #require(edited.wasAccepted)
+        #expect(store.voyageDraft?.stops == one.stops, "Removing the continuations restores the first leg's exact terms")
     }
 
     @Test @MainActor
@@ -2347,49 +2310,46 @@ struct CabinPlanningTests {
         let party = try #require(flight.cabin)
         let plan = PlannerIntent(flight)
         #expect(plan.boardingTime == party.nextShift)
-        var draft = try #require(RouteDraft(state: initial, catalog: store.catalog, planner: store.transferPlanner, intent: plan))
-        #expect(draft.timing == .shift && draft.leg == ScheduledLeg(plan: flight))
-        #expect(draft.projection?.receipt.passengerFare == flight.forecast.manifest.passengers?.payout)
-        #expect(draft.projection?.net == flight.forecast.net)
-        #expect(draft.availableTimings == [.now, .shift])
-        draft.setTiming(.now)
-        #expect(draft.issue != nil && draft.projection == nil)
-        draft.setTiming(.shift)
-        #expect(draft.issue == nil && draft.projection != nil)
-        draft.chooseItem(nil)
-        #expect(draft.leg.cabin == nil && draft.timing == .now)
-        #expect(!draft.availableTimings.contains(.shift))
-        draft.use(flight)
-        #expect(draft.leg.cabin == party && draft.timing == .shift)
-        draft.chooseDestination(party.destination)
-        #expect(draft.leg.cabin == nil && draft.timing == .now)
-        #expect(store.state == initial)
+        #expect(store.proposeVoyage(plan) == nil)
+        let draft = try #require(store.voyageDraft)
+        #expect(draft.timing == .at(party.nextShift) && draft.firstLegCabin == party)
+        let quote = try #require(store.voyageReview()?.quote.stops.first?.projection)
+        #expect(quote.receipt.passengerFare == flight.forecast.manifest.passengers?.payout)
+        #expect(quote.net == flight.forecast.net)
+        try #require(store.editVoyage { try $0.setTiming(.now) }.wasAccepted)
+        #expect(store.voyageReview()?.blocked == true, "The group isn't ready to board now")
+        #expect(store.voyageDraft?.firstLegCabin == party, "A timing change never drops the group")
+        try #require(store.editVoyage { try $0.setTiming(.at(party.nextShift)) }.wasAccepted)
+        #expect(store.voyageReview()?.blocked == false)
+        try #require(store.editVoyage { try $0.updateFirst { $0.cabin = nil } }.wasAccepted)
+        #expect(store.voyageDraft?.firstLegCabin == nil && store.voyageDraft?.timing == .at(party.nextShift))
+        #expect(store.proposeVoyage(plan) == nil)
+        #expect(store.voyageDraft?.firstLegCabin == party)
+        #expect(store.state.player == initial.player && store.state.board == initial.board)
     }
 
     @Test func threeCabinLegsKeepTheirOwnGroupsAndSpendLimits() throws {
         let (store, board) = try desk()
         let before = store.state
-        let plan = try #require(board.departures.compactMap(\.now).first)
-        let one = try #require(RouteDraft(state: before, catalog: store.catalog, planner: store.transferPlanner, intent: PlannerIntent(plan)))
-        var route = OrderRoute(current: one)
-        route.add()
-        route.add()
-        #expect(route.rows.count == 3)
-        #expect(route.rows.allSatisfy { $0.leg.cabin != nil && $0.projection?.spend == $0.leg.maximumSpend })
-        #expect(route.rows.first?.leg.cabin == plan.cabin)
+        let draft = try planSuggestedRoute(store, legs: 3, cabins: true)
+        let first = try #require(draft.firstLegCabin)
+        #expect(draft.cabins.count == 3)
+        #expect(board.departures.compactMap(\.now).contains { $0.cabin == first })
+        let review = try #require(store.voyageReview())
+        #expect(review.quote.stops.allSatisfy { ($0.limits?.spend ?? 0) <= ($0.limits?.maximumSpend ?? 0) })
         let id = try #require(before.player.activeShip)
-        let proposed = store.preview(.schedule(route.instruction, ship: id))
-        #expect(proposed.result.wasAccepted && store.state == before)
-        #expect(proposed.state.activeJourney?.manifest.passengers?.booking == plan.cabin)
+        let proposed = store.preview(.approveVoyagePlan(ship: id, legs: 3, revision: draft.revision))
+        #expect(proposed.result.wasAccepted && store.state.player == before.player)
+        #expect(proposed.state.activeJourney?.manifest.passengers?.booking == first)
         let readout = MenuBarReadout(state: proposed.state, catalog: store.catalog)
-        #expect(readout.heading == plan.cabin?.seatLabel && readout.inSpace)
-        let finish = try #require(route.current.projection?.flight.arrivesAt)
-        #expect(store.send(.schedule(route.instruction, ship: id)).wasAccepted)
-        #expect(store.send(.advanceTime(to: finish)).wasAccepted)
+        #expect(readout.heading == first.seatLabel && readout.inSpace)
+        let finish = try #require(review.quote.stops.last?.projection)
+        #expect(store.approvePlan(try store.planAuthorization(.approve(legs: 3)).get()).wasAccepted)
+        #expect(store.send(.advanceTime(to: finish.flight.arrivesAt)).wasAccepted)
         #expect(store.state.orders.active == nil && store.state.isPaused)
         #expect(store.state.ledger.paidTrips == 3)
-        #expect(store.state.ledger.passengersCarried == route.rows.compactMap(\.leg.cabin?.seats).reduce(0, +))
-        #expect(store.state.player.credits == route.current.projection?.arrival.player.credits)
+        #expect(store.state.ledger.passengersCarried == draft.cabins.map(\.seats).reduce(0, +))
+        #expect(store.state.player.credits == finish.arrival.player.credits)
     }
 
     @Test func passengerDisembarkationAppearsInTheColdStartRecap() throws {
@@ -2473,94 +2433,5 @@ extension SpaceTraderTests {
         let relaunched = GameStore(scenario: GameContent.coreLoop, repository: MemoryRepository(loadResult: .loaded(saved)),
                                    clock: FixedClock(now: 50))
         try holdsBack(relaunched)
-    }
-
-    @Test @MainActor
-    func flightDepartsWithTheSaleItShowsAfterTheLoadOrJobChanges() throws {
-        let store = makeStore()
-        let start = store.state
-        let ship = try #require(start.player.activeShip), port = try #require(start.player.currentStation)
-        let aboard = start.player.boardedShip?.cargo[water] ?? 0
-        let plan = try #require(store.forecasts.buyers(for: water, buying: 1).first)
-        let intent = PlannerIntent(plan)
-        let units = try #require(intent.sale?.units)
-        #expect(units[water] == plan.plannedSale[water] && intent.purchase?.quantity == 1)
-        let buy = GameCommand.buy(commodity: water, quantity: 1, station: port, ship: ship)
-        let loaded = store.forecasts.flight(purchase: buy, cabin: nil, sale: intent.sale, preview: store.preview)
-        let route = try #require(loaded.quote(plan.destination, plan.forecast.quote.burnProfile, at: nil))
-        #expect(loaded.forecast(route, offer: nil)?.manifest.plannedSale == units)
-        #expect(loaded.departure(route, offer: nil) == .sellUnits(units))
-
-        // Remove the proposed load: Flight shows and launches only the water
-        // still aboard, never the plan's larger sale.
-        let cleared = store.forecasts.flight(purchase: nil, cabin: nil, sale: intent.sale, preview: store.preview)
-        let bare = try #require(cleared.quote(plan.destination, plan.forecast.quote.burnProfile, at: nil))
-        let shown = try #require(cleared.forecast(bare, offer: nil))
-        #expect(shown.manifest.plannedSale[water] <= aboard && shown.manifest.plannedSale[water] < units[water])
-        let launch = store.preview(.departVoyage(VoyageSelection(destination: plan.destination, burn: bare.burnProfile,
-                                                                 spareCargo: cleared.departure(bare, offer: nil),
-                                                                 maximumFuelCost: 10_000), ship: ship))
-        #expect(launch.result.wasAccepted)
-        #expect(launch.state.activeJourney?.manifest.plannedSale == shown.manifest.plannedSale)
-
-        // Pick a water job in Flight: its units are signed work, and only the
-        // spare water left after it can be in the sale.
-        if let job = start.board.offers.first(where: { $0.commodity == water && $0.origin == port }) {
-            let missing = job.quantity - aboard
-            let carry = missing > 0 ? GameCommand.buy(commodity: water, quantity: missing, station: port, ship: ship) : nil
-            let signed = store.forecasts.flight(purchase: carry, cabin: nil, sale: intent.sale, preview: store.preview)
-            try #require(signed.loaded != nil)
-            let trip = try #require(signed.quote(job.destination, .economy, at: nil))
-            let forecast = try #require(signed.forecast(trip, offer: job))
-            let spare = try #require(signed.loaded?.player.boardedShip?.cargo[water]) - job.quantity
-            #expect(forecast.manifest.plannedSale[water] <= min(spare, units[water]))
-            #expect(signed.departure(trip, offer: job) == .selling(forecast.manifest.plannedSale))
-            #expect(forecast.manifest.forecastSales.filter { $0.kind == .contract }.count == 1)
-        } else {
-            Issue.record("The opening board needs a water job from this port")
-        }
-        #expect(store.state == start && store.lastResult == nil)
-    }
-
-    @Test @MainActor
-    func anOrderSellsOnlyTheGoodsTheCaptainChose() throws {
-        let store = GameStore(scenario: GameContent.coreLoop, repository: nil, clock: FixedClock(now: 0))
-        let start = store.state
-        var draft = try #require(RouteDraft(state: start, catalog: store.catalog, planner: store.transferPlanner))
-        draft.chooseItem(water)
-        let held = draft.ship.cargo
-        // A spot purchase offers only what is bought for it. Cargo already
-        // aboard stays unless the captain selects it, whatever its price.
-        #expect(draft.leg.saleUnits == CargoDisposal(selling: [water: 1]))
-        #expect(draft.leg.minimumSpotProceeds != nil)
-        let other = try #require(draft.freeCargo.keys.sorted { $0.rawValue < $1.rawValue }.first { $0 != water && held[$0, default: 0] > 0 })
-        draft.setSale(other, units: 1)
-        #expect(draft.leg.saleUnits?[other] == 1)
-        #expect(draft.leg.minimumSpotProceeds != nil)
-        draft.setSale(other, units: 999)
-        #expect(draft.leg.saleUnits?[other] == draft.freeCargo[other])
-        // Loading more, a new burn or new timing never enlarges a chosen sale.
-        draft.setQuantity(2)
-        draft.setBurn(.standard)
-        draft.setTiming(.window)
-        #expect(draft.leg.saleUnits?[other] == draft.freeCargo[other])
-        draft.setTiming(.now)
-        #expect(draft.leg.saleUnits?[other] == draft.freeCargo[other])
-        #expect(draft.leg.saleUnits?[water] == 1)
-        #expect(draft.saleSummary.hasPrefix("Sell "))
-        let route = OrderRoute(current: draft)
-        let accounts = try #require(route.accounts)
-        let projection = try #require(draft.projection)
-        #expect(accounts.stops.count == 1)
-        #expect(accounts.profit == projection.net)
-        #expect(accounts.cashAfter == projection.arrival.player.credits)
-        #expect(projection.arrival.player.boardedShip?.cargo[other, default: 0] == 0)
-        let id = try #require(start.player.activeShip)
-        let proposed = store.preview(.schedule(route.instruction, ship: id))
-        #expect(proposed.result.wasAccepted)
-        draft.setSpotSale(false)
-        #expect(draft.leg.minimumSpotProceeds == nil && draft.leg.saleUnits == nil && draft.leg.spareCargo == .keep)
-        #expect(draft.saleSummary == "Keep extras")
-        #expect(store.state == start)
     }
 }

@@ -46,7 +46,7 @@ public extension GameTransferPlanner {
             throw CommandRejection(.wrongStation, "Board a ship at the pickup port.")
         }
         var loaded = state
-        let missing = max(0, offer.quantity - ship.cargo[offer.commodity, default: 0])
+        let missing = max(0, offer.quantity - ship.freeCargo[offer.commodity, default: 0])
         let purchase = missing > 0
             ? try loaded.clear(.buy, offer.commodity, missing, at: offer.origin, ship: ship.id, catalog: catalog)
             : nil
@@ -112,7 +112,7 @@ public extension GameState {
         }
         var disposition = spareCargo
         if let goods, let ship = loaded.player.boardedShip {
-            var spare = ship.cargo
+            var spare = ship.freeCargo
             if let offer { spare[offer.commodity, default: 0] -= offer.quantity }
             disposition = .selling(.all(of: goods, in: spare.filter { $0.value > 0 }))
         }
@@ -167,7 +167,7 @@ public struct FreightDesk: Sendable {
     public var jobs: [JobPreview] {
         guard let port = state.player.currentStation, let ship = state.player.boardedShip else { return [] }
         return state.board.offers.compactMap { offer in
-            let missing = max(0, offer.quantity - ship.cargo[offer.commodity, default: 0])
+            let missing = max(0, offer.quantity - ship.freeCargo[offer.commodity, default: 0])
             guard offer.origin == port, offer.isOpen(at: state.currentTime),
                   catalog.canHaul(offer.lane, on: ship),
                   let market = try? state.pricing(at: port, for: offer.commodity, catalog: catalog),
@@ -269,11 +269,11 @@ public struct FreightDesk: Sendable {
                     }
                 }
                 // Spare goods of other kinds stay aboard by design. Resize
-                // only when the buyer cannot absorb this good.
-                if let forecast = plan?.forecast,
-                   forecast.manifest.plannedSale[good] < ship.cargo[good, default: 0] + count {
+                // only when the buyer cannot absorb this good's free units.
+                let free = ship.freeCargo[good, default: 0]
+                if let forecast = plan?.forecast, forecast.manifest.plannedSale[good] < free + count {
                     let accepted = forecast.manifest.plannedSale[good]
-                    count = accepted - ship.cargo[good, default: 0]
+                    count = accepted - free
                     guard count > 0 else { continue }
                     plan = priced(count)
                 }
@@ -323,8 +323,9 @@ public struct FreightDesk: Sendable {
         // rules out buying more, but we can still find another bidder
         // for the existing lots. The plan names every unit aboard; the
         // captain can keep some in Orders or at arrival.
-        if !ship.lots.isEmpty {
-            let aboard = Set(ship.cargo.keys)
+        if !ship.freeCargo.isEmpty {
+            // Free goods only; signed freight is never offered for sale.
+            let aboard = Set(ship.freeCargo.keys)
             var arrivals: [SpotArrival: MarketState]?
             for flight in flights {
                 guard let plan = try? state.loadPlan(for: flight, buying: [:], catalog: catalog, planner: planner,

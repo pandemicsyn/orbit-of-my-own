@@ -35,7 +35,7 @@ func checkedCredits(_ amount: Int128) throws -> Int {
 public struct MarketPricing: Sendable {
     public let rule: MarketRule
     public let listing: MarketListing
-    public let warehouseRoom: Int
+    public internal(set) var warehouseRoom: Int
     public var ask: Int? { listing.stock > 0 ? try? price(stock: listing.stock, side: .buy) : nil }
     public var bid: Int? { warehouseRoom > 0 ? try? price(stock: listing.stock, side: .sell) : nil }
     public var pressureMilliPerDay: Int { rule.productionMilliPerDay - rule.consumptionMilliPerDay }
@@ -161,8 +161,10 @@ public extension GameState {
         guard market.station == station, definition.id == station else {
             throw CommandRejection(.invalidState, "Invalid station identifier.")
         }
-        return try market.pricing(for: commodity, at: currentTime, catalog: catalog,
-                                  events: liveEvents, reservation: activeJourney?.manifest.contract)
+        // Space signed for another delivery is not for sale, even to the
+        // captain who signed it. Bids and order limits use the free room.
+        return try market.pricing(for: commodity, at: currentTime, catalog: catalog, events: liveEvents, reservation: warehouseHolds)
+            .holding(throughFreightHolds.reserved(for: commodity, at: station, catalog: catalog))
     }
 }
 
@@ -170,8 +172,22 @@ typealias StockSample = (GameTime, CommodityID, MarketListing) -> Void
 
 extension MarketState {
     func advanced(
-        to time: GameTime, catalog: GameCatalog, reservation: FreightOffer? = nil, events: [WorldEvent] = [],
+        to time: GameTime, catalog: GameCatalog, reservation: WarehouseHolds = nil, events: [WorldEvent] = [],
         sample: StockSample? = nil
+    ) throws -> MarketState {
+        // Signed space is released exactly at its expiry, on every path.
+        var market = self
+        while let expiry = reservation.nextExpiry(after: market.lastUpdatedAt, before: time) {
+            market = try market.advancedHolding(to: expiry, catalog: catalog, reservation: reservation.active(through: expiry),
+                                                events: events, sample: sample)
+        }
+        return try market.advancedHolding(to: time, catalog: catalog, reservation: reservation.active(through: time),
+                                          events: events, sample: sample)
+    }
+
+    private func advancedHolding(
+        to time: GameTime, catalog: GameCatalog, reservation: WarehouseHolds, events: [WorldEvent],
+        sample: StockSample?
     ) throws -> MarketState {
         // A shift changes after the old day's receipts have cleared. A
         // projected quote and a long offline interval cross the same dates.
@@ -191,7 +207,7 @@ extension MarketState {
         return try market.integrating(to: time, catalog: catalog, reservation: reservation, events: events, sample: sample)
     }
 
-    private func integrating(to time: GameTime, catalog: GameCatalog, reservation: FreightOffer?,
+    private func integrating(to time: GameTime, catalog: GameCatalog, reservation: WarehouseHolds,
                              events: [WorldEvent], sample: StockSample?) throws -> MarketState {
         guard lastUpdatedAt >= .zero, time >= lastUpdatedAt,
               let definition = catalog.stations[station], definition.id == station,
@@ -219,9 +235,7 @@ extension MarketState {
         return copy
     }
 
-    func reservedSpace(for item: CommodityID, reservation: FreightOffer?, catalog: GameCatalog) -> Int {
-        guard let offer = reservation, offer.destination == station, offer.commodity == item,
-              catalog.project(for: offer) == nil, catalog.construction(for: offer.lane) == nil else { return 0 }
-        return offer.quantity
+    func reservedSpace(for item: CommodityID, reservation: WarehouseHolds, catalog: GameCatalog) -> Int {
+        reservation.reserved(for: item, at: station, catalog: catalog)
     }
 }

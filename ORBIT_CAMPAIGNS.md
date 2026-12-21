@@ -80,13 +80,13 @@ The [site catalog](Packages/SpaceTraderKit/Sources/GameContent/Industries.swift)
 
 ## Orders during a disruption
 
-Use **Orders → Route → If the market changes**. Each leg has its own permission. The game checks the live quote before paying for any cargo or fuel.
+Open **Orders → Route**, edit a stop and look for **If terms fail under orders**. Each leg has its own permission. The game checks the live quote before paying for cargo or fuel.
 
 | Choice | What the captain approves |
 | --- | --- |
 | Conservative | Stop and report when the approved departure or sale cannot proceed. Keep unsold cargo aboard. |
 | Flexible | Retry daily for 1–30 days per wait. Respect the original departure cutoff. Withdrawn jobs stop. A signed delivery pays once while an extra spot load waits for a buyer. |
-| Adaptive | Try one explicitly named spot load if the primary departure fails. Use the same burn, fuel reserve and total cap. Require the backup’s own unit ceiling, sale floor and minimum net. Start empty with no passenger commitment. Only a final leg can divert to a different destination. |
+| Adaptive | Try one explicitly named spot load if the primary departure fails. Use the same burn, fuel reserve and total cap. Require the backup’s own unit ceiling, sale floor and minimum net. Start empty with no passenger commitment. Only the final leg of a [saved plan](VOYAGE_MANIFESTS.md) can use a backup. |
 
 Later legs keep their dates. If a delay makes one impossible, the captain gets a report. A failed route returns to ordinary dock time, including remaining wall time while away. Reviewing a stopped launch never restarts it. Completing an itinerary and concluding a limit buy still pause for handoff. **Pause** freezes the universe across quit and relaunch.
 
