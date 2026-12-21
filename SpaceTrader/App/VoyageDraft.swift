@@ -789,6 +789,15 @@ struct VoyageProposer {
         if plan.destination == target { return mergeFirst(request, into: plan, target: target) }
         if !authored {
             // A route with no work is the captain's settings: they carry over.
+            // A pure resale (no job, guest or purchase) is only its sale: one
+            // that differs from the captain's own sale there asks first, never
+            // replacing or dropping it silently. Work carries the captain's
+            // sale over as set.
+            if request.job == nil, request.cabin == nil, request.purchase == nil,
+               let sale = request.sale, let first = plan.first, first.spareCargo != nil || first.minimumSpotProceeds != nil,
+               first.disposition != sale {
+                return .choose(choice(.suggestion, request, target, plan, reason: suggestionReason(request, plan, target: target)))
+            }
             return fresh(request, settings: plan, keepTiming: true).map(VoyageProposal.applied) ?? .unchanged
         }
         if plan.ports.dropFirst().contains(target) { return mergeLater(request, into: plan, target: target) }
@@ -819,7 +828,7 @@ struct VoyageProposer {
         // never rewrites the planned leg.
         if request.job == nil, request.cabin == nil, request.purchase == nil, let sale = request.sale,
            request.burn != first.burn || sale != first.disposition {
-            return .choose(choice(.suggestion, request, target, plan, reason: suggestionReason(request, plan)))
+            return .choose(choice(.suggestion, request, target, plan, reason: suggestionReason(request, plan, target: target)))
         }
         if let job = request.job, plan.jobs.contains(where: { $0.id == job.id }), request.cabin == nil, request.purchase == nil {
             return .unchanged
@@ -867,6 +876,25 @@ struct VoyageProposer {
                     if let job = request.job, !stop.through.contains(where: { $0.id == job.id }) { stop.through.append(job) }
                 }
                 try next.plan(request.purchase, for: request.job, held: held)
+            }
+            // The quoted sale goes to that later stop exactly, floored at
+            // the plan's own quote there. A different sale the captain set
+            // on that stop is never replaced or widened: they choose.
+            // An earlier stop's sale may take those goods first: the quote
+            // can't promise them there. Work still merges, with that stop's
+            // own sale as set; a pure resale has nothing else, so it asks.
+            if let sale = request.sale, sale != .keep, let index = next.stops.indices.dropFirst().first(where: { next.stops[$0].port == target }) {
+                let stop = next.stops[index]
+                let open = stop.spareCargo == nil && stop.minimumSpotProceeds == nil
+                let earlier = next.stops[..<index].contains { Self.sellsFirst($0, of: sale) }
+                if open, !earlier {
+                    try next.authorizeSale(stop.key, units: sale.units, quote: quote)
+                } else if (!open && stop.disposition != sale) || (open && earlier), request.job == nil, request.cabin == nil {
+                    // A resale, bought here or already aboard: its sale is
+                    // the point, so it asks rather than merge without it.
+                    return .choose(choice(.laterStop, request, target, plan,
+                                          reason: laterSaleReason(sale, at: stop, earlierSale: earlier && open)))
+                }
             }
             if let stop = next.first, let why = manifestConflict(stop, from: port) {
                 return .choose(refusal(request, onto: plan, reason: why + " Nothing was added."))
@@ -926,6 +954,18 @@ struct VoyageProposer {
             let bought = stop.purchases.first { $0.item == purchase.commodity }?.quantity ?? purchase.quantity
             let units = request.sale?.units ?? CargoDisposal(selling: [purchase.commodity: bought])
             try draft.authorizeSale(key, units: units, quote: quote)
+        }
+        // A recommendation names its sale: Keep all, every free unit, or the
+        // exact units it quoted. A stop with no sale of the captain's takes
+        // exactly that, floored at today's quote for those units, never
+        // widened or cleared. A sale the captain set on the stop stays;
+        // a suggestion that would change it asks first (see `propose`).
+        if let sale = request.sale, let stop = draft.stop(key), stop.spareCargo == nil, stop.minimumSpotProceeds == nil {
+            switch sale {
+            case .keep: break // A stop with no sale and no floor keeps all already.
+            case .sell: try draft.authorizeSale(key, units: nil, quote: quote)
+            case .sellUnits(let units): try draft.authorizeSale(key, units: units, quote: quote)
+            }
         }
         if let boarding = request.boardingTime, request.cabin != nil, draft.timing == .now {
             try draft.setTiming(.at(boarding))
@@ -1035,18 +1075,19 @@ struct VoyageProposer {
     /// `plan` does, named with what it costs.
     private func signedLosses(_ next: VoyageDraft, against plan: VoyageDraft) -> [String] {
         guard let signed = state.player.ownedShips[ship]?.consignments, !signed.isEmpty else { return [] }
-        func delivered(_ draft: VoyageDraft) -> Set<String> {
-            Set(state.itineraryQuote(draft.itinerary, catalog: catalog, planner: planner).commitments
-                .filter { $0.isDelivered && $0.issue == nil }.map(\.offer.id))
-        }
-        let before = delivered(plan), after = delivered(next)
+        let before = deliveredOnTime(plan), after = deliveredOnTime(next)
         return signed.filter { before.contains($0.offer.id) && !after.contains($0.offer.id) }.map { item in
             let port = catalog.portName(item.destination)
             let job = "\(item.offer.lane.name) (\(item.offer.quantity) × \(catalog.good(item.offer.commodity).lowercased()))"
             return next.ports.contains(item.destination)
-                ? "Reaches \(port) after signed \(job) is due by \(GameTimeText.stamp(item.dueAt)). It stays signed aboard and earns nothing on this plan."
+                ? "Reaches \(port) too late for signed \(job), due by \(GameTimeText.stamp(item.dueAt)). It stays signed aboard and earns nothing on this plan."
                 : "Skips \(port). Signed \(job) remains due there by \(GameTimeText.stamp(item.dueAt)) and stays aboard."
         }
+    }
+
+    /// Signed postings this plan's own quote delivers on time, by id.
+    private func deliveredOnTime(_ draft: VoyageDraft) -> Set<String> {
+        Set(quote(draft.itinerary).commitments.filter { $0.isDelivered && $0.issue == nil }.map(\.offer.id))
     }
 
     // MARK: Choices
@@ -1073,7 +1114,7 @@ struct VoyageProposer {
             outcomes.append((.adoptBurn, adoptBurn(request, plan)))
             outcomes.append((.replace, replace(request, kind, plan)))
         case .suggestion:
-            outcomes.append((.adoptSuggestion, adoptSuggestion(request, plan)))
+            outcomes.append((.adoptSuggestion, plan.destination == target ? adoptSuggestion(request, plan) : freshSuggestion(request, plan)))
         case .newTerms:
             outcomes.append((.useNewTerms, useNewTerms(request, plan)))
         case .refused:
@@ -1139,6 +1180,11 @@ struct VoyageProposer {
         if plan.ports.last == target {
             return .unavailable("\(catalog.portName(target)) is already the last stop.")
         }
+        // A resale can't promise goods an earlier stop's sale may take.
+        if let sale = request.sale, sale != .keep, request.job == nil, request.cabin == nil,
+           plan.stops.contains(where: { Self.sellsFirst($0, of: sale) }) {
+            return .unavailable("An earlier stop sells cargo first, so this quote’s sale at \(catalog.portName(target)) can’t be promised after it. Set that stop’s sale in the plan instead.")
+        }
         var next = plan
         do {
             try next.keepingAllowedBackups { next in
@@ -1149,6 +1195,13 @@ struct VoyageProposer {
                     }
                 }
                 try next.plan(request.purchase, for: request.job, held: held)
+            }
+            // The new last stop takes the quoted sale exactly, floored at
+            // the plan's own quote there.
+            // Unless an earlier stop's sale may take those goods first.
+            if let sale = request.sale, sale != .keep, let key = next.stops.last?.key,
+               !next.stops.dropLast().contains(where: { Self.sellsFirst($0, of: sale) }) {
+                try next.authorizeSale(key, units: sale.units, quote: quote)
             }
         } catch let rejection as CommandRejection {
             return .unavailable(rejection.message)
@@ -1308,7 +1361,46 @@ struct VoyageProposer {
         } catch {
             return .unavailable("This suggestion can’t be planned.")
         }
-        return .plan(next.itinerary, removes: plan.backupsLost(in: next, catalog))
+        // A slower burn may break a party's connection or make signed
+        // freight late at this stop or a later one: named, or refused.
+        return checked(next, against: plan, RouteEdit())
+    }
+
+    /// An earlier stop whose sale may take goods this sale names: every
+    /// free unit, or units of the same goods.
+    static func sellsFirst(_ stop: ItineraryStop, of sale: SpareCargoDisposition) -> Bool {
+        guard stop.minimumSpotProceeds != nil else { return false }
+        guard let earlier = stop.saleUnits, let quoted = sale.units else { return true }
+        return !Set(earlier.units.filter { $0.value > 0 }.keys).isDisjoint(with: quoted.units.filter { $0.value > 0 }.keys)
+    }
+
+    /// Why a quoted sale isn't added to a later stop that has its own.
+    private func laterSaleReason(_ sale: SpareCargoDisposition, at stop: ItineraryStop, earlierSale: Bool) -> String {
+        let at = catalog.portName(stop.port)
+        let quoted = sale.units.map { units in
+            units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
+        } ?? "every free unit"
+        let own = earlierSale
+            ? "an earlier stop sells cargo first, so these goods may be gone by then."
+            : "your own sale there: " + (stop.saleSummary(catalog).components(separatedBy: ". ").first ?? "") + "."
+        let options = earlierSale
+            ? "Keep leaves your plan as it is. Flying \(at) first or replacing the plan takes this quote’s sale."
+            : "Keep leaves your plan as it is. Flying \(at) first keeps that stop’s sale as set; replacing the plan takes this quote’s sale."
+        return "This quote sells \(quoted) at \(at), flying straight there. Your plan reaches \(at) later, with \(own) " + options
+    }
+
+    /// A route with no work whose own sale differs: the suggestion's port,
+    /// burn and exact sale, with the captain's reserve, cap and timing.
+    private func freshSuggestion(_ request: PlannerIntent, _ plan: VoyageDraft) -> VoyageChoice.Outcome {
+        var bare = plan
+        do {
+            try bare.updateFirst { $0.keepCargo(); $0.spareCargo = nil }
+        } catch {
+            return .unavailable("This suggestion can’t be planned.")
+        }
+        guard let next = fresh(request, settings: bare, keepTiming: true) else { return .unavailable("This suggestion can’t be planned.") }
+        // Signed freight it skips or makes late, and party breaks, are named.
+        return checked(VoyageDraft(ship: ship, itinerary: next, revision: plan.revision), against: plan, RouteEdit())
     }
 
     /// The re-posted job on the stop that carries the old posting. Its
@@ -1346,7 +1438,7 @@ struct VoyageProposer {
 
     /// The plan's next leg beside the suggestion, in the captain's terms,
     /// with the signed freight both deliver.
-    private func suggestionReason(_ request: PlannerIntent, _ plan: VoyageDraft) -> String {
+    private func suggestionReason(_ request: PlannerIntent, _ plan: VoyageDraft, target: StationID) -> String {
         guard let first = plan.first else { return "" }
         let port = catalog.portName(first.port)
         func sale(_ disposition: SpareCargoDisposition?) -> String {
@@ -1357,12 +1449,30 @@ struct VoyageProposer {
                 return "sells " + units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
             }
         }
+        guard first.port == target else {
+            return "Your plan flies to \(port) and \(sale(first.disposition)) there, as you set it. "
+                + "This suggestion flies to \(catalog.portName(target)) on \(request.burn.rawValue.capitalized) and \(sale(request.sale)) there."
+        }
         var lines = ["Your plan already flies to \(port) on \(first.burn.rawValue.capitalized) and \(sale(first.disposition))."]
         lines.append("This suggestion flies \(request.burn.rawValue.capitalized) and \(sale(request.sale ?? first.disposition)) there.")
         let owed = (state.player.ownedShips[ship]?.consignments ?? []).filter { $0.destination == first.port }
         if !owed.isEmpty {
-            lines.append("Signed " + owed.map { "\($0.offer.lane.name) (\($0.offer.quantity) × \(catalog.good($0.offer.commodity).lowercased()))" }
-                .joined(separator: ", ") + " is delivered either way.")
+            // Each signed posting by its own quoted outcome on both plans,
+            // never inferred from a difference: on time, late or both.
+            var next = plan
+            try? next.update(first.key) { $0.burn = request.burn }
+            let mine = deliveredOnTime(plan), theirs = deliveredOnTime(next)
+            let burn = request.burn.rawValue.capitalized
+            for item in owed {
+                let job = "\(item.offer.lane.name) (\(item.offer.quantity) × \(catalog.good(item.offer.commodity).lowercased())), due by \(GameTimeText.stamp(item.dueAt))"
+                switch (mine.contains(item.offer.id), theirs.contains(item.offer.id)) {
+                case (true, true): lines.append("Signed \(job) is delivered on time either way.")
+                // Newly late is named once, by the option's own check.
+                case (true, false): break
+                case (false, true): lines.append("On \(burn), signed \(job) is delivered on time. Your plan arrives too late for it.")
+                case (false, false): lines.append("Signed \(job) arrives late either way: it stays aboard and earns nothing.")
+                }
+            }
         }
         if plan.stops.count > 1 { lines.append("Later stops stay as planned.") }
         return lines.joined(separator: " ")

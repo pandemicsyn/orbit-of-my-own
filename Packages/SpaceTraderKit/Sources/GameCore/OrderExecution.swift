@@ -246,13 +246,17 @@ extension CoreLoopCommandHandler {
             let message = "\(label) · \(port).\(guest) \(issue.message) Spare cargo kept aboard."
                 + (later ? " Later legs held for review." : " Sell it at the berth, or keep it.")
             state.orders.stop(at: state.currentTime, message, credits: paid, realizedNet: receipt.realizedNet)
+            if !later, let entry = state.orders.latest?.id {
+                state.orders.unsoldArrival = UnsoldArrival(journey: receipt.journey.id, entry: entry)
+            }
             // This leg has landed and settled. Keep only the unflown legs,
             // without authority, so the captain can requote and approve them.
             if later {
                 var remaining = run
                 remaining.moveToNextLeg()
                 remaining.heldAfterLanding = receipt.journey.id
-                remaining.stopReason = message
+                remaining.stopReason = String(message.prefix(2_000))
+                remaining.stoppedAt = state.currentTime
                 state.orders.revision = remaining
             }
             return

@@ -639,12 +639,12 @@ struct RouteRepairTests {
         game.state = try game.sleep().state
         #expect(game.state.player.currentStation == mars && game.state.orders.revision?.index == 1)
         let held = try game.held()
-        #expect(!held.planMatches && held.itinerary == held.rebuilt)
+        #expect(!held.planMatches && held.itinerary == held.rebuilt && held.planRevision == nil, "Orders scheduled with no saved plan")
         // The captain puts the held route on the plan and raises the cap.
         var edited = held.rebuilt
         let needed = try #require(held.quote.stops[0].limits?.spend)
         try edited.update(at: 0) { $0.maximumSpend = needed }
-        try game.send(.editVoyagePlan(edited, ship: game.ship, revision: try #require(held.planRevision ?? 0)))
+        try game.send(.editVoyagePlan(edited, ship: game.ship, revision: held.planRevision ?? 0))
 
         // Time passes with the review open. The raised cap stays on the
         // saved plan, and it is listed against the approval.

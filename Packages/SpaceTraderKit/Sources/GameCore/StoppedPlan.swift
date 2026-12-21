@@ -16,11 +16,46 @@ public struct StoppedPlan: Sendable {
     /// terms (`new`), or gone (`new == nil`). Signed freight is never here:
     /// it keeps the terms it was signed on. Only the captain's explicit
     /// choice puts new terms on the plan.
-    public struct Requote: Sendable, Equatable {
+    public struct Requote: Sendable, Equatable, Identifiable {
         public let stop: Int
         public let key: Int
         public let old: FreightOffer
         public let new: FreightOffer?
+        /// One per job: a stop may carry a direct job and through jobs.
+        public var id: String { "\(key):\(old.id)" }
+
+        public init(stop: Int, key: Int, old: FreightOffer, new: FreightOffer?) {
+            self.stop = stop
+            self.key = key
+            self.old = old
+            self.new = new
+        }
+    }
+
+    /// The reviewed plan with one job's re-posted terms on its own stop:
+    /// only that posting changes. The stop's other jobs, party, purchases,
+    /// limits and sale, and every other stop, stay exactly as reviewed.
+    public func takingNewTerms(_ requote: Requote) throws -> VoyageItinerary {
+        try Self.taking(requote, in: itinerary)
+    }
+
+    /// `takingNewTerms` on any reviewed itinerary: refused, unchanged, when
+    /// that stop no longer carries the old posting.
+    public static func taking(_ requote: Requote, in itinerary: VoyageItinerary) throws -> VoyageItinerary {
+        guard let new = requote.new else {
+            throw CommandRejection(.offerUnavailable, "\(requote.old.lane.name) is no longer posted. Remove it from the stop instead.")
+        }
+        guard itinerary.stops.indices.contains(requote.stop), itinerary.stops[requote.stop].key == requote.key,
+              ([itinerary.stops[requote.stop].offer].compactMap { $0 } + itinerary.stops[requote.stop].through)
+                .contains(where: { $0 == requote.old }) else {
+            throw CommandRejection(.staleQuote, "The held route changed since you reviewed it. Review it again.")
+        }
+        var plan = itinerary
+        try plan.update(at: requote.stop) { stop in
+            if stop.offer == requote.old { stop.offer = new }
+            stop.through = stop.through.map { $0 == requote.old ? new : $0 }
+        }
+        return plan
     }
 
     public let ship: ShipID
@@ -131,9 +166,13 @@ public extension GameState {
             changes.append(RouteChange(leg: item.stop, kind: item.new.map { .termsChanged(from: item.old, to: $0) }
                 ?? .jobWithdrawn(item.old.lane.name)))
         }
-        let unrebuilt = approved.count + tail.count - rebuilt.stops.count
-        if itinerary == rebuilt, unrebuilt > 0 {
-            changes.append(RouteChange(leg: rebuilt.stops.count, kind: .legsDropped(unrebuilt)))
+        // Approved legs the rebuild cut are listed by `differences`; the
+        // unapproved continuation stops it left off are named on their own.
+        let kept = min(approved.count, rebuilt.stops.count)
+        let tailDropped = tail.count - (rebuilt.stops.count - kept)
+        let unrebuilt = (approved.count - kept) + tailDropped
+        if itinerary == rebuilt, tailDropped > 0 {
+            changes.append(RouteChange(leg: rebuilt.stops.count, kind: .continuationDropped(tailDropped)))
         }
         changes.sort { $0.leg < $1.leg }
         // The leg before the held one landed here, after these orders began.
@@ -149,7 +188,7 @@ public extension GameState {
         let blocked = quote.stops.first { $0.issue != nil || $0.waitsOnLimits }?.index
         return StoppedPlan(
             ship: run.ship, run: run, planRevision: voyagePlan(for: run.ship)?.revision,
-            reason: run.stopReason ?? entry?.message ?? "Orders stopped.", stoppedAt: entry?.date ?? currentTime,
+            reason: run.stopReason ?? entry?.message ?? "Orders stopped.", stoppedAt: run.stoppedAt ?? entry?.date ?? currentTime,
             completed: run.index, total: legs.count, approved: approved, planMatches: matches, planEdited: edited,
             itinerary: itinerary, rebuilt: rebuilt, quote: quote, changes: changes, landed: landed,
             heldAtBerth: atBerth, spare: ship.freeCargo, owed: owed, blockedStop: blocked,
@@ -161,7 +200,7 @@ public extension GameState {
     private static func names(_ kind: RouteChange.Kind, _ job: FreightOffer) -> Bool {
         switch kind {
         case .termsChanged(let from, _): from.id == job.id
-        case .jobWithdrawn(let name), .jobLapsed(let name), .jobReleased(let name): name == job.lane.name
+        case .jobWithdrawn(let name), .jobReleased(let name): name == job.lane.name
         default: false
         }
     }
@@ -174,6 +213,9 @@ public extension GameState {
     /// not judged.
     func requotes(_ itinerary: VoyageItinerary, quote: ItineraryQuote) -> [StoppedPlan.Requote] {
         var result: [StoppedPlan.Requote] = []
+        // Signed work keeps the terms it was signed on: never requoted, and
+        // never reported withdrawn because its posting left the board.
+        let signed = Set(consignments.map(\.offer.id) + ledger.voyages.compactMap { $0.manifest.contract?.id })
         for (index, stop) in itinerary.stops.enumerated() {
             let posted: [FreightOffer]
             if index == 0 {
@@ -186,7 +228,7 @@ public extension GameState {
             let own = quote.stops.indices.contains(index) ? quote.stops[index].leg?.departure : nil
             let landed = index > 0 && quote.stops.indices.contains(index - 1) ? quote.stops[index - 1].arrival : nil
             let leaves = own ?? landed ?? currentTime
-            for job in [stop.offer].compactMap({ $0 }) + stop.through {
+            for job in [stop.offer].compactMap({ $0 }) + stop.through where !signed.contains(job.id) {
                 if posted.contains(where: { $0.id == job.id && $0.matches(job) }) { continue }
                 // The same work: lane, route, goods and quantity. A posting
                 // that changes the cargo is a different job, so the old one
@@ -194,7 +236,7 @@ public extension GameState {
                 // re-posting still open when the stop leaves.
                 let work = posted.filter { $0.lane.id == job.lane.id && $0.origin == job.origin
                     && $0.destination == job.destination && $0.commodity == job.commodity && $0.quantity == job.quantity }
-                let same = work.first { $0.id == job.id }
+                let same = work.first { $0.id == job.id && $0.isOpen(at: leaves) }
                     ?? work.filter { $0.isOpen(at: leaves) }
                         .min { abs($0.postedAt.elapsedSeconds - job.postedAt.elapsedSeconds)
                             < abs($1.postedAt.elapsedSeconds - job.postedAt.elapsedSeconds) }
@@ -211,7 +253,9 @@ public extension GameState {
         guard let first = legs.first else { return VoyageItinerary(origin: .init(rawValue: "")) }
         var plan = VoyageItinerary(origin: first.origin, readyAt: first.departure > now ? first.departure : nil)
         for leg in legs {
-            guard (try? plan.append(leg.destination, burn: leg.burn)) != nil else { break }
+            // An approved leg that can't be appended ends the rebuild: the
+            // continuation never follows a different port than authored.
+            guard (try? plan.append(leg.destination, burn: leg.burn)) != nil else { return plan }
             let index = plan.stops.count - 1
             func author(_ stop: inout ItineraryStop, response: RouteResponse?) {
                 stop.offer = leg.offer

@@ -168,7 +168,8 @@ struct StationView: View {
                 }
             case .jobs: FreightJobsView(dock: dock, selected: $navigation.selectedJob)
             case .ship: ShipyardView(dock: dock, service: $navigation.service)
-            case .ledger: VoyageLedgerView(dock: dock, showFirstReceipt: $navigation.showFirstReceipt)
+            case .ledger: VoyageLedgerView(dock: dock, showFirstReceipt: $navigation.showFirstReceipt,
+                                              showArrival: $navigation.showArrival)
             case .hangar: EmptyView()
             case .cabin:
                 PassengerBoardView(dock: dock)

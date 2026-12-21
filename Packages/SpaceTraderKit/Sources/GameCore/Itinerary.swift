@@ -1000,7 +1000,11 @@ private final class PlanWalker {
                       limits: ItineraryQuote.Limits? = nil, projection: LegProjection? = nil, arrival: GameTime? = nil) {
         stops.append(.init(index: index, port: port, leg: leg, projection: projection, issue: issue, limits: limits,
                            waitsOnLimits: false, departsNow: leg?.departure == now,
-                           freeCargo: [:], signedCargo: [:], cash: nil,
+                           // Flagged after its projection, the free hold it
+                           // would land with is still known (a sale editor
+                           // reads it); otherwise nothing is.
+                           freeCargo: projection.flatMap { landed in shipID.flatMap { landed.arrival.player.ownedShips[$0]?.freeCargo } } ?? [:],
+                           signedCargo: [:], cash: nil,
                            // A stop flagged after its projection still shows
                            // the board it would land at, so later work can be
                            // read against it (see `StoppedPlan.requotes`).

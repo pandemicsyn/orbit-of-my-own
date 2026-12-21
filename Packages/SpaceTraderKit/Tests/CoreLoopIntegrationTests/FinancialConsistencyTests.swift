@@ -219,6 +219,48 @@ struct FinancialConsistencyTests {
         #expect(late.state.orders.entries.first { $0.kind == .stopped }?.message.hasSuffix("Spare cargo kept aboard. Sell it at the berth, or keep it.") == true)
         let berth = try #require(ArrivalReport(state: late.state, catalog: late.catalog))
         #expect(berth.aboard == 2 && berth.owed.isEmpty)
+        // That arrival is named as the sale held at this berth, through a
+        // save and reload; any later order news clears it.
+        #expect(late.state.saleHeldAtBerth?.id == flight.id)
+        let reloaded = try JSONDecoder().decode(GameState.self, from: JSONEncoder().encode(late.state))
+        #expect(reloaded.saleHeldAtBerth?.id == flight.id)
+        // A save from before this field decodes with nothing held.
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(late.state.orders)) as? [String: Any])
+        #expect(object.removeValue(forKey: "unsoldArrival") != nil)
+        let older = try JSONDecoder().decode(CaptainOrders.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(older.unsoldArrival == nil && older.revision == late.state.orders.revision && older.active == late.state.orders.active)
+        // A held route (later legs) or a route stopped before departure is never this.
+        #expect(held.saleHeldAtBerth == nil)
+        var next = late.state
+        next.orders.stop(at: late.now, "A later, unrelated stop.")
+        #expect(next.saleHeldAtBerth == nil)
+    }
+
+    /// The change list names a wider sale at the same floor and through
+    /// freight released, added or revised, never only the direct job.
+    @Test func theChangeListNamesSoldUnitsAndThroughFreight() throws {
+        var game = try OrderTestRun.pipit()
+        let job = try game.offer("quiet.coolant")
+        let one = CargoDisposal(selling: [water: 1]), wider = CargoDisposal(selling: [water: 1, machine: 1])
+        let selection = VoyageSelection(destination: vesta, burn: .express, offer: nil, spareCargo: .sellUnits(one))
+        var approved = ScheduledLeg(plan: try game.state.voyagePlan(selection, catalog: game.catalog, planner: planner))
+        approved.minimumSpotProceeds = 10
+        approved.through = [job]
+        var now = approved
+        now.spareCargo = .sellUnits(wider)
+        now.through = []
+        var changes = GameTransferPlanner.differences([approved], [now], projections: [nil], holds: [nil]).map(\.kind)
+        #expect(changes.contains(.saleChanged(from: one, to: wider)) && changes.contains(.jobReleased(job.lane.name)))
+        now = approved
+        var revised = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(job)) as? [String: Any])
+        var lane = try #require(revised["lane"] as? [String: Any])
+        lane["payment"] = (lane["payment"] as? Int ?? 0) + 9
+        revised["lane"] = lane
+        if let base = revised["basePayment"] as? Int { revised["basePayment"] = base + 9 }
+        let repost = try JSONDecoder().decode(FreightOffer.self, from: JSONSerialization.data(withJSONObject: revised))
+        now.through = [repost]
+        changes = GameTransferPlanner.differences([approved], [now], projections: [nil], holds: [nil]).map(\.kind)
+        #expect(changes == [.termsChanged(from: job, to: repost)], "\(changes)")
     }
 
     @Test func anExplicitSaleNeverGrowsWithLaterLoadingOrARequote() throws {

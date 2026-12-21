@@ -61,7 +61,9 @@ struct PlannerIntent {
                   job: load.offer, preferWindow: load.waitSeconds > 0)
         purchase = load.purchases.first
         cabin = load.cabin
-        sale = load.spareCargo
+        // The exact units the quote sold, never "every free unit": goods
+        // bought or freed later are not part of the sale that was shown.
+        sale = load.spareCargo == .sell ? .selling(load.plannedSale) : load.spareCargo
         if cabin != nil, load.waitSeconds > 0 {
             boardingTime = GameTime(elapsedSeconds: load.forecast.quote.departureElapsedSeconds)
         }

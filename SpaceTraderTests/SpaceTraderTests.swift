@@ -160,7 +160,9 @@ struct SpaceTraderTests {
         let after = raw.shortlist()
         let shown = comparison.shortlist()
         #expect(!shown.isEmpty)
-        if shown.contains(where: { $0.net > 0 }) { #expect(shown.allSatisfy { $0.net > 0 }) }
+        // A profit is on offer here, so no loss is shown beside it.
+        try #require(shown.contains { $0.net > 0 })
+        #expect(shown.allSatisfy { $0.net > 0 })
         let ranked = comparison.ranked(.balanced, sell: true)
         // This arrival has a machinery job that would buy back the crate.
         let variants = ranked.filter { !raw.candidates.contains($0.plan) }
@@ -243,6 +245,46 @@ struct SpaceTraderTests {
         #expect(both.keepAdvantage().map { $0 == best.net - (both.shortlist(sell: true).first?.net ?? 0) } == true)
         #expect(both.shortlist(.perTrip, sell: true).allSatisfy { $0.work != .freight || $0.rebuys.isEmpty })
         #expect(game.state == before)
+    }
+
+    /// The same full Pipit at Vesta, Keep all, no plan yet: following the
+    /// first Spot resale of the cargo aboard plans exactly its burn, port
+    /// and quoted units, floored at the quote, through a reload and into
+    /// the approval. Nothing is widened or cleared.
+    @Test @MainActor
+    func aResaleOfCargoAboardKeepsItsExactSaleWithNoPlanYet() throws {
+        var scenario = GameContent.newCareer
+        scenario.initialState.worldSeed = 31
+        let game = GameStore(scenario: scenario, repository: nil, clock: FixedClock(now: 0))
+        var license = try #require(game.catalog.registry?.draft())
+        license.origin = .ownName
+        try #require(game.send(.signLicense(license)).wasAccepted)
+        let ship = try #require(game.state.player.activeShip)
+        let vesta = StationID(rawValue: "station.vesta-quiet-works")
+        try #require(game.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
+        let party = try #require(game.forecasts.passengers.offers.first { $0.id == vesta })
+        let rafi = try #require(party.parties.first { $0.lead.name == "Rafi Haddad" })
+        try #require(game.send(.carryPassengers(try #require(party.reserving([rafi.id])), burn: .express,
+                                                maximumFuelCost: 10_000, ship: ship)).wasAccepted)
+        try #require(game.send(.advanceTime(to: try #require(game.state.activeJourney).arrivesAt)).wasAccepted)
+        #expect(game.voyageDraft == nil)
+        let resale = try #require(game.forecasts.advice.shortlist(.spot, sell: false).first {
+            $0.plan.offer == nil && $0.plan.cabin == nil && $0.plan.purchases.isEmpty && $0.plan.spareCargo != .keep
+        }, "A Spot resale of the cargo aboard")
+        // The quote's sale is its exact units, never "every free unit".
+        let sale = try #require(PlannerIntent(resale.plan).sale)
+        let units = try #require(sale.units, "\(sale)")
+        #expect(units == resale.plan.plannedSale)
+        #expect(game.proposeVoyage(PlannerIntent(resale.plan)) == nil)
+        let stop = try #require(game.voyageDraft?.first)
+        #expect(stop.port == resale.plan.destination && stop.burn == resale.plan.forecast.quote.burnProfile)
+        #expect(stop.disposition == sale && stop.minimumSpotProceeds != nil, "\(stop.disposition) vs \(sale)")
+        #expect(stop.saleUnits == units)
+        let reloaded = try JSONDecoder().decode(GameState.self, from: JSONEncoder().encode(game.state))
+        #expect(reloaded.voyagePlan(for: ship)?.itinerary.stops.first?.disposition == sale)
+        let approval = try game.planAuthorization(.approve(legs: 1)).get()
+        let leg = try #require(approval.legs.first)
+        #expect(leg.floor != nil && leg.sale == sale.units?.units, "\(String(describing: leg.sale))")
     }
 
     @Test @MainActor
@@ -2128,7 +2170,9 @@ extension SpaceTraderTests {
         #expect(!store.preview(.schedule(.route([approved]), ship: shipID)).result.wasAccepted)
         // The stopped leg returns to the shared plan on its own terms and
         // limits. The new price is shown, never adopted without the captain.
-        #expect(store.reviewStoppedLeg(approved))
+        let held = try #require(store.stoppedPlan())
+        #expect(held.approved == [approved] && !held.planMatches)
+        #expect(store.reviewStoppedRoute(held)?.wasAccepted == true)
         let draft = try #require(store.voyageDraft)
         #expect(draft.first?.offer == approved.offer)
         #expect(draft.first?.maximumSpend == approved.maximumSpend && draft.first?.purchases == approved.purchases)
@@ -2145,6 +2189,10 @@ extension SpaceTraderTests {
         let approval = try store.planAuthorization(.approve(legs: 1)).get()
         #expect(store.approvePlan(approval).wasAccepted)
         #expect(store.state.orders.active?.leg?.offer == live && store.state.orders.active?.leg?.maximumSpend == approved.maximumSpend)
+        // The held leg keeps its own departure: the job is signed then.
+        let departure = try #require(store.state.orders.active?.leg?.departure)
+        #expect(departure == approved.departure && store.state.activeJourney == nil)
+        try #require(store.send(.advanceTime(to: departure.addingDays(1))).wasAccepted)
         #expect(store.state.activeJourney?.manifest.contract == live)
     }
 

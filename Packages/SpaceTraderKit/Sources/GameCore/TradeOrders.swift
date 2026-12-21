@@ -208,6 +208,8 @@ public struct OrderRun: Codable, Equatable, Sendable {
     /// Why the route stopped, as the order log first said it. Kept on a
     /// held revision so the reason outlives the log's rolling history.
     public internal(set) var stopReason: String?
+    /// When it stopped, kept with the reason.
+    public internal(set) var stoppedAt: GameTime?
 
     public var original: ScheduledLeg? {
         guard case .route(let legs) = instruction, legs.indices.contains(index) else { return nil }
@@ -266,6 +268,10 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
     /// A failed, uncommitted instruction may be edited while stopped at
     /// this berth. It has no authority to move cargo or advance time.
     @OptionalSnapshot public internal(set) var revision: OrderRun?
+    /// The arrival whose final authorized sale fell short, and the stop
+    /// entry that said so. Its spares wait at the berth for the captain;
+    /// nothing is held for review. Read through `GameState.saleHeldAtBerth`.
+    public internal(set) var unsoldArrival: UnsoldArrival?
     public internal(set) var watches: [PriceWatch] = []
     public private(set) var entries: [OrderEntry] = []
     public internal(set) var readThrough = 0
@@ -306,8 +312,10 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
     }
 
     mutating func stop(at date: GameTime, _ message: String, credits: Int = 0, realizedNet: Int? = nil) {
+        unsoldArrival = nil
         if var held = active, held.standing == nil, held.journey == nil, held.retrySale == nil {
-            held.stopReason = message
+            held.stopReason = String(message.prefix(2_000))
+            held.stoppedAt = date
             revision = held
         }
         // A local limit buy ends at an explicit decision point. A route
@@ -315,6 +323,23 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
         if case .purchase = active?.instruction { paused = true }
         active = nil
         record(.stopped, at: date, message, credits: credits, realizedNet: realizedNet)
+    }
+}
+
+public struct UnsoldArrival: Codable, Equatable, Sendable {
+    public let journey: JourneyID
+    public let entry: Int
+}
+
+extension GameState {
+    /// The docked arrival whose final authorized sale fell short, while
+    /// that stop is still the latest order news and nothing is held or
+    /// running. Its spare cargo is the captain's to sell or keep here.
+    public var saleHeldAtBerth: VoyageReceipt? {
+        guard let held = orders.unsoldArrival, orders.revision == nil, orders.active == nil,
+              orders.entries.first(where: { $0.kind != .price })?.id == held.entry,
+              let receipt = dockedReceipt, receipt.journey.id == held.journey else { return nil }
+        return receipt
     }
 }
 
@@ -471,7 +496,7 @@ extension OrderRun {
             guard heldAfterLanding == nil || (revision && index > 0) else {
                 throw CommandRejection(.invalidState, "Only a held route records the landing it stopped after.")
             }
-            guard stopReason.map({ revision && $0.count <= 2_000 }) ?? true else {
+            guard stopReason.map({ revision && $0.count <= 2_000 }) ?? true, stoppedAt == nil || revision else {
                 throw CommandRejection(.invalidState, "Only a held route records why it stopped.")
             }
             let end = issued.addingDays(TradeInstruction.maximumRouteDays)
