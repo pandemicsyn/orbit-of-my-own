@@ -268,6 +268,19 @@ struct MixedManifestTests {
         // With room in the hold the same party prices at its boarding time.
         let roomy = try voyage.plan(heavy, departing: checked.readyAt)
         #expect(roomy.forecast.manifest.sealedUnits == checked.baggage && roomy.forecast.manifest.isCombined)
+        // A plan's leg counts its planned buys beside the job, once: bags fit
+        // up to the last free unit and not one past it.
+        let job = try #require(heavy.offer)
+        let loaded = try #require(VoyageSelection.plannedLoad(on: vessel, jobs: [job], purchases: [:], catalog: catalog))
+        let spare = loaded.stowage.generalFree - checked.baggage
+        #expect(spare >= 0)
+        #expect(heavy.conflict(on: vessel, at: ceres, catalog: catalog, purchases: [bulk.id: spare]) == nil)
+        let over = heavy.conflict(on: vessel, at: ceres, catalog: catalog, purchases: [bulk.id: spare + 1])
+        #expect(over?.reason == .cargoFull && over?.message.contains("after the planned cargo") == true, "\(over?.message ?? "")")
+        // Goods past the hold itself are refused before any bag is weighed.
+        let past = VoyageSelection(destination: vesta, burn: .economy).conflict(
+            on: vessel, at: ceres, catalog: catalog, purchases: [bulk.id: vessel.cargoCapacity + 1])
+        #expect(past?.reason == .cargoFull && past?.message.contains("doesn’t fit the hold") == true)
         // A carry-on still fits the full hold alongside the job.
         _ = try full.state.voyagePlan(voyage.selection(), catalog: catalog, planner: planner)
         // A fuel cap below the top-up rolls back the purchase and the signature.
@@ -379,6 +392,11 @@ struct MixedManifestTests {
         let receipt = try #require(voyage.run.state.ledger.latest)
         #expect(receipt.realizedNet == forecast.net && receipt.deliveryPayment == forecast.receipt.deliveryPayment)
         #expect(voyage.run.state.orders.latest?.credits == receipt.deliveryPayment)
+        // The completion names both commitments the crossing settled.
+        let done = try #require(voyage.run.state.orders.latest?.message)
+        let bonus = receipt.contractPayment - voyage.job.lane.payment
+        let split = bonus > 0 ? " (\(voyage.job.lane.payment) base + \(bonus) bonus)" : ""
+        #expect(done.contains("Job delivered · \(voyage.job.lane.name) · \(receipt.contractPayment) cr\(split).") && done.contains("disembarked") && done.contains("Route complete."))
         #expect(voyage.run.state.ledger.paidTrips == 1 && voyage.run.state.ledger.combinedFlights == 1)
         #expect(voyage.run.state.orders.active == nil && voyage.run.state.isPaused)
     }

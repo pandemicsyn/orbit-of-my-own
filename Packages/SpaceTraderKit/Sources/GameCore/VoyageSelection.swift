@@ -57,10 +57,36 @@ public struct VoyageSelection: Codable, Equatable, Sendable {
                   cabin: plan.cabin, spareCargo: plan.spareCargo, maximumFuelCost: maximumFuelCost)
     }
 
+    /// The least the hold carries at departure: every unsigned job's goods,
+    /// taken from free cargo first (once per good, for all its jobs) and
+    /// bought for the rest, or a larger planned buy. Signed cargo stays
+    /// aboard and counts against the hold but never toward a new job. Nil
+    /// when that load can't be stowed: over capacity, or a good with no
+    /// storage aboard.
+    public static func plannedLoad(on ship: ShipState, jobs: [FreightOffer], purchases: [CommodityID: Int],
+                                   catalog: GameCatalog) -> (ship: ShipState, stowage: GameCatalog.Stowage)? {
+        let free = ship.freeCargo
+        var need: [CommodityID: Int] = [:]
+        for job in jobs where ship.signedQuantity(ConsignmentID(rawValue: job.id)) == 0 {
+            need[job.commodity] = Int(clamping: Int128(need[job.commodity, default: 0]) + Int128(job.quantity))
+        }
+        var loaded = ship
+        for item in Set(need.keys).union(purchases.keys).sorted(by: { $0.rawValue < $1.rawValue }) {
+            let added = max(purchases[item, default: 0], need[item, default: 0] - free[item, default: 0], 0)
+            guard added > 0 else { continue }
+            guard (try? loaded.load([CargoLot(commodity: item, quantity: added, unitCost: 0)])) != nil else { return nil }
+        }
+        guard let stowage = try? catalog.stowage(of: loaded) else { return nil }
+        return (loaded, stowage)
+    }
+
     /// A cheap structural check before quoting, for explaining a conflict
     /// before the captain changes a selection. It does not replace the
-    /// authoritative checks in `voyagePlan` or at launch.
-    public func conflict(on ship: ShipState, at origin: StationID, catalog: GameCatalog) -> CommandRejection? {
+    /// authoritative checks in `voyagePlan` or at launch. A plan's leg
+    /// passes the jobs riding through and its planned buys, so the whole
+    /// load is counted once: whether it fits, and whether bags fit beside it.
+    public func conflict(on ship: ShipState, at origin: StationID, catalog: GameCatalog,
+                         through: [FreightOffer] = [], purchases: [CommodityID: Int] = [:]) -> CommandRejection? {
         if let offer, offer.origin != origin {
             return CommandRejection(.wrongStation, "\(offer.lane.name) loads at another port.")
         }
@@ -87,16 +113,26 @@ public struct VoyageSelection: Codable, Equatable, Sendable {
             guard !hull.localServiceOnly || cabin.service == .local else {
                 return CommandRejection(.incompatibleHull, "This ship flies local passenger service only.")
             }
-            var loaded = ship
-            if let offer {
-                let missing = max(0, offer.quantity - ship.cargo[offer.commodity, default: 0])
-                if missing > 0 {
-                    try? loaded.load([CargoLot(commodity: offer.commodity, quantity: missing, unitCost: 0)])
-                }
-            }
-            let free = (try? catalog.stowage(of: loaded))?.generalFree ?? 0
+        }
+        guard cabin != nil || !through.isEmpty || !purchases.isEmpty else { return nil }
+        let jobs = (offer.map { [$0] } ?? []) + through
+        // A good with no storage aboard is named as such, not as a full hold.
+        let goods = Set(jobs.map(\.commodity)).union(purchases.filter { $0.value > 0 }.keys)
+        if let item = goods.sorted(by: { $0.rawValue < $1.rawValue }).first(where: { !catalog.hasStorage(for: $0, in: ship.configuration.bay) }) {
+            let name = catalog.commodities[item]?.displayName ?? item.rawValue
+            let kind = catalog.commodities[item]?.storage.map { "\($0.title.lowercased()) tanks" } ?? "its storage"
+            return CommandRejection(.cargoFull, "\(name) requires \(kind). This ship can’t store it.")
+        }
+        guard let load = Self.plannedLoad(on: ship, jobs: jobs, purchases: purchases, catalog: catalog) else {
+            return CommandRejection(.cargoFull, jobs.count + purchases.count > 1
+                ? "The jobs’ goods and planned buys don’t fit the hold together."
+                : "This load doesn’t fit the hold.")
+        }
+        if let cabin {
+            let free = load.stowage.generalFree
             guard cabin.baggage <= free else {
-                return CommandRejection(.cargoFull, "Checked bags need \(cabin.baggage) hold units. \(free) remain after the job’s cargo.")
+                let after = jobs.count + purchases.count > 1 ? "the planned cargo" : "the job’s cargo"
+                return CommandRejection(.cargoFull, "Checked bags need \(holdUnits(cabin.baggage)). \(free == 1 ? "1 is" : "\(max(0, free)) are") free after \(after).")
             }
         }
         return nil
@@ -159,6 +195,11 @@ public extension FlightManifest {
     /// the speed bonus earned at the projected arrival.
     var forecastContractPayment: Int {
         Int(clamping: forecastSales.filter { $0.kind == .contract }.reduce(Int128(0)) { $0 + Int128($1.proceeds) })
+    }
+    /// Signed through freight due at this destination, at its frozen terms
+    /// for the projected arrival.
+    var forecastThroughPayment: Int {
+        Int(clamping: forecastSales.filter { $0.kind == .through }.reduce(Int128(0)) { $0 + Int128($1.proceeds) })
     }
     /// Public party fares plus any on-time bonus at the projected arrival.
     var forecastFares: Int { passengers?.payout ?? 0 }

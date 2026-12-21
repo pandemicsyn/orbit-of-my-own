@@ -93,7 +93,11 @@ struct Dock {
     let plan: (PlannerIntent) -> Void
     let feedback: (GameFeedback) -> Void
     var cabinOpen = false
-    var cabinSelection: CabinReservation?
+    /// What the open Cabin shows, picked or suggested.
+    var cabinIntent: CabinIntent?
+    /// The captain's own picks and clears in Cabin, per route, kept while
+    /// the ship stays at this port so a cleared cabin stays clear.
+    var cabinPicks: [StationID: CabinIntent] = [:]
     var guideOpening = false
     var guidedJob: String?
 
@@ -213,6 +217,66 @@ extension GameTimeText {
 
 /// Positive margins mean time to spare. Use the arrival on the loaded
 /// quote, even if the deadline prevented the forecast from signing the job.
+extension VoyageReceipt {
+    /// Each commitment settled at this landing against its own cutoff:
+    /// the direct job, signed freight from earlier ports and passengers.
+    var margins: [(label: String, cutoff: GameTime, margin: DeliveryMargin)] {
+        let landed = journey.arrivesAt
+        var list: [(String, GameTime, DeliveryMargin)] = []
+        if let job = manifest.contract {
+            list.append(("Freight due", job.dueAt, DeliveryMargin(arriving: landed, by: job.dueAt)))
+        }
+        for delivery in throughDeliveries {
+            list.append(("Signed freight due", delivery.offer.dueAt, DeliveryMargin(arriving: landed, by: delivery.offer.dueAt)))
+        }
+        if let party = manifest.passengers {
+            list.append(("Passenger connection", party.booking.dueAt, DeliveryMargin(arriving: landed, by: party.booking.dueAt)))
+        }
+        return list
+    }
+}
+
+enum PaymentText {
+    /// A payment with its base and any bonus named apart, so a job posted
+    /// at 920 and paid 1035 never reads as two different prices.
+    static func paid(_ payment: Int, base: Int) -> String {
+        payment > base && base > 0 ? "\(payment.credits) (\(base.credits) base + \((payment - base).credits) bonus)" : payment.credits
+    }
+
+    /// What signed work still pays: its base, and the most it pays with
+    /// every bonus it can still reach after `now`.
+    static func owed(_ job: FreightOffer, now: GameTime) -> String {
+        let best = job.payout(at: now)
+        return best > job.lane.payment ? "\(job.lane.payment.credits) base · up to \(best.credits)" : "\(job.lane.payment.credits) base"
+    }
+}
+
+/// Signed freight owed at one port, counted per good and due date, so
+/// mixed lots never read as one total of several goods.
+enum OwedText {
+    struct Group: Equatable {
+        let units: Int
+        let good: String
+        let due: GameTime
+        var text: String { "\(units) × \(good) by \(GameTimeText.day(due))" }
+    }
+
+    static func groups(_ lots: [Consignment], catalog: GameCatalog) -> [Group] {
+        Dictionary(grouping: lots) { "\($0.basis.commodity.rawValue)|\($0.dueAt.elapsedSeconds)" }.values.compactMap { lots in
+            lots.first.map { Group(units: lots.reduce(0) { $0 + $1.basis.quantity },
+                                   good: catalog.good($0.basis.commodity), due: $0.dueAt) }
+        }
+        .sorted { ($0.due, $0.good) < ($1.due, $1.good) }
+    }
+
+    /// "6 × Water by Day 190 and 2 × Machinery by Day 205".
+    static func lots(_ lots: [Consignment], catalog: GameCatalog) -> String {
+        let parts = groups(lots, catalog: catalog).map(\.text)
+        guard parts.count > 1 else { return parts.first ?? "" }
+        return parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1]
+    }
+}
+
 struct DeliveryMargin: Equatable {
     let seconds: Int64
 
@@ -244,6 +308,15 @@ struct MissionTiming {
         self.offer = offer
         arrival = GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)
         openAtDeparture = offer.isOpen(at: GameTime(elapsedSeconds: flight.departureElapsedSeconds))
+    }
+
+    /// The job on the saved plan's leg, timed as the engine quotes it.
+    init?(_ offer: FreightOffer?, leg: PlanLeg?) {
+        guard let offer, let leg, let arrival = leg.arrival, let departure = leg.departure,
+              offer.destination == leg.port else { return nil }
+        self.offer = offer
+        self.arrival = arrival
+        openAtDeparture = offer.isOpen(at: departure)
     }
 
     var margin: DeliveryMargin { DeliveryMargin(arriving: arrival, by: offer.dueAt) }

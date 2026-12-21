@@ -11,9 +11,17 @@ extension GameState {
         let arrival = try VesselArrival(journey, vessel: ship, market: market, catalog: catalog)
         markets[journey.destination] = arrival.market
         var receipt = arrival.receipt
+        // Each delivery on this crossing is evidence against the stock the
+        // earlier ones already filled, never the same pre-arrival shortfall.
+        var evidence = market
+        func credited(_ item: CommodityID, _ units: Int) {
+            evidence.listings[item]?.stockMilli += units * 1_000
+            evidence.settlement = markets[journey.destination]?.settlement
+        }
         if let order = arrival.delivered {
             if catalog.project(for: order) == nil, catalog.construction(for: order.lane) == nil {
-                recordImport(order.commodity, units: order.quantity, on: journey, before: market, catalog: catalog)
+                recordImport(order.commodity, units: order.quantity, on: journey, before: evidence, catalog: catalog)
+                if !journey.manifest.sponsored { credited(order.commodity, order.quantity) }
             }
             if let result = try qualifySupplier(order, journey: journey.id) {
                 receipt.response = result
@@ -28,8 +36,16 @@ extension GameState {
             if let registry = catalog.registry {
                 try captain?.delivered(order, at: currentTime, repaired: (receipt.response?.daysSaved ?? 0) > 0, registry: registry)
             }
-            ledger.completedJobs = try checkedCredits(Int128(ledger.completedJobs) + 1)
         }
+        for (item, _) in arrival.deliveredThrough {
+            recordImport(item.offer.commodity, units: item.offer.quantity, from: item.offer.origin, at: journey.destination,
+                         departedAt: item.signedAt, arrivedAt: currentTime, before: evidence, catalog: catalog)
+            credited(item.offer.commodity, item.offer.quantity)
+            if let registry = catalog.registry {
+                try captain?.delivered(item.offer, at: currentTime, repaired: false, registry: registry)
+            }
+        }
+        try ledger.recordJobs(receipt)
         try ledger.recordPassengers(receipt)
         player.credits = try checkedCredits(Int128(player.credits) + Int128(receipt.deliveryPayment))
         ledger.cash.deliveries = try checkedCredits(Int128(ledger.cash.deliveries) + Int128(receipt.deliveryPayment))
@@ -43,9 +59,17 @@ extension GameState {
         if !relevant.isEmpty { receipt.marketNews = relevant }
         ledger.add(receipt, owned: Set(player.ownedShips.keys))
         player.ownedShips[ship.id] = arrival.vessel
+        for (item, sale) in arrival.deliveredThrough {
+            appendOutcome(.init(id: item.id, ship: ship.id, kind: .delivered, at: currentTime, payment: sale.proceeds))
+        }
+        for item in arrival.refusedThrough { closeConsignment(item, .refused) }
+        advanceVoyagePlan(after: journey)
         player.currentStation = journey.destination
         if let registry = catalog.registry { captain?.visit(journey.destination, at: currentTime, registry: registry) }
         activeJourney = nil
+        // Through freight is never delivered by an intermediate leg. A job
+        // that lapsed in flight releases its lots now that the hold is open.
+        releaseLapsedConsignments()
         if world == nil, !catalog.stories.isEmpty, !cargo.isEmpty || journey.manifest.sponsored || journey.manifest.passengers != nil {
             world = WorldCalendar(epoch: currentTime, seed: worldSeed ?? UInt64(currentTime.elapsedSeconds))
         }

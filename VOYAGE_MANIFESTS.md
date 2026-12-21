@@ -1,60 +1,67 @@
-# Combined voyage manifests
+# Plan one voyage
 
-One crossing can carry an ordinary freight job, public passenger parties and spare trade goods together. This is roadmap fix 2 under **Plan one voyage**. A single-seat Pipit at Ceres can sign six water for Vesta and take a carry-on traveler to Vesta on the same full ship. It can also keep or sell spare goods.
+A full hold can still earn a fare. In a Pipit starting at Ceres, check **Jobs** for a delivery of six water to Vesta. Then look in **Cabin** for a traveler with a carry-on. You can share that flight or take a traveler to Mars on the way. The second option spends more time and propellant. Check the Vesta delivery bonus before committing.
 
-## Rules
+## What did I just agree to?
 
-GameCore applies these rules in the forecast, the launch command, scheduled legs and save restoration:
-
-- **One destination.** The job, the parties and the flight must all go to the same port. A mismatch is refused. The game never drops the job or turns it into spot trading.
-- **Private charters fly alone.** A lane with a named guest (`FreightLane.passenger`, exposed as `exclusiveCabin`) can't share the cabin with public parties. The guest keeps their agreed fare and request.
-- **Seats, bags and mass.** Each party needs a seat on the hull, with local-only service where the hull requires it. Checked bags need free general hold after the job's cargo and any spare goods are loaded. A dock strike still limits check-in to one unit. Seats and bags add mass to the loaded burn.
-- **Deadlines.** The arrival must meet both the job's deadline and the parties' deadline. Each keeps its own payment tiers and on-time bonus.
-- **Spare cargo.** Goods outside the job stay in the hold, and only the job's units are delivered. `spareCargo` (`SpareCargoDisposition`: `.keep` or `.sell`) chooses whether the forecast assumes a sale at the projected bids. No sale happens automatically on a manual flight. The choice belongs to the captain and survives a round trip through `LoadPlan` even when nothing spare is aboard. Goods bought after reopening the draft follow it. Runtime manifests stay canonical: `keepExtras` is set only while goods beyond the job are aboard.
-- **Fuel authorization.** A preview prices the top-up whatever has been authorized. Only `LoadPlan.readiness(maximumFuelCost:)` says whether the captain must approve fuel or find credits. Launch is fail-closed. It accepts exactly the plans that report `.ready` and never raises an authorization by itself.
-- **Staleness.** Launch rechecks the posted job against the board (`FreightOffer.matches`) and the parties against today's cabin board. If either changed, the whole departure is refused and no cash, cargo or signature moves.
-
-## Public API (GameCore)
-
-| API | Purpose |
+| Action | What changes |
 | --- | --- |
-| `VoyageSelection` (Codable) | `destination`, `burn`, `offer: FreightOffer?`, `cabin: CabinReservation?`, `spareCargo: SpareCargoDisposition`, `maximumFuelCost`. Suitable for a saved draft. `keepSpareCargo` is a Bool view of `spareCargo`. |
-| `VoyageSelection(plan:maximumFuelCost: = 0)` | The plan's job, parties, burn and disposition. Fuel stays unauthorized unless the captain's approved amount is passed. |
-| `SpareCargoDisposition` | `.keep` or `.sell`. This is the seam for future partial disposals: add a case and extend `keepsAboard`, its only mapping into the forecast. |
-| `LoadPlan.spareCargo / cashAfterPurchases` | The disposition the plan was priced with, and the cash left after its purchases, before fuel. |
-| `LoadPlan.readiness(maximumFuelCost:) -> VoyageReadiness` | The single launch gate. It returns `.ready`, `.beyondTankRange`, `.needsCredits(shortfall:)` or `.needsFuelAuthorization(topUpCost:)`, the first unmet condition in that order. A negative authorization is never `.ready`: it reports `.needsFuelAuthorization`, even with a `topUpCost` of 0, so a UI should validate its own input as zero or more before showing an approval prompt. `voyagePlan` throws `.unavailableRoute` for a burn beyond the tank, so `.beyondTankRange` only guards plans built elsewhere. The answer applies to the plan's own state and departure time. |
-| `selection.conflict(on:at:catalog) -> CommandRejection?` | A quick structural check for explaining a conflict before a selection changes. It covers the port, destination, charter exclusivity, seats, service range and bag room after the job's cargo. It is advisory only. |
-| `state.voyagePlan(_:departing:buying:catalog:planner) -> LoadPlan` | The authoritative preview. It buys `buying` on a copy, quotes the loaded hull with seats and bags, and runs the same forecast the launch uses. It throws the launch's rejections for the job, parties, ports, hold and deadlines. It does not check fuel authorization: read `readiness` on the result. A negative `maximumFuelCost` is refused as invalid input (`.invalidQuantity`), as at launch. `departing` allows a next-shift or delayed departure. |
-| `GameCommand.departVoyage(VoyageSelection, ship:)` | An atomic sign, board and launch. `maximumFuelCost > 0` authorizes a top-up up to that amount. `0` requires a full enough tank. For a plan priced now on the same state, it is accepted exactly when that plan's `readiness` is `.ready`. |
-| `FlightManifest.forecastContractPayment / forecastFares / forecastSpotProceeds / forecastCostOfGoods / isCombined` | An itemized quote. All are portions of `forecastNet`. |
-| `VoyageReceipt.deliveryPayment` | Job payment, including any charter fare, plus public fares, each settled once. `freightPayment` is the job part and `passengerFare` the fare part. |
-| `VoyageReceipt.contractPayment` | What the job's customer paid, including any charter fare and bonus. Restore validators for construction, project and campaign jobs compare this value, not the crossing total. |
-| `VoyageReceipt.contractLate / passengersLate / deliveredContract` | Per-commitment results. `late` is true if either commitment missed its deadline. |
-| `VoyageLedger.combinedFlights` | Crossings that paid both a job and public fares. `serviceTrips` and `paidTrips` count each crossing once. |
-| `ScheduledLeg(offer:cabin:)` | Accepts both. `ScheduledLeg(plan:)` sets `latestDeparture` to the earlier of the job's signing cutoff and the parties' boarding cutoff. |
+| Browse, preview or edit | Your plan follows this captain and ship. Looking around leaves cash, cargo and signatures alone. |
+| Buy or load | You spend the displayed credits now. The goods are yours, even if you clear the draft. You still need to depart to sign a job. |
+| Fly the next leg | You commit to the displayed departure. The ship takes the approved fuel and goods, signs the listed work and boards the chosen parties. |
+| Approve orders | You authorize the specified stops and limits. Each departure checks the actual ship, cargo, fuel, price and terms again. |
+| Cancel orders | Stops future automation. A flight underway continues and signed deliveries remain due. |
+| Release signed freight | If you can no longer deliver, you can give up eligible work at the berth. The job pays nothing. The cargo becomes available again. |
 
-The existing `.signAndDepart` and `.carryPassengers` commands take the same internal path. With no cargo beyond the job, a job-only `.departVoyage` gives exactly the same state as `.signAndDepart`, whichever keep choice is set. With spare goods, `spareCargo: .sell` matches it. A cabin-only `VoyageSelection(plan:maximumFuelCost:)` built from a Cabin desk plan gives exactly the same state as `.carryPassengers` with the same fuel limit. `keepExtras` is set only when goods beyond the job stay aboard.
+You can plan up to six stops. Use **Insert a stop** to call somewhere on the way or **Continue after** to extend the route. Review any changes to work at the next port when you move or remove a stop.
 
-### UI integration notes
+The proposed route can change. A signed delivery stays with its hull, with its original rate and deadline. The receiving warehouse holds space for it. Nothing about opening a chart or selecting a different port turns protected goods into stock for sale.
 
-- Add `.departVoyage` to the list in `GameStore.send` that synchronizes the clock before a command, next to `.signAndDepart` and `.carryPassengers`. Otherwise a tap between ticks can miss the real boarding cutoff. This is an app-side change and isn't part of this engine work.
-- Use `voyagePlan` for every quote shown in Jobs, Market, Cabin, Flight and Orders. Show `readiness(maximumFuelCost:)` and ask the captain to approve the top-up before raising `maximumFuelCost`. Never copy a fresh `topUpCost` into the draft automatically.
-- Store the draft's `VoyageSelection`, including its `spareCargo`, and launch that. `VoyageSelection(plan:)` keeps the disposition but authorizes no fuel.
-- `ScheduledLeg(plan:)` is unchanged. Signed jobs and cabins keep spare cargo aboard. Scheduled sales still use `minimumSpotProceeds`.
-- `PassengerDesk.combinations(for:at:)` still lists whole parties. Before offering a party for a draft that already has a job, filter it with `selection.conflict`.
+## Ceres to Vesta with a stop at Mars
 
-## Accounting
+1. Use **Jobs** to plan the Vesta delivery. Check how much water is aboard and what you still need to buy. The two water and one machinery in the opening Pipit fill eight of sixteen hold units. Four more water fill the hold.
+2. Open **Cabin**. Choose a traveler to Mars who needs no checked baggage. One party stays together. A named charter guest needs the cabin and flies direct.
+3. Choose to stop at Mars **before** Vesta. Adding Mars **after** Vesta would leave the Mars passenger behind at Ceres. Check that the water is picked up at Ceres and due at Vesta. Check each leg’s departure time, burn, reserve and price.
+4. Compare the expected Mars arrival to the traveler’s connection. Compare the Vesta arrival to the job’s own payment deadlines. A positive margin means time to spare. Arriving exactly at a cutoff qualifies. Losing an early bonus can still leave a valid delivery.
+5. Fly the first leg, or approve orders to Mars or all the way to Vesta. At Mars the passenger pays and leaves. The six water remain spoken for. Under orders, the ship follows your sale instructions. If you flew there by hand, choose whether to sell the spare machinery on arrival. Keeping it can save a purchase if you find a return load that needs it.
+6. Deliver at Vesta. **Ledger** shows the actual buyer payment there. If you missed the deadline, inspect the cargo left aboard before making another plan.
 
-At arrival, `VesselArrival` delivers the job first. Settlement then credits `deliveryPayment` once. `completedJobs` counts the job and `passengerFlights` counts the public flight. `combinedFlights` records the overlap, so tier qualification and refit unlocks see one paid trip per crossing. A successful combined crossing counts once toward each endorsement it earned: the passenger endorsement because it carried passengers, and the delivered job's freight specialty. No single qualification counts it twice. If a party misses its connection, the job still pays. If the job is late, the parties still pay. Neither payment replaces the other.
+### When baggage changes the plan
 
-## Saves
+Suppose you want to carry six bearing sets back from Vesta in the same Pipit. With the spare machinery still aboard, the hold is full again. A traveler with a checked bag needs one more unit of space. You can sell the machine at Vesta, wait for a traveler with a carry-on or skip the fare. Compare the sale price, the extra time and the fuel before choosing.
 
-The beta 22 schema is unchanged. A combined manifest uses the optional `contract` and `passengers` fields that already exist, and `sharedFlights` is a new optional ledger field that decodes as zero. Restore validation accepts a combined manifest only when the job isn't a private charter, the ports match and the cabin is on time. Construction, project and campaign jobs can share a flight. Their register checks use `contractPayment` and `contractLate`, so public fares and a late party never disturb them.
+Choosing **Next shift** adds a proposed boarding time. If you want the quoted fare, approve that departure before the booking closes. Just waiting at the dock can let the party leave.
 
-## Extension points
+## Reading the receipt
 
-- **Exclusivity.** `FreightLane.exclusiveCabin` is computed from the charter guest. A future content flag, such as a charter that shares the cabin or a direct-only job, belongs here.
-- **Multiple stops.** `VoyageSelection` has one destination. An itinerary can hold one selection per leg. Deliveries at intermediate stops would need `VesselArrival` to settle only the commitments due at that port.
-- **Standing orders.** `StandingOrders.Work.accepts` still refuses combined manifests. Automatic mixed dispatch would need to change it.
+The wallet tracks cash paid and received. Trip profit charges the original cost of goods that changed hands, the value of fuel burned and any fees. A tank top-up can pay for several burns. Cargo still aboard carries its cost forward. A paid passenger and a successful delivery on the same crossing add to income separately and count once toward ship progression.
 
-Tests: [MixedManifestTests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/MixedManifestTests.swift), plus a combined station-project restore in [RefineryTests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/RefineryTests.swift) and a combined campaign restore in [CampaignTests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/CampaignTests.swift).
+**Direct flight.** On world 31 with the original board, a direct Express flight with Rafi and the six water earns 920 cr for the job and 210 cr for priority delivery. Rafi pays 525 cr plus a 131 cr connection bonus. The wallet goes from 2,000 to 1,937 cr on loading, then to 3,723 cr on arrival. The costs of the six water and fuel used total 321 cr, leaving **1,465 cr profit**. The machinery is still yours. Different boards, ships and delivery dates can change the numbers.
+
+**Stopping at Mars.** On the same board, take Nell instead. Fly Economy to Mars and Express to Vesta. Nell pays 595 cr at Mars. Keeping the machinery means buying 14 more fuel for 154 cr there. Vesta pays 1,035 cr on day 72, including the early bonus. That leaves 3,413 cr in the wallet and the machinery aboard. The larger balance on the direct route comes from a faster delivery, a different fare and fewer fuel purchases.
+
+For a repeatable playtest see [Voyage checks](BUILDING.md#voyage-checks).
+
+## How the game enforces the plan
+
+The captain's save includes one [voyage plan per ship](Packages/SpaceTraderKit/Sources/GameCore/Itinerary.swift). The plan stores instructions. An active order records which instructions the captain approved. A [consignment](Packages/SpaceTraderKit/Sources/GameCore/Consignment.swift) records what the ship has already signed for. These have different lifetimes. Canceling an order can stop an automatic departure without canceling a signed delivery.
+
+- **Editing.** Every stop has a key distinct from the station ID. Two visits to Ceres can have different assignments. The [app](SpaceTrader/App/VoyageDrafts.swift) sends the version of the plan it edited. An obsolete version cannot overwrite a newer one. The clock advances before a departure or approval is checked against the live terms.
+- **Booking.** A public party travels together on one leg. Check seats, service range, free hold, gate restrictions and boarding times. Checked bags need space after loading freight. A private charter reserves the cabin. A proposal guarantees no fare. An approved departure can keep a particular shift's fare while waiting for boarding.
+- **Routing.** The projection starts each leg from the previous landing. A prefix can run on its own when the later stops can still deliver any freight the prefix signs. Later instructions remain subject to a separate decision. A route with signed cargo needs explicit orders. Standing orders cannot take over the load.
+- **Cargo.** The ship carries the weight and original cost of each signed lot. The buyer holds room. A sale, another job or a supply run can use only free lots. Parking the ship leaves custody with it. Expiry, an explicit release or a refusal frees the lots without a payment. If time runs out in flight, they become free at the next dock.
+- **Income.** The [receipt](Packages/SpaceTraderKit/Sources/GameCore/VoyageReceipt.swift) separates direct freight, each delivery from a previous port and public fares. A private guest’s agreed fare is part of the charter. One crossing can earn recognition for both cabin and freight. It counts once toward ship progression.
+
+Charters, commissions, project deliveries, specialist trials and Wire work keep their direct-flight rules.
+
+### Using GameCore
+
+| Operation | API |
+| --- | --- |
+| Quote a crossing | Construct a `VoyageSelection` with a direct offer, public parties or both. Use `selection.conflict` to explain simple incompatibilities. Use `state.voyagePlan` to price the purchases, loaded burn and fare on a copy of the state. |
+| Fly a crossing | Check `LoadPlan.readiness(maximumFuelCost:)`. Use `.departVoyage` to board, sign and launch together. A zero fuel allowance requires enough fuel already in the tank. |
+| Edit a route | Build a `VoyageItinerary` with up to six `ItineraryStop` values. Attach through jobs to the leg departing the pickup port. Call `state.itineraryQuote` for arrivals, commitments and limits. Submit `.editVoyagePlan` with the current revision. |
+| Commit a route | `.flyVoyagePlan` flies one leg. `.approveVoyagePlan` authorizes a specified number of legs. Both use the revision the captain reviewed. |
+| Give up a delivery | `.releaseFreight` requires the captain at the ship's berth and no active orders. It closes the job and leaves the goods aboard. |
+
+See the [mixed manifest](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/MixedManifestTests.swift), [through freight](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ThroughFreightTests.swift), [itinerary](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/VoyageItineraryTests.swift), [approval](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ItineraryApprovalTests.swift) and [saved plan](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/VoyagePlanStateTests.swift) tests.

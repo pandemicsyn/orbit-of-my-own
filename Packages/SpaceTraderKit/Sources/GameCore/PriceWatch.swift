@@ -64,23 +64,27 @@ extension GameState {
     mutating func advanceWarehouses(to time: GameTime, events: [WorldEvent], catalog: GameCatalog) throws {
         let watches = orders.watches
         let intercept = activeJourney?.arrivesAt
-        let reservation = activeJourney?.manifest.contract
+        let holds = warehouseHolds, throughNow = throughFreightHolds
         var hits = [Int: (date: GameTime, price: Int)]()
         for (port, market) in markets {
             let local = watches.indices.filter { watches[$0].station == port }
             var sample: StockSample?
             if !local.isEmpty {
+                // A lagging market samples from its own last update.
+                let through = market.lastUpdatedAt == currentTime ? throughNow : throughFreightHolds(from: market.lastUpdatedAt)
                 sample = { date, item, listing in
                     guard date != intercept else { return }
                     for i in local where watches[i].item == item && hits[i] == nil {
+                        // Room signed to through freight is not a bid, exactly as in a live quote.
+                        let held = through.offers.isEmpty ? 0 : through.active(through: date).reserved(for: item, at: port, catalog: catalog)
                         guard let rule = catalog.stations[port]?.marketRules[item],
-                              let book = try? MarketPricing(rule: rule, listing: listing),
+                              let book = try? MarketPricing(rule: rule, listing: listing).holding(held),
                               let price = watches[i].hit(on: book) else { continue }
                         hits[i] = (date, price)
                     }
                 }
             }
-            markets[port] = try market.advanced(to: time, catalog: catalog, reservation: reservation,
+            markets[port] = try market.advanced(to: time, catalog: catalog, reservation: market.lastUpdatedAt == currentTime ? holds : warehouseHolds(from: market.lastUpdatedAt),
                                                 events: events, sample: sample)
         }
         for (index, hit) in hits.sorted(by: { ($0.value.date, $0.key) < ($1.value.date, $1.key) }) {

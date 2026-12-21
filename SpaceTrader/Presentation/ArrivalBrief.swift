@@ -19,24 +19,40 @@ struct ArrivalHail: View {
     private var status: String {
         let receipt = report.receipt
         if stopped { return "Orders on hold. Check the dispatch log before departure." }
+        let signed = receipt.throughDeliveries.map {
+            " Signed freight paid · \($0.offer.lane.name) · " + PaymentText.paid($0.payment, base: $0.offer.lane.payment) + "."
+        }.joined()
+        if receipt.manifest.isCombined, let job = receipt.manifest.contract, let cabin = receipt.manifest.passengers?.booking {
+            // Each commitment settles on its own terms.
+            let delivery = receipt.contractLate ? "\(job.lane.name) missed its deadline; cargo still aboard."
+                : "\(job.lane.name) delivered · \(receipt.freightPayment.credits)."
+            let party = receipt.passengersLate ? "Passengers missed the connection; fares refunded."
+                : "\(cabin.seatLabel) disembarked · \(receipt.passengerFare.credits) in fares."
+            return delivery + " " + party + signed
+        }
         if receipt.late {
-            return receipt.manifest.passengers == nil
+            return (receipt.manifest.passengers == nil
                 ? "The contract expired. Your cargo is still aboard."
-                : "Your passengers missed the connection. Fares refunded."
+                : "Your passengers missed the connection. Fares refunded.") + signed
         }
         if let response = receipt.response, response.daysSaved > 0 {
             return "Your delivery brought recovery forward by \(response.daysSaved) days."
         }
         if let booking = receipt.manifest.passengers?.booking {
             let bonus = receipt.passengerFare > booking.fare ? " Early arrival bonus paid." : ""
-            return "\(booking.seatLabel) disembarked.\(bonus)"
+            return "\(booking.seatLabel) disembarked.\(bonus)\(signed)"
         }
         if let passenger = receipt.manifest.passenger {
-            return "\(passenger.name) has checked in. We’ve transferred the \(receipt.passengerFare.credits) fare."
+            return "\(passenger.name) has checked in. We’ve transferred the \(receipt.passengerFare.credits) fare.\(signed)"
         }
-        if receipt.manifest.sponsored { return "We have the sealed crate. \(receipt.deliveryPayment.credits) transferred." }
+        if receipt.manifest.sponsored {
+            return "We have the sealed crate. \((receipt.deliveryPayment - receipt.throughPayment).credits) transferred.\(signed)"
+        }
         if let job = receipt.manifest.contract {
-            return "\(job.lane.name) delivered. \(receipt.deliveryPayment.credits) transferred."
+            return "\(job.lane.name) delivered. \((receipt.deliveryPayment - receipt.throughPayment).credits) transferred.\(signed)"
+        }
+        if !receipt.throughDeliveries.isEmpty {
+            return String(signed.dropFirst())
         }
         if report.offered > 0 { return "The warehouse has a bid for \(report.offered.itemCount)." }
         if report.aboard > 0 { return "Warehouse full. Keep your cargo aboard for now." }
@@ -89,11 +105,19 @@ struct ArrivalBrief: View {
                 Text("\(dock.catalog.portName(receipt.journey.origin)) → \(dock.catalog.portName(receipt.journey.destination))")
                     .font(.system(size: 19, weight: .bold))
                 Spacer(minLength: 0)
-                if let due = report.dueAt {
-                    let margin = DeliveryMargin(arriving: receipt.journey.arrivesAt, by: due)
-                    Label(margin.label, systemImage: margin.seconds < 0 ? "clock.badge.exclamationmark" : "clock.badge.checkmark")
-                        .font(.system(size: 14, weight: .bold, design: .monospaced))
-                        .foregroundStyle(margin.color).accessibilityIdentifier("arrival.deadline")
+                if !receipt.margins.isEmpty {
+                    // Each commitment against its own cutoff, never one
+                    // figure for freight and passengers together.
+                    VStack(alignment: .trailing, spacing: 2) {
+                        ForEach(Array(receipt.margins.enumerated()), id: \.offset) { _, item in
+                            Label(item.label + " " + item.margin.label,
+                                  systemImage: item.margin.seconds < 0 ? "clock.badge.exclamationmark" : "clock.badge.checkmark")
+                                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                .foregroundStyle(item.margin.color)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("arrival.deadline")
                 } else {
                     InstrumentLabel(GameTimeText.interval(report.duration))
                 }
@@ -130,25 +154,68 @@ struct ArrivalBrief: View {
             }) {
                 WorksLink(report: site, catalog: dock.catalog) { openWire.works(site.id, dock: dock) }
             }
+            if !report.owed.isEmpty {
+                owed
+            }
             if report.aboard > 0 {
                 cargo
             }
         }
     }
 
+    /// Signed freight stays aboard, protected, until its own buyer. It is
+    /// never offered here and never counts as room or as free cargo.
+    @ViewBuilder private var owed: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            InstrumentLabel("Signed · still owed", tone: PortPalette.keyLight)
+            ForEach(report.owed) { lot in
+                HStack(spacing: 8) {
+                    CommodityIcon(id: lot.basis.commodity, size: 26)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(lot.basis.quantity) × \(dock.catalog.good(lot.basis.commodity)) for \(dock.catalog.portName(lot.destination))")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text(lot.offer.lane.name + " · due " + GameTimeText.day(lot.dueAt))
+                            .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    }
+                    Spacer(minLength: 0)
+                    Text(PaymentText.owed(lot.offer, now: dock.state.currentTime))
+                        .font(.system(size: 13, weight: .medium, design: .monospaced))
+                        .foregroundStyle(PortPalette.secondaryInk)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Text(nextStops)
+                .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("arrival.owed")
+    }
+
+    /// Where the signed freight goes next, and whether the plan goes there.
+    private var nextStops: String {
+        let ports = Array(Set(report.owed.map(\.destination))).sorted { $0.rawValue < $1.rawValue }
+        let names = ports.map { dock.catalog.portName($0) }.joined(separator: ", ")
+        let planned = Set(dock.store.voyageDraft?.ports ?? [])
+        let missing = ports.filter { !planned.contains($0) }
+        if missing.isEmpty { return "Protected aboard. Your plan carries it on to \(names)." }
+        return "Protected aboard. Your plan doesn’t reach " + missing.map { dock.catalog.portName($0) }.joined(separator: ", ")
+            + " yet: add it in Flight to deliver."
+    }
+
     @ViewBuilder private var cargo: some View {
-        let remaining = receipt.remaining
+        // Only free cargo from this arrival. Signed units are listed above.
+        let remaining = report.free
         ForEach(remaining.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { id in
             let bid = report.bids.first { $0.basis.commodity == id }
             HStack(spacing: 8) {
                 CommodityIcon(id: id, size: 30)
-                Text("\(remaining[id, default: 0]) × \(dock.catalog.good(id)) aboard")
+                Text("\(remaining[id, default: 0]) × \(dock.catalog.good(id)) free aboard")
                     .font(.system(size: 14, weight: .semibold))
                 Spacer(minLength: 0)
                 if remaining.count == 1 && bid != nil {
                     netAfterSale
                 } else {
-                    Text(bid.map { "\($0.proceeds.credits) for \($0.basis.quantity)" } ?? "No room")
+                    Text(bid.map { "\($0.proceeds.credits) for \($0.basis.quantity)" } ?? "No bid here")
                         .font(.system(size: 14, weight: .medium, design: .monospaced))
                         .foregroundStyle(PortPalette.secondaryInk)
                 }

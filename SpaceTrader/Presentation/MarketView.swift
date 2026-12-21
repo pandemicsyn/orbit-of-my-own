@@ -38,6 +38,7 @@ struct MarketView: View {
                 VStack(spacing: 0) {
                     if dock.compact { StationRadio(dock: dock) }
                     boardHeader
+                    VoyagePlanStrip(dock: dock)
                     ForEach(listings, id: \.id) { good in
                         if let prices = try? dock.state.pricing(at: dock.port, for: good.id, catalog: dock.catalog) {
                             row(good, prices, height: rowHeight)
@@ -91,7 +92,7 @@ struct MarketView: View {
         .onChange(of: ticket.editing) { if !ticket.editing { ticket.showBuyers = false } }
         .sheet(isPresented: $showSupply) {
             SupplyChainView(dock: dock, item: ticket.item) { item in
-                ticket = MarketTicket(item: item, side: dock.ship.cargo[item, default: 0] > 0 ? .sell : .buy, editing: true)
+                ticket = MarketTicket(item: item, side: dock.ship.freeCargo[item, default: 0] > 0 ? .sell : .buy, editing: true)
             }
         }
         .alert("Surrender cargo?", isPresented: Binding(
@@ -160,7 +161,8 @@ struct MarketView: View {
 
     private func row(_ good: CommodityDefinition, _ book: MarketPricing, height: CGFloat) -> some View {
         let selected = !dock.compact && ticket.item == good.id
-        let held = dock.ship.cargo[good.id, default: 0]
+        // Signed freight is never for sale here: only free units count.
+        let held = dock.ship.freeCargo[good.id, default: 0]
         let importing = book.pressureMilliPerDay < 0
         let signal = dock.state.news(at: dock.port, commodity: good.id).first
         return Button {
@@ -214,7 +216,8 @@ struct MarketView: View {
 
     @ViewBuilder private func order(_ item: CommodityDefinition, _ book: MarketPricing,
                                       quote: Result<OrderQuote, Error>) -> some View {
-        let held = dock.ship.cargo[item.id, default: 0]
+        let held = dock.ship.freeCargo[item.id, default: 0]
+        let signed = dock.ship.cargo[item.id, default: 0] - held
         let maxOrder = dock.state.maximumOrder(ticket.side, for: item.id, catalog: dock.catalog)
         let limit = ticket.side == .sell && book.warehouseRoom == 0 ? held : maxOrder
         HStack(spacing: 11) {
@@ -222,8 +225,8 @@ struct MarketView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.displayName).font(.system(size: 21, weight: .bold))
                 ViewThatFits(in: .horizontal) {
-                    Text("\(held) aboard  ·  \(item.cargoUnitsPerItem) hold per item")
-                    Text("\(held) aboard · \(item.cargoUnitsPerItem) u each")
+                    Text("\(held) free\(signed > 0 ? " · \(signed) signed" : " aboard")  ·  \(item.cargoUnitsPerItem) hold per item")
+                    Text("\(held) free\(signed > 0 ? " · \(signed) signed" : "") · \(item.cargoUnitsPerItem) u each")
                 }
                 .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
                 .lineLimit(1).minimumScaleFactor(0.80)
@@ -462,7 +465,20 @@ struct MarketView: View {
     @ViewBuilder private var buyers: some View {
         let count = ticket.side == .buy && dock.state.maximumOrder(.buy, for: ticket.item, catalog: dock.catalog) >= ticket.count
             ? ticket.count : 0
-        let held = dock.ship.cargo[ticket.item, default: 0]
+        // Only free units look for a buyer. Signed freight is protected
+        // for the buyer it was signed to.
+        let held = dock.ship.freeCargo[ticket.item, default: 0]
+        let signed = dock.ship.cargo[ticket.item, default: 0] - held
+        // Selling with nothing free, the ticket already says the units are
+        // signed and for where: nothing more to add here.
+        let onlySigned = ticket.side == .sell && held == 0 && signed > 0
+        if signed > 0, !onlySigned {
+            let ports = Set(dock.ship.consignments.filter { $0.offer.commodity == ticket.item }.map(\.destination))
+                .map { dock.catalog.portName($0) }.sorted()
+            Text("\(signed) × \(dock.catalog.good(ticket.item)) signed for \(ports.isEmpty ? "another port" : ports.joined(separator: " and ")) is protected and not offered here.")
+                .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                .accessibilityIdentifier("exchange.signedNote")
+        }
         if count + held > 0 {
             let buyers = dock.desk.buyers(for: ticket.item, buying: count)
             VStack(alignment: .leading, spacing: 10) {
@@ -497,7 +513,7 @@ struct MarketView: View {
                     }.buttonStyle(.console)
                 }
             }
-        } else {
+        } else if !onlySigned {
             Text("Choose a quantity you can buy or select cargo already aboard to preview routes.")
                 .font(.callout).foregroundStyle(PortPalette.secondaryInk)
         }
@@ -539,7 +555,7 @@ struct DockCounter: View {
     private var commodity: some View {
         let name = dock.catalog.good(ticket.item)
         let stock = dock.state.markets[dock.port]?.listings[ticket.item]?.stock ?? 0
-        let held = dock.ship.cargo[ticket.item, default: 0]
+        let held = dock.ship.freeCargo[ticket.item, default: 0]
         return Menu {
             ForEach(dock.catalog.commodities.values.sorted { $0.displayName < $1.displayName }, id: \.id) { good in
                 Button(good.displayName) {
@@ -551,7 +567,7 @@ struct DockCounter: View {
                 CommodityIcon(id: ticket.item, size: 42)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name).font(.headline)
-                    Text("\(held) aboard  ·  \(stock) in stock")
+                    Text("\(held) free aboard  ·  \(stock) in stock")
                         .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
                 }
                 Image(systemName: "chevron.up.chevron.down").font(.caption.bold()).foregroundStyle(PortPalette.brass)
@@ -604,8 +620,8 @@ struct DockCounter: View {
             }
             return "Hold full"
         case .insufficientCargo:
-            let aboard = dock.ship.cargo[ticket.item, default: 0]
-            return aboard == 0 ? "None aboard" : "Only \(aboard) aboard"
+            let aboard = dock.ship.freeCargo[ticket.item, default: 0]
+            return aboard == 0 ? "None free aboard" : "Only \(aboard) free aboard"
         case .warehouseFull:
             return "Warehouse full"
         default:
