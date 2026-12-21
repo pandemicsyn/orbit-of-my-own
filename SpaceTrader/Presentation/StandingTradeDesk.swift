@@ -14,7 +14,7 @@ extension StandingOrders.Work {
     var detail: String {
         switch self {
         case .freight: "Sign ordinary board jobs and deliver the requested cargo. Skip private work and event choices."
-        case .market: "Buy a load for resale. If the whole hold cannot clear your profit floor on arrival, keep it and stop."
+        case .market: "Buy a load for resale. If the load cannot clear your profit floor on arrival, keep it and stop."
         case .passengers: "Take paying parties from the public cabin board. Leave private charters to you."
         case .mixed: "Sign freight, take public passengers or trade cargo. Stop with the cargo aboard if a bid falls below your floor."
         }

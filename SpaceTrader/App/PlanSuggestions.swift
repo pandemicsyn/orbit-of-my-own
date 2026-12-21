@@ -222,9 +222,16 @@ extension VoyageDraft {
                 leg.purchases.append(PurchaseLimit(item: item, quantity: need, unitCeiling: VoyageItinerary.maximumQuantity))
             }
         }
-        if plan.offer == nil, plan.cabin == nil, !plan.purchases.isEmpty, leg.minimumSpotProceeds == nil {
-            leg.minimumSpotProceeds = 0
-            changes.append("Orders sell spare cargo at \(catalog.portName(stop.port)) on arrival, at any price. Set a floor on the stop to change it.")
+        // Goods picked with no job are for sale at that port: exactly the
+        // units the pick's buyer takes, at no less than its quote. Other
+        // cargo stays aboard, and a sale the captain chose is kept.
+        if plan.offer == nil, plan.cabin == nil, !plan.purchases.isEmpty, leg.minimumSpotProceeds == nil, leg.spareCargo == nil {
+            let units = plan.spareCargo.units ?? plan.plannedSale
+            if !units.keepsEverything {
+                let floor = plan.forecast.manifest.forecastSales.filter { $0.kind == .spot }.reduce(0) { $0 + $1.proceeds }
+                leg.sell(units, floor: floor)
+                changes.append("Orders sell \(leg.saleGoods(catalog)) at \(catalog.portName(stop.port)) on arrival for at least \(floor.credits). The rest stays aboard. Change it on the stop.")
+            }
         }
         let burn = plan.forecast.quote.burnProfile
         if direct, burn != stop.burn {

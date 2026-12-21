@@ -284,9 +284,12 @@ struct ScheduledTradingTests {
     @Test func actualArrivalSaleCannotUndoTheFreightSignatureOrDumpCargoBelowItsFloor() throws {
         var game = try OrderTestRun(sellSpare: false)
         var leg = try game.first()
+        // A job plan keeps its spare goods; this order names the units it sells.
+        leg.spareCargo = nil
         leg.minimumSpotProceeds = 0
         let expected = try game.projected(leg)
         #expect(expected.spotProceeds > 0)
+        leg.spareCargo = .selling(expected.receipt.manifest.plannedSale)
         leg.minimumSpotProceeds = expected.spotProceeds
         try game.send(.schedule(.route([leg]), ship: game.ship))
         let cash = game.state.player.credits
@@ -308,8 +311,11 @@ struct ScheduledTradingTests {
     @Test func cancellingInFlightDropsRemainingSalesAndLegsButKeepsTheBookedArrival() throws {
         var game = try OrderTestRun(sellSpare: false)
         var leg = try game.first()
+        leg.spareCargo = nil
         leg.minimumSpotProceeds = 0
-        let arrival = try game.projected(leg).flight.arrivesAt
+        let quote = try game.projected(leg)
+        leg.spareCargo = .selling(quote.receipt.manifest.plannedSale)
+        let arrival = quote.flight.arrivesAt
         let back = ScheduledLeg(origin: mars, destination: ceres, burn: .economy, departure: arrival,
                                 latestDeparture: arrival, maximumSpend: 1_500)
         try game.send(.schedule(.route([leg, back]), ship: game.ship))

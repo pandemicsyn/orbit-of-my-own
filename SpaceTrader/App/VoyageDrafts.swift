@@ -134,6 +134,27 @@ extension GameStore {
     }
 }
 
+/// The result of taking a job off the plan: the save's refusal, or a
+/// plain account of what happened to its buy and its cargo.
+struct JobRemoval: Equatable {
+    var refusal: String?
+    var account: String?
+}
+
+extension GameStore {
+    /// Take a job off exactly the plan `review` showed. Jobs and Flight
+    /// both call this, so the rule and the words are the same.
+    func removeJob(_ offer: FreightOffer, from review: VoyageReview) -> JobRemoval {
+        let free = state.player.ownedShips[review.draft.ship]?.freeCargo ?? [:]
+        var account: String?
+        let result = editVoyage(from: review.draft) { draft in
+            account = try draft.removeJob(offer, quote: review.quote, free: free, catalog: catalog)
+        }
+        if let refusal = result.refusal { return JobRemoval(refusal: refusal) }
+        return JobRemoval(account: account)
+    }
+}
+
 extension GameStore {
     /// A stopped order leg returns to the shared plan with its own limits,
     /// so the captain reviews today's quote and terms and approves again.
@@ -145,7 +166,7 @@ extension GameStore {
         let stop = ItineraryStop(port: leg.destination, burn: leg.burn, offer: leg.offer, cabin: leg.cabin,
                                  through: leg.through, purchases: leg.purchases, maximumSpend: leg.maximumSpend,
                                  fuelReserve: leg.fuelReserve, minimumSpotProceeds: leg.minimumSpotProceeds,
-                                 response: leg.response)
+                                 response: leg.response, spareCargo: leg.spareCargo)
         return saveVoyage(VoyageDraft(ship: ship, itinerary: VoyageItinerary(origin: port, stops: [stop]), revision: 0)).wasAccepted
     }
 
@@ -257,6 +278,9 @@ struct PlanAuthorization: Equatable, Sendable {
         let followsQuote: Bool
         let fuelReserve: Int
         let floor: Int?
+        /// The exact units the authorized sale offers, as approval records
+        /// them. Nil with a floor offers the whole free hold (an older plan).
+        let sale: [CommodityID: Int]?
         /// Spot proceeds orders would take for the authorized sale.
         let spotProceeds: Int
         /// Free and signed cargo aboard when the leg departs.
@@ -396,7 +420,9 @@ extension GameStore {
                 fuelUnits: stop.projection?.flight.fuelCommitted,
                 fuelBought: Self.fuelBought(before: tank, stop: stop, ship: draft.ship),
                 spend: limits.spend, maximumSpend: limits.maximumSpend, followsQuote: limits.followsQuote,
-                fuelReserve: leg.fuelReserve, floor: limits.floor, spotProceeds: limits.spotProceeds,
+                fuelReserve: leg.fuelReserve, floor: limits.floor,
+                sale: leg.saleUnits.map { units in Dictionary(units.lines.map { ($0.item, $0.quantity) }) { first, _ in first } },
+                spotProceeds: limits.spotProceeds,
                 freeBefore: free, signedBefore: signed, response: leg.response,
                 departsNow: stop.departsNow, scheduled: follows ? nil : leg.departure,
                 arrival: follows ? nil : arrival)

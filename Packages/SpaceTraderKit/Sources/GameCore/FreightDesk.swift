@@ -17,6 +17,8 @@ public struct LoadPlan: Equatable, Sendable {
     public var cabin: CabinReservation? { forecast.manifest.passengers?.booking }
     public var cost: Int { purchases.reduce(0) { $0 + $1.total } }
     public var waitSeconds: Int64 { forecast.elapsedSeconds - forecast.quote.flightDurationSeconds }
+    /// The spot units this plan quotes. Everything else stays aboard.
+    public var plannedSale: CargoDisposal { forecast.manifest.plannedSale }
 }
 
 public struct JobPreview: Equatable, Sendable, Identifiable {
@@ -67,30 +69,38 @@ public extension GameTransferPlanner {
 public extension GameState {
     /// Preview purchases without committing them. A route which the player
     /// cannot yet fuel is visible but cannot become a recommended load.
+    /// `spareCargo` is the captain's disposition of goods outside any job.
+    /// The default prices the whole spare hold, as this API always has;
+    /// the desks below pass their own explicit choice.
     func loadPlan(
         for flight: TransferQuote, buying: [CommodityID: Int], offer: FreightOffer? = nil, catalog: GameCatalog,
-        planner: GameTransferPlanner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
+        planner: GameTransferPlanner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator()),
+        spareCargo: SpareCargoDisposition = .sell
     ) throws -> LoadPlan {
         var arrivals: [SpotArrival: MarketState]?
         return try loadPlan(for: flight, buying: buying, offer: offer, catalog: catalog, planner: planner,
-                            spotArrivals: &arrivals)
+                            spareCargo: spareCargo, spotArrivals: &arrivals)
     }
 
     fileprivate func loadPlan(
         for flight: TransferQuote, buying: [CommodityID: Int], offer: FreightOffer? = nil,
-        catalog: GameCatalog, planner: GameTransferPlanner, spotArrivals: inout [SpotArrival: MarketState]?
+        catalog: GameCatalog, planner: GameTransferPlanner, spareCargo: SpareCargoDisposition = .sell,
+        selling goods: Set<CommodityID>? = nil, spotArrivals: inout [SpotArrival: MarketState]?
     ) throws -> LoadPlan {
         try loadPlan(departing: GameTime(elapsedSeconds: flight.departureElapsedSeconds),
                      to: StationID(rawValue: flight.destination.rawValue), burn: flight.burnProfile,
-                     buying: buying, offer: offer, spareCargo: .sell, catalog: catalog, planner: planner,
-                     spotArrivals: &spotArrivals)
+                     buying: buying, offer: offer, spareCargo: spareCargo, selling: goods, catalog: catalog,
+                     planner: planner, spotArrivals: &spotArrivals)
     }
 
     /// Every load preview, single or combined, prices through here. Cabin
     /// parties add their seats and checked bags to the loaded drive.
+    /// `selling` names goods whose every spare unit, counted after the
+    /// purchases, is the explicit sale; it replaces `spareCargo`.
     internal func loadPlan(
         departing departure: GameTime, to destination: StationID, burn: BurnProfile, buying: [CommodityID: Int],
         offer: FreightOffer?, cabin: CabinReservation? = nil, spareCargo: SpareCargoDisposition,
+        selling goods: Set<CommodityID>? = nil,
         catalog: GameCatalog, planner: GameTransferPlanner, spotArrivals: inout [SpotArrival: MarketState]?
     ) throws -> LoadPlan {
         guard let port = player.currentStation, let active = player.activeShip else { throw CommandRejection(.wrongStation, "Dock before loading.") }
@@ -100,6 +110,12 @@ public extension GameState {
             let order = try loaded.clear(.buy, id, count, at: port, ship: active, catalog: catalog)
             purchases.append(order)
         }
+        var disposition = spareCargo
+        if let goods, let ship = loaded.player.boardedShip {
+            var spare = ship.freeCargo
+            if let offer { spare[offer.commodity, default: 0] -= offer.quantity }
+            disposition = .selling(.all(of: goods, in: spare.filter { $0.value > 0 }))
+        }
         // The selected departure stays fixed. The loaded drive, intercept,
         // tank range and any on-time bonus must be priced together.
         let actual = try planner.quote(
@@ -108,11 +124,16 @@ public extension GameState {
             departure: departure, searchForWindow: false, cabin: cabin
         )
         let projection = try loaded.forecast(actual, catalog: catalog, offer: offer, cabin: cabin,
-                                             keepCargo: spareCargo.keepsAboard, spotArrivals: &spotArrivals)
+                                             spareCargo: disposition, spotArrivals: &spotArrivals)
         if let issue = projection.contractIssue { throw issue }
+        // A desk suggestion is recorded as the units this warehouse takes, so
+        // the plan launches, schedules and settles the sale it showed. Units
+        // it cannot take stay aboard; nothing is ever added. A captain's own
+        // selection (`goods == nil`) is kept exactly as chosen.
+        if goods != nil { disposition = .selling(projection.manifest.plannedSale) }
         return LoadPlan(purchases: purchases, forecast: projection,
                         affordable: actual.withinTank && projection.topUpCost <= loaded.player.credits,
-                        spareCargo: spareCargo, cashAfterPurchases: loaded.player.credits)
+                        spareCargo: disposition, cashAfterPurchases: loaded.player.credits)
     }
 }
 
@@ -169,7 +190,10 @@ public struct FreightDesk: Sendable {
                 }
             }
             let purchases = missing == 0 ? [:] : [offer.commodity: missing]
-            let plans = flights.compactMap { try? state.loadPlan(for: $0, buying: purchases, offer: offer, catalog: catalog, planner: planner) }
+            // A signed job keeps spare goods aboard unless the captain sells them.
+            let plans = flights.compactMap {
+                try? state.loadPlan(for: $0, buying: purchases, offer: offer, catalog: catalog, planner: planner, spareCargo: .keep)
+            }
             let best = plans.sorted(by: Self.preferred).first
             guard issue != nil || best != nil else { return nil }
             return JobPreview(offer: offer, missing: missing, purchase: order, loadingIssue: issue, options: issue == nil ? plans.map { $0.forecast.quote } : flights, best: best)
@@ -177,10 +201,14 @@ public struct FreightDesk: Sendable {
     }
 
     /// At most one route per buyer, preferring funded, immediate departures.
+    /// Each plan offers every unit of this good and keeps anything else
+    /// aboard, so buying first or later gives the same sale.
     public func buyers(for item: CommodityID, buying quantity: Int) -> [LoadPlan] {
         let additions = quantity > 0 ? [item: quantity] : [:]
         let plans = flights.compactMap { flight -> LoadPlan? in
-            guard let plan = try? state.loadPlan(for: flight, buying: additions, catalog: catalog, planner: planner),
+            var arrivals: [SpotArrival: MarketState]?
+            guard let plan = try? state.loadPlan(for: flight, buying: additions, catalog: catalog, planner: planner,
+                                                 selling: [item], spotArrivals: &arrivals),
                   plan.forecast.manifest.forecastSales.contains(where: { $0.basis.commodity == item }) else { return nil }
             return plan
         }
@@ -217,7 +245,7 @@ public struct FreightDesk: Sendable {
                 guard count > 0 else { continue }
                 func priced(_ quantity: Int) -> LoadPlan? {
                     guard let plan = try? state.loadPlan(for: flight, buying: [good: quantity], catalog: catalog,
-                                                         planner: planner, spotArrivals: &arrivals),
+                                                         planner: planner, selling: [good], spotArrivals: &arrivals),
                           plan.forecast.quote.fuelRequired <= ship.fuelCapacity - reserve else { return nil }
                     if reserve > 0 {
                         let fuel = max(0, plan.forecast.quote.fuelRequired + reserve - ship.fuel)
@@ -240,9 +268,12 @@ public struct FreightDesk: Sendable {
                         } else { upper = mid - 1 }
                     }
                 }
-                if let forecast = plan?.forecast, forecast.unsold > 0 {
-                    let accepted = forecast.manifest.forecastSales.first { $0.basis.commodity == good }?.basis.quantity ?? 0
-                    count = accepted - ship.freeCargo[good, default: 0]
+                // Spare goods of other kinds stay aboard by design. Resize
+                // only when the buyer cannot absorb this good's free units.
+                let free = ship.freeCargo[good, default: 0]
+                if let forecast = plan?.forecast, forecast.manifest.plannedSale[good] < free + count {
+                    let accepted = forecast.manifest.plannedSale[good]
+                    count = accepted - free
                     guard count > 0 else { continue }
                     plan = priced(count)
                 }
@@ -266,7 +297,8 @@ public struct FreightDesk: Sendable {
         for job in jobs where job.loadingIssue == nil {
             for flight in job.options {
                 let order = job.missing > 0 ? [job.offer.commodity: job.missing] : [:]
-                if let plan = try? state.loadPlan(for: flight, buying: order, offer: job.offer, catalog: catalog, planner: planner),
+                if let plan = try? state.loadPlan(for: flight, buying: order, offer: job.offer, catalog: catalog,
+                                                  planner: planner, spareCargo: .keep),
                    plan.affordable { plans.append(plan) }
             }
         }
@@ -289,13 +321,17 @@ public struct FreightDesk: Sendable {
 
         // A buyer can close while a load is in transit. A full hold
         // rules out buying more, but we can still find another bidder
-        // for the existing lots, even when the least loss is a loss.
-        if !ship.lots.isEmpty {
+        // for the existing lots. The plan names every unit aboard; the
+        // captain can keep some in Orders or at arrival.
+        if !ship.freeCargo.isEmpty {
+            // Free goods only; signed freight is never offered for sale.
+            let aboard = Set(ship.freeCargo.keys)
+            var arrivals: [SpotArrival: MarketState]?
             for flight in flights {
-                if let plan = try? state.loadPlan(for: flight, buying: [:], catalog: catalog, planner: planner),
-                   plan.affordable, !plan.forecast.manifest.forecastSales.isEmpty {
-                    plans.append(plan)
-                }
+                guard let plan = try? state.loadPlan(for: flight, buying: [:], catalog: catalog, planner: planner,
+                                                     selling: aboard, spotArrivals: &arrivals),
+                      plan.affordable, !plan.forecast.manifest.forecastSales.isEmpty else { continue }
+                plans.append(plan)
             }
         }
         return plans

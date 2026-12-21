@@ -92,8 +92,10 @@ struct ArrivalHail: View {
 struct ArrivalBrief: View {
     let dock: Dock
     let report: ArrivalReport
-    let keeping: Bool
-    let toggleHold: () -> Void
+    /// The units the captain has chosen to offer. Empty keeps everything.
+    @Binding var selection: CargoDisposal
+    let sale: ArrivalSale?
+    var compareLoads: (() -> Void)?
     let showReceipt: () -> Void
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.openWire) private var openWire
@@ -202,42 +204,73 @@ struct ArrivalBrief: View {
             + " yet: add it in Flight to deliver."
     }
 
+    private var keeping: Bool { sale?.isEmpty ?? true }
+
+    /// One row per free good: what is aboard, how many to offer and the
+    /// live bid for exactly that quantity. Selling is never a default for
+    /// kept goods. Signed units are listed above and never offered.
     @ViewBuilder private var cargo: some View {
-        // Only free cargo from this arrival. Signed units are listed above.
         let remaining = report.free
+        let limits = report.offerable
         ForEach(remaining.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { id in
-            let bid = report.bids.first { $0.basis.commodity == id }
+            let bid = sale?.bids.first { $0.basis.commodity == id }
+            let limit = limits[id, default: 0]
             HStack(spacing: 8) {
                 CommodityIcon(id: id, size: 30)
-                Text("\(remaining[id, default: 0]) × \(dock.catalog.good(id)) free aboard")
-                    .font(.system(size: 14, weight: .semibold))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(remaining[id, default: 0]) × \(dock.catalog.good(id)) free aboard")
+                        .font(.system(size: 14, weight: .semibold))
+                    Group {
+                        if let bid {
+                            Text("Sell \(bid.basis.quantity) · \(bid.proceeds.credits) · \((bid.proceeds - bid.basis.cost).netText) vs cost")
+                                .foregroundStyle(bid.proceeds < bid.basis.cost ? PortPalette.warning : PortPalette.secondaryInk)
+                        } else {
+                            Text(limit == 0 ? "No room at this warehouse" : "Keeping aboard · up to \(limit) can sell here")
+                                .foregroundStyle(PortPalette.secondaryInk)
+                        }
+                    }.font(.system(size: 12, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.7)
+                }
                 Spacer(minLength: 0)
-                if remaining.count == 1 && bid != nil {
-                    netAfterSale
-                } else {
-                    Text(bid.map { "\($0.proceeds.credits) for \($0.basis.quantity)" } ?? "No bid here")
-                        .font(.system(size: 14, weight: .medium, design: .monospaced))
-                        .foregroundStyle(PortPalette.secondaryInk)
+                if limit > 0 {
+                    HStack(spacing: 3) {
+                        Button { selection = selection.setting(id, to: selection[id] - 1) } label: {
+                            Image(systemName: "minus").frame(width: 26)
+                        }.disabled(selection[id] == 0).accessibilityLabel("Sell one fewer \(dock.catalog.good(id))")
+                        Text("\(min(selection[id], limit))").font(.system(size: 15, weight: .bold, design: .monospaced))
+                            .frame(minWidth: 26)
+                        Button { selection = selection.setting(id, to: min(limit, selection[id] + 1)) } label: {
+                            Image(systemName: "plus").frame(width: 26)
+                        }.disabled(selection[id] >= limit).accessibilityLabel("Sell one more \(dock.catalog.good(id))")
+                    }
+                    .buttonStyle(StationKeyStyle(height: 30, expand: false))
+                    .accessibilityIdentifier("arrival.quantity.\(id.rawValue)")
                 }
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
         }
         if report.offered == 0 {
             Text("No space at this warehouse. Your cargo keeps its original cost.")
                 .font(.callout).foregroundStyle(PortPalette.warning)
         } else {
-            if remaining.count > 1 || report.bidMargin < 0 {
-                HStack(spacing: 5) {
-                    if report.bidMargin < 0 {
-                        Label("\(abs(report.bidMargin).credits) below cost", systemImage: "exclamationmark.triangle")
+            if let sale, !sale.isEmpty {
+                HStack(spacing: 6) {
+                    if sale.margin < 0 {
+                        Label("\(abs(sale.margin).credits) below cost", systemImage: "exclamationmark.triangle")
                             .font(.system(size: 13, weight: .semibold)).foregroundStyle(PortPalette.warning)
                             .accessibilityIdentifier("arrival.loss")
                     }
-                    if remaining.count > 1 {
-                        Spacer(minLength: 0)
-                        netAfterSale
-                    }
+                    Spacer(minLength: 0)
+                    netAfterSale(sale)
                 }
+                AccountLine("Cash after sale", sale.cashAfter.credits)
+                if !sale.kept.isEmpty {
+                    Text("Keeping " + sale.kept.sorted { $0.key.rawValue < $1.key.rawValue }
+                        .map { "\($0.value) × \(dock.catalog.good($0.key))" }.joined(separator: ", ") + " at cost.")
+                        .font(.system(size: 13)).foregroundStyle(PortPalette.brass)
+                }
+            } else {
+                Text("Keeping everything aboard. Nothing is sold unless you choose it.")
+                    .font(.system(size: 13)).foregroundStyle(PortPalette.brass)
             }
             if report.offered < report.aboard {
                 Text("The dock can take \(report.offered) of \(report.aboard). The rest stays aboard.")
@@ -245,27 +278,38 @@ struct ArrivalBrief: View {
             }
             let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 9)) : AnyLayout(HStackLayout(spacing: 9))
             layout {
-                Button(action: toggleHold) {
-                    if keeping { Label("Keep aboard", systemImage: "checkmark") }
-                    else { Text("Keep aboard") }
+                Button {
+                    selection = .keepAll
+                    compareLoads?()
+                } label: {
+                    if keeping { Label("Keep all", systemImage: "checkmark") } else { Text("Keep all") }
                 }
-                    .buttonStyle(StationKeyStyle(selected: keeping))
-                    .accessibilityAddTraits(keeping ? .isSelected : [])
-                    .consoleHelp(keeping ? "Preview next loads after the sale" : "Find loads that fit without selling anything")
-                    .accessibilityIdentifier("arrival.keep")
-                Button("Sell \(report.offered) · \(report.bidTotal.credits)") { dock.send(report.sale) }
-                    .buttonStyle(StationKeyStyle(primary: !keeping && report.bidMargin >= 0))
-                    .accessibilityIdentifier("arrival.sell")
-                    .consoleHelp("Sell the quoted cargo at the current bid. Signed freight has already cleared.")
+                .buttonStyle(StationKeyStyle(selected: keeping))
+                .accessibilityAddTraits(keeping ? .isSelected : [])
+                .consoleHelp("Keep every unit aboard at its original cost.")
+                .accessibilityIdentifier("arrival.keep")
+                if sale?.selection != CargoDisposal(selling: report.offerable) {
+                    Button("Select all \(report.offered)") { selection = CargoDisposal(selling: report.offerable) }
+                        .buttonStyle(StationKeyStyle())
+                        .accessibilityIdentifier("arrival.selectAll")
+                        .consoleHelp("Offer every unit this warehouse can take.")
+                }
+                Button(sale.map { $0.isEmpty ? "Sell selected" : "Sell \($0.selection.quantity) · \($0.proceeds.credits)" } ?? "Sell selected") {
+                    if let command = sale?.command { dock.send(command) }
+                }
+                .buttonStyle(StationKeyStyle(primary: !keeping && (sale?.margin ?? 0) >= 0))
+                .disabled(keeping)
+                .accessibilityIdentifier("arrival.sell")
+                .consoleHelp("Sell exactly the selected units at the live bid. Signed freight has already cleared.")
             }
         }
     }
 
-    private var netAfterSale: some View {
+    private func netAfterSale(_ sale: ArrivalSale) -> some View {
         HStack(spacing: 6) {
-            Text("Net if sold").font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
-            Text(report.netAfterSale.netText).font(.system(size: 14, weight: .bold, design: .monospaced))
-                .foregroundStyle(report.netAfterSale.netColor)
+            Text("Trip net if sold").font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
+            Text(sale.netAfter.netText).font(.system(size: 14, weight: .bold, design: .monospaced))
+                .foregroundStyle(sale.netAfter.netColor)
         }
     }
 }
@@ -295,5 +339,90 @@ struct TripTotals: View {
         }
         .lineLimit(1).minimumScaleFactor(0.6)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The shared breakdown for one stop or a whole itinerary. Quotes, order
+/// previews and receipts use the same lines so they can be compared.
+/// Kept cargo and its hypothetical bid stay outside profit and cash.
+struct AccountLines: View {
+    let catalog: GameCatalog
+    let contracted, bonuses, spot, costOfGoods, fuelBurned, fees, profit: Int
+    let cargoBought: Int?
+    let fuelBought: Int
+    let cashAfter: Int?
+    let kept: [CommodityID: Int]
+    let carriedCost: Int
+    var keptBid: (proceeds: Int, profit: Int)?
+    var forecast = true
+    var profitLabel = "Trip profit"
+
+    init(_ stop: StopAccount, catalog: GameCatalog) {
+        self.catalog = catalog
+        contracted = stop.contracted
+        bonuses = stop.bonuses
+        spot = stop.spotProceeds
+        costOfGoods = stop.costOfGoods
+        fuelBurned = stop.fuelBurned
+        fees = stop.fees
+        profit = stop.profit
+        cargoBought = stop.cargoBought
+        fuelBought = stop.fuelBought
+        cashAfter = stop.cashAfter
+        kept = stop.kept
+        carriedCost = stop.carriedCost
+        if let proceeds = stop.keptBidProceeds, let total = stop.profitIfKeptSold { keptBid = (proceeds, total) }
+        forecast = stop.source == .forecast
+    }
+
+    init(_ voyage: VoyageAccounts, catalog: GameCatalog) {
+        self.catalog = catalog
+        contracted = voyage.contracted
+        bonuses = voyage.bonuses
+        spot = voyage.spotProceeds
+        costOfGoods = voyage.costOfGoods
+        fuelBurned = voyage.fuelBurned
+        fees = voyage.fees
+        profit = voyage.profit
+        cargoBought = voyage.cargoBought
+        fuelBought = voyage.fuelBought
+        cashAfter = voyage.cashAfter
+        kept = voyage.kept
+        carriedCost = voyage.carriedCost
+        profitLabel = "Voyage profit"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            if contracted > 0 { AccountLine("Signed pay", contracted.credits) }
+            if bonuses > 0 {
+                AccountLine(forecast ? "Bonus if on time" : "Speed bonus", bonuses.credits, color: PortPalette.good)
+            }
+            if spot > 0 { AccountLine(forecast ? "Spot sales · estimate" : "Spot sales", spot.credits) }
+            AccountLine("Cost of goods sold", (-costOfGoods).credits)
+            AccountLine("Fuel burned · value", (-fuelBurned).credits)
+            if fees > 0 { AccountLine("Fees", (-fees).credits) }
+            HStack(alignment: .firstTextBaseline) {
+                Text(profitLabel).font(.system(size: 14, weight: .bold))
+                Spacer()
+                Text(profit.netText).font(.system(size: 15, weight: .bold, design: .monospaced))
+                    .foregroundStyle(profit.netColor)
+            }
+            .accessibilityElement(children: .combine)
+            if let cargoBought, cargoBought > 0 { AccountLine("Cash · cargo bought", (-cargoBought).credits) }
+            if fuelBought > 0 { AccountLine("Cash · pump top-ups", (-fuelBought).credits) }
+            if let cashAfter { AccountLine(forecast ? "Cash after" : "Balance after", cashAfter.credits) }
+            if !kept.isEmpty {
+                let goods = kept.sorted { $0.key.rawValue < $1.key.rawValue }
+                    .map { "\($0.value) × \(catalog.good($0.key))" }.joined(separator: ", ")
+                AccountLine("Kept aboard · " + goods, "\(carriedCost.credits) cost", color: PortPalette.brass)
+                if let keptBid {
+                    Text("If also sold here: \(keptBid.proceeds.credits) bid, profit \(keptBid.profit.netText). Not included.")
+                        .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityIdentifier("account.lines")
     }
 }

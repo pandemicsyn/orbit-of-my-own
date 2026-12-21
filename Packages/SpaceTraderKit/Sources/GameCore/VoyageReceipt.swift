@@ -41,7 +41,9 @@ public struct FlightManifest: Codable, Equatable, Sendable {
         self.fuelValue = fuelValue
         self.fuelPurchases = fuelPurchases
         self.fees = fees
-        self.forecastSales = keepExtras == true ? forecastSales.filter { $0.kind != .spot } : forecastSales
+        // `keepExtras` marks free cargo deliberately left aboard. It can sit
+        // beside a planned sale of other goods or a partial quantity.
+        self.forecastSales = forecastSales
         self.keepExtras = keepExtras
     }
 
@@ -124,12 +126,33 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
     // Absent from receipts without through freight.
     private var throughJobs: [ThroughDelivery]?
     private var onwardUnits: [CommodityID: Int]?
+    // The FIFO cost of those onward units, by good. Absent from older receipts.
+    private var onwardBasis: [CommodityID: Int]?
+    /// The cost of signed freight still aboard for a later port: carried,
+    /// but never the captain's kept cargo.
+    public var signedOnwardCost: Int {
+        Int(clamping: (onwardBasis ?? [:]).values.reduce(Int128(0)) { $0 + Int128($1) })
+    }
     mutating func allocateToShift(_ basis: CargoBasis) {
         guard remaining[basis.commodity, default: 0] > 0 else { return }
         supplied = (supplied ?? []) + [basis]
     }
 
     public var carriedBasis: Int { manifest.basis - realizedBasis - (supplied ?? []).reduce(0) { $0 + $1.cost } }
+    /// Units of the manifest already delivered, sold or supplied. It only
+    /// grows, so it identifies how far this arrival's sales have progressed.
+    public var settledUnits: Int {
+        Int(clamping: sales.reduce(Int128(0)) { $0 + Int128($1.basis.quantity) }
+            + (supplied ?? []).reduce(Int128(0)) { $0 + Int128($1.quantity) })
+    }
+    /// Goods of this arrival the captain has already sold, surrendered or
+    /// supplied, by any route: arrival screen, Market, an order or a tender.
+    /// Direct and through deliveries settle signed work and are not counted.
+    public var disposedGoods: Set<CommodityID> {
+        Set(sales.filter { $0.kind == .spot || $0.kind == .surrender }.map(\.basis.commodity)
+            + (supplied ?? []).map(\.commodity))
+    }
+
     public var remaining: [CommodityID: Int] {
         var counts = manifest.cargo.reduce(into: [CommodityID: Int]()) { $0[$1.commodity] = $1.quantity }
         for sale in sales { counts[sale.basis.commodity, default: 0] -= sale.basis.quantity }
@@ -150,16 +173,25 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
         throughJobs = throughDeliveries + [ThroughDelivery(offer: job.offer, signedAt: job.signedAt, payment: sale.proceeds)]
     }
 
-    mutating func recordOnward(_ units: [CommodityID: Int]) {
+    mutating func recordOnward(_ units: [CommodityID: Int], cost: [CommodityID: Int]? = nil) {
         let kept = units.filter { $0.value > 0 }
         onwardUnits = kept.isEmpty ? nil : kept
+        if let cost {
+            let basis = cost.filter { kept[$0.key] != nil && $0.value > 0 }
+            onwardBasis = basis.isEmpty ? nil : basis
+        }
     }
 
     /// Onward work released or lapsed at this arrival's berth.
-    mutating func freeOnward(_ item: CommodityID, _ units: Int) {
+    /// `cost` is the released lots' exact FIFO cost; it leaves the onward
+    /// cost and joins the free hold's.
+    mutating func freeOnward(_ item: CommodityID, _ units: Int, cost released: Int) {
         guard units > 0, var kept = onwardUnits else { return }
         kept[item] = max(0, kept[item, default: 0] - units)
-        recordOnward(kept)
+        var cost = onwardBasis ?? [:]
+        if let total = cost[item] { cost[item] = max(0, total - max(0, released)) }
+        if kept[item, default: 0] == 0 { cost[item] = nil }
+        recordOnward(kept, cost: cost)
     }
 
     /// The paid jobs and the `.through` sales describe the same deliveries,
@@ -168,7 +200,9 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
         let paid = sales.filter { $0.kind == .through }
         let jobs = throughDeliveries
         guard paid.count == jobs.count, Set(jobs.map(\.offer.id)).count == jobs.count,
-              signedOnward.allSatisfy({ $0.value > 0 && $0.value <= remaining[$0.key, default: 0] }) else { return false }
+              signedOnward.allSatisfy({ $0.value > 0 && $0.value <= remaining[$0.key, default: 0] }),
+              // Display-only cost: shape-checked, never able to block a load.
+              (onwardBasis ?? [:]).allSatisfy({ $0.value >= 0 && signedOnward[$0.key] != nil }) else { return false }
         return zip(paid, jobs).allSatisfy { sale, job in
             job.offer.hasConsistentTerms && job.offer.destination == journey.destination &&
                 job.signedAt >= job.offer.postedAt && job.signedAt <= journey.departedAt &&

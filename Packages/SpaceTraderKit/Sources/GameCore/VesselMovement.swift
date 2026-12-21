@@ -90,9 +90,14 @@ struct VesselArrival {
         refusedThrough = refused
         // Signed lots for later buyers pass through this port untouched.
         let onward = Set(ship.consignments.filter { $0.destination != journey.destination }.map(\.id))
+        var onwardCost: [CommodityID: Int] = [:]
         receipt.recordOnward(ship.lots.reduce(into: [:]) { units, lot in
-            if let id = lot.consignment, onward.contains(id) { units[lot.commodity, default: 0] += lot.quantity }
-        })
+            if let id = lot.consignment, onward.contains(id) {
+                units[lot.commodity, default: 0] += lot.quantity
+                onwardCost[lot.commodity] = Int(clamping: Int128(onwardCost[lot.commodity, default: 0])
+                                                + Int128(lot.quantity) * Int128(lot.unitCost))
+            }
+        }, cost: onwardCost)
         try ship.logArrival(receipt, volume: volume)
         receipt.inspection = .init(name: ship.displayName, registration: ship.registration,
                                    condition: ship.condition, wear: vessel.condition - ship.condition)

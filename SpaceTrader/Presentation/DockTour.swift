@@ -501,7 +501,7 @@ struct DockVisit: Equatable, Sendable {
               let job = state.board.offers.first(where: { $0.lane.id == .arcadiaCoolant }),
               apply(.sell(commodity: .init(rawValue: "commodity.machinery"), quantity: 1, station: start, ship: ship)),
               apply(.buy(commodity: water, quantity: 8, station: start, ship: ship)),
-              apply(.signAndDepart(offer: job.id, burnProfile: .economy, ship: ship)),
+              apply(.departVoyage(VoyageSelection(destination: job.destination, burn: .economy, offer: job), ship: ship)),
               let arrival = state.activeJourney?.arrivesAt, apply(.advanceTime(to: arrival)) else { return nil }
 
         for _ in 0..<192 {

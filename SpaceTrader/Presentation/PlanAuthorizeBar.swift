@@ -46,17 +46,25 @@ struct PlanTerms {
                 let pays = leg.payout.map { ", pays \($0.credits) on arrival" } ?? ""
                 parts.append("boards \(cabin.partyLabel) (board by \(GameTimeText.stamp(cabin.closesAt)), base fares \(cabin.fare.credits)\(pays))")
             }
-            let spare = leg.spare.sorted { $0.key.rawValue < $1.key.rawValue }
-                .map { "\($0.value) × \(catalog.good($0.key).lowercased())" }.joined(separator: ", ")
+            func words(_ units: [CommodityID: Int]) -> String {
+                units.filter { $0.value > 0 }.sorted { $0.key.rawValue < $1.key.rawValue }
+                    .map { "\($0.value) × \(catalog.good($0.key).lowercased())" }.joined(separator: ", ")
+            }
+            let spare = words(leg.spare)
             if let floor = leg.floor {
-                let goods = spare.isEmpty ? "spare cargo" : spare
                 if manual {
+                    let goods = spare.isEmpty ? "spare cargo" : spare
                     let stay = leg.spare.count == 1 || spare.isEmpty ? "stays" : "stay"
                     parts.append("you decide what to sell at \(to): \(goods) \(stay) aboard")
                     sales.append("You decide what to sell at \(to)")
                 } else {
+                    // Only the units named: the rest of the free hold stays.
+                    let offered = leg.sale ?? leg.spare
+                    let kept = leg.spare.merging(offered) { $0 - $1 }.filter { $0.value > 0 }
+                    let goods = words(offered).isEmpty ? "spare cargo" : words(offered)
                     parts.append("orders sell \(goods) at \(to) ≈\(leg.spotProceeds.credits)" + (floor > 0 ? ", never below \(floor.credits)" : ""))
-                    sales.append("Orders sell spare cargo at \(to)")
+                    if !kept.isEmpty { parts.append("keeps \(words(kept)) aboard") }
+                    sales.append("Orders sell \(goods) at \(to)")
                 }
             } else if !spare.isEmpty {
                 parts.append("keeps \(spare) aboard, unsold")

@@ -262,7 +262,9 @@ struct RouteRepairTests {
     @Test func aStopAfterLandingKeepsLaterLegsForAFreshReviewAndNeverRepeatsTheFirst() throws {
         var game = try OrderTestRun(sellSpare: false)
         var first = try game.first()
+        // An older whole-hold sale: the floor offers every free unit.
         first.minimumSpotProceeds = 0
+        first.spareCargo = nil
         let quote = try game.projected(first)
         first.minimumSpotProceeds = quote.spotProceeds
         let landing = quote.arrival
@@ -387,6 +389,7 @@ struct RouteRepairTests {
         var game = try OrderTestRun(sellSpare: false)
         var leg = try game.first()
         leg.minimumSpotProceeds = 0
+        leg.spareCargo = nil
         let expected = try game.projected(leg).spotProceeds
         #expect(expected > 0)
         leg.minimumSpotProceeds = expected + 100

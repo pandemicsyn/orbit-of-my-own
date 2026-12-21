@@ -234,6 +234,9 @@ extension CoreLoopCommandHandler {
             }
         } catch {
             let issue = (error as? CommandRejection) ?? .arithmetic
+            // Signed work is already settled above. The spare goods wait only
+            // when the captain authorised a flexible response; otherwise they
+            // stay aboard and the route stops for review.
             if issue.reason != .invalidState,
                waitForTerms(run, leg: leg, sale: true, reason: issue.message, credits: paid, in: &state) { return }
             let later = run.index + 1 < legs.count

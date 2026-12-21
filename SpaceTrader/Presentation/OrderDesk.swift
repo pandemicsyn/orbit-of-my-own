@@ -319,8 +319,8 @@ struct OrderDesk: View {
                                 Text(OrderLimitText.buy(buy, catalog: catalog)).orderHint()
                             }
                             Text(OrderLimitText.cap(leg.maximumSpend) + " · \(leg.fuelReserve) fuel reserve").orderHint()
-                            if let floor = leg.minimumSpotProceeds {
-                                Text("Sell the spare cargo here for at least \(floor.credits) in all, or keep it aboard. Signed freight is never sold.").orderHint()
+                            if leg.minimumSpotProceeds != nil {
+                                Text(leg.saleSummary(catalog: catalog) + " on arrival, or keep it aboard. Signed freight is never sold.").orderHint()
                             }
                         }.opacity(index < active.index ? 0.65 : 1)
                         DockRule()
