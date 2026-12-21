@@ -29,12 +29,6 @@ private let mars = StationID(rawValue: "station.mars-arcadia-exchange")
 private let vesta = StationID(rawValue: "station.vesta-quiet-works")
 private let day = CoreLoopCommandHandler.gameDaySeconds
 
-/// A passed window that names the approved latest departure.
-private func passed(_ change: RouteChange?, latest: GameTime) -> Bool {
-    if case .windowPassed(let approved, _) = change?.kind { return approved == latest }
-    return false
-}
-
 /// Beta 22 playtest: a Pipit carries Rafi to Vesta on Express with six
 /// water and one machinery still aboard, landing on day 30 with a full hold.
 private func fullPipitAtVesta() throws -> (OrderTestRun, CabinReservation) {
@@ -149,6 +143,37 @@ struct OnwardAdviceTests {
     }
 }
 
+/// The plan editor's view of approved legs: rebuilt as stops on the one
+/// shared plan and quoted by the same walk that approves and flies it.
+private func editor(_ legs: [ScheduledLeg], _ game: OrderTestRun,
+                    catalog: GameCatalog? = nil) -> (plan: VoyageItinerary, quote: ItineraryQuote) {
+    let plan = GameState.rebuild(legs, continuation: [], now: game.now)
+    return (plan, game.state.itineraryQuote(plan, catalog: catalog ?? game.catalog, planner: planner))
+}
+
+private extension OrderTestRun {
+    var planRevision: Int { state.voyagePlan(for: ship)?.revision ?? 0 }
+
+    func held(catalog other: GameCatalog? = nil) throws -> StoppedPlan {
+        try #require(state.stoppedPlan(catalog: other ?? catalog, planner: planner))
+    }
+
+    /// Save `plan` as the hull's plan and approve its first `legs` stops,
+    /// as the editor's Approve does: a fresh authorization.
+    mutating func approvePlan(_ plan: VoyageItinerary, legs: Int? = nil) throws {
+        try send(.editVoyagePlan(plan, ship: ship, revision: planRevision))
+        try send(.approveVoyagePlan(ship: ship, legs: legs ?? plan.stops.count, revision: planRevision))
+    }
+
+    func approvalRefused(_ plan: VoyageItinerary, legs: Int? = nil) -> Bool {
+        var copy = self
+        guard (try? copy.send(.editVoyagePlan(plan, ship: ship, revision: planRevision))) != nil else { return true }
+        return (try? copy.send(.approveVoyagePlan(ship: ship, legs: legs ?? plan.stops.count, revision: copy.planRevision))) == nil
+    }
+}
+
+/// Limits and bookings on approved legs, read by the plan editor before
+/// approval, and repaired in place on the plan's own stops.
 struct RouteRepairTests {
     /// Leg 1 delivers the opening job to Mars. Leg 2 brings a spot load
     /// back to Ceres with a cap `short` credits below its cargo and fuel.
@@ -173,69 +198,52 @@ struct RouteRepairTests {
     @Test func aShortCapOnALaterLegIsNamedBeforeApprovalAndFixedInPlace() throws {
         var game = try OrderTestRun()
         let legs = try shortCapRoute(game)
-        let review = planner.review(legs, from: game.state, catalog: game.catalog)
-        #expect(!review.approvable)
-        let conflict = try #require(review.blocking.first)
-        #expect(review.blocking.count == 1)
-        #expect(conflict.leg == 1 && conflict.port == mars && conflict.outcome == .stops)
-        guard case .spendCap(let required, let approved) = conflict.limit else {
-            Issue.record("Expected a spending cap conflict, got \(conflict.limit)")
-            return
-        }
-        #expect(required == approved + 10 && approved == legs[1].maximumSpend)
-        #expect(review.conflicts(on: 0).isEmpty)
+        // The editor names the short cap on stop 2, at Mars, and nowhere else.
+        var (plan, quote) = editor(legs, game)
+        let limits = try #require(quote.stops[1].limits)
+        #expect(quote.stops[0].limits?.issue == nil && quote.stops[1].port == ceres)
+        #expect(limits.issue != nil && limits.maximumSpend == legs[1].maximumSpend)
+        #expect(limits.spend == legs[1].maximumSpend + 10)
+        #expect(game.approvalRefused(plan))
 
         // An authorized wait is the captain's call, not an error.
-        var patient = legs
-        patient[1].response = .flexible(days: 5)
-        let instant = planner.review(patient, from: game.state, catalog: game.catalog)
-        #expect(instant.blocking.count == 1)
-        patient[1].latestDeparture = patient[1].departure.addingDays(5)
-        let waiting = planner.review(patient, from: game.state, catalog: game.catalog)
-        #expect(waiting.approvable && waiting.conflicts.first?.outcome == .waits(days: 5))
+        var patient = plan
+        try patient.update(at: 1) { $0.response = .flexible(days: 5) }
+        let waiting = game.state.itineraryQuote(patient, catalog: game.catalog, planner: planner)
+        #expect(waiting.stops[1].waitsOnLimits && waiting.authorizationIssue(forFirst: 2) == nil)
 
-        // One edit to that leg only. Its load, timing and floors stay put.
-        let fixed = review.fixing(conflict)
-        #expect(fixed[0] == legs[0])
-        #expect(fixed[1].maximumSpend == required)
-        var unchanged = fixed[1]
-        unchanged.maximumSpend = legs[1].maximumSpend
-        #expect(unchanged == legs[1])
-        let again = planner.review(fixed, from: game.state, catalog: game.catalog)
-        #expect(again.approvable && again.net == review.net)
+        // One edit to that stop only. Its load, burn and floor stay put.
+        try plan.update(at: 1) { $0.maximumSpend = limits.spend }
+        let fixed = game.state.itineraryQuote(plan, catalog: game.catalog, planner: planner)
+        #expect(fixed.authorizationIssue(forFirst: 2) == nil && fixed.stops[0].leg == quote.stops[0].leg)
+        #expect(plan.stops[1].purchases == legs[1].purchases && plan.stops[1].minimumSpotProceeds == legs[1].minimumSpotProceeds)
 
-        // Approved anyway, the route stops at Mars exactly where review said.
+        // Approved anyway as raw legs, the route stops at Mars where the editor said.
         var stubborn = game
         try stubborn.send(.schedule(.route(legs), ship: stubborn.ship))
         stubborn.state = try stubborn.sleep().state
         #expect(stubborn.state.orders.latest?.kind == .stopped)
-        #expect(stubborn.state.orders.latest?.message.contains("over your \(approved) cr cap") == true)
+        #expect(stubborn.state.orders.latest?.message.contains("over your \(legs[1].maximumSpend) cr cap") == true)
         #expect(stubborn.state.player.currentStation == mars && stubborn.state.ledger.completedJobs == 1)
-        let held = try #require(planner.recovery(from: stubborn.state, catalog: stubborn.catalog))
-        #expect(held.completed == 1 && held.legs.count == 1)
-        // The night ran past the held departure. Its window is reopened on purpose.
-        var recovery = held
-        if let window = held.unresolved.first {
-            #expect(passed(window, latest: legs[1].latestDeparture))
-            recovery = try #require(planner.repairing(window, in: held, from: stubborn.state, catalog: stubborn.catalog))
-        }
-        #expect(recovery.unresolved.isEmpty)
-        let repeatCap = try #require(recovery.review.blocking.first)
-        #expect(repeatCap.leg == 0 && repeatCap.port == mars)
-        if case .spendCap(_, let cap) = repeatCap.limit { #expect(cap == approved) } else { Issue.record("\(repeatCap.limit)") }
-        let repaired = planner.revising(recovery, legs: recovery.review.fixing(repeatCap), from: stubborn.state,
-                                        catalog: stubborn.catalog)
-        #expect(repaired.approvable)
-        try stubborn.send(.schedule(repaired.instruction, ship: stubborn.ship))
+        let held = try stubborn.held()
+        #expect(held.completed == 1 && held.itinerary.stops.count == 1 && held.stoppedStop == 0)
+        #expect(held.reason.contains("cap") && held.run == stubborn.state.orders.revision)
+        let repeatCap = try #require(held.quote.stops[0].limits)
+        #expect(repeatCap.issue != nil && repeatCap.maximumSpend == legs[1].maximumSpend)
+        var repaired = held.itinerary
+        try repaired.update(at: 0) { $0.maximumSpend = repeatCap.spend }
+        // Nothing runs until the fresh approval.
+        #expect(stubborn.state.orders.active == nil && stubborn.state.orders.revision != nil)
+        try stubborn.approvePlan(repaired)
+        #expect(stubborn.state.orders.revision == nil)
         let finished = try stubborn.sleep().state
         #expect(finished.player.currentStation == ceres && finished.ledger.completedJobs == 1)
         #expect(finished.orders.latest?.kind == .arrived)
 
-        try game.send(.schedule(.route(fixed), ship: game.ship))
+        try game.approvePlan(plan)
         let done = try game.sleep().state
         #expect(done.orders.latest?.kind == .arrived)
-        #expect(done.player.currentStation == ceres)
-        #expect(done.ledger.completedJobs == 1)
+        #expect(done.player.currentStation == ceres && done.ledger.completedJobs == 1)
     }
 
     @Test func approvingADepartureThatWouldStopAtOnceIsRefusedButAnAuthorizedWaitIsNot() throws {
@@ -243,16 +251,18 @@ struct RouteRepairTests {
         var leg = try game.first()
         leg.purchases[0].unitCeiling = 1
         let before = game.state
-        #expect(throws: CommandRejection.self) { try game.send(.schedule(.route([leg]), ship: game.ship)) }
         do {
             try game.send(.schedule(.route([leg]), ship: game.ship))
+            Issue.record("A departure that would stop at once was approved")
         } catch let issue as CommandRejection {
             #expect(issue.message.hasPrefix("Leg 1 would stop at departure."))
         }
         #expect(game.state == before)
-        let review = planner.review([leg], from: game.state, catalog: game.catalog)
-        #expect(review.blocking.map(\.limit) == [.unitCeiling(water, quoted: try #require(
-            try game.projected(leg).purchases.first?.lastUnitPrice), approved: 1)])
+        let (plan, quote) = editor([leg], game)
+        let limits = try #require(quote.stops[0].limits)
+        let price = try #require(try game.projected(leg).purchases.first?.lastUnitPrice)
+        #expect(limits.issue != nil && limits.purchases.first?.lastUnitPrice == price && limits.purchases.first?.unitCeiling == 1)
+        #expect(game.approvalRefused(plan))
         leg.response = .flexible(days: 3)
         try game.send(.schedule(.route([leg]), ship: game.ship))
         #expect(game.state.orders.active != nil && game.state.activeJourney == nil)
@@ -285,46 +295,37 @@ struct RouteRepairTests {
         #expect(aboard[machinery] == 1)
         let stopped = try #require(game.state.orders.revision)
         #expect(stopped.index == 1 && stopped.leg == home && stopped.journey == nil)
+        #expect(stopped.stopReason == game.state.orders.latest?.message)
         game.catalog = catalog
         try game.coldLoad()
         #expect(game.state.orders.revision == stopped)
         // On the shared plan: the landed leg settled here and is never
         // flown again; the sale held at this berth with the spare aboard,
         // and only the held leg is rebuilt as a stop for review.
-        let held = try #require(game.state.stoppedPlan(catalog: game.catalog, planner: planner))
+        let held = try game.held()
         #expect(held.landed?.journey.id == flight.id && held.heldAtBerth && held.stoppedStop == nil)
         #expect(held.spare[machinery] == 1 && held.owed.isEmpty && held.completed == 1 && held.total == 2)
         #expect(held.approved == [home] && !held.planMatches && held.itinerary == held.rebuilt)
         #expect(held.rebuilt.origin == mars && held.rebuilt.ports == [mars, ceres] && held.rebuilt.stops[0].maximumSpend == 2_000)
+        #expect(held.rebuilt.stops[0].disposition == .keep && held.reason == stopped.stopReason)
 
         // Dock time passes the approved departure while the captain is away.
         try game.send(.advanceTime(to: home.departure.addingDays(3)))
         let wallet = game.state.player
-        let recovery = try #require(planner.recovery(from: game.state, catalog: game.catalog))
-        #expect(recovery.completed == 1 && recovery.total == 2 && recovery.legs.count == 1)
-        #expect(recovery.changes.contains(.init(leg: 0, kind: .cargoAboard(aboard))))
-        #expect(recovery.changes.contains(.init(leg: 0, kind: .departureMoved(from: home.departure, to: game.now))))
-        let resumed = recovery.legs[0]
+        let later = try game.held()
+        #expect(later.changes.contains(.init(leg: 0, kind: .departureMoved(from: home.departure, to: game.now))))
+        #expect(!later.changes.contains { if case .windowChanged = $0.kind { true } else { false } }, "Named once, as the departure")
+        let resumed = try #require(later.quote.stops[0].leg)
         #expect(resumed.departure == game.now && resumed.maximumSpend == home.maximumSpend)
         #expect(resumed.fuelReserve == home.fuelReserve && resumed.minimumSpotProceeds == nil && resumed.response == nil)
-        // The approved window closed. Recovery never stretches old consent.
-        #expect(resumed.latestDeparture == home.latestDeparture)
-        let window = try #require(recovery.unresolved.first)
-        #expect(passed(window, latest: home.latestDeparture) && window.kind == .windowPassed(latest: home.latestDeparture, reopen: game.now))
-        #expect(!recovery.approvable)
-        #expect(throws: CommandRejection.self) { try game.send(.schedule(recovery.instruction, ship: game.ship)) }
-        // Reviewing spends nothing and grants no authority.
-        #expect(game.state.player == wallet && game.state.orders.active == nil)
+        // Reviewing spends nothing and grants no authority: the old consent
+        // never stretches to the new departure.
+        #expect(game.state.player == wallet && game.state.orders.active == nil && game.state.activeJourney == nil)
 
-        // The captain sets a new window on purpose. It is listed as a change.
-        let rescheduled = try #require(planner.repairing(window, in: recovery, from: game.state, catalog: game.catalog))
-        #expect(rescheduled.legs[0].latestDeparture == game.now && rescheduled.approvable)
-        #expect(rescheduled.changes.contains(.init(leg: 0, kind: .windowChanged(from: home.latestDeparture, to: game.now))))
-        try game.send(.schedule(rescheduled.instruction, ship: game.ship))
+        try game.approvePlan(later.itinerary)
         #expect(game.state.orders.revision == nil)
         let done = try game.sleep().state
-        #expect(done.player.currentStation == ceres)
-        #expect(done.ledger.completedJobs == 1)
+        #expect(done.player.currentStation == ceres && done.ledger.completedJobs == 1)
         #expect(done.player.boardedShip?.cargo[machinery] == 1)
         let spent = wallet.credits - done.player.credits
         #expect(spent >= 0 && spent <= home.maximumSpend)
@@ -340,28 +341,33 @@ struct RouteRepairTests {
         #expect(older.id == posted.id && !older.matches(posted))
         var stale = leg
         stale.offer = older
-        let revised = planner.recovery(of: [stale], completed: 0, total: 1, from: game.state, catalog: game.catalog)
-        #expect(revised.changes.contains(.init(leg: 0, kind: .termsChanged(from: older, to: posted))))
-        #expect(revised.legs[0].offer == posted)
+        let (plan, quote) = editor([stale], game)
+        // Flagged on its stop, with today's terms beside it. Never applied unasked.
+        #expect(quote.stops[0].issue != nil)
+        let revised = game.state.requotes(plan, quote: quote)
+        #expect(revised == [StoppedPlan.Requote(stop: 0, key: plan.stops[0].key, old: older, new: posted)])
+        #expect(plan.stops[0].offer == older)
 
-        let gone = try #require(FreightOffer(lane: posted.lane, time: posted.postedAt.addingDays(-400)))
-        var withdrawn = leg
-        withdrawn.offer = gone
-        let blocked = planner.recovery(of: [withdrawn], completed: 0, total: 1, from: game.state, catalog: game.catalog)
-        let change = try #require(blocked.changes.first { if case .jobWithdrawn = $0.kind { true } else { false } })
-        #expect(!blocked.review.approvable)
-        var repaired = blocked.legs[0]
-        #expect(change.repair(&repaired))
-        // Releasing the job keeps its purchase until the captain changes it.
-        #expect(repaired.offer == nil && repaired.purchases == leg.purchases && repaired.destination == leg.destination)
-        let released = try #require(planner.repairing(change, in: blocked, from: game.state, catalog: game.catalog))
-        let kept = try #require(released.changes.first { if case .purchaseKept = $0.kind { true } else { false } })
+        // The lane is no longer posted at all: withdrawn, not revised.
+        var closed = game
+        closed.state.board.offers.removeAll { $0.lane.id == posted.lane.id }
+        let (bare, empty) = editor([leg], closed)
+        let gone = closed.state.requotes(bare, quote: empty)
+        #expect(gone.count == 1 && gone[0].new == nil && gone[0].old == posted && empty.stops[0].issue != nil)
+        #expect(closed.approvalRefused(bare))
+        // Releasing the job is the captain's edit. Its purchase stays until
+        // they change it, and the change list names the goods still bought.
+        var released = bare
+        try released.update(at: 0) { $0.offer = nil }
+        #expect(released.stops[0].purchases == leg.purchases && released.stops[0].port == leg.destination)
+        let requote = closed.state.itineraryQuote(released, catalog: closed.catalog, planner: planner)
+        #expect(requote.stops[0].issue == nil && requote.authorizationIssue(forFirst: 1) == nil)
+        let changes = GameTransferPlanner.differences([leg], [try #require(requote.stops[0].leg)],
+                                                      projections: [requote.stops[0].projection],
+                                                      holds: [closed.state.player.boardedShip?.cargo])
         // Two units were aboard, so all eight bought were the job's shortfall.
-        #expect(kept.kind == .purchaseKept(water, quantity: 8, jobUnits: 8) && !kept.needsAction && kept.canRepair)
-        let bare = try #require(planner.repairing(kept, in: released, from: game.state, catalog: game.catalog))
-        #expect(bare.legs[0].purchases.isEmpty && bare.approvable)
-        #expect(bare.changes.contains(.init(leg: 0, kind: .purchaseChanged(water, from: 8, to: 0))))
-        #expect(!bare.changes.contains { if case .purchaseKept = $0.kind { true } else { false } })
+        #expect(changes.contains(.init(leg: 0, kind: .jobReleased(posted.lane.name))))
+        #expect(changes.contains(.init(leg: 0, kind: .purchaseKept(water, quantity: 8, jobUnits: 8))))
     }
 
     @Test func aWaitOnlyCountsWhenTheLegHasRoomToWait() throws {
@@ -372,14 +378,12 @@ struct RouteRepairTests {
         leg.response = .flexible(days: 3)
         leg.latestDeparture = leg.departure
         #expect(leg.departureWait == 0)
-        let none = planner.review([leg], from: game.state, catalog: game.catalog)
-        #expect(none.blocking.first?.limit == .unitCeiling(water, quoted: try game.projected(leg).purchases[0].lastUnitPrice,
-                                                            approved: 1))
         #expect(throws: CommandRejection.self) { try game.send(.schedule(.route([leg]), ship: game.ship)) }
         leg.latestDeparture = offer.acceptUntil
         #expect(leg.departureWait == min(3 * day, offer.acceptUntil.elapsedSeconds - leg.departure.elapsedSeconds))
-        let room = planner.review([leg], from: game.state, catalog: game.catalog)
-        #expect(room.approvable && room.conflicts.allSatisfy { $0.outcome == .waits(days: 3) })
+        // On the plan, the same stop waits within its window.
+        let (_, quote) = editor([leg], game)
+        #expect(quote.stops[0].waitsOnLimits && quote.authorizationIssue(forFirst: 1) == nil)
         let cash = game.state.player.credits
         try game.send(.schedule(.route([leg]), ship: game.ship))
         #expect(game.state.orders.active?.retryDeparture != nil && game.state.player.credits == cash)
@@ -393,20 +397,18 @@ struct RouteRepairTests {
         let expected = try game.projected(leg).spotProceeds
         #expect(expected > 0)
         leg.minimumSpotProceeds = expected + 100
-        let review = planner.review([leg], from: game.state, catalog: game.catalog)
-        let floor = try #require(review.blocking.first)
-        #expect(floor.port == ceres && floor.limit == .saleFloor(expected: expected, approved: expected + 100))
+        var (plan, quote) = editor([leg], game)
+        let limits = try #require(quote.stops[0].limits)
+        #expect(quote.stops[0].port == mars && limits.floor == expected + 100 && limits.spotProceeds == expected)
+        #expect(quote.stops[0].onlySaleFloorFails && limits.issue != nil)
         #expect(throws: CommandRejection.self) { try game.send(.schedule(.route([leg]), ship: game.ship)) }
-        #expect(planner.review(review.fixing(floor), from: game.state, catalog: game.catalog).approvable)
-        // A cap edit keeps the cached projections. A new load does not.
-        var capped = review.fixing(floor)
-        capped[0].maximumSpend += 1
-        let cheap = planner.review(capped, from: game.state, catalog: game.catalog, reusing: review)
-        #expect(cheap.projections.map { $0?.receipt } == review.projections.map { $0?.receipt } && cheap.approvable)
-        var other = capped
-        other[0].burn = .express
-        let fresh = planner.review(other, from: game.state, catalog: game.catalog, reusing: cheap)
-        #expect(fresh.projections[0]?.flight.burnProfile != leg.burn)
+        #expect(game.approvalRefused(plan))
+        try plan.update(at: 0) { $0.minimumSpotProceeds = expected }
+        #expect(game.state.itineraryQuote(plan, catalog: game.catalog, planner: planner).authorizationIssue(forFirst: 1) == nil)
+        // A hand flight sells nothing on arrival, so the floor never holds it.
+        var (short, _) = editor([leg], game)
+        try short.update(at: 0) { $0.minimumSpotProceeds = expected + 100 }
+        #expect(game.state.handFlightQuote(short, catalog: game.catalog, planner: planner).authorizationIssue(forFirst: 1) == nil)
     }
 
     @Test func anAdaptiveLegNamesItsBackupProblemBeforeApproval() throws {
@@ -416,43 +418,42 @@ struct RouteRepairTests {
         leg.response = .adaptive(AlternateLoad(destination: mars, purchase: .init(item: CommodityID(rawValue: "commodity.ore"),
                                                                                     quantity: 20, unitCeiling: 50),
                                                minimumProceeds: 50, minimumNet: 50))
-        let review = planner.review([leg], from: game.state, catalog: game.catalog)
-        #expect(!review.approvable)
-        guard case .backup(let message) = review.blocking.first?.limit else {
-            Issue.record("Expected a backup conflict")
-            return
+        let before = game.state
+        do {
+            try game.send(.schedule(.route([leg]), ship: game.ship))
+            Issue.record("A backup that needs an empty hold was approved")
+        } catch let issue as CommandRejection {
+            #expect(issue.message.contains("empty hold"))
         }
-        #expect(message.contains("empty hold"))
-        #expect(throws: CommandRejection.self) { try game.send(.schedule(.route([leg]), ship: game.ship)) }
+        #expect(game.state == before)
     }
 
     @Test func aPassedWindowOnAnOpenJobIsOnlyReopenedOnPurpose() throws {
         var game = try OrderTestRun()
-        var leg = try game.first()
-        leg.latestDeparture = leg.departure
-        try game.send(.advanceTime(to: game.now.addingDays(1)))
+        var leg = try game.first(wait: 1)
         let offer = try #require(leg.offer)
+        let ceiling = leg.purchases[0].unitCeiling
+        leg.latestDeparture = leg.departure
+        leg.purchases[0].unitCeiling = 1
+        try game.send(.schedule(.route([leg]), ship: game.ship))
+        try game.send(.advanceTime(to: leg.departure))
+        #expect(game.state.orders.revision != nil && game.state.activeJourney == nil)
+        try game.send(.advanceTime(to: game.now.addingDays(1)))
         #expect(game.state.board.uniqueOffer(offer.id)?.matches(offer) == true)
-        let recovery = planner.recovery(of: [leg], completed: 1, total: 2, from: game.state, catalog: game.catalog)
-        #expect(recovery.changes.contains(.init(leg: 0, kind: .departureMoved(from: leg.departure, to: game.now))))
-        let passed = try #require(recovery.unresolved.first)
-        #expect(passed.kind == .windowPassed(latest: leg.latestDeparture, reopen: game.now) && !recovery.approvable)
-        #expect(recovery.legs[0].offer == offer && recovery.legs[0].latestDeparture == leg.latestDeparture)
-        // Reopening keeps the job and never runs past its signing cutoff.
-        let reopened = try #require(planner.repairing(passed, in: recovery, from: game.state, catalog: game.catalog))
-        #expect(reopened.legs[0].offer == offer && reopened.legs[0].latestDeparture == game.now)
-        #expect(reopened.legs[0].latestDeparture <= offer.acceptUntil && reopened.approvable)
-        // Releasing the job instead is also explicit, and keeps the leg.
-        var released = reopened.legs[0]
-        #expect(RouteChange(leg: 0, kind: .jobWithdrawn(offer.lane.name)).repair(&released))
-        #expect(released.offer == nil && released.purchases == leg.purchases && released.latestDeparture == game.now)
+        let held = try game.held()
+        #expect(held.changes.contains(.init(leg: 0, kind: .departureMoved(from: leg.departure, to: game.now))))
+        #expect(held.itinerary.stops[0].offer == offer && held.rebuilt.readyAt == nil)
+        // The passed window is never reused: nothing flies until the
+        // captain fixes the limit and approves the stop again.
+        #expect(game.approvalRefused(held.itinerary))
+        var reopened = held.itinerary
+        try reopened.update(at: 0) { $0.purchases[0].unitCeiling = ceiling }
+        try game.approvePlan(reopened)
+        let flight = try #require(game.state.activeJourney)
+        #expect(flight.manifest.contract == offer && flight.departedAt == game.now && game.now <= offer.acceptUntil)
     }
-}
 
-/// Recovery after real interruptions: reloads, passed cutoffs, held cargo,
-/// state that changes while the review is open, and waits the simulator
-/// actually performs. A stopped route never spends without a new approval.
-struct RouteRecoveryTests {
+    /// Two legs out and back, the second departing a day after landing.
     private func twoLegs(_ game: OrderTestRun, wait: Int) throws -> [ScheduledLeg] {
         let first = try game.first(wait: wait)
         let landing = try game.projected(first).arrival
@@ -485,12 +486,13 @@ struct RouteRecoveryTests {
         let revised = try #require(game.state.board.uniqueOffer(offer.id))
         #expect(revised.id == offer.id && !revised.matches(offer))
 
-        let recovery = try #require(planner.recovery(from: game.state, catalog: game.catalog))
-        #expect(recovery.approved == legs && recovery.completed == 0 && recovery.legs.count == 2)
-        #expect(recovery.changes.contains(.init(leg: 0, kind: .termsChanged(from: offer, to: revised))))
-        #expect(recovery.legs[0].offer == revised && recovery.legs[0].latestDeparture <= legs[0].latestDeparture)
-        #expect(recovery.legs[0].departure == legs[0].departure && recovery.legs[1] == legs[1])
-        #expect(recovery.approvable)
+        let held = try game.held()
+        #expect(held.approved == legs && held.completed == 0 && held.itinerary.stops.count == 2)
+        #expect(held.requotes == [StoppedPlan.Requote(stop: 0, key: held.itinerary.stops[0].key, old: offer, new: revised)])
+        #expect(held.changes.contains(.init(leg: 0, kind: .termsChanged(from: offer, to: revised))))
+        // The old terms stay on the plan until the captain takes the new ones.
+        #expect(held.itinerary.stops[0].offer == offer && held.itinerary.stops[1].purchases == legs[1].purchases)
+        #expect(game.approvalRefused(held.itinerary))
 
         // Without a fresh approval nothing runs, even past the departure.
         var idle = game
@@ -500,11 +502,13 @@ struct RouteRecoveryTests {
         #expect(idle.state.activeJourney == nil && idle.state.orders.active == nil)
         #expect(idle.state.orders.revision == stopped)
 
-        // Ending the route after the revised job is an explicit edit.
-        let shorter = planner.revising(recovery, legs: Array(recovery.legs.prefix(1)), from: game.state, catalog: game.catalog)
-        #expect(shorter.changes.contains(.init(leg: 1, kind: .legsDropped(1))) && shorter.approvable)
-        try game.send(.schedule(shorter.instruction, ship: game.ship))
-        let done = try game.sleep().state
+        // Taking the new terms, and ending the route after that job, are
+        // the captain's explicit edits.
+        var shorter = held.itinerary
+        try shorter.update(at: 0) { $0.offer = revised }
+        _ = try shorter.remove(at: 1)
+        try game.approvePlan(shorter)
+        let done = try game.sleep(4 * day).state
         let receipt = try #require(done.ledger.latest)
         #expect(receipt.manifest.contract == revised && done.player.currentStation == mars)
         #expect(receipt.deliveryPayment == revised.payout(at: receipt.journey.arrivesAt))
@@ -517,8 +521,8 @@ struct RouteRecoveryTests {
         let offer = try #require(leg.offer)
         leg.purchases[0].unitCeiling = 5
         leg.response = .flexible(days: 3)
-        let review = planner.review([leg], from: game.state, catalog: game.catalog)
-        #expect(review.approvable && review.conflicts.allSatisfy { $0.outcome == .waits(days: 3) })
+        let (_, quote) = editor([leg], game)
+        #expect(quote.stops[0].waitsOnLimits && quote.authorizationIssue(forFirst: 1) == nil)
         let wallet = game.state.player.credits
         try game.send(.schedule(.route([leg]), ship: game.ship))
         try game.send(.advanceTime(to: leg.departure.addingDays(3)))
@@ -530,22 +534,16 @@ struct RouteRecoveryTests {
         // The signing cutoff passes while the route is held.
         try game.send(.advanceTime(to: offer.acceptUntil.addingDays(1)))
         #expect(game.state.player.credits == wallet && game.state.activeJourney == nil)
-        let recovery = try #require(planner.recovery(from: game.state, catalog: game.catalog))
-        let job = try #require(recovery.unresolved.first)
-        #expect(job.releasesJob && !recovery.approvable)
-        #expect(throws: CommandRejection.self) { try game.send(.schedule(recovery.instruction, ship: game.ship)) }
-
-        // Releasing the job keeps the approved window. Only an explicit
-        // reschedule opens a new one, and both are listed for approval.
-        let released = try #require(planner.repairing(job, in: recovery, from: game.state, catalog: game.catalog))
-        #expect(released.legs[0].latestDeparture == leg.latestDeparture && released.legs[0].offer == nil)
-        #expect(released.changes.contains(.init(leg: 0, kind: .jobReleased(offer.lane.name))))
-        let window = try #require(released.unresolved.first)
-        #expect(window.kind == .windowPassed(latest: leg.latestDeparture, reopen: game.now.addingDays(3)) && !released.approvable)
-        let reopened = try #require(planner.repairing(window, in: released, from: game.state, catalog: game.catalog))
-        #expect(reopened.legs[0].latestDeparture == game.now.addingDays(3))
-        #expect(reopened.changes.contains(.init(leg: 0, kind: .windowChanged(from: leg.latestDeparture, to: game.now.addingDays(3)))))
-        #expect(reopened.approvable && game.state.player.credits == wallet)
+        let held = try game.held()
+        #expect(held.quote.stops[0].issue != nil && held.blockedStop == 0)
+        #expect(held.requotes.first?.old == offer && held.requotes.first?.new?.id != offer.id)
+        #expect(game.approvalRefused(held.itinerary))
+        // Releasing the job is explicit and listed; the stop is then quoted
+        // again on today's terms. Nothing was spent meanwhile.
+        var released = held.itinerary
+        try released.update(at: 0) { $0.offer = nil }
+        let again = game.state.itineraryQuote(released, catalog: game.catalog, planner: planner)
+        #expect(again.stops[0].issue == nil && game.state.player.credits == wallet)
     }
 
     @Test func aDeadlineOneSecondAwayStillFliesAndOneSecondLateDoesNot() throws {
@@ -557,48 +555,43 @@ struct RouteRecoveryTests {
         #expect(cutoff > game.now && cutoff < offer.acceptUntil)
         leg.latestDeparture = cutoff
         try game.send(.advanceTime(to: cutoff))
-        let last = planner.recovery(of: [leg], completed: 0, total: 1, from: game.state, catalog: game.catalog)
-        #expect(last.legs[0].departure == cutoff && last.legs[0].offer == offer)
-        #expect(last.unresolved.isEmpty && last.approvable)
+        let (last, onTime) = editor([leg], game)
+        #expect(onTime.stops[0].leg?.departure == cutoff && onTime.stops[0].leg?.offer == offer)
+        #expect(onTime.authorizationIssue(forFirst: 1) == nil && !game.approvalRefused(last))
 
         try game.send(.advanceTime(to: GameTime(elapsedSeconds: cutoff.elapsedSeconds + 1)))
-        let late = planner.recovery(of: [leg], completed: 0, total: 1, from: game.state, catalog: game.catalog)
-        // No new window could deliver on time, so none is offered: the job lapsed.
-        #expect(late.unresolved.map(\.kind) == [.jobLapsed(offer.lane.name)] && !late.approvable)
-        #expect(throws: CommandRejection.self) { try game.send(.schedule(late.instruction, ship: game.ship)) }
-        let released = try #require(planner.repairing(late.unresolved[0], in: late, from: game.state, catalog: game.catalog))
-        #expect(released.legs[0].offer == nil && released.legs[0].latestDeparture == cutoff && !released.approvable)
-        let window = try #require(released.unresolved.first)
-        #expect(window.kind == .windowPassed(latest: cutoff, reopen: game.now))
-        let reopened = try #require(planner.repairing(window, in: released, from: game.state, catalog: game.catalog))
-        #expect(reopened.legs[0].latestDeparture == game.now && reopened.approvable)
+        let (plan, late) = editor([leg], game)
+        #expect(late.stops[0].issue != nil && game.approvalRefused(plan))
+        var released = plan
+        try released.update(at: 0) { $0.offer = nil }
+        #expect(game.state.itineraryQuote(released, catalog: game.catalog, planner: planner).stops[0].issue == nil)
     }
 
-    @Test func aPostingPastItsSigningCutoffIsWithdrawnAndTheOldWindowIsNotReused() throws {
+    @Test func aPostingPastItsSigningCutoffIsNeverSignedFromAnOldApproval() throws {
         var game = try OrderTestRun()
         let leg = try game.first()
         let offer = try #require(leg.offer)
         try game.send(.advanceTime(to: GameTime(elapsedSeconds: offer.acceptUntil.elapsedSeconds + 1)))
-        let late = planner.recovery(of: [leg], completed: 0, total: 1, from: game.state, catalog: game.catalog)
-        let job = try #require(late.unresolved.first { $0.releasesJob })
-        #expect(!late.approvable && !late.review.approvable)
-        #expect(throws: CommandRejection.self) { try game.send(.schedule(late.instruction, ship: game.ship)) }
-        let released = try #require(planner.repairing(job, in: late, from: game.state, catalog: game.catalog))
-        // The approved window ended at the old cutoff. It is not reused.
-        #expect(released.legs[0].latestDeparture == offer.acceptUntil && !released.approvable)
-        #expect(released.unresolved.map(\.kind) == [.windowPassed(latest: offer.acceptUntil, reopen: game.now)])
+        let (plan, late) = editor([leg], game)
+        #expect(late.stops[0].issue != nil && game.approvalRefused(plan))
+        // The old posting is never signed. A re-posting of the lane is a
+        // separate job with its own terms, never swapped in unasked.
+        let requote = try #require(game.state.requotes(plan, quote: late).first)
+        #expect(requote.old == offer && requote.new?.id != offer.id && plan.stops[0].offer == offer)
     }
 
-    @Test func aWaitTheReviewPromisesIsTheWaitTheSimulatorRuns() throws {
+    @Test func aWaitTheEditorPromisesIsTheWaitTheSimulatorRuns() throws {
         var game = try OrderTestRun()
         var leg = try game.first()
         let cash = game.state.player.credits
         leg.purchases[0].unitCeiling = 16
         leg.response = .flexible(days: 2)
-        let review = planner.review([leg], from: game.state, catalog: game.catalog)
-        #expect(review.approvable && review.conflicts.map(\.outcome) == [.waits(days: 2)])
+        let (_, quote) = editor([leg], game)
+        #expect(quote.stops[0].waitsOnLimits && quote.authorizationIssue(forFirst: 1) == nil)
         try game.send(.schedule(.route([leg]), ship: game.ship))
         #expect(game.state.orders.latest?.kind == .waiting && game.state.player.credits == cash)
+        let note = try #require(game.state.orders.latest?.message)
+        #expect(note.contains("up to 2 days") && !note.contains("1 days") && note.contains("Nothing is bought"), "\(note)")
 
         // Terms clear during the wait: the leg departs on the next check.
         var cheaper = game
@@ -608,7 +601,7 @@ struct RouteRecoveryTests {
         #expect(flight.departedAt == leg.departure.addingDays(1) && flight.manifest.contract == leg.offer)
         #expect(cash - cheaper.state.player.credits <= leg.maximumSpend)
 
-        // They never clear: it stops exactly when the review said, unspent.
+        // They never clear: it stops exactly when the editor said, unspent.
         try game.send(.advanceTime(to: leg.departure.addingDays(3)))
         let stop = try #require(game.state.orders.entries.first { $0.kind == .stopped })
         #expect(stop.date == leg.departure.addingDays(2))
@@ -616,32 +609,27 @@ struct RouteRecoveryTests {
         #expect(game.state.player.credits == cash && game.state.activeJourney == nil)
     }
 
-    @Test func goodsAlreadyAboardAreCarriedInsteadOfBoughtAgain() throws {
+    @Test func goodsAlreadyAboardAreOnlyCutFromAPurchaseByTheCaptain() throws {
         var game = try OrderTestRun()
         let leg = try game.first()
         let offer = try #require(leg.offer)
         #expect(leg.purchases == [PurchaseLimit(item: water, quantity: 8, unitCeiling: 17)])
         // Water from an interrupted sale is still aboard.
         try game.send(.buy(commodity: water, quantity: 3, station: ceres, ship: game.ship))
-        let aboard = try #require(game.state.player.boardedShip?.cargo)
-        #expect(aboard[water] == 5)
-        let recovery = planner.recovery(of: [leg], completed: 0, total: 1, from: game.state, catalog: game.catalog)
-        let held = try #require(recovery.changes.first { if case .cargoAboard = $0.kind { true } else { false } })
-        #expect(held.kind == .cargoAboard(aboard) && !held.needsAction)
-        let carried = try #require(planner.repairing(held, in: recovery, from: game.state, catalog: game.catalog))
-        // The job still gets all ten units. Only the shortfall is bought.
-        #expect(carried.legs[0].purchases.map(\.quantity) == [offer.quantity - 5])
-        #expect(carried.changes.contains(.init(leg: 0, kind: .purchaseChanged(water, from: 8, to: 5))))
-        #expect(carried.approvable)
+        #expect(game.state.player.boardedShip?.cargo[water] == 5)
+        var (plan, quote) = editor([leg], game)
+        // The plan keeps the approved purchase as it was; it is never cut unasked.
+        #expect(plan.stops[0].purchases == leg.purchases && quote.stops[0].leg?.purchases == leg.purchases)
+        try plan.update(at: 0) { $0.purchases[0].quantity = offer.quantity - 5 }
         let cash = game.state.player.credits
-        try game.send(.schedule(carried.instruction, ship: game.ship))
+        try game.approvePlan(plan)
         let flight = try #require(game.state.activeJourney)
         #expect(flight.manifest.contract == offer)
         #expect(game.state.player.boardedShip?.cargo[water] == offer.quantity)
         #expect(cash - game.state.player.credits <= leg.maximumSpend)
     }
 
-    @Test func editsSurviveAStateChangeAndAreCheckedAgain() throws {
+    @Test func editsOnTheSavedPlanSurviveAStateChangeAndAreCheckedAgain() throws {
         var game = try OrderTestRun()
         let legs = try twoLegs(game, wait: 0)
         var short = legs
@@ -650,65 +638,42 @@ struct RouteRecoveryTests {
         try game.send(.schedule(.route(short), ship: game.ship))
         game.state = try game.sleep().state
         #expect(game.state.player.currentStation == mars && game.state.orders.revision?.index == 1)
-        let held = try #require(planner.recovery(from: game.state, catalog: game.catalog))
-        var recovery = held
-        for change in held.unresolved {
-            recovery = try #require(planner.repairing(change, in: recovery, from: game.state, catalog: game.catalog))
-        }
-        let cap = try #require(recovery.review.blocking.first { if case .spendCap = $0.limit { true } else { false } })
-        let edited = planner.revising(recovery, legs: recovery.review.fixing(cap), from: game.state, catalog: game.catalog)
-        #expect(edited.approvable && edited.legs[0].maximumSpend > short[1].maximumSpend)
+        let held = try game.held()
+        #expect(!held.planMatches && held.itinerary == held.rebuilt)
+        // The captain puts the held route on the plan and raises the cap.
+        var edited = held.rebuilt
+        let needed = try #require(held.quote.stops[0].limits?.spend)
+        try edited.update(at: 0) { $0.maximumSpend = needed }
+        try game.send(.editVoyagePlan(edited, ship: game.ship, revision: try #require(held.planRevision ?? 0)))
 
-        // Time passes with the review open. The raised cap stays, and the
-        // passed window is named again for the captain to settle.
+        // Time passes with the review open. The raised cap stays on the
+        // saved plan, and it is listed against the approval.
         try game.send(.advanceTime(to: game.now.addingDays(1)))
-        let again = try #require(planner.recovery(from: game.state, catalog: game.catalog, editing: edited.legs))
-        #expect(again.legs[0].maximumSpend == edited.legs[0].maximumSpend)
-        #expect(again.approved == [short[1]] && !again.approvable)
-        let window = try #require(again.unresolved.first)
-        let ready = try #require(planner.repairing(window, in: again, from: game.state, catalog: game.catalog))
-        let final = ready.review.blocking.reduce(ready) { current, conflict in
-            planner.revising(current, legs: current.review.fixing(conflict), from: game.state, catalog: game.catalog)
-        }
-        #expect(final.approvable && final.legs[0].maximumSpend >= edited.legs[0].maximumSpend)
-        try game.send(.schedule(final.instruction, ship: game.ship))
+        let again = try game.held()
+        #expect(again.planMatches && again.itinerary.stops[0].maximumSpend == needed)
+        #expect(again.approved == [short[1]] && again.changes.contains(.init(leg: 0, kind: .capChanged(from: short[1].maximumSpend, to: needed))))
+        var final = again.itinerary
+        if let spend = again.quote.stops[0].limits?.spend, spend > needed { try final.update(at: 0) { $0.maximumSpend = spend } }
+        try game.approvePlan(final)
         let home = try game.sleep().state
         #expect(home.player.currentStation == ceres && home.orders.latest?.kind == .arrived)
         #expect(home.ledger.completedJobs == 1)
     }
 
-    @Test func aReviewIsReusedOnlyForTheIdenticalStateAndCatalog() throws {
+    @Test func aPlanQuoteNeverReusesAnotherStateOrCatalog() throws {
         let game = try OrderTestRun()
         let leg = try game.first()
-        let review = planner.review([leg], from: game.state, catalog: game.catalog)
-        #expect(review.approvable)
+        let (plan, quote) = editor([leg], game)
+        #expect(quote.authorizationIssue(forFirst: 1) == nil)
         // Same clock, wallet and hold, but the posting is gone.
-        var withdrawn = game.state
-        withdrawn.board.offers.removeAll { $0.id == leg.offer?.id }
-        let stale = planner.review([leg], from: withdrawn, catalog: game.catalog, reusing: review)
-        #expect(!stale.approvable && stale.projections[0] == nil)
+        var withdrawn = game
+        withdrawn.state.board.offers.removeAll { $0.id == leg.offer?.id }
+        #expect(withdrawn.state.itineraryQuote(plan, catalog: game.catalog, planner: planner).stops[0].issue != nil)
         // A content update moves the price without touching the state.
         var dearer = game.catalog
         dearer.stations[ceres]?.marketRules[water]?.basePrice += 10
-        let requoted = planner.review([leg], from: game.state, catalog: dearer, reusing: review)
-        #expect(requoted.projections[0]?.spend != review.projections[0]?.spend)
-        #expect(!requoted.blocking.isEmpty)
-        // An identical start reuses the quotes for a limit edit. A planted
-        // express quote proves the cache was read rather than requoted.
-        var express = leg
-        express.burn = .express
-        let planted = RouteReview(legs: [leg], projections: [try game.projected(express)], conflicts: [],
-                                  start: game.state, catalog: game.catalog)
-        var capped = [leg]
-        capped[0].maximumSpend += 5
-        let reused = planner.review(capped, from: game.state, catalog: game.catalog, reusing: planted)
-        #expect(reused.projections[0]?.flight.burnProfile == .express)
-        let fresh = planner.review(capped, from: withdrawn, catalog: game.catalog, reusing: planted)
-        #expect(fresh.projections[0] == nil)
-        var otherCatalog = game.catalog
-        otherCatalog.stations[ceres]?.marketRules[water]?.basePrice += 1
-        let refreshed = planner.review(capped, from: game.state, catalog: otherCatalog, reusing: planted)
-        #expect(refreshed.projections[0]?.flight.burnProfile == .economy)
+        let requoted = game.state.itineraryQuote(plan, catalog: dearer, planner: planner)
+        #expect(requoted.stops[0].limits?.spend != quote.stops[0].limits?.spend)
     }
 
     @Test func spotGoodsAboardNeverCutAnApprovedSpotPurchase() throws {
@@ -722,53 +687,68 @@ struct RouteRecoveryTests {
         try game.send(.buy(commodity: item, quantity: 3, station: ceres, ship: game.ship))
         let held = game.state.player.boardedShip?.cargo[item] ?? 0
         #expect(held >= 3 && held < volume)
-        let recovery = planner.recovery(of: [leg], completed: 0, total: 1, from: game.state, catalog: game.catalog)
-        let aboard = try #require(recovery.changes.first { if case .cargoAboard = $0.kind { true } else { false } })
         // Those goods may have been aboard when the captain approved the
-        // purchase, so the hold is shown and the volume is left alone.
-        let hold = try #require(game.state.player.boardedShip?.cargo)
-        #expect(!aboard.needsAction && aboard.kind == .cargoAboard(hold))
-        #expect(planner.repairing(aboard, in: recovery, from: game.state, catalog: game.catalog) == nil)
-        #expect(recovery.legs[0].purchases == leg.purchases && recovery.legs[0].purchases[0].quantity == volume)
-        #expect(!recovery.changes.contains { if case .purchaseChanged = $0.kind { true } else { false } })
+        // purchase, so the plan keeps the volume as approved.
+        let (plan, quote) = editor([leg], game)
+        let quoted = try #require(quote.stops[0].leg)
+        #expect(plan.stops[0].purchases == leg.purchases && quoted.purchases[0].quantity == volume)
+        let changes = GameTransferPlanner.differences([leg], [quoted], projections: [quote.stops[0].projection],
+                                                      holds: [game.state.player.boardedShip?.cargo])
+        #expect(!changes.contains { if case .purchaseChanged = $0.kind { true } else { false } })
     }
 
-    @Test func aLaterJobIsRequotedFromTheCatalogAndCanBeReleasedWhenWithdrawn() throws {
-        let game = try OrderTestRun()
-        let first = try game.first()
+    /// A job on a later stop is read against the board projected where and
+    /// when that stop departs. Changed terms are shown as a re-quote, never
+    /// as withdrawn while the job is still posted; only the captain's edit
+    /// takes them, and a job that is really gone is released by hand.
+    @Test func aLaterJobIsRequotedFromTheProjectedBoardAndCanBeReleasedWhenWithdrawn() throws {
+        var game = try OrderTestRun()
+        var first = try game.first(wait: 1)
         let landing = try game.projected(first).arrival
         let desk = FreightDesk(state: landing, catalog: game.catalog, planner: planner, windows: false, profiles: [.economy])
         let job = try #require(desk.jobs.first { job in
             job.best?.affordable == true && job.best?.waitSeconds == 0 &&
                 game.catalog.freightLanes.contains { $0.id == job.offer.lane.id }
         })
-        let plan = try #require(job.best)
-        let later = ScheduledLeg(plan: plan)
-        let legs = [first, later]
-        #expect(planner.review(legs, from: game.state, catalog: game.catalog).approvable)
+        let later = ScheduledLeg(plan: try #require(job.best))
         let old = try #require(later.offer)
+        let ceiling = first.purchases[0].unitCeiling
+        first.purchases[0].unitCeiling = 1
+        // Held at Ceres before the first leg leaves, the later job unflown.
+        try game.send(.schedule(.route([first, later]), ship: game.ship))
+        try game.send(.advanceTime(to: first.departure))
+        #expect(game.state.orders.revision?.index == 0 && game.state.activeJourney == nil)
+        #expect(try game.held().requotes.isEmpty, "Unchanged terms are not re-quoted")
 
         var patched = game.catalog
         let lane = try #require(patched.freightLanes.firstIndex { $0.id == old.lane.id })
         patched.freightLanes[lane].payment += 30
-        let revised = planner.recovery(of: legs, completed: 0, total: 2, from: game.state, catalog: patched)
-        let terms = try #require(revised.changes.first { $0.leg == 1 && $0.releasesJob })
-        guard case .termsChanged(let from, let to) = terms.kind else {
-            Issue.record("Expected revised terms on the later leg, got \(terms.kind)")
-            return
-        }
-        #expect(from == old && to.id == old.id && to.lane.payment > old.lane.payment)
-        #expect(revised.legs[1].offer == to && revised.legs[1].latestDeparture <= later.latestDeparture)
+        let revised = try game.held(catalog: patched)
+        let terms = try #require(revised.requotes.first { $0.stop == 1 })
+        let new = try #require(terms.new, "Still posted at Mars: revised, never withdrawn")
+        #expect(terms.old == old && new.lane.id == old.lane.id && new.lane.payment == old.lane.payment + 30)
+        #expect(revised.changes.contains(.init(leg: 1, kind: .termsChanged(from: old, to: new))))
+        #expect(!revised.changes.contains(.init(leg: 1, kind: .jobWithdrawn(old.lane.name))))
+        // The plan still carries the approved terms until the captain takes the new ones.
+        #expect(revised.itinerary.stops[1].offer == old && revised.itinerary.stops[0] == revised.rebuilt.stops[0])
+        var taken = revised.itinerary
+        try taken.update(at: 0) { $0.purchases[0].unitCeiling = ceiling }
+        try taken.update(at: 1) { $0.offer = new }
+        let accepted = game.state.itineraryQuote(taken, catalog: patched, planner: planner)
+        #expect(accepted.stops[1].issue == nil && accepted.stops[1].leg?.offer == new)
+        #expect(accepted.stops[1].leg.map { $0.latestDeparture <= new.acceptUntil } == true)
 
         var withdrawn = game.catalog
         withdrawn.freightLanes.removeAll { $0.id == old.lane.id }
-        let gone = planner.recovery(of: legs, completed: 0, total: 2, from: game.state, catalog: withdrawn)
-        let missing = try #require(gone.unresolved.first)
-        #expect(missing.leg == 1 && missing.kind == .jobWithdrawn(old.lane.name) && !gone.approvable)
-        let released = try #require(planner.repairing(missing, in: gone, from: game.state, catalog: withdrawn))
-        #expect(released.legs[1].offer == nil && released.legs[0] == gone.legs[0])
-        #expect(released.changes.contains(.init(leg: 1, kind: .jobReleased(old.lane.name))))
-        #expect(released.legs[1].latestDeparture == later.latestDeparture)
+        let gone = try game.held(catalog: withdrawn)
+        let missing = try #require(gone.requotes.first { $0.stop == 1 })
+        #expect(missing.new == nil && gone.changes.contains(.init(leg: 1, kind: .jobWithdrawn(old.lane.name))))
+        var released = gone.itinerary
+        try released.update(at: 1) { $0.offer = nil }
+        #expect(released.stops[0] == gone.itinerary.stops[0] && released.stops[1].purchases == later.purchases)
+        try released.update(at: 0) { $0.purchases[0].unitCeiling = ceiling }
+        let bare = game.state.itineraryQuote(released, catalog: withdrawn, planner: planner)
+        #expect(bare.stops[1].issue == nil, "\(bare.stops.map { $0.issue?.message ?? "-" })")
     }
 
     @Test func passengersWhoCanNoLongerBoardAreClearedOnlyOnRequest() throws {
@@ -778,14 +758,15 @@ struct RouteRecoveryTests {
         let cabin = try #require(best.plan.cabin)
         let leg = ScheduledLeg(plan: best.plan)
         try game.send(.advanceTime(to: GameTime(elapsedSeconds: cabin.closesAt.elapsedSeconds + 1)))
-        let recovery = planner.recovery(of: [leg], completed: 0, total: 1, from: game.state, catalog: game.catalog)
-        let gone = try #require(recovery.unresolved.first)
-        #expect(gone.kind == .cabinUnavailable && recovery.unresolved.count == 1 && !recovery.approvable)
-        let cleared = try #require(planner.repairing(gone, in: recovery, from: game.state, catalog: game.catalog))
-        #expect(cleared.legs[0].cabin == nil && cleared.changes.contains(.init(leg: 0, kind: .cabinChanged)))
-        // The boarding cutoff was the approved window. It is not stretched.
-        #expect(cleared.legs[0].latestDeparture == leg.latestDeparture && !cleared.approvable)
-        #expect(passed(cleared.unresolved.first, latest: leg.latestDeparture))
+        let (plan, quote) = editor([leg], game)
+        // Named on its stop; the party stays on the plan until cleared.
+        #expect(quote.stops[0].issue != nil && plan.stops[0].cabin == cabin && game.approvalRefused(plan))
+        var cleared = plan
+        try cleared.update(at: 0) { $0.cabin = nil }
+        let requote = game.state.itineraryQuote(cleared, catalog: game.catalog, planner: planner)
+        let changes = GameTransferPlanner.differences([leg], [try #require(requote.stops[0].leg)],
+                                                      projections: [requote.stops[0].projection], holds: [nil])
+        #expect(changes.contains(.init(leg: 0, kind: .cabinChanged)))
     }
 }
 
@@ -958,9 +939,13 @@ struct OnwardRankingTests {
 
 /// Fix 5, round 3: every authorized difference is listed, a released job
 /// never takes extra trade with it, and the held route only resumes on the
-/// ship and berth it stopped at.
+/// ship and berth it stopped at. The lists are the ones `StoppedPlan` shows.
 struct RecoveryDiffTests {
-    private func kinds(_ recovery: RouteRecovery) -> [RouteChange.Kind] { recovery.changes.map(\.kind) }
+    private func kinds(_ approved: [ScheduledLeg], _ legs: [ScheduledLeg],
+                       holds: [[CommodityID: Int]?]? = nil) -> [RouteChange.Kind] {
+        GameTransferPlanner.differences(approved, legs, projections: legs.map { _ in nil },
+                                        holds: holds ?? legs.map { _ in nil }).map(\.kind)
+    }
 
     @Test func everyLimitAndSettingTheCaptainEditsIsListedForReview() throws {
         let game = try OrderTestRun()
@@ -973,10 +958,7 @@ struct RecoveryDiffTests {
         edited.fuelReserve += 1
         edited.burn = .express
         edited.response = .flexible(days: 2)
-        let recovery = planner.recovery(of: [leg], editing: [edited], completed: 0, total: 1,
-                                        from: game.state, catalog: game.catalog)
-        let listed = kinds(recovery)
-        #expect(recovery.approved == [leg] && recovery.legs[0].maximumSpend == edited.maximumSpend)
+        let listed = kinds([leg], [edited])
         #expect(listed.contains(.capChanged(from: leg.maximumSpend, to: edited.maximumSpend)))
         #expect(listed.contains(.ceilingChanged(water, from: ceiling, to: ceiling + 2)))
         // Keeping or selling spare goods is a choice even when no quantity moves.
@@ -992,21 +974,20 @@ struct RecoveryDiffTests {
         for response in [nil, RouteResponse.flexible(days: 1), backup] where response != leg.response {
             var other = leg
             other.response = response
-            let revised = planner.revising(recovery, legs: [other], from: game.state, catalog: game.catalog)
-            #expect(kinds(revised).contains(.responseChanged(from: leg.response, to: response)))
-            #expect(revised.approved == [leg])
+            #expect(kinds([leg], [other]).contains(.responseChanged(from: leg.response, to: response)))
         }
 
-        // The review is requoted for each edit: a cap below the spend is
-        // named with the edited value, and undoing it clears every change.
+        // The plan is requoted for each edit: a cap below the spend is
+        // named on its stop with the edited value, and undoing it clears it.
         let spend = try game.projected(leg).spend
-        var short = leg
-        short.maximumSpend = spend - 1
-        let capped = planner.revising(recovery, legs: [short], from: game.state, catalog: game.catalog)
-        #expect(!capped.approvable && capped.review.blocking.contains { $0.limit == .spendCap(required: spend, approved: spend - 1) })
-        let undone = planner.revising(capped, legs: [leg], from: game.state, catalog: game.catalog)
-        #expect(undone.approvable && undone.approved == [leg])
-        #expect(!kinds(undone).contains { if case .capChanged = $0 { true } else { false } })
+        var (plan, _) = editor([leg], game)
+        try plan.update(at: 0) { $0.maximumSpend = spend - 1 }
+        let capped = game.state.itineraryQuote(plan, catalog: game.catalog, planner: planner)
+        #expect(capped.stops[0].limits?.issue != nil && capped.stops[0].limits?.maximumSpend == spend - 1)
+        try plan.update(at: 0) { $0.maximumSpend = leg.maximumSpend }
+        let undone = game.state.itineraryQuote(plan, catalog: game.catalog, planner: planner)
+        #expect(undone.authorizationIssue(forFirst: 1) == nil)
+        #expect(kinds([leg], [try #require(undone.stops[0].leg)]).isEmpty)
     }
 
     @Test func releasingAJobNeverCutsAPurchaseThatIncludesExtraTradeOfTheSameItem() throws {
@@ -1018,58 +999,42 @@ struct RecoveryDiffTests {
         #expect(leg.purchases[0].quantity == offer.quantity - held)
         leg.purchases[0].quantity = offer.quantity - held + 5
         let total = leg.purchases[0].quantity
+        let hold = [game.state.player.boardedShip?.cargo]
 
-        // Goods aboard never cut a purchase that includes extra trade.
-        let start = planner.recovery(of: [leg], completed: 0, total: 1, from: game.state, catalog: game.catalog)
-        let aboard = try #require(start.changes.first { if case .cargoAboard = $0.kind { true } else { false } })
-        #expect(planner.repairing(aboard, in: start, from: game.state, catalog: game.catalog) == nil)
-        #expect(start.legs[0].purchases[0].quantity == total)
+        // The plan keeps the purchase as approved, goods aboard or not.
+        let (plan, _) = editor([leg], game)
+        #expect(plan.stops[0].purchases[0].quantity == total)
 
-        let gone = try #require(FreightOffer(lane: offer.lane, time: offer.postedAt.addingDays(-400)))
-        var stale = leg
-        stale.offer = gone
-        let blocked = planner.recovery(of: [stale], completed: 0, total: 1, from: game.state, catalog: game.catalog)
-        let withdrawn = try #require(blocked.unresolved.first)
-        #expect(withdrawn.kind == .jobWithdrawn(offer.lane.name))
-        let released = try #require(planner.repairing(withdrawn, in: blocked, from: game.state, catalog: game.catalog))
-        #expect(released.legs[0].offer == nil && released.legs[0].purchases == stale.purchases)
-        #expect(kinds(released).contains(.jobReleased(offer.lane.name)))
+        var released = leg
+        released.offer = nil
+        let listed = kinds([leg], [released], holds: hold)
+        #expect(listed.contains(.jobReleased(offer.lane.name)))
         // More than the job needs was approved, so part of it was extra
         // trade. Which part is unknown: it is shown, never cut for the captain.
-        let kept = try #require(released.changes.first { if case .purchaseKept = $0.kind { true } else { false } })
-        #expect(kept.kind == .purchaseKept(water, quantity: total, jobUnits: 0) && !kept.canRepair && !kept.needsAction)
-        #expect(planner.repairing(kept, in: released, from: game.state, catalog: game.catalog) == nil)
-        var unknown = stale
-        #expect(!kept.repair(&unknown) && unknown == stale)
+        #expect(listed.contains(.purchaseKept(water, quantity: total, jobUnits: 0)))
 
         // The captain's own edit is listed, and the remaining purchase is
         // still named without offering another cut.
-        var edited = released.legs
-        edited[0].purchases[0].quantity = 5
-        let trimmed = planner.revising(released, legs: edited, from: game.state, catalog: game.catalog)
-        #expect(kinds(trimmed).contains(.purchaseChanged(water, from: total, to: 5)))
-        #expect(kinds(trimmed).contains(.purchaseKept(water, quantity: 5, jobUnits: 0)))
-        #expect(trimmed.legs[0].purchases[0].unitCeiling == leg.purchases[0].unitCeiling)
+        var trimmed = released
+        trimmed.purchases[0].quantity = 5
+        let after = kinds([leg], [trimmed], holds: hold)
+        #expect(after.contains(.purchaseChanged(water, from: total, to: 5)))
+        #expect(after.contains(.purchaseKept(water, quantity: 5, jobUnits: 0)))
+        #expect(trimmed.purchases[0].unitCeiling == leg.purchases[0].unitCeiling)
     }
 
     @Test func aRepairedJobPurchaseIsNotCutTwiceAfterTheJobIsReleased() throws {
         var game = try OrderTestRun()
         let leg = try game.first()
-        let offer = try #require(leg.offer)
         try game.send(.buy(commodity: water, quantity: 3, station: ceres, ship: game.ship))
-        let start = planner.recovery(of: [leg], completed: 0, total: 1, from: game.state, catalog: game.catalog)
-        let aboard = try #require(start.changes.first { if case .cargoAboard = $0.kind { true } else { false } })
-        let carried = try #require(planner.repairing(aboard, in: start, from: game.state, catalog: game.catalog))
-        #expect(carried.legs[0].purchases.map(\.quantity) == [5])
-        // Asking again changes nothing.
-        let again = try #require(carried.changes.first { if case .cargoAboard = $0.kind { true } else { false } })
-        #expect(planner.repairing(again, in: carried, from: game.state, catalog: game.catalog) == nil)
-
-        let release = RouteChange(leg: 0, kind: .jobWithdrawn(offer.lane.name))
-        let released = try #require(planner.repairing(release, in: carried, from: game.state, catalog: game.catalog))
+        // The captain carried the goods aboard and bought only the rest.
+        var carried = leg
+        carried.purchases[0].quantity = 5
+        carried.offer = nil
         // Still named, but the already repaired quantity is left to the captain.
-        #expect(kinds(released).contains(.purchaseKept(water, quantity: 5, jobUnits: 0)))
-        #expect(released.legs[0].purchases.map(\.quantity) == [5] && released.legs[0].offer == nil)
+        let listed = kinds([leg], [carried], holds: [game.state.player.boardedShip?.cargo])
+        #expect(listed.contains(.purchaseKept(water, quantity: 5, jobUnits: 0)))
+        #expect(listed.contains(.purchaseChanged(water, from: 8, to: 5)))
     }
 
     @Test func aRevisedPostingThatChangesTheCargoIsWithdrawnNotRequoted() throws {
@@ -1086,17 +1051,17 @@ struct RecoveryDiffTests {
         #expect(other.id == posted.id)
         var stale = leg
         stale.offer = other
-        let recovery = planner.recovery(of: [stale], completed: 0, total: 1, from: game.state, catalog: game.catalog)
-        #expect(recovery.unresolved.map(\.kind) == [.jobWithdrawn(posted.lane.name)] && !recovery.approvable)
-        #expect(!kinds(recovery).contains { if case .termsChanged = $0 { true } else { false } })
-        #expect(recovery.legs[0].offer == other)
-        // A payout change on the same cargo is requoted and listed.
+        let (plan, quote) = editor([stale], game)
+        let gone = game.state.requotes(plan, quote: quote)
+        #expect(gone == [StoppedPlan.Requote(stop: 0, key: plan.stops[0].key, old: other, new: nil)])
+        #expect(quote.stops[0].issue != nil && plan.stops[0].offer == other && game.approvalRefused(plan))
+        // A payout change on the same cargo is re-quoted, never applied unasked.
         lane = posted.lane
         lane.payment -= 20
         let cheaper = try #require(FreightOffer(lane: lane, time: posted.postedAt))
         stale.offer = cheaper
-        let terms = planner.recovery(of: [stale], completed: 0, total: 1, from: game.state, catalog: game.catalog)
-        #expect(kinds(terms).contains(.termsChanged(from: cheaper, to: posted)) && terms.legs[0].offer == posted)
+        let (again, terms) = editor([stale], game)
+        #expect(game.state.requotes(again, quote: terms).map(\.new) == [posted] && again.stops[0].offer == cheaper)
     }
 
     @Test func aHeldRouteOnlyResumesOnTheShipAndBerthWhereItStopped() throws {
@@ -1107,7 +1072,7 @@ struct RecoveryDiffTests {
         try game.send(.schedule(.route([leg]), ship: game.ship))
         try game.send(.advanceTime(to: leg.departure.addingDays(2)))
         #expect(game.state.orders.revision != nil && game.state.orders.latest?.kind == .stopped)
-        #expect(planner.recovery(from: game.state, catalog: game.catalog) != nil)
+        #expect(game.state.stoppedPlan(catalog: game.catalog, planner: planner) != nil)
 
         var swapped = game.state
         let spare = ShipID(rawValue: "ship.spare")
@@ -1116,11 +1081,11 @@ struct RecoveryDiffTests {
         swapped.player.ownedShips[spare] = hull.stockShip(id: spare, serial: 2)
         swapped.player.activeShip = spare
         #expect(swapped.player.boardedShip?.id == spare)
-        #expect(planner.recovery(from: swapped, catalog: game.catalog) == nil)
+        #expect(swapped.stoppedPlan(catalog: game.catalog, planner: planner) == nil)
 
         var moved = game.state
         moved.player.currentStation = mars
-        #expect(planner.recovery(from: moved, catalog: game.catalog) == nil)
+        #expect(moved.stoppedPlan(catalog: game.catalog, planner: planner) == nil)
     }
 
     @Test func aBookingOnALaterLegIsCheckedAtThatLegsDeparture() throws {
@@ -1131,23 +1096,17 @@ struct RecoveryDiffTests {
         let landing = try planner.project(out, from: game.state, catalog: game.catalog).arrival
         // Rafi's Ceres reservation closed well before this route returns there.
         #expect(rafi.closesAt < landing.currentTime)
-        // The approved window has also passed. The booking is named, and no
-        // new window is offered for passengers who can no longer board.
         var back = ScheduledLeg(origin: ceres, destination: vesta, burn: .economy, departure: landing.currentTime,
-                                latestDeparture: GameTime(elapsedSeconds: landing.currentTime.elapsedSeconds - 1),
-                                maximumSpend: 2_000, fuelReserve: 1)
+                                latestDeparture: landing.currentTime, maximumSpend: 2_000, fuelReserve: 1)
         back.cabin = rafi
-        let recovery = planner.recovery(of: [out, back], completed: 0, total: 2, from: game.state, catalog: game.catalog)
-        let later = recovery.changes(on: 1).map(\.kind)
-        #expect(later.contains(.cabinUnavailable) && !recovery.approvable)
-        #expect(!later.contains { if case .windowPassed = $0 { true } else { false } })
-        #expect(!recovery.changes(on: 0).contains { $0.kind == .cabinUnavailable })
-        let cleared = try #require(planner.repairing(.init(leg: 1, kind: .cabinUnavailable), in: recovery,
-                                                     from: game.state, catalog: game.catalog))
-        #expect(cleared.legs[1].cabin == nil && cleared.legs[0] == recovery.legs[0])
-        #expect(cleared.changes.contains(.init(leg: 1, kind: .cabinChanged)))
-        #expect(!cleared.changes.contains { $0.kind == .cabinUnavailable })
-        // Without the booking, the passed window is what remains to settle.
-        #expect(passed(cleared.unresolved.first, latest: back.latestDeparture))
+        // The booking is named on the later stop, at that stop's departure.
+        let (plan, quote) = editor([out, back], game)
+        #expect(quote.stops[0].issue == nil && quote.stops[1].issue != nil && game.approvalRefused(plan))
+        var cleared = plan
+        try cleared.update(at: 1) { $0.cabin = nil }
+        let requote = game.state.itineraryQuote(cleared, catalog: game.catalog, planner: planner)
+        #expect(requote.stops[1].issue == nil && cleared.stops[0] == plan.stops[0])
+        let legs = requote.stops.compactMap(\.leg)
+        #expect(kinds([out, back], legs).contains(.cabinChanged))
     }
 }

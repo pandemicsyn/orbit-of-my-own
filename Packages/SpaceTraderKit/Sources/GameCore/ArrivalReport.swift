@@ -42,6 +42,17 @@ public struct ArrivalReport: Equatable, Sendable, Identifiable {
     /// sell below its FIFO cost is not pre-selected. Only the captain's
     /// command sells, and more can always be selected.
     public let defaultSelection: CargoDisposal
+    /// Goods the flight's plan sold here that the price check left
+    /// unselected: today's bid for them is below their cost. Named so the
+    /// captain sees why, and can still select them by hand.
+    public let heldBelowCost: [Held]
+
+    public struct Held: Equatable, Sendable {
+        public let item: CommodityID
+        public let quantity: Int
+        public let proceeds: Int
+        public let cost: Int
+    }
 
     private static func planned(_ receipt: VoyageReceipt, offerable: [CommodityID: Int]) -> CargoDisposal {
         let planned = receipt.manifest.plannedSale
@@ -75,6 +86,12 @@ public struct ArrivalReport: Equatable, Sendable, Identifiable {
             $0[$1.basis.commodity, default: 0] += Int128($1.proceeds) - Int128($1.basis.cost)
         }
         defaultSelection = CargoDisposal(selling: selection.units.filter { margins[$0.key, default: 0] >= 0 })
+        heldBelowCost = selection.units.filter { margins[$0.key, default: 0] < 0 }.keys.sorted { $0.rawValue < $1.rawValue }.map { item in
+            let bids = quoted.filter { $0.basis.commodity == item }
+            return Held(item: item, quantity: bids.reduce(0) { $0 + $1.basis.quantity },
+                        proceeds: Int(clamping: bids.reduce(Int128(0)) { $0 + Int128($1.proceeds) }),
+                        cost: Int(clamping: bids.reduce(Int128(0)) { $0 + Int128($1.basis.cost) }))
+        }
     }
 }
 

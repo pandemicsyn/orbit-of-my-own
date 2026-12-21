@@ -367,22 +367,132 @@ struct StoppedPlanTests {
         try game.land()
         #expect(game.state.orders.active == nil && game.state.orders.latest?.kind == .stopped)
         let message = try #require(game.state.orders.latest?.message)
-        #expect(message.hasPrefix("Leg 2/3 · Leg 3/3 to ") && message.contains(later.lane.name), "\(message)")
+        // Where the captain stopped, then the affected stop by its ports, as
+        // the plan editor names it: never two leg numbers side by side.
+        #expect(message.hasPrefix("Leg 2/3 held at ") && message.contains("Later stop ") && message.contains(" → ")
+                    && message.contains(later.lane.name) && !message.contains("Leg 3/3"), "\(message)")
         #expect(game.state.orders.revision?.heldAfterLanding == nil, "A departure stop is not a sale at the berth")
         #expect(game.state.consignments == [signed], "The Vesta signature is kept")
         let held = try #require(game.stopped())
         #expect(held.planMatches && held.completed == 1 && held.blockedStop == 1 && held.stoppedStop == 1)
         #expect(held.itinerary.stops.count == 2 && held.itinerary.stops[1].through == [later], "Never dropped or rebound")
         #expect(held.quote.stops[1].issue?.reason == .offerUnavailable)
-        // Repair in place: the live posting, chosen explicitly.
+        // Repair in place: the live posting, shown as changed terms on its
+        // own stop (never as withdrawn), and chosen explicitly.
         let live = try #require(held.quote.stops[0].postedOnArrival.first { $0.id == later.id })
         #expect(live.lane.payment == later.lane.payment + 7)
+        #expect(held.requotes == [StoppedPlan.Requote(stop: 1, key: held.itinerary.stops[1].key, old: later, new: live)])
+        #expect(held.changes.contains(RouteChange(leg: 1, kind: .termsChanged(from: later, to: live))))
+        #expect(held.reason == game.state.orders.revision?.stopReason)
         var repaired = held.itinerary
         try repaired.update(at: 1) { $0.through = [live] }
         try game.save(repaired)
         #expect(game.quote(repaired).issue == nil)
         try game.send(.approveVoyagePlan(ship: game.ship, legs: 2, revision: game.revision))
         #expect(game.state.orders.revision == nil && game.state.orders.active != nil)
+    }
+
+    /// QA, Mars day 39: Quiet coolant signed through to Vesta, then a Vesta
+    /// return job and a party to Ceres. The return job's posted pay changes
+    /// in flight. The held card names it as re-posted terms on its own stop,
+    /// keeps the party, the signed freight and the open caps (never shown
+    /// as a wallet-sized "cap change"), and only the captain's edit takes
+    /// the new terms before a fresh approval.
+    @Test func aChangedLaterJobKeepsItsPartyAndSignedFreightAndNamesOnlyRealTerms() throws {
+        var game = try OrderTestRun.world31()
+        var plan = VoyageItinerary(origin: ceres)
+        try plan.append(mars)
+        try plan.append(vesta)
+        try plan.append(ceres)
+        let water4 = try game.waterLimit(4)
+        try plan.update(at: 0) { $0.through = [try! game.job(coolant)]; $0.purchases = [water4] }
+        let room = game.boarded.cargoCapacity - 1
+        let landing = try #require(game.quote(plan).stops[1].projection?.arrival)
+        let later = try #require(landing.board.offers.first { job in
+            job.destination == ceres && job.eventID == nil && job.commission == nil && job.lane.passenger == nil
+                && job.lane.requiredHull == nil && game.catalog.construction(for: job.lane) == nil && job.quantity <= room
+                && game.catalog.stations[vesta]?.marketRules[job.commodity] != nil
+        })
+        let desk = PassengerDesk(state: landing, catalog: game.catalog, planner: planner)
+        let party = try #require(desk.departures.first { $0.offer.id == ceres }?.now?.cabin, "A party at Vesta for Ceres")
+        try plan.update(at: 2) {
+            $0.through = [later]
+            $0.cabin = party
+            $0.purchases = [PurchaseLimit(item: later.commodity, quantity: later.quantity, unitCeiling: 100_000)]
+        }
+        #expect(plan.stops.allSatisfy { $0.maximumSpend == nil }, "Every cap follows the quote")
+        try #require(game.quote(plan).issue == nil, "\(String(describing: game.quote(plan).issue))")
+        try game.save(plan)
+        try game.send(.approveVoyagePlan(ship: game.ship, legs: 3, revision: game.revision))
+        let signed = try #require(game.state.consignments.first)
+        let lane = try #require(game.catalog.freightLanes.firstIndex { $0.id == later.lane.id })
+        game.catalog.freightLanes[lane].payment -= 114
+        try game.land()
+        #expect(game.state.orders.latest?.kind == .stopped && game.state.player.currentStation == mars)
+        let held = try #require(game.stopped())
+        #expect(held.planMatches && held.blockedStop == 1)
+        let requote = try #require(held.requotes.first)
+        let live = try #require(requote.new, "Still posted at Vesta: re-quoted, never withdrawn")
+        #expect(held.requotes.count == 1 && requote.stop == 1 && requote.old == later)
+        #expect(live.lane.payment == later.lane.payment - 114 && live.lane.id == later.lane.id)
+        // No placeholder caps: an unpriced stop that follows the quote has
+        // no cap to change; nothing paid is described for a departure stop.
+        #expect(!held.changes.contains { if case .capChanged = $0.kind { true } else { false } }, "\(held.changes)")
+        #expect(held.landed?.deliveryPayment ?? 0 == 0)
+        #expect(held.itinerary.stops[1].cabin == party && held.itinerary.stops[1].through == [later])
+        #expect(held.owed.map(\.id) == [signed.id])
+        // Taking the new terms is one explicit edit; the party, the signed
+        // water and every other stop stay as they were.
+        var repaired = held.itinerary
+        try repaired.update(at: 1) { $0.through = [live] }
+        #expect(repaired.stops[0] == held.itinerary.stops[0] && repaired.stops[1].cabin == party)
+        try game.save(repaired)
+        #expect(game.quote(repaired).issue == nil)
+        try game.send(.approveVoyagePlan(ship: game.ship, legs: 2, revision: game.revision))
+        #expect(game.state.orders.revision == nil && game.state.consignments == [signed])
+    }
+
+    /// A route approved for its first stop only, with the rest of the plan
+    /// as an unapproved continuation: held at the berth, every unflown
+    /// stop comes back in order with its own work and sale choice, and the
+    /// tail is never flown or approved by the stop.
+    @Test func aHeldRouteKeepsItsUnapprovedTailAndItsExactSaleChoice() throws {
+        var game = try OrderTestRun.world31()
+        var plan = VoyageItinerary(origin: ceres, readyAt: game.now.addingDays(1))
+        try plan.append(mars)
+        try plan.append(vesta)
+        let job = try game.job(coolant)
+        let buy = try game.waterLimit(4)
+        let one = CargoDisposal(selling: [machinery: 1])
+        try plan.update(at: 0) { $0.through = [job]; $0.purchases = [buy] }
+        try plan.update(at: 1) { $0.sell(one, floor: 1) }
+        try game.save(plan)
+        try game.send(.approveVoyagePlan(ship: game.ship, legs: 1, revision: game.revision))
+        let saved = try #require(game.state.voyagePlan(for: game.ship)?.itinerary)
+        // Water at Ceres jumps above the approved unit limit before departure.
+        game.catalog.stations[ceres]?.marketRules[water]?.basePrice += 500
+        try game.send(.advanceTime(to: game.now.addingDays(1)))
+        #expect(game.state.orders.latest?.kind == .stopped && game.state.activeJourney == nil)
+        let held = try #require(game.stopped())
+        #expect(held.planMatches && held.itinerary == saved && held.total == 1 && held.approved.count == 1)
+        #expect(held.itinerary.stops[1].disposition == .sellUnits(one), "The tail's sale stays exactly as chosen")
+        // Rebuilt from the approved leg, the tail follows exactly as authored.
+        #expect(held.rebuilt.stops.count == 2 && held.unrebuilt == 0)
+        #expect(held.rebuilt.stops[1].port == vesta && held.rebuilt.stops[1].disposition == .sellUnits(one))
+        #expect(held.rebuilt.stops[0].through == [job] && held.rebuilt.stops[0].purchases == [buy])
+        // Nothing of the tail was approved or flown.
+        #expect(game.state.orders.active == nil && game.state.consignments.isEmpty)
+        #expect(game.state.voyagePlan(for: game.ship)?.itinerary == saved)
+
+        // An approved leg's exact sale choice is restored as authored too.
+        var leg = try #require(held.approved.first)
+        leg.minimumSpotProceeds = 1
+        leg.spareCargo = .sellUnits(one)
+        let restored = GameState.rebuild([leg], continuation: [], now: game.now)
+        #expect(restored.stops[0].disposition == .sellUnits(one) && restored.stops[0].minimumSpotProceeds == 1)
+        leg.minimumSpotProceeds = nil
+        leg.spareCargo = .keep
+        #expect(GameState.rebuild([leg], continuation: [], now: game.now).stops[0].spareCargo == .keep)
     }
 
     /// Walking away sets the held route aside explicitly; the saved plan
@@ -396,7 +506,13 @@ struct StoppedPlanTests {
         let held = try #require(game.stopped())
         #expect(held.walkAway == nil)
         let wallet = game.state.player, saved = game.state.voyagePlan(for: game.ship)
-        try game.send(.cancelOrders)
+        // Another window's change (here a fresh retry record) makes the
+        // reviewed route stale: setting aside what was not seen is refused.
+        var other = held.run
+        other.stopReason = "Another stop"
+        game.reject(.setAsideHeldRoute(other))
+        game.reject(.cancelOrders)
+        try game.send(.setAsideHeldRoute(held.run))
         #expect(game.state.orders.revision == nil && game.state.orders.latest?.kind == .cancelled)
         #expect(game.state.player == wallet && game.state.voyagePlan(for: game.ship) == saved)
         game.reject(.cancelOrders)

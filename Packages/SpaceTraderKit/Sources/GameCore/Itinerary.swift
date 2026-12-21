@@ -1000,7 +1000,11 @@ private final class PlanWalker {
                       limits: ItineraryQuote.Limits? = nil, projection: LegProjection? = nil, arrival: GameTime? = nil) {
         stops.append(.init(index: index, port: port, leg: leg, projection: projection, issue: issue, limits: limits,
                            waitsOnLimits: false, departsNow: leg?.departure == now,
-                           freeCargo: [:], signedCargo: [:], cash: nil, postedOnArrival: [], plannedArrival: arrival))
+                           freeCargo: [:], signedCargo: [:], cash: nil,
+                           // A stop flagged after its projection still shows
+                           // the board it would land at, so later work can be
+                           // read against it (see `StoppedPlan.requotes`).
+                           postedOnArrival: projection?.arrival.board.offers ?? [], plannedArrival: arrival))
         blocked = CommandRejection(.invalidState, "Fix stop \(index + 1) first.")
     }
 

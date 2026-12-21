@@ -495,7 +495,11 @@ struct NextLoads: View {
             }
             if options.isEmpty {
                 if immediate && !advice.shortlist(priority, sell: afterSale).isEmpty {
-                    Text("The next feasible load requires a wait.").font(.callout)
+                    // Waiting could open a choice: say how long, from the
+                    // departures already quoted. Nothing is scheduled here.
+                    Text(Self.waitNote(advice.ranked(priority, sell: afterSale).map(\.plan), leavingNow: true))
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("trading.wait")
                     Button("Include later departures") { immediate = false }.buttonStyle(StationKeyStyle())
                 } else if priority == .spot && !advice.shortlist(.balanced, immediate: immediate, sell: afterSale).isEmpty {
                     Text("No spot load fits. Check contracts or cabin fares.").font(.callout)
@@ -505,7 +509,13 @@ struct NextLoads: View {
                         .font(.callout).foregroundStyle(PortPalette.secondaryInk)
                     Button("Visit ship") { dock.service(.cargo) }.buttonStyle(StationKeyStyle())
                 }
-            } else if options.allSatisfy({ $0.net <= 0 }) {
+            } else if options.allSatisfy({ $0.plan.waitSeconds > 0 }) {
+                Text(Self.waitNote(advice.ranked(priority, sell: afterSale).map(\.plan), leavingNow: false))
+                    .font(.system(size: 13)).foregroundStyle(PortPalette.brass)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("trading.wait")
+            }
+            if !options.isEmpty, options.allSatisfy({ $0.net <= 0 }) {
                 Text("Every departure here loses money. Compare keeping the hold, a later shift or another priority before flying.")
                     .font(.system(size: 13)).foregroundStyle(PortPalette.warning)
                     .fixedSize(horizontal: false, vertical: true)
@@ -527,6 +537,21 @@ struct NextLoads: View {
                 }
             }
         }.padding(16)
+    }
+
+    /// Nothing leaves sooner than the nearest launch window among the
+    /// departures already quoted here. Waiting may open them; scheduling
+    /// a wait stays the captain's call.
+    static func waitNote(_ plans: [LoadPlan], leavingNow: Bool) -> String {
+        guard let nearest = plans.map(\.waitSeconds).filter({ $0 > 0 }).min() else {
+            return "The next feasible load requires a wait."
+        }
+        let wait = GameTimeText.interval(nearest)
+        let count = plans.filter { $0.waitSeconds > 0 }.count
+        let choices = count == 1 ? "1 choice" : "\(count) choices"
+        return leavingNow
+            ? "Nothing here can leave now. Waiting \(wait) for the nearest launch window opens \(choices). Nothing is scheduled unless you choose one."
+            : "Nothing here leaves sooner: every choice waits at least \(wait) for a launch window. Nothing is scheduled unless you choose one."
     }
 
     /// Selling now and keeping the hold, each with its own sale counted.
@@ -570,16 +595,27 @@ struct NextLoads: View {
                 }.fixedSize(horizontal: true, vertical: false)
                 if !afterSale { Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass) }
             }
+            let work = NextLoadWork(plan, state: dock.state, ship: dock.ship.id, catalog: dock.catalog)
             if let purchase = plan.purchases.first {
                 Text("Load \(purchase.quantity) × \(dock.catalog.good(purchase.commodity)) · \(plan.outlay.credits) up front")
                     .font(.callout)
             } else if let cabin = plan.cabin {
                 Text("\(cabin.seatLabel) · \(cabin.baggageLabel)").font(.callout)
-            } else if plan.offer == nil {
+            } else if plan.offer == nil, work.delivers == nil {
                 Text("Find a buyer for cargo aboard").font(.callout)
             }
-            Text("\(plan.offer?.lane.name ?? (plan.cabin == nil ? "Spot estimate" : "Cabin")) · \(plan.forecast.quote.burnProfile.rawValue.capitalized)")
+            if let delivers = work.delivers {
+                Text(delivers).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            if let sells = work.sells {
+                Text(sells).font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("\(work.kind) · \(plan.forecast.quote.burnProfile.rawValue.capitalized)")
                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
+            if let skips = work.skips {
+                Text(skips).font(.caption).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("trading.load.skips")
+            }
             if let sale = option.sale, option.partialSale {
                 Text((sale.sold.isEmpty ? "Sell nothing here and keep \(goods(option.retained))"
                       : "Sell only \(goods(sale.sold)) here and keep \(goods(option.retained))")
@@ -619,5 +655,46 @@ struct NextLoads: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+    }
+}
+
+/// What a Next loads option does with work already aboard: the signed
+/// freight it delivers (named, never called a spot estimate), the spare
+/// goods it sells, and signed freight it leaves for a port it skips.
+struct NextLoadWork {
+    let delivers: String?
+    let sells: String?
+    let skips: String?
+    let kind: String
+
+    init(_ plan: LoadPlan, state: GameState, ship: ShipID, catalog: GameCatalog) {
+        let held = state.consignments.filter { $0.ship == ship }
+        let here = held.filter { $0.destination == plan.destination }
+        let sales = plan.forecast.manifest.forecastSales
+        let paid = sales.filter { $0.kind == .through }.reduce(0) { $0 + $1.proceeds }
+        let spot = sales.filter { $0.kind == .spot }
+            .reduce(into: [CommodityID: Int]()) { $0[$1.basis.commodity, default: 0] += $1.basis.quantity }
+        func goods(_ items: [CommodityID: Int]) -> String {
+            items.sorted { $0.key.rawValue < $1.key.rawValue }
+                .map { "\($0.value) × \(catalog.good($0.key).lowercased())" }.joined(separator: ", ")
+        }
+        if here.isEmpty {
+            delivers = nil
+        } else {
+            let names = here.map { "\($0.offer.lane.name) (\($0.offer.quantity) × \(catalog.good($0.offer.commodity).lowercased()))" }
+            delivers = "Delivers signed " + names.joined(separator: ", ") + (paid > 0 ? " · \(paid.credits)" : "")
+        }
+        if spot.isEmpty {
+            sells = here.isEmpty || plan.offer != nil || plan.cabin != nil ? nil : "Sells no spare cargo there."
+        } else {
+            sells = "Sells spare \(goods(spot)) there" + (here.isEmpty ? "." : "; signed freight is never sold.")
+        }
+        let elsewhere = held.filter { $0.destination != plan.destination }
+        skips = elsewhere.isEmpty ? nil : elsewhere.map { lot in
+            "Signed \(lot.offer.lane.name) stays aboard, still due at \(catalog.portName(lot.destination)) by \(GameTimeText.stamp(lot.dueAt))."
+        }.joined(separator: " ")
+        kind = plan.offer?.lane.name ?? (plan.cabin != nil ? "Cabin"
+            : !here.isEmpty ? (spot.isEmpty ? "Signed freight" : "Signed freight + spot sale")
+            : "Spot estimate")
     }
 }

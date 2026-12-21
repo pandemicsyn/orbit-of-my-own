@@ -173,6 +173,30 @@ struct FinancialConsistencyTests {
         #expect(held.player.credits == start.state.player.credits && held.player.currentStation == ceres)
         #expect(held.player.boardedShip?.cargo == start.state.player.boardedShip?.cargo)
         #expect(held.orders.active == nil && held.orders.lastReport?.last.kind == .stopped)
+        // The held revision and its rebuilt plan stop keep the exact units.
+        #expect(held.orders.revision?.original?.spareCargo == .sellUnits(one))
+        let review = try #require(held.stoppedPlan(catalog: game.catalog, planner: planner))
+        #expect(review.rebuilt.stops.first?.saleUnits == one && review.rebuilt.stops.first?.disposition == .selling(one))
+
+        // Missed at arrival with an approved retry: the spares wait aboard
+        // and the retry sells exactly the chosen unit, never the other.
+        var retried = start
+        var flexible = leg
+        flexible.response = .flexible(days: 2)
+        try retried.send(.schedule(.route([flexible]), ship: retried.ship))
+        try retried.send(.advanceTime(to: retried.now))
+        let outbound = try #require(retried.state.activeJourney)
+        try retried.send(.advanceTime(to: GameTime(elapsedSeconds: outbound.arrivesAt.elapsedSeconds - 1)))
+        let room = try #require(retried.catalog.stations[vesta]?.marketRules[water]?.storageCapacity)
+        retried.state.markets[vesta]?.listings[water]?.stockMilli = (room - job.quantity) * 1_000
+        try retried.send(.advanceTime(to: outbound.arrivesAt))
+        let waiting = try #require(retried.state.orders.active)
+        #expect(waiting.retrySale != nil && retried.state.player.boardedShip?.cargo == [water: 2])
+        #expect(retried.state.retryEnds(waiting) == outbound.arrivesAt.addingDays(2))
+        retried.state.markets[vesta]?.listings[water]?.stockMilli = 0
+        let sold = try retried.sleep(CoreLoopCommandHandler.gameDaySeconds + 60).state
+        #expect(sold.player.boardedShip?.cargo == [water: 1], "Only the chosen unit is sold on the retry")
+        #expect(sold.ledger.latest?.sales.filter { $0.kind == .spot }.map(\.basis.quantity) == [1])
 
         // Met at departure, missed at arrival: the job still settles, the
         // spare water stays aboard and the route stops for review.
@@ -190,6 +214,11 @@ struct FinancialConsistencyTests {
         #expect(missed.sales.filter { $0.kind == .spot }.isEmpty)
         #expect(late.state.player.boardedShip?.cargo == [water: 2])
         #expect(late.state.orders.active == nil && late.state.orders.lastReport?.last.kind == .stopped)
+        // The final stop: no held route, the choice is the captain's here.
+        #expect(late.state.orders.revision == nil)
+        #expect(late.state.orders.entries.first { $0.kind == .stopped }?.message.hasSuffix("Spare cargo kept aboard. Sell it at the berth, or keep it.") == true)
+        let berth = try #require(ArrivalReport(state: late.state, catalog: late.catalog))
+        #expect(berth.aboard == 2 && berth.owed.isEmpty)
     }
 
     @Test func anExplicitSaleNeverGrowsWithLaterLoadingOrARequote() throws {
@@ -397,6 +426,26 @@ struct FinancialConsistencyTests {
         let sale = try #require(ArrivalSale(state: game.state, selecting: CargoDisposal(selling: [water: 1]),
                                             catalog: game.catalog))
         #expect(sale.isEmpty && sale.command == nil)
+    }
+
+    /// A hand flight planned to sell the spare machinery lands where the
+    /// bid is below its cost: the price check leaves it unselected and
+    /// names it, with today's bid and the cost, so the captain can still
+    /// choose to sell it. The plan's other goods stay preselected.
+    @Test func aPlannedSaleBelowCostIsNamedNotPreselected() throws {
+        var game = try OrderTestRun.pipit()
+        let machinery = CargoDisposal(selling: [machine: 1])
+        try game.send(.departVoyage(VoyageSelection(destination: vesta, burn: .economy, spareCargo: .sellUnits(machinery),
+                                                    maximumFuelCost: 10_000), ship: game.ship))
+        try game.send(.advanceTime(to: #require(game.state.activeJourney?.arrivesAt)))
+        let report = try #require(ArrivalReport(state: game.state, catalog: game.catalog))
+        let held = try #require(report.heldBelowCost.first)
+        #expect(report.heldBelowCost.count == 1 && held.item == machine && held.quantity == 1)
+        #expect(held.proceeds < held.cost && held.cost == 389, "\(held)")
+        #expect(report.defaultSelection[machine] == 0 && report.offerable[machine, default: 0] >= 1)
+        // Selected by hand, it sells at exactly that bid.
+        let sale = try #require(ArrivalSale(state: game.state, selecting: machinery, catalog: game.catalog))
+        #expect(sale.proceeds == held.proceeds && sale.margin == held.proceeds - held.cost)
     }
 
     /// The beta 23 click-through: buy one water for the Vesta buyer, arrive,

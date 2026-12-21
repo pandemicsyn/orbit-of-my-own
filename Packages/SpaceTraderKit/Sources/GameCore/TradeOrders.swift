@@ -162,6 +162,17 @@ extension ScheduledLeg {
     public static let maximumThroughJobs = 4
 }
 
+public extension ScheduledLeg {
+    /// How long a flexible leg may hold its departure for better terms:
+    /// its approved days, cut short by its own latest departure. Zero
+    /// means a tripped limit stops the leg at once.
+    var departureWait: Int64 {
+        guard case .flexible(let days) = response else { return 0 }
+        let end = min(departure.addingDays(days), latestDeparture)
+        return max(0, end.elapsedSeconds - departure.elapsedSeconds)
+    }
+}
+
 public enum TradeInstruction: Codable, Equatable, Sendable {
     case purchase(LimitOrder)
     case route([ScheduledLeg])
@@ -194,6 +205,9 @@ public struct OrderRun: Codable, Equatable, Sendable {
     /// Held for review after this flight landed and settled, when only its
     /// authorized sale fell short. Set only on a held revision.
     public internal(set) var heldAfterLanding: JourneyID?
+    /// Why the route stopped, as the order log first said it. Kept on a
+    /// held revision so the reason outlives the log's rolling history.
+    public internal(set) var stopReason: String?
 
     public var original: ScheduledLeg? {
         guard case .route(let legs) = instruction, legs.indices.contains(index) else { return nil }
@@ -292,8 +306,9 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
     }
 
     mutating func stop(at date: GameTime, _ message: String, credits: Int = 0, realizedNet: Int? = nil) {
-        if let active, active.standing == nil, active.journey == nil, active.retrySale == nil {
-            revision = active
+        if var held = active, held.standing == nil, held.journey == nil, held.retrySale == nil {
+            held.stopReason = message
+            revision = held
         }
         // A local limit buy ends at an explicit decision point. A route
         // interruption relinquishes the accelerated clock to the berth.
@@ -455,6 +470,9 @@ extension OrderRun {
             guard followsPlan != false else { throw CommandRejection(.invalidState, "Unexpected itinerary flag.") }
             guard heldAfterLanding == nil || (revision && index > 0) else {
                 throw CommandRejection(.invalidState, "Only a held route records the landing it stopped after.")
+            }
+            guard stopReason.map({ revision && $0.count <= 2_000 }) ?? true else {
+                throw CommandRejection(.invalidState, "Only a held route records why it stopped.")
             }
             let end = issued.addingDays(TradeInstruction.maximumRouteDays)
             guard (1...TradeInstruction.maximumLegs).contains(legs.count), let leg, revision || state.currentTime <= end else {

@@ -196,7 +196,8 @@ extension CoreLoopCommandHandler {
                 }
             }
         }
-        state.orders.stop(at: state.currentTime, "\(label) · \(reason) No departure charge.")
+        let origin = catalog.stations[leg.origin]?.displayName ?? leg.origin.rawValue
+        state.orders.stop(at: state.currentTime, "\(label) held at \(origin) before departure.\(reason.hasPrefix(" ") ? "" : " ")\(reason) No departure charge.")
     }
 
     /// The launch's recheck of the legs still approved, as `checkPlan`. A
@@ -209,8 +210,10 @@ extension CoreLoopCommandHandler {
         guard let issue = plan.authorizationIssue(forFirst: ahead.count) else { return }
         if let flagged = plan.stops.first(where: { $0.issue != nil }), flagged.issue == issue,
            flagged.index > 0, flagged.index < ahead.count {
-            let port = catalog.stations[flagged.port]?.displayName ?? flagged.port.rawValue
-            throw CommandRejection(issue.reason, "Leg \(index + flagged.index + 1)/\(total) to \(port): \(issue.message)")
+            // Named by its ports, as the plan editor shows the stop.
+            let from = ahead[flagged.index].origin
+            let name = { (id: StationID) in catalog.stations[id]?.displayName ?? id.rawValue }
+            throw CommandRejection(issue.reason, "Later stop \(name(from)) → \(name(flagged.port)): \(issue.message)")
         }
         throw issue
     }
@@ -240,15 +243,16 @@ extension CoreLoopCommandHandler {
             if issue.reason != .invalidState,
                waitForTerms(run, leg: leg, sale: true, reason: issue.message, credits: paid, in: &state) { return }
             let later = run.index + 1 < legs.count
-            state.orders.stop(at: state.currentTime, "\(label) · \(port).\(guest) \(issue.message) Spot cargo kept aboard."
-                              + (later ? " Later legs held for review." : ""),
-                              credits: paid, realizedNet: receipt.realizedNet)
+            let message = "\(label) · \(port).\(guest) \(issue.message) Spare cargo kept aboard."
+                + (later ? " Later legs held for review." : " Sell it at the berth, or keep it.")
+            state.orders.stop(at: state.currentTime, message, credits: paid, realizedNet: receipt.realizedNet)
             // This leg has landed and settled. Keep only the unflown legs,
             // without authority, so the captain can requote and approve them.
             if later {
                 var remaining = run
                 remaining.moveToNextLeg()
                 remaining.heldAfterLanding = receipt.journey.id
+                remaining.stopReason = message
                 state.orders.revision = remaining
             }
             return
@@ -319,24 +323,24 @@ extension CoreLoopCommandHandler {
         return parts.isEmpty ? "" : " " + parts.joined(separator: " ")
     }
 
+    private func legCount(_ run: OrderRun) -> Int {
+        if case .route(let legs) = run.instruction { return legs.count }
+        return 1
+    }
+
     private func waitForTerms(_ run: OrderRun, leg: ScheduledLeg, sale: Bool, reason: String,
                               credits: Int = 0, in state: inout GameState) -> Bool {
-        guard case .flexible(let days) = leg.response, let original = run.original else { return false }
-        let end: GameTime
-        if sale {
-            guard let landing = state.ledger.latest?.journey.arrivesAt else { return false }
-            end = landing.addingDays(days)
-        } else {
-            end = min(original.departure.addingDays(days), original.latestDeparture)
-        }
-        let cutoff = min(end, run.issued.addingDays(TradeInstruction.maximumRouteDays))
-        guard state.currentTime < cutoff else { return false }
+        guard case .flexible(let days) = leg.response,
+              let cutoff = state.retryEnds(run, leg: leg, sale: sale), state.currentTime < cutoff else { return false }
         let retry = min(cutoff, state.currentTime.addingDays(1))
         state.orders.active?.journey = nil
         if sale { state.orders.active?.retrySale = retry } else { state.orders.active?.retryDeparture = retry }
         if (sale ? run.retrySale : run.retryDeparture) == nil {
-            let action = sale ? "Holding cargo" : "Holding departure"
-            state.orders.record(.waiting, at: state.currentTime, "Leg \(run.index + 1) · \(reason) \(action) for up to \(days) days.", credits: credits)
+            let span = days == 1 ? "1 day" : "\(days) days"
+            let action = sale
+                ? "Spare cargo stays aboard; the sale is retried daily for up to \(span)."
+                : "The ship waits here and retries daily for up to \(span). Nothing is bought, signed or boarded until it leaves."
+            state.orders.record(.waiting, at: state.currentTime, "Leg \(run.index + 1)/\(legCount(run)) · \(reason) \(action)", credits: credits)
         }
         return true
     }
@@ -385,11 +389,29 @@ extension CoreLoopCommandHandler {
 extension GameCommand {
     var compatibleWithOrders: Bool {
         switch self {
-        case .startBeltShift, .setPaused, .advanceTime, .cancelOrders, .watch, .removeWatch, .readOrders, .saveFor, .readCaptainLog, .sendPostcard,
+        case .startBeltShift, .setPaused, .advanceTime, .cancelOrders, .setAsideHeldRoute, .watch, .removeWatch, .readOrders, .saveFor, .readCaptainLog, .sendPostcard,
              .editVoyagePlan:
             true
         default:
             false
         }
+    }
+}
+
+extension GameState {
+    /// When an approved wait gives up: a held departure by the leg's own
+    /// response window (never past its latest departure), a held sale by
+    /// that many days after landing. Nil for a leg with no wait.
+    public func retryEnds(_ run: OrderRun, leg: ScheduledLeg? = nil, sale: Bool? = nil) -> GameTime? {
+        guard let original = run.original, case .flexible(let days) = (leg ?? original).response else { return nil }
+        let selling = sale ?? (run.retrySale != nil)
+        let end: GameTime
+        if selling {
+            guard let landing = ledger.latest?.journey.arrivesAt else { return nil }
+            end = landing.addingDays(days)
+        } else {
+            end = min(original.departure.addingDays(days), original.latestDeparture)
+        }
+        return min(end, run.issued.addingDays(TradeInstruction.maximumRouteDays))
     }
 }

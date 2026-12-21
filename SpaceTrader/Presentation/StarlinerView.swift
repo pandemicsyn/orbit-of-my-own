@@ -321,7 +321,7 @@ struct BerthWorkView: View {
                     Text(rate.rateText).monospacedDigit().bold()
                 }
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk)
-                Text("Whole hold after cargo, fuel and fare. Jobs and prices can change.")
+                Text(StarlinerView.netNote(plan.spareCargo))
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk)
             } else {
                 Text("No profitable load forecast with this hold and balance at arrival. Check existing cargo and fuel before leaving.")
@@ -338,5 +338,18 @@ struct BerthWorkView: View {
                 for: ship.id, after: ticket, state: harbor.state, catalog: harbor.catalog
             )
         }
+    }
+}
+
+
+extension StarlinerView {
+    /// What the forecast net counts, by the load's own spare-cargo choice.
+    static func netNote(_ spare: SpareCargoDisposition) -> String {
+        let sale = switch spare {
+        case .keep: "spare cargo kept aboard at cost"
+        case .sell: "free cargo sold on arrival"
+        case .sellUnits: "only the chosen spare units sold on arrival"
+        }
+        return "After cargo, fuel and fare, with \(sale). Signed freight is never sold. Jobs and prices can change."
     }
 }

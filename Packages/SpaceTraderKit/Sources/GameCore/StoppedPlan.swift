@@ -11,8 +11,26 @@ import OrbitalMechanics
 /// rebuilt as stops, in order, followed by the plan's continuation when its
 /// ports follow on; the saved plan only changes when the captain saves it.
 public struct StoppedPlan: Sendable {
+    /// A job on a reviewed stop whose posting no longer matches, read from
+    /// the board projected at that stop's departure: re-posted on other
+    /// terms (`new`), or gone (`new == nil`). Signed freight is never here:
+    /// it keeps the terms it was signed on. Only the captain's explicit
+    /// choice puts new terms on the plan.
+    public struct Requote: Sendable, Equatable {
+        public let stop: Int
+        public let key: Int
+        public let old: FreightOffer
+        public let new: FreightOffer?
+    }
+
     public let ship: ShipID
-    /// The stop as the order log recorded it.
+    /// The held run exactly as reviewed. Setting it aside names it, so a
+    /// route that changed in another window is never set aside unseen.
+    public let run: OrderRun
+    /// The saved plan's revision when this was read; nil with no plan.
+    /// Restoring the held route names it, so a later edit is never lost.
+    public let planRevision: Int?
+    /// Why the route stopped, kept on the held run, else the order log.
     public let reason: String
     public let stoppedAt: GameTime
     /// Legs of the approved route that flew and settled before the stop.
@@ -49,6 +67,11 @@ public struct StoppedPlan: Sendable {
     public let blockedStop: Int?
     /// Why walking away is the right choice today, when it is.
     public let walkAway: String?
+    /// Jobs on the reviewed stops whose postings changed or closed.
+    public let requotes: [Requote]
+    /// Continuation stops that could not be rebuilt as authored. They are
+    /// left off the rebuilt route and named, never flown as bare stops.
+    public let unrebuilt: Int
 
     /// The stop the problem belongs to: the berth itself when the sale at a
     /// landed leg held it; otherwise the stop today's quote flags, which may
@@ -72,7 +95,8 @@ public extension GameState {
             plan.origin == port && plan.stops.count >= approved.count
                 && zip(plan.stops, approved).allSatisfy { $0.authored($1) }
         } ?? false
-        let rebuilt = Self.rebuild(approved, continuation: continuation(after: approved, ship: run.ship), now: currentTime)
+        let tail = continuation(after: approved, ship: run.ship)
+        let rebuilt = Self.rebuild(approved, continuation: tail, now: currentTime)
         let edited = !matches && saved?.origin == port
         let itinerary = (matches || edited) ? saved ?? rebuilt : rebuilt
         let quote = itineraryQuote(itinerary, catalog: catalog, planner: planner)
@@ -89,11 +113,29 @@ public extension GameState {
             compared.append(CoreLoopCommandHandler(transferQuoting: planner.transferQuoting)
                 .resolve(stop, from: from, at: approved[index].departure))
         }
+        // A cap that follows the quote is a term only where the quote
+        // priced the stop. Unpriced, it stands in for the wallet: never
+        // shown as a changed limit.
+        for index in compared.indices where itinerary.stops[index].maximumSpend == nil {
+            let priced = quote.stops.indices.contains(index) && quote.stops[index].projection != nil
+                && quote.stops[index].issue == nil
+            if !priced { compared[index].maximumSpend = approved[index].maximumSpend }
+        }
         let holds: [[CommodityID: Int]?] = [ship.cargo] + quote.stops.dropLast().map {
             $0.projection?.arrival.player.ownedShips[run.ship]?.cargo
         }
-        let changes = GameTransferPlanner.differences(approved, compared, projections: quote.stops.map(\.projection),
+        let requotes = requotes(itinerary, quote: quote)
+        var changes = GameTransferPlanner.differences(approved, compared, projections: quote.stops.map(\.projection),
                                                       holds: holds)
+        for item in requotes where !changes.contains(where: { $0.leg == item.stop && Self.names($0.kind, item.old) }) {
+            changes.append(RouteChange(leg: item.stop, kind: item.new.map { .termsChanged(from: item.old, to: $0) }
+                ?? .jobWithdrawn(item.old.lane.name)))
+        }
+        let unrebuilt = approved.count + tail.count - rebuilt.stops.count
+        if itinerary == rebuilt, unrebuilt > 0 {
+            changes.append(RouteChange(leg: rebuilt.stops.count, kind: .legsDropped(unrebuilt)))
+        }
+        changes.sort { $0.leg < $1.leg }
         // The leg before the held one landed here, after these orders began.
         var landed: VoyageReceipt?
         if run.index > 0, legs[run.index - 1].destination == port, let last = ledger.lastVoyage(of: run.ship),
@@ -106,11 +148,60 @@ public extension GameState {
         let owed = consignments.filter { $0.ship == run.ship }
         let blocked = quote.stops.first { $0.issue != nil || $0.waitsOnLimits }?.index
         return StoppedPlan(
-            ship: run.ship, reason: entry?.message ?? "Orders stopped.", stoppedAt: entry?.date ?? currentTime,
+            ship: run.ship, run: run, planRevision: voyagePlan(for: run.ship)?.revision,
+            reason: run.stopReason ?? entry?.message ?? "Orders stopped.", stoppedAt: entry?.date ?? currentTime,
             completed: run.index, total: legs.count, approved: approved, planMatches: matches, planEdited: edited,
             itinerary: itinerary, rebuilt: rebuilt, quote: quote, changes: changes, landed: landed,
             heldAtBerth: atBerth, spare: ship.freeCargo, owed: owed, blockedStop: blocked,
-            walkAway: Self.walkAway(itinerary, quote: quote, owed: owed, catalog: catalog))
+            walkAway: Self.walkAway(itinerary, quote: quote, owed: owed, catalog: catalog),
+            requotes: requotes, unrebuilt: max(0, unrebuilt))
+    }
+
+    /// The change already names this job's posting.
+    private static func names(_ kind: RouteChange.Kind, _ job: FreightOffer) -> Bool {
+        switch kind {
+        case .termsChanged(let from, _): from.id == job.id
+        case .jobWithdrawn(let name), .jobLapsed(let name), .jobReleased(let name): name == job.lane.name
+        default: false
+        }
+    }
+
+    /// Each unsigned job on the plan's stops, read against the board
+    /// projected where and when that stop departs: the live board for the
+    /// first stop, the landing board before each later one. A posting that
+    /// changed is matched by its lane (same route, goods and quantity),
+    /// never by a guess at future rates. Stops the quote can't reach are
+    /// not judged.
+    func requotes(_ itinerary: VoyageItinerary, quote: ItineraryQuote) -> [StoppedPlan.Requote] {
+        var result: [StoppedPlan.Requote] = []
+        for (index, stop) in itinerary.stops.enumerated() {
+            let posted: [FreightOffer]
+            if index == 0 {
+                posted = board.offers
+            } else if quote.stops.indices.contains(index - 1), quote.stops[index - 1].projection != nil {
+                posted = quote.stops[index - 1].postedOnArrival
+            } else {
+                break
+            }
+            let own = quote.stops.indices.contains(index) ? quote.stops[index].leg?.departure : nil
+            let landed = index > 0 && quote.stops.indices.contains(index - 1) ? quote.stops[index - 1].arrival : nil
+            let leaves = own ?? landed ?? currentTime
+            for job in [stop.offer].compactMap({ $0 }) + stop.through {
+                if posted.contains(where: { $0.id == job.id && $0.matches(job) }) { continue }
+                // The same work: lane, route, goods and quantity. A posting
+                // that changes the cargo is a different job, so the old one
+                // is gone. The same posting is preferred, else the nearest
+                // re-posting still open when the stop leaves.
+                let work = posted.filter { $0.lane.id == job.lane.id && $0.origin == job.origin
+                    && $0.destination == job.destination && $0.commodity == job.commodity && $0.quantity == job.quantity }
+                let same = work.first { $0.id == job.id }
+                    ?? work.filter { $0.isOpen(at: leaves) }
+                        .min { abs($0.postedAt.elapsedSeconds - job.postedAt.elapsedSeconds)
+                            < abs($1.postedAt.elapsedSeconds - job.postedAt.elapsedSeconds) }
+                result.append(StoppedPlan.Requote(stop: index, key: stop.key, old: job, new: same))
+            }
+        }
+        return result
     }
 
     /// The approved legs as plan stops, in order, with their own work,
@@ -130,6 +221,9 @@ public extension GameState {
                 stop.maximumSpend = leg.maximumSpend
                 stop.fuelReserve = leg.fuelReserve
                 stop.minimumSpotProceeds = leg.minimumSpotProceeds
+                // The exact sale approved: Keep, the named units, or (an
+                // older leg with a floor and no units) every free unit.
+                stop.spareCargo = leg.minimumSpotProceeds == nil ? (leg.spareCargo == .keep ? .keep : nil) : leg.spareCargo
                 stop.response = response
             }
             // A backup only stands on the final stop; elsewhere the leg is
@@ -142,13 +236,19 @@ public extension GameState {
                 return plan
             }
         }
+        // The reviewed continuation follows exactly as authored. A stop
+        // that can't be copied whole ends the rebuild there: it is never
+        // left behind as a bare flight. `StoppedPlan.unrebuilt` names it.
         for stop in continuation {
             guard (try? plan.append(stop.port, burn: stop.burn)) != nil else { break }
             let index = plan.stops.count - 1
-            try? plan.update(at: index) { copy in
+            if (try? plan.update(at: index, { copy in
                 let key = copy.key
                 copy = stop
                 copy.key = key
+            })) == nil {
+                _ = try? plan.remove(at: index)
+                break
             }
         }
         return plan

@@ -21,6 +21,9 @@ final class TradingForecasts {
     }
 
     private(set) lazy var arrival = ArrivalReport(state: state, catalog: catalog)
+    /// The held route read against the plan, quoted once per revision so
+    /// Orders, the plan banner and every redraw share one quote.
+    private(set) lazy var stoppedPlan = state.stoppedPlan(catalog: catalog, planner: planner)
     private(set) lazy var accounts = CaptainAccounts(state: state, catalog: catalog)
     private lazy var freight = FreightDesk(state: state, catalog: catalog, planner: planner)
     private(set) lazy var assistance = planner.departureAssistance(for: state, catalog: catalog)

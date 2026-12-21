@@ -173,7 +173,7 @@ extension GameStore {
     /// The route held at this berth after orders stopped, read against the
     /// shared plan. Nil when nothing is held here.
     func stoppedPlan() -> StoppedPlan? {
-        state.stoppedPlan(catalog: catalog, planner: transferPlanner)
+        forecasts.stoppedPlan
     }
 
     /// Put the held route in the shared editor, every unflown leg and any
@@ -181,11 +181,43 @@ extension GameStore {
     /// already carries those legs is opened as it is. A plan the captain
     /// edited here after the stop is kept unless `restore` explicitly asks
     /// for the held route in its place. Saving authorizes nothing.
+    ///
+    /// `shown` is the held route as the captain reviewed it. The save names
+    /// the plan revision read then, so an edit made since in another window
+    /// is never overwritten, and a route that stopped again since is never
+    /// restored from an older review.
     @discardableResult
-    func reviewStoppedRoute(restore: Bool = false) -> CommandResult? {
-        guard let held = stoppedPlan(), !held.planMatches, restore || !held.planEdited else { return nil }
-        let revision = state.voyagePlan(for: held.ship)?.revision ?? 0
-        return send(.editVoyagePlan(held.rebuilt, ship: held.ship, revision: revision))
+    func reviewStoppedRoute(_ shown: StoppedPlan, restore: Bool = false) -> CommandResult? {
+        guard !shown.planMatches, restore || !shown.planEdited else { return nil }
+        guard state.orders.revision == shown.run, state.orders.active == nil else {
+            return .rejected(CommandRejection(reason: .staleQuote, message: "The held route changed since you reviewed it. Review it again."))
+        }
+        return send(.editVoyagePlan(shown.rebuilt, ship: shown.ship, revision: shown.planRevision ?? 0))
+    }
+
+    /// Take a job's re-posted terms onto the stop where the held route
+    /// carries it, on the plan as reviewed. The captain's explicit choice:
+    /// nothing is signed, and the stop's other work, party, limits and
+    /// sale stay as they are. A route the plan doesn't carry yet is put on
+    /// the plan with the new terms in the same save.
+    @discardableResult
+    func takeRequote(_ requote: StoppedPlan.Requote, in shown: StoppedPlan) -> CommandResult {
+        guard state.orders.revision == shown.run, state.orders.active == nil else {
+            return .rejected(CommandRejection(reason: .staleQuote, message: "The held route changed since you reviewed it. Review it again."))
+        }
+        guard let new = requote.new else {
+            return .rejected(CommandRejection(reason: .offerUnavailable, message: "\(requote.old.lane.name) is no longer posted. Remove it from the stop instead."))
+        }
+        var plan = shown.itinerary
+        do {
+            try plan.update(at: requote.stop) { stop in
+                if stop.offer?.id == requote.old.id { stop.offer = new }
+                stop.through = stop.through.map { $0.id == requote.old.id ? new : $0 }
+            }
+        } catch {
+            return .rejected((error as? CommandRejection) ?? CommandRejection(reason: .invalidState, message: "This stop can’t take the new terms."))
+        }
+        return send(.editVoyagePlan(plan, ship: shown.ship, revision: shown.planRevision ?? 0))
     }
 }
 

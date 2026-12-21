@@ -68,6 +68,9 @@ public enum GameCommand: Equatable, Sendable {
     case setPaused(Bool)
     case schedule(TradeInstruction, ship: ShipID)
     case cancelOrders
+    /// Walk away from the held route the captain reviewed: refused when it
+    /// changed since (another window, a retry or a new stop).
+    indirect case setAsideHeldRoute(OrderRun)
     case watch(PriceWatch)
     case removeWatch(PriceWatch)
     case readOrders
