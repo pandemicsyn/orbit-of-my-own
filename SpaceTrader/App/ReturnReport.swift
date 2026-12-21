@@ -109,12 +109,16 @@ struct ReturnReport {
             if receipt.deliveryPayment > 0 {
                 recap += " Received \(receipt.deliveryPayment.formatted()) cr."
                 if let cabin = receipt.manifest.passengers?.booking {
-                    recap += " \(cabin.seatLabel) disembarked."
+                    recap += receipt.passengersLate ? " Connection missed. Fares refunded." : " \(cabin.seatLabel) disembarked."
                 } else if let guest = receipt.manifest.passenger {
                     recap += " \(guest.name) disembarked. Fare included."
                 }
+                if receipt.manifest.contract != nil, receipt.contractLate { recap += " Delivery deadline missed." }
             } else if receipt.late {
-                recap += receipt.manifest.passengers == nil ? " Delivery deadline missed." : " Connection missed. Fares refunded."
+                var missed: [String] = []
+                if receipt.contractLate { missed.append("Delivery deadline missed.") }
+                if receipt.passengersLate { missed.append("Connection missed. Fares refunded.") }
+                recap += " " + missed.joined(separator: " ")
             }
             let left = receipt.remaining.values.reduce(0, +)
             if left > 0 { recap += " \(left) unsold item\(left == 1 ? "" : "s") aboard." }

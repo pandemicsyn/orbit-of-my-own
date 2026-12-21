@@ -21,7 +21,7 @@ struct NavigationTests {
         first.selectedJob = "current"
         let ticket = MarketTicket(item: water, side: .sell, count: 2, editing: true)
         first.ticket = ticket
-        first.plan(.init(destination: mars))
+        first.plan()
         #expect(first.surface == .planner)
         #expect(second.surface == .port && second.tab == .market)
         #expect(game.tick()?.wasAccepted == true)
@@ -31,7 +31,7 @@ struct NavigationTests {
         #expect(first.ticket == ticket)
         #expect(first.tab == .jobs && first.selectedJob == "current")
         first.openBelt()
-        first.plan(.init(destination: mars))
+        first.plan()
         first.back()
         #expect(first.surface == .belt)
         first.back()
@@ -81,7 +81,7 @@ struct NavigationTests {
         let nav = GameNavigation()
         let order = MarketTicket(item: water, side: .buy, count: 4, editing: true, showBuyers: true)
         nav.ticket = order
-        nav.plan(.init(destination: mars))
+        nav.plan()
         let first = nav.planID
         #expect(nav.backDestination == "Buyers")
         nav.openBelt()
@@ -89,7 +89,7 @@ struct NavigationTests {
         nav.back()
         #expect(nav.planID == first && nav.surface == .planner)
         nav.openBelt()
-        nav.plan(.init(destination: mars))
+        nav.plan()
         #expect(nav.backDestination == "Main Belt" && nav.planID != first)
         nav.back()
         #expect(nav.surface == .belt && nav.backDestination == "Buyers")
@@ -99,7 +99,7 @@ struct NavigationTests {
         nav.enterHarbor()
         #expect(nav.stationTab == .ledger)
         nav.harborDesk = .dealers
-        nav.plan(.init(destination: mars))
+        nav.plan()
         #expect(nav.backDestination == "Shipyard")
         nav.back()
         nav.leaveHarbor(nav.stationTab)

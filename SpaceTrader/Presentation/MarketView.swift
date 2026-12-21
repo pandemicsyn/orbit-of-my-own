@@ -38,6 +38,7 @@ struct MarketView: View {
                 VStack(spacing: 0) {
                     if dock.compact { StationRadio(dock: dock) }
                     boardHeader
+                    VoyagePlanStrip(dock: dock)
                     ForEach(listings, id: \.id) { good in
                         if let prices = try? dock.state.pricing(at: dock.port, for: good.id, catalog: dock.catalog) {
                             row(good, prices, height: rowHeight)

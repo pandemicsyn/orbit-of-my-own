@@ -60,12 +60,15 @@ final class GameNavigation {
             return tab.rawValue
         }
     }
-    private(set) var intent = PlannerIntent()
+    /// A request that would change planned work, waiting for this window's
+    /// captain to choose. The shared draft is untouched until then.
+    var choice: VoyageChoice?
     var tab = DockTab.market
     var ticket = MarketTicket(item: CommodityID(rawValue: "commodity.water"))
     var selectedJob: String?
     var service = ShipService.cargo
-    var cabin: CabinReservation?
+    var cabin: CabinIntent?
+    var cabinPicks: [StationID: CabinIntent] = [:]
     var harborDesk = HarborDesk.hangar
     struct DealerFocus: Hashable {
         let model: ShipHullID
@@ -115,13 +118,20 @@ final class GameNavigation {
         selectedJob = nil
         service = .cargo
         cabin = nil
+        cabinPicks = [:]
     }
 
-    func plan(_ request: PlannerIntent) {
+    /// Open Flight on the shared voyage draft. Any request has already
+    /// been merged into it, or is waiting as ``choice``.
+    func plan(choice: VoyageChoice? = nil) {
         // A new quote from the Belt replaces any chart we got there
         // from. Keep the Belt under it, never create a back-button loop.
+        if path.last == .planner {
+            self.choice = choice
+            return
+        }
         path.removeAll { $0 == .planner }
-        intent = request
+        self.choice = choice
         planID = UUID()
         path.append(.planner)
     }
@@ -186,7 +196,7 @@ final class GameNavigation {
         if moved || arrival || returned {
             berth = nil
             showFirstReceipt = false
-            intent = PlannerIntent()
+            choice = nil
             linerDestination = nil
             dealerFocus = nil
             refitReturn = nil

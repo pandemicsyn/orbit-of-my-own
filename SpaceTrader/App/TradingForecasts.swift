@@ -59,12 +59,50 @@ final class TradingForecasts {
         return advice
     }
 
+    private var lastReview: (draft: VoyageDraft, loaded: GameState?, review: VoyageReview)?
+    /// Live statuses for a voyage draft. Mixed work is checked by the same
+    /// forecast the departure command uses, after any proposed purchase.
+    func review(_ voyage: VoyageDraft, loaded: GameState?) -> VoyageReview {
+        if let lastReview, lastReview.draft == voyage, lastReview.loaded == loaded { return lastReview.review }
+        let probe = loaded ?? state
+        let review = VoyageReview(draft: voyage, state: state, catalog: catalog,
+                                  gate: state.passengerOffers(catalog: catalog)) { [catalog, planner] job, cabin in
+            Self.combination(job, cabin, burn: voyage.burn, timing: voyage.timing, spareCargo: voyage.spareCargo,
+                             state: probe, catalog: catalog, planner: planner)
+        }
+        lastReview = (voyage, loaded, review)
+        return review
+    }
+
+    /// The reason the engine refuses this job and party on one crossing,
+    /// if any: a private charter, seats, bags or a deadline. The engine's
+    /// own preview decides. Range and fuel belong to the flight readout.
+    nonisolated static func combination(
+        _ job: FreightOffer, _ cabin: CabinReservation, burn: BurnProfile, timing: VoyageDraft.Timing,
+        spareCargo: SpareCargoDisposition, state: GameState, catalog: GameCatalog, planner: GameTransferPlanner
+    ) -> String? {
+        var departure: GameTime?
+        if case .shift(let time) = timing { departure = time }
+        let selection = VoyageSelection(destination: job.destination, burn: burn, offer: job, cabin: cabin, spareCargo: spareCargo)
+        do {
+            _ = try state.voyagePlan(selection, departing: departure, catalog: catalog, planner: planner)
+            return nil
+        } catch let rejection as CommandRejection {
+            switch rejection.reason {
+            case .unavailableRoute, .insufficientFuel, .staleQuote: return nil
+            default: return rejection.message
+            }
+        } catch {
+            return nil
+        }
+    }
+
     private var draft: FlightProjections?
-    func flight(purchase: GameCommand?, cabin: CabinReservation?,
+    func flight(purchase: GameCommand?, cabin: CabinReservation?, spareCargo: SpareCargoDisposition? = nil,
                 preview: (GameCommand) -> CommandTransition) -> FlightProjections {
-        if let draft, draft.purchase == purchase, draft.cabin == cabin { return draft }
-        let projection = FlightProjections(state: state, catalog: catalog, planner: planner,
-                                           purchase: purchase, cabin: cabin, loading: purchase.map(preview))
+        if let draft, draft.purchase == purchase, draft.cabin == cabin, draft.spareCargo == spareCargo { return draft }
+        let projection = FlightProjections(state: state, catalog: catalog, planner: planner, purchase: purchase,
+                                           cabin: cabin, spareCargo: spareCargo, loading: purchase.map(preview))
         draft = projection
         return projection
     }
@@ -76,6 +114,9 @@ final class TradingForecasts {
 final class FlightProjections {
     fileprivate let purchase: GameCommand?
     fileprivate let cabin: CabinReservation?
+    /// The captain's choice for cargo outside the job. Nil keeps it on a
+    /// passenger flight and prices a sale otherwise, as before.
+    fileprivate let spareCargo: SpareCargoDisposition?
     let loading: CommandTransition?
     let loaded: GameState?
     private let baseline: GameState
@@ -91,8 +132,10 @@ final class FlightProjections {
     private var forecasts: [(flight: TransferQuote, offer: FreightOffer?, forecast: VoyageForecast?)] = []
 
     fileprivate init(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner,
-                     purchase: GameCommand?, cabin: CabinReservation?, loading: CommandTransition?) {
+                     purchase: GameCommand?, cabin: CabinReservation?, spareCargo: SpareCargoDisposition?,
+                     loading: CommandTransition?) {
         self.baseline = state
+        self.spareCargo = spareCargo
         self.catalog = catalog
         self.planner = planner
         self.purchase = purchase
@@ -121,7 +164,7 @@ final class FlightProjections {
             return cached.forecast
         }
         let result = try? loaded?.forecast(flight, catalog: catalog, offer: offer,
-                                           cabin: cabin, keepCargo: cabin != nil)
+                                           cabin: cabin, keepCargo: spareCargo.map { $0 == .keep } ?? (cabin != nil))
         forecasts.append((flight, offer, result))
         return result
     }
