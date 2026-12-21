@@ -722,11 +722,19 @@ struct RouteRepairTests {
 
         var patched = game.catalog
         let lane = try #require(patched.freightLanes.firstIndex { $0.id == old.lane.id })
+        let was = patched.freightLanes[lane].payment
         patched.freightLanes[lane].payment += 30
         let revised = try game.held(catalog: patched)
         let terms = try #require(revised.requotes.first { $0.stop == 1 })
         let new = try #require(terms.new, "Still posted at Mars: revised, never withdrawn")
-        #expect(terms.old == old && new.lane.id == old.lane.id && new.lane.payment == old.lane.payment + 30)
+        #expect(terms.old == old && new.lane.id == old.lane.id)
+        // The same posting and market on the new raw base: the 30 cr catalog
+        // rise less the busy-route share of it, truncated (+28, not +30).
+        let pay = expectRepost(old, new, catalogWas: was, catalogIs: was + 30)
+        let amounts: [Int] = [pay.old.base, pay.old.total, pay.new.base, pay.new.total]
+        #expect(amounts == [2_600, 2_392, 2_630, 2_420], "\(pay)")
+        let projected = revised.quote.stops[0].postedOnArrival.first(where: { $0.id == old.id })
+        #expect(projected == new, "Read from the projected Mars board")
         #expect(revised.changes.contains(.init(leg: 1, kind: .termsChanged(from: old, to: new))))
         #expect(!revised.changes.contains(.init(leg: 1, kind: .jobWithdrawn(old.lane.name))))
         // The plan still carries the approved terms until the captain takes the new ones.
