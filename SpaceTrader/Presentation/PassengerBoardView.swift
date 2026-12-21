@@ -123,7 +123,6 @@ extension Dock {
     /// departure misses. Nil when they can, or no leg goes there.
     func cabinConflict(_ cabin: CabinReservation, boarding: GameTime?) -> String? {
         guard let draft = store.voyageDraft, draft.origin == port, var stop = draft.first, stop.port == cabin.destination else { return nil }
-        let names = cabin.parties.map(\.lead.name).joined(separator: ", ")
         if !stop.jobs.isEmpty {
             stop.cabin = cabin
             if let proposer = VoyageProposer(state: state, catalog: catalog, planner: store.transferPlanner),
@@ -131,15 +130,7 @@ extension Dock {
                 return why
             }
         }
-        if case .at(let leaves) = draft.timing, draft.firstLegCabin != cabin, leaves != boarding {
-            if leaves > cabin.closesAt {
-                return "\(names) must board by \(GameTimeText.stamp(cabin.closesAt)). The plan leaves \(GameTimeText.stamp(leaves)): a missed shift."
-            }
-            if leaves < cabin.readyAt {
-                return "\(names) aren’t ready until \(GameTimeText.stamp(cabin.readyAt)). The plan leaves \(GameTimeText.stamp(leaves))."
-            }
-        }
-        return nil
+        return VoyageProposer.shiftConflict(cabin, plan: draft, boarding: boarding)
     }
 
     /// Open the plan from Cabin. Parties the captain picked join it, the
@@ -318,6 +309,8 @@ private struct BookingPanel: View {
     /// gate's suggestion is untouched.
     @State private var picked: Bool
     @State private var asking: CabinIntent?
+    /// Why the last tap changed nothing in the plan.
+    @State private var refused: String?
 
     init(dock: Dock, desk: PassengerDesk, route: PassengerDeparture, back: @escaping () -> Void) {
         self.dock = dock
@@ -354,29 +347,29 @@ private struct BookingPanel: View {
                     burn: plan?.forecast.quote.burnProfile ?? .economy, picked: picked, flyable: plan != nil)
     }
 
-    private var planned: CabinReservation? {
-        guard let cabin = dock.store.voyageDraft?.firstLegCabin, cabin.origin == dock.port else { return nil }
-        return cabin
-    }
-
     private var request: PlannerIntent { intent.request }
 
     /// A pick joins the shared plan when it adds to it or edits the same
     /// group. If it would move or drop other work, it waits in this window
     /// until the captain reviews the choice in Flight.
-    private func commit() {
+    /// `shown` is the booking this window showed before the tap.
+    private func commit(was shown: CabinReservation?) {
         guard dock.state.player.activeShip != nil else { return }
+        refused = nil
         if selected == nil {
-            if let planned, planned.destination == route.id, let draft = dock.store.voyageDraft {
-                // Only the booking this window showed is taken off.
-                dock.store.editVoyage(from: draft) { draft in
-                    guard draft.firstLegCabin == planned else { return }
-                    try draft.updateFirst { $0.cabin = nil }
-                }
+            guard let shown, shown.destination == route.id, let draft = dock.store.voyageDraft,
+                  draft.origin == dock.port, draft.first?.port == route.id, draft.firstLegCabin != nil else { return }
+            // Only the booking this window showed is taken off.
+            guard draft.firstLegCabin == shown else {
+                refused = "The plan’s booking changed in another window. Nothing was removed. Check it again."
+                return
             }
+            refused = dock.store.editVoyage(from: draft) { try $0.updateFirst { $0.cabin = nil } }.refusal
             return
         }
-        _ = dock.store.proposeVoyage(request)
+        // A pick that would move or drop work waits for the captain in
+        // Flight; one the plan can't take at all says why here.
+        if let choice = dock.store.proposeVoyage(request), choice.kind == .refused { refused = choice.reason }
     }
 
     /// Why these parties can't share the planned job's crossing, from the
@@ -435,7 +428,9 @@ private struct BookingPanel: View {
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         DockRule()
                     }
-                    if let issue = jobConflict {
+                    if let refused {
+                        note(refused, color: PortPalette.warning).accessibilityIdentifier("cabin.refused")
+                    } else if let issue = jobConflict {
                         note(issue, color: PortPalette.warning)
                     } else if !offer.parties.contains(where: { $0.canBoard(at: departure) }) {
                         note("Nobody is ready to leave. Check the other shift or fly without passengers.", color: PortPalette.keyLight)
@@ -517,9 +512,10 @@ private struct BookingPanel: View {
         else { status = party.purpose }
         return Button {
             console()
+            let shown = selected
             if included { selection.remove(party.id) } else { selection.insert(party.id) }
             picked = true
-            commit()
+            commit(was: shown)
         } label: {
             HStack(spacing: slim ? 8 : 11) {
                 Image(systemName: included ? "checkmark.circle.fill" : "circle")
@@ -575,9 +571,10 @@ private struct BookingPanel: View {
                 if !selection.isEmpty {
                     Button {
                         console()
+                        let shown = selected
                         selection.removeAll()
                         picked = true
-                        commit()
+                        commit(was: shown)
                     } label: {
                         Text("Clear").font(.caption.bold()).padding(.horizontal, 4)
                             .foregroundStyle(PortPalette.keyLight).contentShape(Rectangle().inset(by: -6))

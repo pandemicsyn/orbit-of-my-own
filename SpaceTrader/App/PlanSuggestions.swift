@@ -117,8 +117,10 @@ extension VoyageDraft {
     /// ceilings, sale and wait; a party for the next shift lengthens the
     /// wait. A charter never shares the cabin with a party. Returns every
     /// planned item the pick replaces and every setting it changes, named,
-    /// for the captain's confirmation.
-    mutating func assign(_ plan: LoadPlan, to key: Int, _ catalog: GameCatalog) throws -> [String] {
+    /// for the captain's confirmation. `docked` is when the ship is at
+    /// the stop's departure dock; a party who would miss its shift after
+    /// the stop's planned wait is refused.
+    mutating func assign(_ plan: LoadPlan, to key: Int, _ catalog: GameCatalog, docked: GameTime? = nil) throws -> [String] {
         guard let index = itinerary.index(of: key) else {
             throw CommandRejection(reason: .invalidState, message: "This stop is no longer on the plan.")
         }
@@ -134,6 +136,14 @@ extension VoyageDraft {
                 leg.offer = offer
             } else if !leg.through.contains(where: { $0.id == offer.id }) {
                 leg.through.append(offer)
+            }
+        }
+        if let cabin = plan.cabin, let docked {
+            let wait = max(stop.waitSeconds, plan.waitSeconds)
+            let leaves = GameTime(elapsedSeconds: docked.elapsedSeconds + wait)
+            if leaves > cabin.closesAt {
+                let names = cabin.parties.map(\.lead.name).joined(separator: ", ")
+                throw CommandRejection(reason: .offerUnavailable, message: "\(names) must board by \(GameTimeText.stamp(cabin.closesAt)). After the planned \(GameTimeText.interval(wait)) wait the ship leaves \(catalog.portName(from)) at \(GameTimeText.stamp(leaves)): a missed shift. Shorten the wait first.")
             }
         }
         if let cabin = plan.cabin {
@@ -161,8 +171,9 @@ extension VoyageDraft {
                 leg.purchases.append(PurchaseLimit(item: buy.commodity, quantity: buy.quantity, unitCeiling: VoyageItinerary.maximumQuantity))
             }
         }
-        if plan.offer == nil, plan.cabin == nil, !plan.purchases.isEmpty {
-            leg.minimumSpotProceeds = leg.minimumSpotProceeds ?? 0
+        if plan.offer == nil, plan.cabin == nil, !plan.purchases.isEmpty, leg.minimumSpotProceeds == nil {
+            leg.minimumSpotProceeds = 0
+            changes.append("Orders sell spare cargo at \(catalog.portName(stop.port)) on arrival, at any price. Set a floor on the stop to change it.")
         }
         let burn = plan.forecast.quote.burnProfile
         if direct, burn != stop.burn {

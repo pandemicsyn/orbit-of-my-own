@@ -470,7 +470,16 @@ struct ItineraryStopCard: View {
                 .map { "\($0.value) × \(catalog.good($0.key).lowercased())" }.joined(separator: ", ")
             let use = stop.minimumSpotProceeds != nil ? "orders sell what jobs don’t take at \(catalog.portName(stop.port))"
                 : "kept aboard unless a job here takes it"
-            Text("Aboard, already paid for: \(goods) · \(use)")
+            // Why a job's purchase is smaller, or gone: the hold covers it.
+            let covered = stop.jobs.compactMap { job -> String? in
+                let held = free[job.commodity, default: 0]
+                guard held > 0 else { return nil }
+                let good = catalog.good(job.commodity).lowercased()
+                let rest = max(0, job.quantity - held)
+                return "\(job.lane.name) takes \(min(held, job.quantity)) × \(good) from the hold, "
+                    + (rest == 0 ? "so it needs none bought" : "so it needs only \(rest) more")
+            }
+            Text((["Aboard, already paid for: \(goods) · \(use)"] + covered).joined(separator: " · "))
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("\(id).aboard")
         }
@@ -782,10 +791,17 @@ private struct StopSettings: View {
                 .font(.caption).accessibilityIdentifier("\(id).wait")
             }
         } else {
+            // The exact wait is shown, never rounded to whole days: a party's
+            // shift may need part of one.
+            let day = CoreLoopCommandHandler.gameDaySeconds
+            let standard = [0, 1, 2, 3, 5, 7, 14, 30].map { Int64($0) * day }
             Picker("Wait after arriving", selection: Binding(
-                get: { Int(stop.waitSeconds / CoreLoopCommandHandler.gameDaySeconds) },
-                set: { days in edit { $0.waitSeconds = Int64(days) * CoreLoopCommandHandler.gameDaySeconds } })) {
-                ForEach([0, 1, 2, 3, 5, 7, 14, 30], id: \.self) { Text($0 == 0 ? "No wait" : "\($0) days").tag($0) }
+                get: { stop.waitSeconds },
+                set: { seconds in edit { $0.waitSeconds = seconds } })) {
+                ForEach(standard, id: \.self) { Text($0 == 0 ? "No wait" : "\($0 / day) days").tag($0) }
+                if !standard.contains(stop.waitSeconds) {
+                    Text(GameTimeText.interval(stop.waitSeconds)).tag(stop.waitSeconds)
+                }
             }
             .font(.caption).accessibilityIdentifier("\(id).wait")
             Picker("Then leave", selection: Binding(

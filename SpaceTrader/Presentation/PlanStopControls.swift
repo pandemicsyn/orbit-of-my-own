@@ -249,7 +249,8 @@ struct StopWorkMenu: View {
     let store: GameStore
     let review: VoyageReview
     let index: Int
-    @State private var changing: (plan: LoadPlan, names: [String])?
+    /// The plan the question described, and the plan confirming saves.
+    @State private var changing: (shown: VoyageDraft, next: VoyageDraft, names: [String])?
     @State private var notice: String?
 
     private var draft: VoyageDraft { review.draft }
@@ -281,7 +282,7 @@ struct StopWorkMenu: View {
         .confirmationDialog("Change this stop?", isPresented: Binding(
             get: { changing != nil }, set: { if !$0 { changing = nil } }
         ), titleVisibility: .visible, presenting: changing) { item in
-            Button("Add it and make these changes", role: .destructive) { save(item.plan) }
+            Button("Add it and make these changes", role: .destructive) { save(item.next, over: item.shown) }
                 .accessibilityIdentifier("\(id).work.replace")
             Button("Keep the plan as it is", role: .cancel) {}
         } message: { item in
@@ -291,7 +292,9 @@ struct StopWorkMenu: View {
 
     private func label(_ plan: LoadPlan) -> String {
         if let cabin = plan.cabin {
-            let when = plan.waitSeconds > 0 ? "boards next shift, waits \(GameTimeText.interval(plan.waitSeconds))" : "boards on arrival"
+            let planned = draft.stops[safe: index]?.waitSeconds ?? 0
+            let when = plan.waitSeconds > planned ? "boards next shift, waits \(GameTimeText.interval(plan.waitSeconds))"
+                : planned > 0 ? "boards during the planned \(GameTimeText.interval(planned)) wait" : "boards on arrival"
             return "\(cabin.parties.map(\.lead.name).joined(separator: ", ")) · \(cabin.seatLabel) → \(catalog.portName(plan.destination)) · \(when) · \(plan.forecast.net.credits) net"
         }
         if let offer = plan.offer {
@@ -313,18 +316,21 @@ struct StopWorkMenu: View {
         var next = draft
         guard let key = draft.stops[safe: index]?.key else { return }
         do {
-            let names = try next.assign(plan, to: key, catalog) + draft.backupsLost(in: next, catalog).map { "Drops \($0)." }
-            if names.isEmpty { save(plan) } else { changing = (plan, names) }
+            // When the ship is at this stop's departure dock, for shift checks.
+            let docked = index == 0
+                ? max(store.state.currentTime, draft.itinerary.readyAt ?? store.state.currentTime)
+                : review.quote.stops[safe: index - 1]?.arrival
+            let names = try next.assign(plan, to: key, catalog, docked: docked) + draft.backupsLost(in: next, catalog).map { "Drops \($0)." }
+            if names.isEmpty { save(next, over: draft) } else { changing = (draft, next, names) }
         } catch {
             notice = (error as? CommandRejection)?.message ?? "This work can’t join the stop."
         }
     }
 
-    /// Saved only onto the plan this menu showed.
-    private func save(_ plan: LoadPlan) {
-        guard let key = draft.stops[safe: index]?.key else { return }
-        let catalog = catalog
-        notice = store.editVoyage(from: draft) { _ = try $0.assign(plan, to: key, catalog) }.refusal
+    /// Exactly the change the menu named, saved only onto the plan it
+    /// showed. Another window's edit since then refuses it.
+    private func save(_ next: VoyageDraft, over shown: VoyageDraft) {
+        notice = store.editVoyage(from: shown) { $0 = next }.refusal
     }
 }
 

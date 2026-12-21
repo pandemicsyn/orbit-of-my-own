@@ -16,7 +16,12 @@ struct PlanTerms {
             let from = review.draft.itinerary.ports[safe: index].map { catalog.portName($0) } ?? ""
             let to = catalog.portName(leg.destination)
             var parts = ["\(index + 1). \(from) → \(to) · \(leg.burn.rawValue.capitalized)"]
-            if !leg.departsNow, let time = leg.scheduled { parts.append("leaves " + GameTimeText.stamp(time)) }
+            if !leg.departsNow, let time = leg.scheduled {
+                parts.append("leaves " + GameTimeText.stamp(time))
+            } else if !leg.departsNow, let time = review.quote.stops[safe: index]?.leg?.departure {
+                // It leaves when the leg before lands and waits: the time moves with the clock.
+                parts.append("leaves ≈" + GameTimeText.stamp(time))
+            }
             for price in leg.purchases {
                 let ceiling = price.unitCeiling < VoyageItinerary.maximumQuantity ? " (≤\(price.unitCeiling.credits)/u)" : ""
                 parts.append("buy \(price.quantity) × \(catalog.good(price.item).lowercased()) ≈\(price.total.credits)\(ceiling)")
@@ -52,7 +57,7 @@ struct PlanTerms {
                 parts.append("retries for \(days) \(days == 1 ? "day" : "days") if terms fail")
             }
             if !manual, case .adaptive(let load)? = leg.response {
-                parts.append("if this departure fails, a backup buys \(load.purchase.quantity) × \(catalog.good(load.purchase.item).lowercased()) for \(catalog.portName(load.destination)), up to \(leg.backupCeiling.credits)")
+                parts.append("if this departure fails, a backup flies instead to \(catalog.portName(load.destination)) and buys \(load.purchase.quantity) × \(catalog.good(load.purchase.item).lowercased()) at most \(load.purchase.unitCeiling.credits) a unit, within this leg’s \(leg.maximumSpend.credits)")
             }
             for item in review.quote.commitments where item.signedAtStop == index || (index == 0 && item.signedAtStop == nil) {
                 guard case .delivered(let at) = item.status else {
@@ -71,7 +76,7 @@ struct PlanTerms {
             : authorization.ceiling > authorization.spend
                 ? "Quote ≈\(authorization.spend.credits) · authorized up to \(authorization.ceiling.credits)"
                 : "Authorized at the quote, ≈\(authorization.spend.credits)"
-        if !manual, authorization.backupCeiling > 0 { summary += " · a backup may spend up to \(authorization.backupCeiling.credits) more" }
+        if !manual, authorization.hasBackup { summary += " · a backup flies instead within the same limit" }
         if authorization.legs.contains(where: { $0.floor != nil }) {
             summary += manual ? " · no sale by hand" : " · sells spare cargo where set"
         }
@@ -233,10 +238,10 @@ struct PlanAuthorizeBar: View {
     }
 
     /// The approve button's words: the quote, and the ceiling when a cap
-    /// or backup authorizes more.
+    /// authorizes more. A backup flies within its leg's cap.
     static func approveLabel(_ shown: PlanAuthorization, chosen: Int, count: Int) -> String {
         let what = chosen == count && count > 1 ? "the whole route" : chosen == 1 ? "the next leg" : "\(chosen) stops"
-        let top = shown.ceiling + shown.backupCeiling
+        let top = shown.ceiling
         let money = top > shown.spend ? "≈\(shown.spend.credits), up to \(top.credits)" : "≈\(shown.spend.credits)"
         return "Approve \(what) · \(money)"
     }

@@ -220,9 +220,12 @@ struct PlanAuthorization: Equatable, Sendable {
         let signedBefore: [CommodityID: Int]
         let response: RouteResponse?
         let departsNow: Bool
-        /// A scheduled departure is part of the terms; "now" is not.
+        /// A departure pinned to a moment is part of the terms. "Now", and
+        /// a later leg that leaves as soon as the one before lands and
+        /// waits, move with the clock; their deadlines and payments are
+        /// still compared through the commitments and payouts.
         let scheduled: GameTime?
-        /// A scheduled leg's landing. A leg leaving now lands as it flies.
+        /// A pinned leg's landing. One that moves with the clock lands as it flies.
         let arrival: GameTime?
 
         /// Free cargo the authorized sale would offer on arrival: the hold
@@ -234,10 +237,11 @@ struct PlanAuthorization: Equatable, Sendable {
             return hold.filter { $0.value > 0 }
         }
 
-        /// The most a backup load may buy if this departure fails.
+        /// What a backup load may spend if this departure fails. It flies
+        /// instead of the leg, under the same cap, so it never adds to it.
         var backupCeiling: Int {
             guard case .adaptive(let load)? = response else { return 0 }
-            return Int(clamping: Int128(load.purchase.quantity) * Int128(load.purchase.unitCeiling))
+            return min(maximumSpend, Int(clamping: Int128(load.purchase.quantity) * Int128(load.purchase.unitCeiling)))
         }
     }
 
@@ -260,8 +264,8 @@ struct PlanAuthorization: Equatable, Sendable {
     var spend: Int { legs.reduce(0) { Int(clamping: Int128($0) + Int128($1.spend)) } }
     /// The most these legs are authorized to spend: each cap, or the quote.
     var ceiling: Int { legs.reduce(0) { Int(clamping: Int128($0) + Int128($1.maximumSpend)) } }
-    /// What backup loads may buy on top, only if a departure fails.
-    var backupCeiling: Int { legs.reduce(0) { Int(clamping: Int128($0) + Int128($1.backupCeiling)) } }
+    /// Whether any leg may fly a backup load instead, within its own cap.
+    var hasBackup: Bool { legs.contains { $0.backupCeiling > 0 } }
 }
 
 extension GameStore {
@@ -308,9 +312,18 @@ extension GameStore {
         var signed: [CommodityID: Int] = [:]
         for item in ship.consignments { signed[item.offer.commodity, default: 0] += ship.signedQuantity(item.id) }
         var legs: [PlanAuthorization.Leg] = []
+        // Whether the leg before moves with the clock, and where it lands.
+        var moving = false
+        var landed: GameTime?
         for stop in stops {
             guard let leg = stop.leg, let limits = stop.limits else { break }
             let arrival = stop.arrival
+            let wait = draft.stops[safe: stop.index]?.waitSeconds ?? 0
+            let follows = stop.departsNow || (moving && landed.map {
+                leg.departure.elapsedSeconds <= $0.elapsedSeconds + wait + 60
+            } ?? false)
+            moving = follows
+            landed = arrival
             legs.append(PlanAuthorization.Leg(
                 destination: leg.destination, burn: leg.burn,
                 jobs: ([leg.offer].compactMap { $0 } + leg.through).map(\.id),
@@ -322,8 +335,8 @@ extension GameStore {
                 spend: limits.spend, maximumSpend: limits.maximumSpend, followsQuote: limits.followsQuote,
                 fuelReserve: leg.fuelReserve, floor: limits.floor, spotProceeds: limits.spotProceeds,
                 freeBefore: free, signedBefore: signed, response: leg.response,
-                departsNow: stop.departsNow, scheduled: stop.departsNow ? nil : leg.departure,
-                arrival: stop.departsNow ? nil : arrival))
+                departsNow: stop.departsNow, scheduled: follows ? nil : leg.departure,
+                arrival: follows ? nil : arrival))
             free = stop.freeCargo
             signed = stop.signedCargo
         }
