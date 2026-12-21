@@ -1563,7 +1563,8 @@ extension SpaceTraderTests {
             json["demand"] = demand
             let offer = try JSONDecoder().decode(FreightOffer.self, from: JSONSerialization.data(withJSONObject: json))
             let title = try #require(offer.demandTitle)
-            #expect(title == ["Busy route −22%", "Carrier shortage +25%", "Busy route −32%"][index])
+            // Two causes read as the market; a lone shortage keeps its name.
+            #expect(title == ["Market −22%", "Carrier shortage +25%", "Market −32%"][index])
             let reasons = offer.demandReasons(in: store.catalog, port: store.catalog.portName)
             #expect(!reasons.isEmpty && reasons.allSatisfy { $0.text.count <= 64 && !$0.detail.isEmpty })
             #expect(!reasons.contains { $0.text.contains("Limited to") || $0.text.contains("full rate") })

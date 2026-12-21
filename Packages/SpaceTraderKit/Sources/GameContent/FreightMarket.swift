@@ -33,18 +33,16 @@ public struct MarketRateReason: Equatable, Sendable, Identifiable {
 }
 
 public extension FreightOffer {
-    /// A short label for a board row: the main cause behind the posted
-    /// change, so a shortage stands out from a busy route.
+    /// A short label for a board row with the net change to base pay. A
+    /// single cause keeps its own name, so a shortage stands out from a busy
+    /// route. Several causes read as one market change, never as the work
+    /// of one of them; `demandReasons` names each with its own share.
     var demandTitle: String? {
         guard let demand, demand.isWellFormed else { return nil }
         let season = demand.season == .carrierShortage ? "Carrier shortage" : "Rival convoy"
         let causes = [("Busy route", demand.routePercent), ("Buyer stocked", demand.supplyPercent), (season, demand.seasonPercent)]
-        let main = causes.filter { $0.1.signum() == demand.percent.signum() }
-            .reduce(nil as (String, Int)?) { best, cause in
-                guard let best, best.1.magnitude >= cause.1.magnitude else { return cause }
-                return best
-            }
-        return "\(main?.0 ?? "Market rate") \(Self.signed(demand.percent))"
+            .filter { $0.1 != 0 }
+        return "\(causes.count == 1 ? causes[0].0 : "Market") \(Self.signed(demand.percent))"
     }
 
     /// Why the buyer moved base pay, one short line per cause. An open

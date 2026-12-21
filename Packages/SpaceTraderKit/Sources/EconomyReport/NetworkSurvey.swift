@@ -34,11 +34,38 @@ extension Playthrough {
         if plan.waitSeconds > 0 {
             try send(.advanceTime(to: GameTime(elapsedSeconds: flight.departureElapsedSeconds)))
         }
-        if let offer = plan.offer {
-            try send(.signAndDepart(offer: offer.id, burnProfile: flight.burnProfile, ship: ship))
-        } else {
-            try send(.depart(destination: plan.destination, burnProfile: flight.burnProfile, ship: ship))
+        // Only Wire stories published after the quote, for this cargo at
+        // this destination and in effect by arrival, may change a sale.
+        func shocked(_ item: CommodityID, before arrival: GameTime) -> Bool {
+            (state.world?.history ?? []).contains { event in
+                event.announcedAt > quotedAt && event.impacts.contains {
+                    $0.station == plan.destination && $0.commodity == item && event.begins($0) < arrival
+                }
+            }
         }
+        // Launch exactly the reviewed plan: its job, burn and spare-cargo
+        // choice, so goods an earlier short sale left aboard stay unsold
+        // unless the plan names them. A story published during a dock wait
+        // can shrink what the buyer takes; the launch then refuses the old
+        // units, and the captain reviews the sale to what the buyer now
+        // takes, keeping the rest aboard. Any other change still fails.
+        var selection = VoyageSelection(plan: plan)
+        var review: (chose: CargoDisposal, sells: CargoDisposal)?
+        if let chose = plan.spareCargo.units {
+            let quote = try planner.quote(destination: plan.destination, burnProfile: flight.burnProfile,
+                                          ship: ship, state: state, catalog: catalog)
+            let sells = try state.forecast(quote, catalog: catalog, offer: plan.offer, spareCargo: plan.spareCargo)
+                .manifest.plannedSale
+            if sells != chose {
+                let landing = GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)
+                guard sells.goods.isSubset(of: chose.goods),
+                      chose.goods.allSatisfy({ sells[$0] == chose[$0] || (sells[$0] < chose[$0] && shocked($0, before: landing)) })
+                else { throw ProbeError.inconsistentForecast }
+                selection.spareCargo = .selling(sells)
+                review = (chose, sells)
+            }
+        }
+        try send(.departVoyage(selection, ship: ship))
         guard let journey = state.activeJourney, journey.arrivesAt.elapsedSeconds == flight.arrivalElapsedSeconds,
               journey.fuelCommitted == flight.fuelRequired else { throw ProbeError.inconsistentForecast }
         let expected = plan.forecast.manifest
@@ -56,18 +83,14 @@ extension Playthrough {
         // change spot proceeds. Signed fees, freight and fuel must still match.
         let news = state.world?.history.filter { $0.announcedAt > quotedAt } ?? []
         func exposed(_ sale: CargoSale) -> Bool {
-            sale.kind == .spot && news.contains { event in
-                event.impacts.contains {
-                    $0.station == plan.destination && $0.commodity == sale.basis.commodity &&
-                        event.begins($0) < journey.arrivesAt
-                }
-            }
+            sale.kind == .spot && shocked(sale.basis.commodity, before: journey.arrivesAt)
         }
         let protected = expected.forecastSales.filter { !exposed($0) }
         let repriced = FlightManifest(cargo: expected.cargo, contract: expected.contract,
                                       sponsoredFuel: expected.sponsoredFuel, fuelValue: expected.fuelValue,
                                       fuelPurchases: expected.fuelPurchases, fees: expected.fees,
-                                      forecastSales: loaded.forecastSales, keepExtras: expected.keepExtras)
+                                      forecastSales: loaded.forecastSales,
+                                      keepExtras: review == nil ? expected.keepExtras : loaded.keepExtras)
         func spotNet(_ sales: [CargoSale]) -> Int {
             sales.filter(exposed).reduce(0) { $0 + $1.proceeds - $1.basis.cost }
         }
@@ -76,6 +99,9 @@ extension Playthrough {
               loaded.forecastSales.filter({ !exposed($0) }) == protected,
               receipt.sales.filter({ !exposed($0) }) == protected,
               receipt.realizedNet == plan.forecast.net + difference else { throw ProbeError.inconsistentForecast }
+        if let review {
+            print("  Wire update before launch · sale reviewed from \(review.chose.quantity) to \(review.sells.quantity) units, rest kept aboard")
+        }
         print("  Wire update · \(plan.forecast.net) cr forecast · \(receipt.realizedNet) cr realized")
     }
 

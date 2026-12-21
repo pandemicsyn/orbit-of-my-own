@@ -99,7 +99,8 @@ struct FreightDemandTests {
         #expect(reasons.allSatisfy { $0.text.count <= 48 })
         #expect(reasons[0].detail.contains("one load every 75 days") && reasons[1].detail.contains("every 60 days"))
         #expect(!reasons.contains { ($0.text + $0.detail).contains("full rate") })
-        #expect(again.demandTitle == "\(demand.routePercent <= demand.supplyPercent ? "Busy route" : "Buyer stocked") −\(demand.percent.magnitude)%")
+        // Two causes: the row names the market, the reasons name each.
+        #expect(again.demandTitle == "Market −\(demand.percent.magnitude)%")
         let receipt = again.demandReasons(in: game.catalog, settled: true)
         #expect(receipt.allSatisfy { $0.text.contains("when posted") && !$0.detail.contains("every") })
 
@@ -134,7 +135,50 @@ struct FreightDemandTests {
         #expect(reasons.last?.detail.contains("Trade premiums, bonuses and guest fares are added separately") == true)
         let receipt = offer.demandReasons(in: game.catalog, settled: true)
         #expect(receipt.last?.detail.contains("were added separately") == true)
-        #expect(offer.demandTitle == "Busy route −\(-rules.lowestPercent)%")
+        #expect(offer.demandTitle == "Market −\(-rules.lowestPercent)%")
+    }
+
+    @Test func oneCauseKeepsItsNameAndSeveralReadAsTheMarket() throws {
+        let game = try OrderTestRun.cleared(.courier)
+        let rules = try #require(game.catalog.freightDemand)
+        let lane = try #require(game.catalog.freightLanes.first { $0.origin == ceres && $0.destination == vesta && !$0.isSpecialist })
+        let ends = game.now.addingDays(90)
+        typealias Case = (percent: Int, supply: Int, route: Int, season: FreightDemand.Season?, seasonal: Int, title: String)
+        let cases: [Case] = [
+            (-10, -10, 0, nil, 0, "Buyer stocked −10%"),
+            (-8, 0, -8, nil, 0, "Busy route −8%"),
+            (-12, 0, 0, .rivalCarriers, -12, "Rival convoy −12%"),
+            (25, 0, 0, .carrierShortage, 25, "Carrier shortage +25%"),
+            // One cause past the floor keeps its name; the cap is a reason line.
+            (rules.lowestPercent, -40, 0, nil, 0, "Buyer stocked −\(-rules.lowestPercent)%"),
+            // The field case: stocked water and a busy route.
+            (-12, -7, -5, nil, 0, "Market −12%"),
+            // Opposing causes: a shortage outweighs a busy route.
+            (17, 0, -8, .carrierShortage, 25, "Market +17%"),
+            (15, -10, 0, .carrierShortage, 25, "Market +15%"),
+            (-30, -10, -8, .rivalCarriers, -12, "Market −30%"),
+            (rules.lowestPercent, -40, -40, nil, 0, "Market −\(-rules.lowestPercent)%"),
+        ]
+        for item in cases {
+            let demand = FreightDemand(
+                edition: rules.edition, percent: item.percent,
+                supplyMilli: item.supply == 0 ? 0 : 1_000, supplyPercent: item.supply,
+                routeMilli: item.route == 0 ? 0 : 1_000, routePercent: item.route,
+                season: item.season, seasonPercent: item.seasonal, seasonEnds: item.season == nil ? nil : ends
+            )
+            try #require(demand.isWellFormed, "\(item)")
+            let offer = try #require(FreightOffer(lane: lane, time: game.now, demand: demand))
+            #expect(offer.demandTitle == item.title)
+            // Each cause keeps its own line and share; a capped total adds
+            // the maximum line. Board and receipt explain the same causes.
+            let causes = [item.supply, item.route, item.seasonal].filter { $0 != 0 }
+            let capped = causes.reduce(0, +) != item.percent
+            for settled in [false, true] {
+                let reasons = offer.demandReasons(in: game.catalog, settled: settled)
+                #expect(reasons.map(\.percent) == causes + (capped ? [item.percent] : []), "\(item.title)")
+                #expect(reasons.allSatisfy { !$0.detail.isEmpty })
+            }
+        }
     }
 
     @Test func signedTermsKeepTheirPostedRateThroughReloadAndArrival() throws {
