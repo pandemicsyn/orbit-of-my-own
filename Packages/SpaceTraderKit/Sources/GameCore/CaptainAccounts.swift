@@ -48,16 +48,26 @@ public struct CaptainAccounts: Equatable, Sendable {
             destination = flight.destination
             departed = flight.departedAt
             arrived = flight.arrivesAt
-            if let lane = receipt.manifest.contract?.lane { assignment = lane.name }
+            if let lane = receipt.manifest.contract?.lane {
+                assignment = receipt.manifest.passengers == nil ? lane.name : lane.name + " + passengers"
+            }
             else if receipt.manifest.passengers != nil { assignment = "Passenger service" }
             else if receipt.manifest.sponsored { assignment = "Sponsored crossing" }
+            else if let first = receipt.throughDeliveries.first {
+                let more = receipt.throughDeliveries.count - 1
+                assignment = first.offer.lane.name + (more > 0 ? " + \(more) more" : "")
+            }
+            else if !receipt.signedOnward.isEmpty && receipt.unsold.isEmpty && receipt.sales.isEmpty {
+                assignment = "Signed freight in transit"
+            }
             else { assignment = receipt.manifest.quantity > 0 ? "Spot trade" : "Empty crossing" }
             proceeds = receipt.proceeds
             cargoCost = receipt.realizedBasis
             fuelCost = receipt.manifest.fuelValue
             fees = receipt.manifest.fees
             net = receipt.realizedNet
-            unsold = receipt.remaining.values.reduce(0, +)
+            // Signed units bound for later buyers are not unsold cargo.
+            unsold = receipt.unsold.values.reduce(0, +)
         }
 
         fileprivate init(_ receipt: BeltReceipt) {

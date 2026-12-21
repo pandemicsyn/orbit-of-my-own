@@ -64,7 +64,7 @@ extension GameState {
         let preview = fit.applying(to: ship)
         let used = try catalog.checkedVolume(of: ship)
         guard used <= preview.cargoCapacity else {
-            throw CommandRejection(.capacityConflict, "Unload \(used - preview.cargoCapacity) hold units first.")
+            throw CommandRejection(.capacityConflict, "Unload \(holdUnits(used - preview.cargoCapacity)) first.")
         }
         guard ship.fuel <= preview.fuelCapacity else {
             throw CommandRejection(.capacityConflict, "Burn \(ship.fuel - preview.fuelCapacity) more fuel before fitting.")

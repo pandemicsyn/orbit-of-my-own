@@ -54,7 +54,8 @@ extension GameState {
     func checkWarehouses(catalog: GameCatalog) throws {
         try checkMarketNetwork(catalog: catalog)
         for market in markets.values {
-            _ = try market.advanced(to: market.lastUpdatedAt, catalog: catalog, reservation: activeJourney?.manifest.contract)
+            _ = try market.advanced(to: market.lastUpdatedAt, catalog: catalog,
+                                    reservation: warehouseHolds(from: market.lastUpdatedAt))
         }
     }
 
@@ -63,6 +64,7 @@ extension GameState {
         try checkMarketNetwork(catalog: catalog)
         try advanceWarehouses(to: time, events: liveEvents, catalog: catalog)
         currentTime = time
+        releaseLapsedConsignments()
     }
 
     /// At each bulletin, the editor sees inventories as of that timestamp.

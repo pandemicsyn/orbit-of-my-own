@@ -108,7 +108,7 @@ public struct FreightLane: Codable, Equatable, Sendable, Identifiable {
 /// All deadlines and amounts are frozen when the board is posted. Once
 /// signed this entire value travels with the ship, independent of later boards.
 public struct FreightOffer: Codable, Equatable, Sendable, Identifiable {
-    public private(set) var lane: FreightLane
+    @SnapshotValue public private(set) var lane: FreightLane
     public let postedAt: GameTime
     public let acceptUntil: GameTime
     public let dueAt: GameTime
@@ -244,8 +244,9 @@ public struct FreightBoard: Codable, Equatable, Sendable {
                 for lane in job.lanes where lane.origin == port {
                     guard !state.liveEvents.contains(where: { $0.suspends(lane, at: state.currentTime) }),
                           let source = try? state.pricing(at: port, for: lane.commodity, catalog: catalog),
-                          Int128(source.listing.stock) + Int128(state.player.boardedShip?.cargo[lane.commodity] ?? 0) >= Int128(lane.quantity),
-                          state.markets[lane.destination]?.accepts(lane, commission: job.id, catalog: catalog) == true,
+                          Int128(source.listing.stock) + Int128(state.player.boardedShip?.freeCargo[lane.commodity] ?? 0) >= Int128(lane.quantity),
+                          state.markets[lane.destination]?.accepts(lane, commission: job.id, catalog: catalog,
+                                                                    holding: state.held(lane, catalog: catalog)) == true,
                           let offer = FreightOffer(lane: lane, time: state.currentTime, commission: job.id) else { continue }
                     board.offers.append(offer)
                 }
@@ -268,8 +269,10 @@ public struct FreightBoard: Codable, Equatable, Sendable {
             }
             guard let book = try? state.pricing(at: lane.destination, for: lane.commodity, catalog: catalog),
                   book.warehouseRoom >= lane.quantity else { continue }
+            // Signed freight already on its way covers part of the shortfall.
             let reserve = min(book.rule.storageCapacity, lane.reserve ?? book.rule.targetStock)
-            guard Int128(reserve) * 1_000 - Int128(book.listing.stockMilli) >= Int128(lane.quantity) * 1_000 else { continue }
+            let inbound = Int128(state.held(lane, catalog: catalog)) * 1_000
+            guard Int128(reserve) * 1_000 - Int128(book.listing.stockMilli) - inbound >= Int128(lane.quantity) * 1_000 else { continue }
             board.offers.append(offer)
         }
         board.refreshCalls(in: state)
@@ -289,6 +292,13 @@ public struct FreightBoard: Codable, Equatable, Sendable {
 }
 
 extension GameState {
+    /// Units still promised to the same buyer and cargo by other signed
+    /// freight at this departure. A hold that expires first frees its room.
+    func held(_ lane: FreightLane, at departure: GameTime? = nil, catalog: GameCatalog) -> Int {
+        warehouseHolds.active(through: departure ?? currentTime)
+            .reserved(for: lane.commodity, at: lane.destination, catalog: catalog)
+    }
+
     /// A passenger can still cancel at the gate. A new dispatch or
     /// withdrawal changes the origin board even before the next clock tick.
     var freightBoardPort: StationID? {
@@ -302,6 +312,10 @@ extension GameState {
         }
         if let issue = settlementWithdrawal(offer.lane, catalog: catalog) {
             throw CommandRejection(.offerUnavailable, issue)
+        }
+        let key = Consignment.id(for: offer)
+        guard !consignments.contains(where: { $0.id == key }), outcome(of: key) == nil else {
+            throw CommandRejection(.offerUnavailable, "This posting has already been signed.")
         }
         guard !withdrawn(offer.lane, catalog: catalog),
               offer.origin == player.currentStation, offer.isOpen(at: departure),
@@ -320,14 +334,18 @@ extension GameState {
            markets[offer.origin]?.project?.isComplete(plant) != true {
             throw CommandRejection(.offerUnavailable, "This plant has not opened for dispatch.")
         }
-        guard markets[offer.destination]?.accepts(offer.lane, commission: offer.commission, catalog: catalog) == true else {
+        guard markets[offer.destination]?.accepts(offer.lane, commission: offer.commission, catalog: catalog,
+                                                  holding: held(offer.lane, at: departure, catalog: catalog)) == true else {
             throw CommandRejection(.warehouseFull, "The destination can no longer reserve this much cargo.")
         }
         guard let ship = player.boardedShip, offer.lane.accepts(catalog.hulls[ship.hull]) else {
             throw CommandRejection(.incompatibleHull, "Required for this job · \(offer.lane.requirements(in: catalog))")
         }
-        guard ship.cargo[offer.commodity, default: 0] >= offer.quantity else {
-            throw CommandRejection(.insufficientCargo, "Load the required cargo before signing.")
+        guard ship.freeCargo[offer.commodity, default: 0] >= offer.quantity else {
+            let signed = ship.cargo[offer.commodity, default: 0] - ship.freeCargo[offer.commodity, default: 0]
+            throw CommandRejection(.insufficientCargo, signed > 0
+                ? "Load the required cargo before signing. \(signed) aboard \(signed == 1 ? "is" : "are") already signed to another buyer."
+                : "Load the required cargo before signing.")
         }
     }
 }

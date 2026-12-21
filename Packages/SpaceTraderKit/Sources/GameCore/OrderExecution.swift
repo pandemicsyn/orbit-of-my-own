@@ -2,10 +2,19 @@ import Foundation
 
 extension CoreLoopCommandHandler {
     func approve(
-        _ instruction: TradeInstruction, ship: ShipID, in state: inout GameState, catalog: GameCatalog
+        _ instruction: TradeInstruction, ship: ShipID, followsPlan: Bool = false,
+        checked: ItineraryQuote? = nil, in state: inout GameState, catalog: GameCatalog
     ) throws {
-        let run = OrderRun(ship: ship, issued: state.currentTime, instruction: instruction)
+        var run = OrderRun(ship: ship, issued: state.currentTime, instruction: instruction)
+        if followsPlan { run.followsPlan = true }
+        let known = state.consignmentOutcomes.filter { $0.at == state.currentTime && $0.ship == ship }.map(\.id)
+        if !known.isEmpty { run.closedAtIssue = known }
         try run.check(in: state, catalog: catalog, approving: true)
+        // Signed through freight flies on an explicit route or by hand.
+        // Standing automation never takes a hull with signed cargo.
+        if case .standing = instruction, state.player.ownedShips[ship]?.consignments.isEmpty == false {
+            throw CommandRejection(.invalidState, "Signed through freight is aboard. Approve an explicit route or fly it by hand before standing orders.")
+        }
         let message: String
         switch instruction {
         case .standing(let terms):
@@ -24,30 +33,50 @@ extension CoreLoopCommandHandler {
             let item = catalog.commodities[order.buy.item]?.displayName ?? order.buy.item.rawValue
             message = "Buy \(order.buy.quantity) × \(item) up to \(order.buy.unitCeiling) cr each. Total cap \(order.maximumSpend) cr."
         case .route(let legs):
-            var forecast = state
-            for leg in legs {
-                if let alternate = leg.alternative {
-                    guard forecast.player.boardedShip?.cargo.isEmpty == true else {
-                        throw CommandRejection(.invalidState, "Adaptive departures require an empty hold before loading.")
-                    }
-                    // The captain may set tighter limits than today's quote.
-                    // The alternative must still be physically possible.
-                    _ = try project(alternate, from: forecast, catalog: catalog)
-                }
-                forecast = try project(leg, from: forecast, catalog: catalog).arrival
-            }
-            guard forecast.currentTime <= state.currentTime.addingDays(TradeInstruction.maximumRouteDays) else {
-                throw CommandRejection(.invalidState, "The itinerary is beyond the planning horizon.")
-            }
-            let ports = ([legs[0].origin] + legs.map(\.destination)).map { id in
-                catalog.stations[id]?.displayName ?? id.rawValue
-            }
-            message = ports.joined(separator: " → ")
+            message = try approveRoute(legs, ship: ship, followsPlan: followsPlan, checked: checked, in: state, catalog: catalog)
         }
         state.orders.revision = nil
         state.orders.active = run
         state.orders.record(.approved, at: state.currentTime, message)
         if !state.isPaused { _ = try advanceSimulation(to: state.currentTime, in: &state, catalog: catalog) }
+    }
+
+    /// Checks a route before approval and returns its summary. Separate so
+    /// the approval frame stays small: launching runs deep below it.
+    @inline(never)
+    private func approveRoute(_ legs: [ScheduledLeg], ship: ShipID, followsPlan: Bool, checked: ItineraryQuote?,
+                              in state: GameState, catalog: GameCatalog) throws -> String {
+        // Today's supplier and project lists, before anything is signed.
+        for job in legs.flatMap(\.through) {
+            if let issue = state.throughFreightIssue(job, catalog: catalog) { throw issue }
+        }
+        // One projection of every leg, plus any reviewed continuation:
+        // signed work aboard stays on time, and every job these legs sign
+        // reaches its buyer. Each stop must land within the horizon. An
+        // itinerary approval passes the strict quote that authorized these
+        // legs, from this state, so the walk is not run twice.
+        let plan: ItineraryQuote
+        if let checked, checked.quotedAt == state.currentTime, Array(checked.legs.prefix(legs.count)) == legs,
+           checked.authorizationIssue(forFirst: legs.count) == nil {
+            plan = checked
+        } else {
+            let tail = followsPlan ? state.continuation(after: legs, ship: ship) : []
+            plan = try checkPlan(legs, continuation: tail, from: state, catalog: catalog)
+        }
+        for (index, leg) in legs.enumerated() {
+            guard let alternate = leg.alternative else { continue }
+            let forecast = index == 0 ? state : plan.stops[index - 1].projection?.arrival
+            guard let forecast, forecast.player.boardedShip?.cargo.isEmpty == true else {
+                throw CommandRejection(.invalidState, "Adaptive departures require an empty hold before loading.")
+            }
+            // The captain may set tighter limits than today's quote.
+            // The alternative must still be physically possible.
+            _ = try project(alternate, from: forecast, catalog: catalog)
+        }
+        let ports = ([legs[0].origin] + legs.map(\.destination)).map { id in
+            catalog.stations[id]?.displayName ?? id.rawValue
+        }
+        return ports.joined(separator: " → ")
     }
 
     /// Resolve an action that is due *now*. Only the simulation scheduler
@@ -64,6 +93,21 @@ extension CoreLoopCommandHandler {
             guard let leg = run.leg else { throw CommandRejection.arithmetic }
             let label = "Leg \(run.index + 1)/\(legs.count)"
             let port = catalog.stations[leg.destination]?.displayName ?? leg.destination.rawValue
+            // Signed work that closed unpaid while these orders ran changes
+            // the plan. Its freed cargo is never sold as an approved extra.
+            if let lost = state.consignmentOutcomes.last(where: {
+                $0.ship == run.ship && $0.at >= run.issued && ($0.kind == .lapsed || $0.kind == .refused)
+                    && !(run.closedAtIssue ?? []).contains($0.id)
+            }) {
+                let name = lost.id.laneName(in: catalog)
+                let what = lost.kind == .lapsed ? "passed its deadline" : "was refused by the buyer"
+                // A leg that just landed still reports what it was paid.
+                let landed = run.journey.flatMap { id in state.ledger.latest.flatMap { $0.id == id ? $0 : nil } }
+                state.orders.stop(at: state.currentTime,
+                                  "\(label) · Signed freight \(what) (\(name)). Its cargo stays aboard. Review the route before continuing. No sale.",
+                                  credits: landed?.deliveryPayment ?? 0, realizedNet: landed?.realizedNet)
+                return
+            }
             if let id = run.journey {
                 guard let flight, flight.id == id, flight.ship == run.ship,
                       state.currentTime == flight.arrivesAt, state.ledger.latest?.id == id else {
@@ -91,6 +135,16 @@ extension CoreLoopCommandHandler {
                 if alternate, trial.player.boardedShip?.cargo.isEmpty != true {
                     throw CommandRejection(.invalidState, "The alternate load needs an empty hold.")
                 }
+                // Recheck signed work against the legs still approved, from
+                // this berth and this departure, before anything is spent.
+                // Routes with no signed work have nothing to recheck here.
+                if !alternate, case .route(let legs) = run.instruction,
+                   trial.player.ownedShips[run.ship]?.consignments.isEmpty == false
+                    || legs[run.index...].contains(where: { !$0.through.isEmpty }) {
+                    let ahead = [choice] + legs.dropFirst(run.index + 1)
+                    let tail = run.followsPlan == true ? trial.continuation(after: ahead, ship: run.ship) : []
+                    _ = try checkPlan(ahead, continuation: tail, from: trial, catalog: catalog)
+                }
                 try dispatch(choice, ship: run.ship, in: &trial, catalog: catalog, enforceLimits: true)
                 guard let flight = trial.activeJourney,
                       flight.arrivesAt <= run.issued.addingDays(TradeInstruction.maximumRouteDays) else {
@@ -106,12 +160,21 @@ extension CoreLoopCommandHandler {
                     note = "\(reason) Using approved alternate · \(load.purchase.quantity) × \(cargo). "
                 }
                 trial.orders.active?.journey = flight.id
+                // The approved start of the plan flies its first stop, with
+                // the primary load or the approved backup.
+                if run.followsPlan == true, let plan = trial.voyagePlan(for: run.ship)?.itinerary,
+                   plan.origin == leg.origin, plan.stops.first?.authored(leg) == true {
+                    trial.markLaunched(flight, ship: run.ship)
+                }
                 let cost = trial.player.credits - state.player.credits
                 trial.checkWatches(catalog: catalog)
                 let guests = choice.cabin.map { " \($0.seats) aboard." } ?? ""
+                let signing = choice.through.map { job in
+                    " Signed \(job.lane.name) for \(catalog.stations[job.destination]?.displayName ?? job.destination.rawValue)."
+                }.joined()
                 let destination = catalog.stations[choice.destination]?.displayName ?? choice.destination.rawValue
                 trial.orders.record(.departed, at: state.currentTime,
-                                    "\(label) · \(note)Underway to \(destination).\(guests) \(flight.fuelCommitted) fuel committed.",
+                                    "\(label) · \(note)Underway to \(destination).\(signing)\(guests) \(flight.fuelCommitted) fuel committed.",
                                     credits: cost)
                 state = trial
                 return
@@ -136,9 +199,8 @@ extension CoreLoopCommandHandler {
             throw CommandRejection.arithmetic
         }
         let paid = firstArrival ? receipt.deliveryPayment : 0
-        let guest = firstArrival ? receipt.manifest.passengers.map {
-            " \($0.booking.seats) disembarked · \($0.payout) cr in fares."
-        } ?? receipt.manifest.passenger.map { " \($0.name) disembarked." } ?? "" : ""
+        // Name every commitment this landing settled, each with its own pay.
+        let guest = firstArrival ? Self.settled(receipt) : ""
         var arrival = state
         do {
             try sellExtras(leg, ship: run.ship, in: &arrival, catalog: catalog, enforceLimits: true)
@@ -158,7 +220,30 @@ extension CoreLoopCommandHandler {
         state = arrival
         state.checkWatches(catalog: catalog)
         let finished = run.index + 1 == legs.count
-        let summary = finished ? "Route complete." : "Docked."
+        var summary = finished ? "Route complete." : "Docked. Leg \(run.index + 2)/\(legs.count) next."
+        if finished {
+            // Approved legs may end before the plan or its signed work does.
+            // Later stops and signed freight stay for the captain.
+            let here = state.player.currentStation
+            let rest = state.voyagePlan(for: run.ship).flatMap { $0.itinerary.origin == here ? $0.itinerary.stops : nil } ?? []
+            let signed = state.player.ownedShips[run.ship]?.consignments ?? []
+            var parts: [String] = []
+            if !rest.isEmpty {
+                let names = rest.map { catalog.stations[$0.port]?.displayName ?? $0.port.rawValue }
+                parts.append("\(rest.count) planned \(rest.count == 1 ? "stop remains" : "stops remain"): \(names.joined(separator: " → ")).")
+            }
+            if !signed.isEmpty {
+                let due = signed.map { job in
+                    "\(job.offer.lane.name) for \(catalog.stations[job.destination]?.displayName ?? job.destination.rawValue) by \(job.dueAt.dayStamp)"
+                }
+                parts.append("Still signed aboard: \(due.joined(separator: "; ")).")
+            }
+            if !parts.isEmpty {
+                summary = "Approved legs complete. " + parts.joined(separator: " ") + " Continue by hand or approve them."
+            } else if !legs.isEmpty {
+                summary = "Route complete. All \(legs.count) approved \(legs.count == 1 ? "leg" : "legs") flown."
+            }
+        }
         state.orders.record(.arrived, at: state.currentTime, "\(label) · \(port).\(guest) \(summary)",
                             credits: revenue, realizedNet: state.ledger.latest?.realizedNet)
         if finished {
@@ -172,6 +257,29 @@ extension CoreLoopCommandHandler {
                 state.stopForChangedTerms(catalog: catalog)
             }
         }
+    }
+
+    /// The jobs paid and passengers landed by one arrival, each with the
+    /// amount the engine settled for it.
+    static func settled(_ receipt: VoyageReceipt) -> String {
+        var parts: [String] = []
+        // A bonus is named apart from the base it was paid on.
+        func split(_ payment: Int, _ job: FreightOffer) -> String {
+            let base = job.lane.payment, bonus = payment - base
+            return bonus > 0 && base > 0 && job.lane.passenger == nil ? " (\(base) base + \(bonus) bonus)" : ""
+        }
+        if receipt.deliveredContract, let job = receipt.manifest.contract {
+            parts.append("Job delivered · \(job.lane.name) · \(receipt.contractPayment) cr\(split(receipt.contractPayment, job)).")
+        }
+        for delivery in receipt.throughDeliveries {
+            parts.append("Signed freight delivered · \(delivery.offer.lane.name) · \(delivery.payment) cr\(split(delivery.payment, delivery.offer)).")
+        }
+        if let party = receipt.manifest.passengers {
+            parts.append("\(party.booking.seats) disembarked · \(party.payout) cr in fares.")
+        } else if let guest = receipt.manifest.passenger {
+            parts.append("\(guest.name) disembarked.")
+        }
+        return parts.isEmpty ? "" : " " + parts.joined(separator: " ")
     }
 
     private func waitForTerms(_ run: OrderRun, leg: ScheduledLeg, sale: Bool, reason: String,
@@ -240,7 +348,8 @@ extension CoreLoopCommandHandler {
 extension GameCommand {
     var compatibleWithOrders: Bool {
         switch self {
-        case .startBeltShift, .setPaused, .advanceTime, .cancelOrders, .watch, .removeWatch, .readOrders, .saveFor, .readCaptainLog, .sendPostcard:
+        case .startBeltShift, .setPaused, .advanceTime, .cancelOrders, .watch, .removeWatch, .readOrders, .saveFor, .readCaptainLog, .sendPostcard,
+             .editVoyagePlan:
             true
         default:
             false

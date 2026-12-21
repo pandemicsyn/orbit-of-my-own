@@ -96,11 +96,13 @@ struct RouteSurveyOptions {
             "lowestPercent": \.lowestPercent, "highestPercent": \.highestPercent,
         ]
         var seen = Set<String>()
-        for pair in text.split(separator: ",") {
+        // Keep empty items, so `a=1,,b=2` or a stray comma is refused
+        // rather than read as a shorter list.
+        for pair in text.split(separator: ",", omittingEmptySubsequences: false) {
             let parts = pair.split(separator: "=", omittingEmptySubsequences: false)
             guard parts.count == 2, let field = fields[String(parts[0])], let number = Int(parts[1]),
                   seen.insert(String(parts[0])).inserted else {
-                throw RouteSurveyError(description: "--demand: cannot use \(pair). Fields: \(fields.keys.sorted().joined(separator: ", "))")
+                throw RouteSurveyError(description: "--demand: cannot use \"\(pair)\" in \(text). Fields: \(fields.keys.sorted().joined(separator: ", "))")
             }
             rules[keyPath: field] = number
         }

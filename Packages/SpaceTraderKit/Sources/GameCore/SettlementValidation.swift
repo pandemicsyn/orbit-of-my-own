@@ -74,8 +74,8 @@ extension GameState {
             if let progress = market.settlement {
                 guard let captain, progress.valid(plan, builds: builds, issued: captain.issued, at: market.lastUpdatedAt),
                       (progress.built?.credits ?? 0) <= ledger.cash.deliveries else { throw invalid }
-                if let receipt = ledger.voyages.first(where: { $0.manifest.contract?.lane.id == plan.construction.id && !$0.late }) {
-                    guard receipt.journey.arrivesAt == progress.built?.at, receipt.deliveryPayment == progress.built?.credits
+                if let receipt = ledger.voyages.first(where: { $0.manifest.contract?.lane.id == plan.construction.id && !$0.contractLate }) {
+                    guard receipt.journey.arrivesAt == progress.built?.at, receipt.contractPayment == progress.built?.credits
                     else { throw invalid }
                 }
             } else if builds != 0 { throw invalid }

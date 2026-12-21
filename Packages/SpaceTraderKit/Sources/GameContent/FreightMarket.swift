@@ -67,14 +67,16 @@ public extension FreightOffer {
         if demand.supplyPercent != 0 {
             let loads = demand.recentShipments == 1 ? "1 recent load" : "\(demand.recentShipments) recent loads"
             let text = settled ? "\(name(destination)) still had your \(good)" : "\(name(destination)) still has your \(good)"
-            var detail = "\(loads) from you"
+            var detail = "\(loads) from you, one per paid job"
             if let rules { detail += ". Later postings recover as the buyer uses one load every \(days(rules.supplyRecoveryDays))" }
             reasons.append(MarketRateReason(text: "\(text)\(posted) (\(Self.signed(demand.supplyPercent)))",
                                             detail: detail + ".", percent: demand.supplyPercent))
         }
         if demand.routePercent != 0 {
             let runs = demand.recentRuns == 1 ? "Your last run" : "Your \(demand.recentRuns) recent runs"
-            var detail = "\(runs) drew rival haulers"
+            // A crossing is one run, however many jobs it pays. Freight
+            // carried through other stops counts on its posted ports.
+            var detail = "\(runs) drew rival haulers. Each crossing counts once; freight via other stops counts on these ports"
             if let rules { detail += ". One run wears off every \(days(rules.routeRecoveryDays))" }
             reasons.append(MarketRateReason(
                 text: "More haulers on \(name(origin))–\(name(destination))\(posted) (\(Self.signed(demand.routePercent)))",

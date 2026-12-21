@@ -124,7 +124,7 @@ struct SoundScene: Equatable {
         switch receipt {
         case .bought, .sold, .soldManifest: return [STTrade]
         case .clockPaused(let paused): return [paused ? STPause : STResume]
-        case .surrendered, .ordersCancelled, .refunded: return [STClose]
+        case .surrendered, .freightReleased, .ordersCancelled, .refunded: return [STClose]
         case .licenseSigned, .refueled, .outfitted, .serviced, .customized, .purchased, .booked, .scheduled, .watchUpdated:
             return [STConfirm]
         case .parked, .boarded, .targetChanged: return [STSelect]
@@ -134,7 +134,7 @@ struct SoundScene: Equatable {
             if report.contains(.localNews) { return [STWire] }
             return []
         case .supplyUpdated: return [STMessage]
-        case .departed, .shiftStarted, .ordersRead, .logRead: return []
+        case .departed, .shiftStarted, .ordersRead, .logRead, .voyagePlanSaved: return []
         }
     }
 }

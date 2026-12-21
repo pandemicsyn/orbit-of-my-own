@@ -20,6 +20,10 @@ struct ReportArgumentsTests {
             "--track freight", "--progression --first-seed 7", "--ships --first-seed 7", "--ships --track bogus",
             "--progression --worlds 0", "--recommendations --priority fastest", "--earnings --hull hull.nothing",
             "--settlements --demand routePercent=6",
+            "--routes --demand ,,", "--routes --demand ,", "--routes --demand supplyPercent=7,,lowestPercent=-32",
+            "--routes --demand supplyPercent=7,", "--routes --demand ,supplyPercent=7", "--routes --demand supplyPercent=",
+            "--routes --demand =7", "--routes --demand supplyPercent=7=8", "--ships --demand ,,",
+            "--earnings --licensed --demand supplyPercent=7,,lowestPercent=-32",
         ] {
             #expect(throws: RouteSurveyError.self, "\(line)") {
                 let arguments = try parse(line)
@@ -68,5 +72,15 @@ struct ReportArgumentsTests {
         #expect(still.adjusted == 0 && still.adjustment == 0)
         #expect(live.adjusted > 0 && live.adjustedBase > 0)
         #expect(still.contracts > 0 && live.contracts > 0)
+    }
+
+    /// Even samples take the mean of the two middle values.
+    @Test func mediansUseBothMiddleValuesOfAnEvenSample() {
+        #expect(surveyMedian([]) == nil)
+        #expect(surveyMedian([4]) == 4)
+        #expect(surveyMedian([3, 1, 2]) == 2)
+        #expect(surveyMedian([4, 1, 3, 2]) == 2.5)
+        #expect(surveyMedian([10, 20]) == 15)
+        #expect(surveyMedian([5, 5, 1, 9]) == 5)
     }
 }

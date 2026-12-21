@@ -148,11 +148,8 @@ struct SoundTests {
 
     @Test func twoLegRunAndPriceAlertMatchWithOrWithoutSound() throws {
         let source = game()
-        let first = try #require(RouteDraft(state: source.state, catalog: source.catalog, planner: source.transferPlanner))
-        var route = OrderRoute(current: first)
-        route.add()
-        try #require(route.rows.count == 2)
-        let destination = route.current.leg.destination
+        // Both careers plan the same two suggested legs and approve them.
+        let destination = try #require(try planSuggestedRoute(game(), legs: 2).ports.last)
         let call = try #require(source.catalog.stations[destination]?.interior?.call)
         let watch = PriceWatch(station: ceres, item: water, side: .buy, target: 100)
         let sound = listen(source)
@@ -162,7 +159,10 @@ struct SoundTests {
         }
         func run(_ store: GameStore) throws {
             #expect(store.send(.watch(watch)).wasAccepted)
-            #expect(store.send(.schedule(route.instruction, ship: ship)).wasAccepted)
+            let route = try planSuggestedRoute(store, legs: 2)
+            #expect(route.ports.last == destination)
+            let approval = try store.planAuthorization(.approve(legs: 2)).get()
+            #expect(store.approvePlan(approval).wasAccepted)
             store.setClockSpeed(.x100)
             #expect(store.send(.advanceTime(to: store.state.currentTime.addingDays(4_000))).wasAccepted)
             #expect(store.state.isPaused)

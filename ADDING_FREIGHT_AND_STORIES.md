@@ -16,6 +16,7 @@ FreightLane(
 
 - Keep IDs unique across standing work, private jobs and [Wire response orders](Packages/SpaceTraderKit/Sources/GameContent/WorldStories.swift). Use letters, numbers, dots, dashes and underscores. Reuse a static `FreightLaneID` constant when several definitions refer to the same lane.
 - Keep the ID across copy edits and balance changes. Give a new route, cargo or issuer its own ID. Generated variants can include a stable station ID, as with Family overflow. Never use a translated name or an array index.
+- Never give a withdrawn lane's ID to other work. Signed jobs and cargo in saves still use it, and a public posting's market terms are checked against the kind of work that ID names.
 - Add `requires: [.secureMail]` for a certified mail job. A [new ship](ADDING_SHIPS.md#qualify-a-new-specialist) can qualify without editing this lane. The optional `requiredHull` is available for a deliberate model-exclusive commission.
 - A posting combines the issuer, lane ID and posting time. Wire orders include the issuing event ID. The next edition is a new offer even when the words and rate are identical.
 

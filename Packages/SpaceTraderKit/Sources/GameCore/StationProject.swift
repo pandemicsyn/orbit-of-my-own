@@ -95,7 +95,8 @@ extension GameCatalog {
 }
 
 extension MarketState {
-    func accepts(_ lane: FreightLane, commission: CaptainCommission?, catalog: GameCatalog) -> Bool {
+    /// `holding` is room already promised to other signed freight here.
+    func accepts(_ lane: FreightLane, commission: CaptainCommission?, catalog: GameCatalog, holding: Int = 0) -> Bool {
         guard lane.destination == station else { return false }
         if let plan = catalog.settlements[station], plan.construction.id == lane.id {
             return lane.origin == plan.construction.origin && lane.commodity == plan.construction.commodity &&
@@ -109,7 +110,7 @@ extension MarketState {
         guard let rule = catalog.stations[station]?.marketRules[lane.commodity],
               let listing = listings[lane.commodity],
               let book = try? MarketPricing(rule: rule, listing: listing) else { return false }
-        return book.warehouseRoom >= lane.quantity
+        return Int128(book.warehouseRoom) >= Int128(lane.quantity) + Int128(max(0, holding))
     }
 
     mutating func build(_ site: StationProject, with offer: FreightOffer, credits: Int) {
@@ -158,11 +159,11 @@ extension GameState {
                           captain.work[receipt.lane]?.route.commission == stage.id,
                           captain.log.contains(where: { $0.id == stage.report.id && $0.at == receipt.at }) else { throw invalid }
                     if let voyage = ledger.voyages.first(where: {
-                        $0.manifest.contract?.commission == stage.id && !$0.late
+                        $0.manifest.contract?.commission == stage.id && !$0.contractLate
                     }) {
                         guard voyage.journey.arrivesAt == receipt.at, voyage.manifest.contract?.lane.id == receipt.lane,
                               voyage.manifest.contract?.quantity == receipt.quantity,
-                              voyage.deliveryPayment == receipt.credits else { throw invalid }
+                              voyage.contractPayment == receipt.credits else { throw invalid }
                     }
                     previous = receipt.at
                 }

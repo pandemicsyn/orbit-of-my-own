@@ -88,8 +88,18 @@ func licensedHullRun(_ model: ShipHullDefinition, fitted: Bool, seed: UInt64, le
     return run
 }
 
+/// The middle value, or the mean of the two middle values of an even
+/// sample. Nil for no values.
+func surveyMedian(_ values: [Double]) -> Double? {
+    let sorted = values.sorted()
+    guard !sorted.isEmpty else { return nil }
+    let upper = sorted.count / 2
+    return sorted.count.isMultiple(of: 2) ? (sorted[upper - 1] + sorted[upper]) / 2 : sorted[upper]
+}
+
 func surveyLicensedHulls(_ arguments: ReportArguments) throws {
-    func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
+    // Every column has one value per world, and there is at least one world.
+    func median(_ values: [Double]) -> Double { surveyMedian(values) ?? .nan }
     func number(_ value: Double) -> String { String(format: "%.1f", value) }
     let worlds = try arguments.count("--worlds", default: 5, in: 1...50)
     let legs = try arguments.count("--legs", default: 30, in: 1...200)

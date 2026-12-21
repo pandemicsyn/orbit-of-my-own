@@ -24,6 +24,13 @@ public struct ShipState: Codable, Equatable, Sendable {
     /// A boarded ship follows the captain. Every other hull occupies one berth.
     public var berth: StationID?
     public internal(set) var fuelPurchasesAtPort = 0
+    // Absent unless this hull holds signed through freight. Custody stays
+    // with the hull when the captain parks it, boards another or flies on.
+    private var savedConsignments: [Consignment]?
+    public internal(set) var consignments: [Consignment] {
+        get { savedConsignments ?? [] }
+        set { savedConsignments = newValue.isEmpty ? nil : newValue }
+    }
 
     public init(
         id: ShipID,
@@ -141,6 +148,45 @@ public indirect enum SnapshotValue<Value: Codable & Equatable & Sendable>: Codab
     public func encode(to encoder: Encoder) throws { try wrappedValue.encode(to: encoder) }
 }
 
+/// A large optional record held like `SnapshotValue`, one word inline and
+/// nothing allocated while empty. It is saved exactly as a plain optional:
+/// the key is absent when nil.
+@propertyWrapper
+public struct OptionalSnapshot<Value: Codable & Equatable & Sendable>: Codable, Equatable, Sendable {
+    private var record: SnapshotValue<Value>?
+
+    public var wrappedValue: Value? {
+        get { record?.wrappedValue }
+        set { record = newValue.map(SnapshotValue.value) }
+    }
+
+    public init(wrappedValue: Value?) { record = wrappedValue.map(SnapshotValue.value) }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self.init(wrappedValue: container.decodeNil() ? nil : try container.decode(Value.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        if let value = wrappedValue { try container.encode(value) } else { try container.encodeNil() }
+    }
+}
+
+// Synthesized coding picks these over the generic members wherever the
+// wrapper is used.
+public extension KeyedDecodingContainer {
+    func decode<Value>(_: OptionalSnapshot<Value>.Type, forKey key: Key) throws -> OptionalSnapshot<Value> {
+        OptionalSnapshot(wrappedValue: try decodeIfPresent(Value.self, forKey: key))
+    }
+}
+
+public extension KeyedEncodingContainer {
+    mutating func encode<Value>(_ snapshot: OptionalSnapshot<Value>, forKey key: Key) throws {
+        try encodeIfPresent(snapshot.wrappedValue, forKey: key)
+    }
+}
+
 public struct ActiveJourney: Codable, Equatable, Sendable {
     public var id: JourneyID
     public var ship: ShipID
@@ -189,8 +235,8 @@ public struct GameState: Codable, Equatable, Sendable {
     public var player: PlayerState
     public var markets: [StationID: MarketState]
     var networkRevision: Int?
-    public var activeJourney: ActiveJourney?
-    public var passage: Passage?
+    @OptionalSnapshot public var activeJourney: ActiveJourney?
+    @OptionalSnapshot public var passage: Passage?
     // Keep a signed manifest off the synchronous command stack. Only
     // immutable values are shared when projecting routes on a state copy.
     private indirect enum Tender: Codable, Equatable, Sendable { case signed(BeltShift) }
@@ -229,6 +275,26 @@ public struct GameState: Codable, Equatable, Sendable {
     public var worldSeed: UInt64?
     /// Recent public deliveries by buyer and route. Absent before the first.
     public internal(set) var freightHistory: FreightHistory?
+    // Absent until the first through freight closes.
+    private var savedConsignmentOutcomes: [ConsignmentOutcome]?
+    public internal(set) var consignmentOutcomes: [ConsignmentOutcome] {
+        get { savedConsignmentOutcomes ?? [] }
+        set { savedConsignmentOutcomes = newValue.isEmpty ? nil : newValue }
+    }
+    // Absent until a captain plans a stop.
+    private var savedVoyagePlans: [VoyagePlan]?
+    private var savedPlanCounter: Int?
+    /// The captain's working itineraries, one per hull. They authorize
+    /// nothing. Every desk shows and edits the same one.
+    public internal(set) var voyagePlans: [VoyagePlan] {
+        get { savedVoyagePlans ?? [] }
+        set { savedVoyagePlans = newValue.isEmpty ? nil : newValue }
+    }
+    /// Never reused, so a revision names one version of one plan.
+    var planCounter: Int {
+        get { savedPlanCounter ?? 0 }
+        set { savedPlanCounter = newValue == 0 ? nil : newValue }
+    }
 
     public init(
         currentTime: GameTime,
@@ -264,6 +330,8 @@ extension GameState {
         try copy.restoreShips(catalog: catalog)
         try copy.checkLocations(catalog: catalog)
         if let flight = copy.activeJourney { try copy.checkJourney(flight, catalog: catalog) }
+        try copy.checkConsignments(catalog: catalog)
+        try copy.checkVoyagePlans(catalog: catalog)
         try copy.checkCampaigns(catalog: catalog)
         try copy.checkSettlements(catalog: catalog)
         try copy.checkWarehouses(catalog: catalog)

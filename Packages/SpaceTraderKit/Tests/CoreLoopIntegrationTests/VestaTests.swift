@@ -60,7 +60,7 @@ struct VestaTests {
                                priorityDays: 50, priorityBonus: 100)
         let reserved = try #require(FreightOffer(lane: lane, time: game.now))
         mill.listings[.bearings] = .init(stock: 180)
-        let limited = try mill.advanced(to: tomorrow, catalog: catalog, reservation: reserved)
+        let limited = try mill.advanced(to: tomorrow, catalog: catalog, reservation: WarehouseHolds(reserved))
         #expect(limited.listings[iron] == without.listings[iron])
         mill.listings[.bearings] = .init(stock: 0)
         mill.listings[iron] = .init(stock: 0)

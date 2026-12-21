@@ -245,8 +245,10 @@ extension GameState {
                       job.route.isValid(lane, in: catalog, repaired: job.repaired)
               }),
               captain.work.values.reduce(Int128(0), { $0 + Int128($1.count) }) == Int128(ledger.completedJobs),
-              ledger.paidTrips >= ledger.serviceTrips, ledger.serviceTrips >= ledger.completedJobs,
+              ledger.additionalJobs >= 0, ledger.additionalJobs <= ledger.completedJobs,
+              ledger.paidTrips >= ledger.serviceTrips, ledger.serviceTrips >= ledger.jobFlights,
               ledger.passengerFlights >= 0, ledger.passengersCarried >= ledger.passengerFlights,
+              ledger.combinedFlights >= 0, ledger.combinedFlights <= min(ledger.jobFlights, ledger.passengerFlights),
               ledger.passengerIncome >= 0, ledger.passengerIncome <= ledger.cash.deliveries,
               Int128(captain.openingBalance) + Int128(ledger.cash.change) == Int128(player.credits)
         else { throw invalid }

@@ -1,7 +1,10 @@
 import Foundation
 
 public struct CargoSale: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, Sendable { case contract, spot, surrender }
+    /// `through` is signed freight delivered at its buyer after one or more
+    /// legs. It is paid on the signed terms, like `contract`, but it is not
+    /// the crossing's direct job.
+    public enum Kind: String, Codable, Sendable { case contract, spot, surrender, through }
     public let basis: CargoBasis
     public let proceeds: Int
     public let kind: Kind
@@ -69,17 +72,46 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
     public internal(set) var marketNews: [String]?
     public var id: JourneyID { journey.id }
     public var manifest: FlightManifest { journey.manifest }
-    public var late: Bool {
-        (manifest.contract?.dueAt ?? manifest.passengers?.booking.dueAt).map { journey.arrivesAt > $0 } ?? false
-    }
+    /// Any commitment on this crossing missed its deadline.
+    public var late: Bool { contractLate || passengersLate }
+    public var contractLate: Bool { manifest.contract.map { journey.arrivesAt > $0.dueAt } ?? false }
+    public var passengersLate: Bool { manifest.passengers.map { journey.arrivesAt > $0.booking.dueAt } ?? false }
     /// Both figures are portions of deliveryPayment, never additional income.
     public var passengerFare: Int {
-        manifest.passengers?.payout ?? (deliveryPayment > 0 ? manifest.passenger?.fare ?? 0 : 0)
+        manifest.passengers?.payout ?? (deliveredContract ? manifest.passenger?.fare ?? 0 : 0)
     }
     public var freightPayment: Int { deliveryPayment - passengerFare }
+    /// Every committed payment on this crossing: the signed job (with any
+    /// charter fare) plus public fares. A combined flight pays each once.
     public var deliveryPayment: Int {
-        manifest.sponsored ? FlightManifest.sponsorshipPay : manifest.passengers?.payout ?? sales.first(where: { $0.kind == .contract })?.proceeds ?? 0
+        // A sponsored crossing carries no direct job, but signed through
+        // freight it delivers is still paid on its own terms.
+        let base = manifest.sponsored ? FlightManifest.sponsorshipPay : manifest.passengers?.payout ?? 0
+        return Int(clamping: Int128(base) + Int128(contractPayment) + Int128(throughPayment))
     }
+    /// Signed through freight delivered at this port, each job at its own
+    /// frozen terms. A portion of `deliveryPayment` and `freightPayment`.
+    public var throughPayment: Int {
+        Int(clamping: sales.filter { $0.kind == .through }.reduce(Int128(0)) { $0 + Int128($1.proceeds) })
+    }
+    /// Each signed through job paid here, in sale order, with the exact
+    /// terms it was signed on. Two jobs of one good stay distinct.
+    public var throughDeliveries: [ThroughDelivery] { throughJobs ?? [] }
+    /// Signed units aboard at this arrival for buyers at later ports. They
+    /// are neither free, sold, nor unsold cargo here.
+    public var signedOnward: [CommodityID: Int] { onwardUnits ?? [:] }
+    /// Cargo from this manifest still aboard and free to sell.
+    public var unsold: [CommodityID: Int] {
+        remaining.merging(signedOnward) { $0 - $1 }.filter { $0.value > 0 }
+    }
+    /// Jobs paid on this crossing: the direct job and any through freight.
+    public var deliveredJobs: Int { sales.filter { $0.kind == .contract || $0.kind == .through }.count }
+    /// The signed job was delivered and paid on this crossing.
+    public var deliveredContract: Bool { sales.contains { $0.kind == .contract } }
+    /// What the job's customer paid, including any charter fare and bonus.
+    /// Validators that check a job's credit compare this, never the
+    /// crossing total, which may also include public fares.
+    public var contractPayment: Int { sales.first(where: { $0.kind == .contract })?.proceeds ?? 0 }
     public var proceeds: Int { sales.reduce(manifest.sponsored ? FlightManifest.sponsorshipPay : manifest.passengers?.payout ?? 0) { $0 + $1.proceeds } }
     public var realizedBasis: Int { sales.reduce(0) { $0 + $1.basis.cost } }
     public var realizedNet: Int {
@@ -89,6 +121,9 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
     /// own receipt charges their cost, so those lots leave this manifest
     /// without a fictitious sale or a second loss.
     private var supplied: [CargoBasis]?
+    // Absent from receipts without through freight.
+    private var throughJobs: [ThroughDelivery]?
+    private var onwardUnits: [CommodityID: Int]?
     mutating func allocateToShift(_ basis: CargoBasis) {
         guard remaining[basis.commodity, default: 0] > 0 else { return }
         supplied = (supplied ?? []) + [basis]
@@ -108,4 +143,46 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
         _ = try checkedCredits(Int128(proceeds) + Int128(sale.proceeds))
         sales.append(sale)
     }
+
+    mutating func recordThrough(_ sale: CargoSale, for job: Consignment) throws {
+        guard sale.kind == .through else { throw CommandRejection.arithmetic }
+        try record(sale)
+        throughJobs = throughDeliveries + [ThroughDelivery(offer: job.offer, signedAt: job.signedAt, payment: sale.proceeds)]
+    }
+
+    mutating func recordOnward(_ units: [CommodityID: Int]) {
+        let kept = units.filter { $0.value > 0 }
+        onwardUnits = kept.isEmpty ? nil : kept
+    }
+
+    /// Onward work released or lapsed at this arrival's berth.
+    mutating func freeOnward(_ item: CommodityID, _ units: Int) {
+        guard units > 0, var kept = onwardUnits else { return }
+        kept[item] = max(0, kept[item, default: 0] - units)
+        recordOnward(kept)
+    }
+
+    /// The paid jobs and the `.through` sales describe the same deliveries,
+    /// each on its frozen terms. Onward units never exceed what is left.
+    func checkThrough() -> Bool {
+        let paid = sales.filter { $0.kind == .through }
+        let jobs = throughDeliveries
+        guard paid.count == jobs.count, Set(jobs.map(\.offer.id)).count == jobs.count,
+              signedOnward.allSatisfy({ $0.value > 0 && $0.value <= remaining[$0.key, default: 0] }) else { return false }
+        return zip(paid, jobs).allSatisfy { sale, job in
+            job.offer.hasConsistentTerms && job.offer.destination == journey.destination &&
+                job.signedAt >= job.offer.postedAt && job.signedAt <= journey.departedAt &&
+                journey.arrivesAt <= job.offer.dueAt && sale.basis.commodity == job.offer.commodity &&
+                sale.basis.quantity == job.offer.quantity && sale.proceeds == job.payment &&
+                job.offer.terms(at: journey.arrivesAt)?.payout == job.payment
+        }
+    }
+}
+
+/// A signed through job delivered on a crossing.
+public struct ThroughDelivery: Codable, Equatable, Sendable {
+    public let offer: FreightOffer
+    public let signedAt: GameTime
+    public let payment: Int
+    public var id: ConsignmentID { Consignment.id(for: offer) }
 }

@@ -181,8 +181,8 @@ public struct GameCatalog: Codable, Equatable, Sendable {
     /// Ordinary quotes suppress calendar publication and unpublished letters.
     /// A sandbox may advance only the draft whose choices it is testing.
     var rehearsingCampaign: StoryReference?
-    public package(set) var belt: BeltRegion?
-    public package(set) var registry: MerchantRegistry?
+    @OptionalSnapshot public package(set) var belt: BeltRegion?
+    @OptionalSnapshot public package(set) var registry: MerchantRegistry?
     public package(set) var firstRegistration: ShipID?
     public package(set) var starts: [CaptainOrigin: CareerStart] = [:]
     public package(set) var projects: [StationID: StationProject] = [:]

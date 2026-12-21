@@ -103,8 +103,13 @@ public struct GameTransferPlanner: Sendable {
         }
         if let cabin {
             try cabin.check(on: hull, from: originID, to: destination, at: cabin.readyAt)
-            guard !sealedCrate, catalog.availableVolume(on: ship) >= cabin.baggage else {
-                throw CommandRejection(.cargoFull, "Free up \(cabin.baggage) hold units for passenger luggage.")
+            let room = catalog.availableVolume(on: ship)
+            if sealedCrate {
+                throw CommandRejection(.cargoFull, "Passengers can’t board while the sealed crate is aboard.")
+            }
+            guard room >= cabin.baggage else {
+                let port = catalog.stations[originID]?.displayName ?? originID.rawValue
+                throw CommandRejection(.cargoFull, "Free \(holdUnits(max(1, cabin.baggage - room))) at \(port) for passenger luggage.")
             }
             // People sit in the cabin. Only their cases consume hold space.
             payload = try checkedCredits(Int128(payload) + Int128(cabin.seats) + Int128(cabin.baggage))

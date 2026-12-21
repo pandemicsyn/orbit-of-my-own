@@ -393,7 +393,7 @@ struct FreightDemandTests {
             #expect(offer.demand == nil)
             #expect(offer.lane.payment == offer.originalLane.payment + offer.rateBonus)
             var delivered = game.state
-            delivered.recordPublicDelivery(offer, catalog: game.catalog)
+            delivered.recordPublicDeliveries([offer], catalog: game.catalog)
             #expect(delivered.freightHistory == game.state.freightHistory)
         }
     }
@@ -556,7 +556,7 @@ struct FreightDemandTests {
         var history = FreightHistory()
         let start = GameTime(elapsedSeconds: 86_400)
         for day in 0..<12 {
-            history.record(buyer: "port|good", route: "a|b", at: start.addingDays(day), rules: rules)
+            history.record(buyers: ["port|good"], routes: ["a|b"], at: start.addingDays(day), rules: rules)
         }
         let last = start.addingDays(11)
         #expect(history.buyer("port|good", at: last, rules: rules) == rules.supplyLimit * 1_000)

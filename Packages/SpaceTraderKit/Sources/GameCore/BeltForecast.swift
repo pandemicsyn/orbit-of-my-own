@@ -52,7 +52,7 @@ public extension GameTransferPlanner {
         for offer in offers {
             var buying: [CommodityID: Int] = [:]
             if let offer {
-                let missing = offer.quantity - ship.cargo[offer.commodity, default: 0]
+                let missing = offer.quantity - ship.freeCargo[offer.commodity, default: 0]
                 if missing > 0 { buying[offer.commodity] = missing }
             }
             guard let plan = try? state.loadPlan(for: route, buying: buying, offer: offer, catalog: catalog, planner: self),

@@ -271,23 +271,28 @@ public struct FreightHistory: Codable, Equatable, Sendable {
         routes.first { $0.key == key }?.outstanding(at: time, recoveryDays: rules.routeRecoveryDays) ?? 0
     }
 
-    /// Add one delivery. Entries that have worn off are dropped. Others
-    /// keep their original record, so the decay never depends on when
-    /// unrelated deliveries happened. Work beyond the counted limit is not
-    /// stored: it would only postpone recovery without lowering the rate.
-    mutating func record(buyer: String, route: String, at time: GameTime, rules: FreightDemandRules) {
-        func add(_ key: String, to entries: [Entry], recovery: Int, limit: Int) -> [Entry] {
+    /// Add one arrival's paid work: one load per buyer entry, repeated for
+    /// several consignments to the same buyer, and one run per route,
+    /// however many postings shared it. Entries that have worn off are
+    /// dropped. Others keep their original record, so the decay never
+    /// depends on when unrelated deliveries happened. Work beyond the
+    /// counted limit is not stored: it would only postpone recovery
+    /// without lowering the rate.
+    mutating func record(buyers loads: [String], routes runs: Set<String>, at time: GameTime, rules: FreightDemandRules) {
+        func add(_ keys: [String], to entries: [Entry], recovery: Int, limit: Int) -> [Entry] {
             var list = entries.filter { $0.outstanding(at: time, recoveryDays: recovery) > 0 }
             let cap = min(FreightDemandRules.recordLimit, limit * 1_000)
             guard cap > 0 else { return list }
-            let index = list.firstIndex { $0.key == key }
-            let before = index.map { list[$0].outstanding(at: time, recoveryDays: recovery) } ?? 0
-            let entry = Entry(key: key, milli: min(cap, before + 1_000), asOf: time)
-            if let index { list[index] = entry } else { list.append(entry) }
+            for key in keys {
+                let index = list.firstIndex { $0.key == key }
+                let before = index.map { list[$0].outstanding(at: time, recoveryDays: recovery) } ?? 0
+                let entry = Entry(key: key, milli: min(cap, before + 1_000), asOf: time)
+                if let index { list[index] = entry } else { list.append(entry) }
+            }
             return list.sorted { $0.key < $1.key }
         }
-        buyers = add(buyer, to: buyers, recovery: rules.supplyRecoveryDays, limit: rules.supplyLimit)
-        routes = add(route, to: routes, recovery: rules.routeRecoveryDays, limit: rules.routeLimit)
+        buyers = add(loads, to: buyers, recovery: rules.supplyRecoveryDays, limit: rules.supplyLimit)
+        routes = add(runs.sorted(), to: routes, recovery: rules.routeRecoveryDays, limit: rules.routeLimit)
     }
 
     func check(at time: GameTime) throws {
@@ -391,13 +396,20 @@ extension GameState {
         return freightHistory?.buyer(FreightHistory.buyer(station, commodity), at: currentTime, rules: rules) ?? 0
     }
 
-    /// Credit the buyer and the route once, at the paid intercept.
-    mutating func recordPublicDelivery(_ offer: FreightOffer, catalog: GameCatalog) {
-        guard let rules = catalog.freightDemand, captain != nil, offer.commission == nil, offer.eventID == nil,
-              catalog.takesMarketRate(offer.lane) else { return }
+    /// Credit one paid arrival. Each paid public consignment is one load
+    /// for its own buyer, the warehouse and good it was posted for. Each
+    /// posted pair of ports is one run for this crossing, so a stack of
+    /// identical postings flown together counts once. Through freight that
+    /// stopped elsewhere counts on its posted lane, at its buyer, never at
+    /// a layover. A public lane a later release withdrew still counts: its
+    /// buyer took the cargo. Callers pass only work the buyer actually paid.
+    mutating func recordPublicDeliveries(_ offers: [FreightOffer], catalog: GameCatalog) {
+        guard let rules = catalog.freightDemand, captain != nil else { return }
+        let paid = offers.filter { $0.commission == nil && $0.eventID == nil && catalog.couldBePublicFreight($0.originalLane) }
+        guard !paid.isEmpty else { return }
         var history = freightHistory ?? FreightHistory()
-        history.record(buyer: FreightHistory.buyer(offer.destination, offer.commodity),
-                       route: FreightHistory.route(offer.origin, offer.destination), at: currentTime, rules: rules)
+        history.record(buyers: paid.map { FreightHistory.buyer($0.destination, $0.commodity) },
+                       routes: Set(paid.map { FreightHistory.route($0.origin, $0.destination) }), at: currentTime, rules: rules)
         freightHistory = history
     }
 

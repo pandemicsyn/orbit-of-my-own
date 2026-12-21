@@ -28,6 +28,13 @@ public struct JourneyID: GameIdentifier {
     public init(rawValue: String) { self.rawValue = rawValue }
 }
 
+/// The posted offer ID of through freight signed at its origin. It tags
+/// exactly the lots that belong to the buyer until delivery or release.
+public struct ConsignmentID: GameIdentifier {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+}
+
 public struct ShipHullID: GameIdentifier {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }

@@ -50,7 +50,7 @@ private struct ProductionPeriod {
     var source, product: MarketListing
 
     init(_ line: ProductionLine, market: MarketState, catalog: GameCatalog, events: [WorldEvent],
-         reservation: FreightOffer?) throws {
+         reservation: WarehouseHolds) throws {
         let port = market.station
         guard let rules = catalog.stations[port]?.marketRules, let sourceRule = rules[line.input],
               let productRule = rules[line.output], let source = market.listings[line.input],
@@ -100,7 +100,7 @@ private struct ProductionPeriod {
 extension MarketState {
     mutating func advanceProduction(
         _ line: ProductionLine, through date: GameTime, catalog: GameCatalog,
-        reservation: FreightOffer?, events: [WorldEvent], sample: StockSample?
+        reservation: WarehouseHolds, events: [WorldEvent], sample: StockSample?
     ) throws {
         var run = try ProductionPeriod(line, market: self, catalog: catalog, events: events, reservation: reservation)
         try run.advance(from: lastUpdatedAt, to: date, sample: sample)
@@ -125,7 +125,7 @@ extension MarketState {
     }
 
     func production(at date: GameTime, catalog: GameCatalog, events: [WorldEvent],
-                    reservation: FreightOffer?, line selected: ProductionLine? = nil) throws -> ProductionLine.Flow? {
+                    reservation: WarehouseHolds, line selected: ProductionLine? = nil) throws -> ProductionLine.Flow? {
         guard let line = selected ?? productionLines(in: catalog).first else { return nil }
         var run = try ProductionPeriod(line, market: self, catalog: catalog, events: events, reservation: reservation)
         let (supply, demand) = try run.rates(at: date)
@@ -133,7 +133,7 @@ extension MarketState {
     }
 
     func pricing(for item: CommodityID, at date: GameTime, catalog: GameCatalog,
-                 events: [WorldEvent], reservation: FreightOffer?) throws -> MarketPricing {
+                 events: [WorldEvent], reservation: WarehouseHolds) throws -> MarketPricing {
         guard let listing = listings[item], let rule = catalog.stations[station]?.marketRules[item] else {
             throw CommandRejection(.unknownCommodity, "This station does not trade this cargo.")
         }
@@ -161,6 +161,6 @@ extension MarketState {
 public extension GameState {
     func production(at station: StationID, catalog: GameCatalog) -> ProductionLine.Flow? {
         try? markets[station]?.production(at: currentTime, catalog: catalog, events: liveEvents,
-                                         reservation: activeJourney?.manifest.contract)
+                                         reservation: warehouseHolds)
     }
 }
