@@ -1092,21 +1092,33 @@ struct StoppedPlanBanner: View {
     let catalog: GameCatalog
 
     var body: some View {
-        let place = held.heldAtBerth
-            ? "At this berth, \(catalog.portName(held.itinerary.origin)), after the landed leg settled"
-            : "Stop 1 · \(catalog.portName(held.itinerary.stops.first?.port ?? held.itinerary.origin))"
         VStack(alignment: .leading, spacing: 3) {
-            Label("Orders stopped · \(place)", systemImage: "exclamationmark.octagon.fill")
+            Label("Orders stopped · \(Self.place(held, catalog))", systemImage: "exclamationmark.octagon.fill")
                 .font(.callout.bold()).foregroundStyle(PortPalette.warning)
             Text(held.reason).font(.caption).fixedSize(horizontal: false, vertical: true)
             Text(held.planMatches
-                 ? "These are the held stops, with the same numbers, work and limits. Repair them here, then approve again. Nothing runs until you do."
-                 : "This plan has your edits since the stop. Approving it authorizes these stops, not the held route.")
+                 ? "These are the held stops, with the same numbers and work. Check each stop’s limits, repair them here, then approve again. Nothing runs until you do."
+                 : "This saved plan differs from the held route. Approving it authorizes these stops, not the held route.")
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
         }
         .padding(8)
         .background(PortPalette.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(held.heldAtBerth ? "plan.stopped.berth" : "plan.stop.1.stopped")
+        .accessibilityIdentifier(Self.identifier(held))
+    }
+
+    /// The berth when a landed leg's sale held the route, else the stop
+    /// the problem is on: the first, or a later one the recheck caught.
+    static func place(_ held: StoppedPlan, _ catalog: GameCatalog) -> String {
+        guard !held.heldAtBerth, let index = held.stoppedStop else {
+            return "At this berth, \(catalog.portName(held.itinerary.origin)), after the landed leg settled"
+        }
+        let port = held.itinerary.stops[safe: index]?.port ?? held.itinerary.origin
+        return "Stop \(index + 1) · \(catalog.portName(port))"
+    }
+
+    static func identifier(_ held: StoppedPlan) -> String {
+        guard !held.heldAtBerth, let index = held.stoppedStop else { return "plan.stopped.berth" }
+        return "plan.stop.\(index + 1).stopped"
     }
 }

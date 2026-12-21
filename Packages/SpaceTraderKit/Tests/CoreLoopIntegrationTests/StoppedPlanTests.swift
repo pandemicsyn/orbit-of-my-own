@@ -291,6 +291,44 @@ struct StoppedPlanTests {
         let paid = try #require(game.state.consignmentOutcomes.last { $0.id == Consignment.id(for: job) })
         #expect(paid.kind == .delivered && paid.payment > 0)
         #expect(game.state.routeWork(run).map(\.state) == [.delivered(payment: paid.payment), .delivered(payment: paid.payment)])
+        // Once the outcome rolls off the kept record, flown legs read as
+        // closed, never as queued work not yet signed.
+        game.state.consignmentOutcomes = []
+        var flown = run
+        flown.index = 1
+        #expect(game.state.routeWork(flown).map(\.state) == [.closed, .closed])
+    }
+
+    /// A sale that falls short after landing, retried for a day, holds the
+    /// later leg at this berth. That stays true after the retry runs out,
+    /// after the captain sells the spare by hand, and after a reload.
+    @Test func aSaleHeldAfterLandingStaysAtTheBerthAfterItsRetryAndAHandSale() throws {
+        var game = try OrderTestRun.world31()
+        var plan = VoyageItinerary(origin: ceres)
+        try plan.append(vesta)
+        try plan.append(ceres)
+        let job = try game.job(coolant), buy = try game.waterLimit(4)
+        try plan.update(at: 0) { $0.offer = job; $0.purchases = [buy]; $0.minimumSpotProceeds = 0 }
+        let bid = try #require(game.quote(plan).stops.first?.limits?.spotProceeds)
+        try plan.update(at: 0) { $0.minimumSpotProceeds = bid; $0.response = .flexible(days: 1) }
+        try #require(game.quote(plan).issue == nil)
+        try game.save(plan)
+        try game.send(.approveVoyagePlan(ship: game.ship, legs: 2, revision: game.revision))
+        let flight = try #require(game.state.activeJourney)
+        let catalog = game.catalog
+        game.catalog.stations[vesta]?.marketRules[machinery]?.basePrice = 1
+        try game.land()
+        #expect(game.state.orders.active?.retrySale != nil, "The sale retries for a day")
+        try game.send(.advanceTime(to: game.now.addingDays(2)))
+        game.catalog = catalog
+        #expect(game.state.orders.active == nil && game.state.orders.revision?.heldAfterLanding == flight.id)
+        let held = try #require(game.stopped())
+        #expect(held.heldAtBerth && held.stoppedStop == nil && held.landed?.journey.id == flight.id && held.spare[machinery] == 1)
+        #expect(game.state.ledger.completedJobs == 1, "The job was paid once, on landing")
+        try game.send(.sell(commodity: machinery, quantity: 1, station: vesta, ship: game.ship))
+        let after = try #require(game.stopped())
+        #expect(after.heldAtBerth && after.spare.isEmpty && after.itinerary.ports == [vesta, ceres])
+        #expect(try game.reloaded().orders.revision?.heldAfterLanding == flight.id)
     }
 
     /// The QA report: Ceres → Mars (sign the Vesta coolant) → Vesta →
@@ -330,6 +368,7 @@ struct StoppedPlanTests {
         #expect(game.state.orders.active == nil && game.state.orders.latest?.kind == .stopped)
         let message = try #require(game.state.orders.latest?.message)
         #expect(message.hasPrefix("Leg 2/3 · Leg 3/3 to ") && message.contains(later.lane.name), "\(message)")
+        #expect(game.state.orders.revision?.heldAfterLanding == nil, "A departure stop is not a sale at the berth")
         #expect(game.state.consignments == [signed], "The Vesta signature is kept")
         let held = try #require(game.stopped())
         #expect(held.planMatches && held.completed == 1 && held.blockedStop == 1 && held.stoppedStop == 1)

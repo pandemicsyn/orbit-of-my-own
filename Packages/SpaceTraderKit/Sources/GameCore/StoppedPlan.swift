@@ -97,14 +97,12 @@ public extension GameState {
         // The leg before the held one landed here, after these orders began.
         var landed: VoyageReceipt?
         if run.index > 0, legs[run.index - 1].destination == port, let last = ledger.lastVoyage(of: run.ship),
-           last.journey.destination == port, last.journey.departedAt >= run.issued,
-           last.journey.arrivesAt <= (entry?.date ?? currentTime) {
+           last.journey.destination == port, last.journey.departedAt >= run.issued, last.journey.arrivesAt <= currentTime {
             landed = last
         }
-        let atBerth = landed.map { receipt in
-            legs[run.index - 1].minimumSpotProceeds != nil && entry?.date == receipt.journey.arrivesAt
-                && !ship.freeCargo.isEmpty
-        } ?? false
+        // Recorded when the sale after that landing held the route, so it
+        // stays true after a later retry, a sale by hand or a long log.
+        let atBerth = run.heldAfterLanding != nil && run.heldAfterLanding == landed?.journey.id
         let owed = consignments.filter { $0.ship == run.ship }
         let blocked = quote.stops.first { $0.issue != nil || $0.waitsOnLimits }?.index
         return StoppedPlan(
@@ -135,9 +133,13 @@ public extension GameState {
                 stop.response = response
             }
             // A backup only stands on the final stop; elsewhere the leg is
-            // rebuilt without it and the change is listed.
-            if (try? plan.update(at: index, { author(&$0, response: leg.response) })) == nil {
-                try? plan.update(at: index) { author(&$0, response: nil) }
+            // rebuilt without it and the change is listed. A leg that can't
+            // be authored as a stop at all ends the rebuild there, so it and
+            // the legs after it are listed as dropped, never emptied.
+            if (try? plan.update(at: index, { author(&$0, response: leg.response) })) == nil,
+               (try? plan.update(at: index, { author(&$0, response: nil) })) == nil {
+                _ = try? plan.remove(at: index)
+                return plan
             }
         }
         for stop in continuation {
@@ -194,6 +196,9 @@ public struct RouteWork: Sendable, Equatable {
         /// The deadline passed before delivery; unpaid.
         case lapsed
         case refused
+        /// Signed on a leg already flown and closed since; its record is
+        /// no longer kept. Never shown as queued.
+        case closed
     }
 
     public let leg: Int
@@ -233,8 +238,11 @@ public extension GameState {
             }
         }
         for (index, leg) in legs.enumerated() {
+            // A leg that has departed signed its work; it is never queued.
+            let departed = index < run.index || (index == run.index && run.journey != nil)
             for job in leg.through {
-                let now = state(of: job)
+                var now = state(of: job)
+                if departed, now == .queued { now = .closed }
                 work.append(RouteWork(leg: index, offer: job, pickup: true, state: now))
                 if let due = legs.indices.first(where: { $0 >= index && legs[$0].destination == job.destination }) {
                     work.append(RouteWork(leg: due, offer: job, pickup: false, state: now))

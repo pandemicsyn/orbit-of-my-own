@@ -245,6 +245,7 @@ extension CoreLoopCommandHandler {
             if later {
                 var remaining = run
                 remaining.moveToNextLeg()
+                remaining.heldAfterLanding = receipt.journey.id
                 state.orders.revision = remaining
             }
             return

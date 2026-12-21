@@ -625,8 +625,10 @@ struct TransferPlannerView: View {
                                 Text(net.netText)
                                     .font(.system(.caption, design: .monospaced, weight: .bold))
                                     .foregroundStyle(net.netColor)
-                                Text(quoted.ratePerDay?.rateText ?? "")
-                                    .font(.caption2).foregroundStyle(PortPalette.secondaryInk)
+                                // The net counts a sale below the captain's floor:
+                                // say so instead of a rate.
+                                Text(quoted.floorShort ? "Sale below floor" : quoted.ratePerDay?.rateText ?? "")
+                                    .font(.caption2).foregroundStyle(quoted.floorShort ? PortPalette.warning : PortPalette.secondaryInk)
                                     .lineLimit(1).minimumScaleFactor(0.75)
                             } else if quoted != nil {
                                 Text("Can’t fly").font(.caption).foregroundStyle(PortPalette.warning)
@@ -934,8 +936,9 @@ struct TransferPlannerView: View {
                         .lineLimit(1).truncationMode(.tail)
                 }
                 if let quoted, let net = quoted.net, quoted.flies {
-                    Text("\(net.netText) leg net").font(.system(.caption, design: .monospaced, weight: .bold))
-                        .foregroundStyle(net.netColor)
+                    Text("\(net.netText) leg net" + (quoted.floorShort ? " · sale below floor" : ""))
+                        .font(.system(.caption, design: .monospaced, weight: .bold))
+                        .foregroundStyle(quoted.floorShort ? PortPalette.warning : net.netColor)
                 } else {
                     Text("Unavailable").font(.caption).foregroundStyle(PortPalette.warning)
                 }

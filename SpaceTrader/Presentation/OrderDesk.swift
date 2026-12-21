@@ -533,6 +533,7 @@ struct RouteWorkRows: View {
         case .released: "Released · unpaid, no longer owed"
         case .lapsed: "Expired · deadline passed, unpaid"
         case .refused: "Refused by the buyer · unpaid"
+        case .closed: "Closed · signed on a flown leg; its record is no longer kept"
         }
     }
 
@@ -542,6 +543,7 @@ struct RouteWorkRows: View {
         case .signed: PortPalette.keyLight
         case .delivered: PortPalette.instrumentBlue
         case .released, .lapsed, .refused: PortPalette.warning
+        case .closed: PortPalette.secondaryInk
         }
     }
 }
@@ -571,9 +573,8 @@ struct StoppedRouteCard: View {
             if held.heldAtBerth {
                 Text("The sale here stopped the route, at this berth. Fix it here: sell by hand at the Market, keep the cargo, or change the next stop’s sale before approving again.")
                     .orderHint().accessibilityIdentifier("orders.stopped.berth")
-            } else if let stop = held.itinerary.stops.first {
-                Text("Stopped at stop 1 · \(catalog.portName(held.itinerary.origin)) → \(catalog.portName(stop.port)). Nothing was bought, signed or sold for it.")
-                    .orderHint().accessibilityIdentifier("orders.stopped.stop")
+            } else if let line = Self.stopLine(held, catalog) {
+                Text(line).orderHint().accessibilityIdentifier("orders.stopped.stop")
             }
             if !held.spare.isEmpty {
                 Text("Spare aboard: \(Self.goods(held.spare, catalog)). It stays unless you sell it.")
@@ -624,6 +625,17 @@ struct StoppedRouteCard: View {
             Button("Set held route aside") { setAside() }
                 .buttonStyle(StationKeyStyle(primary: held.walkAway != nil)).accessibilityIdentifier("orders.setAside")
         }
+    }
+
+    /// The stop the problem is on. Orders stopped before the first held
+    /// stop left; the problem may be on a later leg the recheck caught.
+    static func stopLine(_ held: StoppedPlan, _ catalog: GameCatalog) -> String? {
+        guard let index = held.stoppedStop, let stop = held.itinerary.stops[safe: index] else { return nil }
+        let from = catalog.portName(index == 0 ? held.itinerary.origin : held.itinerary.stops[index - 1].port)
+        let leg = "stop \(index + 1) · \(from) → \(catalog.portName(stop.port))"
+        return index == 0
+            ? "Stopped at \(leg) before it left. Nothing was bought, signed or sold for it."
+            : "Stopped before stop 1 left, with nothing bought, signed or sold. The problem is on \(leg)."
     }
 
     static func goods(_ items: [CommodityID: Int], _ catalog: GameCatalog) -> String {

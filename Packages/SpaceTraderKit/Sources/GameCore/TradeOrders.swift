@@ -158,6 +158,9 @@ public struct OrderRun: Codable, Equatable, Sendable {
     /// Its later stops are a continuation orders never fly; each launch
     /// rechecks that signed work still reaches its buyer on it.
     public internal(set) var followsPlan: Bool?
+    /// Held for review after this flight landed and settled, when only its
+    /// authorized sale fell short. Set only on a held revision.
+    public internal(set) var heldAfterLanding: JourneyID?
 
     public var original: ScheduledLeg? {
         guard case .route(let legs) = instruction, legs.indices.contains(index) else { return nil }
@@ -403,6 +406,9 @@ extension OrderRun {
             // Without a matching saved plan the continuation is empty, so a
             // launch can only become stricter. Only the flag's form is checked.
             guard followsPlan != false else { throw CommandRejection(.invalidState, "Unexpected itinerary flag.") }
+            guard heldAfterLanding == nil || (revision && index > 0) else {
+                throw CommandRejection(.invalidState, "Only a held route records the landing it stopped after.")
+            }
             let end = issued.addingDays(TradeInstruction.maximumRouteDays)
             guard (1...TradeInstruction.maximumLegs).contains(legs.count), let leg, revision || state.currentTime <= end else {
                 throw CommandRejection(.invalidState, "Approve one to \(TradeInstruction.maximumLegs) flights at a time.")
