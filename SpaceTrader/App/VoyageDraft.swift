@@ -1159,13 +1159,23 @@ struct VoyageProposer {
            let later = plan.stops.first(where: { Self.sellsFirst($0, of: sale) }), let floor = later.minimumSpotProceeds {
             return .unavailable("Selling those goods at \(catalog.portName(target)) first would take them from \(plan.saleName(floor, of: later, catalog)). Replace the plan, or set each stop’s sale in the plan.")
         }
+        // Work with a quoted sale joins; the sale stays off the new stop
+        // when a later stop's sale names those goods, and that is said.
+        var request = request
+        var withheld: String?
+        if let sale = request.sale, sale != .keep, let later = plan.stops.first(where: { Self.sellsFirst($0, of: sale) }),
+           let floor = later.minimumSpotProceeds {
+            request.sale = nil
+            withheld = "\(catalog.portName(target)) doesn’t take this quote’s sale: those goods stay for \(plan.saleName(floor, of: later, catalog))."
+        }
         var next = plan
-        let edit: RouteEdit
+        var edit: RouteEdit
         do {
             edit = try next.insertStop(target, before: 0, state, catalog)
             guard let key = next.first?.key else { return .unavailable("This plan can’t take another stop.") }
             try next.update(key) { $0.burn = request.burn }
             try adopt(request, onFirstOf: &next, key: key)
+            if let withheld { edit.notes.append(withheld) }
         } catch let rejection as CommandRejection {
             return .unavailable(rejection.message)
         } catch {
@@ -1392,11 +1402,19 @@ struct VoyageProposer {
         case .sellUnits(let units)? where !units.keepsEverything:
             "only this quote’s sale of " + units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
         case .sell?: "only this quote’s sale"
+        case nil where request.purchase != nil && request.job == nil && request.cabin == nil:
+            "only the sale of the goods it buys"
         default: "no sale"
         }
         let names = sales.joined(separator: "; ")
         let (it, stays) = sales.count == 1 ? ("it", "it is") : ("them", "they are")
-        return "Your plan has \(names). Adding \(there) as another stop keeps \(it) where \(stays). "
+        // A resale of the same goods can't also sell them beside that sale.
+        let sameGoods = request.job == nil && request.cabin == nil
+            && request.sale.map { sale in sale != .keep && plan.stops.contains { Self.sellsFirst($0, of: sale) } } == true
+        let adding = sameGoods
+            ? "This quote sells the same goods, so they can’t also be sold at \(there) on this plan: only replacing it sells them there. "
+            : "Adding \(there) as another stop keeps \(it) where \(stays). "
+        return "Your plan has \(names). " + adding
             + "If you replace the plan, \(there) starts with \(sells), never the old buyer’s. Keep leaves everything as it is."
     }
 
