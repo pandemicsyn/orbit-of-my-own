@@ -49,6 +49,16 @@ private extension OrderTestRun {
         return flights
     }
 
+    /// Run the clock to `end`, resuming after any finished line.
+    mutating func settle(at end: GameTime) throws {
+        for _ in 0..<20 where now < end {
+            if state.isPaused { try send(.setPaused(false)) }
+            try send(.advanceTime(to: end))
+        }
+        if state.isPaused { try send(.setPaused(false)) }
+        #expect(now == end)
+    }
+
     func offers(to port: StationID) -> [FreightOffer] {
         state.board.offers.filter { $0.destination == port && $0.commission == nil && $0.eventID == nil }
     }
@@ -78,10 +88,13 @@ struct FreightDemandTests {
         #expect(again.demandAdjustment < 0)
         #expect(again.lane.payment == again.originalLane.payment + again.rateBonus + again.demandAdjustment)
         #expect(again.hasConsistentTerms)
+        // The posting explains how later postings recover, never a date it
+        // cannot promise. A receipt keeps only the causes.
         let notes = again.demandNotes(in: game.catalog)
-        #expect(notes.contains { $0.contains("Vesta") && $0.contains("from you") })
-        #expect(notes.contains { $0.hasPrefix("Rival haulers") })
-        #expect(notes.last?.hasPrefix("Back to the full rate") == true)
+        #expect(notes.contains { $0.contains("Vesta") && $0.contains("from you") && $0.contains("one load every 75 days") })
+        #expect(notes.contains { $0.hasPrefix("Rival haulers") && $0.contains("wears off every 60 days") })
+        #expect(!notes.contains { $0.contains("full rate") })
+        #expect(again.demandNotes(in: game.catalog, settled: true).allSatisfy { !$0.contains("every") })
 
         // Untouched buyers on another route keep their rate.
         for offer in game.offers(to: mars) {
@@ -90,8 +103,8 @@ struct FreightDemandTests {
 
         // Pressure wears off with time at the dock and the next postings
         // return to the catalog rate, less any seasonal change.
-        let recovered = try #require(demand.recoveredBy)
-        try game.send(.advanceTime(to: recovered.addingDays(91)))
+        let recovery = max(rules.supplyLimit * rules.supplyRecoveryDays, rules.routeLimit * rules.routeRecoveryDays)
+        try game.send(.advanceTime(to: game.now.addingDays(recovery + 91)))
         #expect(game.state.recentSupply(to: vesta, of: signed.commodity, catalog: game.catalog) == 0)
         for offer in game.offers(to: vesta) {
             #expect(offer.demand?.supplyPercent ?? 0 == 0 && offer.demand?.routePercent ?? 0 == 0)
@@ -137,6 +150,7 @@ struct FreightDemandTests {
 
     @Test func seasonsFollowTheWorldSeedAndSpareSpecialistsFromRivals() throws {
         var outcomes: [UInt64: [String]] = [:]
+        var forgeries = 0
         for seed: UInt64 in [1, 17, 31, 104] {
             var game = try OrderTestRun.cleared(.dockworker, seed: seed)
             #expect(game.state.board.offers.allSatisfy { $0.demand == nil })
@@ -163,15 +177,19 @@ struct FreightDemandTests {
             // A drawn shortage reloads. A consistent but invented one, or a
             // stretched real one, is refused like any forged rate.
             _ = try game.state.restored(in: game.catalog)
-            let target = try #require(posted.firstIndex { $0.demand?.season != .carrierShortage })
-            let honest = try #require(posted.first { $0.demand?.season == .carrierShortage })
-            for (index, offer, percent, ends) in [
-                (target, posted[target], rules.shortagePercent, game.now.addingDays(1)),
-                (target, posted[target], rules.shortagePercent, honest.demand!.seasonEnds!),
-                (posted.firstIndex(of: honest)!, honest, rules.highestPercent + 10, honest.demand!.seasonEnds!),
+            guard let target = posted.firstIndex(where: { $0.demand?.season != .carrierShortage }),
+                  let honest = posted.first(where: { $0.demand?.season == .carrierShortage }) else { continue }
+            forgeries += 1
+            let truth = honest.demand!
+            for (index, offer, edition, percent, ends) in [
+                (target, posted[target], rules.edition, rules.shortagePercent, game.now.addingDays(1)),
+                (target, posted[target], rules.edition, rules.shortagePercent, truth.seasonEnds!),
+                (posted.firstIndex(of: honest)!, honest, rules.edition, rules.highestPercent, truth.seasonEnds!),
+                (posted.firstIndex(of: honest)!, honest, rules.edition + 1, truth.percent, truth.seasonEnds!),
             ] {
-                let forged = FreightDemand(percent: percent, supplyMilli: 0, supplyPercent: 0, routeMilli: 0, routePercent: 0,
-                                           season: .carrierShortage, seasonPercent: percent, seasonEnds: ends, recoveredBy: nil)
+                let forged = FreightDemand(edition: edition, percent: percent, supplyMilli: 0, supplyPercent: 0,
+                                           routeMilli: 0, routePercent: 0, season: .carrierShortage,
+                                           seasonPercent: percent, seasonEnds: ends)
                 let fake = try #require(FreightOffer(lane: offer.originalLane, time: offer.postedAt,
                                                      premiums: offer.premiums, demand: forged))
                 #expect(fake.hasConsistentTerms)
@@ -181,6 +199,7 @@ struct FreightDemandTests {
             }
         }
         #expect(Set(outcomes.values).count > 1, "Different worlds rotate different buyers")
+        #expect(forgeries >= 2, "Most worlds post a shortage in that season")
         // Pinned against an independent SplitMix64 and FNV-1a calculation.
         #expect(GameState.seasonRoll(seed: 0, key: "", season: 0) == 0x08035F29ACC108B3)
         #expect(GameState.seasonRoll(seed: 31, key: "station.vesta-quiet-works|commodity.water", season: 1)
@@ -211,13 +230,25 @@ struct FreightDemandTests {
         _ = try game.fly(game.line(trips: 2, to: vesta))
         let offer = try #require(game.offers(to: vesta).first { $0.demand != nil })
         let demand = try #require(offer.demand)
-        let tampered = FreightDemand(percent: -95, supplyMilli: demand.supplyMilli, supplyPercent: demand.supplyPercent,
-                                     routeMilli: demand.routeMilli, routePercent: demand.routePercent, season: nil,
-                                     seasonPercent: 0, seasonEnds: nil, recoveredBy: demand.recoveredBy)
-        #expect(FreightOffer(lane: offer.originalLane, time: offer.postedAt, demand: tampered) == nil)
-        let inflated = FreightDemand(percent: 30, supplyMilli: 0, supplyPercent: 0, routeMilli: 0, routePercent: 0,
-                                     season: .carrierShortage, seasonPercent: 30, seasonEnds: nil, recoveredBy: nil)
-        #expect(FreightOffer(lane: offer.originalLane, time: offer.postedAt, demand: inflated) == nil)
+        func terms(edition: Int = demand.edition, percent: Int = demand.percent, supplyMilli: Int = demand.supplyMilli,
+                   supplyPercent: Int = demand.supplyPercent, routeMilli: Int = demand.routeMilli,
+                   routePercent: Int = demand.routePercent, season: FreightDemand.Season? = nil,
+                   seasonPercent: Int = 0, seasonEnds: GameTime? = nil) -> FreightDemand {
+            FreightDemand(edition: edition, percent: percent, supplyMilli: supplyMilli, supplyPercent: supplyPercent,
+                          routeMilli: routeMilli, routePercent: routePercent, season: season,
+                          seasonPercent: seasonPercent, seasonEnds: seasonEnds)
+        }
+        // Every part is bounded before any sum, whatever the edition.
+        for bad in [
+            terms(percent: -95), terms(edition: 0), terms(supplyPercent: .min), terms(routePercent: .min),
+            terms(percent: -40, supplyPercent: -200, routePercent: .min + 1), terms(supplyMilli: .max),
+            terms(routeMilli: -1), terms(season: .carrierShortage, seasonPercent: .max, seasonEnds: game.now),
+            terms(percent: 30, supplyMilli: 0, supplyPercent: 0, routeMilli: 0, routePercent: 0,
+                  season: .carrierShortage, seasonPercent: 30),
+        ] {
+            #expect(!bad.isWellFormed)
+            #expect(FreightOffer(lane: offer.originalLane, time: offer.postedAt, demand: bad) == nil)
+        }
         let registry = try #require(game.catalog.registry)
         let commission = try #require(registry.commissions.first)
         #expect(FreightOffer(lane: commission.lanes[0], time: game.now, commission: commission.id, demand: demand) == nil)
@@ -225,18 +256,29 @@ struct FreightDemandTests {
         // A save that edits the posted rate no longer loads.
         var edited = game
         let index = try #require(edited.state.board.offers.firstIndex(of: offer))
-        let doubled = FreightDemand(percent: demand.percent * 2, supplyMilli: demand.supplyMilli,
-                                    supplyPercent: demand.supplyPercent * 2, routeMilli: demand.routeMilli,
-                                    routePercent: demand.routePercent * 2, season: nil, seasonPercent: 0,
-                                    seasonEnds: nil, recoveredBy: demand.recoveredBy)
-        var data = try JSONSerialization.jsonObject(with: JSONEncoder().encode(edited.state)) as! [String: Any]
-        var board = data["board"] as! [String: Any]
-        var offers = board["offers"] as! [[String: Any]]
-        offers[index]["demand"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(doubled))
-        board["offers"] = offers
-        data["board"] = board
-        edited.state = try JSONDecoder().decode(GameState.self, from: JSONSerialization.data(withJSONObject: data))
-        #expect(throws: CommandRejection.self) { try edited.state.restored(in: edited.catalog) }
+        let doubled = terms(percent: demand.percent * 2, supplyPercent: demand.supplyPercent * 2,
+                            routePercent: demand.routePercent * 2)
+        let extreme = terms(supplyPercent: .min)
+        for edit in [doubled, extreme] {
+            var data = try JSONSerialization.jsonObject(with: JSONEncoder().encode(game.state)) as! [String: Any]
+            var board = data["board"] as! [String: Any]
+            var offers = board["offers"] as! [[String: Any]]
+            offers[index]["demand"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(edit))
+            board["offers"] = offers
+            data["board"] = board
+            edited.state = try JSONDecoder().decode(GameState.self, from: JSONSerialization.data(withJSONObject: data))
+            #expect(throws: CommandRejection.self) { try edited.state.restored(in: edited.catalog) }
+        }
+        // A receipt is shown as saved. Malformed terms explain nothing and
+        // never trap.
+        var receipt = try JSONSerialization.jsonObject(with: JSONEncoder().encode(offer)) as! [String: Any]
+        receipt["demand"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            terms(supplyMilli: .max, supplyPercent: -1, routeMilli: .max)))
+        let shown = try JSONDecoder().decode(FreightOffer.self, from: JSONSerialization.data(withJSONObject: receipt))
+        #expect(shown.demandNotes(in: game.catalog, settled: true).isEmpty)
+        #expect(shown.demandTitle == nil)
+        #expect(shown.demand?.recentShipments == FreightDemandRules.recordLimit / 1_000)
+
         #expect(throws: CommandRejection.self) {
             var future = game.state
             future.currentTime = game.state.freightHistory!.buyers[0].asOf.addingDays(-1)
@@ -247,6 +289,15 @@ struct FreightDemandTests {
         rules.rivalPermille = 800
         rules.shortagePermille = 300
         #expect(throws: CommandRejection.self) { try rules.validate() }
+        for edit in [\FreightDemandRules.supplyRecoveryDays, \.routeRecoveryDays, \.seasonDays, \.edition] {
+            var zero = try #require(game.catalog.freightDemand)
+            zero[keyPath: edit] = 0
+            #expect(throws: CommandRejection.self) { try zero.validate() }
+        }
+        // Editions must be unique and in order.
+        var catalog = game.catalog
+        catalog.earlierFreightDemand = [try #require(catalog.freightDemand)]
+        #expect(throws: CommandRejection.self) { try catalog.validateFreightDemand() }
     }
 
     @Test func aCareerSavedBeforeMarketRatesKeepsItsBoardUntilTheNextPosting() throws {
@@ -282,7 +333,7 @@ struct FreightDemandTests {
             #expect(report.end?.kind == .arrived)
             let earned = market.state.player.credits - start
             let reference = catalogRate.state.player.credits - start
-            #expect(earned > 0 && earned * 2 > reference, "\(origin) keeps at least half the old circuit income")
+            #expect(earned > 0 && earned * 20 > reference * 13, "\(origin) keeps about two thirds or more of the old circuit income: \(earned) of \(reference)")
             #expect(earned < reference)
         }
     }
@@ -297,6 +348,199 @@ struct FreightDemandTests {
             let before = Set(try catalogRate.fly(line).flatMap { [$0.origin, $0.destination] })
             #expect(before == [ceres, vesta])
             #expect(ports.count >= 3, "\(origin) found a reason to fly elsewhere")
+        }
+    }
+    @Test func namedChartersAndExclusiveModelWorkKeepTheirAuthoredTerms() throws {
+        let catalog = GameContent.newCareer.catalog
+        let charters = catalog.freightLanes.filter(\.isCharter)
+        #expect(charters.contains { $0.passenger != nil })
+        for lane in charters { #expect(!catalog.takesMarketRate(lane)) }
+        #expect(catalog.freightLanes.contains { catalog.takesMarketRate($0) })
+
+        // After public deliveries and well into later seasons, a charter
+        // still posts its authored pay, and delivering one adds no history.
+        var game = try OrderTestRun.cleared(.courier, seed: 31)
+        _ = try game.fly(game.line(trips: 12))
+        try game.settle(at: game.now.addingDays(181))
+        let posted = game.state.board.offers.filter(\.lane.isCharter)
+        #expect(!posted.isEmpty)
+        for offer in posted {
+            #expect(offer.demand == nil)
+            #expect(offer.lane.payment == offer.originalLane.payment + offer.rateBonus)
+            var delivered = game.state
+            delivered.recordPublicDelivery(offer, catalog: game.catalog)
+            #expect(delivered.freightHistory == game.state.freightHistory)
+        }
+    }
+
+    @Test func aRebalanceKeepsTermsPricedByAnEarlierEdition() throws {
+        var game = try OrderTestRun.cleared(.courier)
+        _ = try game.fly(game.line(trips: 2, to: vesta))
+        let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner, windows: false,
+                               profiles: [.economy], destinations: [vesta])
+        let jobs = desk.jobs.filter { $0.offer.demand != nil && $0.best?.affordable == true }
+        guard let plan = jobs.first?.best else {
+            Issue.record("No adjusted job to sign")
+            return
+        }
+        try game.send(.schedule(.route([ScheduledLeg(plan: plan)]), ship: game.ship))
+        let flight = try #require(game.state.activeJourney)
+        let terms = try #require(flight.manifest.contract)
+        let first = try #require(game.catalog.freightDemand)
+        var next = first
+        next.edition += 1
+        next.supplyPercent = 20
+        next.shortagePercent = 5
+        next.seasonDays = 45
+        next.rivalPermille = 0
+        next.lowestPercent = -10
+        // Lower limits than the history edition 1 recorded.
+        next.supplyLimit = 1
+        next.routeLimit = 1
+
+        // The signed load and the unsigned board keep edition 1 terms.
+        var rebalanced = game
+        rebalanced.catalog.freightDemand = next
+        rebalanced.catalog.earlierFreightDemand = [first]
+        try rebalanced.catalog.validateFreightDemand()
+        let loaded = try rebalanced.sleep(0).state
+        #expect(loaded.activeJourney?.manifest.contract == terms)
+        #expect(loaded.board == game.state.board)
+        // Arrive while the history edition 1 recorded is still recent.
+        let arrived = try rebalanced.sleep(flight.arrivesAt.elapsedSeconds - game.now.elapsedSeconds + 3_600).state
+        let receipt = try #require(arrived.ledger.voyages.first { $0.id == flight.id })
+        #expect(receipt.deliveryPayment == terms.payout(at: flight.arrivesAt))
+        // Later postings use the new edition.
+        #expect(arrived.board.postedAt! > game.now)
+        #expect(arrived.board.offers.compactMap(\.demand).allSatisfy { $0.edition == next.edition })
+        #expect(arrived.board.offers.contains { $0.demand != nil })
+        // Edition 2 keeps only the work it prices, so its board reloads.
+        var again = rebalanced
+        again.state = arrived
+        // Work edition 1 recorded past edition 2's limits prices and
+        // checks under edition 2.
+        try Self.pricesPastLowerLimits(game.state, catalog: rebalanced.catalog,
+                                       route: FreightHistory.route(flight.origin, flight.destination))
+        #expect(try again.sleep(0).state.board == arrived.board)
+
+        // An edition a release has used can never be dropped.
+        var dropped = game
+        dropped.catalog.freightDemand = next
+        #expect(throws: (any Error).self) { try dropped.sleep(0) }
+    }
+
+    static func pricesPastLowerLimits(_ state: GameState, catalog: GameCatalog, route: String) throws {
+        let rules = try #require(catalog.freightDemand)
+        #expect(state.freightHistory!.route(route, at: state.currentTime, rules: rules) > rules.routeLimit * 1_000)
+        var priced = 0
+        for lane in catalog.freightLanes {
+            guard let terms = state.freightDemand(for: lane, catalog: catalog) else { continue }
+            #expect(terms.supplyMilli <= rules.supplyLimit * 1_000 && terms.routeMilli <= rules.routeLimit * 1_000)
+            let posting = try #require(FreightOffer(lane: lane, time: state.currentTime, demand: terms))
+            #expect(state.checkMarketTerms(posting, catalog: catalog))
+            if FreightHistory.route(lane.origin, lane.destination) == route { priced += 1 }
+        }
+        #expect(priced > 0)
+    }
+
+    @Test func aWithdrawnOrChangedPublicLaneStillLoads() throws {
+        var game = try OrderTestRun.cleared(.courier)
+        _ = try game.fly(game.line(trips: 2, to: vesta))
+        let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner, windows: false,
+                               profiles: [.economy], destinations: [vesta])
+        guard let plan = desk.jobs.first(where: { $0.offer.demand != nil && $0.best?.affordable == true })?.best else {
+            Issue.record("No adjusted job to sign")
+            return
+        }
+        let unsigned = game
+        try game.send(.schedule(.route([ScheduledLeg(plan: plan)]), ship: game.ship))
+        let flight = try #require(game.state.activeJourney)
+        let terms = try #require(flight.manifest.contract)
+        #expect(game.catalog.freightLanes.contains { $0.id == terms.lane.id })
+
+        // A release that withdraws the buyer still honours the load in flight.
+        var withdrawn = game
+        withdrawn.catalog.freightLanes.removeAll { $0.id == terms.lane.id }
+        let loaded = try withdrawn.sleep(0).state
+        #expect(loaded.activeJourney?.manifest.contract == terms)
+        let arrived = try withdrawn.sleep(60 * 60 * 24 * 365).state
+        #expect(arrived.ledger.voyages.first { $0.id == flight.id }?.deliveryPayment == terms.payout(at: flight.arrivesAt))
+
+        // A release that makes an adjusted posting specialist work drops its
+        // market terms, and the board it saves loads again.
+        let posted = try #require(unsigned.state.board.offers.first { $0.demand != nil && !$0.lane.isSpecialist })
+        var changed = unsigned
+        let index = try #require(changed.catalog.freightLanes.firstIndex { $0.id == posted.lane.id })
+        let old = changed.catalog.freightLanes[index]
+        changed.catalog.freightLanes[index] = FreightLane(
+            old.name, id: old.id, from: old.origin, to: old.destination, cargo: old.commodity, quantity: old.quantity,
+            reserve: old.reserve, payment: old.payment, days: old.days, earlyDays: old.earlyDays, earlyBonus: old.earlyBonus,
+            priorityDays: old.priorityDays, priorityBonus: old.priorityBonus, requires: [.secureMail])
+        let restored = try changed.sleep(0).state
+        let kept = try #require(restored.board.offers.first { $0.lane.id == posted.lane.id })
+        #expect(kept.lane.isSpecialist)
+        var reloaded = changed
+        reloaded.state = restored
+        #expect(try reloaded.sleep(0).state.board == restored.board)
+    }
+
+    @Test func floodingABuyerOrRouteCountsOnlyTheLimitAndRecoversInBoundedTime() throws {
+        let rules = try #require(GameContent.newCareer.catalog.freightDemand)
+        var history = FreightHistory()
+        let start = GameTime(elapsedSeconds: 86_400)
+        for day in 0..<12 {
+            history.record(buyer: "port|good", route: "a|b", at: start.addingDays(day), rules: rules)
+        }
+        let last = start.addingDays(11)
+        #expect(history.buyer("port|good", at: last, rules: rules) == rules.supplyLimit * 1_000)
+        #expect(history.route("a|b", at: last, rules: rules) == rules.routeLimit * 1_000)
+        let buyerClear = last.addingDays(rules.supplyLimit * rules.supplyRecoveryDays)
+        let routeClear = last.addingDays(rules.routeLimit * rules.routeRecoveryDays)
+        #expect(history.buyer("port|good", at: buyerClear, rules: rules) == 0)
+        #expect(history.route("a|b", at: routeClear, rules: rules) == 0)
+        #expect(history.buyer("port|good", at: buyerClear.addingDays(-1), rules: rules) > 0)
+        try history.check(at: last)
+    }
+
+    @Test func uninterruptedReloadedPausedAndOfflineLinesAgree() throws {
+        let start = try OrderTestRun.cleared(.beltRat, seed: 104)
+        let line = start.line(trips: 10)
+        var straight = start
+        _ = try straight.fly(line)
+        let end = straight.now.addingDays(30)
+        try straight.settle(at: end)
+
+        // Saved and reloaded at every stop.
+        var reloaded = start
+        try reloaded.send(.schedule(.standing(line), ship: reloaded.ship))
+        while reloaded.state.orders.active != nil {
+            let next = try #require(reloaded.state.activeJourney?.arrivesAt ?? reloaded.state.orders.active?.retryDeparture)
+            try reloaded.send(.advanceTime(to: next))
+            reloaded.state = try reloaded.sleep(0).state
+        }
+        try reloaded.settle(at: end)
+
+        // Paused in flight, away while paused, then one long catch-up.
+        var paused = start
+        try paused.send(.schedule(.standing(line), ship: paused.ship))
+        let first = try #require(paused.state.activeJourney)
+        try paused.send(.advanceTime(to: first.arrivesAt.addingDays(-1)))
+        try paused.send(.setPaused(true))
+        paused.state = try paused.sleep(60 * 60 * 24 * 30).state
+        try paused.settle(at: end)
+
+        // Entirely away, then back at the dock.
+        var offline = start
+        try offline.send(.schedule(.standing(line), ship: offline.ship))
+        offline.state = try offline.sleep(end.elapsedSeconds - offline.now.elapsedSeconds).state
+        try offline.settle(at: end)
+
+        #expect(straight.state.freightHistory != nil)
+        for (name, other) in [("reloaded", reloaded), ("paused", paused), ("offline", offline)] {
+            #expect(other.state.freightHistory == straight.state.freightHistory, "\(name)")
+            #expect(other.state.board == straight.state.board, "\(name)")
+            #expect(other.state.ledger == straight.state.ledger, "\(name)")
+            #expect(other.state.player.credits == straight.state.player.credits, "\(name)")
         }
     }
 }

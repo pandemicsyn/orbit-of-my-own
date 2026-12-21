@@ -14,12 +14,23 @@ import OrbitalMechanics
 ///                   [--priorities balanced,daily,perTrip] [--rows] [--menu] [--no-alternatives]
 ///                   [--line ceres,vesta] [--demand off | --demand supplyPercent=8,routeLimit=4]
 ///
-/// `--line` flies an explicit two-port line instead of open routing.
-/// `--demand` replaces the freight demand rules for a tuning comparison.
+/// `--line` flies an explicit two-port line from Ceres instead of open
+/// routing. `--demand` replaces named freight demand rules for a tuning
+/// comparison, and `--demand off` posts every lane at its catalog rate.
 ///
-/// At each departure the survey also asks the same planner for the best
-/// eligible load to every other port. `Alt` counts other ports whose best
-/// load scores within 80% of the one the line chose, using its priority.
+/// Every option is checked before a run starts. An unknown port, field or
+/// value stops the survey instead of measuring something else, and the
+/// effective rules and limits are printed first so a result is auditable.
+///
+/// `Alt (est.)` is an estimate, not a replay: at each departure a copy of
+/// the same landing, without the order book and with its hold sold, asks
+/// the planner for the best two-port load to every other port. It counts
+/// other ports whose load scores within 80% of the chosen port's under the
+/// line's priority.
+struct RouteSurveyError: Error, CustomStringConvertible {
+    let description: String
+}
+
 struct RouteSurveyOptions {
     var seeds: [UInt64] = [1, 17, 31, 104]
     var trips = 12
@@ -31,57 +42,124 @@ struct RouteSurveyOptions {
     var line: (StationID, StationID)?
     var demand: FreightDemandRules?? = nil
 
-    init(arguments: [String]) {
-        func value(_ flag: String) -> String? {
-            arguments.firstIndex(of: flag).flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
+    init(arguments: [String]) throws {
+        func value(_ flag: String) throws -> String? {
+            guard let index = arguments.firstIndex(of: flag) else { return nil }
+            guard index + 1 < arguments.count, !arguments[index + 1].hasPrefix("--") else {
+                throw RouteSurveyError(description: "\(flag) needs a value")
+            }
+            return arguments[index + 1]
         }
-        if let list = value("--seeds") { seeds = list.split(separator: ",").compactMap { UInt64($0) } }
-        if let count = value("--trips").flatMap(Int.init) { trips = count }
-        if let list = value("--priorities") {
-            priorities = list.split(separator: ",").compactMap { TradePriority(rawValue: String($0)) }
+        func list<T>(_ flag: String, _ parse: (String) -> T?) throws -> [T]? {
+            guard let text = try value(flag) else { return nil }
+            let items = try text.split(separator: ",").map { item in
+                guard let parsed = parse(String(item)) else { throw RouteSurveyError(description: "\(flag): unknown \(item)") }
+                return parsed
+            }
+            guard !items.isEmpty else { throw RouteSurveyError(description: "\(flag) is empty") }
+            return items
         }
-        if let list = value("--origins") {
-            origins = list.split(separator: ",").compactMap { CaptainOrigin(rawValue: String($0)) }
+        if let parsed = try list("--seeds", { UInt64($0) }) { seeds = parsed }
+        if let text = try value("--trips") {
+            guard let count = Int(text), (1...200).contains(count) else { throw RouteSurveyError(description: "--trips must be 1-200") }
+            trips = count
         }
+        if let parsed = try list("--priorities", { TradePriority(rawValue: $0) }) { priorities = parsed }
+        if let parsed = try list("--origins", { CaptainOrigin(rawValue: $0) }) { origins = parsed }
         rows = arguments.contains("--rows")
         menu = arguments.contains("--menu")
         alternatives = !arguments.contains("--no-alternatives")
-        if let pair = value("--line")?.split(separator: ","), pair.count == 2 {
-            func port(_ name: Substring) -> StationID {
-                GameContent.newCareer.catalog.stations.keys.sorted { $0.rawValue < $1.rawValue }.first { $0.rawValue.contains(name) } ?? StationID(rawValue: String(name))
+        if let text = try value("--line") {
+            let stations = GameContent.newCareer.catalog.stations.keys.sorted { $0.rawValue < $1.rawValue }
+            func port(_ name: Substring) throws -> StationID {
+                if let exact = stations.first(where: { $0.rawValue == name || $0.rawValue == "station." + name }) { return exact }
+                let matches = stations.filter { $0.rawValue.contains(name) }
+                guard matches.count == 1 else {
+                    throw RouteSurveyError(description: "--line: \(name) matches \(matches.count) ports")
+                }
+                return matches[0]
             }
-            line = (port(pair[0]), port(pair[1]))
+            let pair = text.split(separator: ",")
+            guard pair.count == 2 else { throw RouteSurveyError(description: "--line needs two ports") }
+            let ends = (try port(pair[0]), try port(pair[1]))
+            guard ends.0 != ends.1, ends.0 == ceres || ends.1 == ceres else {
+                throw RouteSurveyError(description: "--line must join Ceres, where every run starts, to another port")
+            }
+            line = ends
         }
-        if let text = value("--demand") {
-            demand = .some(text == "off" ? nil : Self.rules(text))
+        demand = try Self.demandArgument(arguments)
+    }
+
+    /// `--demand off` or named replacements, nil when the flag is absent.
+    static func demandArgument(_ arguments: [String]) throws -> FreightDemandRules?? {
+        guard let index = arguments.firstIndex(of: "--demand") else { return nil }
+        guard arguments.filter({ $0 == "--demand" }).count == 1 else {
+            throw RouteSurveyError(description: "--demand can be given once")
+        }
+        guard index + 1 < arguments.count, !arguments[index + 1].hasPrefix("--"), !arguments[index + 1].isEmpty else {
+            throw RouteSurveyError(description: "--demand needs off or name=value pairs")
+        }
+        let text = arguments[index + 1]
+        return .some(text == "off" ? nil : try rules(text))
+    }
+
+    /// Start from the shipped rules and replace the named values. Unknown
+    /// names, repeated names, bad numbers and invalid results are refused.
+    static func rules(_ text: String) throws -> FreightDemandRules {
+        guard var rules = GameContent.newCareer.catalog.freightDemand else {
+            throw RouteSurveyError(description: "The catalog has no freight demand rules")
+        }
+        let fields: [String: WritableKeyPath<FreightDemandRules, Int>] = [
+            "supplyPercent": \.supplyPercent, "supplyLimit": \.supplyLimit, "supplyRecoveryDays": \.supplyRecoveryDays,
+            "routePercent": \.routePercent, "routeLimit": \.routeLimit, "routeRecoveryDays": \.routeRecoveryDays,
+            "specialistShare": \.specialistShare, "seasonDays": \.seasonDays, "rivalPermille": \.rivalPermille,
+            "rivalPercent": \.rivalPercent, "shortagePermille": \.shortagePermille, "shortagePercent": \.shortagePercent,
+            "lowestPercent": \.lowestPercent, "highestPercent": \.highestPercent,
+        ]
+        var seen = Set<String>()
+        for pair in text.split(separator: ",") {
+            let parts = pair.split(separator: "=", omittingEmptySubsequences: false)
+            guard parts.count == 2, let field = fields[String(parts[0])], let number = Int(parts[1]),
+                  seen.insert(String(parts[0])).inserted else {
+                throw RouteSurveyError(description: "--demand: cannot use \(pair). Fields: \(fields.keys.sorted().joined(separator: ", "))")
+            }
+            rules[keyPath: field] = number
+        }
+        do { try rules.validate() } catch {
+            throw RouteSurveyError(description: """
+            --demand: \(describe(rules)) is outside the allowed ranges. Percents 0–20 for supply and route, limits 0–10, \
+            recovery 1–3650 days, specialistShare 0–100, seasonDays 30–3650, permilles 0–1000 summing to at most 1000, \
+            rivalPercent −60–0, shortagePercent 0–60, lowestPercent −80–0, highestPercent 0–60
+            """)
+        }
+        return rules
+    }
+
+    /// The effective settings, printed before any result.
+    static func describe(demand: FreightDemandRules??) -> String {
+        switch demand {
+        case .some(nil): "# Demand: off (catalog rates)"
+        case .some(let custom?): "# Demand: " + describe(custom) + " (custom)"
+        case nil: "# Demand: " + (GameContent.newCareer.catalog.freightDemand.map(describe) ?? "none")
         }
     }
 
-    /// Start from the shipped rules and replace the named values.
-    static func rules(_ text: String) -> FreightDemandRules? {
-        guard var rules = GameContent.newCareer.catalog.freightDemand else { return nil }
-        for pair in text.split(separator: ",") {
-            let parts = pair.split(separator: "=")
-            guard parts.count == 2, let number = Int(parts[1]) else { continue }
-            switch parts[0] {
-            case "supplyPercent": rules.supplyPercent = number
-            case "supplyLimit": rules.supplyLimit = number
-            case "supplyRecoveryDays": rules.supplyRecoveryDays = number
-            case "routePercent": rules.routePercent = number
-            case "routeLimit": rules.routeLimit = number
-            case "routeRecoveryDays": rules.routeRecoveryDays = number
-            case "specialistShare": rules.specialistShare = number
-            case "seasonDays": rules.seasonDays = number
-            case "rivalPermille": rules.rivalPermille = number
-            case "rivalPercent": rules.rivalPercent = number
-            case "shortagePermille": rules.shortagePermille = number
-            case "shortagePercent": rules.shortagePercent = number
-            case "lowestPercent": rules.lowestPercent = number
-            case "highestPercent": rules.highestPercent = number
-            default: print("Unknown demand rule \(parts[0])")
-            }
-        }
-        return rules
+    func describe() -> String {
+        let route = line.map { "\($0.0.rawValue)↔\($0.1.rawValue)" } ?? "open"
+        return """
+        # Routes: \(route); trips \(trips); seeds \(seeds.map(String.init).joined(separator: ",")); \
+        priorities \(priorities.map(\.rawValue).joined(separator: ",")); origins \(origins.map(\.rawValue).joined(separator: ","))
+        # Line terms: mixed work, spend max(500, 3/4 cash), reserve min(5000, cash/5), fuel 2, net floor 50
+        \(Self.describe(demand: demand))
+        # Alt (est.): other ports whose best two-port load from a copy of the same landing scores at least 80% of the chosen port's
+        """
+    }
+
+    static func describe(_ rules: FreightDemandRules) -> String {
+        "edition \(rules.edition): supply \(rules.supplyPercent)%×\(rules.supplyLimit)/\(rules.supplyRecoveryDays)d, " +
+            "route \(rules.routePercent)%×\(rules.routeLimit)/\(rules.routeRecoveryDays)d, specialist \(rules.specialistShare)%, " +
+            "season \(rules.seasonDays)d rival \(rules.rivalPermille)‰ \(rules.rivalPercent)% shortage \(rules.shortagePermille)‰ +\(rules.shortagePercent)%, " +
+            "bounds \(rules.lowestPercent)…+\(rules.highestPercent)%"
     }
 }
 
@@ -92,6 +170,8 @@ struct RouteRun {
     var legs: [(from: StationID, to: StationID, kind: String, net: Int, days: Double)] = []
     var alternatives: [Int] = []
     var outcome = "active"
+    /// Why the line ended, from its own standing report.
+    var ending = "-"
     var startCredits = 0
     var endCredits = 0
     var days = 0.0
@@ -111,12 +191,8 @@ private let routePlanner = GameTransferPlanner(transferQuoting: DeterministicTra
 
 /// The opening the desk offers a new captain: license signed, opening
 /// cargo sold at Ceres and no dispatch taken.
-func startAtCeres(origin: CaptainOrigin, seed: UInt64, demand: FreightDemandRules?? = nil) throws -> Playthrough {
+func startAtCeres(origin: CaptainOrigin, seed: UInt64) throws -> Playthrough {
     var game = Playthrough(GameContent.newCareer)
-    if let demand {
-        try demand?.validate()
-        game.catalog.freightDemand = demand
-    }
     game.state.worldSeed = seed
     guard let registry = game.catalog.registry else { throw ProbeError.missingContent }
     var license = registry.draft()
@@ -220,7 +296,9 @@ func flyStandingLine(_ start: Playthrough, origin: CaptainOrigin, seed: UInt64, 
                 try probe.send(.advanceTime(to: flight.arrivesAt))
                 if let station = probe.state.player.currentStation, let ship = probe.state.player.boardedShip {
                     for (item, quantity) in ship.cargo.sorted(by: { $0.key.rawValue < $1.key.rawValue }) where quantity > 0 {
-                        try? probe.send(.sell(commodity: item, quantity: quantity, station: station, ship: probe.ship))
+                        // A buyer may refuse part of the hold. The estimate then
+                        // compares loads with what remains aboard.
+                        _ = try? probe.send(.sell(commodity: item, quantity: quantity, station: station, ship: probe.ship))
                     }
                 }
                 docked = probe
@@ -239,6 +317,10 @@ func flyStandingLine(_ start: Playthrough, origin: CaptainOrigin, seed: UInt64, 
     guard let report = game.state.orders.standing else { throw ProbeError.inconsistentForecast }
     try game.state.checkOrders(catalog: game.catalog)
     run.outcome = report.end?.kind.rawValue ?? "active"
+    if let end = report.end, end.kind != .arrived {
+        let place = game.state.player.currentStation.map { short($0.rawValue) } ?? "in flight"
+        run.ending = "\(place), cash \(game.state.player.credits), cap \(line.maximumSpend): \(end.message)"
+    }
     run.net = report.net
     run.endCredits = game.state.player.credits
     run.days = Double(game.state.currentTime.elapsedSeconds - began.elapsedSeconds) / Double(day)
@@ -247,11 +329,12 @@ func flyStandingLine(_ start: Playthrough, origin: CaptainOrigin, seed: UInt64, 
 
 func surveyRoutes(_ options: RouteSurveyOptions) throws {
     let ceresVesta: Set<StationID> = [ceres, StationID(rawValue: "station.vesta-quiet-works")]
-    print("Origin\tSeed\tPriority\tLegs\tOutcome\tPorts\tCeres/Vesta only\tTop corridor\tNet\tDays\tCredits\tGrowth\tAlt/stop")
+    print(options.describe())
+    print("Origin\tSeed\tPriority\tLegs\tOutcome\tPorts\tCeres/Vesta only\tTop corridor\tNet\tDays\tCredits\tGrowth\tAlt (est.)\tEnded early")
     var runs: [RouteRun] = []
     for origin in options.origins {
         for seed in options.seeds {
-            let start = try startAtCeres(origin: origin, seed: seed, demand: options.demand)
+            let start = try startAtCeres(origin: origin, seed: seed)
             for priority in options.priorities {
                 let run = try flyStandingLine(start, origin: origin, seed: seed, priority: priority, options: options)
                 runs.append(run)
@@ -262,7 +345,7 @@ func surveyRoutes(_ options: RouteSurveyOptions) throws {
                 print([origin.rawValue, String(seed), priority.rawValue, String(run.legs.count), run.outcome,
                        String(run.ports.count), run.ports.isSubset(of: ceresVesta) ? "yes" : "no",
                        top.map { "\(short($0.key)) \($0.value)" } ?? "-", String(run.net), String(format: "%.0f", run.days),
-                       String(run.endCredits), String(format: "%.2fx", growth), alt].joined(separator: "\t"))
+                       String(run.endCredits), String(format: "%.2fx", growth), alt, run.ending].joined(separator: "\t"))
                 if options.rows {
                     for leg in run.legs {
                         print("  \(short(leg.from.rawValue)) → \(short(leg.to.rawValue))\t\(leg.kind)\t\(leg.net) cr\t\(String(format: "%.0f", leg.days)) d")
@@ -272,7 +355,7 @@ func surveyRoutes(_ options: RouteSurveyOptions) throws {
         }
     }
     print("")
-    print("Priority\tRuns\tCeres/Vesta only\tMean ports\tMean dest.\tCompleted legs\tNet\tCr/day\tMean growth\tTop corridor share\tAlt/stop")
+    print("Priority\tRuns\tCeres/Vesta only\tMean ports\tMean dest.\tCompleted legs\tNet\tCr/day\tMean growth\tTop corridor share\tAlt (est.)")
     for priority in options.priorities + [nil] as [TradePriority?] {
         let group = runs.filter { priority == nil || $0.priority == priority }
         guard !group.isEmpty else { continue }

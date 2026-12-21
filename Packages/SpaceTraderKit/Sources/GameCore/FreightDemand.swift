@@ -17,12 +17,19 @@ import Foundation
 ///   rotation. The opening season is always calm.
 ///
 /// Only real paid arrivals count, whoever chose the load. The posted terms
-/// freeze the result, so a signed or planned job keeps them. Commissions,
-/// Wire calls, works and plant contracts keep their authored terms.
+/// freeze the result and name the edition of these rules that priced them,
+/// so a signed or planned job keeps its terms through any later rebalance.
+/// Named guest charters, exclusive model work, commissions, Wire calls,
+/// works and plant contracts keep their authored terms.
 public struct FreightDemandRules: Codable, Equatable, Sendable {
+    /// Names these values. Raise it with any change and move the previous
+    /// rules to `GameCatalog.earlierFreightDemand`, so saved postings are
+    /// still checked against the rules that priced them.
+    public var edition: Int
     /// Lower base pay by this percent for each recent shipment to a buyer.
     public var supplyPercent: Int
-    /// Count at most this many recent shipments per buyer.
+    /// Count at most this many recent shipments per buyer. Further loads
+    /// are not stored, so a flooded buyer recovers in a bounded time.
     public var supplyLimit: Int
     /// Days for a buyer to use up one shipment.
     public var supplyRecoveryDays: Int
@@ -50,10 +57,11 @@ public struct FreightDemandRules: Codable, Equatable, Sendable {
     public var lowestPercent: Int
     public var highestPercent: Int
 
-    public init(supplyPercent: Int, supplyLimit: Int, supplyRecoveryDays: Int,
+    public init(edition: Int, supplyPercent: Int, supplyLimit: Int, supplyRecoveryDays: Int,
                 routePercent: Int, routeLimit: Int, routeRecoveryDays: Int, specialistShare: Int,
                 seasonDays: Int, rivalPermille: Int, rivalPercent: Int, shortagePermille: Int,
                 shortagePercent: Int, lowestPercent: Int, highestPercent: Int) {
+        self.edition = edition
         self.supplyPercent = supplyPercent
         self.supplyLimit = supplyLimit
         self.supplyRecoveryDays = supplyRecoveryDays
@@ -70,18 +78,19 @@ public struct FreightDemandRules: Codable, Equatable, Sendable {
         self.highestPercent = highestPercent
     }
 
-    /// Any posted adjustment must stay inside these limits, whatever the
-    /// tuning, so a balance change never invalidates a saved agreement.
-    public static let adjustmentBounds = -80...100
-    /// Recent work above the counted limit is kept, up to this many
-    /// thousandths, so a flooded buyer or route takes longer to recover.
-    static let recordLimit = 12_000
+    /// Limits every edition must respect, so saved terms can be bounded
+    /// before their edition is even looked up.
+    public static let adjustmentBounds = -80...60
+    static let pressureBounds = -200...0
+    static let seasonBounds = -60...60
+    /// The most recent work stored for one buyer or route, in thousandths.
+    static let recordLimit = 10_000
 
     public func validate() throws {
         let invalid = CommandRejection(.invalidState, "Check the freight demand rules.")
-        guard (0...20).contains(supplyPercent), (0...10).contains(supplyLimit), (1...3_650).contains(supplyRecoveryDays),
-              (0...20).contains(routePercent), (0...10).contains(routeLimit), (1...3_650).contains(routeRecoveryDays),
-              (0...100).contains(specialistShare), (30...3_650).contains(seasonDays),
+        guard edition >= 1, (0...20).contains(supplyPercent), (0...10).contains(supplyLimit),
+              (1...3_650).contains(supplyRecoveryDays), (0...20).contains(routePercent), (0...10).contains(routeLimit),
+              (1...3_650).contains(routeRecoveryDays), (0...100).contains(specialistShare), (30...3_650).contains(seasonDays),
               (0...1_000).contains(rivalPermille), (0...1_000).contains(shortagePermille),
               rivalPermille + shortagePermille <= 1_000, (-60...0).contains(rivalPercent),
               (0...60).contains(shortagePercent),
@@ -89,9 +98,23 @@ public struct FreightDemandRules: Codable, Equatable, Sendable {
               lowestPercent <= 0, highestPercent >= 0 else { throw invalid }
     }
 
-    func share(_ percent: Int, specialist: Bool) -> Int {
-        specialist ? percent * specialistShare / 100 : percent
+    /// The discount for recent work, in whole percent rounded away from
+    /// zero, so specialist work still feels a light touch.
+    func pressure(_ milli: Int, limit: Int, percent: Int, specialist: Bool) -> Int {
+        let counted = Int128(min(max(0, milli), limit * 1_000))
+        let share = Int128(specialist ? specialistShare : 100)
+        return -Int((counted * Int128(percent) * share + 99_999) / 100_000)
     }
+
+    func change(for season: FreightDemand.Season?) -> Int {
+        switch season {
+        case .rivalCarriers: rivalPercent
+        case .carrierShortage: shortagePercent
+        case nil: 0
+        }
+    }
+
+    func clamped(_ total: Int) -> Int { min(highestPercent, max(lowestPercent, total)) }
 }
 
 /// The reasons and size of one posting's adjustment, frozen at posting.
@@ -106,11 +129,12 @@ public struct FreightDemand: Codable, Equatable, Sendable {
     /// The terms live behind one shared reference. A board copies offers
     /// often, and an absent adjustment then costs a single word per offer.
     private final class Terms: Sendable {
-        let percent: Int, supplyMilli: Int, supplyPercent: Int, routeMilli: Int, routePercent: Int
-        let season: Season?, seasonPercent: Int, seasonEnds: GameTime?, recoveredBy: GameTime?
+        let edition: Int, percent: Int, supplyMilli: Int, supplyPercent: Int, routeMilli: Int, routePercent: Int
+        let season: Season?, seasonPercent: Int, seasonEnds: GameTime?
 
-        init(percent: Int, supplyMilli: Int, supplyPercent: Int, routeMilli: Int, routePercent: Int,
-             season: Season?, seasonPercent: Int, seasonEnds: GameTime?, recoveredBy: GameTime?) {
+        init(edition: Int, percent: Int, supplyMilli: Int, supplyPercent: Int, routeMilli: Int, routePercent: Int,
+             season: Season?, seasonPercent: Int, seasonEnds: GameTime?) {
+            self.edition = edition
             self.percent = percent
             self.supplyMilli = supplyMilli
             self.supplyPercent = supplyPercent
@@ -119,12 +143,13 @@ public struct FreightDemand: Codable, Equatable, Sendable {
             self.season = season
             self.seasonPercent = seasonPercent
             self.seasonEnds = seasonEnds
-            self.recoveredBy = recoveredBy
         }
     }
 
     private let terms: Terms
 
+    /// The edition of the rules that priced this posting.
+    public var edition: Int { terms.edition }
     /// Signed percent applied to the base freight pay, after the bounds.
     public var percent: Int { terms.percent }
     /// The captain's recent shipments to this buyer, in thousandths.
@@ -139,36 +164,42 @@ public struct FreightDemand: Codable, Equatable, Sendable {
     public var seasonPercent: Int { terms.seasonPercent }
     /// When the season changes. Later postings can differ.
     public var seasonEnds: GameTime? { terms.seasonEnds }
-    /// When this buyer and route would post at full rate again, absent
-    /// further deliveries and before any seasonal change.
-    public var recoveredBy: GameTime? { terms.recoveredBy }
 
-    init(percent: Int, supplyMilli: Int, supplyPercent: Int, routeMilli: Int, routePercent: Int,
-         season: Season?, seasonPercent: Int, seasonEnds: GameTime?, recoveredBy: GameTime?) {
-        terms = Terms(percent: percent, supplyMilli: supplyMilli, supplyPercent: supplyPercent,
+    public var recentShipments: Int { Self.count(supplyMilli) }
+    public var recentRuns: Int { Self.count(routeMilli) }
+
+    /// Whole loads or runs, safe on any decoded value.
+    private static func count(_ milli: Int) -> Int {
+        (min(max(milli, 0), FreightDemandRules.recordLimit) + 999) / 1_000
+    }
+
+    init(edition: Int, percent: Int, supplyMilli: Int, supplyPercent: Int, routeMilli: Int, routePercent: Int,
+         season: Season?, seasonPercent: Int, seasonEnds: GameTime?) {
+        terms = Terms(edition: edition, percent: percent, supplyMilli: supplyMilli, supplyPercent: supplyPercent,
                       routeMilli: routeMilli, routePercent: routePercent, season: season,
-                      seasonPercent: seasonPercent, seasonEnds: seasonEnds, recoveredBy: recoveredBy)
+                      seasonPercent: seasonPercent, seasonEnds: seasonEnds)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case percent, supplyMilli, supplyPercent, routeMilli, routePercent, season, seasonPercent, seasonEnds, recoveredBy
+        case edition, percent, supplyMilli, supplyPercent, routeMilli, routePercent, season, seasonPercent, seasonEnds
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(percent: try c.decode(Int.self, forKey: .percent),
+        self.init(edition: try c.decode(Int.self, forKey: .edition),
+                  percent: try c.decode(Int.self, forKey: .percent),
                   supplyMilli: try c.decode(Int.self, forKey: .supplyMilli),
                   supplyPercent: try c.decode(Int.self, forKey: .supplyPercent),
                   routeMilli: try c.decode(Int.self, forKey: .routeMilli),
                   routePercent: try c.decode(Int.self, forKey: .routePercent),
                   season: try c.decodeIfPresent(Season.self, forKey: .season),
                   seasonPercent: try c.decode(Int.self, forKey: .seasonPercent),
-                  seasonEnds: try c.decodeIfPresent(GameTime.self, forKey: .seasonEnds),
-                  recoveredBy: try c.decodeIfPresent(GameTime.self, forKey: .recoveredBy))
+                  seasonEnds: try c.decodeIfPresent(GameTime.self, forKey: .seasonEnds))
     }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(edition, forKey: .edition)
         try c.encode(percent, forKey: .percent)
         try c.encode(supplyMilli, forKey: .supplyMilli)
         try c.encode(supplyPercent, forKey: .supplyPercent)
@@ -177,32 +208,29 @@ public struct FreightDemand: Codable, Equatable, Sendable {
         try c.encodeIfPresent(season, forKey: .season)
         try c.encode(seasonPercent, forKey: .seasonPercent)
         try c.encodeIfPresent(seasonEnds, forKey: .seasonEnds)
-        try c.encodeIfPresent(recoveredBy, forKey: .recoveredBy)
     }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.terms === rhs.terms || (
-            lhs.percent == rhs.percent && lhs.supplyMilli == rhs.supplyMilli &&
+            lhs.edition == rhs.edition && lhs.percent == rhs.percent && lhs.supplyMilli == rhs.supplyMilli &&
             lhs.supplyPercent == rhs.supplyPercent && lhs.routeMilli == rhs.routeMilli &&
             lhs.routePercent == rhs.routePercent && lhs.season == rhs.season &&
-            lhs.seasonPercent == rhs.seasonPercent && lhs.seasonEnds == rhs.seasonEnds &&
-            lhs.recoveredBy == rhs.recoveredBy)
+            lhs.seasonPercent == rhs.seasonPercent && lhs.seasonEnds == rhs.seasonEnds)
     }
 
-    public var recentShipments: Int { (supplyMilli + 999) / 1_000 }
-    public var recentRuns: Int { (routeMilli + 999) / 1_000 }
-
-    var isWellFormed: Bool {
-        let parts = Int128(supplyPercent) + Int128(routePercent) + Int128(seasonPercent)
-        let pressure = supplyPercent != 0 || routePercent != 0
-        return FreightDemandRules.adjustmentBounds.contains(percent) && percent != 0 &&
-            supplyPercent <= 0 && routePercent <= 0 &&
-            (0...FreightDemandRules.recordLimit).contains(supplyMilli) && (supplyPercent == 0 || supplyMilli > 0) &&
-            (0...FreightDemandRules.recordLimit).contains(routeMilli) && (routePercent == 0 || routeMilli > 0) &&
-            (season == nil) == (seasonEnds == nil) && (season == nil) == (seasonPercent == 0) &&
-            pressure == (recoveredBy != nil) &&
-            (season != .rivalCarriers || seasonPercent < 0) && (season != .carrierShortage || seasonPercent > 0) &&
-            (Int128(percent) == parts || (parts < Int128(percent) && percent < 0) || (parts > Int128(percent) && percent > 0))
+    /// Bounds every edition shares. Each part is limited before any sum,
+    /// so neither payment math nor the explanation can overflow.
+    public var isWellFormed: Bool {
+        let pressures = FreightDemandRules.pressureBounds, records = 0...FreightDemandRules.recordLimit
+        guard edition >= 1, FreightDemandRules.adjustmentBounds.contains(percent), percent != 0,
+              pressures.contains(supplyPercent), pressures.contains(routePercent),
+              FreightDemandRules.seasonBounds.contains(seasonPercent),
+              records.contains(supplyMilli), (supplyPercent == 0) == (supplyMilli == 0),
+              records.contains(routeMilli), (routePercent == 0) == (routeMilli == 0),
+              (season == nil) == (seasonEnds == nil), (season == nil) == (seasonPercent == 0),
+              season != .rivalCarriers || seasonPercent < 0, season != .carrierShortage || seasonPercent > 0 else { return false }
+        let parts = supplyPercent + routePercent + seasonPercent
+        return percent == parts || (parts < percent && percent < 0) || (parts > percent && percent > 0)
     }
 }
 
@@ -219,7 +247,7 @@ public struct FreightHistory: Codable, Equatable, Sendable {
         func outstanding(at time: GameTime, recoveryDays: Int) -> Int {
             guard time > asOf else { return milli }
             let used = Int128(time.elapsedSeconds - asOf.elapsedSeconds) * 1_000 /
-                (Int128(recoveryDays) * Int128(CoreLoopCommandHandler.gameDaySeconds))
+                (Int128(max(1, recoveryDays)) * Int128(CoreLoopCommandHandler.gameDaySeconds))
             return Int(max(0, Int128(milli) - used))
         }
     }
@@ -245,18 +273,21 @@ public struct FreightHistory: Codable, Equatable, Sendable {
 
     /// Add one delivery. Entries that have worn off are dropped. Others
     /// keep their original record, so the decay never depends on when
-    /// unrelated deliveries happened.
+    /// unrelated deliveries happened. Work beyond the counted limit is not
+    /// stored: it would only postpone recovery without lowering the rate.
     mutating func record(buyer: String, route: String, at time: GameTime, rules: FreightDemandRules) {
-        func add(_ key: String, to entries: [Entry], recovery: Int) -> [Entry] {
+        func add(_ key: String, to entries: [Entry], recovery: Int, limit: Int) -> [Entry] {
             var list = entries.filter { $0.outstanding(at: time, recoveryDays: recovery) > 0 }
+            let cap = min(FreightDemandRules.recordLimit, limit * 1_000)
+            guard cap > 0 else { return list }
             let index = list.firstIndex { $0.key == key }
             let before = index.map { list[$0].outstanding(at: time, recoveryDays: recovery) } ?? 0
-            let entry = Entry(key: key, milli: min(FreightDemandRules.recordLimit, before + 1_000), asOf: time)
+            let entry = Entry(key: key, milli: min(cap, before + 1_000), asOf: time)
             if let index { list[index] = entry } else { list.append(entry) }
             return list.sorted { $0.key < $1.key }
         }
-        buyers = add(buyer, to: buyers, recovery: rules.supplyRecoveryDays)
-        routes = add(route, to: routes, recovery: rules.routeRecoveryDays)
+        buyers = add(buyer, to: buyers, recovery: rules.supplyRecoveryDays, limit: rules.supplyLimit)
+        routes = add(route, to: routes, recovery: rules.routeRecoveryDays, limit: rules.routeLimit)
     }
 
     func check(at time: GameTime) throws {
@@ -271,9 +302,15 @@ public struct FreightHistory: Codable, Equatable, Sendable {
     }
 }
 
+extension FreightLane {
+    /// An authored agreement with a named guest, or work reserved for one
+    /// model. The story sets its terms, never the market.
+    public var isCharter: Bool { passenger != nil || requiredHull != nil }
+}
+
 extension GameCatalog {
-    /// Ordinary public customers. Private, Wire, works, settlement and
-    /// plant contracts keep their authored terms.
+    /// Ordinary public customers. Charters, private, Wire, works,
+    /// settlement and plant contracts keep their authored terms.
     func takesMarketRate(_ lane: FreightLane) -> Bool {
         freightDemand != nil && isPublicFreight(lane)
     }
@@ -281,8 +318,36 @@ extension GameCatalog {
     /// A lane the public board posts for an ordinary buyer, whether or not
     /// market rates are switched on.
     func isPublicFreight(_ lane: FreightLane) -> Bool {
-        freightLanes.contains { $0.id == lane.id } &&
+        !lane.isCharter && freightLanes.contains { $0.id == lane.id } &&
             construction(for: lane) == nil && projects[lane.origin]?.export.id != lane.id
+    }
+
+    /// Saved public work, judged by the lane's own signed terms. A public
+    /// buyer a later release withdrew can still hold a posting or cargo in
+    /// flight. Only an id this catalog gives to authored work is refused.
+    func couldBePublicFreight(_ lane: FreightLane) -> Bool {
+        guard !lane.isCharter else { return false }
+        if freightLanes.contains(where: { $0.id == lane.id }) { return isPublicFreight(lane) }
+        let id = lane.id
+        return campaignLane(id) == nil && !standingLanes.contains { $0.id == id } &&
+            registry?.commissions.contains { $0.lanes.contains { $0.id == id } } != true &&
+            !stories.contains { $0.orders.contains { $0.id == id } } &&
+            !supplyPrograms.contains { $0.calls.contains { $0.id == id } }
+    }
+
+    /// The rules that priced a posting, current or earlier.
+    public func freightDemandRules(edition: Int) -> FreightDemandRules? {
+        if let freightDemand, freightDemand.edition == edition { return freightDemand }
+        return earlierFreightDemand.first { $0.edition == edition }
+    }
+
+    func validateFreightDemand() throws {
+        let editions = earlierFreightDemand + (freightDemand.map { [$0] } ?? [])
+        for rules in editions { try rules.validate() }
+        let numbers = editions.map(\.edition)
+        guard zip(numbers, numbers.dropFirst()).allSatisfy({ $0 < $1 }) else {
+            throw CommandRejection(.invalidState, "Freight demand editions must be unique and in order.")
+        }
     }
 }
 
@@ -291,36 +356,32 @@ extension GameState {
     /// when the buyer pays the catalog rate.
     public func freightDemand(for lane: FreightLane, catalog: GameCatalog) -> FreightDemand? {
         guard let rules = catalog.freightDemand, let captain, catalog.takesMarketRate(lane) else { return nil }
-        let specialist = lane.isSpecialist
         let history = freightHistory ?? FreightHistory()
         let supply = history.buyer(FreightHistory.buyer(lane.destination, lane.commodity), at: currentTime, rules: rules)
         let route = history.route(FreightHistory.route(lane.origin, lane.destination), at: currentTime, rules: rules)
-        func pressure(_ milli: Int, limit: Int, percent: Int) -> Int {
-            let counted = Int128(min(milli, limit * 1_000))
-            return counted == 0 ? 0 : -Int((counted * Int128(rules.share(percent, specialist: specialist)) + 999) / 1_000)
-        }
-        let supplyPercent = pressure(supply, limit: rules.supplyLimit, percent: rules.supplyPercent)
-        let routePercent = pressure(route, limit: rules.routeLimit, percent: rules.routePercent)
-        var season = carrierSeason(station: lane.destination, commodity: lane.commodity, since: captain.issued,
-                                   at: currentTime, rules: rules, specialist: specialist)
-        let seasonPercent = switch season?.kind {
-        case .rivalCarriers: rules.rivalPercent
-        case .carrierShortage: rules.shortagePercent
-        case nil: 0
-        }
+        return demand(supplyMilli: supply, routeMilli: route, lane: lane, issued: captain.issued, at: currentTime, rules: rules)
+    }
+
+    /// The one pricing rule, shared by posting and by the reload check.
+    private func demand(supplyMilli supply: Int, routeMilli route: Int, lane: FreightLane, issued: GameTime,
+                        at time: GameTime, rules: FreightDemandRules) -> FreightDemand? {
+        let specialist = lane.isSpecialist
+        let supplyPercent = rules.pressure(supply, limit: rules.supplyLimit, percent: rules.supplyPercent, specialist: specialist)
+        let routePercent = rules.pressure(route, limit: rules.routeLimit, percent: rules.routePercent, specialist: specialist)
+        var season = carrierSeason(station: lane.destination, commodity: lane.commodity, since: issued,
+                                   at: time, rules: rules, specialist: specialist)
+        let seasonPercent = rules.change(for: season?.kind)
         if seasonPercent == 0 { season = nil }
-        let percent = min(rules.highestPercent, max(rules.lowestPercent, supplyPercent + routePercent + seasonPercent))
+        let percent = rules.clamped(supplyPercent + routePercent + seasonPercent)
         guard percent != 0 else { return nil }
-        func clear(_ milli: Int, _ days: Int, counts: Bool) -> Int128 {
-            counts ? (Int128(milli) * Int128(days) * Int128(CoreLoopCommandHandler.gameDaySeconds) + 999) / 1_000 : 0
-        }
-        let wait = max(clear(supply, rules.supplyRecoveryDays, counts: supplyPercent != 0),
-                       clear(route, rules.routeRecoveryDays, counts: routePercent != 0))
-        let recovered = wait == 0 ? nil : GameTime(elapsedSeconds: Int64(clamping: Int128(currentTime.elapsedSeconds) + wait))
-        return FreightDemand(percent: percent, supplyMilli: supplyPercent == 0 ? 0 : supply, supplyPercent: supplyPercent,
-                             routeMilli: routePercent == 0 ? 0 : route, routePercent: routePercent,
-                             season: season?.kind, seasonPercent: seasonPercent, seasonEnds: season?.ends,
-                             recoveredBy: recovered)
+        // Only work up to the limit is priced, so only that much is kept.
+        // A later edition with a lower limit then still checks it.
+        let supplyMilli = min(supply, rules.supplyLimit * 1_000)
+        let routeMilli = min(route, rules.routeLimit * 1_000)
+        return FreightDemand(edition: rules.edition, percent: percent,
+                             supplyMilli: supplyPercent == 0 ? 0 : supplyMilli, supplyPercent: supplyPercent,
+                             routeMilli: routePercent == 0 ? 0 : routeMilli, routePercent: routePercent,
+                             season: season?.kind, seasonPercent: seasonPercent, seasonEnds: season?.ends)
     }
 
     /// Recent public shipments the captain made to this warehouse, in
@@ -344,18 +405,19 @@ extension GameState {
         try freightHistory?.check(at: currentTime)
     }
 
-    /// Saved market terms must belong to public work, and any increase
-    /// must come from the carrier shortage this world drew for that buyer
-    /// at posting. Supply and route pressure only ever lower pay, so they
-    /// are bounded by the consistency check alone.
+    /// Saved market terms must belong to public work and be exactly what
+    /// their own edition posts for that lane, season and recorded work.
+    /// The season is redrawn from the world seed. Supply and route parts
+    /// are recomputed from the recorded work, which can only lower pay.
+    /// A later rebalance keeps the old edition, so frozen terms survive it.
     func checkMarketTerms(_ offer: FreightOffer, catalog: GameCatalog) -> Bool {
         guard let demand = offer.demand else { return true }
-        guard offer.commission == nil, offer.eventID == nil, catalog.isPublicFreight(offer.originalLane) else { return false }
-        guard let rules = catalog.freightDemand, demand.percent > 0 || demand.season == .carrierShortage else { return true }
-        guard demand.percent <= rules.highestPercent, demand.seasonPercent <= rules.highestPercent, let captain,
-              let season = carrierSeason(station: offer.destination, commodity: offer.commodity, since: captain.issued,
-                                         at: offer.postedAt, rules: rules, specialist: offer.lane.isSpecialist) else { return false }
-        return season.kind == .carrierShortage && season.ends == demand.seasonEnds
+        let lane = offer.originalLane
+        guard demand.isWellFormed, offer.commission == nil, offer.eventID == nil, catalog.couldBePublicFreight(lane),
+              let rules = catalog.freightDemandRules(edition: demand.edition), let captain,
+              demand.supplyMilli <= rules.supplyLimit * 1_000, demand.routeMilli <= rules.routeLimit * 1_000 else { return false }
+        return self.demand(supplyMilli: demand.supplyMilli, routeMilli: demand.routeMilli, lane: lane,
+                           issued: captain.issued, at: offer.postedAt, rules: rules) == demand
     }
 
     private func carrierSeason(station: StationID, commodity: CommodityID, since issued: GameTime, at time: GameTime,

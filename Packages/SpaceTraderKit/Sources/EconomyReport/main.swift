@@ -31,6 +31,8 @@ struct Playthrough {
     init(_ scenario: GameScenario = GameContent.coreLoop) {
         catalog = scenario.catalog
         state = scenario.initialState
+        // `--demand` replaces the market rules wherever a career uses them.
+        if catalog.freightDemand != nil, let override = SurveyDemand.override { catalog.freightDemand = override }
     }
 
     @discardableResult
@@ -140,7 +142,16 @@ func report() throws {
     }
 }
 
+/// Market rules chosen with `--demand`, checked before any survey runs.
+enum SurveyDemand {
+    nonisolated(unsafe) static var override: FreightDemandRules??
+}
+
 do {
+    SurveyDemand.override = try RouteSurveyOptions.demandArgument(CommandLine.arguments)
+    if let override = SurveyDemand.override, !CommandLine.arguments.contains("--routes") {
+        print(RouteSurveyOptions.describe(demand: override) + "; applies only to licensed careers")
+    }
     if CommandLine.arguments.contains("--supply") {
         try surveySupply()
         exit(0)

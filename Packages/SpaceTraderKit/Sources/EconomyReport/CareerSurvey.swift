@@ -699,7 +699,7 @@ func surveyRecommendations() throws {
 /// reconciler settle it. No synthetic cargo, refunds, or automatic rescues.
 func surveyStanding() throws {
     struct Clock: UnixWallClock { func nowUnixSeconds() -> Int64 { 14 * 86_400 } }
-    print("Origin\tWork\tPriority\tLegs\tNet\tService\tWallet change\tWaits\tDays\tOutcome")
+    print("Origin\tWork\tPriority\tLegs\tNet\tService\tWallet change\tWaits\tDays\tOutcome\tWhy it stopped")
     for origin in CaptainOrigin.allCases {
         let (career, _) = try launchCareer(origin: origin, seed: 31)
         guard let port = career.state.player.currentStation, let ship = career.state.player.boardedShip else {
@@ -726,7 +726,9 @@ func surveyStanding() throws {
                 let outcome = report.end?.kind.rawValue ?? "active"
                 print([origin.rawValue, work.rawValue, priority.rawValue, String(report.arrived), String(report.net),
                        String(report.serviceCost), String(report.cashChange), String(report.waits), String(days),
-                       outcome].joined(separator: "\t"))
+                       outcome, report.end.flatMap { end in
+                           end.kind == .stopped ? "\(result.player.currentStation?.rawValue ?? "in flight"): \(end.message)" : nil
+                       } ?? "-"].joined(separator: "\t"))
             }
         }
     }

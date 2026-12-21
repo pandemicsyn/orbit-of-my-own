@@ -189,6 +189,9 @@ public struct GameCatalog: Codable, Equatable, Sendable {
     /// Market pricing for public freight. Nil posts every lane at its
     /// catalog rate, as in fixtures and careers without a license.
     public package(set) var freightDemand: FreightDemandRules?
+    /// Every earlier edition of those rules a release has posted with, in
+    /// order. Saved and signed terms are checked against their own edition.
+    public package(set) var earlierFreightDemand: [FreightDemandRules] = []
 
     public init(
         commodities: [CommodityID: CommodityDefinition],

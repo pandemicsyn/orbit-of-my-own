@@ -382,7 +382,8 @@ struct CargoName: View {
 }
 
 /// Why a public buyer moved base pay when this job was posted. The terms
-/// are fixed once signed, so a receipt shows the same reasons as the board.
+/// are fixed once signed. A receipt keeps the causes and leaves out how
+/// later postings recover.
 struct MarketRateNotes: View {
     let offer: FreightOffer
     let catalog: GameCatalog
