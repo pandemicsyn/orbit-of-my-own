@@ -286,6 +286,14 @@ struct RouteRepairTests {
         game.catalog = catalog
         try game.coldLoad()
         #expect(game.state.orders.revision == stopped)
+        // On the shared plan: the landed leg settled here and is never
+        // flown again; the sale held at this berth with the spare aboard,
+        // and only the held leg is rebuilt as a stop for review.
+        let held = try #require(game.state.stoppedPlan(catalog: game.catalog, planner: planner))
+        #expect(held.landed?.journey.id == flight.id && held.heldAtBerth && held.stoppedStop == nil)
+        #expect(held.spare[machinery] == 1 && held.owed.isEmpty && held.completed == 1 && held.total == 2)
+        #expect(held.approved == [home] && !held.planMatches && held.itinerary == held.rebuilt)
+        #expect(held.rebuilt.origin == mars && held.rebuilt.ports == [mars, ceres] && held.rebuilt.stops[0].maximumSpend == 2_000)
 
         // Dock time passes the approved departure while the captain is away.
         try game.send(.advanceTime(to: home.departure.addingDays(3)))

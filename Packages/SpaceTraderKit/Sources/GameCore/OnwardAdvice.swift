@@ -235,9 +235,12 @@ public extension FreightDesk {
     /// Groups are kept only when their bags fit the hold left after the
     /// job's shortfall is loaded, by the launch's own baggage rule (strike
     /// gates and specialist bays included). Boarding times take turns. At
-    /// each time, every group is tried at a burn before the next burn, with
-    /// every spare-cargo choice in turn, so a later shift, a smaller group
-    /// or a kept hold is never starved by the first.
+    /// each time, every burn is tried in each round, spread across the
+    /// groups and sale choices and rotating, so every burn meets every group
+    /// and choice exactly once. One round per time covers every burn
+    /// (Express included); the first rounds reach every group and both
+    /// spare-cargo choices, so a fast profile, a later shift, a smaller
+    /// group or a kept hold is never starved by the first.
     internal func mixedTrials(for job: JobPreview, cabins: PassengerDesk, offer: PassengerOffer, ship: ShipState,
                              hull: ShipHullDefinition) -> [MixedTrial] {
         guard let port = state.player.currentStation else { return [] }
@@ -254,11 +257,31 @@ public extension FreightDesk {
         let lanes: [[MixedTrial]] = times.map { time in
             let room = loaded.passengerBaggageLimit(at: time, catalog: catalog)
             let groups = cabins.combinations(for: offer, at: time).filter { $0.baggage <= room }.prefix(3)
-            return burns.flatMap { burn in
-                groups.flatMap { booking in choices.map { MixedTrial(time: time, booking: booking, burn: burn, spare: $0) } }
+            let pairs = groups.flatMap { booking in choices.map { (booking, $0) } }
+            return Self.rotation(burns, pairs).map { burn, pair in
+                MixedTrial(time: time, booking: pair.0, burn: burn, spare: pair.1)
             }
         }
-        var order: [MixedTrial] = []
+        return Self.interleave(lanes)
+    }
+
+    /// Every burn with every item once, in rounds: each round tries every
+    /// burn, the burns spread evenly across the items, and each burn moves
+    /// to its next item the next round. One round covers every burn; the
+    /// first rounds cover every item.
+    internal static func rotation<Item>(_ burns: [BurnProfile], _ items: [Item]) -> [(BurnProfile, Item)] {
+        guard !items.isEmpty, !burns.isEmpty else { return [] }
+        let step = max(1, items.count / burns.count)
+        var order: [(BurnProfile, Item)] = []
+        for round in items.indices {
+            for (shift, burn) in burns.enumerated() { order.append((burn, items[(round + shift * step) % items.count])) }
+        }
+        return order
+    }
+
+    /// One from each lane in turn, until every lane is used up.
+    internal static func interleave<Item>(_ lanes: [[Item]]) -> [Item] {
+        var order: [Item] = []
         for index in 0..<(lanes.map(\.count).max() ?? 0) {
             for lane in lanes where index < lane.count { order.append(lane[index]) }
         }

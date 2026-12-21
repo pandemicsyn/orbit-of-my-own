@@ -241,6 +241,9 @@ struct PlanLeg: Equatable {
     let signedOnward: [CommodityID: Int]
     let issue: String?
     let waitsOnLimits: Bool
+    /// Only the authorized sale on arrival misses its floor. A hand flight
+    /// sells nothing, so the leg itself still flies.
+    let floorShort: Bool
 
     init(_ stop: ItineraryQuote.Stop) {
         let projection = stop.projection
@@ -266,6 +269,7 @@ struct PlanLeg: Equatable {
         signedOnward = stop.signedCargo
         issue = stop.issue?.message
         waitsOnLimits = stop.waitsOnLimits
+        floorShort = stop.onlySaleFloorFails
     }
 
     var flightSeconds: Int64? {
@@ -274,5 +278,7 @@ struct PlanLeg: Equatable {
     }
 
     /// Nothing stops the leg from flying as quoted.
-    var flies: Bool { issue == nil && net != nil && !waitsOnLimits }
+    /// A sale floor alone never grounds the leg: by hand nothing is sold,
+    /// and orders hold or stop on it as the stop's retry says.
+    var flies: Bool { net != nil && (floorShort || (issue == nil && !waitsOnLimits)) }
 }

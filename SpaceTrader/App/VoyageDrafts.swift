@@ -148,6 +148,24 @@ extension GameStore {
                                  response: leg.response)
         return saveVoyage(VoyageDraft(ship: ship, itinerary: VoyageItinerary(origin: port, stops: [stop]), revision: 0)).wasAccepted
     }
+
+    /// The route held at this berth after orders stopped, read against the
+    /// shared plan. Nil when nothing is held here.
+    func stoppedPlan() -> StoppedPlan? {
+        state.stoppedPlan(catalog: catalog, planner: transferPlanner)
+    }
+
+    /// Put the held route in the shared editor, every unflown leg and any
+    /// continuation, in order, with the same work and limits. A plan that
+    /// already carries those legs is opened as it is. A plan the captain
+    /// edited here after the stop is kept unless `restore` explicitly asks
+    /// for the held route in its place. Saving authorizes nothing.
+    @discardableResult
+    func reviewStoppedRoute(restore: Bool = false) -> CommandResult? {
+        guard let held = stoppedPlan(), !held.planMatches, restore || !held.planEdited else { return nil }
+        let revision = state.voyagePlan(for: held.ship)?.revision ?? 0
+        return send(.editVoyagePlan(held.rebuilt, ship: held.ship, revision: revision))
+    }
 }
 
 extension Dock {
@@ -253,6 +271,13 @@ struct PlanAuthorization: Equatable, Sendable {
         let scheduled: GameTime?
         /// A pinned leg's landing. One that moves with the clock lands as it flies.
         let arrival: GameTime?
+        /// Today's prices miss this leg's limits and its explicit retry
+        /// holds it: why, from the quote. Orders wait within the retry and
+        /// then stop for repair; nothing is bought, signed or sold early.
+        var holds: String? = nil
+        /// Only the sale on arrival falls short. Flown by hand nothing is
+        /// sold, so the leg flies and the spare cargo stays aboard.
+        var floorShort = false
 
         /// Free cargo the authorized sale would offer on arrival: the hold
         /// at departure, the goods bought, less the freight signed here.
@@ -321,13 +346,23 @@ extension GameStore {
             return .failure(CommandRejection(reason: .offerUnavailable, message: "\(party.planned.partyLabel): \(why)"))
         }
         let quote = review.quote
+        // A hand flight is checked as the engine flies it: no automatic
+        // sale on arrival, so a sale floor there never holds it. Its spend
+        // and buy limits, and every signed commitment, are checked as for
+        // orders. Orders are checked against the plan exactly as quoted.
+        let gate = kind == .fly ? state.handFlightQuote(draft.itinerary, catalog: catalog, planner: transferPlanner) : quote
         // A stop's own problem is named with its stop and port.
-        if let flagged = quote.stops.prefix(kind.legs).first(where: { $0.issue != nil }), let issue = flagged.issue {
+        if let flagged = gate.stops.prefix(kind.legs).first(where: { $0.issue != nil }), let issue = flagged.issue {
             return .failure(CommandRejection(reason: issue.reason, message: review.stopIssue(flagged.index, catalog) ?? issue.message))
         }
-        if let issue = quote.authorizationIssue(forFirst: kind.legs) { return .failure(issue) }
+        if let issue = gate.authorizationIssue(forFirst: kind.legs) { return .failure(issue) }
         let stops = Array(quote.stops.prefix(kind.legs))
-        if let refused = stops.first(where: { $0.limits?.issue != nil }), let issue = refused.limits?.issue {
+        // A strict limit refuses. An explicit, bounded retry on the stop is
+        // the captain's authorization to wait for prices within it: orders
+        // hold that departure, then stop for repair. A hand flight enforces
+        // its cap and ceilings at once, so it never flies on a held limit.
+        let held = kind == .fly ? Array(gate.stops.prefix(1)) : stops.filter { !$0.waitsOnLimits }
+        if let refused = held.first(where: { $0.limits?.issue != nil }), let issue = refused.limits?.issue {
             return .failure(CommandRejection(reason: issue.reason, message: review.stopIssue(refused.index, catalog) ?? issue.message))
         }
         if kind == .fly, stops.first?.departsNow != true {
@@ -351,7 +386,7 @@ extension GameStore {
             } ?? false)
             moving = follows
             landed = arrival
-            legs.append(PlanAuthorization.Leg(
+            var authorized = PlanAuthorization.Leg(
                 destination: leg.destination, burn: leg.burn,
                 jobs: ([leg.offer].compactMap { $0 } + leg.through).map(\.id),
                 offers: [leg.offer].compactMap { $0 } + leg.through,
@@ -364,7 +399,10 @@ extension GameStore {
                 fuelReserve: leg.fuelReserve, floor: limits.floor, spotProceeds: limits.spotProceeds,
                 freeBefore: free, signedBefore: signed, response: leg.response,
                 departsNow: stop.departsNow, scheduled: follows ? nil : leg.departure,
-                arrival: follows ? nil : arrival))
+                arrival: follows ? nil : arrival)
+            if kind != .fly, stop.waitsOnLimits { authorized.holds = limits.issue?.message }
+            authorized.floorShort = limits.onlyFloorFails
+            legs.append(authorized)
             free = stop.freeCargo
             signed = stop.signedCargo
             tank = stop.projection?.arrival.player.ownedShips[draft.ship]?.fuel

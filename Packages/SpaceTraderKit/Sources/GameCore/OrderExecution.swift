@@ -151,7 +151,7 @@ extension CoreLoopCommandHandler {
                     || legs[run.index...].contains(where: { !$0.through.isEmpty }) {
                     let ahead = [choice] + legs.dropFirst(run.index + 1)
                     let tail = run.followsPlan == true ? trial.continuation(after: ahead, ship: run.ship) : []
-                    _ = try checkPlan(ahead, continuation: tail, from: trial, catalog: catalog)
+                    try recheck(ahead, continuation: tail, from: trial, after: run.index, of: legs.count, catalog: catalog)
                 }
                 try dispatch(choice, ship: run.ship, in: &trial, catalog: catalog, enforceLimits: true)
                 guard let flight = trial.activeJourney,
@@ -197,6 +197,22 @@ extension CoreLoopCommandHandler {
             }
         }
         state.orders.stop(at: state.currentTime, "\(label) · \(reason) No departure charge.")
+    }
+
+    /// The launch's recheck of the legs still approved, as `checkPlan`. A
+    /// problem on a later leg is named with that leg and its port, so the
+    /// stop points at the leg that needs repair, not only the one waiting.
+    private func recheck(_ ahead: [ScheduledLeg], continuation tail: [ItineraryStop], from state: GameState,
+                         after index: Int, of total: Int, catalog: GameCatalog) throws {
+        let plan = walk(ahead.map(PlanStep.leg) + tail.map(PlanStep.stop), from: state, readyAt: nil, blocked: nil,
+                        lenientLimits: true, catalog: catalog)
+        guard let issue = plan.authorizationIssue(forFirst: ahead.count) else { return }
+        if let flagged = plan.stops.first(where: { $0.issue != nil }), flagged.issue == issue,
+           flagged.index > 0, flagged.index < ahead.count {
+            let port = catalog.stations[flagged.port]?.displayName ?? flagged.port.rawValue
+            throw CommandRejection(issue.reason, "Leg \(index + flagged.index + 1)/\(total) to \(port): \(issue.message)")
+        }
+        throw issue
     }
 
     /// The signed job is already paid on arrival. Waiting for a spot buyer

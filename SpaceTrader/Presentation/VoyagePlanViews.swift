@@ -58,6 +58,11 @@ struct VoyagePlanPanel: View {
             if review.elsewhere {
                 StalePlanNotice(store: store, review: review)
             }
+            // Orders stopped here: the reason, on the stop it belongs to.
+            if store.state.orders.revision != nil, let held = store.stoppedPlan(),
+               held.itinerary.origin == draft.origin, held.planMatches || held.planEdited {
+                StoppedPlanBanner(held: held, catalog: catalog)
+            }
             SignedCargoList(store: store, review: review)
             ForEach(Array(draft.stops.enumerated()), id: \.element.key) { index, stop in
                 if index > 0 || review.locked == 0 {
@@ -1076,5 +1081,32 @@ enum VoyageChoiceText {
         case .keep: return "Keeping"
         case .adoptBurn: return "Flying the request’s burn"
         }
+    }
+}
+
+
+/// Where held orders stopped, on the plan the captain is repairing: the
+/// berth itself when a landed leg's sale stopped them, otherwise stop 1.
+struct StoppedPlanBanner: View {
+    let held: StoppedPlan
+    let catalog: GameCatalog
+
+    var body: some View {
+        let place = held.heldAtBerth
+            ? "At this berth, \(catalog.portName(held.itinerary.origin)), after the landed leg settled"
+            : "Stop 1 · \(catalog.portName(held.itinerary.stops.first?.port ?? held.itinerary.origin))"
+        VStack(alignment: .leading, spacing: 3) {
+            Label("Orders stopped · \(place)", systemImage: "exclamationmark.octagon.fill")
+                .font(.callout.bold()).foregroundStyle(PortPalette.warning)
+            Text(held.reason).font(.caption).fixedSize(horizontal: false, vertical: true)
+            Text(held.planMatches
+                 ? "These are the held stops, with the same numbers, work and limits. Repair them here, then approve again. Nothing runs until you do."
+                 : "This plan has your edits since the stop. Approving it authorizes these stops, not the held route.")
+                .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(8)
+        .background(PortPalette.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(held.heldAtBerth ? "plan.stopped.berth" : "plan.stop.1.stopped")
     }
 }

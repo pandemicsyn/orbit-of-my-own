@@ -49,6 +49,15 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 try approve(instruction, ship: ship, in: &next, catalog: catalog)
                 return .scheduled
             case .cancelOrders:
+                // A route held for review after a stop has no authority.
+                // Setting it aside walks away from it: nothing is flown,
+                // bought, signed or sold, and the saved plan stays as it is.
+                if next.orders.active == nil, next.orders.revision != nil {
+                    next.orders.revision = nil
+                    next.orders.record(.cancelled, at: next.currentTime,
+                                       "Held route set aside. Nothing was flown, bought, signed or sold. The saved plan is unchanged.")
+                    return .ordersCancelled
+                }
                 guard next.orders.active != nil else {
                     throw CommandRejection(.invalidState, "There are no pending orders.")
                 }

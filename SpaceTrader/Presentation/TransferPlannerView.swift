@@ -697,7 +697,9 @@ struct TransferPlannerView: View {
     /// what it is paid on arrival, what stays signed aboard, and its net.
     @ViewBuilder private func legDetails(_ leg: PlanLeg, title: String) -> some View {
         InstrumentLabel(title, tone: PortPalette.keyLight)
-        if let issue = leg.issue {
+        if leg.floorShort {
+            caution("Today’s bids miss this stop’s sale floor. Flown by hand nothing is sold and the cargo stays aboard. Orders with a retry wait for better bids, then stop for your repair; without one they can’t be approved.")
+        } else if let issue = leg.issue {
             caution(issue)
         } else if leg.waitsOnLimits {
             caution("Today’s prices miss this leg’s limits. Approved orders would wait for better prices.")

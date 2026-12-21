@@ -267,6 +267,10 @@ public struct ItineraryQuote: Sendable {
         public var overspend: Int { max(0, spend - maximumSpend) }
         public var overCeiling: [Price] { purchases.filter { $0.lastUnitPrice > $0.unitCeiling } }
         public var floorShortfall: Int { floor.map { max(0, $0 - spotProceeds) } ?? 0 }
+        /// Only the authorized sale at the arrival falls short: every spend
+        /// and buy limit holds. A hand flight sells nothing automatically,
+        /// so this never stops the captain flying the leg.
+        public var onlyFloorFails: Bool { floorShortfall > 0 && overspend == 0 && overCeiling.isEmpty }
         /// The first limit today's prices break, if any.
         public var issue: CommandRejection? {
             if let price = overCeiling.first {
@@ -311,6 +315,13 @@ public struct ItineraryQuote: Sendable {
         /// The landing time even where the projection is withheld.
         public let plannedArrival: GameTime?
         public var arrival: GameTime? { projection?.flight.arrivesAt ?? plannedArrival }
+        /// The only thing wrong with this stop is its sale floor: flagged on
+        /// a strict stop, or held on a flexible one. Flown by hand, nothing
+        /// is sold, so the leg itself can fly.
+        public var onlySaleFloorFails: Bool {
+            guard let limits, limits.onlyFloorFails else { return false }
+            return issue == nil || issue == limits.issue
+        }
         public var departure: GameTime? { leg?.departure }
     }
 
@@ -405,6 +416,17 @@ public extension GameState {
     ) -> ItineraryQuote {
         CoreLoopCommandHandler(transferQuoting: planner.transferQuoting).quote(itinerary, from: self, catalog: catalog)
     }
+
+    /// What flying the first stop by hand is checked against: the same
+    /// quote with no automatic sale at that stop. A sale floor there is the
+    /// captain's at the berth; caps, ceilings, reserves and signed work
+    /// are checked as for orders.
+    func handFlightQuote(
+        _ itinerary: VoyageItinerary, catalog: GameCatalog,
+        planner: GameTransferPlanner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
+    ) -> ItineraryQuote {
+        CoreLoopCommandHandler(transferQuoting: planner.transferQuoting).handFlightQuote(itinerary, from: self, catalog: catalog)
+    }
 }
 
 extension CoreLoopCommandHandler {
@@ -417,6 +439,17 @@ extension CoreLoopCommandHandler {
         var port: StationID {
             switch self { case .leg(let leg): leg.destination; case .stop(let stop): stop.port }
         }
+    }
+
+    /// The plan as a hand flight of its first stop sees it: no sale on
+    /// arrival there, so the next departure is quoted from the hold as it
+    /// lands. Spend and buy limits stay exactly as authored.
+    func handFlightQuote(_ itinerary: VoyageItinerary, from state: GameState, catalog: GameCatalog) -> ItineraryQuote {
+        var manual = itinerary
+        if itinerary.stops.first?.minimumSpotProceeds != nil {
+            try? manual.update(at: 0) { $0.minimumSpotProceeds = nil }
+        }
+        return quote(manual, from: state, catalog: catalog)
     }
 
     func quote(_ itinerary: VoyageItinerary, from state: GameState, catalog: GameCatalog) -> ItineraryQuote {
@@ -503,15 +536,19 @@ extension CoreLoopCommandHandler {
             throw CommandRejection(.invalidState, "Orders are running for this ship. Cancel them to fly by hand.")
         }
         _ = try state.dockedShip(id, at: port)
-        let plan = quote(itinerary, from: state, catalog: catalog)
+        // Flown by hand, nothing is sold on arrival: a sale floor there is
+        // the captain's at the berth, never a reason to stay. Spend and buy
+        // limits hold exactly as for orders.
+        let plan = handFlightQuote(itinerary, from: state, catalog: catalog)
         if let issue = plan.authorizationIssue(forFirst: 1) { throw issue }
-        guard let first = plan.stops.first, let leg = first.leg, first.limits?.issue == nil else {
+        guard let first = plan.stops.first, var leg = first.leg, first.limits?.issue == nil else {
             throw plan.stops.first?.limits?.issue ?? CommandRejection(.invalidState, "Add a stop to fly.")
         }
         guard first.departsNow else {
             throw CommandRejection(.invalidState, "This stop is scheduled for \(leg.departure.dayStamp). Approve it as orders, or fly it when it is due.")
         }
-        try dispatch(leg, ship: id, in: &state, catalog: catalog, enforceLimits: true)
+        leg.minimumSpotProceeds = itinerary.stops.first?.minimumSpotProceeds
+        try dispatch(leg, ship: id, in: &state, catalog: catalog, enforceLimits: true, enforceFloor: false)
         guard let flight = state.activeJourney else { throw CommandRejection.arithmetic }
         state.markLaunched(flight, ship: id)
         return .departed(journey: flight.id, ship: id, destination: flight.destination,
@@ -599,7 +636,7 @@ extension GameTime {
 extension ItineraryStop {
     /// Whether an approved leg is this stop as authored: its port, burn
     /// and work. A route that only shares a destination is not.
-    func authored(_ leg: ScheduledLeg) -> Bool {
+    public func authored(_ leg: ScheduledLeg) -> Bool {
         port == leg.destination && burn == leg.burn && offer?.id == leg.offer?.id
             && cabin?.partyIDs == leg.cabin?.partyIDs && through.map(\.id) == leg.through.map(\.id)
     }

@@ -151,7 +151,7 @@ extension CoreLoopCommandHandler {
     @discardableResult
     func dispatch(
         _ leg: ScheduledLeg, ship id: ShipID, in state: inout GameState,
-        catalog: GameCatalog, enforceLimits: Bool
+        catalog: GameCatalog, enforceLimits: Bool, enforceFloor: Bool = true
     ) throws -> [OrderQuote] {
         guard state.currentTime == leg.departure, state.currentTime <= leg.latestDeparture else {
             throw CommandRejection(.deadlineMissed, "The approved departure window has passed.")
@@ -217,7 +217,9 @@ extension CoreLoopCommandHandler {
                 forecastSales: payload.forecastSales, keepExtras: true
             )
         }
-        if enforceLimits, let floor = leg.minimumSpotProceeds {
+        // A hand flight sells nothing on arrival: the captain decides at the
+        // berth, so a sale floor never holds the departure itself.
+        if enforceLimits, enforceFloor, let floor = leg.minimumSpotProceeds {
             let sales = flight.manifest.forecastSales.filter { $0.kind == .spot }
             let expected = sales.reduce(0) { $0 + $1.proceeds }
             // Signed freight for a later port is never part of the sale.

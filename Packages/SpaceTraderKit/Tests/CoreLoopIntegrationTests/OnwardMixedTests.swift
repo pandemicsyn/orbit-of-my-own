@@ -231,6 +231,72 @@ struct MixedSearchTests {
         #expect(seats.allSatisfy { $0.readyToBook })
     }
 
+    /// Three parties, two shifts, two sale choices and three burns make 36
+    /// trials for one job, over its budget of 16. Every burn, Express
+    /// included, is still tried at both shifts within that budget, and the
+    /// first rounds at each shift meet every group and both sale choices.
+    @Test func everyBurnIncludingExpressIsTriedWithinTheJobBudget() throws {
+        var game = try docked("hull.manta", at: mercury)
+        let posted = FreightDesk(state: game.state, catalog: game.catalog, planner: planner)
+        let lane = try #require(posted.jobs.first { $0.offer.lane.id.rawValue == "foundry-manifests" }).offer
+        // One spare unit of another good aboard, so both sale choices count.
+        let rules = try #require(game.catalog.stations[mercury]?.marketRules.keys)
+        let other = try #require(rules.sorted { $0.rawValue < $1.rawValue }.first { item in
+            item != lane.commodity && (try? game.state.pricing(at: mercury, for: item, catalog: game.catalog).ask) != nil
+        })
+        try game.send(.buy(commodity: other, quantity: 1, station: mercury, ship: game.ship))
+        let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner)
+        let job = try #require(desk.jobs.first { $0.offer.id == lane.id })
+        let (offer, order) = try trials(desk, job: job)
+        let burns = Set(order.map(\.burn)), groups = Set(order.map { "\($0.booking.partyIDs)" })
+        #expect(burns.count >= 3 && burns.contains(.express), "\(burns)")
+        #expect(Set(order.map(\.time)) == [game.now, offer.nextShift])
+        let budget = order.prefix(FreightDesk.mixedQuotesPerJob)
+        for time in [game.now, offer.nextShift] {
+            let here = budget.filter { $0.time == time }
+            #expect(Set(here.map(\.burn)) == burns, "Every burn at \(time.elapsedSeconds): \(here.map(\.burn))")
+            #expect(Set(here.map(\.spare)) == [.sell, .keep])
+            // One round at this time: every burn, each with another choice.
+            let round = order.filter { $0.time == time }.prefix(burns.count)
+            #expect(Set(round.map(\.burn)) == burns && Set(round.map(\.spare)) == [.sell, .keep])
+        }
+        print("mixed trials: \(order.count) for \(burns.count) burns, \(groups.count) groups")
+        // Each burn meets every group and choice exactly once: nothing repeats.
+        let keys = order.map { "\($0.time.elapsedSeconds) \($0.burn) \($0.booking.partyIDs) \($0.spare)" }
+        #expect(Set(keys).count == keys.count)
+        // The quoted plans at this budget include an Express departure.
+        let plans = desk.mixedLoads(using: [job])
+        #expect(plans.contains { $0.forecast.quote.burnProfile == .express })
+    }
+
+    /// The case the budget binds on: three parties, two shifts, two sale
+    /// choices and three burns are 36 trials for 16 quotes. Burn-major
+    /// order spent all 16 on Economy and Standard; every burn is now tried
+    /// at both shifts, and each burn meets every party and choice once.
+    @Test func sixteenQuotesReachExpressAcrossThreePartiesTwoShiftsAndTwoSaleChoices() {
+        let burns: [BurnProfile] = [.economy, .standard, .express]
+        let pairs = ["A", "B", "C"].flatMap { party in ["sell", "keep"].map { party + "/" + $0 } }
+        let lanes = ["now", "shift"].map { time in FreightDesk.rotation(burns, pairs).map { (time, $0.0, $0.1) } }
+        let order = FreightDesk.interleave(lanes)
+        #expect(order.count == 36)
+        let keys = order.map { "\($0.0) \($0.1) \($0.2)" }
+        #expect(Set(keys).count == 36, "Nothing repeats, nothing is skipped")
+        let budget = order.prefix(FreightDesk.mixedQuotesPerJob)
+        for time in ["now", "shift"] {
+            let here = budget.filter { $0.0 == time }
+            #expect(Set(here.map(\.1)) == Set(burns), "\(time): \(here.map(\.1))")
+            #expect(Set(here.map { $0.2.hasSuffix("keep") }) == [true, false])
+            #expect(Set(here.map { $0.2.prefix(1) }) == ["A", "B", "C"], "\(time): \(here.map(\.2))")
+            // Each burn alone meets every party and choice once.
+            for burn in burns {
+                #expect(Set(order.filter { $0.0 == time && $0.1 == burn }.map(\.2)) == Set(pairs))
+            }
+        }
+        // The old burn-major order for comparison: no Express in 16.
+        let old = FreightDesk.interleave(["now", "shift"].map { time in burns.flatMap { burn in pairs.map { (time, burn, $0) } } })
+        #expect(!old.prefix(FreightDesk.mixedQuotesPerJob).contains { $0.1 == .express })
+    }
+
     @Test func aStrikeGateKeepsCarryOnPartiesAndDropsCheckedBagsBeforeQuoting() throws {
         var manta = try docked("hull.manta", at: mercury)
         strike(&manta, at: mercury, days: 30)

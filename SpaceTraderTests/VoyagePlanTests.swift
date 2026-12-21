@@ -1572,3 +1572,112 @@ struct VoyagePlanTests {
         #expect(bar.fittingSize.height <= PlanAuthorizeBar.termsHeight + 200, "\(bar.fittingSize.height)")
     }
 }
+
+// MARK: Interrupted plans (roadmap P1 #5)
+
+extension VoyagePlanTests {
+    /// Ceres, world 31, Own Name: the Quiet coolant water and Rafi on
+    /// Express, the machinery kept as spare. Sell spare on arrival for at
+    /// least 250 cr and retry for 1 day, against today's lower bid. Orders
+    /// may be approved with a plain warning that the leg may not fly; by
+    /// hand it flies and sells nothing. Without the retry, orders are
+    /// refused on that stop. A strict cap the leg breaks refuses both.
+    @Test func aSaleFloorWithARetryIsApprovableAndAlwaysFliesByHand() throws {
+        let store = try career()
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        let rafi = try party(store, to: vesta, named: "Rafi Haddad")
+        try #require(store.editVoyage { try $0.updateFirst {
+            $0.cabin = rafi
+            $0.burn = .express
+            $0.minimumSpotProceeds = 250
+            $0.response = .flexible(days: 1)
+        } }.wasAccepted)
+        let review = try #require(store.voyageReview())
+        let first = try #require(review.quote.stops.first)
+        let bid = try #require(first.limits?.spotProceeds)
+        #expect(bid < 250 && first.onlySaleFloorFails && first.waitsOnLimits && first.issue == nil, "Bid \(bid) cr")
+        #expect(PlanLeg(first).flies, "Flight never shows Can’t fly for a sale floor alone")
+
+        let orders = try authorize(store, .approve(legs: 1))
+        #expect(orders.legs[0].holds?.contains("250 cr floor") == true && orders.legs[0].floorShort)
+        let warned = PlanTerms(orders, review: review, catalog: store.catalog).lines[0]
+        #expect(warned.contains("MAY NOT FLY") && warned.contains("for up to 1 day") && warned.contains("orders stop at"))
+        #expect(warned.contains("nothing is bought, signed, boarded or sold"))
+        let fly = try authorize(store, .fly)
+        #expect(fly.legs[0].holds == nil && fly.legs[0].floorShort)
+        let manual = PlanTerms(fly, review: review, catalog: store.catalog).lines[0]
+        #expect(manual.contains("flown by hand nothing is sold") && !manual.contains("MAY NOT FLY"))
+
+        // No retry: a strict order is refused on its stop; by hand it flies.
+        try #require(store.editVoyage { try $0.updateFirst { $0.response = nil } }.wasAccepted)
+        #expect(refusal(store, .approve(legs: 1))?.contains("250 cr floor") == true)
+        let strictFly = try authorize(store, .fly)
+
+        // A strict cap the leg breaks (664 against 639 in the report).
+        let spend = strictFly.legs[0].spend
+        let capped = store.editVoyage { try $0.updateFirst { $0.minimumSpotProceeds = nil; $0.maximumSpend = spend - 25 } }
+        try #require(capped.wasAccepted)
+        let over = "Cargo and fuel cost \(spend) cr, over your \(spend - 25) cr cap."
+        #expect(refusal(store, .approve(legs: 1))?.contains(over) == true)
+        #expect(refusal(store, .fly)?.contains(over) == true)
+
+        // Back to the retried floor, flown by hand: paid once, nothing sold.
+        try #require(store.editVoyage { try $0.updateFirst {
+            $0.maximumSpend = nil
+            $0.minimumSpotProceeds = 250
+            $0.response = .flexible(days: 1)
+        } }.wasAccepted)
+        try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
+        try land(store)
+        let receipt = try #require(store.state.ledger.latest)
+        #expect(receipt.contractPayment > 0 && receipt.passengerFare > 0 && !receipt.sales.contains { $0.kind == .spot })
+        #expect(store.state.player.boardedShip?.cargo[machinery] == 1)
+    }
+
+    /// The approved retry runs out: orders stop at Ceres with nothing
+    /// bought, signed or sold. The held route is the saved plan's own stop,
+    /// with its reason; only an explicit repair and a fresh approval of the
+    /// reviewed terms run it again.
+    @Test func aHeldRouteIsRepairedOnTheSharedPlanAndApprovedAfresh() throws {
+        let store = try career()
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        try #require(store.editVoyage { try $0.updateFirst { $0.minimumSpotProceeds = 250; $0.response = .flexible(days: 1) } }.wasAccepted)
+        let cash = store.state.player.credits
+        try #require(store.approvePlan(try authorize(store, .approve(legs: 1))).wasAccepted)
+        try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(3))).wasAccepted)
+        #expect(store.state.orders.active == nil && store.state.player.credits == cash)
+        let held = try #require(store.stoppedPlan())
+        #expect(held.planMatches && held.stoppedStop == 0 && held.reason.contains("250"))
+        #expect(store.reviewStoppedRoute() == nil, "The plan already carries the held stop: nothing to save")
+        let key = try #require(store.voyageDraft?.first?.key)
+        #expect(held.itinerary.stops.first?.key == key)
+        // Repair in the shared editor, then approve the reviewed terms.
+        try #require(store.editVoyage { try $0.updateFirst { $0.minimumSpotProceeds = nil } }.wasAccepted)
+        #expect(store.voyageDraft?.first?.key == key, "Same stop, repaired in place")
+        try #require(store.approvePlan(try authorize(store, .approve(legs: 1))).wasAccepted)
+        #expect(store.state.orders.revision == nil && store.stoppedPlan() == nil)
+    }
+
+    /// Nell to Mars with the Vesta water signed at Ceres, approved to
+    /// Vesta: each leg lists its pickup and its due freight with its state,
+    /// and a switched-off unit limit reads as none, never as a price.
+    @Test func activeRouteRowsListPickupsDueFreightAndLimitsAsSet() throws {
+        let store = try career()
+        let (job, _) = try gatePlan(store)
+        let catalog = store.catalog
+        try #require(store.approvePlan(try authorize(store, .approve(legs: 2))).wasAccepted)
+        let run = try #require(store.state.orders.active)
+        let work = store.state.routeWork(run)
+        #expect(work.map(\.leg) == [0, 1] && work.map(\.pickup) == [true, false] && work.allSatisfy { $0.offer.id == job.id })
+        #expect(work.allSatisfy { $0.state == .signed })
+        #expect(RouteWorkRows.label(.queued, pickup: true).contains("not signed yet"))
+        #expect(RouteWorkRows.label(.signed, pickup: false).hasPrefix("Signed"))
+        let open = PurchaseLimit(item: water, quantity: 6, unitCeiling: VoyageItinerary.maximumQuantity)
+        #expect(OrderLimitText.buy(open, catalog: catalog) == "Buy 6 × \(catalog.good(water)) · no unit limit")
+        #expect(!OrderLimitText.buy(open, catalog: catalog).contains("1,000,000,000"))
+        #expect(OrderLimitText.buy(PurchaseLimit(item: water, quantity: 6, unitCeiling: 30), catalog: catalog).contains("up to 30"))
+        #expect(OrderLimitText.cap(VoyageItinerary.maximumQuantity) == "No spending cap" && OrderLimitText.ceiling(12).hasPrefix("12"))
+    }
+}

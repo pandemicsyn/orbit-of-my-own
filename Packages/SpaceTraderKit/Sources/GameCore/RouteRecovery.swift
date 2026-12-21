@@ -344,7 +344,7 @@ public extension GameTransferPlanner {
     /// Every way the proposal differs from what was approved, leg by leg:
     /// route, timing, bookings, quantities and every authorized limit.
     /// `holds` is each leg's starting cargo where it is known.
-    private static func differences(_ approved: [ScheduledLeg], _ legs: [ScheduledLeg],
+    static func differences(_ approved: [ScheduledLeg], _ legs: [ScheduledLeg],
                                     projections: [LegProjection?], holds: [[CommodityID: Int]?]) -> [RouteChange] {
         var result: [RouteChange] = []
         for (index, pair) in zip(approved, legs).enumerated() {

@@ -17,6 +17,7 @@ struct OrderDesk: View {
     @State private var ticket: MarketTicket
     @State private var error: String?
     @State private var confirmCancel = false
+    @State private var confirmSetAside = false
     @State private var editingWatch: PriceWatch?
     @State private var revisedBuy: LimitOrder?
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -90,6 +91,13 @@ struct OrderDesk: View {
             Button("Keep orders", role: .cancel) {}
         } message: {
             Text(Self.cancelMessage(state, catalog))
+        }
+        .confirmationDialog("Set the held route aside?", isPresented: $confirmSetAside, titleVisibility: .visible) {
+            Button("Set aside", role: .destructive) { send(.cancelOrders) }
+                .accessibilityIdentifier("orders.setAside.confirm")
+            Button("Keep it for review", role: .cancel) {}
+        } message: {
+            Text("Nothing is flown, bought, signed or sold. The saved plan stays as it is, and signed freight aboard is still owed at its buyer.")
         }
     }
 
@@ -273,11 +281,12 @@ struct OrderDesk: View {
                         CommodityIcon(id: order.buy.item, size: 55)
                         Text("\(order.buy.quantity) × \(catalog.good(order.buy.item))").font(.headline)
                     }
-                    AccountLine("Unit limit", order.buy.unitCeiling.credits)
-                    AccountLine("Maximum spend", order.maximumSpend.credits)
+                    AccountLine("Unit limit", OrderLimitText.ceiling(order.buy.unitCeiling))
+                    AccountLine("Maximum spend", OrderLimitText.cap(order.maximumSpend))
                     AccountLine("Expires", GameTimeText.stamp(order.through))
                     Text("Buy the full quantity as soon as both limits are met, then pause.").orderHint()
                 case .route(let legs):
+                    let work = state.routeWork(active)
                     ForEach(Array(legs.enumerated()), id: \.offset) { index, approved in
                         let live = active.index == index
                         let leg = live ? (active.leg ?? approved) : approved
@@ -301,12 +310,18 @@ struct OrderDesk: View {
                                 CabinList(booking: cabin)
                                 Text("Connect by " + GameTimeText.stamp(cabin.dueAt)).orderHint()
                             }
-                            if let job = leg.offer { Text(job.lane.name).font(.callout.bold()) }
-                            ForEach(leg.purchases, id: \.item) { buy in
-                                Text("Buy \(buy.quantity) × \(catalog.good(buy.item)) up to \(buy.unitCeiling.credits) each").orderHint()
+                            if let job = leg.offer {
+                                Text(job.lane.name).font(.callout.bold())
+                                Text("Direct job · \(job.quantity) × \(catalog.good(job.commodity)) for \(catalog.portName(job.destination)) by \(GameTimeText.stamp(job.dueAt)) · signs at departure").orderHint()
                             }
-                            Text("\(leg.maximumSpend.credits) cap · \(leg.fuelReserve) fuel reserve").orderHint()
-                            if let floor = leg.minimumSpotProceeds { Text("Sell all extras for at least \(floor.credits)").orderHint() }
+                            RouteWorkRows(work: work.filter { $0.leg == index }, leg: index, origin: leg.origin, catalog: catalog)
+                            ForEach(leg.purchases, id: \.item) { buy in
+                                Text(OrderLimitText.buy(buy, catalog: catalog)).orderHint()
+                            }
+                            Text(OrderLimitText.cap(leg.maximumSpend) + " · \(leg.fuelReserve) fuel reserve").orderHint()
+                            if let floor = leg.minimumSpotProceeds {
+                                Text("Sell the spare cargo here for at least \(floor.credits) in all, or keep it aboard. Signed freight is never sold.").orderHint()
+                            }
                         }.opacity(index < active.index ? 0.65 : 1)
                         DockRule()
                     }
@@ -351,7 +366,9 @@ struct OrderDesk: View {
                 if let station = state.player.currentStation { AccountLine("Port", catalog.portName(station)) }
                 if state.isPaused { Text("The clock will stay paused until you press Resume.").orderHint() }
                 if !state.isTravelling, state.player.boardedShip != nil {
-                    if let stopped = state.orders.revision {
+                    if let held = store.stoppedPlan() {
+                        StoppedRouteCard(store: store, held: held, openPlan: { page = .route }, setAside: { confirmSetAside = true })
+                    } else if let stopped = state.orders.revision {
                         if let leg = stopped.leg {
                             Button("Review stopped leg") {
                                 store.reviewStoppedLeg(leg)
@@ -460,5 +477,195 @@ extension View {
     func orderHint() -> some View {
         font(.system(size: 14, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+
+/// Limits as the captain set them. "No unit limit" and "no spending cap"
+/// stand for the sentinel a switched-off limit stores, never a price.
+enum OrderLimitText {
+    static func ceiling(_ value: Int) -> String {
+        value >= VoyageItinerary.maximumQuantity ? "No unit limit" : value.credits + " each"
+    }
+
+    static func cap(_ value: Int) -> String {
+        value >= VoyageItinerary.maximumQuantity ? "No spending cap" : value.credits + " cap"
+    }
+
+    static func buy(_ buy: PurchaseLimit, catalog: GameCatalog) -> String {
+        let limit = buy.unitCeiling >= VoyageItinerary.maximumQuantity ? "no unit limit" : "up to \(buy.unitCeiling.credits) each"
+        return "Buy \(buy.quantity) × \(catalog.good(buy.item)) · \(limit)"
+    }
+}
+
+/// Signed freight on one approved leg: what it picks up at departure and
+/// what is due at its port, each with its own state. Queued work is not
+/// signed yet; a payment shown here is the buyer's, already in the log.
+struct RouteWorkRows: View {
+    let work: [RouteWork]
+    let leg: Int
+    let origin: StationID
+    let catalog: GameCatalog
+
+    var body: some View {
+        ForEach(Array(work.enumerated()), id: \.offset) { _, item in
+            let job = item.offer
+            let goods = "\(job.quantity) × \(catalog.good(job.commodity))"
+            let text = item.pickup
+                ? "Picks up at \(catalog.portName(origin)): \(job.lane.name) · \(goods) for \(catalog.portName(job.destination)) by \(GameTimeText.stamp(job.dueAt))"
+                : "Due here: \(job.lane.name) · \(goods) by \(GameTimeText.stamp(job.dueAt))"
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text).font(.callout.bold()).fixedSize(horizontal: false, vertical: true)
+                Text(Self.label(item.state, pickup: item.pickup))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Self.tone(item.state))
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("orders.leg.\(leg + 1).\(item.pickup ? "pickup" : "due").\(job.id)")
+        }
+    }
+
+    static func label(_ state: RouteWork.State, pickup: Bool) -> String {
+        switch state {
+        case .queued: pickup ? "Queued · signs when this leg departs, not signed yet" : "Queued · not signed yet"
+        case .signed: "Signed · aboard and owed"
+        case .delivered(let payment): "Delivered · buyer paid \(payment.credits)"
+        case .released: "Released · unpaid, no longer owed"
+        case .lapsed: "Expired · deadline passed, unpaid"
+        case .refused: "Refused by the buyer · unpaid"
+        }
+    }
+
+    static func tone(_ state: RouteWork.State) -> Color {
+        switch state {
+        case .queued: PortPalette.secondaryInk
+        case .signed: PortPalette.keyLight
+        case .delivered: PortPalette.instrumentBlue
+        case .released, .lapsed, .refused: PortPalette.warning
+        }
+    }
+}
+
+/// A route held for review at this berth, on the shared plan. The reason
+/// is shown on the stop it belongs to; a leg that landed here is never
+/// flown or paid again. Nothing runs until the captain approves the
+/// reviewed stops again, or sets the held route aside.
+struct StoppedRouteCard: View {
+    let store: GameStore
+    let held: StoppedPlan
+    let openPlan: () -> Void
+    let setAside: () -> Void
+
+    private var catalog: GameCatalog { store.catalog }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            InstrumentLabel("Held for review · \(held.completed) of \(held.total) legs flown", tone: PortPalette.warning)
+                .accessibilityIdentifier("orders.stopped")
+            Text(held.reason).font(.callout).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("orders.stopped.reason")
+            if let landed = held.landed {
+                Text("Leg \(held.completed) landed at \(catalog.portName(landed.journey.destination)) and settled: \(landed.deliveryPayment.credits) paid once. It is never flown or paid again.")
+                    .orderHint().accessibilityIdentifier("orders.stopped.landed")
+            }
+            if held.heldAtBerth {
+                Text("The sale here stopped the route, at this berth. Fix it here: sell by hand at the Market, keep the cargo, or change the next stop’s sale before approving again.")
+                    .orderHint().accessibilityIdentifier("orders.stopped.berth")
+            } else if let stop = held.itinerary.stops.first {
+                Text("Stopped at stop 1 · \(catalog.portName(held.itinerary.origin)) → \(catalog.portName(stop.port)). Nothing was bought, signed or sold for it.")
+                    .orderHint().accessibilityIdentifier("orders.stopped.stop")
+            }
+            if !held.spare.isEmpty {
+                Text("Spare aboard: \(Self.goods(held.spare, catalog)). It stays unless you sell it.")
+                    .orderHint().accessibilityIdentifier("orders.stopped.spare")
+            }
+            ForEach(held.owed, id: \.id) { lot in
+                Text("Still owed: \(lot.offer.lane.name) at \(catalog.portName(lot.destination)) by \(GameTimeText.stamp(lot.dueAt)).")
+                    .orderHint().accessibilityIdentifier("orders.stopped.owed.\(lot.id.rawValue)")
+            }
+            if let index = held.blockedStop, let stop = held.quote.stops[safe: index] {
+                let why = stop.issue?.message ?? stop.limits?.issue?.message ?? "Waits for prices within your limits."
+                Label("Stop \(index + 1) · \(catalog.portName(stop.port)): \(why)", systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("orders.stopped.blocked")
+            }
+            if !held.changes.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(held.planMatches || !held.planEdited ? "Since approval" : "Your plan differs from the held route").font(.caption.bold())
+                    ForEach(Array(held.changes.enumerated()), id: \.offset) { _, change in
+                        Text(Self.text(change, catalog)).font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine).accessibilityIdentifier("orders.stopped.changes")
+            }
+            if let away = held.walkAway {
+                Label(away, systemImage: "figure.walk.departure")
+                    .font(.callout.bold()).foregroundStyle(PortPalette.brass).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("orders.stopped.walkAway")
+            }
+            if held.planMatches || held.planEdited {
+                Button(held.planMatches ? "Review stopped route in plan" : "Review your plan") { openPlan() }
+                    .buttonStyle(StationKeyStyle(primary: held.walkAway == nil)).accessibilityIdentifier("orders.revise")
+            } else {
+                Button("Rebuild stopped route in plan") {
+                    if store.reviewStoppedRoute()?.wasAccepted ?? false { openPlan() }
+                }
+                .buttonStyle(StationKeyStyle(primary: held.walkAway == nil)).accessibilityIdentifier("orders.revise")
+            }
+            if held.planEdited {
+                Button("Restore the held route in place of your plan") {
+                    if store.reviewStoppedRoute(restore: true)?.wasAccepted ?? false { openPlan() }
+                }
+                .buttonStyle(StationKeyStyle()).accessibilityIdentifier("orders.restore")
+            }
+            Text("Nothing runs until you approve the reviewed stops again. Approval rechecks today’s terms, caps and floors.")
+                .orderHint()
+            Button("Set held route aside") { setAside() }
+                .buttonStyle(StationKeyStyle(primary: held.walkAway != nil)).accessibilityIdentifier("orders.setAside")
+        }
+    }
+
+    static func goods(_ items: [CommodityID: Int], _ catalog: GameCatalog) -> String {
+        items.sorted { $0.key.rawValue < $1.key.rawValue }
+            .map { "\($0.value) × \(catalog.good($0.key))" }.joined(separator: ", ")
+    }
+
+    /// One difference from the approved legs, on its plan stop.
+    static func text(_ change: RouteChange, _ catalog: GameCatalog) -> String {
+        let leg = "Stop \(change.leg + 1)"
+        return switch change.kind {
+        case .departureMoved(let from, let to):
+            "\(leg) leaves \(GameTimeText.stamp(to)), approved \(GameTimeText.stamp(from))."
+        case .windowPassed(let latest, _):
+            "\(leg) was approved to leave by \(GameTimeText.stamp(latest)). That window has passed."
+        case .windowChanged(let from, let to):
+            "\(leg) latest departure \(GameTimeText.stamp(to)), approved \(GameTimeText.stamp(from))."
+        case .termsChanged(let from, let to):
+            "\(leg) job revised · pays \(to.payout(at: to.dueAt).credits) by \(GameTimeText.stamp(to.dueAt)). Was \(from.payout(at: from.dueAt).credits) by \(GameTimeText.stamp(from.dueAt))."
+        case .jobWithdrawn(let name): "\(leg) · \(name) was withdrawn."
+        case .jobLapsed(let name): "\(leg) · \(name) can no longer be signed and delivered on time."
+        case .jobBlocked(let name, let reason): "\(leg) · \(name) can’t be carried as set. \(reason)"
+        case .jobReleased(let name): "\(leg) · \(name) is no longer on this stop."
+        case .purchaseKept(let item, let quantity, _): "\(leg) still buys \(quantity) × \(catalog.good(item))."
+        case .capChanged(let from, let to): "\(leg) spend limit \(OrderLimitText.cap(to)), approved \(OrderLimitText.cap(from))."
+        case .ceilingChanged(let item, let from, let to):
+            "\(leg) \(catalog.good(item)) unit limit \(to.map(OrderLimitText.ceiling) ?? "none"), approved \(from.map(OrderLimitText.ceiling) ?? "none")."
+        case .floorChanged(let from, let to):
+            "\(leg) spare cargo: \(to.map { "sell ≥ \($0.credits)" } ?? "keep aboard"), approved \(from.map { "sell ≥ \($0.credits)" } ?? "keep aboard")."
+        case .reserveChanged(let from, let to): "\(leg) fuel reserve \(to), approved \(from)."
+        case .burnChanged(let from, let to): "\(leg) burn \(to.rawValue.capitalized), approved \(from.rawValue.capitalized)."
+        case .responseChanged: "\(leg) response to failed limits differs from the approval."
+        case .originChanged(let from, let to): "\(leg) leaves from \(catalog.portName(to)) instead of \(catalog.portName(from))."
+        case .jobAdded(let name): "\(leg) · adds \(name)."
+        case .cabinUnavailable: "\(leg) passengers can no longer board."
+        case .cabinChanged: "\(leg) passengers differ from the approved booking."
+        case .buyQuoteMoved(let item, let quoted, let approved):
+            "\(leg) \(catalog.good(item)) last unit now \(quoted.credits) · approved up to \(OrderLimitText.ceiling(approved))."
+        case .purchaseChanged(let item, let from, let to): "\(leg) buys \(to) × \(catalog.good(item)), approved \(from)."
+        case .rerouted(let from, let to): "\(leg) goes to \(catalog.portName(to)) instead of \(catalog.portName(from))."
+        case .legsDropped(let count): "\(count) approved \(count == 1 ? "stop is" : "stops are") no longer on the plan."
+        case .cargoAboard(let held): "Aboard: \(goods(held, catalog))."
+        }
     }
 }
