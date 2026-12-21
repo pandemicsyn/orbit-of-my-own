@@ -1643,6 +1643,62 @@ extension SpaceTraderTests {
     }
 
     @Test @MainActor
+    func marketRateReasonsStayShortAndFitNarrowAndWideColumns() throws {
+        var scenario = GameContent.newCareer
+        scenario.initialState.worldSeed = 31
+        let store = GameStore(scenario: scenario, repository: nil, clock: FixedClock(now: 200))
+        let license = try #require(store.catalog.registry?.draft())
+        try #require(store.send(.signLicense(license)).wasAccepted)
+        let posted = try #require(store.state.board.offers.first {
+            $0.demand == nil && $0.commission == nil && $0.eventID == nil && !$0.lane.isSpecialist
+        })
+        let ends = ["elapsedSeconds": store.state.currentTime.addingDays(90).elapsedSeconds]
+        let samples: [[String: Any]] = [
+            ["edition": 1, "percent": -22, "supplyMilli": 1_000, "supplyPercent": -8, "routeMilli": 2_000,
+             "routePercent": -14, "seasonPercent": 0],
+            ["edition": 1, "percent": 25, "supplyMilli": 0, "supplyPercent": 0, "routeMilli": 0, "routePercent": 0,
+             "season": "carrierShortage", "seasonPercent": 25, "seasonEnds": ends],
+            ["edition": 1, "percent": -32, "supplyMilli": 4_000, "supplyPercent": -40, "routeMilli": 5_000,
+             "routePercent": -40, "seasonPercent": 0],
+        ]
+        // A change that rounds to no credits stays neutral.
+        var small = try JSONSerialization.jsonObject(with: JSONEncoder().encode(posted)) as! [String: Any]
+        small["basePayment"] = 40
+        small["demand"] = ["edition": 1, "percent": -1, "supplyMilli": 100, "supplyPercent": -1, "routeMilli": 0,
+                           "routePercent": 0, "seasonPercent": 0]
+        let rounded = try JSONDecoder().decode(FreightOffer.self, from: JSONSerialization.data(withJSONObject: small))
+        #expect(rounded.demandAdjustment == 0 && rounded.demandTone == PortPalette.secondaryInk)
+        for (index, demand) in samples.enumerated() {
+            var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(posted)) as! [String: Any]
+            json["demand"] = demand
+            let offer = try JSONDecoder().decode(FreightOffer.self, from: JSONSerialization.data(withJSONObject: json))
+            let title = try #require(offer.demandTitle)
+            // Two causes read as the market; a lone shortage keeps its name.
+            #expect(title == ["Market −22%", "Carrier shortage +25%", "Market −32%"][index])
+            let reasons = offer.demandReasons(in: store.catalog, port: store.catalog.portName)
+            #expect(!reasons.isEmpty && reasons.allSatisfy { $0.text.count <= 64 && !$0.detail.isEmpty })
+            #expect(!reasons.contains { $0.text.contains("Limited to") || $0.text.contains("full rate") })
+            if index == 1 { #expect(reasons.map(\.text).first?.hasPrefix("Carrier shortage at ") == true) }
+            if index == 2 { #expect(reasons.last?.text.hasPrefix("Maximum discount 32% · ") == true) }
+            #expect(offer.demandTone == (offer.demandAdjustment > 0 ? PortPalette.good : PortPalette.warning))
+            for settled in [false, true] {
+                var heights: [Int] = []
+                for width in [280, 560, 1_100] {
+                    let notes = MarketRateNotes(offer: offer, catalog: store.catalog, settled: settled)
+                        .padding(12).frame(width: CGFloat(width), alignment: .leading)
+                        .foregroundStyle(PortPalette.ink).background(PortPalette.deepSteel)
+                        .environment(\.colorScheme, .dark)
+                    let image = try #require(ImageRenderer(content: notes).cgImage)
+                    #expect(image.width == width)
+                    heights.append(image.height)
+                }
+                // Short lines wrap on a narrow column but never become a wall.
+                #expect(heights[0] < 190 && heights[2] <= heights[0], "\(heights)")
+            }
+        }
+    }
+
+    @Test @MainActor
     func unansweredMailUsesTheSameCutoffOnATapOrBackgroundReturn() throws {
         let initial = try firstWire()
         let clock = FixedClock(now: 200)

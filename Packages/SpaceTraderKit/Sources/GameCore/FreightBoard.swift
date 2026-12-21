@@ -118,7 +118,15 @@ public struct FreightOffer: Codable, Equatable, Sendable, Identifiable {
     public let commission: CaptainCommission?
     public let premiums: [FreightPremium]
     public let rateBonus: Int
+    /// Present when the buyer's market moved base pay at posting. Absent
+    /// on catalog-rate work and on offers saved before market pricing.
+    public let demand: FreightDemand?
     let basePayment: Int
+    /// The signed credits the market added to or took from base pay.
+    public var demandAdjustment: Int { Self.adjustment(basePayment, fare: lane.passenger?.fare ?? 0, demand: demand) ?? 0 }
+    /// The catalog base pay the market adjusted: the freight portion,
+    /// before trade premiums and bonuses.
+    public var marketBasePay: Int { basePayment - (lane.passenger?.fare ?? 0) }
     public var id: String {
         let issuer = eventID.map { "event.\($0)" } ?? commission.map { "private.\($0.rawValue)" } ?? "board"
         return "\(issuer):\(lane.id.rawValue):\(postedAt.elapsedSeconds)"
@@ -128,15 +136,25 @@ public struct FreightOffer: Codable, Equatable, Sendable, Identifiable {
     public var commodity: CommodityID { lane.commodity }
     public var quantity: Int { lane.quantity }
 
+    /// Truncates toward zero, like the trade premiums.
+    private static func adjustment(_ payment: Int, fare: Int, demand: FreightDemand?) -> Int? {
+        guard let demand else { return 0 }
+        return Int(exactly: (Int128(payment) - Int128(fare)) * Int128(demand.percent) / 100)
+    }
+
     init?(lane: FreightLane, time: GameTime, eventID: String? = nil,
-          commission: CaptainCommission? = nil, premiums: [FreightPremium] = []) {
+          commission: CaptainCommission? = nil, premiums: [FreightPremium] = [], demand: FreightDemand? = nil) {
         guard lane.passenger.map({ $0.valid(for: lane.payment) }) ?? true,
-              lane.requiredCapabilities.contains(.passengerBerth) == (lane.passenger != nil) else { return nil }
+              lane.requiredCapabilities.contains(.passengerBerth) == (lane.passenger != nil),
+              demand.map({ $0.isWellFormed && eventID == nil && commission == nil }) ?? true else { return nil }
         // Trade premiums apply only to the freight portion of a combined job.
         let freight = lane.payment - (lane.passenger?.fare ?? 0)
         let percent = premiums.reduce(0) { $0 + $1.percent }
         guard let rateBonus = Int(exactly: Int128(freight) * Int128(percent) / 100),
-              let amount = Int(exactly: Int128(lane.payment) + Int128(rateBonus)) else { return nil }
+              let market = Self.adjustment(lane.payment, fare: lane.passenger?.fare ?? 0, demand: demand),
+              let amount = Int(exactly: Int128(lane.payment) + Int128(rateBonus) + Int128(market)),
+              amount > (lane.passenger?.fare ?? 0) else { return nil }
+        self.demand = demand
         basePayment = lane.payment
         var lane = lane
         lane.payment = amount
@@ -184,7 +202,7 @@ public struct FreightOffer: Codable, Equatable, Sendable, Identifiable {
         guard eventID == nil || commission == nil, postedAt >= .zero,
               Set(premiums).count == premiums.count else { return false }
         return Self(lane: originalLane, time: postedAt, eventID: eventID,
-                    commission: commission, premiums: premiums) == self
+                    commission: commission, premiums: premiums, demand: demand) == self
     }
 
     public func isOpen(at time: GameTime) -> Bool { postedAt <= time && time <= acceptUntil }
@@ -243,7 +261,8 @@ public struct FreightBoard: Codable, Equatable, Sendable {
             guard !state.withdrawn(lane, catalog: catalog) else { continue }
             let premiums = catalog.registry.map { state.premiums(for: lane, registry: $0) } ?? []
             guard !state.liveEvents.contains(where: { $0.suspends(lane, at: state.currentTime) }),
-                  let offer = FreightOffer(lane: lane, time: state.currentTime, premiums: premiums) else { continue }
+                  let offer = FreightOffer(lane: lane, time: state.currentTime, premiums: premiums,
+                                           demand: state.freightDemand(for: lane, catalog: catalog)) else { continue }
             if catalog.construction(for: lane) != nil {
                 board.offers.append(offer)
                 continue

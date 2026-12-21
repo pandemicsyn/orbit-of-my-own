@@ -363,6 +363,7 @@ struct StoppedPlanTests {
         let signed = try #require(game.state.consignments.first)
         // In flight, the return job's posted terms change.
         let lane = try #require(game.catalog.freightLanes.firstIndex { $0.id == later.lane.id })
+        let was = game.catalog.freightLanes[lane].payment
         game.catalog.freightLanes[lane].payment += 7
         try game.land()
         #expect(game.state.orders.active == nil && game.state.orders.latest?.kind == .stopped)
@@ -380,6 +381,12 @@ struct StoppedPlanTests {
         // Repair in place: the live posting, shown as changed terms on its
         // own stop (never as withdrawn), and chosen explicitly.
         let live = try #require(held.quote.stops[0].postedOnArrival.first { $0.id == later.id })
+        // The plan's own water delivery at Vesta leaves this buyer's route
+        // 8% busier, so both postings carry the same market share of their
+        // own base. Here truncation happens to keep the change at +7.
+        let pay = expectRepost(later, live, catalogWas: was, catalogIs: was + 7)
+        let amounts: [Int] = [pay.old.base, pay.old.total, pay.new.base, pay.new.total]
+        #expect(amounts == [1_430, 1_316, 1_437, 1_323], "\(pay)")
         #expect(live.lane.payment == later.lane.payment + 7)
         #expect(held.requotes == [StoppedPlan.Requote(stop: 1, key: held.itinerary.stops[1].key, old: later, new: live)])
         #expect(held.changes.contains(RouteChange(leg: 1, kind: .termsChanged(from: later, to: live))))
@@ -439,6 +446,7 @@ struct StoppedPlanTests {
         try game.send(.approveVoyagePlan(ship: game.ship, legs: 3, revision: game.revision))
         let signed = try #require(game.state.consignments.first)
         let lane = try #require(game.catalog.freightLanes.firstIndex { $0.id == later.lane.id })
+        let was = game.catalog.freightLanes[lane].payment
         game.catalog.freightLanes[lane].payment -= 114
         try game.land()
         #expect(game.state.orders.latest?.kind == .stopped && game.state.player.currentStation == mars)
@@ -448,7 +456,15 @@ struct StoppedPlanTests {
         let live = try #require(requote.new, "Still posted at Vesta: re-quoted, never withdrawn")
         #expect(held.requotes.count == 1 && requote.stop == 1 && requote.old == later && requote.id == "\(requote.key):\(later.id)")
         #expect(!held.requotes.contains { $0.old.id == signed.offer.id }, "Signed freight is never requoted")
-        #expect(live.lane.payment == later.lane.payment - 114 && live.lane.id == later.lane.id)
+        #expect(live.lane.id == later.lane.id)
+        // Same lane, posting and market (8% off after the plan's own water
+        // at Vesta). The raw base drops 114 and the market share of it
+        // drops too, truncated: 1,316 → 1,211, not 1,202.
+        let pay = expectRepost(later, live, catalogWas: was, catalogIs: was - 114)
+        let amounts: [Int] = [pay.old.base, pay.old.total, pay.new.base, pay.new.total]
+        #expect(amounts == [1_430, 1_316, 1_316, 1_211], "\(pay)")
+        let projected = held.quote.stops[0].postedOnArrival.first(where: { $0.id == later.id })
+        #expect(projected == live, "Read from the projected Vesta board")
         // No placeholder caps: an unpriced stop that follows the quote has
         // no cap to change; nothing paid is described for a departure stop.
         #expect(!held.changes.contains { if case .capChanged = $0.kind { true } else { false } }, "\(held.changes)")

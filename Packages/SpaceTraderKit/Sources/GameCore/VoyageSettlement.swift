@@ -45,6 +45,13 @@ extension GameState {
                 try captain?.delivered(item.offer, at: currentTime, repaired: false, registry: registry)
             }
         }
+        // Each paid public consignment is one load for its own buyer. The
+        // crossing is one run per posted pair of ports, however many
+        // postings it carried. Through freight counts only here, at its
+        // buyer: a layover, refusal, lapse or release records nothing.
+        let paid = (arrival.delivered.map { [$0] } ?? []).filter { $0.payout(at: journey.arrivesAt) > 0 } +
+            arrival.deliveredThrough.filter { $0.sale.proceeds > 0 }.map(\.job.offer)
+        recordPublicDeliveries(paid, catalog: catalog)
         try ledger.recordJobs(receipt)
         try ledger.recordPassengers(receipt)
         player.credits = try checkedCredits(Int128(player.credits) + Int128(receipt.deliveryPayment))

@@ -45,6 +45,7 @@ swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --netw
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --recommendations
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --supply
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --standing
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --routes
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression --track freight --worlds 3
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --progression --track gas --worlds 3
@@ -52,21 +53,30 @@ swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --prog
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --outer
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --collection
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --earnings
+swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --earnings --licensed
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --passengers
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --shipyards
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --builders
 swift run -c release --package-path Packages/SpaceTraderKit EconomyReport --settlements
 ```
 
-Use [`--recommendations`](ECONOMY_PLAN.md#comparing-the-next-loads) to test the first card across all six backgrounds. The optional `--priority` takes `balanced`, `daily`, `perTrip` or `spot`. Add `--immediate` to exclude waits. Track the number of nonpositive trips and compare realized earnings with the forecast. The probe deliberately takes the top card even during a shortage.
+Use [`--recommendations`](ECONOMY_PLAN.md#comparing-the-next-loads) to test the first card across all six backgrounds. The optional `--priority` takes `balanced`, `daily`, `perTrip` or `spot`. Add `--immediate` to exclude waits. A dock where nothing leaves now, though work waits for a window, ends that career: the footer counts completed and stopped careers and gives each stop's port and reason. A missing ship, a desk with no work at all, a refused command, a missed arrival or a missing receipt still fails the report. The mode column names each part of a load, such as `freight+spot`. Track the number of nonpositive trips and compare realized earnings with the forecast. The probe deliberately takes the top card even during a shortage.
 
 The [career report](SHIP_PROGRESSION.md) starts with an issued license and plays through real dealer visits. Add `--worlds 10` to `--progression` for all six backgrounds, seven strategies and seeds 1–10. To replay one world, use `--worlds 1 --first-seed 7`. To run one strategy, pass `--track` with `freight`, `gas`, `passenger`, `used`, `single`, `stock` or `courier`. The courier comparison stops at the Caravel. The gas career trades up through the Narwhal to the Leviathan. The passenger career keeps the Tern and Manta and buys a Leviathan outright. Expect a longer run for the full set.
 
 Each row includes trips and game days since the previous purchase, lifetime paid trips and cash after trade-in. The last three columns measure cumulative hours since license signing. Compare travel at ×1, travel with a mix of speeds, and mixed travel with 15 seconds per stop for decisions. These are estimates based on the simulated legs. The report never reads captain saves or changes the game clock. A Wire bulletin between launch and arrival can change what a spot buyer pays.
 
+Use `--routes` to repeat the beta 22 [route diversity survey](ECONOMY_PLAN.md#competing-for-public-freight): six backgrounds, worlds 1, 17, 31 and 104, and three priorities, each flying 12 open-routing standing legs from Ceres. It first prints the rules and line limits in use, and every run that ends early names the port and the standing report's reason. `--trips 40` checks a longer run and `--line ceres,vesta` a fixed two-port line from Ceres. `--menu` prints the best load to every port at each stop. `Alt (est.)` estimates, from a copy of each landing, how many other ports offered a load scoring at least 80% of the chosen one; `n/a` counts departures that copy could not compare.
+
+On the reference build, `--routes` completes all 864 legs, with 8 of 72 runs staying on Ceres–Vesta (56 at `--demand off`), 3.82 ports per run and 1,133,359 cr net. `--routes --line ceres,vesta` nets 799,703 cr, against 969,888 at catalog rates. Over `--trips 40`, all 2,880 legs complete. With `--no-alternatives`, the world sets 2,6,11,19,44,79,140,211,298,650 and 41,99,113,237,351,819,1087,2026,17922,76329 leave 28 and 32 of 180 runs on Ceres–Vesta.
+
+`--demand off` posts catalog freight rates for a before-and-after comparison, and `--demand routePercent=6,...` replaces named values. Separate `field=value` items with single commas; an empty item stops the report. Both apply only to surveys that sign a licensed career, except `--settlements`, whose visits start from a shipped warm-up career. The default report takes `--demand`, `--track` and `--worlds` only with `--ships`. Every option must be known, given once and read by the chosen survey, and its value is checked before any run. A malformed list, an unknown port, track, hull, field or out-of-range value, or an option the survey ignores stops the report.
+
 Use `--outer` to compare full holds to Neptune and paired carrier services from Titan and Neptune. `--collection` plays through a single signed career, qualifies for all three endorsements, purchases every model, reloads an approved crossing and checks the other fourteen ships stayed parked. Both reports use throwaway careers.
 
-The `--earnings` survey flies 100 consecutive legs on every hull, stock and fitted, in nine worlds. Use `--earnings --hull hull.leviathan` to check one model. It reports net per trip and per game day, counts break-even and losing trips, and fails if any run cannot continue or ends without a profit.
+The `--earnings` laboratory flies 100 consecutive legs on every hull, stock and fitted, in nine worlds. It uses the unlicensed starter catalog, so freight always pays catalog rates. Use `--earnings --hull hull.leviathan` to check one model. It reports net per trip and per game day, counts break-even and losing trips, and fails if any run cannot continue or ends without a profit.
+
+`--earnings --licensed` makes the same comparison for a signed captain in the playable catalog. Each hull, stock and fitted, starts at a dealer with 20,000 cr and flies the desk's choices twice from the same start, at catalog and at live market rates. The defaults are 30 legs in worlds 1–5; set them with `--legs` and `--worlds`. The report gives median net per leg and per day for both, losing legs, runs with nothing to fly, and how many signed contracts the market priced. With an even number of worlds, a median is the mean of the two middle runs. In the default run every leg completes in both modes with no losing leg; the Leviathan earns 17% more per day at live rates and the Pipit 18–22% less. `--demand` replaces the live rules; `--demand off` is refused, since the survey already runs at catalog rates. It fails if a catalog-rate run signs market terms or if no live run signs market-adjusted work.
 
 The `--passengers` survey flies 24 dates per licensed direction with returns, compares both passenger hulls with stock cargo and courier ships, and runs 3,600 continuous passenger flights. Nine more careers start on the Pipit and buy both passenger hulls with earned credits. Test the [return and progression figures](SHIP_PROGRESSION.md#passenger-service) after fare or drive changes.
 
@@ -210,6 +220,14 @@ Use a disposable **Under My Own Name** career. World 31 starts at Ceres on day 1
 5. Try reversing and deleting stops, returning to the departure port and moving a departure past a deadline. Newly inserted stops should authorize no work or sale. A broken connection should identify the stop, preserve later instructions and leave cash alone. Return to the feasible route and try a fuel reserve that would overflow the tank. Test the exact signing cutoff and the next second. No failed launch should spend credits.
 6. Pause, save and relaunch an older career mid-flight and one with approved work pending. Check the installation’s content, clock, hull, inventory and orders before unpausing. Cross an intermediate arrival while offline. Verify the delivery and fare against the same run advanced one leg at a time. Repeat on a second hull and in another career. Their drafts should stay separate.
 7. For a six-stop check, plan the Vesta job with Rafi on Express. Continue after Vesta to Ceres, Vesta, Ceres, Vesta and Ceres with no extra work or sale. Open the flight and order details at 1140 × 780. Check that every stop count is legible, then approve all six legs. In the original reference run, two fuel purchases cost 238 cr in total. Compare the captain’s work history, receipts, fuel and balance with a manual run saved and reloaded after each landing. Both should reach Ceres on day 115 with 3,485 cr and one machinery, with just one paid crossing.
+
+8. Market terms: deliver **Gauge House · Cooling loop** by way of Mars as in step 4, then return straight to Ceres with no job or passengers. The Mars receipt shows no market line. The next posting for that buyer names one recent load at Quiet Works and one Ceres–Vesta run, never a Mars run. Save, quit and resume before landing at Vesta: the signed payment must not change.
+
+The [through freight market tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ThroughFreightMarketTests.swift) check one load per paid job, one run per crossing, nothing at a stop or for unpaid work, and signed terms across a rebalance or withdrawn lane.
+
+```sh
+swift test --package-path Packages/SpaceTraderKit --filter 'ThroughFreightMarketTests|ThroughFreightTests|FreightDemandTests'
+```
 
 ## Return loads and interrupted orders
 

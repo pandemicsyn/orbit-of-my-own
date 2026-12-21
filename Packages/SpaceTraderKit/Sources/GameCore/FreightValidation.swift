@@ -4,6 +4,7 @@ public extension GameCatalog {
     /// A single namespace covers standing, customer and Wire work. Validate
     /// the assembled catalog, including lanes that are not currently posted.
     func validateFreight() throws {
+        try validateFreightDemand()
         try passengerNetwork?.validate(in: self)
         try validateIndustries()
         try validateWorkshops()
@@ -120,7 +121,7 @@ extension GameState {
         }
         let rates = offer.commission == nil && offer.eventID == nil
             ? catalog.registry.map { premiums(for: offer.originalLane, registry: $0) } ?? [] : []
-        guard offer.premiums == rates else { throw invalid }
+        guard offer.premiums == rates, checkMarketTerms(offer, catalog: catalog) else { throw invalid }
     }
 
     mutating func restoreFreight(catalog: GameCatalog) throws {
@@ -140,6 +141,14 @@ extension GameState {
             guard board.postedAt == saved.postedAt else { throw invalid }
             guard let lane = saved.definition(in: catalog), !withdrawn(lane, catalog: catalog) else { return nil }
             let rates = saved.commission == nil ? catalog.registry.map { premiums(for: lane, registry: $0) } ?? [] : []
+            // The market terms were fixed at posting. Keep them until the
+            // next board, even if the lane's catalog rate was rebalanced.
+            // A release that changed the lane's buyer or equipment drops
+            // them, so the board it saves always passes the next load.
+            let market = catalog.takesMarketRate(lane) ? saved.demand : nil
+            if let market, let kept = FreightOffer(lane: lane, time: saved.postedAt, commission: saved.commission,
+                                                   premiums: rates, demand: market),
+               checkMarketTerms(kept, catalog: catalog) { return kept }
             return FreightOffer(lane: lane, time: saved.postedAt, commission: saved.commission, premiums: rates)
         }
         stopForChangedTerms(catalog: catalog)

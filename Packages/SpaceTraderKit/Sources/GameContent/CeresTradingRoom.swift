@@ -558,6 +558,8 @@ public enum GameContent {
                 catalog.projects[site.station] = site
             }
             catalog.registry = network.registry(projects: projects)
+            catalog.freightDemand = network.freightDemand
+            catalog.earlierFreightDemand = network.earlierFreightDemand
         }
         // These definitions ship together. Catch conflicting content at assembly.
         do {

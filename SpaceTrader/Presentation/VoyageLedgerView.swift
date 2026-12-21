@@ -244,6 +244,19 @@ struct VoyageLedgerView: View {
                     Text("\(order.premiumDescription) · \(order.rateBonus.credits) included in base pay")
                         .font(.callout).foregroundStyle(PortPalette.good)
                 }
+                if order.demand != nil {
+                    MarketRateNotes(offer: order, catalog: dock.catalog, settled: true)
+                }
+            }
+            // Through freight settles on the market terms it was signed on.
+            // Identical postings share one explanation.
+            ForEach(Array(receipt.throughMarketTerms.enumerated()), id: \.offset) { _, group in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(group.offer.lane.name) · signed at \(dock.catalog.portName(group.offer.origin))"
+                         + (group.count > 1 ? " · \(group.count) jobs" : ""))
+                        .font(.caption.bold()).foregroundStyle(PortPalette.secondaryInk)
+                    MarketRateNotes(offer: group.offer, catalog: dock.catalog, settled: true, each: group.count > 1)
+                }
             }
             if let news = receipt.marketNews {
                 Label(news.joined(separator: "  ·  "), systemImage: "waveform")
@@ -663,6 +676,24 @@ struct NextLoads: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+    }
+}
+
+extension VoyageReceipt {
+    /// Market-priced through deliveries, one entry per lane and terms, in
+    /// delivery order.
+    var throughMarketTerms: [(offer: FreightOffer, count: Int)] {
+        throughDeliveries.reduce(into: []) { groups, delivery in
+            guard delivery.offer.demand != nil else { return }
+            if let index = groups.firstIndex(where: {
+                $0.offer.lane.id == delivery.offer.lane.id && $0.offer.origin == delivery.offer.origin &&
+                    $0.offer.demand == delivery.offer.demand && $0.offer.demandAdjustment == delivery.offer.demandAdjustment
+            }) {
+                groups[index].count += 1
+            } else {
+                groups.append((delivery.offer, 1))
+            }
+        }
     }
 }
 

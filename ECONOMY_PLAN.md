@@ -68,6 +68,8 @@ Within one spot comparison the [freight desk](Packages/SpaceTraderKit/Sources/Ga
 
 **Beta 18 calibration.** With the outer ports open, Mix chose Ceres–Vesta 236 times and ten corridors in all. The same test settled 510 freight contracts and 66 market loads. All 576 voyages earned positive net, totaling 832,221 cr or 26.92 cr per game day.
 
+**Leave now at catalog rates.** With `--immediate --demand off`, 12 of 24 careers stop early. These are all three Cicada starts (Belt Rat, Dockworker and Corporate Expat) in all four worlds. Each takes a 298 cr job from Venus to Mercury on trip 9 and lands with an empty tank. The only route out, to Venus, waits 109 days for its window, so Leave now has nothing to fly. The twelve that finish fly 288 trips; with the 96 trips the stopped careers flew first, the survey realizes 466,424 cr over 384 trips with no losing trip. The 15 other combinations of ranking, Leave now and rates complete all 24 careers. The desk does not yet weigh whether a ship can leave the port a load takes it to.
+
 ## Reading the supply chain
 
 Pick a commodity in **Market**, then **Supply chain**. The table shows stock, the price of the next unit and net local flow across the network. Positive flow means local production exceeds local use. The price depends on what is still on the shelf. Select an ingredient or output to follow it to another port. **Trade** opens the ticket at the current dock without submitting it. When your ship lacks the required tanks, **View** opens the local listing, price alerts and a link to a compatible ship.
@@ -104,6 +106,60 @@ Unload cargo you want to handle personally, then open **Orders → Standing**. S
 
 **Beta 18 sample.** Six captain backgrounds with seed 31 used a 50-flight maximum, 20 cr minimum net, 6,000 cr spending limit, 200 cr cash reserve, two units of fuel in reserve, 30 days of waiting and optional service. Over 14 real days at Long run, five captains using mixed work and balanced ranking completed 50 flights. The sixth was still trading after 40. Market-only runs across the three rankings reached a median of five flights. A restrictive mandate can leave a ship waiting for instructions.
 
+
+## Competing for public freight
+
+Public buyers don't pay the same rate forever. Each board posting starts from the lane's catalog rate and can move for three reasons. The [rules](Packages/SpaceTraderKit/Sources/GameCore/FreightDemand.swift) read only the captain's paid arrivals, the world seed and the clock. A foreground arrival, a standing order, a paused line and an offline return therefore post the same terms.
+
+- **Recent supply.** A paid public delivery covers part of that buyer's backlog, meaning one destination warehouse and the good it asked for. Its next posting pays 10% less base pay per recent shipment, counting up to four. The buyer uses one shipment every 75 days, so even a flooded buyer is back to full rate within 300 days.
+- **Route competition.** Independent haulers follow the traffic. Each recent run between the same two ports, in either direction, takes another 8% off public work on that pair, up to five runs. Rivals drift away at one run per 60 days.
+- **The carrier season.** Every 90 days from the license date, each buyer draws its season from the world seed. A quarter of buyers lose their contract to a rival convoy and pay 12% less. A quarter have a regular carrier laid up and pay 25% more. The first season is always calm, so the opening jobs keep their published terms.
+
+Work that needs special equipment feels a quarter of the supply and route pressure, and rival convoys never take it. A discount never exceeds 32% of base pay and a premium never exceeds 40%. Early and priority bonuses, guest fares and personal premiums are unchanged. Charters keep their authored terms: a lane with a named guest or a required hull, such as the first rehearsal or the Tug handover, is never priced by the market. So do private commissions, Wire calls, works deliveries, settlement construction and plant contracts. The values are authored in [FreightMarket.swift](Packages/SpaceTraderKit/Sources/GameContent/FreightMarket.swift).
+
+**What the captain sees.** A Jobs row names the main cause and the net change, such as **Busy route −22%** or **Carrier shortage +25%**. Its colour follows the credits actually changed. The job detail gives one short line per cause, such as "Vesta still has your water (−8%)", "More haulers on Ceres–Vesta (−14%)" or "Carrier shortage at Vesta when posted (+25%)". A capped total reads "Maximum discount 32% · 1,360 of 2,000 cr catalog base"; trade premiums and bonuses are added separately. Exact counts and recovery timing are in each line's help and in the detail's VoiceOver hint. No posting promises a date of full pay. A signed job keeps the posted terms, and its receipt reads "Market rate fixed when signed", with each cause "when posted". A beta 22 save, the last published format, keeps its board and any job in flight on catalog terms until the next posting. A career without a world seed shares one season rotation.
+
+**Saves and rebalancing.** Each set of rules carries an edition, and every adjusted posting records the edition that priced it. On reload, market terms are accepted only on public work and must match what their edition computes for that buyer, route and season at the posting date. A rebalance raises the edition and keeps the old rules in `earlierFreightDemand`, so signed jobs, cargo in flight and the open board stay valid. Old editions must never be removed. A public buyer that a release withdraws still settles a load in flight. If a release changes a posted lane's buyer or equipment, the open posting drops its market terms until the next board. Editing a save's market terms can at most lower or remove a penalty.
+
+**Through freight.** [Signed freight](VOYAGE_MANIFESTS.md) that rides through other ports counts like a direct job, once, when its buyer pays: one load for that buyer and one run between the two ports it was posted for. Stops on the way record nothing, so a layover never adds a discount. Each paid job is one load, so two postings for one buyer delivered together count twice for supply. A crossing is one run on each posted pair, however many jobs it carries. Lapsed, released and refused freight, passengers and charters record nothing. Signed through freight keeps the market terms it was signed on at the origin, at a stop and in flight. Its terms are checked on every load like a direct job's, including after a rebalance or a release that withdraws the lane. A withdrawn public lane's delivery still counts for its buyer. The ledger explains each market-priced through delivery, with identical postings grouped.
+
+**What changes in play.** A short circuit like Ceres–Vesta still pays and keeps an explicit two-port line running, but less with every repeated run. Another buyer, a shortage or a rested route then pays more. Specialist hulls keep most of their premium. Spot cargo, optional extra goods and the market's own prices are unaffected, and a line's approved work never changes.
+
+**Measured.** `EconomyReport --routes` repeats the beta 22 survey. Each run signs one of the six backgrounds in worlds 1, 17, 31 and 104, sells the opening cargo at Ceres and approves the desk's mixed standing order for 12 open-routing legs. The limits are a spending cap of max(500, ¾ of cash), a reserve of min(5,000, ⅕ of cash), two units of fuel and a 50 cr floor. `--demand off` gives the catalog-rate baseline.
+
+| Priority | Ceres–Vesta only, before → after | Ports per run | Net per day | Wallet growth |
+| --- | ---: | ---: | ---: | ---: |
+| Mix | 20 → 0 of 24 | 2.50 → 4.25 | 28.7 → 21.9 cr | 7.80× → 9.59× |
+| Per flight | 12 → 0 of 24 | 3.17 → 4.38 | 20.2 → 18.2 cr | 9.92× → 10.41× |
+| Per day | 24 → 8 of 24 | 2.00 → 2.83 | 32.5 → 24.0 cr | 7.65× → 6.58× |
+| All 72 | 56 → 8 of 72 | 2.56 → 3.82 | 25.2 → 20.6 cr | 8.46× → 8.86× |
+
+All 864 legs complete, and total net rises from 1.07 to 1.13 million cr. In worlds 2, 6, 11, 19, 44, 79, 140, 211, 298 and 650, 28 of 180 runs stay on Ceres–Vesta, against 140 before. In worlds 41, 99, 113, 237, 351, 819, 1087, 2026, 17922 and 76329 the figure is 32 of 180. Both sets complete all 2,160 legs. At catalog rates, both sets give the same results as each other, since the seed then changes nothing a line can see.
+
+Over 40 legs, 0 of 72 runs stay on Ceres–Vesta, against 16 before. All 2,880 legs complete, against 2,874. Net rises from 3.39 to 4.20 million cr, while net per day falls from 18.0 to 16.3 cr. Titan–Neptune becomes the busiest pair at 32% of legs. The two further world sets complete 7,165 and 7,175 of 7,200 legs. Fourteen of their 360 runs end early, between legs 21 and 39, holding 28,000–72,000 cr under the spending cap they were approved with, 1,512–1,812 cr. Thirteen stop at Venus or Earth because the best load would lose 26–266 cr, short of the 50 cr floor. One stops at Mercury after 21 legs with no load that fits its cap and fuel reserve. No run flies a losing leg, and the report names each port and reason.
+
+An explicit Ceres–Vesta line completes every leg and keeps 82% of its catalog-rate net over 12 legs (800,000 against 970,000 cr) and 78% over 40 (2.29 against 2.93 million cr). The courier keeps 67% on its per-day line and 72% across all priorities. Named charters are unaffected: the Earth–Mars rehearsal shuttle in `MerchantCareerTests` still funds its ship within 80 legs.
+
+`--earnings --licensed` flies every hull, stock and fitted, for 30 legs in five worlds at catalog and at live rates. Every leg completed in both modes, with no losing leg. The desk picks shortages, so signed market work pays above catalog on average. Live rates raise net per day for big and specialist haulers: the Leviathan by 17%, the Narwhal by 6–11% and the Yoke by 38%. They lower it for small fast ships: the Pipit by 18–22%, the Swift by 6–24% and the Skiff by 17–23%. Passenger hulls carry almost no public freight and are unchanged.
+
+Ship purchase times (`--progression --worlds 3`, median hours of mixed play with stops, before → after) stay near the 20-hour plan:
+
+| Track | Ship | Before | After |
+| --- | --- | ---: | ---: |
+| Freight | Gantry | 6.2 h | 6.1 h |
+| Freight | Massif | 20.3 h | 19.6 h |
+| Gas | Narwhal | 7.4 h | 7.4 h |
+| Gas | Leviathan | 22.6 h | 21.0 h |
+| Passenger | Manta | 1.1 h | 1.1 h |
+| Passenger | Leviathan | 15.7 h | 15.8 h |
+| Courier | Caravel | 1.0 h | 0.9 h |
+| Used | Massif | 18.0 h | 17.2 h |
+| Single route | Massif | 29.3 h | 27.2 h |
+| Stock | Massif | 31.4 h | 30.2 h |
+
+The collection still completes, with the Massif at 19.6 hours. The beta 18 standing sample earns 16.8 instead of 17.3 cr per day. Of its 63 lines, 24 stop early instead of 26. Twelve are market-only lines whose best trade clears just 4–8 cr against their 20 cr floor, the same twelve as at catalog rates. Ten stop because the best load would lose money, against eight before, and two freight lines find no load, against six. Three of the losing stops are the Cicada sample's mixed per-day lines, which stop at Venus after 8 legs because the best load would lose 185 cr. At catalog rates only the off-watch mixed per-day line stopped that way, after 47 legs. These lines use a 6,000 cr reserve and a 30-day wait, unlike the standard 12-leg line.
+
+Check any change across both world sets, `--trips 40`, `--earnings --licensed` and `--progression`. Use `--rows` for each leg, `--menu` for the best load to every port at each stop, and `--demand routePercent=6,...` to compare tuning.
 
 ## Trading while away
 

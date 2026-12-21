@@ -3,80 +3,6 @@ import GameContent
 import GameCore
 import OrbitalMechanics
 
-// Balance probes use the playable fixture and production commands. Nothing
-// reads a player's save, consults a wall clock, or duplicates pricing rules.
-let ceres = StationID(rawValue: "station.ceres-mining-one")
-let mars = StationID(rawValue: "station.mars-arcadia-exchange")
-let earth = StationID(rawValue: "station.earth-luna-gateway")
-let water = CommodityID(rawValue: "commodity.water")
-let machinery = CommodityID(rawValue: "commodity.machinery")
-let cells = CommodityID(rawValue: "commodity.fuel")
-let day = CoreLoopCommandHandler.gameDaySeconds
-
-enum ProbeError: Error {
-    case rejected(GameCommand, CommandRejection)
-    case missingContent
-    case unknownHull(String)
-    case inconsistentForecast
-    case networkThreshold(StationID)
-    case unservedOrders([String])
-}
-
-struct Playthrough {
-    var catalog: GameCatalog
-    let handler = CoreLoopCommandHandler(transferQuoting: DeterministicTransferCalculator())
-    var state: GameState
-    var ship: ShipID { state.player.activeShip! }
-
-    init(_ scenario: GameScenario = GameContent.coreLoop) {
-        catalog = scenario.catalog
-        state = scenario.initialState
-    }
-
-    @discardableResult
-    mutating func send(_ command: GameCommand) throws -> Int {
-        let before = state.player.credits
-        let result = handler.transition(for: command, from: state, catalog: catalog)
-        if case .rejected(let error) = result.result { throw ProbeError.rejected(command, error) }
-        state = result.state
-        return state.player.credits - before
-    }
-
-    mutating func fly(
-        _ quantity: Int, _ commodity: CommodityID, to destination: StationID,
-        burn: BurnProfile
-    ) throws {
-        guard let origin = state.player.currentStation,
-              let port = catalog.stations[origin], let target = catalog.stations[destination],
-              let name = catalog.commodities[commodity]?.displayName else { throw ProbeError.missingContent }
-        let cost = try -send(.buy(commodity: commodity, quantity: quantity, station: origin, ship: ship))
-        try send(.depart(destination: destination, burnProfile: burn, ship: ship))
-        guard let flight = state.activeJourney else { throw ProbeError.missingContent }
-        try send(.advanceTime(to: flight.arrivesAt))
-        let revenue = try send(.sell(commodity: commodity, quantity: quantity, station: destination, ship: ship))
-        guard let receipt = state.ledger.latest, receipt.proceeds == revenue else {
-            throw ProbeError.inconsistentForecast
-        }
-        let days = Double(flight.arrivesAt.elapsedSeconds - flight.departedAt.elapsedSeconds) / Double(day)
-        print([
-            port.displayName, target.displayName, "\(quantity) \(name)", burn.rawValue,
-            String(format: "%.1f", days), "\(flight.fuelCommitted)", "\(cost)", "\(receipt.realizedBasis)",
-            "\(receipt.proceeds)", "\(receipt.manifest.fuelValue)", "\(receipt.realizedNet)",
-        ].joined(separator: "\t"))
-    }
-
-    func countPinnedListings() throws -> Int {
-        var count = 0
-        for (id, market) in state.markets {
-            for (item, listing) in market.listings {
-                guard let rule = catalog.stations[id]?.marketRules[item] else { throw ProbeError.missingContent }
-                if listing.stock == 0 || listing.stock == rule.storageCapacity { count += 1 }
-            }
-        }
-        return count
-    }
-}
-
 func report() throws {
     let start = Playthrough()
     print("Origin\tDestination\tBought & sold\tBurn\tDays\tFuel\tPurchase\tFIFO cost\tSale\tFuel value\tNet")
@@ -141,62 +67,35 @@ func report() throws {
 }
 
 do {
-    if CommandLine.arguments.contains("--supply") {
-        try surveySupply()
-        exit(0)
+    let arguments = try SurveyDemand.arguments.get()
+    if let demand = arguments.demand, arguments.survey != "--routes", arguments.survey != "--earnings" {
+        print(RouteSurveyOptions.describe(demand: demand) + "; applies to the licensed careers this survey signs")
     }
-    if CommandLine.arguments.contains("--collection") {
-        try surveyCollection()
-        exit(0)
-    }
-    if CommandLine.arguments.contains("--outer") {
-        try surveyOuter()
-        exit(0)
-    }
-    if CommandLine.arguments.contains("--standing") {
-        try surveyStanding()
-        exit(0)
-    }
-    if CommandLine.arguments.contains("--recommendations") {
-        try surveyRecommendations()
-        exit(0)
-    }
-    if CommandLine.arguments.contains("--settlements") {
-        try surveySettlements()
-        exit(0)
-    }
-    if CommandLine.arguments.contains("--builders") {
-        try surveyBuilders()
-        exit(0)
-    }
-    if CommandLine.arguments.contains("--shipyards") {
-        try surveyShipyards()
-        exit(0)
-    }
-    if CommandLine.arguments.contains("--family-business") {
-        try surveyFamilyBusiness()
-        exit(0)
-    }
-    if CommandLine.arguments.contains("--passengers") {
-        try surveyPassengers()
-        exit(0)
-    }
-    if CommandLine.arguments.contains("--earnings") {
-        try surveyEarnings()
-        exit(0)
-    }
-    if CommandLine.arguments.contains("--progression") {
-        try surveyProgression()
-        exit(0)
-    }
-    try report()
-    try sequentialRun()
-    if CommandLine.arguments.contains("--events") { try surveyEvents() }
-    if CommandLine.arguments.contains("--network") { try surveyNetwork() }
-    if CommandLine.arguments.contains("--ships") {
-        try surveyStartingShips()
-        try surveyShips()
-        try surveyProgression()
+    switch arguments.survey {
+    case "--supply": try surveySupply()
+    case "--collection": try surveyCollection()
+    case "--outer": try surveyOuter()
+    case "--routes": try surveyRoutes(RouteSurveyOptions(arguments))
+    case "--standing": try surveyStanding()
+    case "--recommendations": try surveyRecommendations(arguments)
+    case "--settlements": try surveySettlements()
+    case "--builders": try surveyBuilders()
+    case "--shipyards": try surveyShipyards()
+    case "--family-business": try surveyFamilyBusiness()
+    case "--passengers": try surveyPassengers()
+    case "--earnings":
+        if arguments.has("--licensed") { try surveyLicensedHulls(arguments) } else { try surveyEarnings() }
+    case "--progression": try surveyProgression()
+    default:
+        try report()
+        try sequentialRun()
+        if arguments.has("--events") { try surveyEvents() }
+        if arguments.has("--network") { try surveyNetwork() }
+        if arguments.has("--ships") {
+            try surveyStartingShips()
+            try surveyShips()
+            try surveyProgression()
+        }
     }
 } catch {
     print("Economy check failed", error)

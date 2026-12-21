@@ -374,6 +374,9 @@ extension GameState {
     /// not re-run, so a re-issued or retired program cannot strand a
     /// legitimate save: signed work settles on its frozen terms. An
     /// unsigned launch is still checked against today's lists when it signs.
+    /// One exception: market terms are re-derived by `checkMarketTerms`,
+    /// which refuses a lane ID the catalog now gives to authored work. A
+    /// withdrawn lane's ID is never reused, so this strands no real save.
     func checkConsignments(catalog: GameCatalog) throws {
         let invalid = CommandRejection(.invalidState, "Signed through freight and the hold disagree.")
         let closed = consignmentOutcomes
@@ -398,7 +401,10 @@ extension GameState {
                       offer.eventID == nil, offer.commission == nil, offer.lane.passenger == nil, offer.lane.requiredHull == nil,
                       !supplyDecisions.contains(where: { $0.offer == offer }),
                       catalog.project(for: offer) == nil, catalog.construction(for: offer.lane) == nil,
-                      offer.hasConsistentTerms, offer.postedAt >= .zero, offer.postedAt <= item.signedAt,
+                      // Market terms are re-derived under the edition that priced
+                      // them, so a rebalance or a withdrawn public lane keeps them.
+                      offer.hasConsistentTerms, checkMarketTerms(offer, catalog: catalog),
+                      offer.postedAt >= .zero, offer.postedAt <= item.signedAt,
                       item.signedAt <= currentTime, offer.isOpen(at: item.signedAt), item.signedAt <= offer.dueAt,
                       // Physical facts only: both ports still trade the good.
                       offer.lane.id.isValid, offer.origin != offer.destination,

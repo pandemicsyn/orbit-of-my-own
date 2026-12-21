@@ -273,6 +273,8 @@ public struct GameState: Codable, Equatable, Sendable {
     var master: MasterDesk?
     /// Optional scenario seed, chosen once when a new career is created.
     public var worldSeed: UInt64?
+    /// Recent public deliveries by buyer and route. Absent before the first.
+    public internal(set) var freightHistory: FreightHistory?
     // Absent until the first through freight closes.
     private var savedConsignmentOutcomes: [ConsignmentOutcome]?
     public internal(set) var consignmentOutcomes: [ConsignmentOutcome] {
@@ -340,6 +342,7 @@ extension GameState {
             copy.captain?.awardMilestones(at: currentTime, registry: registry)
         }
         try copy.checkCaptain(catalog: catalog)
+        try copy.checkFreightHistory()
         try copy.checkCommissions(catalog: catalog)
         try copy.checkMaster(catalog: catalog)
         try copy.checkSupply(catalog: catalog)

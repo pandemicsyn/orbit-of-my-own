@@ -15,7 +15,7 @@ A full hold can still earn a fare. In a Pipit starting at Ceres, check **Jobs** 
 
 You can plan up to six stops. Use **Insert a stop** to call somewhere on the way or **Continue after** to extend the route. Review any changes to work at the next port when you move or remove a stop.
 
-The proposed route can change. A signed delivery stays with its hull, with its original rate and deadline. The receiving warehouse holds space for it. Nothing about opening a chart or selecting a different port turns protected goods into stock for sale.
+The proposed route can change. A signed delivery stays with its hull, with its original rate, including any [market adjustment](ECONOMY_PLAN.md#competing-for-public-freight), and deadline. Only the buyer's payment counts toward later market rates; a stop on the way counts for nothing. The receiving warehouse holds space for it. Nothing about opening a chart or selecting a different port turns protected goods into stock for sale.
 
 ## Ceres to Vesta with a stop at Mars
 
