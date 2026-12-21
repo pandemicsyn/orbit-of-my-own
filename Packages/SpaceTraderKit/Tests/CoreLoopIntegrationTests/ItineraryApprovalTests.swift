@@ -289,10 +289,11 @@ private extension OrderTestRun {
         #expect(try game.reloaded() == game.state)
     }
 
-    /// A six-stop mixed quote, an approval that launches against the signed
-    /// continuation, an offline reconcile and the next stop flown by hand
-    /// all fit one ordinary task on the cooperative pool. An unstructured
-    /// task, not a detached one, so its expectations report to this test.
+    /// A six-stop mixed quote, its first leg approved and launched on unpause
+    /// against the signed continuation, an offline reconcile and the next
+    /// stop flown by hand all fit a fresh ordinary task on the cooperative
+    /// pool, as a command does in the app's background work. Unstructured,
+    /// not detached, so its expectations report to this test.
     @Test func aSixStopMixedPlanRunsOnAnOrdinaryTask() async throws {
         let (foreground, offline) = try await Task {
             var game = try OrderTestRun.gate()
@@ -315,6 +316,7 @@ private extension OrderTestRun {
             try offline.send(.setPaused(false))
             try offline.send(.departItinerary(rest, ship: offline.ship))
             try offline.land()
+            #expect(offline.state.voyagePlan(for: offline.ship)?.remaining.stops == Array(plan.stops.dropFirst(2)))
             return (game.state, offline)
         }.value
         #expect(offline.state.ledger.voyages.dropFirst().first == foreground.ledger.latest)
