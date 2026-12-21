@@ -120,8 +120,25 @@ struct ReturnReport {
                 if receipt.passengersLate { missed.append("Connection missed. Fares refunded.") }
                 recap += " " + missed.joined(separator: " ")
             }
-            let left = receipt.remaining.values.reduce(0, +)
+            // Through freight paid here after its own deadline.
+            let late = receipt.throughDeliveries.filter { flight.arrivesAt > $0.offer.dueAt }.map(\.offer.lane.name)
+            if !late.isEmpty { recap += " " + ListFormatter.localizedString(byJoining: late) + " arrived after the deadline." }
+            // Signed lots stay apart from free cargo: each counted once.
+            let signed = state.consignments.filter { $0.ship == flight.ship }
+            let owedHere = signed.filter { $0.destination == flight.destination }
+            if !owedHere.isEmpty {
+                recap += " \(OwedText.lots(owedHere, catalog: catalog)) signed for \(port) not delivered."
+            }
+            let left = receipt.unsold.values.reduce(0, +)
             if left > 0 { recap += " \(left) unsold item\(left == 1 ? "" : "s") aboard." }
+            let onward = Dictionary(grouping: signed.filter { $0.destination != flight.destination }, by: \.destination)
+                .sorted { $0.key.rawValue < $1.key.rawValue }
+                .map { destination, lots in
+                    let units = lots.reduce(0) { $0 + $1.basis.quantity }
+                    let goods = Set(lots.map { catalog.good($0.basis.commodity).lowercased() }).sorted().joined(separator: ", ")
+                    return "\(units) × \(goods) for \(catalog.portName(destination))"
+                }
+            if !onward.isEmpty { recap += " Signed freight aboard: " + onward.joined(separator: "; ") + "." }
             return recap
         }
         guard let port = state.player.currentStation, saved.player.currentStation == port else { return nil }

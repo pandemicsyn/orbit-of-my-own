@@ -326,7 +326,7 @@ struct StopWorkMenu: View {
         do {
             let departs = review.quote.stops[safe: index]?.leg?.departure
             let names = try next.assign(plan, to: key, catalog, docked: docked, departs: departs, asOf: found?.asOf,
-                                        held: found?.held) + draft.backupsLost(in: next, catalog).map { "Drops \($0)." }
+                                        held: found?.held, hull: found?.hull) + draft.backupsLost(in: next, catalog).map { "Drops \($0)." }
             // A longer wait can move a window or latest-departure rule:
             // the edited plan's own quote says when the party's leg leaves.
             if let cabin = plan.cabin, next.stops[safe: index]?.waitSeconds != draft.stops[safe: index]?.waitSeconds,

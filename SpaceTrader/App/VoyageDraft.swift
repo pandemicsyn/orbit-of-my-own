@@ -109,27 +109,44 @@ struct VoyageDraft: Equatable, Sendable {
         itinerary = next
     }
 
-    /// Plan a purchase at this berth for the first leg. For a job, units
-    /// still to buy only: every job of that good signed here needs its
-    /// load, and the free cargo aboard counts once for all of them, never
-    /// once per job. A job's request only ever tops a buy up: a larger buy
-    /// the captain planned stays, whether the job is new or proposed again.
-    /// A unit ceiling the captain set for the item stays. A bid with no job
-    /// sets the quantity it names, never below what the stop's jobs of that
-    /// good still need.
-    mutating func plan(_ purchase: OrderQuote, for job: FreightOffer?, held: [CommodityID: Int]) throws {
+    /// Plan the first leg's goods at this berth. A job's goods are topped
+    /// up by ``topUp(_:held:adding:)``, whether or not the request names a
+    /// buy. A bid with no job sets the quantity it names, never below what
+    /// the stop's jobs of that good still need. A unit ceiling the captain
+    /// set for the item stays.
+    mutating func plan(_ purchase: OrderQuote?, for job: FreightOffer?, held: [CommodityID: Int]) throws {
+        if let job { try topUp(job.commodity, held: held, adding: job) }
+        guard let purchase, purchase.commodity != job?.commodity else { return }
         let item = purchase.commodity
         try updateFirst { stop in
-            let existing = stop.purchases.first { $0.item == item }?.quantity
+            Self.setBuy(item, max(Self.need(item, jobs: stop.jobs, held: held), purchase.quantity), on: &stop)
+        }
+    }
+
+    /// The one rule for a job's goods: every job of that good on the first
+    /// leg needs its load, and the free cargo aboard counts once for all of
+    /// them. The buy only ever tops up: a larger buy the captain planned
+    /// stays, whether the job is new or proposed again. `adding` counts a
+    /// job not yet placed on the stop.
+    mutating func topUp(_ item: CommodityID, held: [CommodityID: Int], adding job: FreightOffer? = nil) throws {
+        try updateFirst { stop in
             let jobs = job.map { job in stop.jobs.contains { $0.id == job.id } ? stop.jobs : stop.jobs + [job] } ?? stop.jobs
-            let need = max(0, jobs.filter { $0.commodity == item }.reduce(0) { $0 + $1.quantity } - held[item, default: 0])
-            let quantity = if let job, job.commodity == item { max(need, existing ?? 0) } else { max(need, purchase.quantity) }
-            let ceiling = stop.purchases.first { $0.item == item }?.unitCeiling ?? VoyageItinerary.maximumQuantity
-            if let at = stop.purchases.firstIndex(where: { $0.item == item }) {
-                if quantity > 0 { stop.purchases[at].quantity = quantity } else { stop.purchases.remove(at: at) }
-            } else if quantity > 0 {
-                stop.purchases.append(PurchaseLimit(item: purchase.commodity, quantity: quantity, unitCeiling: ceiling))
-            }
+            let existing = stop.purchases.first { $0.item == item }?.quantity ?? 0
+            Self.setBuy(item, max(Self.need(item, jobs: jobs, held: held), existing), on: &stop)
+        }
+    }
+
+    /// What `jobs` of `item` need beyond the free cargo aboard.
+    static func need(_ item: CommodityID, jobs: [FreightOffer], held: [CommodityID: Int]) -> Int {
+        let total = jobs.filter { $0.commodity == item }.reduce(0) { Int(clamping: Int128($0) + Int128($1.quantity)) }
+        return max(0, total - held[item, default: 0])
+    }
+
+    private static func setBuy(_ item: CommodityID, _ quantity: Int, on stop: inout ItineraryStop) {
+        if let at = stop.purchases.firstIndex(where: { $0.item == item }) {
+            if quantity > 0 { stop.purchases[at].quantity = quantity } else { stop.purchases.remove(at: at) }
+        } else if quantity > 0 {
+            stop.purchases.append(PurchaseLimit(item: item, quantity: quantity, unitCeiling: VoyageItinerary.maximumQuantity))
         }
     }
 
@@ -685,6 +702,9 @@ struct VoyageProposer {
             return .choose(choice(.sameStop, request, target, plan))
         }
         if let stop = next.first, let why = manifestConflict(stop, from: port) {
+            // Only a party and the leg's cargo can trade places; goods that
+            // don't fit together leave the plan as it was.
+            if stop.cabin == nil { return .choose(refusal(request, onto: plan, reason: why + " Nothing was added.")) }
             return .choose(choice(.conflict, request, target, plan, reason: why))
         }
         if !plan.backupsLost(in: next, catalog).isEmpty { return .choose(choice(.sameStop, request, target, plan)) }
@@ -705,7 +725,10 @@ struct VoyageProposer {
                 try next.updateFirst { stop in
                     if let job = request.job, !stop.through.contains(where: { $0.id == job.id }) { stop.through.append(job) }
                 }
-                if let buy = request.purchase { try next.plan(buy, for: request.job, held: held) }
+                try next.plan(request.purchase, for: request.job, held: held)
+            }
+            if let stop = next.first, let why = manifestConflict(stop, from: port) {
+                return .choose(refusal(request, onto: plan, reason: why + " Nothing was added."))
             }
             if !plan.backupsLost(in: next, catalog).isEmpty { return .choose(choice(.laterStop, request, target, plan)) }
             return .applied(next.itinerary)
@@ -730,8 +753,8 @@ struct VoyageProposer {
             }
             if let cabin = request.cabin { stop.cabin = cabin }
         }
-        if let buy = request.purchase {
-            try draft.plan(buy, for: request.job, held: held)
+        try draft.plan(request.purchase, for: request.job, held: held)
+        if request.purchase != nil {
             // Goods proposed with no job or party are for sale at that port.
             if request.job == nil, request.cabin == nil, draft.stop(key)?.hasWork == false {
                 try draft.update(key) { $0.minimumSpotProceeds = $0.minimumSpotProceeds ?? 0 }
@@ -800,19 +823,26 @@ struct VoyageProposer {
     /// Why these parties can't share this leg with its jobs: a charter,
     /// too many seats, the wrong service or too many bags.
     func manifestConflict(_ stop: ItineraryStop, from origin: StationID) -> String? {
-        guard let cabin = stop.cabin, let hull = state.player.ownedShips[ship] else { return nil }
-        let names = cabin.parties.map(\.lead.name).joined(separator: ", ")
-        if let charter = stop.jobs.first(where: { $0.lane.exclusiveCabin }) {
-            let guest = charter.lane.passenger?.name ?? "A charter guest"
-            return "\(guest) has chartered the whole cabin for \(charter.lane.name). \(names) can’t board that leg with them."
+        guard let hull = state.player.ownedShips[ship] else { return nil }
+        let names = stop.cabin.map { $0.parties.map(\.lead.name).joined(separator: ", ") }
+        if let cabin = stop.cabin, let names {
+            if let charter = stop.jobs.first(where: { $0.lane.exclusiveCabin }) {
+                let guest = charter.lane.passenger?.name ?? "A charter guest"
+                return "\(guest) has chartered the whole cabin for \(charter.lane.name). \(names) can’t board that leg with them."
+            }
+            let seats = catalog.hulls[hull.hull]?.passengerSeats ?? 0
+            if cabin.seats > seats {
+                return "\(names) need \(seatCount(cabin.seats)). This ship has \(seatCount(seats))."
+            }
         }
-        let seats = catalog.hulls[hull.hull]?.passengerSeats ?? 0
-        if cabin.seats > seats {
-            return "\(names) need \(seatCount(cabin.seats)). This ship has \(seatCount(seats))."
-        }
-        let selection = VoyageSelection(destination: stop.port, burn: stop.burn, offer: stop.offer, cabin: cabin, spareCargo: .keep)
-        if let rejection = selection.conflict(on: hull, at: origin, catalog: catalog), rejection.reason != .wrongStation {
-            return "\(names): \(rejection.message)"
+        // The whole leg's load, counted once: the direct job, every job
+        // riding through and every planned buy, against free cargo and the
+        // hold's own stowage.
+        let selection = VoyageSelection(destination: stop.port, burn: stop.burn, offer: stop.offer, cabin: stop.cabin, spareCargo: .keep)
+        let buys = Dictionary(stop.purchases.map { ($0.item, $0.quantity) }, uniquingKeysWith: max)
+        if let rejection = selection.conflict(on: hull, at: origin, catalog: catalog, through: stop.through, purchases: buys),
+           rejection.reason != .wrongStation {
+            return names.map { "\($0): \(rejection.message)" } ?? rejection.message
         }
         return nil
     }
@@ -937,13 +967,14 @@ struct VoyageProposer {
                         if !stop.through.contains(where: { $0.id == job.id }) { stop.through.append(job) }
                     }
                 }
-                if let buy = request.purchase { try next.plan(buy, for: request.job, held: held) }
+                try next.plan(request.purchase, for: request.job, held: held)
             }
         } catch let rejection as CommandRejection {
             return .unavailable(rejection.message)
         } catch {
             return .unavailable("This plan can’t take another stop.")
         }
+        if let stop = next.first, let why = manifestConflict(stop, from: port) { return .unavailable(why) }
         return checked(next, against: plan, RouteEdit())
     }
 

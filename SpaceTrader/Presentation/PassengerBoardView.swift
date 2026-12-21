@@ -587,16 +587,25 @@ private struct BookingPanel: View {
                 }
             }.font(.caption.monospacedDigit()).foregroundStyle(PortPalette.secondaryInk)
             HStack(spacing: 10) {
-                if let plan, let selected,
-                   let together = dock.store.combinedEstimate(with: selected, departing: later ? offer.nextShift : nil) {
+                let estimate = selected.flatMap { dock.store.combinedEstimate(with: $0, departing: later ? offer.nextShift : nil) }
+                if plan != nil, case .planLeg? = estimate {
+                    // The plan's leg carries more than this crossing prices:
+                    // no stand-alone figure stands in for it.
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Joins your plan’s leg").font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
+                        Text("Review flight for the leg’s net").font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    }
+                    .help("Your plan’s first leg here also carries other work, a wait or a set departure. Only the plan’s own quote prices the party with it.")
+                    .accessibilityIdentifier("cabin.planLegNet")
+                } else if let plan, case .together(let job, let together)? = estimate {
                     // One crossing pays the job and the fares together.
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(together.plan.forecast.net.netText + " with job")
+                        Text(together.forecast.net.netText + " with job")
                             .font(.system(size: 16, weight: .bold, design: .monospaced))
-                            .foregroundStyle(together.plan.forecast.net.netColor)
+                            .foregroundStyle(together.forecast.net.netColor)
                         Text("Passengers alone \(plan.forecast.net.netText)").font(.caption).foregroundStyle(PortPalette.secondaryInk)
                     }
-                    .help("\(together.job.lane.name) and these passengers on one crossing, against the passengers flying alone.")
+                    .help("\(job.lane.name) and these passengers on one crossing, against the passengers flying alone.")
                     .accessibilityIdentifier("cabin.combinedNet")
                 } else if let plan {
                     VStack(alignment: .leading, spacing: 1) {

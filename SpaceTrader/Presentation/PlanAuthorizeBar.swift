@@ -30,8 +30,12 @@ struct PlanTerms {
                 parts.append("buy \(price.quantity) × \(catalog.good(price.item).lowercased()) ≈\(price.total.credits)\(ceiling)")
             }
             parts.append(Self.fuel(leg))
-            if several {
-                parts.append(leg.followsQuote ? "≈\(leg.spend.credits)" : "≈\(leg.spend.credits), limit \(leg.maximumSpend.credits)")
+            // A leg's own total only where it adds something: goods beside
+            // the fuel already listed, or a cap above the quote.
+            if several, !leg.followsQuote {
+                parts.append("≈\(leg.spend.credits), limit \(leg.maximumSpend.credits)")
+            } else if several, leg.spend != leg.fuelCost {
+                parts.append("≈\(leg.spend.credits)")
             }
             if !leg.offers.isEmpty {
                 parts.append("signs " + leg.offers.map {
@@ -150,9 +154,20 @@ struct PlanAuthorizeBar: View {
                     .accessibilityIdentifier("\(id).summary")
             }
             if always || shown.wrappedValue {
-                ForEach(terms.lines, id: \.self) { line in
-                    Text(line).font(.caption).foregroundStyle(PortPalette.secondaryInk)
-                        .fixedSize(horizontal: false, vertical: true)
+                let lines = VStack(alignment: .leading, spacing: 3) {
+                    ForEach(terms.lines, id: \.self) { line in
+                        Text(line).font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if Self.scrolls(terms) {
+                    // Wordy terms scroll in a bounded box: the actions and
+                    // departure stay in the window.
+                    ScrollView { lines.frame(maxWidth: .infinity, alignment: .leading) }
+                        .frame(height: Self.termsHeight)
+                        .accessibilityIdentifier("\(id).scroll")
+                } else {
+                    lines
                 }
             }
             if !always {
@@ -184,7 +199,7 @@ struct PlanAuthorizeBar: View {
             .guideTarget(Self.guided(store, shown))
             .accessibilityHint(Self.guided(store, shown) ? "Guided step: sign the job and fly it now." : "")
             .accessibilityIdentifier("plan.fly")
-            .consoleHelp("By hand, now: buy the listed goods and fuel, sign the listed jobs, board the listed parties and depart, all at once. Nothing is sold by hand. The rest of the plan stays for you.")
+            .consoleHelp("By hand, now: buy the listed goods and fuel, sign the listed jobs, board the listed parties and depart, all at once. You decide what to sell when you arrive. The rest of the plan stays for you.")
             terms(PlanTerms(shown, review: review, catalog: catalog), label: "flight terms", shown: $showFlightTerms,
                   always: false, id: "plan.fly.terms")
         case .failure(let rejection):
@@ -195,7 +210,7 @@ struct PlanAuthorizeBar: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("plan.blocked")
                 Button("Wait at the dock until \(GameTimeText.stamp(time))") {
-                    let result = store.waitForDeparture(until: time)
+                    let result = store.waitForDeparture(until: time, shown: review.draft)
                     message = result.wasAccepted ? nil : result.refusal
                 }
                 .buttonStyle(StationKeyStyle(height: 38))
@@ -221,19 +236,30 @@ struct PlanAuthorizeBar: View {
         let count = review.draft.stops.count
         let chosen = min(max(1, prefix), count)
         VStack(alignment: .leading, spacing: 6) {
+            let compact = count > 3
             HStack(spacing: 6) {
                 Text(mode == .orders ? "Approve" : leads ? "Approve as orders" : "Or approve as orders").font(.caption.bold())
                     .foregroundStyle(PortPalette.secondaryInk)
+                    .lineLimit(1).fixedSize()
                 Spacer(minLength: 2)
                 if count > 1 {
+                    if compact {
+                        Text("Order stops").font(.caption2).foregroundStyle(PortPalette.secondaryInk)
+                            .lineLimit(1).fixedSize()
+                    }
                     ForEach(1...count, id: \.self) { legs in
-                        Button(legs == count ? "Full route" : legs == 1 ? "Next leg" : "\(legs) stops") { prefix = legs }
+                        let label = Self.prefixLabel(legs, count: count, compact: compact)
+                        Button(label.shown) { prefix = legs }
                             .buttonStyle(StationKeyStyle(selected: legs == chosen, height: 28, expand: false))
+                            .fixedSize()
+                            .accessibilityLabel(label.full)
                             .accessibilityAddTraits(legs == chosen ? .isSelected : [])
+                            .consoleHelp("Approve \(legs == count ? "every stop" : legs == 1 ? "only the next leg" : "the first \(legs) stops") as orders.")
                             .accessibilityIdentifier("plan.prefix.\(legs)")
                     }
                 }
             }
+            .layoutPriority(1)
             switch store.planAuthorization(.approve(legs: chosen)) {
             case .success(let shown):
                 Button {
@@ -256,6 +282,21 @@ struct PlanAuthorizeBar: View {
                 }
             }
         }
+    }
+
+    static let termsHeight: CGFloat = 132
+
+    /// More than a few short lines scroll rather than grow the footer.
+    static func scrolls(_ terms: PlanTerms) -> Bool {
+        terms.lines.count > 2 || terms.lines.reduce(0) { $0 + $1.count } > 360
+    }
+
+    /// The prefix buttons' words: full when two or three fit, or a compact
+    /// "1 2 3 … All" under "Order stops" for a longer route. The full words
+    /// stay the accessibility label and help.
+    static func prefixLabel(_ legs: Int, count: Int, compact: Bool) -> (shown: String, full: String) {
+        let full = legs == count ? "Full route" : legs == 1 ? "Next leg" : "\(legs) stops"
+        return (compact ? (legs == count ? "All" : "\(legs)") : full, full)
     }
 
     /// The guided first dispatch is flown here: a job on the first leg,

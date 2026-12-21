@@ -305,3 +305,6 @@ public struct VoyageLedger: Codable, Equatable, Sendable {
         voyages = Array(voyages.prefix(12)) + parked
     }
 }
+
+/// "1 hold unit", "3 hold units".
+func holdUnits(_ count: Int) -> String { count == 1 ? "1 hold unit" : "\(count) hold units" }

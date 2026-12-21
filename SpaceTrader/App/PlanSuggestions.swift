@@ -15,6 +15,8 @@ struct PlanSuggestions {
     /// own wait counts from that moment.
     var asOf: GameTime?
     var held: [CommodityID: Int]?
+    /// The hull as projected at that dock: what is aboard, signed or free.
+    var hull: ShipState?
 
     var isEmpty: Bool { jobs.isEmpty && cabins.isEmpty && spot.isEmpty }
 
@@ -104,6 +106,7 @@ extension PlanSuggestions {
         var found = PlanSuggestions(loads: loads, departures: departures, lead: nil)
         found.asOf = start.currentTime
         found.held = start.player.boardedShip?.freeCargo ?? [:]
+        found.hull = start.player.ownedShips[draft.ship]
         return found
     }
 
@@ -147,7 +150,7 @@ extension VoyageDraft {
     /// and a larger buy the captain planned is kept.
     mutating func assign(_ plan: LoadPlan, to key: Int, _ catalog: GameCatalog, docked: GameTime? = nil,
                          departs: GameTime? = nil, asOf: GameTime? = nil,
-                         held: [CommodityID: Int]? = nil) throws -> [String] {
+                         held: [CommodityID: Int]? = nil, hull: ShipState? = nil) throws -> [String] {
         guard let index = itinerary.index(of: key) else {
             throw CommandRejection(reason: .invalidState, message: "This stop is no longer on the plan.")
         }
@@ -192,16 +195,21 @@ extension VoyageDraft {
                 leg.cabin = nil
             }
         }
-        for buy in plan.purchases {
-            let item = buy.commodity
+        // A job's goods are counted whether or not the pick names a buy:
+        // two jobs each covered by the hold alone may need a top-up together.
+        let picked = plan.purchases.map(\.commodity) + (plan.offer.map { [$0.commodity] } ?? [])
+        for item in picked.reduce(into: [CommodityID]()) { if !$0.contains($1) { $0.append($1) } } {
             let good = catalog.good(item).lowercased()
             // What the leg's jobs of this good need beyond the free cargo
             // projected aboard, counted once for all of them. Picking the
             // same job again, or another needing the same goods, never adds
             // a second load.
-            var need = buy.quantity
-            if plan.offer != nil, let held {
-                need = max(0, leg.jobs.filter { $0.commodity == item }.reduce(0) { $0 + $1.quantity } - held[item, default: 0])
+            let named = plan.purchases.first { $0.commodity == item }?.quantity
+            var need = named ?? 0
+            if plan.offer?.commodity == item, let held {
+                need = Self.need(item, jobs: leg.jobs, held: held)
+            } else if named == nil {
+                continue
             }
             if let at = leg.purchases.firstIndex(where: { $0.item == item }) {
                 let was = leg.purchases[at].quantity
@@ -224,6 +232,16 @@ extension VoyageDraft {
         if plan.cabin != nil, pickWait > stop.waitSeconds {
             leg.waitSeconds = pickWait
             changes.append("The ship waits \(GameTimeText.interval(pickWait)) at \(catalog.portName(from)) for the party’s shift, instead of \(stop.waitSeconds > 0 ? GameTimeText.interval(stop.waitSeconds) : "leaving on arrival").")
+        }
+        // The leg's whole load, as projected at that dock, must fit before
+        // anything is saved: nothing aboard is dropped to make room.
+        if let hull {
+            let buys = Dictionary(leg.purchases.map { ($0.item, $0.quantity) }, uniquingKeysWith: max)
+            let selection = VoyageSelection(destination: leg.port, burn: leg.burn, offer: leg.offer, cabin: leg.cabin, spareCargo: .keep)
+            if let rejection = selection.conflict(on: hull, at: from, catalog: catalog, through: leg.through, purchases: buys),
+               rejection.reason != .wrongStation {
+                throw CommandRejection(reason: rejection.reason, message: "At \(catalog.portName(from)): \(rejection.message) Nothing changed.")
+            }
         }
         let placed = leg
         try keepingAllowedBackups { draft in try draft.update(key) { $0 = placed } }

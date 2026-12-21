@@ -108,6 +108,7 @@ struct VoyagePlanPanel: View {
             Text(standing)
                 .font(.caption2).foregroundStyle(PortPalette.secondaryInk)
                 .lineLimit(1).minimumScaleFactor(0.75)
+                .consoleHelp("Nothing new is signed, boarded or bought until its leg departs. Freight already signed stays protected.")
                 .accessibilityIdentifier("plan.standing")
             Spacer(minLength: 4)
             if !review.elsewhere {
@@ -138,8 +139,9 @@ struct VoyagePlanPanel: View {
         if review.locked > 0 { return review.locked == 1 ? "1 leg approved or flying" : "\(review.locked) legs approved or flying" }
         if draft.stops.isEmpty { return "No stops" }
         let signed = store.state.player.ownedShips[draft.ship]?.consignments.count ?? 0
-        if signed > 0 { return "Planned · \(signed) signed aboard · new work signs when its leg departs" }
-        return review.jobs.isEmpty && review.parties.isEmpty ? "Planned route" : "Planned · new work signs when its leg departs"
+        // Short enough for the 1140-wide Flight header; the help says the rest.
+        if signed > 0 { return "\(signed) signed aboard · new work signs at departure" }
+        return review.jobs.isEmpty && review.parties.isEmpty ? "Planned route" : "Signs at departure"
     }
 
     private func move(_ key: Int, to target: Int) {
