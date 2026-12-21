@@ -23,9 +23,9 @@ Choose **Dockworker** for this Cicada example. The same two deliveries work with
 
 1. In **Market**, sell the spare machinery at Ceres. The opening bid is 389 cr. The two water already aboard have a combined cost of 34 cr.
 2. Take **Arcadia coolant**. Buy eight water for 128 cr to cover the order, or buy ten for 162 cr to fill the hold. The extra two can sell at the Mars spot bid. Each water occupies two hold units.
-3. Choose **Compare burns to Mars**. Compare spot and contract terms, net, credits per elapsed day and fuel left on arrival. **Sign & depart** locks the selected order and reserves space. **Commit departure** with Spot selected leaves the cargo uncommitted.
+3. Open the plan for Mars. Compare burns, arrival times, payment cutoffs and fuel left at the next dock. Flying a leg with the job listed signs the order and reserves space at the buyer. Removing the job first leaves your own goods available for spot trading.
 4. Set a travel speed. On docking, **Ledger** opens with the payment and any unsold cargo. Selling the remaining items uses current bids and stops at each warehouse’s limit.
-5. Compare the next two loads on the receipt. Previewing a load costs nothing. Buy cargo and top up the tank separately, then confirm departure. After two fulfilled orders, **Ship** offers the utility slot.
+5. Compare the next loads on the receipt. Previewing a load costs nothing. Check the goods and fuel the departure will buy before confirming it. After two paid flights, **Ship** offers the utility slot.
 
 Time at the dock passes one second per real second until you choose to wait, approve an order or leave. Flights and approved orders run at one game day per second at ×1. The figures below use the exact opening timestamp, 1,600 cr and standard rates. [Backgrounds and standing](CAPTAINS_AND_EVENTS.md#regular-customers) can improve base pay, ship prices or fitting costs. Taking time to decide can change a bid, a bonus or a burn.
 
@@ -107,10 +107,10 @@ Unload cargo you want to handle personally, then open **Orders → Standing**. S
 
 ## Trading while away
 
-Open **Orders** (⌘O) to [schedule a trip](BUILDING.md#scheduled-trading-checks), or take the current proposal from **Plan flight → Schedule route**. The flight plan uses the ship you’re aboard. It can wait for an efficient window, buy cargo and fuel, deliver a signed load and repeat for up to three legs. A planned job has no reserved buyer until departure. Forecasts include published news only.
+[Plan a voyage](VOYAGE_MANIFESTS.md) of up to six stops on the ship you’re aboard. Open **Orders** (⌘O) to [schedule one or more legs](BUILDING.md#scheduled-trading-checks). You can mix a passenger fare with a freight delivery and stop at an intermediate port. Choose the wait, purchases and spending limits for each departure. The buyer reserves space when you actually sign at launch. Forecasts include published news only.
 
 - **Cash at risk.** Set a total spending cap per leg covering cargo plus fuel top-up. Each new unit must fit the price ceiling. If eight water cost 128 cr in total and the last one costs 17 cr, a 16 cr ceiling refuses the entire load. A failed launch leaves the cargo, tank and balance untouched.
-- **At arrival.** Signed freight settles first. Keep the extra cargo or set a minimum for the whole spot sale. If a buyer runs out of space or bids fall below the floor, the captain keeps every extra item and the signed payment. The default response stops the route. A flexible leg can wait for a better bid.
+- **At arrival.** Passengers and freight due at this port settle first. Goods signed for later stops stay aboard. Keep the extra cargo or set a minimum for the whole spot sale. If a buyer runs out of space or bids fall below the floor, the captain keeps every extra item and the signed payment. The default response stops the route. A flexible leg can wait for a better bid.
 - **Cash and earnings.** The log totals actual payments less purchases for the change in cash. Net earnings deduct the cost of goods delivered and the value of fuel burned, including stock you already owned. The rate includes any wait at the dock. Cargo kept aboard has no projected sale income.
 - **At one port.** A limit buy reserves the ship until the full purchase clears, expires or is cancelled. Set alerts for ask prices at or below a target and bids at or above one. Alerts work on remote listings too. They report a crossing in game without authorizing a trade.
 

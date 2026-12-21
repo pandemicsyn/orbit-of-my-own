@@ -22,7 +22,7 @@ Choose **Under My Own Name** to pilot a Pipit or **Dockworker** for a Cicada.
 Leave **Guided first voyage** on to learn by flying a paying job. Follow the
 blue objective beside the clock or explore on your own. **Review first job**
 shows what’s aboard and the cost of the missing goods. Buying loads the hold
-immediately. **Sign & depart** commits the flight. At the next port, compare
+immediately. Flying the leg signs the listed job. At the next port, compare
 the receipt with the forecast before deciding what else to sell.
 
 **Settings → Display → Interface scale** adapts the game to the window. On
@@ -40,7 +40,9 @@ current situation without changing the save.
 At Ceres, open [Belt](MAIN_BELT.md) for a local supply run or take a
 [delivery to Mars](ECONOMY_PLAN.md#play-the-first-two-deliveries).
 On a Pipit or Petrel, open [Cabin](SHIPS_AND_STARLINERS.md#run-a-passenger-service)
-to earn a fare from your first flight. Compare leaving now with waiting for the next shift.
+to earn a fare on your first flight. A carry-on passenger can still fit when
+your hold is full. Try a [Vesta delivery with a stop at Mars](VOYAGE_MANIFESTS.md).
+You can fly each leg yourself or approve part of the trip in **Orders**.
 After [25 paid trips](SHIPS_AND_STARLINERS.md#the-first-upgrade), compare a new or used
 ship with a refit. The [ship progression guide](SHIP_PROGRESSION.md) covers costs and earning paths.
 
@@ -108,8 +110,8 @@ You can end the agreement and reclaim unused credits.
 Choose **System Wire → books → Story packs → The Family Business**
 to try [branching freight and industry changes](ORBIT_CAMPAIGNS.md). Read Lea’s
 letter in **Inbox** after your first freight delivery. A missed job can close a buyer
-while you’re away. Review **Orders → Route → If the market changes** to set limits
-on waiting or approve a specific backup load.
+while you’re away. In **Orders → Route**, edit a stop to set a retry limit or approve
+a backup load for the last leg.
 
 In Mac beta.12 or later, try [Last of the Line](ORBIT_SHIPYARDS.md) from the same shelf.
 Meridian retires a freighter and introduces its successor. Check **Wire → Yards**
