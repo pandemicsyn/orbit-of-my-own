@@ -1102,13 +1102,29 @@ struct VoyagePlanTests {
         let add = try #require(store.proposeVoyage(request))
         #expect(VoyageChoiceText.saleOnly(add) == .addFirst && store.voyageDraft == planned)
         let added = VoyageChoiceText.message(add, store.catalog)
-        #expect((2...6).contains(added.split(separator: "\n").count), "\(added)")
+        #expect((3...6).contains(added.split(separator: "\n").count), "\(added)")
         #expect(added.contains("Nell Ward boards here at \(store.catalog.portName(ceres)), so \(store.catalog.portName(mars)) comes first"), "\(added)")
         #expect(added.contains("Your \(store.catalog.portName(vesta)) sale stays planned: \(goods), at least \(37.credits).") && count(added, goods) == 1)
         #expect(added.contains("Replacing the plan drops the \(store.catalog.portName(vesta)) sale"), "\(added)")
         #expect(add.options.contains(.stopFirst) && add.options.contains(.replace))
         guard case .plan(let first?, _)? = add.outcome(.stopFirst) else { Issue.record("Stop first is offered"); return }
         #expect(first.stops.map(\.port) == [mars, vesta] && first.stops[1].minimumSpotProceeds == 37)
+
+        // A quote that also buys goods is not a pure resale.
+        var trade = resale
+        trade.purchase = try store.state.orderQuote(.buy, commodity: water, quantity: 1, station: ceres,
+                                                    ship: try #require(store.state.player.activeShip), catalog: store.catalog)
+        #expect(try #require(store.proposeVoyage(trade)).kind == .destination)
+        #expect(VoyageChoiceText.saleOnly(try #require(store.proposeVoyage(trade))) != .swap)
+        // Enough aboard for both: never "only enough for one".
+        let plenty = try #require(store.state.player.boardedShip?.freeCargo.first { $0.value >= 2 }?.key, "Two free units of a good")
+        let single = CargoDisposal(selling: [plenty: 1])
+        try #require(store.editVoyage { try $0.updateFirst { $0.sell(single, floor: 37) } }.wasAccepted)
+        var both = PlannerIntent(destination: mars)
+        both.sale = .sellUnits(single)
+        let twoBuyers = try #require(store.proposeVoyage(both))
+        let note = VoyageChoiceText.message(twoBuyers, store.catalog)
+        #expect(VoyageChoiceText.saleOnly(twoBuyers) == .swap && !note.contains("only enough") && note.contains("can’t promise them to both buyers"), "\(note)")
 
         // With a purchase as well, the plan isn't bare: the full message.
         try #require(store.editVoyage { try $0.updateFirst {
