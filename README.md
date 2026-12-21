@@ -59,9 +59,11 @@ with the speaker or **⌘,** to preview them. Set **Radio traffic** to **Off**
 to keep direct calls, or choose **Quiet mode** for just the hum and airflow.
 Choose **Captions → All** to read passing traffic too. All recordings play offline.
 
-At arrival, check the warehouse bid against the cost of the goods you still carry.
-Choose **Keep aboard** to see which jobs fit alongside them. Select your balance
-or press **⌘L** to [compare runs](CORE_LOOP_SPEC.md#arrival-and-accounts) by profit or by flight day.
+At arrival, [choose what to sell](VOYAGE_MANIFESTS.md#deciding-what-to-sell)
+and compare the return trips that fit. Try keeping the machinery and selling only
+the water. With a full hold and an empty seat, look for a traveler with a carry-on.
+Select your balance or press **⌘L** to [compare runs](CORE_LOOP_SPEC.md#arrival-and-accounts)
+by profit or by flight day.
 
 In [**Accounts → Career**](SHIP_PROGRESSION.md#collecting-and-qualifying), see
 which ships you’ve owned, train for a license and choose a savings target.

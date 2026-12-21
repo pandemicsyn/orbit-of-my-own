@@ -42,6 +42,50 @@ The wallet tracks cash paid and received. Trip profit charges the original cost 
 
 For a repeatable playtest see [Voyage checks](BUILDING.md#voyage-checks).
 
+## Deciding what to sell
+
+At Vesta, imagine arriving with water and a spare machine. The warehouse will buy both. Your next job could need that same machine. Compare the jobs you can take with everything aboard, with only the water sold and with an empty hold. The highest bid today can leave less money after the return trip.
+
+For example, **Replacement heads** asks for four machines. On one run the Vesta warehouse offered 178 cr for the spare machine. Loading four new machines cost 190 cr more than loading three. Keeping that machine put the captain 12 cr ahead on return to Ceres.
+
+**Before you depart**, check which goods are reserved for delivery. Only the remaining units are available for a spot sale. Open the stop’s controls in **Flight** to choose what happens there.
+
+| Choice | What Orders can sell |
+| --- | --- |
+| **Keep all** | Nothing. Keep the spare goods aboard. |
+| **Sell chosen** | Set how many units of each good to offer. Leave the machine at zero to keep it. |
+| **Sell all free** | Offer the spare cargo in the quote. Any freight still owed to a buyer stays protected. |
+
+On a manual flight, you make the sale yourself at the berth. For approved orders, the minimum applies to the total payment for the selected goods.
+
+A planned sale belongs to its port. If you offer six water to Ceres and then pick up a passenger for Mars, choose to stop at Mars first. The water stays aboard at Mars. Check the Ceres bid again if you changed the arrival date.
+
+**On arrival**, check the current bid. Change the quantities to compare return loads. Previewing a sale leaves the cargo and wallet untouched. Confirm the quantities you want to sell. The unsold units keep their original cost.
+
+If the warehouse offers less than you authorized, the spare goods stay aboard. In **Orders**, choose **Open the arrival in Ledger**. You’ll see the current bid before deciding what to sell. Check for passengers on the next leg before keeping a large item. An unsold machine can take the last space needed for their bags.
+
+### Why the wallet and profit differ
+
+Here’s one Pipit trip from Ceres to Vesta. The captain starts with 2,000 cr and two water that cost 17 cr each, buys a third for 15 cr and burns 112 cr worth of fuel already in the tank. A spare machine stays aboard.
+
+| At Vesta | Cash | Cost of sold goods | Trip net |
+| --- | ---: | ---: | ---: |
+| Before a sale | 1,985 cr | 0 cr | −112 cr |
+| Sell two water for 138 cr | 2,123 cr | 34 cr | −8 cr |
+| Sell the last water for another 68 cr | 2,191 cr | 49 cr | +45 cr |
+
+The two oldest units leave first. Their original cost comes off the trip’s earnings. The third unit counts toward profit only when you sell it.
+
+Fuel works a little differently. The wallet pays for whatever you put in the tank at the dock. The trip charges the fuel you actually burned at the replacement price at departure. A top-up can cover several crossings. Adding the top-up to the fuel charge would count part of the cost twice.
+
+## If a trip stops
+
+Look for the first stop that needs a decision. A load quoted at 773 cr exceeds a 763 cr limit by 10 cr. Check what changed before you raise the cap. You can also change the purchase or burn, wait for a better price or leave the ship in port.
+
+Keep an eye on any cargo already signed for delivery. Check the revised arrival time at its buyer, even if the immediate problem is a fuel price somewhere else. If a future posting changed, **Use the new terms** replaces just that job in the plan. Check the buyer, pay and deadline first. You can keep the old plan for review or remove a job that’s no longer offered. A payment already earned at this port won’t repeat.
+
+Review the remaining stops and authorize only the part you still want to run.
+
 ## How the game enforces the plan
 
 The captain's save includes one [voyage plan per ship](Packages/SpaceTraderKit/Sources/GameCore/Itinerary.swift). The plan stores instructions. An active order records which instructions the captain approved. A [consignment](Packages/SpaceTraderKit/Sources/GameCore/Consignment.swift) records what the ship has already signed for. These have different lifetimes. Canceling an order can stop an automatic departure without canceling a signed delivery.
