@@ -1611,8 +1611,24 @@ extension VoyagePlanTests {
         guard case .route(let legs)? = approved.state.orders.active?.instruction else { Issue.record("Approved"); return }
         #expect(legs.first?.spareCargo == .sellUnits(CargoDisposal(selling: [water: 3])))
 
-        // Every free unit, as quoted now, recorded as those exact units.
+        // The same bid again at 2: the sale it derived follows the buy.
+        #expect(store.proposeVoyage(try bid(store, ship, 2)) == nil)
+        #expect(store.voyageDraft?.first?.saleUnits == CargoDisposal(selling: [water: 2]), "Never the 2 water held")
+        #expect(store.voyageDraft?.goods.map(\.quantity) == [2] && store.voyageDraft?.first?.minimumSpotProceeds == floor)
+        #expect(store.proposeVoyage(try bid(store, ship, 3)) == nil)
+        #expect(store.voyageDraft?.first?.saleUnits == CargoDisposal(selling: [water: 3]))
+
+        // More than the buyer takes is flagged before anything is spent,
+        // with the figures still shown.
         let key = stop.key
+        try #require(store.editVoyage { try $0.update(key) { $0.sell(CargoDisposal(selling: [water: 3, machinery: 2]), floor: 0) } }.wasAccepted)
+        let short = try #require(store.voyageReview()?.quote.stops.first)
+        let shortage = short.issue?.message ?? ""
+        #expect(shortage.contains("takes only") || shortage.contains("Only 1 of 2"), "\(shortage)")
+        #expect(refusal(store, .approve(legs: 1)) != nil && refusal(store, .fly) != nil)
+        try #require(store.editVoyage { try $0.update(key) { $0.sell(CargoDisposal(selling: [water: 3]), floor: floor) } }.wasAccepted)
+
+        // Every free unit, as quoted now, recorded as those exact units.
         let forecasts = { store.forecasts }
         try #require(store.editVoyage { try $0.authorizeSale(key, units: nil) { forecasts().itinerary($0) } }.wasAccepted)
         #expect(store.voyageDraft?.first?.spareCargo == .sell)
@@ -1759,9 +1775,19 @@ extension VoyagePlanTests {
         var both = draft
         let first = try both.removeJob(job, quote: quote, free: [water: 2], catalog: store.catalog)
         #expect(both.goods == [PurchaseLimit(item: water, quantity: 7, unitCeiling: 40)], "12 − 2 aboard = 10 needed; 3 extra; twin still needs 4")
-        #expect(first.contains("still buys 7 × water") && first.contains("other work") && first.contains("2 × water already aboard stays aboard"), "\(first)")
+        #expect(first.contains("still buys 7 × water") && first.contains("2 × water aboard now goes to the other work"), "\(first)")
+        #expect(!first.contains("stays aboard as your cargo"), "The twin takes the 2 aboard: \(first)")
         let second = try both.removeJob(twin, quote: quote, free: [water: 2], catalog: store.catalog)
         #expect(both.goods.map(\.quantity) == [3] && second.contains("as you planned beyond the job"), "\(second)")
+        #expect(second.contains("2 × water already aboard stays aboard as your cargo"), "\(second)")
+        // A whole-hold sale holds to what it sold as quoted: freed water stays.
+        var whole = draft
+        try whole.updateFirst { $0.sell(nil, floor: 0) }
+        let wholeQuote = store.forecasts.itinerary(whole.itinerary)
+        _ = try whole.removeJob(job, quote: wholeQuote, free: [water: 2], catalog: store.catalog)
+        let quotedSale = wholeQuote.stops.first?.projection?.receipt.manifest.plannedSale
+        #expect(whole.first?.disposition != .sell)
+        #expect(whole.first?.saleUnits == quotedSale.flatMap { $0.keepsEverything ? nil : $0 })
         var exact = draft
         try exact.updateFirst { $0.purchases[0].quantity = 10 }
         _ = try exact.removeJob(job, quote: quote, free: [water: 2], catalog: store.catalog)

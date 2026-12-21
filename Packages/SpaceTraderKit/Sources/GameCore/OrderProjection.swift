@@ -212,7 +212,7 @@ extension CoreLoopCommandHandler {
         // the receipt and the arrival ledger all start from the same choice.
         let sale = leg.departureDisposition
         _ = try depart(to: leg.destination, burn: leg.burn, ship: id, offer: leg.offer, cabin: leg.cabin,
-                       spareCargo: sale, in: &state, catalog: catalog)
+                       spareCargo: sale, exactSale: enforceLimits, in: &state, catalog: catalog)
         guard let flight = state.activeJourney, flight.projectedArrivalFuel >= leg.fuelReserve else {
             throw CommandRejection(.insufficientFuel, "The burn would cut into your fuel reserve.")
         }

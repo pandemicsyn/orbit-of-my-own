@@ -126,6 +126,13 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
     // Absent from receipts without through freight.
     private var throughJobs: [ThroughDelivery]?
     private var onwardUnits: [CommodityID: Int]?
+    // The FIFO cost of those onward units, by good. Absent before beta 24.
+    private var onwardBasis: [CommodityID: Int]?
+    /// The cost of signed freight still aboard for a later port: carried,
+    /// but never the captain's kept cargo.
+    public var signedOnwardCost: Int {
+        Int(clamping: (onwardBasis ?? [:]).values.reduce(Int128(0)) { $0 + Int128($1) })
+    }
     mutating func allocateToShift(_ basis: CargoBasis) {
         guard remaining[basis.commodity, default: 0] > 0 else { return }
         supplied = (supplied ?? []) + [basis]
@@ -166,16 +173,26 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
         throughJobs = throughDeliveries + [ThroughDelivery(offer: job.offer, signedAt: job.signedAt, payment: sale.proceeds)]
     }
 
-    mutating func recordOnward(_ units: [CommodityID: Int]) {
+    mutating func recordOnward(_ units: [CommodityID: Int], cost: [CommodityID: Int]? = nil) {
         let kept = units.filter { $0.value > 0 }
         onwardUnits = kept.isEmpty ? nil : kept
+        if let cost {
+            let basis = cost.filter { kept[$0.key] != nil && $0.value > 0 }
+            onwardBasis = basis.isEmpty ? nil : basis
+        }
     }
 
     /// Onward work released or lapsed at this arrival's berth.
     mutating func freeOnward(_ item: CommodityID, _ units: Int) {
         guard units > 0, var kept = onwardUnits else { return }
-        kept[item] = max(0, kept[item, default: 0] - units)
-        recordOnward(kept)
+        let held = kept[item, default: 0]
+        kept[item] = max(0, held - units)
+        // Released units join the free hold at their share of the cost.
+        var cost = onwardBasis
+        if let total = cost?[item], held > 0 {
+            cost?[item] = Int(clamping: Int128(total) * Int128(kept[item, default: 0]) / Int128(held))
+        }
+        recordOnward(kept, cost: cost ?? [:])
     }
 
     /// The paid jobs and the `.through` sales describe the same deliveries,
@@ -184,7 +201,9 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
         let paid = sales.filter { $0.kind == .through }
         let jobs = throughDeliveries
         guard paid.count == jobs.count, Set(jobs.map(\.offer.id)).count == jobs.count,
-              signedOnward.allSatisfy({ $0.value > 0 && $0.value <= remaining[$0.key, default: 0] }) else { return false }
+              signedOnward.allSatisfy({ $0.value > 0 && $0.value <= remaining[$0.key, default: 0] }),
+              (onwardBasis ?? [:]).allSatisfy({ $0.value >= 0 && signedOnward[$0.key] != nil }),
+              signedOnwardCost <= max(0, carriedBasis) else { return false }
         return zip(paid, jobs).allSatisfy { sale, job in
             job.offer.hasConsistentTerms && job.offer.destination == journey.destination &&
                 job.signedAt >= job.offer.postedAt && job.signedAt <= journey.departedAt &&

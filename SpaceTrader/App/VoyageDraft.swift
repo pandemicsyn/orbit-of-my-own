@@ -162,8 +162,17 @@ struct VoyageDraft: Equatable, Sendable {
         let item = offer.commodity
         let good = catalog.good(item).lowercased()
         let port = catalog.portName(itinerary.ports[index])
-        let sold = quote.stops[safe: index]?.projection?.receipt.manifest.plannedSale
         var account = "\(offer.lane.name) is off the plan."
+        // Goods the job freed join the free hold here and further on. A
+        // whole-hold sale on any stop from here keeps to what it sold as
+        // quoted, so the freed goods stay aboard, as the account says.
+        for later in stops.indices where later >= index && stops[later].disposition == .sell {
+            let sold = quote.stops[safe: later]?.projection?.receipt.manifest.plannedSale
+            try itinerary.update(at: later) { stop in
+                if let sold, !sold.keepsEverything { stop.spareCargo = .sellUnits(sold) } else { stop.keepCargo() }
+            }
+        }
+        var claimed = 0
         try update(key) { stop in
             let before = Self.need(item, jobs: stop.jobs, held: held)
             if stop.offer?.id == offer.id { stop.offer = nil }
@@ -178,13 +187,13 @@ struct VoyageDraft: Equatable, Sendable {
             } else if planned > 0 {
                 account += " The plan no longer buys \(good) at \(port)."
             }
-            if stop.spareCargo == .sell, stop.minimumSpotProceeds != nil {
-                // Every free unit, as quoted: freed goods aren't added.
-                if let sold, !sold.keepsEverything { stop.spareCargo = .sellUnits(sold) } else { stop.keepCargo() }
-            }
+            claimed = stop.heldShares(from: held).filter { id, _ in stop.jobs.contains { $0.id == id && $0.commodity == item } }
+                .values.reduce(0, +)
         }
         if index == 0, let aboard = free[item], aboard > 0 {
-            account += " \(aboard) × \(good) already aboard stays aboard as your cargo."
+            let own = max(0, aboard - claimed)
+            if own > 0 { account += " \(own) × \(good) already aboard stays aboard as your cargo." }
+            if claimed > 0 { account += " \(claimed) × \(good) aboard now goes to the other work on this leg." }
         }
         return account
     }
@@ -354,9 +363,12 @@ extension VoyageDraft {
     /// unit when nil, floored at what the plan quotes for those units now.
     /// An empty selection keeps everything. Nothing else on the plan moves.
     mutating func authorizeSale(_ key: Int, units: CargoDisposal?, quote: (VoyageItinerary) -> ItineraryQuote) throws {
+        // With no price to floor at (the stop can't be quoted yet), the
+        // floor the captain had stays; a new sale starts at zero, shown.
+        let previous = stop(key)?.minimumSpotProceeds ?? 0
         try update(key) { $0.sell(units, floor: 0) }
         guard let index = itinerary.index(of: key), stops[index].minimumSpotProceeds != nil else { return }
-        let floor = quote(itinerary).stops[safe: index]?.limits?.spotProceeds ?? 0
+        let floor = quote(itinerary).stops[safe: index]?.limits?.spotProceeds ?? previous
         try update(key) { $0.sell(units, floor: floor) }
     }
 }
@@ -838,7 +850,18 @@ struct VoyageProposer {
             }
             if let cabin = request.cabin { stop.cabin = cabin }
         }
+        let before = draft.stop(key)
         try draft.plan(request.purchase, for: request.job, held: held)
+        // A repeated Market buy of one good keeps the sale it derived in
+        // step with the new quantity, at the captain's floor. A sale the
+        // captain chose differently is left alone.
+        if let purchase = request.purchase, request.job == nil, request.cabin == nil,
+           let old = before?.purchases.first(where: { $0.item == purchase.commodity })?.quantity,
+           before?.saleUnits == CargoDisposal(selling: [purchase.commodity: old]),
+           let new = draft.stop(key)?.purchases.first(where: { $0.item == purchase.commodity })?.quantity, new != old {
+            let floor = before?.minimumSpotProceeds ?? 0
+            try draft.update(key) { $0.sell(CargoDisposal(selling: [purchase.commodity: new]), floor: floor) }
+        }
         // Goods proposed with no job or party are for sale at that port:
         // exactly the goods bought, floored at their quote. Anything else
         // aboard stays. A sale the captain already chose is kept as is.

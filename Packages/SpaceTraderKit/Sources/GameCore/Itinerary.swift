@@ -1067,13 +1067,21 @@ private final class PlanWalker {
         // A whole-hold sale authorizes exactly the units quoted here, so a
         // later purchase, import or shortage never widens it.
         if leg.spareCargo == nil, leg.minimumSpotProceeds != nil {
-            // Nothing to sell against a positive floor stays flagged below.
             let sold = projection.receipt.manifest.plannedSale
             if !sold.keepsEverything {
                 leg.spareCargo = .sellUnits(sold)
             } else if leg.minimumSpotProceeds == 0 {
                 leg.spareCargo = .keep
                 leg.minimumSpotProceeds = nil
+            } else if !lenientLimits {
+                // Nothing to sell against a floor: never approved as an open
+                // whole-hold sale that a later load could fill.
+                register(index, leg)
+                demote(at: index)
+                flag(index, leg.destination, leg,
+                     CommandRejection(.staleQuote, "Nothing aboard is projected to sell at this stop. Choose Keep all, or the goods to sell."),
+                     projection: projection, arrival: projection.flight.arrivesAt)
+                return
             }
         }
         let arrival = projection.flight.arrivesAt
@@ -1111,6 +1119,19 @@ private final class PlanWalker {
             flag(index, leg.destination, leg,
                  CommandRejection(.deadlineMissed, "\(item.offer.lane.name) would \(what) on this stop. Release it or change the plan."),
                  arrival: arrival)
+            return
+        }
+        // A chosen sale the buyer can't fully take would fail at launch:
+        // say so here, before anything is spent, with the figures shown.
+        if let units = leg.saleUnits, projection.receipt.manifest.plannedSale != units {
+            let sold = projection.receipt.manifest.plannedSale
+            let short = units.lines.filter { sold[$0.item] < $0.quantity }.map { line in
+                "\(sold[line.item]) of \(line.quantity) × \(catalog.commodities[line.item]?.displayName.lowercased() ?? line.item.rawValue)"
+            }.joined(separator: ", ")
+            demote(at: index)
+            flag(index, leg.destination, leg,
+                 CommandRejection(.staleQuote, "The buyer here takes only \(short). Sell fewer, or keep the rest aboard."),
+                 limits: limits, projection: projection, arrival: arrival)
             return
         }
         if arrival > horizon {

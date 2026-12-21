@@ -12,6 +12,8 @@ public struct VoyageForecast: Equatable, Sendable {
     public let signedOnward: Int
     /// The same, by good.
     public let onward: [CommodityID: Int]
+    /// The FIFO cost of that onward freight: never part of what is kept.
+    public let onwardCost: Int
     /// Signed through jobs this arrival pays, each on its frozen terms.
     public let throughJobs: [ThroughDelivery]
     /// Free cargo the plan leaves aboard: never signed onward freight.
@@ -231,6 +233,9 @@ public extension GameState {
             elapsedSeconds: arrival.elapsedSeconds - currentTime.elapsedSeconds, contractIssue: issue,
             signedOnward: ship.lots.reduce(0) { $0 + ($1.consignment == nil ? 0 : $1.quantity) },
             onward: ship.lots.reduce(into: [:]) { if $1.consignment != nil { $0[$1.commodity, default: 0] += $1.quantity } },
+            onwardCost: Int(clamping: ship.lots.reduce(Int128(0)) {
+                $0 + ($1.consignment == nil ? 0 : Int128($1.quantity) * Int128($1.unitCost))
+            }),
             throughJobs: throughJobs, singleSpotListing: singleSpotListing, keptBids: keptBids
         )
     }

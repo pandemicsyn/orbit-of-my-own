@@ -154,7 +154,7 @@ public struct StopAccount: Equatable, Sendable {
                   payments: Payments(receipt.manifest, jobPaid: receipt.contractPayment,
                                      faresPaid: receipt.manifest.passengers?.payout ?? 0,
                                      throughJobs: receipt.throughDeliveries),
-                  kept: receipt.unsold, carriedCost: receipt.carriedBasis, keptBids: keptBids,
+                  kept: receipt.unsold, carriedCost: max(0, receipt.carriedBasis - receipt.signedOnwardCost), keptBids: keptBids,
                   cargoBought: cargoBought, fuelBought: fuelBought, cashBefore: cashBefore, cashAfter: cashAfter)
     }
 
@@ -171,7 +171,9 @@ public struct StopAccount: Equatable, Sendable {
         let flight = forecast.quote
         let payments = Self.forecastPayments(manifest, through: forecast.throughJobs)
         let bought = Self.sum(purchases.map(\.total))
-        let carried = Self.sum(manifest.cargo.map(\.cost)) - Self.sum(manifest.forecastSales.map(\.basis.cost))
+        // Signed freight riding on is carried, but never kept cargo.
+        let carried = max(0, Self.sum(manifest.cargo.map(\.cost)) - Self.sum(manifest.forecastSales.map(\.basis.cost))
+                          - forecast.onwardCost)
         let spot = Self.sum(manifest.forecastSales.filter { $0.kind == .spot }.map(\.proceeds))
         let kept = forecast.keptUnits
         let after = cashBefore.map {
@@ -213,7 +215,8 @@ public struct StopAccount: Equatable, Sendable {
     public init(departureEstimateOf receipt: VoyageReceipt) {
         let manifest = receipt.manifest
         let journey = receipt.journey
-        let carried = Self.sum(manifest.cargo.map(\.cost)) - Self.sum(manifest.forecastSales.map(\.basis.cost))
+        let carried = max(0, Self.sum(manifest.cargo.map(\.cost)) - Self.sum(manifest.forecastSales.map(\.basis.cost))
+                          - receipt.signedOnwardCost)
         self.init(source: .forecast, origin: journey.origin, destination: journey.destination,
                   departure: journey.departedAt, arrival: journey.arrivesAt, manifest: manifest,
                   sales: manifest.forecastSales, payments: Self.forecastPayments(manifest),

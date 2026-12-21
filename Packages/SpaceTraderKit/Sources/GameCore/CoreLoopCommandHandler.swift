@@ -176,7 +176,8 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
     func depart(
         to destination: StationID, burn: BurnProfile, ship id: ShipID,
         offer: FreightOffer? = nil, sponsored: Bool = false, cabin: CabinReservation? = nil,
-        fuelLimit: Int? = nil, spareCargo: SpareCargoDisposition? = nil, in state: inout GameState, catalog: GameCatalog
+        fuelLimit: Int? = nil, spareCargo: SpareCargoDisposition? = nil, exactSale: Bool = true,
+        in state: inout GameState, catalog: GameCatalog
     ) throws -> CommandReceipt {
         var ship = try state.dockedShip(id, at: state.player.currentStation)
         guard let origin = state.player.currentStation, state.currentTime >= .zero else { throw CommandRejection.arithmetic }
@@ -208,8 +209,9 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
         // spare hold. `.departVoyage` and orders pass the captain's choice.
         let disposition = spareCargo ?? (cabin != nil && fuelLimit != nil ? .keep : .sell)
         let plan = try state.forecast(quote, catalog: catalog, offer: offer, cabin: cabin, spareCargo: disposition)
-        // An explicit sale launches only if every named unit can clear.
-        if let units = disposition.units, plan.manifest.plannedSale != units {
+        // An explicit sale launches only if every named unit can clear. A
+        // projection prices what the buyer takes; the plan flags the rest.
+        if exactSale, let units = disposition.units, plan.manifest.plannedSale != units {
             throw CommandRejection(.staleQuote, "The destination can no longer take every unit you chose to sell. Review the sale.")
         }
         if let issue = plan.contractIssue { throw issue }
