@@ -57,7 +57,8 @@ extension Playthrough {
         let old = state.ledger.paidTrips
         let balance = state.player.credits
         let flight = plan.forecast.quote
-        guard let booking = plan.cabin else { throw ProbeError.missingContent }
+        // Only parties: a plan with a job or a sale is another choice.
+        guard let booking = plan.cabin, plan.offer == nil, plan.spareCargo == .keep else { throw ProbeError.inconsistentForecast }
         if plan.waitSeconds > 0 {
             try send(.schedule(.route([ScheduledLeg(plan: plan)]), ship: ship))
         } else {

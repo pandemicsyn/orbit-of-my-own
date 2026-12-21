@@ -19,8 +19,16 @@ extension Playthrough {
     }
 
     private mutating func replay(_ plan: LoadPlan, quotedAt: GameTime) throws {
-        if plan.cabin != nil {
+        // Public parties alone, hold kept, fly the passenger path. A job or
+        // a sale with parties is one selection: job, parties and sale go
+        // together. Parties for a later shift are booked ahead, so that
+        // departure is approved as orders, as the Ledger requires.
+        if plan.cabin != nil, plan.offer == nil, plan.spareCargo == .keep {
             try carry(plan)
+            return
+        }
+        if plan.cabin != nil, plan.waitSeconds > 0 {
+            try approveAhead(plan)
             return
         }
         guard let origin = state.player.currentStation else { throw ProbeError.missingContent }
@@ -37,7 +45,7 @@ extension Playthrough {
         func shocked(_ item: CommodityID, before arrival: GameTime) -> Bool {
             wireShock(item, at: plan.destination, after: quotedAt, before: arrival, in: state.world?.history ?? [])
         }
-        // Launch exactly the reviewed plan: its job, burn and spare-cargo
+        // Launch exactly the reviewed plan: its job, parties, burn and spare-cargo
         // choice, so goods an earlier short sale left aboard stay unsold
         // unless the plan names them. A story published during a dock wait
         // can shrink what the buyer takes; the launch then refuses the old
@@ -51,10 +59,8 @@ extension Playthrough {
             let sells = try state.forecast(quote, catalog: catalog, offer: plan.offer, spareCargo: plan.spareCargo)
                 .manifest.plannedSale
             if sells != chose {
-                // A plan that never cleared every named unit has nothing to review.
                 let landing = GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)
-                guard chose == plan.plannedSale,
-                      let reviewed = reviewedSale(chose: chose, buyerTakes: sells, shocked: { shocked($0, before: landing) })
+                guard let reviewed = reviewedSale(for: plan, buyerTakes: sells, shocked: { shocked($0, before: landing) })
                 else { throw ProbeError.inconsistentForecast }
                 selection.spareCargo = .selling(reviewed)
                 review = (chose, reviewed)
@@ -101,6 +107,49 @@ extension Playthrough {
     }
 }
 
+extension Playthrough {
+    /// A departure with parties booked for a later shift. Hand launches
+    /// re-check the current cabin board, so the plan flies as the one-stop
+    /// orders the Ledger approves: cargo bought within the plan's unit
+    /// limits at the departure, the job signed then, the parties boarded
+    /// and the plan's own sale made on arrival. The receipt must equal the
+    /// forecast except for what the cargo cost at departure.
+    mutating func approveAhead(_ plan: LoadPlan) throws {
+        let old = state.ledger.paidTrips
+        let flight = plan.forecast.quote
+        try send(.schedule(.route([ScheduledLeg(plan: plan)]), ship: ship))
+        try send(.advanceTime(to: GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)))
+        guard let receipt = state.ledger.latest, state.ledger.paidTrips == old + 1,
+              state.player.currentStation == plan.destination, state.orders.active == nil,
+              let drift = purchaseDrift(receipt.manifest, from: plan.forecast.manifest),
+              receipt.realizedNet == plan.forecast.net - drift
+        else { throw ProbeError.inconsistentForecast }
+        if drift != 0 {
+            print("  Orders bought at departure · cargo \(drift > 0 ? "+" : "")\(drift) cr against the quote · " +
+                  "\(plan.forecast.net) cr forecast · \(receipt.realizedNet) cr realized")
+        }
+        if state.isPaused { try send(.setPaused(false)) }
+    }
+}
+
+/// How much more (or less) `actual` paid for its cargo than `quoted`, nil
+/// if anything else differs: goods, units, job, parties, fuel, fees, sale
+/// proceeds or what was kept. Orders buy when they depart, so only the
+/// purchase price may move between a quote and a later departure.
+func purchaseDrift(_ actual: FlightManifest, from quoted: FlightManifest) -> Int? {
+    func units(_ basis: CargoBasis) -> [String] {
+        [basis.commodity.rawValue, String(basis.quantity), String(basis.openingQuantity), String(basis.openingCost)]
+    }
+    func sold(_ sale: CargoSale) -> [String] { units(sale.basis) + [String(sale.proceeds), sale.kind.rawValue] }
+    guard actual.contract == quoted.contract, actual.passengers == quoted.passengers,
+          actual.sponsoredFuel == quoted.sponsoredFuel, actual.fuelValue == quoted.fuelValue,
+          actual.fuelPurchases == quoted.fuelPurchases, actual.fees == quoted.fees,
+          actual.keepExtras == quoted.keepExtras,
+          actual.cargo.map(units) == quoted.cargo.map(units),
+          actual.forecastSales.map(sold) == quoted.forecastSales.map(sold) else { return nil }
+    return actual.cargo.reduce(0) { $0 + $1.cost } - quoted.cargo.reduce(0) { $0 + $1.cost }
+}
+
 /// Whether a Wire story published after the quote moves `item` at `port`
 /// by `arrival`. Only such news may change a replayed sale.
 func wireShock(_ item: CommodityID, at port: StationID, after quotedAt: GameTime, before arrival: GameTime,
@@ -110,6 +159,14 @@ func wireShock(_ item: CommodityID, at port: StationID, after quotedAt: GameTime
             $0.station == port && $0.commodity == item && event.begins($0) < arrival
         }
     }
+}
+
+/// The review of `plan`'s named sale. A plan that never cleared every
+/// named unit at its own quote has nothing to review, whatever the news.
+func reviewedSale(for plan: LoadPlan, buyerTakes sells: CargoDisposal,
+                  shocked: (CommodityID) -> Bool) -> CargoDisposal? {
+    guard let chose = plan.spareCargo.units, chose == plan.plannedSale else { return nil }
+    return reviewedSale(chose: chose, buyerTakes: sells, shocked: shocked)
 }
 
 /// The sale a captain reviews to when news shrank what the buyer takes:

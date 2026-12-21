@@ -182,7 +182,7 @@ extension Playthrough {
     }
 }
 
-private func launchCareer(origin: CaptainOrigin, seed: UInt64,
+func launchCareer(origin: CaptainOrigin, seed: UInt64,
                           demand: FreightDemandRules?? = SurveyDemand.override) throws -> (Playthrough, Int) {
     var game = Playthrough(GameContent.newCareer, demand: demand)
     game.state.worldSeed = seed
@@ -721,13 +721,16 @@ func recommendationRun(origin: CaptainOrigin, seed: UInt64, priority: TradePrior
               game.state.activeJourney == nil else {
             throw SurveyFailure(description: "\(career) trip \(trip): the captain is not docked aboard a ship")
         }
+        // The Ledger's Next loads for the hold as it is: every job, cabin,
+        // job-and-party and spot departure, ranked on whole outcomes. A plan
+        // sells only what it names; nothing is sold here first.
         let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: navigation)
-        let advice = desk.advice(using: desk.jobs)
-        guard let plan = advice.shortlist(priority, immediate: immediate).first else {
+        let advice = desk.onward(using: desk.jobs, mixed: true)
+        guard let plan = advice.shortlist(priority, immediate: immediate).first?.plan else {
             let fuel = "tank \(ship.fuel)/\(ship.fuelCapacity), \(game.state.player.credits) cr"
             // Work this ranking would take if waiting were allowed. All of it
             // waits, since none qualified to leave now.
-            let waiting = advice.ranked(priority)
+            let waiting = advice.ranked(priority).map(\.plan)
             guard immediate, let next = waiting.min(by: {
                 ($0.waitSeconds, $0.destination.rawValue) < ($1.waitSeconds, $1.destination.rawValue)
             }), next.waitSeconds > 0 else {

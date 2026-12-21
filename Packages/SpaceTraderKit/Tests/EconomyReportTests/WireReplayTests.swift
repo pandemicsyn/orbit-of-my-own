@@ -171,6 +171,31 @@ struct WireReplayTests {
         }
     }
 
+    @Test func aSaleThatNeverClearedIsNotReviewedWhateverTheNews() throws {
+        // Quoted before the story, one plan names the 24 units aboard and
+        // the Venus buyer takes them all; the other names 30, which never
+        // cleared. News that shrinks the buyer's take reviews only the first.
+        let career = try atMars(on: 1420)
+        let leaving = GameTime(elapsedSeconds: 1440 * EconomyReport.day)
+        let quote = try planner.quote(destination: venus, burnProfile: .economy, ship: career.ship,
+                                      state: career.state, catalog: career.catalog, departure: leaving)
+        func plan(naming units: Int) throws -> LoadPlan {
+            try career.state.loadPlan(
+                for: quote, buying: [machinery: 24], offer: nil, catalog: career.catalog, planner: planner,
+                spareCargo: .selling(CargoDisposal(selling: [machinery: units]))
+            )
+        }
+        let clears = try plan(naming: 24), never = try plan(naming: 30)
+        try #require(clears.affordable && clears.plannedSale == CargoDisposal(selling: [machinery: 24]))
+        try #require(never.affordable && never.plannedSale == clears.plannedSale)
+        let fewer = CargoDisposal(selling: [machinery: 10])
+        let moved: (CommodityID) -> Bool = { $0 == machinery }
+        #expect(reviewedSale(for: clears, buyerTakes: fewer, shocked: moved) == fewer)
+        #expect(reviewedSale(for: never, buyerTakes: fewer, shocked: moved) == nil)
+        // The named units alone would pass the review: the quote is what stops it.
+        #expect(reviewedSale(chose: CargoDisposal(selling: [machinery: 30]), buyerTakes: fewer, shocked: moved) == fewer)
+    }
+
     @Test func onlyNewsForThisCargoHereBeforeArrivalCounts() throws {
         let career = try atMars(on: 1440)
         let story = try #require(printer(career))
