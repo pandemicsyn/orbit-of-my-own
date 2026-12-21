@@ -386,7 +386,7 @@ struct FreightJobsView: View {
                         InstrumentLabel("Preferred rate", tone: PortPalette.good)
                     }
                     if let market = offer.demandTitle {
-                        InstrumentLabel(market, tone: offer.demandAdjustment > 0 ? PortPalette.good : PortPalette.warning)
+                        InstrumentLabel(market, tone: offer.demandTone)
                     }
                     if offer.eventID != nil { InstrumentLabel("Wire job", tone: PortPalette.keyLight) }
                     Text(dock.catalog.portName(offer.destination))
@@ -415,7 +415,8 @@ struct FreightJobsView: View {
         }
         .buttonStyle(.console)
         .accessibilityIdentifier("job.\(offer.id)")
-        .consoleHelp("Check the required load, signing cutoff and possible bonuses.")
+        .consoleHelp([offer.demandSummary(in: dock.catalog), "Check the required load, signing cutoff and possible bonuses."]
+            .filter { !$0.isEmpty }.joined(separator: ". "))
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 

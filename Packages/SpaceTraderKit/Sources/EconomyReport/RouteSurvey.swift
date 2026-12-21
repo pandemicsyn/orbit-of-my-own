@@ -26,7 +26,9 @@ import OrbitalMechanics
 /// the same landing, without the order book and with its hold sold, asks
 /// the planner for the best two-port load to every other port. It counts
 /// other ports whose load scores within 80% of the chosen port's under the
-/// line's priority.
+/// line's priority. A departure whose copy cannot quote the chosen port,
+/// for example because the buyer refused part of the hold, is counted as
+/// n/a instead of as a comparison.
 struct RouteSurveyError: Error, CustomStringConvertible {
     let description: String
 }
@@ -42,65 +44,42 @@ struct RouteSurveyOptions {
     var line: (StationID, StationID)?
     var demand: FreightDemandRules?? = nil
 
-    init(arguments: [String]) throws {
-        func value(_ flag: String) throws -> String? {
-            guard let index = arguments.firstIndex(of: flag) else { return nil }
-            guard index + 1 < arguments.count, !arguments[index + 1].hasPrefix("--") else {
-                throw RouteSurveyError(description: "\(flag) needs a value")
-            }
-            return arguments[index + 1]
-        }
+    init(_ arguments: ReportArguments) throws {
+        func fail(_ text: String) -> RouteSurveyError { RouteSurveyError(description: text) }
+        /// Comma-separated, with no empty or repeated item.
         func list<T>(_ flag: String, _ parse: (String) -> T?) throws -> [T]? {
-            guard let text = try value(flag) else { return nil }
-            let items = try text.split(separator: ",").map { item in
-                guard let parsed = parse(String(item)) else { throw RouteSurveyError(description: "\(flag): unknown \(item)") }
+            guard let text = arguments.values[flag] else { return nil }
+            let items = text.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+            guard !items.contains(where: \.isEmpty) else { throw fail("\(flag): empty item in \(text)") }
+            guard Set(items).count == items.count else { throw fail("\(flag): repeated item in \(text)") }
+            return try items.map { item in
+                guard let parsed = parse(item) else { throw fail("\(flag): unknown \(item)") }
                 return parsed
             }
-            guard !items.isEmpty else { throw RouteSurveyError(description: "\(flag) is empty") }
-            return items
         }
         if let parsed = try list("--seeds", { UInt64($0) }) { seeds = parsed }
-        if let text = try value("--trips") {
-            guard let count = Int(text), (1...200).contains(count) else { throw RouteSurveyError(description: "--trips must be 1-200") }
-            trips = count
-        }
+        trips = try arguments.count("--trips", default: trips, in: 1...200)
         if let parsed = try list("--priorities", { TradePriority(rawValue: $0) }) { priorities = parsed }
         if let parsed = try list("--origins", { CaptainOrigin(rawValue: $0) }) { origins = parsed }
-        rows = arguments.contains("--rows")
-        menu = arguments.contains("--menu")
-        alternatives = !arguments.contains("--no-alternatives")
-        if let text = try value("--line") {
+        rows = arguments.has("--rows")
+        menu = arguments.has("--menu")
+        alternatives = !arguments.has("--no-alternatives")
+        if let names = try list("--line", { $0 }) {
             let stations = GameContent.newCareer.catalog.stations.keys.sorted { $0.rawValue < $1.rawValue }
-            func port(_ name: Substring) throws -> StationID {
+            func port(_ name: String) throws -> StationID {
                 if let exact = stations.first(where: { $0.rawValue == name || $0.rawValue == "station." + name }) { return exact }
                 let matches = stations.filter { $0.rawValue.contains(name) }
-                guard matches.count == 1 else {
-                    throw RouteSurveyError(description: "--line: \(name) matches \(matches.count) ports")
-                }
+                guard matches.count == 1 else { throw fail("--line: \(name) matches \(matches.count) ports") }
                 return matches[0]
             }
-            let pair = text.split(separator: ",")
-            guard pair.count == 2 else { throw RouteSurveyError(description: "--line needs two ports") }
-            let ends = (try port(pair[0]), try port(pair[1]))
+            guard names.count == 2 else { throw fail("--line needs exactly two ports, such as ceres,vesta") }
+            let ends = (try port(names[0]), try port(names[1]))
             guard ends.0 != ends.1, ends.0 == ceres || ends.1 == ceres else {
-                throw RouteSurveyError(description: "--line must join Ceres, where every run starts, to another port")
+                throw fail("--line must join Ceres, where every run starts, to another port")
             }
             line = ends
         }
-        demand = try Self.demandArgument(arguments)
-    }
-
-    /// `--demand off` or named replacements, nil when the flag is absent.
-    static func demandArgument(_ arguments: [String]) throws -> FreightDemandRules?? {
-        guard let index = arguments.firstIndex(of: "--demand") else { return nil }
-        guard arguments.filter({ $0 == "--demand" }).count == 1 else {
-            throw RouteSurveyError(description: "--demand can be given once")
-        }
-        guard index + 1 < arguments.count, !arguments[index + 1].hasPrefix("--"), !arguments[index + 1].isEmpty else {
-            throw RouteSurveyError(description: "--demand needs off or name=value pairs")
-        }
-        let text = arguments[index + 1]
-        return .some(text == "off" ? nil : try rules(text))
+        demand = arguments.demand
     }
 
     /// Start from the shipped rules and replace the named values. Unknown
@@ -151,7 +130,8 @@ struct RouteSurveyOptions {
         priorities \(priorities.map(\.rawValue).joined(separator: ",")); origins \(origins.map(\.rawValue).joined(separator: ","))
         # Line terms: mixed work, spend max(500, 3/4 cash), reserve min(5000, cash/5), fuel 2, net floor 50
         \(Self.describe(demand: demand))
-        # Alt (est.): other ports whose best two-port load from a copy of the same landing scores at least 80% of the chosen port's
+        # Alt (est.): other ports whose best two-port load from a copy of the same landing scores at least 80% of the chosen port's; \
+        n/a counts departures where that copy refused the chosen port
         """
     }
 
@@ -168,7 +148,9 @@ struct RouteRun {
     let seed: UInt64
     let priority: TradePriority
     var legs: [(from: StationID, to: StationID, kind: String, net: Int, days: Double)] = []
-    var alternatives: [Int] = []
+    /// Per departure; nil where the copied landing could not quote the
+    /// chosen port, so there was nothing to compare against.
+    var alternatives: [Int?] = []
     var outcome = "active"
     /// Why the line ended, from its own standing report.
     var ending = "-"
@@ -241,9 +223,10 @@ func printMenu(_ game: Playthrough, line: StandingOrders) {
 }
 
 /// Count other ports whose best eligible load scores within 80% of the
-/// chosen one under this priority. Scores normalize across all ports.
-private func competingPorts(from game: Playthrough, line: StandingOrders, chosen: StationID) -> Int {
-    guard let port = game.state.player.currentStation else { return 0 }
+/// chosen one under this priority. Scores normalize across all ports. Nil
+/// when the copy refuses the chosen port, so no comparison is possible.
+private func competingPorts(from game: Playthrough, line: StandingOrders, chosen: StationID) -> Int? {
+    guard let port = game.state.player.currentStation else { return nil }
     var best: [StationID: (net: Int, rate: Double)] = [:]
     for destination in game.catalog.stations.keys.sorted(by: { $0.rawValue < $1.rawValue }) where destination != port {
         let pair = StandingOrders(home: port, otherPort: destination, work: line.work, priority: line.priority,
@@ -252,7 +235,7 @@ private func competingPorts(from game: Playthrough, line: StandingOrders, chosen
         guard let quote = try? routePlanner.nextStandingLoad(pair, from: game.state, catalog: game.catalog) else { continue }
         best[destination] = (quote.net, quote.plan.forecast.ratePerDay)
     }
-    guard let winner = best[chosen] else { return best.count }
+    guard let winner = best[chosen] else { return nil }
     let topNet = Double(max(1, best.values.map(\.net).max() ?? 1))
     let topRate = max(0.001, best.values.map(\.rate).max() ?? 1)
     func score(_ value: (net: Int, rate: Double)) -> Double {
@@ -288,9 +271,9 @@ func flyStandingLine(_ start: Playthrough, origin: CaptainOrigin, seed: UInt64, 
                 run.alternatives.append(competingPorts(from: stop, line: line, chosen: flight.destination))
             }
             docked = nil
-            if options.alternatives {
+            if options.alternatives || options.menu {
                 // A copy of the same landing without the order book, for
-                // the next comparison. The measured line is untouched.
+                // the next menu or comparison. The measured line is untouched.
                 var probe = game
                 try probe.send(.cancelOrders)
                 try probe.send(.advanceTime(to: flight.arrivesAt))
@@ -339,8 +322,7 @@ func surveyRoutes(_ options: RouteSurveyOptions) throws {
                 let run = try flyStandingLine(start, origin: origin, seed: seed, priority: priority, options: options)
                 runs.append(run)
                 let top = run.corridors.max { ($0.value, $1.key) < ($1.value, $0.key) }
-                let alt = run.alternatives.isEmpty ? "-"
-                    : String(format: "%.1f", Double(run.alternatives.reduce(0, +)) / Double(run.alternatives.count))
+                let alt = estimate(run.alternatives)
                 let growth = run.startCredits > 0 ? Double(run.endCredits) / Double(run.startCredits) : 0
                 print([origin.rawValue, String(seed), priority.rawValue, String(run.legs.count), run.outcome,
                        String(run.ports.count), run.ports.isSubset(of: ceresVesta) ? "yes" : "no",
@@ -375,7 +357,7 @@ func surveyRoutes(_ options: RouteSurveyOptions) throws {
                "\(legs)/\(group.count * options.trips)", String(net),
                String(format: "%.1f", Double(net) / max(1, days)), String(format: "%.2fx", growth),
                top.map { "\(short($0.key)) \(String(format: "%.0f%%", 100 * Double($0.value) / Double(max(1, legs))))" } ?? "-",
-               alternatives.isEmpty ? "-" : String(format: "%.2f", Double(alternatives.reduce(0, +)) / Double(alternatives.count))
+               estimate(alternatives)
         ].joined(separator: "\t"))
     }
     let corridors = runs.reduce(into: [String: Int]()) { total, run in
@@ -387,6 +369,16 @@ func surveyRoutes(_ options: RouteSurveyOptions) throws {
     for (key, count) in corridors.sorted(by: { ($0.value, $1.key) > ($1.value, $0.key) }) {
         print("\(short(key))\t\(count)\t\(String(format: "%.1f%%", 100 * Double(count) / Double(max(1, legs))))")
     }
+}
+
+/// Mean other ports within reach, over departures that could be compared,
+/// and how many could not.
+private func estimate(_ counts: [Int?]) -> String {
+    let compared = counts.compactMap { $0 }
+    let missing = counts.count - compared.count
+    guard !counts.isEmpty else { return "-" }
+    let mean = compared.isEmpty ? "-" : String(format: "%.2f", Double(compared.reduce(0, +)) / Double(compared.count))
+    return missing == 0 ? mean : "\(mean) (\(missing) n/a)"
 }
 
 private func short(_ id: String) -> String {

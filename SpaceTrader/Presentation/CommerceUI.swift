@@ -381,25 +381,43 @@ struct CargoName: View {
     }
 }
 
-/// Why a public buyer moved base pay when this job was posted. The terms
-/// are fixed once signed. A receipt keeps the causes and leaves out how
-/// later postings recover.
+/// Why a public buyer moved base pay when this job was posted, one short
+/// line per cause. Exact counts and recovery timing are in each line's
+/// help. The terms are fixed once signed, so a receipt reads as posted.
 struct MarketRateNotes: View {
     let offer: FreightOffer
     let catalog: GameCatalog
-    /// A receipt explains the paid rate without forward-looking dates.
+    /// A receipt explains the rate it was signed at, not today's board.
     var settled = false
 
     var body: some View {
+        let reasons = offer.demandReasons(in: catalog, settled: settled, port: catalog.portName)
         VStack(alignment: .leading, spacing: 3) {
             let change = offer.demandAdjustment
-            Text("\(offer.demandTitle ?? "Market rate") · \(change.netText) in base pay")
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(change > 0 ? PortPalette.good : PortPalette.warning)
-            ForEach(offer.demandNotes(in: catalog, settled: settled), id: \.self) { note in
-                Text(note).font(.caption).foregroundStyle(PortPalette.secondaryInk)
+            Text(settled ? "Market rate fixed when signed · \(change.netText) base pay"
+                 : "\(offer.demandTitle ?? "Market rate") · \(change.netText) base pay")
+                .font(.callout.weight(.semibold)).foregroundStyle(offer.demandTone)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(reasons) { reason in
+                Text(reason.text).font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(reason.detail)
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityHint(reasons.map(\.detail).joined(separator: " "))
+    }
+}
+
+extension FreightOffer {
+    /// Colour follows the credits actually changed, so a change that
+    /// rounds to nothing stays neutral.
+    var demandTone: Color {
+        demandAdjustment > 0 ? PortPalette.good : demandAdjustment < 0 ? PortPalette.warning : PortPalette.secondaryInk
+    }
+
+    /// The causes behind a row's market label, for its help.
+    func demandSummary(in catalog: GameCatalog) -> String {
+        demandReasons(in: catalog, port: catalog.portName).map(\.text).joined(separator: ". ")
     }
 }

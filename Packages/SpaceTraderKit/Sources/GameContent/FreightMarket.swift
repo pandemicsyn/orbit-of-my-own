@@ -1,3 +1,4 @@
+import Foundation
 import GameCore
 
 extension ShippingNetwork {
@@ -12,7 +13,7 @@ extension ShippingNetwork {
             supplyPercent: 10, supplyLimit: 4, supplyRecoveryDays: 75,
             routePercent: 8, routeLimit: 5, routeRecoveryDays: 60, specialistShare: 25,
             seasonDays: 90, rivalPermille: 250, rivalPercent: -12, shortagePermille: 250, shortagePercent: 25,
-            lowestPercent: -40, highestPercent: 40
+            lowestPercent: -32, highestPercent: 40
         )
     }
 
@@ -21,57 +22,89 @@ extension ShippingNetwork {
     var earlierFreightDemand: [FreightDemandRules] { [] }
 }
 
+/// One reason a public buyer moved base pay, short enough for a row.
+public struct MarketRateReason: Equatable, Sendable, Identifiable {
+    /// What the captain reads, with the share of base pay.
+    public let text: String
+    /// Exact counts and timing, for a tooltip and VoiceOver.
+    public let detail: String
+    public let percent: Int
+    public var id: String { text }
+}
+
 public extension FreightOffer {
-    /// A short label for a board row, or nil at the catalog rate.
+    /// A short label for a board row: the main cause behind the posted
+    /// change, so a shortage stands out from a busy route.
     var demandTitle: String? {
         guard let demand, demand.isWellFormed else { return nil }
-        if demand.season == .carrierShortage && demand.percent > 0 { return "Short of carriers \(Self.signed(demand.percent))" }
-        return "Market rate \(Self.signed(demand.percent))"
+        let season = demand.season == .carrierShortage ? "Carrier shortage" : "Rival convoy"
+        let causes = [("Busy route", demand.routePercent), ("Buyer stocked", demand.supplyPercent), (season, demand.seasonPercent)]
+        let main = causes.filter { $0.1.signum() == demand.percent.signum() }
+            .reduce(nil as (String, Int)?) { best, cause in
+                guard let best, best.1.magnitude >= cause.1.magnitude else { return cause }
+                return best
+            }
+        return "\(main?.0 ?? "Market rate") \(Self.signed(demand.percent))"
     }
 
-    /// Why the buyer moved base pay, one sentence per cause, in the order
-    /// the captain can act on them. An open posting also says how fast
-    /// later postings recover. A settled receipt keeps only the causes,
-    /// since its own delivery has changed what comes next.
-    func demandNotes(in catalog: GameCatalog, settled: Bool = false) -> [String] {
+    /// Why the buyer moved base pay, one short line per cause. An open
+    /// posting's detail says how later postings recover. A receipt reads in
+    /// the past tense: its rate was fixed when it was signed, whatever the
+    /// board pays today.
+    func demandReasons(in catalog: GameCatalog, settled: Bool = false,
+                       port: ((StationID) -> String)? = nil) -> [MarketRateReason] {
         guard let demand, demand.isWellFormed else { return [] }
-        func port(_ id: StationID) -> String { catalog.stations[id]?.displayName ?? id.rawValue }
-        func day(_ time: GameTime) -> String { "day \(time.elapsedSeconds / CoreLoopCommandHandler.gameDaySeconds)" }
+        let name = port ?? { id in
+            catalog.stations[id].map { catalog.bodies[$0.body]?.displayName ?? $0.displayName } ?? id.rawValue
+        }
         func days(_ count: Int) -> String { count == 1 ? "day" : "\(count) days" }
-        let good = catalog.commodities[commodity]?.displayName ?? commodity.rawValue
+        let good = (catalog.commodities[commodity]?.displayName ?? commodity.rawValue).lowercased()
+        let posted = settled ? " when posted" : ""
         // Later postings recover under the rules in force now, whatever
         // edition priced this one.
         let rules = settled ? nil : catalog.freightDemand
-        var notes: [String] = []
+        var reasons: [MarketRateReason] = []
         if demand.supplyPercent != 0 {
             let loads = demand.recentShipments == 1 ? "1 recent load" : "\(demand.recentShipments) recent loads"
-            var note = "\(port(destination)) is still using \(loads) of \(good) from you \(Self.signed(demand.supplyPercent))"
-            if let rules { note += ". Later postings recover as it uses one load every \(days(rules.supplyRecoveryDays))" }
-            notes.append(note)
+            let text = settled ? "\(name(destination)) still had your \(good)" : "\(name(destination)) still has your \(good)"
+            var detail = "\(loads) from you"
+            if let rules { detail += ". Later postings recover as the buyer uses one load every \(days(rules.supplyRecoveryDays))" }
+            reasons.append(MarketRateReason(text: "\(text)\(posted) (\(Self.signed(demand.supplyPercent)))",
+                                            detail: detail + ".", percent: demand.supplyPercent))
         }
         if demand.routePercent != 0 {
-            let runs = demand.recentRuns == 1 ? "your last run" : "your \(demand.recentRuns) recent runs"
-            var note = "Rival haulers joined the \(port(origin))–\(port(destination)) route after \(runs) \(Self.signed(demand.routePercent))"
-            if let rules { note += ". One run wears off every \(days(rules.routeRecoveryDays))" }
-            notes.append(note)
+            let runs = demand.recentRuns == 1 ? "Your last run" : "Your \(demand.recentRuns) recent runs"
+            var detail = "\(runs) drew rival haulers"
+            if let rules { detail += ". One run wears off every \(days(rules.routeRecoveryDays))" }
+            reasons.append(MarketRateReason(
+                text: "More haulers on \(name(origin))–\(name(destination))\(posted) (\(Self.signed(demand.routePercent)))",
+                detail: detail + ".", percent: demand.routePercent))
         }
-        switch (demand.season, demand.seasonEnds) {
-        case (.rivalCarriers?, _) where settled:
-            notes.append("A rival convoy held this buyer’s contract \(Self.signed(demand.seasonPercent))")
-        case (.carrierShortage?, _) where settled:
-            notes.append("The buyer’s regular carrier was laid up \(Self.signed(demand.seasonPercent))")
-        case (.rivalCarriers?, let end?):
-            notes.append("Posted while a rival convoy held this buyer’s contract, for the season to \(day(end)) \(Self.signed(demand.seasonPercent))")
-        case (.carrierShortage?, let end?):
-            notes.append("Posted while the buyer’s regular carrier was laid up, for the season to \(day(end)) \(Self.signed(demand.seasonPercent))")
-        default: break
+        if let season = demand.season, let end = demand.seasonEnds {
+            let cause = season == .carrierShortage ? "Carrier shortage" : "Rival convoy"
+            let day = end.elapsedSeconds / CoreLoopCommandHandler.gameDaySeconds
+            let detail = "Drawn for the season to day \(day)."
+            reasons.append(MarketRateReason(
+                text: "\(cause) at \(name(destination)) when posted (\(Self.signed(demand.seasonPercent)))",
+                detail: detail, percent: demand.seasonPercent))
         }
         let total = Int128(demand.supplyPercent) + Int128(demand.routePercent) + Int128(demand.seasonPercent)
-        if total != Int128(demand.percent) { notes.append("Limited to \(Self.signed(demand.percent)) of base pay") }
-        return notes
+        if total != Int128(demand.percent) {
+            let kind = demand.percent < 0 ? "discount" : "premium"
+            let base = marketBasePay
+            let paid = Int128(base) + Int128(demandAdjustment)
+            let moves = settled ? "moved" : "moves"
+            let added = settled ? "were added" : "are added"
+            reasons.append(MarketRateReason(
+                text: "Maximum \(kind) \(demand.percent.magnitude)% · \(paid.formatted()) of \(base.formatted()) cr catalog base",
+                detail: "The causes add to \(Self.signed(total)), but the market \(moves) catalog base pay at most " +
+                    "\(demand.percent.magnitude)%. Trade premiums, bonuses and guest fares \(added) separately.",
+                percent: demand.percent))
+        }
+        return reasons
     }
 
-    private static func signed(_ percent: Int) -> String {
+    private static func signed(_ percent: some BinaryInteger) -> String {
         percent > 0 ? "+\(percent)%" : "−\(percent.magnitude)%"
     }
 }

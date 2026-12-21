@@ -19,7 +19,7 @@ enum CareerTrack: String, CaseIterable {
     }
 }
 
-private let navigation = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
+let navigation = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
 
 /// Measure the same itinerary under two play styles. This clock only observes
 /// elapsed game time. It never advances the simulation or gates purchases.
@@ -51,7 +51,7 @@ private struct CareerClock {
     }
 }
 
-private extension ShipHullDefinition {
+extension ShipHullDefinition {
     /// Prefer the largest frame for cargo builders, otherwise use the
     /// strongest available fuel saving. Respect the model's allowed parts.
     var surveySystem: ShipSystem? {
@@ -286,9 +286,10 @@ func surveyEarnings() throws {
     var models = GameContent.coreLoop.catalog.hullsByPrice
     if let flag = CommandLine.arguments.firstIndex(of: "--hull") {
         let key = CommandLine.arguments.dropFirst(flag + 1).first ?? ""
-        models = models.filter { $0.id.rawValue == key }
+        models = models.filter { $0.id.rawValue == key || $0.id.rawValue == "hull." + key }
         guard !models.isEmpty else { throw ProbeError.unknownHull(key) }
     }
+    print("# Laboratory: unlicensed starter catalog at catalog freight rates, no market pressure. --licensed measures live rates.")
     print("100 legs per start · 9 seeds · 20,000 cr for operating expenses")
     print("Hull\tEquipment\tNet per trip\tDays per trip\tNet per day\tNonpositive legs / 900")
     for model in models {

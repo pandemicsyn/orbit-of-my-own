@@ -124,6 +124,9 @@ public struct FreightOffer: Codable, Equatable, Sendable, Identifiable {
     let basePayment: Int
     /// The signed credits the market added to or took from base pay.
     public var demandAdjustment: Int { Self.adjustment(basePayment, fare: lane.passenger?.fare ?? 0, demand: demand) ?? 0 }
+    /// The catalog base pay the market adjusted: the freight portion,
+    /// before trade premiums and bonuses.
+    public var marketBasePay: Int { basePayment - (lane.passenger?.fare ?? 0) }
     public var id: String {
         let issuer = eventID.map { "event.\($0)" } ?? commission.map { "private.\($0.rawValue)" } ?? "board"
         return "\(issuer):\(lane.id.rawValue):\(postedAt.elapsedSeconds)"

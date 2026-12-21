@@ -88,13 +88,20 @@ struct FreightDemandTests {
         #expect(again.demandAdjustment < 0)
         #expect(again.lane.payment == again.originalLane.payment + again.rateBonus + again.demandAdjustment)
         #expect(again.hasConsistentTerms)
-        // The posting explains how later postings recover, never a date it
-        // cannot promise. A receipt keeps only the causes.
-        let notes = again.demandNotes(in: game.catalog)
-        #expect(notes.contains { $0.contains("Vesta") && $0.contains("from you") && $0.contains("one load every 75 days") })
-        #expect(notes.contains { $0.hasPrefix("Rival haulers") && $0.contains("wears off every 60 days") })
-        #expect(!notes.contains { $0.contains("full rate") })
-        #expect(again.demandNotes(in: game.catalog, settled: true).allSatisfy { !$0.contains("every") })
+        // One short line per cause. Exact timing stays in the detail, and
+        // nothing promises a date of full pay. A receipt reads as posted.
+        let reasons = again.demandReasons(in: game.catalog)
+        let water = (game.catalog.commodities[signed.commodity]?.displayName ?? "").lowercased()
+        #expect(reasons.map(\.text) == [
+            "Vesta still has your \(water) (−\(demand.supplyPercent.magnitude)%)",
+            "More haulers on Ceres–Vesta (−\(demand.routePercent.magnitude)%)",
+        ])
+        #expect(reasons.allSatisfy { $0.text.count <= 48 })
+        #expect(reasons[0].detail.contains("one load every 75 days") && reasons[1].detail.contains("every 60 days"))
+        #expect(!reasons.contains { ($0.text + $0.detail).contains("full rate") })
+        #expect(again.demandTitle == "\(demand.routePercent <= demand.supplyPercent ? "Busy route" : "Buyer stocked") −\(demand.percent.magnitude)%")
+        let receipt = again.demandReasons(in: game.catalog, settled: true)
+        #expect(receipt.allSatisfy { $0.text.contains("when posted") && !$0.detail.contains("every") })
 
         // Untouched buyers on another route keep their rate.
         for offer in game.offers(to: mars) {
@@ -110,6 +117,24 @@ struct FreightDemandTests {
             #expect(offer.demand?.supplyPercent ?? 0 == 0 && offer.demand?.routePercent ?? 0 == 0)
             #expect(offer.demand.map { $0.percent == $0.seasonPercent } ?? true)
         }
+    }
+
+    @Test func aCappedDiscountSaysExactlyWhatTheBuyerPays() throws {
+        let game = try OrderTestRun.cleared(.courier)
+        let rules = try #require(game.catalog.freightDemand)
+        let lane = try #require(game.catalog.freightLanes.first { $0.origin == ceres && $0.destination == vesta && !$0.isSpecialist })
+        let capped = FreightDemand(edition: rules.edition, percent: rules.lowestPercent, supplyMilli: 4_000,
+                                   supplyPercent: -40, routeMilli: 5_000, routePercent: -40, season: nil,
+                                   seasonPercent: 0, seasonEnds: nil)
+        let offer = try #require(FreightOffer(lane: lane, time: game.now, demand: capped))
+        let reasons = offer.demandReasons(in: game.catalog)
+        let paid = lane.payment + offer.demandAdjustment
+        #expect(offer.marketBasePay == lane.payment)
+        #expect(reasons.last?.text == "Maximum discount \(-rules.lowestPercent)% · \(paid.formatted()) of \(lane.payment.formatted()) cr catalog base")
+        #expect(reasons.last?.detail.contains("Trade premiums, bonuses and guest fares are added separately") == true)
+        let receipt = offer.demandReasons(in: game.catalog, settled: true)
+        #expect(receipt.last?.detail.contains("were added separately") == true)
+        #expect(offer.demandTitle == "Busy route −\(-rules.lowestPercent)%")
     }
 
     @Test func signedTermsKeepTheirPostedRateThroughReloadAndArrival() throws {
@@ -275,7 +300,7 @@ struct FreightDemandTests {
         receipt["demand"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
             terms(supplyMilli: .max, supplyPercent: -1, routeMilli: .max)))
         let shown = try JSONDecoder().decode(FreightOffer.self, from: JSONSerialization.data(withJSONObject: receipt))
-        #expect(shown.demandNotes(in: game.catalog, settled: true).isEmpty)
+        #expect(shown.demandReasons(in: game.catalog, settled: true).isEmpty)
         #expect(shown.demandTitle == nil)
         #expect(shown.demand?.recentShipments == FreightDemandRules.recordLimit / 1_000)
 
@@ -482,6 +507,48 @@ struct FreightDemandTests {
         var reloaded = changed
         reloaded.state = restored
         #expect(try reloaded.sleep(0).state.board == restored.board)
+    }
+
+    /// Market rates change what a line earns, never what it may carry. A
+    /// freight-only line approved before a rebalance stays freight-only,
+    /// carries each signed load whole and is paid its signed terms.
+    @Test func anApprovedFreightLineKeepsItsClausesAcrossARebalance() throws {
+        var game = try OrderTestRun.cleared(.courier)
+        var approved = game.line(trips: 6, to: vesta)
+        approved.work = .freight
+        try game.send(.schedule(.standing(approved), ship: game.ship))
+        var flights: [ActiveJourney] = []
+        var rebalanced = false
+        while game.state.orders.active != nil {
+            if flights.count == 3, !rebalanced {
+                // Reload mid-line under a new edition.
+                var next = try #require(game.catalog.freightDemand)
+                next.edition += 1
+                next.lowestPercent = -20
+                next.routePercent = 4
+                game.catalog.earlierFreightDemand = [try #require(game.catalog.freightDemand)]
+                game.catalog.freightDemand = next
+                game.state = try game.sleep(0).state
+                rebalanced = true
+                #expect(game.state.orders.active?.instruction == .standing(approved))
+            }
+            if let flight = game.state.activeJourney {
+                flights.append(flight)
+                try game.send(.advanceTime(to: flight.arrivesAt))
+            } else {
+                try game.send(.advanceTime(to: #require(game.state.orders.active?.retryDeparture)))
+            }
+            #expect(flights.count <= approved.trips)
+        }
+        #expect(rebalanced && flights.count == approved.trips)
+        for flight in flights {
+            let contract = try #require(flight.manifest.contract, "A freight line carries only signed freight")
+            #expect(flight.manifest.passengers == nil && flight.manifest.quantity == contract.quantity)
+            #expect([flight.origin, flight.destination].sorted { $0.rawValue < $1.rawValue } == [ceres, vesta])
+            let receipt = try #require(game.state.ledger.voyages.first { $0.id == flight.id })
+            #expect(receipt.deliveryPayment == contract.payout(at: flight.arrivesAt))
+        }
+        #expect(flights.contains { $0.manifest.contract?.demand != nil })
     }
 
     @Test func floodingABuyerOrRouteCountsOnlyTheLimitAndRecoversInBoundedTime() throws {
