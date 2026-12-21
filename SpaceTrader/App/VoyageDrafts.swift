@@ -168,25 +168,35 @@ enum CombinedEstimate {
     /// and the party (work riding through, goods with no job, a wait, a
     /// departure rule or a set time): only the plan's own quote prices it.
     case planLeg
+    /// The party can't share the plan's leg with its job: why, from the
+    /// engine's own check.
+    case conflict(String)
 }
 
 extension GameStore {
     /// The plan's direct job to this party's port with the party on the
     /// same crossing, quoted by the engine. Nil when the plan's first leg
-    /// doesn't go there or carries no work; `.planLeg` when its mix can't
-    /// be priced as one crossing with the party, so no figure stands in.
+    /// doesn't go there or carries no work; `.planLeg` when its mix or
+    /// timing can't be priced as one crossing with the party, so no figure
+    /// stands in; `.conflict` when the two can't fly together.
     func combinedEstimate(with cabin: CabinReservation, departing: GameTime?) -> CombinedEstimate? {
         guard let draft = voyageDraft, draft.origin == state.player.currentStation, cabin.origin == draft.origin,
-              let first = draft.first, first.port == cabin.destination,
-              first.offer != nil || !first.through.isEmpty || !first.purchases.isEmpty else { return nil }
-        guard let job = first.offer, first.through.isEmpty, first.waitSeconds == 0, first.departure == nil,
-              draft.itinerary.readyAt == nil else { return .planLeg }
+              let first = draft.first, first.port == cabin.destination else { return nil }
+        // A wait, a departure rule or a set time moves when the party
+        // would fly; work riding through or goods with no job change the
+        // load. One crossing quoted now prices none of that.
+        if !first.through.isEmpty || first.waitSeconds > 0 || first.departure != nil || draft.itinerary.readyAt != nil
+            || (first.offer == nil && !first.purchases.isEmpty) { return .planLeg }
+        guard let job = first.offer else { return nil }
         let buying = Dictionary(draft.goods.map { ($0.item, $0.quantity) }) { first, _ in first }
         let selection = VoyageSelection(destination: cabin.destination, burn: draft.burn, offer: job, cabin: cabin,
                                         spareCargo: draft.spareCargo)
-        guard let plan = try? state.voyagePlan(selection, departing: departing, buying: buying, catalog: catalog,
-                                               planner: transferPlanner) else { return .planLeg }
-        return .together(job: job, plan: plan)
+        do {
+            let plan = try state.voyagePlan(selection, departing: departing, buying: buying, catalog: catalog, planner: transferPlanner)
+            return .together(job: job, plan: plan)
+        } catch {
+            return .conflict((error as? CommandRejection)?.message ?? "This party can’t share the leg with \(job.lane.name).")
+        }
     }
 }
 

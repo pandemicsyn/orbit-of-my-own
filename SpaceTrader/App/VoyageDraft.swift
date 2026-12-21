@@ -1065,10 +1065,15 @@ struct VoyageProposer {
                 if request.cabin != nil, let job = stop.offer, request.job?.id != job.id {
                     removed.append(VoyageDraft.jobName(job, catalog))
                     stop.offer = nil
-                    for buy in stop.purchases where buy.item == job.commodity {
-                        removed.append(plan.purchaseName(buy, at: port, catalog))
+                    // Only the job's share of the buy goes: jobs riding
+                    // through keep what they still need beyond free cargo.
+                    if let at = stop.purchases.firstIndex(where: { $0.item == job.commodity }) {
+                        var buy = stop.purchases[at]
+                        let kept = min(buy.quantity, VoyageDraft.need(job.commodity, jobs: stop.jobs, held: held))
+                        buy.quantity -= kept
+                        if buy.quantity > 0 { removed.append(plan.purchaseName(buy, at: port, catalog)) }
+                        if kept > 0 { stop.purchases[at].quantity = kept } else { stop.purchases.remove(at: at) }
                     }
-                    stop.purchases.removeAll { $0.item == job.commodity }
                 }
                 if request.job != nil, request.cabin == nil, let cabin = stop.cabin {
                     removed.append(VoyageDraft.partyName(cabin, catalog))

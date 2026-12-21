@@ -112,10 +112,18 @@ struct PlanAuthorizeBar: View {
     let mode: Mode
     var openOrders: (() -> Void)?
     var done: (() -> Void)?
-    @State private var prefix = 1
+    @State private var prefix: Int
     @State private var message: String?
     @State private var showFlightTerms = false
     @State private var showOrderTerms = false
+
+    init(store: GameStore, mode: Mode, prefix: Int = 1, openOrders: (() -> Void)? = nil, done: (() -> Void)? = nil) {
+        self.store = store
+        self.mode = mode
+        self.openOrders = openOrders
+        self.done = done
+        _prefix = State(initialValue: prefix)
+    }
 
     var body: some View {
         if let review = store.voyageReview(), !review.draft.stops.isEmpty {
@@ -236,30 +244,9 @@ struct PlanAuthorizeBar: View {
         let count = review.draft.stops.count
         let chosen = min(max(1, prefix), count)
         VStack(alignment: .leading, spacing: 6) {
-            let compact = count > 3
-            HStack(spacing: 6) {
-                Text(mode == .orders ? "Approve" : leads ? "Approve as orders" : "Or approve as orders").font(.caption.bold())
-                    .foregroundStyle(PortPalette.secondaryInk)
-                    .lineLimit(1).fixedSize()
-                Spacer(minLength: 2)
-                if count > 1 {
-                    if compact {
-                        Text("Order stops").font(.caption2).foregroundStyle(PortPalette.secondaryInk)
-                            .lineLimit(1).fixedSize()
-                    }
-                    ForEach(1...count, id: \.self) { legs in
-                        let label = Self.prefixLabel(legs, count: count, compact: compact)
-                        Button(label.shown) { prefix = legs }
-                            .buttonStyle(StationKeyStyle(selected: legs == chosen, height: 28, expand: false))
-                            .fixedSize()
-                            .accessibilityLabel(label.full)
-                            .accessibilityAddTraits(legs == chosen ? .isSelected : [])
-                            .consoleHelp("Approve \(legs == count ? "every stop" : legs == 1 ? "only the next leg" : "the first \(legs) stops") as orders.")
-                            .accessibilityIdentifier("plan.prefix.\(legs)")
-                    }
-                }
-            }
-            .layoutPriority(1)
+            PrefixRow(title: mode == .orders ? "Approve" : leads ? "Approve as orders" : "Or approve as orders",
+                      count: count, chosen: chosen) { prefix = $0 }
+                .layoutPriority(1)
             switch store.planAuthorization(.approve(legs: chosen)) {
             case .success(let shown):
                 Button {
@@ -286,9 +273,11 @@ struct PlanAuthorizeBar: View {
 
     static let termsHeight: CGFloat = 132
 
-    /// More than a few short lines scroll rather than grow the footer.
+    /// Terms taller than the box scroll rather than grow the footer; any
+    /// that fit show in full, with no empty box. Rows are estimated at the
+    /// narrowest footer column (about 70 caption characters a row).
     static func scrolls(_ terms: PlanTerms) -> Bool {
-        terms.lines.count > 2 || terms.lines.reduce(0) { $0 + $1.count } > 360
+        terms.lines.reduce(0) { $0 + max(1, ($1.count + 69) / 70) } > 8
     }
 
     /// The prefix buttons' words: full when two or three fit, or a compact
@@ -314,5 +303,40 @@ struct PlanAuthorizeBar: View {
         let money = top > shown.spend ? "≈\(shown.spend.credits), up to \(top.credits)"
             : shown.spend > 0 ? "≈\(shown.spend.credits)" : "nothing to buy"
         return "Approve \(what) · \(money)"
+    }
+}
+
+/// "Approve as orders" and how many stops: full words for two or three
+/// stops, a compact "Order stops 1 2 3 … All" for a longer route. The full
+/// words stay the accessibility label and help.
+struct PrefixRow: View {
+    let title: String
+    let count: Int
+    let chosen: Int
+    let select: (Int) -> Void
+
+    var body: some View {
+        let compact = count > 3
+        HStack(spacing: 6) {
+            Text(title).font(.caption.bold()).foregroundStyle(PortPalette.secondaryInk)
+                .lineLimit(1).fixedSize()
+            Spacer(minLength: 2)
+            if count > 1 {
+                if compact {
+                    Text("Order stops").font(.caption2).foregroundStyle(PortPalette.secondaryInk)
+                        .lineLimit(1).fixedSize()
+                }
+                ForEach(1...count, id: \.self) { legs in
+                    let label = PlanAuthorizeBar.prefixLabel(legs, count: count, compact: compact)
+                    Button(label.shown) { select(legs) }
+                        .buttonStyle(StationKeyStyle(selected: legs == chosen, height: 28, expand: false))
+                        .fixedSize()
+                        .accessibilityLabel(label.full)
+                        .accessibilityAddTraits(legs == chosen ? .isSelected : [])
+                        .consoleHelp("Approve \(legs == count ? "every stop" : legs == 1 ? "only the next leg" : "the first \(legs) stops") as orders.")
+                        .accessibilityIdentifier("plan.prefix.\(legs)")
+                }
+            }
+        }
     }
 }

@@ -116,6 +116,13 @@ public struct VoyageSelection: Codable, Equatable, Sendable {
         }
         guard cabin != nil || !through.isEmpty || !purchases.isEmpty else { return nil }
         let jobs = (offer.map { [$0] } ?? []) + through
+        // A good with no storage aboard is named as such, not as a full hold.
+        let goods = Set(jobs.map(\.commodity)).union(purchases.filter { $0.value > 0 }.keys)
+        if let item = goods.sorted(by: { $0.rawValue < $1.rawValue }).first(where: { !catalog.hasStorage(for: $0, in: ship.configuration.bay) }) {
+            let name = catalog.commodities[item]?.displayName ?? item.rawValue
+            let kind = catalog.commodities[item]?.storage.map { "\($0.title.lowercased()) tanks" } ?? "its storage"
+            return CommandRejection(.cargoFull, "\(name) requires \(kind). This ship can’t store it.")
+        }
         guard let load = Self.plannedLoad(on: ship, jobs: jobs, purchases: purchases, catalog: catalog) else {
             return CommandRejection(.cargoFull, jobs.count + purchases.count > 1
                 ? "The jobs’ goods and planned buys don’t fit the hold together."

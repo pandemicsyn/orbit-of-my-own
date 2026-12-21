@@ -1154,6 +1154,34 @@ struct VoyagePlanTests {
         #expect(store.state.player.boardedShip?.consignments.isEmpty == true)
     }
 
+    /// Replacing a direct job for a party keeps the share of the buy that a
+    /// job riding through still needs, and names only what goes.
+    @Test func replacingTheDirectJobKeepsTheThroughJobsShareOfTheBuy() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let relief = try #require(try job(store, "board:cabin.relief-engineer").job)
+        let quiet = try #require(try job(store, "board:quiet.coolant").job)
+        // Room for Vesta's water and Nell's bags once the charter goes.
+        try #require(store.send(.sell(commodity: machinery, quantity: 1, station: ceres, ship: ship)).wasAccepted)
+        let itinerary = VoyageItinerary(origin: ceres, stops: [
+            ItineraryStop(port: mars, offer: relief, through: [quiet], purchases: [PurchaseLimit(item: water, quantity: 10, unitCeiling: 90)]),
+            ItineraryStop(port: vesta),
+        ])
+        try #require(store.saveVoyage(VoyageDraft(ship: ship, itinerary: itinerary, revision: 0)).wasAccepted)
+        var request = PlannerIntent(destination: mars)
+        request.cabin = try party(store, to: mars, named: "Nell Ward")
+        let choice = try #require(store.proposeVoyage(request))
+        #expect(choice.kind == .conflict)
+        guard case .plan(let next?, let removes)? = choice.outcome(.replace) else {
+            Issue.record("Replace is offered: \(VoyageChoiceText.message(choice, store.catalog))")
+            return
+        }
+        // 12 water less the 2 aboard needed 10; Vesta's job alone needs 4.
+        #expect(next.stops.first?.purchases.map(\.quantity) == [4], "\(next.stops.first?.purchases ?? [])")
+        #expect(next.stops.first?.purchases.first?.unitCeiling == 90)
+        #expect(removes.contains { $0.contains("6 × water") }, "\(removes)")
+    }
+
     /// The same requests' goods on the draft, where they fit: one top-up
     /// for both jobs, once, and a request with no buy still counts.
     @Test func aJobWithNoBuyStillTopsUpTheLegsGoodsOnce() throws {
@@ -1504,8 +1532,21 @@ struct VoyagePlanTests {
         for line in terms.lines where !line.contains("limit") {
             #expect(!line.contains("· ≈0 cr"), "\(line)")
         }
-        let bar = NSHostingView(rootView: PlanAuthorizeBar(store: store, mode: .flight).frame(width: 520)
+        // The row's own width, unwrapped: compact fits a 460 footer column;
+        // the full words for six stops wouldn't.
+        func rowWidth(_ count: Int) -> CGFloat {
+            NSHostingView(rootView: PrefixRow(title: "Or approve as orders", count: count, chosen: 1) { _ in }
+                .fixedSize().environment(\.colorScheme, .dark)).fittingSize.width
+        }
+        #expect(rowWidth(count) <= 460, "\(rowWidth(count))")
+        // The Orders desk shows every term: six legs scroll in the box, so
+        // the bar stays within a small window's footer.
+        let bar = NSHostingView(rootView: PlanAuthorizeBar(store: store, mode: .orders, prefix: count).frame(width: 460)
             .environment(\.colorScheme, .dark))
-        #expect(bar.fittingSize.width <= 521)
+        let raw = NSHostingView(rootView: VStack(alignment: .leading, spacing: 3) {
+            ForEach(terms.lines, id: \.self) { Text($0).font(.caption).fixedSize(horizontal: false, vertical: true) }
+        }.frame(width: 460)).fittingSize.height
+        #expect(raw > PlanAuthorizeBar.termsHeight, "Six legs of terms are taller than the box: \(raw)")
+        #expect(bar.fittingSize.height <= PlanAuthorizeBar.termsHeight + 200, "\(bar.fittingSize.height)")
     }
 }

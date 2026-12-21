@@ -120,23 +120,30 @@ struct ReturnReport {
                 if receipt.passengersLate { missed.append("Connection missed. Fares refunded.") }
                 recap += " " + missed.joined(separator: " ")
             }
-            // Through freight paid here after its own deadline.
-            let late = receipt.throughDeliveries.filter { flight.arrivesAt > $0.offer.dueAt }.map(\.offer.lane.name)
-            if !late.isEmpty { recap += " " + ListFormatter.localizedString(byJoining: late) + " arrived after the deadline." }
-            // Signed lots stay apart from free cargo: each counted once.
-            let signed = state.consignments.filter { $0.ship == flight.ship }
-            let owedHere = signed.filter { $0.destination == flight.destination }
-            if !owedHere.isEmpty {
-                recap += " \(OwedText.lots(owedHere, catalog: catalog)) signed for \(port) not delivered."
+            // Signed freight this landing gave up: past its deadline, or the
+            // buyer couldn't take it. Its goods are free cargo now.
+            let carried = Dictionary(saved.consignments.filter { $0.ship == flight.ship }.map { ($0.id, $0) }) { first, _ in first }
+            let lost = state.consignmentOutcomes.filter {
+                $0.ship == flight.ship && ($0.kind == .lapsed || $0.kind == .refused) && $0.at >= flight.arrivesAt
+                    && !saved.consignmentOutcomes.contains($0)
+            }.compactMap { outcome in carried[outcome.id].map { (outcome.kind, $0) } }
+            for kind in [ConsignmentOutcome.Kind.lapsed, .refused] {
+                let names = lost.filter { $0.0 == kind }.map(\.1.offer.lane.name)
+                guard !names.isEmpty else { continue }
+                recap += " " + ListFormatter.localizedString(byJoining: names)
+                    + (kind == .lapsed ? " missed the deadline, unpaid." : " couldn’t be received, unpaid.")
+                    + " Its goods are your own cargo now."
             }
             let left = receipt.unsold.values.reduce(0, +)
             if left > 0 { recap += " \(left) unsold item\(left == 1 ? "" : "s") aboard." }
-            let onward = Dictionary(grouping: signed.filter { $0.destination != flight.destination }, by: \.destination)
+            // Signed lots stay apart from free cargo: each counted once.
+            let onward = Dictionary(grouping: state.consignments.filter { $0.ship == flight.ship }, by: \.destination)
                 .sorted { $0.key.rawValue < $1.key.rawValue }
                 .map { destination, lots in
-                    let units = lots.reduce(0) { $0 + $1.basis.quantity }
-                    let goods = Set(lots.map { catalog.good($0.basis.commodity).lowercased() }).sorted().joined(separator: ", ")
-                    return "\(units) × \(goods) for \(catalog.portName(destination))"
+                    let goods = Dictionary(grouping: lots, by: \.basis.commodity)
+                        .sorted { $0.key.rawValue < $1.key.rawValue }
+                        .map { item, lots in "\(lots.reduce(0) { $0 + $1.basis.quantity }) × \(catalog.good(item).lowercased())" }
+                    return goods.joined(separator: ", ") + " for \(catalog.portName(destination))"
                 }
             if !onward.isEmpty { recap += " Signed freight aboard: " + onward.joined(separator: "; ") + "." }
             return recap

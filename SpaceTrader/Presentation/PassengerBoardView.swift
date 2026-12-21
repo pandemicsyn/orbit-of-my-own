@@ -595,8 +595,13 @@ private struct BookingPanel: View {
                         Text("Joins your plan’s leg").font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
                         Text("Review flight for the leg’s net").font(.caption).foregroundStyle(PortPalette.secondaryInk)
                     }
-                    .help("Your plan’s first leg here also carries other work, a wait or a set departure. Only the plan’s own quote prices the party with it.")
+                    .help("Your plan’s first leg here carries other work or leaves after a wait or at a set time. Only the plan’s own quote prices the party with it.")
                     .accessibilityIdentifier("cabin.planLegNet")
+                } else if plan != nil, case .conflict(let why)? = estimate {
+                    Label(why, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundStyle(PortPalette.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("cabin.planLegConflict")
                 } else if let plan, case .together(let job, let together)? = estimate {
                     // One crossing pays the job and the fares together.
                     VStack(alignment: .leading, spacing: 1) {
