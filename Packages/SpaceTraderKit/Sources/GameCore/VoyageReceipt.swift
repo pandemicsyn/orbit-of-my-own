@@ -183,16 +183,15 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
     }
 
     /// Onward work released or lapsed at this arrival's berth.
-    mutating func freeOnward(_ item: CommodityID, _ units: Int) {
+    /// `cost` is the released lots' exact FIFO cost; it leaves the onward
+    /// cost and joins the free hold's.
+    mutating func freeOnward(_ item: CommodityID, _ units: Int, cost released: Int) {
         guard units > 0, var kept = onwardUnits else { return }
-        let held = kept[item, default: 0]
-        kept[item] = max(0, held - units)
-        // Released units join the free hold at their share of the cost.
-        var cost = onwardBasis
-        if let total = cost?[item], held > 0 {
-            cost?[item] = Int(clamping: Int128(total) * Int128(kept[item, default: 0]) / Int128(held))
-        }
-        recordOnward(kept, cost: cost ?? [:])
+        kept[item] = max(0, kept[item, default: 0] - units)
+        var cost = onwardBasis ?? [:]
+        if let total = cost[item] { cost[item] = max(0, total - max(0, released)) }
+        if kept[item, default: 0] == 0 { cost[item] = nil }
+        recordOnward(kept, cost: cost)
     }
 
     /// The paid jobs and the `.through` sales describe the same deliveries,
@@ -202,8 +201,8 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
         let jobs = throughDeliveries
         guard paid.count == jobs.count, Set(jobs.map(\.offer.id)).count == jobs.count,
               signedOnward.allSatisfy({ $0.value > 0 && $0.value <= remaining[$0.key, default: 0] }),
-              (onwardBasis ?? [:]).allSatisfy({ $0.value >= 0 && signedOnward[$0.key] != nil }),
-              signedOnwardCost <= max(0, carriedBasis) else { return false }
+              // Display-only cost: shape-checked, never able to block a load.
+              (onwardBasis ?? [:]).allSatisfy({ $0.value >= 0 && signedOnward[$0.key] != nil }) else { return false }
         return zip(paid, jobs).allSatisfy { sale, job in
             job.offer.hasConsistentTerms && job.offer.destination == journey.destination &&
                 job.signedAt >= job.offer.postedAt && job.signedAt <= journey.departedAt &&

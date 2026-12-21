@@ -1614,7 +1614,9 @@ extension VoyagePlanTests {
         // The same bid again at 2: the sale it derived follows the buy.
         #expect(store.proposeVoyage(try bid(store, ship, 2)) == nil)
         #expect(store.voyageDraft?.first?.saleUnits == CargoDisposal(selling: [water: 2]), "Never the 2 water held")
-        #expect(store.voyageDraft?.goods.map(\.quantity) == [2] && store.voyageDraft?.first?.minimumSpotProceeds == floor)
+        let rebid = try #require(store.voyageReview())
+        #expect(rebid.draft.goods.map(\.quantity) == [2] && rebid.quote.stops.first?.issue == nil)
+        #expect(rebid.draft.first?.minimumSpotProceeds == rebid.quote.stops.first?.limits?.spotProceeds, "The quoted floor follows the new quote")
         #expect(store.proposeVoyage(try bid(store, ship, 3)) == nil)
         #expect(store.voyageDraft?.first?.saleUnits == CargoDisposal(selling: [water: 3]))
 
@@ -1785,9 +1787,8 @@ extension VoyagePlanTests {
         try whole.updateFirst { $0.sell(nil, floor: 0) }
         let wholeQuote = store.forecasts.itinerary(whole.itinerary)
         _ = try whole.removeJob(job, quote: wholeQuote, free: [water: 2], catalog: store.catalog)
-        let quotedSale = wholeQuote.stops.first?.projection?.receipt.manifest.plannedSale
-        #expect(whole.first?.disposition != .sell)
-        #expect(whole.first?.saleUnits == quotedSale.flatMap { $0.keepsEverything ? nil : $0 })
+        #expect(wholeQuote.stops.first?.projection == nil, "13 water can't load on this Pipit")
+        #expect(whole.first?.disposition == .sell, "An unquoted stop is left as set, to be quoted again")
         var exact = draft
         try exact.updateFirst { $0.purchases[0].quantity = 10 }
         _ = try exact.removeJob(job, quote: quote, free: [water: 2], catalog: store.catalog)
@@ -1802,9 +1803,20 @@ extension VoyagePlanTests {
         try #require(store.editVoyage { try $0.updateFirst { $0.fuelReserve = 1 } }.wasAccepted)
         let stale = store.removeJob(job, from: review)
         #expect(stale.refusal?.contains("changed since") == true && store.voyageDraft?.first?.offer == job, "A stale row changes nothing")
-        let removal = store.removeJob(job, from: try #require(store.voyageReview()))
+        // With a sale of all free cargo set, the freed water is never added to it.
+        let forecasts = { store.forecasts }
+        let firstKey = try #require(store.voyageDraft?.first?.key)
+        let selling = store.editVoyage { try $0.authorizeSale(firstKey, units: nil) { forecasts().itinerary($0) } }
+        try #require(selling.wasAccepted)
+        let shown = try #require(store.voyageReview())
+        let quotedSale = shown.quote.stops.first?.projection?.receipt.manifest.plannedSale
+        #expect(quotedSale?[water] == 0, "The job takes the water: the sale is the rest")
+        let removal = store.removeJob(job, from: shown)
         #expect(removal.refusal == nil && store.voyageDraft?.first?.offer == nil && store.voyageDraft?.goods.isEmpty == true)
         #expect(removal.account?.contains("no longer buys water") == true, "\(removal.account ?? "")")
+        let after = try #require(store.voyageDraft?.first)
+        #expect(after.disposition != .sell && (after.saleUnits?[water] ?? 0) == 0, "Freed water stays aboard: \(after.disposition)")
+        #expect(removal.account?.contains("keeps to the goods it was quoted to sell") == true || after.disposition == .keep)
         #expect(store.state.player.boardedShip?.cargo[water] == 2, "Cargo aboard stays")
     }
 

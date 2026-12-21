@@ -169,6 +169,17 @@ struct ThroughFreightTests {
         #expect(game.boarded.consignments == [signed] && game.boarded.signedQuantity(signed.id) == 6)
         #expect(game.state.unsoldArrival(leg, aboard: game.boarded)[water] == nil)
         #expect(try game.state.arrivalBids(catalog: game.catalog).allSatisfy { $0.basis.commodity != water })
+        // The signed water's exact cost is carried on, never kept cargo.
+        let signedCost = game.boarded.lots.filter { $0.consignment == signed.id }.reduce(0) { $0 + $1.quantity * $1.unitCost }
+        #expect(leg.signedOnward == [water: 6] && leg.signedOnwardCost == signedCost && signedCost > 0)
+        #expect(StopAccount(receipt: leg).kept[water] == nil)
+        #expect(StopAccount(receipt: leg).carriedCost == max(0, leg.carriedBasis - signedCost))
+        // Releasing part of it frees exactly the released lots' cost.
+        var released = leg
+        released.freeOnward(water, 2, cost: 2 * 7)
+        #expect(released.signedOnward == [water: 4] && released.signedOnwardCost == signedCost - 14)
+        released.freeOnward(water, 4, cost: signedCost - 14)
+        #expect(released.signedOnward.isEmpty && released.signedOnwardCost == 0)
         game.reject(.sell(commodity: water, quantity: 1, station: mars, ship: game.ship))
         game.reject(.surrender(commodity: water, quantity: 1, station: mars, ship: game.ship))
         #expect(game.state.warehouseHolds.reserved(for: water, at: vesta, catalog: game.catalog) == 6)

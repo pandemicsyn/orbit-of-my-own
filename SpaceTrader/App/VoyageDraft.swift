@@ -166,11 +166,15 @@ struct VoyageDraft: Equatable, Sendable {
         // Goods the job freed join the free hold here and further on. A
         // whole-hold sale on any stop from here keeps to what it sold as
         // quoted, so the freed goods stay aboard, as the account says.
+        // A stop the plan couldn't quote is left as the captain set it; it
+        // is quoted again, and flagged if it has nothing to sell.
+        var frozen: [String] = []
         for later in stops.indices where later >= index && stops[later].disposition == .sell {
-            let sold = quote.stops[safe: later]?.projection?.receipt.manifest.plannedSale
+            guard let sold = quote.stops[safe: later]?.projection?.receipt.manifest.plannedSale else { continue }
             try itinerary.update(at: later) { stop in
-                if let sold, !sold.keepsEverything { stop.spareCargo = .sellUnits(sold) } else { stop.keepCargo() }
+                if sold.keepsEverything { stop.keepCargo() } else { stop.spareCargo = .sellUnits(sold) }
             }
+            frozen.append(catalog.portName(stops[later].port))
         }
         var claimed = 0
         try update(key) { stop in
@@ -189,6 +193,9 @@ struct VoyageDraft: Equatable, Sendable {
             }
             claimed = stop.heldShares(from: held).filter { id, _ in stop.jobs.contains { $0.id == id && $0.commodity == item } }
                 .values.reduce(0, +)
+        }
+        if !frozen.isEmpty {
+            account += " The sale of all free cargo at \(frozen.joined(separator: ", ")) keeps to the goods it was quoted to sell."
         }
         if index == 0, let aboard = free[item], aboard > 0 {
             let own = max(0, aboard - claimed)
@@ -850,17 +857,25 @@ struct VoyageProposer {
             }
             if let cabin = request.cabin { stop.cabin = cabin }
         }
+        let earlier = draft.itinerary
         let before = draft.stop(key)
         try draft.plan(request.purchase, for: request.job, held: held)
-        // A repeated Market buy of one good keeps the sale it derived in
-        // step with the new quantity, at the captain's floor. A sale the
-        // captain chose differently is left alone.
-        if let purchase = request.purchase, request.job == nil, request.cabin == nil,
-           let old = before?.purchases.first(where: { $0.item == purchase.commodity })?.quantity,
-           before?.saleUnits == CargoDisposal(selling: [purchase.commodity: old]),
-           let new = draft.stop(key)?.purchases.first(where: { $0.item == purchase.commodity })?.quantity, new != old {
-            let floor = before?.minimumSpotProceeds ?? 0
-            try draft.update(key) { $0.sell(CargoDisposal(selling: [purchase.commodity: new]), floor: floor) }
+        // A repeated Market buy of one good keeps a sale of only that good
+        // in step with the new buy: the units its buyer takes, or the buy.
+        // A floor that was the old quote follows the new quote; a floor the
+        // captain set stays. A sale naming other goods is left alone.
+        if let purchase = request.purchase, request.job == nil, request.cabin == nil, let before,
+           let floor = before.minimumSpotProceeds, let sale = before.saleUnits, !sale.keepsEverything,
+           sale.lines.allSatisfy({ $0.item == purchase.commodity }),
+           let new = draft.stop(key)?.purchases.first(where: { $0.item == purchase.commodity })?.quantity,
+           new != before.purchases.first(where: { $0.item == purchase.commodity })?.quantity {
+            let units = request.sale?.units ?? CargoDisposal(selling: [purchase.commodity: new])
+            let quoted = earlier.index(of: key).flatMap { quote(earlier).stops[safe: $0]?.limits?.spotProceeds }
+            if floor == quoted {
+                try draft.authorizeSale(key, units: units, quote: quote)
+            } else {
+                try draft.update(key) { $0.sell(units, floor: floor) }
+            }
         }
         // Goods proposed with no job or party are for sale at that port:
         // exactly the goods bought, floored at their quote. Anything else

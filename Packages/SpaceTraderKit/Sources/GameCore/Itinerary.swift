@@ -1064,6 +1064,7 @@ private final class PlanWalker {
         var leg = authored
         let open = openCaps.contains(index)
         if open { leg.maximumSpend = projection.spend }
+        var nothingToSell = false
         // A whole-hold sale authorizes exactly the units quoted here, so a
         // later purchase, import or shortage never widens it.
         if leg.spareCargo == nil, leg.minimumSpotProceeds != nil {
@@ -1075,13 +1076,9 @@ private final class PlanWalker {
                 leg.minimumSpotProceeds = nil
             } else if !lenientLimits {
                 // Nothing to sell against a floor: never approved as an open
-                // whole-hold sale that a later load could fill.
-                register(index, leg)
-                demote(at: index)
-                flag(index, leg.destination, leg,
-                     CommandRejection(.staleQuote, "Nothing aboard is projected to sell at this stop. Choose Keep all, or the goods to sell."),
-                     projection: projection, arrival: projection.flight.arrivesAt)
-                return
+                // whole-hold sale that a later load could fill. Flagged
+                // below, after any work lost on this stop.
+                nothingToSell = true
             }
         }
         let arrival = projection.flight.arrivesAt
@@ -1119,6 +1116,13 @@ private final class PlanWalker {
             flag(index, leg.destination, leg,
                  CommandRejection(.deadlineMissed, "\(item.offer.lane.name) would \(what) on this stop. Release it or change the plan."),
                  arrival: arrival)
+            return
+        }
+        if nothingToSell {
+            demote(at: index)
+            flag(index, leg.destination, leg,
+                 CommandRejection(.staleQuote, "Nothing aboard is projected to sell at this stop. Choose Keep all, or the goods to sell."),
+                 limits: limits, projection: projection, arrival: arrival)
             return
         }
         // A chosen sale the buyer can't fully take would fail at launch:
