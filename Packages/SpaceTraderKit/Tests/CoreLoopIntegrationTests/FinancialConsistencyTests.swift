@@ -239,7 +239,7 @@ struct FinancialConsistencyTests {
     /// The change list names a wider sale at the same floor and through
     /// freight released, added or revised, never only the direct job.
     @Test func theChangeListNamesSoldUnitsAndThroughFreight() throws {
-        var game = try OrderTestRun.pipit()
+        let game = try OrderTestRun.pipit()
         let job = try game.offer("quiet.coolant")
         let one = CargoDisposal(selling: [water: 1]), wider = CargoDisposal(selling: [water: 1, machine: 1])
         let selection = VoyageSelection(destination: vesta, burn: .express, offer: nil, spareCargo: .sellUnits(one))

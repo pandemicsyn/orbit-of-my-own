@@ -776,7 +776,10 @@ struct VoyageProposer {
         guard let plan = current.flatMap({ $0.ship == ship ? $0 : nil }) else {
             return fresh(request, settings: nil, keepTiming: false).map(VoyageProposal.applied) ?? .unchanged
         }
+        // A sale the captain authorized (any floor, 0 included) is work: it
+        // belongs to that port's buyer and never moves to another silently.
         let authored = plan.hasWork || plan.stops.count > 1 || protects(plan) || plan.stops.contains { $0.backup != nil }
+            || plan.stops.contains { $0.minimumSpotProceeds != nil }
         if plan.origin != port {
             if authored { return .choose(choice(.stale, request, target, plan)) }
             return fresh(request, settings: nil, keepTiming: false).map(VoyageProposal.applied) ?? .unchanged
@@ -801,7 +804,7 @@ struct VoyageProposer {
             return fresh(request, settings: plan, keepTiming: true).map(VoyageProposal.applied) ?? .unchanged
         }
         if plan.ports.dropFirst().contains(target) { return mergeLater(request, into: plan, target: target) }
-        return .choose(choice(.destination, request, target, plan))
+        return .choose(choice(.destination, request, target, plan, reason: plannedSales(plan, request, target: target)))
     }
 
     /// The choice the desks show when the save refused an applied merge.
@@ -1151,13 +1154,28 @@ struct VoyageProposer {
     /// party boarding here for the old first stop can't, so the option is
     /// explained instead.
     private func stopFirst(_ request: PlannerIntent, _ target: StationID, _ plan: VoyageDraft) -> VoyageChoice.Outcome {
+        // A resale sold here first would take goods a later stop's sale names.
+        if let sale = request.sale, sale != .keep, request.job == nil, request.cabin == nil,
+           let later = plan.stops.first(where: { Self.sellsFirst($0, of: sale) }), let floor = later.minimumSpotProceeds {
+            return .unavailable("Selling those goods at \(catalog.portName(target)) first would take them from \(plan.saleName(floor, of: later, catalog)). Replace the plan, or set each stop’s sale in the plan.")
+        }
+        // Work with a quoted sale joins; the sale stays off the new stop
+        // when a later stop's sale names those goods, and that is said.
+        var request = request
+        var withheld: String?
+        if let sale = request.sale, sale != .keep, let later = plan.stops.first(where: { Self.sellsFirst($0, of: sale) }),
+           let floor = later.minimumSpotProceeds {
+            request.sale = nil
+            withheld = "\(catalog.portName(target)) doesn’t take this quote’s sale: those goods stay for \(plan.saleName(floor, of: later, catalog))."
+        }
         var next = plan
-        let edit: RouteEdit
+        var edit: RouteEdit
         do {
             edit = try next.insertStop(target, before: 0, state, catalog)
             guard let key = next.first?.key else { return .unavailable("This plan can’t take another stop.") }
             try next.update(key) { $0.burn = request.burn }
             try adopt(request, onFirstOf: &next, key: key)
+            if let withheld { edit.notes.append(withheld) }
         } catch let rejection as CommandRejection {
             return .unavailable(rejection.message)
         } catch {
@@ -1372,6 +1390,32 @@ struct VoyageProposer {
         guard stop.minimumSpotProceeds != nil else { return false }
         guard let earlier = stop.saleUnits, let quoted = sale.units else { return true }
         return !Set(earlier.units.filter { $0.value > 0 }.keys).isDisjoint(with: quoted.units.filter { $0.value > 0 }.keys)
+    }
+
+    /// The plan's own sales, where they stay and what replacing does: a new
+    /// stop never inherits another buyer's sale or floor.
+    private func plannedSales(_ plan: VoyageDraft, _ request: PlannerIntent, target: StationID) -> String? {
+        let sales = plan.stops.compactMap { stop in stop.minimumSpotProceeds.map { plan.saleName($0, of: stop, catalog) } }
+        guard !sales.isEmpty else { return nil }
+        let there = catalog.portName(target)
+        let sells: String = switch request.sale {
+        case .sellUnits(let units)? where !units.keepsEverything:
+            "only this quote’s sale of " + units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
+        case .sell?: "only this quote’s sale"
+        case nil where request.purchase != nil && request.job == nil && request.cabin == nil:
+            "only the sale of the goods it buys"
+        default: "no sale"
+        }
+        let names = sales.joined(separator: "; ")
+        let (it, stays) = sales.count == 1 ? ("it", "it is") : ("them", "they are")
+        // A resale of the same goods can't also sell them beside that sale.
+        let sameGoods = request.job == nil && request.cabin == nil
+            && request.sale.map { sale in sale != .keep && plan.stops.contains { Self.sellsFirst($0, of: sale) } } == true
+        let adding = sameGoods
+            ? "This quote sells the same goods, so they can’t also be sold at \(there) on this plan: only replacing it sells them there. "
+            : "Adding \(there) as another stop keeps \(it) where \(stays). "
+        return "Your plan has \(names). " + adding
+            + "If you replace the plan, \(there) starts with \(sells), never the old buyer’s. Keep leaves everything as it is."
     }
 
     /// Why a quoted sale isn't added to a later stop that has its own.

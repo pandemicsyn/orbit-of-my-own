@@ -26,7 +26,7 @@ Build a fortune, acquire every ship and keep a reason to take the next trip. Tra
 
 Use a signed Mac prerelease for each milestone. Verify existing careers across the upgrade, including pauses, scheduled trips and installed packs. Leave one captain in charge of every voyage.
 
-## Next up · Plan one voyage
+## Beta 23 · Plan one voyage
 
 **December 20, 2026 · Beta 22 playtest.** A Pipit at Ceres bought four more units of water for 63 cr to cover a six-unit delivery to Vesta. Looking at Mars and returning to Vesta switched the flight to spot trading. The captain could take a passenger to Mars on day 12, drop them off on day 51 and reach Vesta on day 81, well ahead of day 190. The ship arrived with all six units and no freight payment. Only a direct departure from Ceres could sign the job.
 
@@ -34,7 +34,7 @@ The captain should be able to build that trip a piece at a time. A draft records
 
 ### P0 · Plan and fly the voyage
 
-**Playable in beta 23.** [Plan one voyage](VOYAGE_MANIFESTS.md) across Jobs, Cabin, Market, Flight and Orders. In the [Mac playtest](BUILDING.md#voyage-checks), all three versions of the Ceres → Mars → Vesta trip finished on day 72 with the same cargo, career credit and 3,413 cr. That includes flying by hand, approving only to Mars and approving both legs while away.
+**Shared plan.** [Plan one voyage](VOYAGE_MANIFESTS.md) across Jobs, Cabin, Market, Flight and Orders. In the [Mac playtest](BUILDING.md#voyage-checks), all three versions of the Ceres → Mars → Vesta trip finished on day 72 with the same cargo, career credit and 3,413 cr. That includes flying by hand, approving only to Mars and approving both legs while away.
 
 1. **One saved plan per captain and ship.** Jobs, Market, Cabin, Flight and Orders should open the same draft. In beta 22, the two gold buttons in Cabin gave different flights. Preserve the selected job, quantities, passenger parties, destination, timing, burn, fuel reserve and spending limits when looking around. Show what is proposed, aboard, signed or expired. Offer explicit removal or replacement with a clear consequence. Browsing, backing out and reopening the app must never spend, sign or silently drop work. Revalidate stale proposals on return. Separate drafts by hull and captain. Keep windows on the same ship in sync.
 2. **Compatible freight, passengers and trade goods.** A regular delivery reserves its goods. Public parties need seats, luggage space and a feasible connection. A charter can require exclusive use or direct travel. Explain conflicts before changing a selection. Let the Pipit take a Vesta freight job and a Vesta traveler with no checked bags in the same full ship, or carry spare goods for sale. Quote the combined mass, burn, time, deadlines, fares, bonuses and delivery terms. Settle each payment and expense once and count one paid flight per crossing. Preserve private guests and their agreed fares.
@@ -43,6 +43,8 @@ The captain should be able to build that trip a piece at a time. A draft records
 **Playtest gate.** Fly the Ceres → Mars → Vesta case manually and on orders. Add a passenger and speculative cargo where capacity permits. Verify the correct person disembarks at Mars, only free goods can be sold, the Vesta buyer pays once, and an interruption or reload cannot lose or duplicate cargo, credit, reputation or a signature. Check a late connection, a direct-only charter and a detour beyond fuel range.
 
 ### P1 · Trust the numbers and recover a trip
+
+**Money and recovery.** [Compare what to sell](VOYAGE_MANIFESTS.md#deciding-what-to-sell) before choosing a return trip. The [return load checks](BUILDING.md#return-loads-and-interrupted-orders) cover a full hold with an empty seat, a partial sale, two jobs needing the same commodity and a stopped route.
 
 4. **Consistent quotes and arrival choices.** The same job showed 598 cr net in Flight and 809 in Orders because selling the spare machinery lost 211 cr. Scheduling a spot purchase before buying sold everything by default. Scheduling after buying kept it all. Use the same explicit disposal choices throughout. Separate committed earnings, contingent bonuses, optional spot proceeds, cost of goods cleared, fuel burned, fees, outlay, cash after each stop and whole-voyage profit. Let the captain sell selected quantities and keep useful stock. Check that selling just the water avoids a machinery buyback that cost 12 cr on the test round trip.
 5. **Better onward advice and interruption recovery.** With the hold full at Vesta, Next loads offered losses of 157 and 198 cr. A carry-on passenger to Ceres earned 521 cr net. Compare viable cabin, freight, mixed and spot options on consistent assumptions, including cargo worth keeping for the return. Distinguish selling now from keeping the hold. Identify the exact blocked stop and repair it in place. A 773 cr load with a 763 cr cap should flag the shortfall before approval. Preserve later instructions for review after a stop, refresh quotes and require fresh authorization before restarting. Keep spending, sale and reserve protections intact.
@@ -55,7 +57,7 @@ The captain should be able to build that trip a piece at a time. A draft records
 
 **Baseline and playtest gate.** In beta 22, 56 of 72 unrestricted 12-trip runs stayed entirely between Ceres and Vesta. That included 24 of 24 optimizing per day, 20 of 24 on Mix and 12 of 24 optimizing per trip. Repeat all six backgrounds with seeds 1, 17, 31 and 104 at each priority. Start at Ceres, sell the opening cargo and use mixed work on the starter hull with the standard limits. Compare unique destinations, routes, completion, profit, time and progression. Check longer careers and specialists separately. A new corridor that dominates every run would reproduce the problem.
 
-Each of the six changes gets its own implementation and independent static review. Verify the combined behavior on Apple silicon Mac in both foreground and offline play, then publish each completed priority group as a playable milestone.
+These six changes ship together in one Apple silicon Mac beta. Each has a separate implementation and static review. Playtest the combined game in the foreground, across a save and reload, and after time away.
 
 ## Playable foundations
 
@@ -95,7 +97,7 @@ Two paid deliveries to the same port earn 5% more base pay on regular jobs bound
 
 **Verified.** A simulated overnight absence on the opening Economy flight produces the same receipt, ledger, board, correspondence and market state as arriving in the foreground. A connecting ticket reaches Venus with the original ship parked and one fare charged. Reloading the new checkpoint leaves both results unchanged.
 
-**Scheduled trading is playable.** Open **Orders** (⌘O) or approve a [voyage](VOYAGE_MANIFESTS.md) in Flight. Review up to six stops on the ship you’re aboard. Choose how many legs to approve. Plan a delay, take the next efficient window or find the last departure that still meets a job's deadline. Check the projected arrival at each stop. Set a cargo and fuel budget, a unit price ceiling and a minimum arrival reserve. You can also authorize a sale of spare cargo for a minimum total. A job becomes binding at launch.
+**Scheduled trading is playable.** Open **Orders** (⌘O) or approve a [voyage](VOYAGE_MANIFESTS.md) in Flight. Review up to six stops on the ship you’re aboard. Choose how many legs to approve. Plan a delay, take the next efficient window or find the last departure that still meets a job's deadline. Check the projected arrival at each stop. Set a cargo and fuel budget, a unit price ceiling and a minimum arrival reserve. You can also choose the quantities to sell at each port and set a minimum total for that sale. A job becomes binding at launch.
 
 - **Standing** checks fresh public work at each landing. Choose two ports or open routing, allowed work, priority, service, per-flight limits and a clock suitable for a long absence. The order log keeps totals after old receipts rotate out.
 - **Limit buy** checks an entire purchase at the local port through an expiry of up to 365 game days. The last unit must fit the unit ceiling and the total must fit the cash cap.

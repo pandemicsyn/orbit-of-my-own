@@ -6,7 +6,7 @@ Open **Wire** at the berth, in the hangar, on a flight or on a Starliner. On Mac
 
 1. At Ceres, sell the spare machine and buy eight Water. Together with your two starting units this covers **Arcadia coolant**. Sign the Economy flight to Mars.
 2. At Mars, open **Ceres ice line at risk** on the arrival receipt or the Wire. Find **Belt Three spares**. The buyer needs four Machinery and has set aside up to 2,570 cr in the opening example.
-3. **Review job** opens the freight board. Check the net for the whole hold. Load the missing parts, choose **Plan delivery**, buy the required tank fuel and sign at departure. You can also preview the loaded trip before buying.
+3. **Review job** opens the freight board. Check the delivery payment, any spare cargo sale and the cost of the flight. Load the missing parts, choose **Plan delivery**, buy the required tank fuel and sign at departure. You can also preview the loaded trip before buying.
 4. In flight, the radio picks up other reports. You can read them at any speed. At Ceres the receipt shows the payout and the days your shipment saved. Open the linked report to check the revised dates. An early delivery shortens this shutdown from 180 days to 60.
 
 The reference trip sells the spare machine at the opening price, carries exactly ten Water, and leaves Mars with four Machinery. An Express return earns **1,234 cr net** after buying the four machines and accounting for fuel. The forecast includes the priority bonus. Prices, orbital geometry and deadlines continue to change while you decide. A late start can put this job out of reach.

@@ -113,7 +113,7 @@ Settle at the exact intercept after production and before posting new demand. Th
 
 [ArrivalReport](Packages/SpaceTraderKit/Sources/GameCore/ArrivalReport.swift) follows the last voyage of the ship aboard at this dock. A fresh arrival gets one hail from the authority. Reviewing a parked hull or returning to the tab only retrieves its receipt. A running order keeps the dispatch channel. On a Starliner the captain receives a ticket receipt and remains on foot. At a cutter the shift statement records ore kept or sold.
 
-- **Keep aboard** compares new work against the current hold. It neither moves goods nor creates an order. The comparison starts here for retained loads, full warehouses and bids below lot cost. After-sale recommendations use a simulated copy until the captain accepts the warehouse bid.
+- **Keep all** compares new work with the current hold. Compare a sale of selected quantities or all available goods against that starting point. The [comparison](VOYAGE_MANIFESTS.md#deciding-what-to-sell) uses the remaining inventory and projected cash on a copy. Only a confirmed bid can change the hold. Signed lots continue to their buyer.
 - **Sell** submits the journey and the quoted quantities, cost lots and proceeds together. A change to any bid rejects the sale before clearing the first item. When the dock has room for only part of the load, the rest keeps its cost. Later purchases cannot slip into this sale.
 - **Receipt** records the original deadline, estimate and ship inspection. Later spot sales update the realized net on that voyage. An order's completion report retains the result at the time the order ended.
 
