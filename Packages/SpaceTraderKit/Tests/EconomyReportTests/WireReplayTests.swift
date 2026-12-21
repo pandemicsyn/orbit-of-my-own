@@ -120,7 +120,9 @@ struct WireReplayTests {
         let desk = FreightDesk(state: career.state, catalog: career.catalog, planner: planner, windows: false, profiles: [.economy])
         // A job's plan keeps spare goods; the old signed departure sold them.
         let plan = try #require(desk.jobs.compactMap(\.best).first {
-            $0.offer != nil && $0.affordable && $0.waitSeconds == 0 && (try? sellAllTakesMachinery(career, $0)) == true
+            // The job hauls another good, so the kept machinery stays spare.
+            $0.offer.map { $0.commodity != machinery } == true && $0.affordable && $0.waitSeconds == 0 &&
+                (try? sellAllTakesMachinery(career, $0)) == true
         })
         #expect(plan.spareCargo == .keep)
         try flyKeeping(&career, plan, kept: kept)
