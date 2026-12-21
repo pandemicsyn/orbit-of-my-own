@@ -19,4 +19,3 @@ public struct GameTime: Codable, Comparable, Hashable, Sendable {
         lhs.elapsedSeconds < rhs.elapsedSeconds
     }
 }
-
