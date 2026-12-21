@@ -200,6 +200,14 @@ struct WireReplayTests {
         #expect(reviewedSale(for: never, buyerTakes: fewer, shocked: moved) == nil)
         // The named units alone would pass the review: the quote is what stops it.
         #expect(reviewedSale(chose: CargoDisposal(selling: [machinery: 30]), buyerTakes: fewer, shocked: moved) == fewer)
+        // Replayed with the story still to come, it is refused.
+        var flown = career
+        #expect {
+            try flown.execute(never)
+        } throws: { error in
+            if case ProbeError.inconsistentForecast = error { return true }
+            return false
+        }
     }
 
     /// A Manta at Mars on day 1435 with a party for Venus and one unit of
@@ -221,9 +229,20 @@ struct WireReplayTests {
     }
 
     @Test func aPartyAndANamedSaleLaunchTogetherAndLandAsQuoted() throws {
-        // The launch re-quotes the named sale with the parties and their
-        // bags aboard, as the launch itself charts the flight.
         var (career, plan) = try partyAndSale()
+        // The launch re-quotes the named sale with the parties and their
+        // bags aboard, as the launch itself charts the flight: the whole
+        // quoted manifest, not only the units the buyer takes.
+        var loaded = career
+        for order in plan.purchases {
+            try loaded.send(.buy(commodity: order.commodity, quantity: order.quantity, station: mars, ship: loaded.ship))
+        }
+        if plan.forecast.fuelToBuy > 0 {
+            try loaded.send(.refuel(units: plan.forecast.fuelToBuy, station: mars, ship: loaded.ship))
+        }
+        let launch = try loaded.launchForecast(plan)
+        #expect(launch.passengers == plan.forecast.manifest.passengers && launch.passengers != nil)
+        #expect(launch == plan.forecast.manifest, "\(launch)\n\(plan.forecast.manifest)")
         try career.execute(plan)
         let receipt = try #require(career.state.ledger.latest)
         #expect(receipt.manifest == plan.forecast.manifest && receipt.realizedNet == plan.forecast.net)

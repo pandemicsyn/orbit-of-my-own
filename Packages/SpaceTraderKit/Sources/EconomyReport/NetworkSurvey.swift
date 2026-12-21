@@ -58,12 +58,7 @@ extension Playthrough {
         var selection = VoyageSelection(plan: plan)
         var review: (chose: CargoDisposal, sells: CargoDisposal)?
         if let chose = plan.spareCargo.units {
-            // The launch's own quote and forecast: the plan's parties and
-            // their bags aboard, as `.departVoyage` charts the flight.
-            let quote = try planner.quote(destination: plan.destination, burnProfile: flight.burnProfile,
-                                          ship: ship, state: state, catalog: catalog, cabin: plan.cabin)
-            let sells = try state.forecast(quote, catalog: catalog, offer: plan.offer, cabin: plan.cabin,
-                                           spareCargo: plan.spareCargo).manifest.plannedSale
+            let sells = try launchForecast(plan).plannedSale
             if sells != chose {
                 let landing = GameTime(elapsedSeconds: flight.arrivalElapsedSeconds)
                 guard let reviewed = reviewedSale(for: plan, buyerTakes: sells, shocked: { shocked($0, before: landing) })
@@ -110,6 +105,18 @@ extension Playthrough {
 }
 
 extension Playthrough {
+    /// The launch's own quote and forecast for `plan` here and now: the
+    /// plan's job, parties and their bags aboard, and its sale choice, as
+    /// `.departVoyage` charts and prices the flight.
+    func launchForecast(_ plan: LoadPlan) throws -> FlightManifest {
+        let quote = try planner.quote(destination: plan.destination, burnProfile: plan.forecast.quote.burnProfile,
+                                      ship: ship, state: state, catalog: catalog, cabin: plan.cabin)
+        return try state.forecast(quote, catalog: catalog, offer: plan.offer, cabin: plan.cabin,
+                                  spareCargo: plan.spareCargo).manifest
+    }
+}
+
+extension Playthrough {
     /// A departure with parties booked for a later shift, flown as the
     /// one-stop orders `ScheduledLeg(plan:)` builds: cargo bought within the
     /// plan's unit limits and spend cap at the departure, the job signed
@@ -119,7 +126,7 @@ extension Playthrough {
     /// copy now and again at the departure, and the wallet must move by
     /// exactly the receipt's payments less that purchase, the top-up and
     /// fees. The spend cap is the quoted purchase and top-up, so only a
-    /// price at or under the quote can fly. A story that changes the sale,
+    /// total outlay at or under the quote can fly. A story that changes the sale,
     /// or a price over the plan's limits, stops the orders at the berth;
     /// the probe reports that as a failed forecast rather than reviewing it.
     mutating func approveAhead(_ plan: LoadPlan) throws {
@@ -159,13 +166,18 @@ extension Playthrough {
               state.player.credits - wallet
                 == receipt.proceeds - paid.values.reduce(0, +) - plan.forecast.topUpCost - quoted.fees
         else { throw ProbeError.inconsistentForecast }
-        // A good sold in full carries its whole price change into the net.
-        for (item, change) in drift {
+        // Each good's sold cost moves with its independent price change:
+        // not at all when the price held, all of it when every unit sold,
+        // and part of it, the same way, when some stayed aboard.
+        for item in Set(quoted.cargo.map(\.commodity)) {
+            let change = drift[item, default: 0]
             let units = quoted.cargo.filter { $0.commodity == item }.reduce(0) { $0 + $1.quantity }
             let sold = quoted.forecastSales.filter { $0.basis.commodity == item }.reduce(0) { $0 + $1.basis.quantity }
-            guard sold < units || cost(receipt.sales, of: item) - cost(quoted.forecastSales, of: item) == change else {
-                throw ProbeError.inconsistentForecast
-            }
+            let moved = cost(receipt.sales, of: item) - cost(quoted.forecastSales, of: item)
+            let fits = change == 0 ? moved == 0
+                : sold >= units ? moved == change
+                : (change > 0 ? (0...change).contains(moved) : (change...0).contains(moved))
+            guard fits else { throw ProbeError.inconsistentForecast }
         }
         if total != 0 {
             print("  Orders bought at departure · cargo \(total > 0 ? "+" : "")\(total) cr against the quote · " +

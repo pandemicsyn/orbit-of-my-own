@@ -193,7 +193,7 @@ struct RouteMarketForecastTests {
         try #require(quote.issue == nil, "\(String(describing: quote.issue))")
         let projected = try quote.stops.map { try #require($0.projection?.receipt) }
         try game.send(.approveVoyagePlan(ship: game.ship, legs: 2, revision: game.revision))
-        var offline = game
+        let offline = game
         let flown = try game.flyApproved()
         #expect(flown.count == 2 && game.state.player.currentStation == ceres)
         // Away from the game, the same reviewed legs settle identically.
