@@ -177,7 +177,7 @@ struct StationView: View {
                         // Remember a pick or a clear per route. The plan's own
                         // parties and the gate's suggestion aren't kept, so a
                         // party dropped from the plan elsewhere never returns.
-                        if let value { picks.wrappedValue[value.route] = value.remembered(in: store.voyage, plan: store.voyageDraft) }
+                        if let value { picks.wrappedValue[value.route] = value.remembered(plan: store.voyageDraft) }
                     }
             }
         }

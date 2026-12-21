@@ -104,11 +104,19 @@ struct ArrivalBrief: View {
                 Text("\(dock.catalog.portName(receipt.journey.origin)) → \(dock.catalog.portName(receipt.journey.destination))")
                     .font(.system(size: 19, weight: .bold))
                 Spacer(minLength: 0)
-                if let due = report.dueAt {
-                    let margin = DeliveryMargin(arriving: receipt.journey.arrivesAt, by: due)
-                    Label(margin.label, systemImage: margin.seconds < 0 ? "clock.badge.exclamationmark" : "clock.badge.checkmark")
-                        .font(.system(size: 14, weight: .bold, design: .monospaced))
-                        .foregroundStyle(margin.color).accessibilityIdentifier("arrival.deadline")
+                if !receipt.margins.isEmpty {
+                    // Each commitment against its own cutoff, never one
+                    // figure for freight and passengers together.
+                    VStack(alignment: .trailing, spacing: 2) {
+                        ForEach(Array(receipt.margins.enumerated()), id: \.offset) { _, item in
+                            Label(item.label + " " + item.margin.label,
+                                  systemImage: item.margin.seconds < 0 ? "clock.badge.exclamationmark" : "clock.badge.checkmark")
+                                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                .foregroundStyle(item.margin.color)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("arrival.deadline")
                 } else {
                     InstrumentLabel(GameTimeText.interval(report.duration))
                 }

@@ -16,7 +16,6 @@ struct CabinFlightPanel: View {
     var review: VoyageReview?
     let edit: () -> Void
     @Environment(\.openOrders) private var openOrders
-    @State private var failure: String?
 
     private var capacity: Int {
         store.state.player.boardedShip.flatMap { store.catalog.hulls[$0.hull]?.passengerSeats } ?? booking.seats
@@ -46,7 +45,7 @@ struct CabinFlightPanel: View {
                             AccountLine(timely ? "Connection bonus" : "Missed bonus",
                                         timely ? booking.bonus.netText : "0 of " + booking.bonus.credits,
                                         color: timely ? PortPalette.good : PortPalette.warning)
-                            AccountLine(GameTimeText.day(booking.priorityBy) + " bonus", early.label, color: early.color)
+                            AccountLine("Passenger bonus · " + GameTimeText.day(booking.priorityBy), early.label, color: early.color)
                             if let value, let forecast = decision.forecast {
                                 AccountLine("Fuel used · \(forecast.quote.fuelRequired)", (-value).credits)
                                 DockRule()
@@ -78,34 +77,26 @@ struct CabinFlightPanel: View {
                     let landing = GameTime(elapsedSeconds: active.arrivalElapsedSeconds)
                     let margin = DeliveryMargin(arriving: landing, by: booking.dueAt)
                     VStack(spacing: 3) {
-                        AccountLine("ETA · " + GameTimeText.day(landing), margin.label, color: margin.color)
-                        AccountLine("Connect by", GameTimeText.deadline(booking.dueAt))
+                        AccountLine("Passenger connection · ETA " + GameTimeText.day(landing), margin.label, color: margin.color)
+                        AccountLine("Passengers connect by", GameTimeText.deadline(booking.dueAt))
                     }.accessibilityIdentifier("cabin.margin")
                 }
                 if preview != nil {
                     Button("Return to live plan") { preview = nil }.buttonStyle(StationKeyStyle())
-                } else if review?.blocked == true {
-                    Text("Resolve the plan notes above before boarding. Nothing has been signed.")
-                        .font(.callout).foregroundStyle(PortPalette.warning)
-                        .accessibilityIdentifier("cabin.blocked")
-                } else if let issue = decision.issue {
-                    Text(issue).font(.callout).foregroundStyle(PortPalette.warning)
-                    Button("Review passengers", action: edit).buttonStyle(StationKeyStyle())
-                } else if let plan = decision.plan {
-                    // A refused press explains itself beside the current terms.
-                    if let failure {
-                        Text(failure).font(.caption).foregroundStyle(PortPalette.warning)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("cabin.refused")
+                } else {
+                    if let issue = decision.issue {
+                        Text(issue).font(.callout).foregroundStyle(PortPalette.warning)
+                        Button("Review passengers", action: edit).buttonStyle(StationKeyStyle())
                     }
-                    action(plan)
+                    // The same fly and approve buttons as Flight, on the
+                    // shared plan's exact terms.
+                    PlanAuthorizeBar(store: store, mode: .flight, openOrders: { openOrders(.desk) })
                 }
             }
             .padding(.horizontal, 15).padding(.vertical, 11).background(PortPalette.deepSteel)
         }
         .background(PortPalette.instrument)
         .foregroundStyle(PortPalette.ink)
-        .onChange(of: store.voyageDraft) { failure = nil }
     }
 
     private var header: some View {
@@ -139,7 +130,6 @@ struct CabinFlightPanel: View {
                 let margin = DeliveryMargin(arriving: eta, by: booking.dueAt)
                 Button {
                     burn = quote.burnProfile
-                    failure = nil
                 } label: {
                     VStack(spacing: 5) {
                         Text(quote.burnProfile.rawValue.capitalized)
@@ -190,81 +180,6 @@ struct CabinFlightPanel: View {
         }
     }
 
-    /// The terms the button shows, only while the shared plan is this
-    /// booking on this burn, or nil to keep it disabled.
-    private func authorize(_ step: GameStore.PlanStep, _ charge: PlanCharge) -> PlanAuthorization? {
-        guard preview == nil, let draft = store.voyageDraft, draft.firstLegCabin == booking, draft.burn == burn,
-              let shown = store.planAuthorization(step, for: draft, charge: charge),
-              shown.selection.cabin == booking, shown.selection.offer == nil else { return nil }
-        return shown
-    }
-
-    /// Boarding now pays only what the shared plan shows. Boarding later is
-    /// approved in Orders with the plan's reserve, limits and cargo choice.
-    @ViewBuilder private func action(_ plan: LoadPlan) -> some View {
-        let forecast = plan.forecast
-        let charge = store.voyageDraft.flatMap { store.planCharge($0) }
-        let reserve = max(0, store.voyageDraft?.fuelReserve ?? 0)
-        if let scheduled {
-            Text("Boards at \(GameTimeText.stamp(scheduled)). Approve it in Orders and it runs then with your reserve and limits. No one boards and nothing is bought before.")
-                .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("cabin.later")
-            Button {
-                openOrders(.route(PlannerIntent()))
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "calendar.badge.clock")
-                    Text("Review & approve in Orders")
-                    Spacer(minLength: 2)
-                    Text(forecast.net.netText).monospacedDigit()
-                }.lineLimit(1).minimumScaleFactor(0.78)
-            }
-            .buttonStyle(StationKeyStyle(primary: true, height: 47))
-            .disabled(store.state.orders.active != nil)
-            .accessibilityIdentifier("cabin.approveLater")
-        } else if let charge, !charge.reserveFits {
-            Text("A full tank lands with \(charge.bestReserve) fuel on this burn, under your \(reserve)-fuel reserve.")
-                .font(.callout).foregroundStyle(PortPalette.warning)
-                .accessibilityIdentifier("cabin.underReserve")
-            Button("Lower reserve to \(charge.bestReserve) fuel") {
-                if let ship = store.voyageDraft?.ship {
-                    store.voyage.update(ship, at: store.state.currentTime) { $0.fuelReserve = charge.bestReserve }
-                }
-            }
-            .buttonStyle(StationKeyStyle(primary: true))
-            .accessibilityIdentifier("cabin.lowerReserve")
-        } else if let charge, charge.fuelUnits > 0 {
-            // Fuel is its own explicit purchase. Boarding never buys it.
-            let shown = authorize(.fuel, charge)
-            Button("Buy \(charge.fuelUnits) fuel · \(charge.fuelCost.credits)") {
-                if let shown { failure = store.payForPlan(shown).refusal }
-            }
-            .buttonStyle(StationKeyStyle(primary: true, height: 44))
-            .disabled(shown == nil)
-            .accessibilityIdentifier("cabin.buyFuel")
-            Text(charge.issue ?? (reserve > 0 ? "Lands with your \(reserve)-fuel reserve. Board after fueling." : "Board after fueling."))
-                .font(.caption).foregroundStyle(charge.issue == nil ? PortPalette.secondaryInk : PortPalette.warning)
-        } else {
-            // Boarding carries exactly these parties, burn and terms.
-            let shown = charge.flatMap { authorize(.depart, $0) }
-            if let issue = charge?.issue ?? (shown == nil && store.state.orders.active == nil ? "Review the plan above to board." : nil) {
-                Text(issue).font(.caption).foregroundStyle(PortPalette.warning)
-            }
-            Button {
-                if let shown { failure = store.departPlan(shown).refusal }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "person.2.fill")
-                    Text("Board & depart now")
-                    Spacer(minLength: 2)
-                    Text(forecast.net.netText).monospacedDigit()
-                }.lineLimit(1).minimumScaleFactor(0.78)
-            }
-            .buttonStyle(StationKeyStyle(primary: true, height: 47))
-            .disabled(store.state.orders.active != nil || shown == nil)
-            .accessibilityIdentifier("cabin.confirm")
-        }
-    }
 }
 
 /// The gate, ship and receipt all refer to the parties actually signed.
@@ -290,7 +205,7 @@ struct CabinList: View {
     }
 }
 
-private extension CommandResult {
+extension CommandResult {
     /// Why a press was refused, or nil once it went through.
     var refusal: String? { if case .rejected(let problem) = self { problem.message } else { nil } }
 }

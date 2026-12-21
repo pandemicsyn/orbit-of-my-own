@@ -664,6 +664,23 @@ extension GameState {
         }
     }
 
+    /// Goods bought at the berth fill the plan's first purchase of that
+    /// item, so a departure never buys them a second time. The plan's other
+    /// work, limits and stops stay as the captain set them.
+    mutating func absorbPurchase(_ item: CommodityID, _ quantity: Int, at station: StationID, ship: ShipID) {
+        guard quantity > 0, let index = voyagePlans.firstIndex(where: { $0.ship == ship }), lockedStops(for: ship) == 0,
+              planCounter < Int.max - 1 else { return }
+        var itinerary = voyagePlans[index].itinerary
+        guard itinerary.origin == station, let first = itinerary.stops.first,
+              let slot = first.purchases.firstIndex(where: { $0.item == item }) else { return }
+        guard (try? itinerary.update(at: 0, { stop in
+            let left = stop.purchases[slot].quantity - min(quantity, stop.purchases[slot].quantity)
+            if left > 0 { stop.purchases[slot].quantity = left } else { stop.purchases.remove(at: slot) }
+        })) != nil else { return }
+        planCounter += 1
+        voyagePlans[index] = VoyagePlan(ship: ship, itinerary: itinerary, revision: planCounter, drafted: currentTime)
+    }
+
     /// Bounds and structure only: today's catalog lists are checked when
     /// work is signed, so retired content never strands a saved plan.
     func checkPlan(_ itinerary: VoyageItinerary, catalog: GameCatalog) throws {

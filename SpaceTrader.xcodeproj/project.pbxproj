@@ -93,9 +93,8 @@
 		C00000000000000000000283 /* OrderControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000183 /* OrderControls.swift */; };
 		E00000000000000000000208 /* MenuBarDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000108 /* MenuBarDashboard.swift */; };
 		C00000000000000000000284 /* OrderDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000184 /* OrderDesk.swift */; };
-		C00000000000000000000285 /* RouteDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000185 /* RouteDraft.swift */; };
+		C00000000000000000000285 /* PlanAuthorizeBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000185 /* PlanAuthorizeBar.swift */; };
 		5D1A0C0000000000000B0003 /* VoyagePlanViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D1A0C0000000000000A0003 /* VoyagePlanViews.swift */; };
-		C00000000000000000000286 /* FlightOrderDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000186 /* FlightOrderDesk.swift */; };
 		C00000000000000000000287 /* OrderInputs.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000187 /* OrderInputs.swift */; };
 		C00000000000000000000288 /* MarketOrders.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000188 /* MarketOrders.swift */; };
 		C3E7B02B3537125B298D9B59 /* PassengerBoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9BEB5D284BAF39023A10879 /* PassengerBoardView.swift */; };
@@ -137,6 +136,8 @@
 		CEBD2BE517034559AF151111 /* MacUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEBD2BE517034559AF151011 /* MacUpdates.swift */; platformFilters = (macos, ); };
 		CEBD2BE517034559AF151114 /* UpdateSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEBD2BE517034559AF151014 /* UpdateSettings.swift */; platformFilters = (macos, ); };
 		CEBD2BE517034559AF151115 /* MacUpdateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEBD2BE517034559AF151015 /* MacUpdateTests.swift */; platformFilters = (macos, ); };
+		5D1A0C0000000000000B0010 /* PlanSuggestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D1A0C0000000000000A0010 /* PlanSuggestions.swift */; };
+		5D1A0C0000000000000B0011 /* PlanStopControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D1A0C0000000000000A0011 /* PlanStopControls.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -233,9 +234,8 @@
 		C00000000000000000000183 /* OrderControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderControls.swift; sourceTree = "<group>"; };
 		E00000000000000000000108 /* MenuBarDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarDashboard.swift; sourceTree = "<group>"; };
 		C00000000000000000000184 /* OrderDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderDesk.swift; sourceTree = "<group>"; };
-		C00000000000000000000185 /* RouteDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteDraft.swift; sourceTree = "<group>"; };
+		C00000000000000000000185 /* PlanAuthorizeBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanAuthorizeBar.swift; sourceTree = "<group>"; };
 		5D1A0C0000000000000A0003 /* VoyagePlanViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyagePlanViews.swift; sourceTree = "<group>"; };
-		C00000000000000000000186 /* FlightOrderDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightOrderDesk.swift; sourceTree = "<group>"; };
 		C00000000000000000000187 /* OrderInputs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderInputs.swift; sourceTree = "<group>"; };
 		C00000000000000000000188 /* MarketOrders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketOrders.swift; sourceTree = "<group>"; };
 		F9BEB5D284BAF39023A10879 /* PassengerBoardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassengerBoardView.swift; sourceTree = "<group>"; };
@@ -278,6 +278,8 @@
 		CEBD2BE517034559AF151013 /* MacUpdates.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacUpdates.entitlements; sourceTree = "<group>"; };
 		CEBD2BE517034559AF151014 /* UpdateSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateSettings.swift; sourceTree = "<group>"; };
 		CEBD2BE517034559AF151015 /* MacUpdateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUpdateTests.swift; sourceTree = "<group>"; };
+		5D1A0C0000000000000A0010 /* PlanSuggestions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanSuggestions.swift; sourceTree = "<group>"; };
+		5D1A0C0000000000000A0011 /* PlanStopControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanStopControls.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -364,6 +366,7 @@
 			children = (
 				A00000000000000000000108 /* GameStore.swift */,
 				5D1A0C0000000000000A0002 /* VoyageDrafts.swift */,
+				5D1A0C0000000000000A0010 /* PlanSuggestions.swift */,
 				5D1A0C0000000000000A0001 /* VoyageDraft.swift */,
 				9FA419BA1794FDB62FF1D462 /* ReturnReport.swift */,
 				803C9BAE46A787D201622C6A /* CareerCheckpoints.swift */,
@@ -434,9 +437,9 @@
 				CEBD2BE517034559AF151014 /* UpdateSettings.swift */,
 				E00000000000000000000108 /* MenuBarDashboard.swift */,
 				C00000000000000000000184 /* OrderDesk.swift */,
-				C00000000000000000000185 /* RouteDraft.swift */,
+				C00000000000000000000185 /* PlanAuthorizeBar.swift */,
+				5D1A0C0000000000000A0011 /* PlanStopControls.swift */,
 				5D1A0C0000000000000A0003 /* VoyagePlanViews.swift */,
-				C00000000000000000000186 /* FlightOrderDesk.swift */,
 				C00000000000000000000187 /* OrderInputs.swift */,
 				C00000000000000000000188 /* MarketOrders.swift */,
 				F9BEB5D284BAF39023A10879 /* PassengerBoardView.swift */,
@@ -623,6 +626,7 @@
 				D00000000000000000000206 /* RadioLibrary.swift in Sources */,
 				A00000000000000000000206 /* GameStore.swift in Sources */,
 				5D1A0C0000000000000B0002 /* VoyageDrafts.swift in Sources */,
+				5D1A0C0000000000000B0010 /* PlanSuggestions.swift in Sources */,
 				5D1A0C0000000000000B0001 /* VoyageDraft.swift in Sources */,
 				FF043A8BC8FE89BCE3F88285 /* ReturnReport.swift in Sources */,
 				12D138A529C2A500F0B0D32F /* CareerCheckpoints.swift in Sources */,
@@ -684,9 +688,9 @@
 				CEBD2BE517034559AF151114 /* UpdateSettings.swift in Sources */,
 				E00000000000000000000208 /* MenuBarDashboard.swift in Sources */,
 				C00000000000000000000284 /* OrderDesk.swift in Sources */,
-				C00000000000000000000285 /* RouteDraft.swift in Sources */,
+				C00000000000000000000285 /* PlanAuthorizeBar.swift in Sources */,
+				5D1A0C0000000000000B0011 /* PlanStopControls.swift in Sources */,
 				5D1A0C0000000000000B0003 /* VoyagePlanViews.swift in Sources */,
-				C00000000000000000000286 /* FlightOrderDesk.swift in Sources */,
 				C00000000000000000000287 /* OrderInputs.swift in Sources */,
 				C00000000000000000000288 /* MarketOrders.swift in Sources */,
 				C3E7B02B3537125B298D9B59 /* PassengerBoardView.swift in Sources */,

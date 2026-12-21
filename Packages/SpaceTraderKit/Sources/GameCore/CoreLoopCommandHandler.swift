@@ -79,7 +79,9 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 try next.captain?.post(at: next.currentTime, registry: registry)
                 return .postcardSent
             case .buy(let item, let quantity, let station, let ship):
-                return try next.clear(.buy, item, quantity, at: station, ship: ship, catalog: catalog).receipt
+                let receipt = try next.clear(.buy, item, quantity, at: station, ship: ship, catalog: catalog).receipt
+                if case .bought(_, let bought, _) = receipt { next.absorbPurchase(item, bought, at: station, ship: ship) }
+                return receipt
             case .sell(let item, let quantity, let station, let ship):
                 return try next.clear(.sell, item, quantity, at: station, ship: ship, catalog: catalog).receipt
             case .sellArrivalCargo(let id, let bids):

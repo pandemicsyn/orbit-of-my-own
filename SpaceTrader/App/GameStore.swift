@@ -20,11 +20,10 @@ final class GameStore {
     private(set) var state: GameState {
         didSet {
             cachedForecasts = nil
-            voyage.observe(state)
         }
     }
-    /// The captain's voyage drafts, shared by every window on this career.
-    let voyage: VoyageDrafts
+    /// Which loaded jobs a desk couldn't add to the shared plan.
+    let voyage = VoyageDrafts()
     @ObservationIgnored private var cachedForecasts: TradingForecasts?
     var forecasts: TradingForecasts {
         // Register the read even on a hit so views observe the next revision.
@@ -86,7 +85,6 @@ final class GameStore {
         clock: any UnixWallClock,
         guide: PortGuide = PortGuide(),
         captainSlot: CaptainSlot = .original,
-        drafts: VoyageDraftArchive? = nil,
         gameSecondsPerRealSecond: Int64? = nil,
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
@@ -99,7 +97,6 @@ final class GameStore {
             clock: clock,
             guide: guide,
             captainSlot: captainSlot,
-            drafts: drafts,
             gameSecondsPerRealSecond: gameSecondsPerRealSecond,
             uptime: uptime
         )
@@ -113,11 +110,9 @@ final class GameStore {
         clock: any UnixWallClock,
         guide: PortGuide = PortGuide(),
         captainSlot: CaptainSlot = .original,
-        drafts: VoyageDraftArchive? = nil,
         gameSecondsPerRealSecond: Int64? = nil,
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
-        voyage = VoyageDrafts(archive: drafts)
         state = scenario.initialState
         catalog = scenario.catalog
         self.commandHandler = commandHandler
@@ -127,7 +122,6 @@ final class GameStore {
         timeline = GameTimeline(uptime: uptime, rateOverride: gameSecondsPerRealSecond)
         checkpoints = CareerCheckpoints(repository: repository, clock: clock, rate: timeline.rateOverride)
         checkpoints.restore(reconcile)
-        voyage.observe(state)
         resetClock(at: uptime())
     }
 
@@ -144,27 +138,16 @@ final class GameStore {
         if synchronizing, Self.checksCutoff(command) { synchronizeClock() }
         let atRegistry = needsLicense
         let result = apply(command)
-        noteOutsidePurchase(result)
         guide.playerActed(result)
         if atRegistry, !needsLicense { startClock() }
         return result
-    }
-
-    /// Cargo the captain buys at Market or Jobs while a plan is open here is
-    /// theirs, not the plan's: it is listed in the plan and never counted
-    /// against the plan's spend cap.
-    private func noteOutsidePurchase(_ result: CommandResult) {
-        guard !voyage.buyingForPlan, case .accepted(.bought(let item, let quantity, _)) = result,
-              let ship = state.player.activeShip, let draft = voyage.draft(for: ship),
-              draft.origin == state.player.currentStation, draft.destination != nil else { return }
-        voyage.update(ship, at: state.currentTime) { $0.noteOutside(item, quantity) }
     }
 
     private static func checksCutoff(_ command: GameCommand) -> Bool {
         switch command {
         case .schedule(.route(let legs), _): legs.contains { $0.cabin != nil }
         case .book, .carryPassengers, .cancelPassage, .purchase, .setPaused, .cancelOrders,
-             .signAndDepart, .departVoyage, .reviewSupply, .declineSupply, .declineCampaign: true
+             .signAndDepart, .departVoyage, .flyVoyagePlan, .approveVoyagePlan, .reviewSupply, .declineSupply, .declineCampaign: true
         default: false
         }
     }
@@ -441,7 +424,6 @@ final class GameStore {
     /// Old windows can disappear after a new window has already mounted.
     /// Their final callbacks must never write another checkpoint.
     func retire() {
-        voyage.retire()
         agentLink.revoke()
         guide.retire()
         retired = true

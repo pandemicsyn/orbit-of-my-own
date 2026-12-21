@@ -292,9 +292,8 @@ struct VoyageLedgerView: View {
                     .font(.callout).foregroundStyle(PortPalette.instrumentBlue)
             }
             AccountLine("Flight time", GameTimeText.interval(report.duration))
-            if let deadline = report.dueAt {
-                let margin = DeliveryMargin(arriving: receipt.journey.arrivesAt, by: deadline)
-                AccountLine("Due " + GameTimeText.stamp(deadline), margin.label, color: margin.color)
+            ForEach(Array(receipt.margins.enumerated()), id: \.offset) { _, item in
+                AccountLine(item.label + " · " + GameTimeText.stamp(item.cutoff), item.margin.label, color: item.margin.color)
             }
             breakdown(receipt)
             if !receipt.remaining.isEmpty {

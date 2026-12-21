@@ -577,7 +577,12 @@ struct FreightJobsView: View {
                 VoyageStatusTag(status: entry.status)
                 Spacer(minLength: 2)
                 Button("Remove") {
-                    dock.store.voyage.update(review.draft.ship, at: dock.state.currentTime) { $0.removeJob(offer.id) }
+                    dock.store.editVoyage { draft in
+                        try draft.update(entry.key) { stop in
+                            if stop.offer?.id == offer.id { stop.offer = nil }
+                            stop.through.removeAll { $0.id == offer.id }
+                        }
+                    }
                 }
                 .buttonStyle(.console).font(.callout.bold()).foregroundStyle(PortPalette.brass)
                 .accessibilityIdentifier("job.removeFromPlan")

@@ -86,18 +86,18 @@ struct CabinIntent: Equatable {
 
     /// What Cabin keeps of this value: the captain's own pick or clear,
     /// never the plan's parties or the gate's suggestion.
-    @MainActor func remembered(in voyage: VoyageDrafts, plan: VoyageDraft?) -> CabinIntent? {
-        guard picked, cabin == nil || cabin != plan?.cabin else { return nil }
+    func remembered(plan: VoyageDraft?) -> CabinIntent? {
+        guard picked, cabin == nil || cabin != plan?.firstLegCabin else { return nil }
         var kept = self
-        kept.planVersion = voyage.revision
+        kept.planVersion = plan?.revision ?? 0
         return kept
     }
 
     /// A remembered pick returns only while no plan changed since, so
     /// parties never come back after the plan took or dropped them
     /// elsewhere. A clear always returns: it adds nothing.
-    @MainActor func restorable(in voyage: VoyageDrafts) -> Bool {
-        cabin == nil || planVersion == voyage.revision
+    func restorable(plan: VoyageDraft?) -> Bool {
+        cabin == nil || planVersion == (plan?.revision ?? 0)
     }
 
     var request: PlannerIntent {
@@ -113,8 +113,8 @@ extension Dock {
 
     /// The parties on screen are the plan's own, at the same shift.
     func inPlan(_ intent: CabinIntent) -> Bool {
-        guard let draft = store.voyageDraft, let cabin = intent.cabin, draft.cabin == cabin else { return false }
-        if case .shift(let time) = draft.legTiming { return intent.boardingTime == time }
+        guard let draft = store.voyageDraft, let cabin = intent.cabin, draft.firstLegCabin == cabin else { return false }
+        if case .at(let time) = draft.timing { return intent.boardingTime == time }
         return intent.boardingTime == nil
     }
 
@@ -160,7 +160,7 @@ struct PassengerBoardView: View {
     /// group this window picked, so a trip to another tab loses nothing.
     init(dock: Dock) {
         self.dock = dock
-        if let planned = dock.store.voyageDraft?.cabin, planned.origin == dock.port {
+        if let planned = dock.store.voyageDraft?.firstLegCabin, planned.origin == dock.port {
             _destination = State(initialValue: planned.destination)
         } else if let shown = dock.cabinIntent, shown.picked {
             _destination = State(initialValue: shown.route)
@@ -301,12 +301,12 @@ private struct BookingPanel: View {
         // gate's suggestion. A group whose terms changed isn't restored. A
         // cabin the captain cleared stays clear.
         let draft = dock.store.voyageDraft
-        let pick = dock.cabinPicks[route.id].flatMap { $0.restorable(in: dock.store.voyage) ? $0 : nil }
-        let candidates = [draft?.cabin, pick?.cabin].compactMap { $0 }
+        let pick = dock.cabinPicks[route.id].flatMap { $0.restorable(plan: draft) ? $0 : nil }
+        let candidates = [draft?.firstLegCabin, pick?.cabin].compactMap { $0 }
         let previous = candidates.first { $0.origin == dock.port && $0.destination == route.id && $0 == route.offer.reserving($0.partyIDs) }
         if let previous {
             var shift = false
-            if previous == draft?.cabin, case .shift = draft?.legTiming { shift = true }
+            if previous == draft?.firstLegCabin, case .at = draft?.timing { shift = true }
             if previous == pick?.cabin, pick?.boardingTime != nil { shift = true }
             _later = State(initialValue: shift || previous.readyAt > dock.state.currentTime)
             _selection = State(initialValue: previous.partyIDs)
@@ -328,7 +328,7 @@ private struct BookingPanel: View {
     }
 
     private var planned: CabinReservation? {
-        guard let cabin = dock.store.voyageDraft?.cabin, cabin.origin == dock.port else { return nil }
+        guard let cabin = dock.store.voyageDraft?.firstLegCabin, cabin.origin == dock.port else { return nil }
         return cabin
     }
 
@@ -338,21 +338,21 @@ private struct BookingPanel: View {
     /// group. If it would move or drop other work, it waits in this window
     /// until the captain reviews the choice in Flight.
     private func commit() {
-        guard let ship = dock.state.player.activeShip else { return }
+        guard dock.state.player.activeShip != nil else { return }
         if selected == nil {
             if planned?.destination == route.id {
-                dock.store.voyage.update(ship, at: dock.state.currentTime) { $0.cabin = nil }
+                dock.store.editVoyage { try $0.updateFirst { $0.cabin = nil } }
             }
             return
         }
-        _ = dock.store.voyage.propose(request, in: dock.state)
+        _ = dock.store.proposeVoyage(request)
     }
 
     /// Why these parties can't share the planned job's crossing, from the
     /// engine's structural check: a charter, seats, service or bag room.
     private var jobConflict: String? {
         guard let selected, let draft = dock.store.voyageDraft, draft.origin == dock.port,
-              let job = draft.jobs.first(where: { $0.destination == route.id }),
+              let job = draft.first?.offer, job.destination == route.id,
               let ship = dock.state.player.boardedShip else { return nil }
         let together = VoyageSelection(destination: route.id, burn: draft.burn, offer: job, cabin: selected,
                                        spareCargo: draft.spareCargo)

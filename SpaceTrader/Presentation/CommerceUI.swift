@@ -217,6 +217,25 @@ extension GameTimeText {
 
 /// Positive margins mean time to spare. Use the arrival on the loaded
 /// quote, even if the deadline prevented the forecast from signing the job.
+extension VoyageReceipt {
+    /// Each commitment settled at this landing against its own cutoff:
+    /// the direct job, signed freight from earlier ports and passengers.
+    var margins: [(label: String, cutoff: GameTime, margin: DeliveryMargin)] {
+        let landed = journey.arrivesAt
+        var list: [(String, GameTime, DeliveryMargin)] = []
+        if let job = manifest.contract {
+            list.append(("Freight due", job.dueAt, DeliveryMargin(arriving: landed, by: job.dueAt)))
+        }
+        for delivery in throughDeliveries {
+            list.append(("Signed freight due", delivery.offer.dueAt, DeliveryMargin(arriving: landed, by: delivery.offer.dueAt)))
+        }
+        if let party = manifest.passengers {
+            list.append(("Passenger connection", party.booking.dueAt, DeliveryMargin(arriving: landed, by: party.booking.dueAt)))
+        }
+        return list
+    }
+}
+
 struct DeliveryMargin: Equatable {
     let seconds: Int64
 

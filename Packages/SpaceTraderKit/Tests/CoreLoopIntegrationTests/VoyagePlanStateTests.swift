@@ -92,6 +92,33 @@ private extension OrderTestRun {
         #expect(game.saved == nil && game.boarded == before.player.ownedShips[game.ship])
     }
 
+    @Test func goodsBoughtAtTheBerthFillThePlannedPurchaseOnce() throws {
+        var game = try OrderTestRun.pipit()
+        let plan = try game.gatePlan()
+        try game.save(plan)
+        let seen = game.revision
+        try game.send(.buy(commodity: water, quantity: 3, station: ceres, ship: game.ship))
+        #expect(game.saved?.itinerary.stops[0].purchases.map(\.quantity) == [1])
+        #expect(game.revision > seen, "A shown button for the old purchase is stale")
+        game.reject(.flyVoyagePlan(ship: game.ship, revision: seen))
+        // The rest of the plan is untouched.
+        #expect(game.saved?.itinerary.stops[0].through == plan.stops[0].through)
+        #expect(game.saved?.itinerary.ports == plan.ports)
+        try game.send(.buy(commodity: water, quantity: 1, station: ceres, ship: game.ship))
+        #expect(game.saved?.itinerary.stops[0].purchases.isEmpty == true)
+        let quote = game.quote(try #require(game.saved?.itinerary))
+        #expect(quote.stops[0].limits?.purchases.isEmpty == true, "Nothing is bought twice at departure")
+        // Once the first leg is approved, the berth refuses buys for the
+        // hull and the approved plan is untouched.
+        var again = try OrderTestRun.pipit()
+        try again.save(try again.gatePlan())
+        again.state.orders.paused = true
+        try again.send(.approveVoyagePlan(ship: again.ship, legs: 1, revision: again.revision))
+        let locked = again.saved
+        again.reject(.buy(commodity: water, quantity: 1, station: ceres, ship: again.ship))
+        #expect(again.saved == locked)
+    }
+
     @Test func aSecondWindowsStaleEditOrLaunchIsRefused() throws {
         var game = try OrderTestRun.pipit()
         let plan = try game.gatePlan()

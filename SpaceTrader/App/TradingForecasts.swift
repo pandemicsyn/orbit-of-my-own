@@ -59,42 +59,49 @@ final class TradingForecasts {
         return advice
     }
 
-    private var lastReview: (draft: VoyageDraft, loaded: GameState?, review: VoyageReview)?
-    /// Live statuses for a voyage draft. Mixed work is checked by the same
-    /// forecast the departure command uses, after any proposed purchase.
-    func review(_ voyage: VoyageDraft, loaded: GameState?) -> VoyageReview {
-        if let lastReview, lastReview.draft == voyage, lastReview.loaded == loaded { return lastReview.review }
-        let probe = loaded ?? state
-        let review = VoyageReview(draft: voyage, state: state, catalog: catalog,
-                                  gate: state.passengerOffers(catalog: catalog)) { [catalog, planner] job, cabin in
-            Self.combination(job, cabin, burn: voyage.burn, timing: voyage.timing, spareCargo: voyage.spareCargo,
-                             state: probe, catalog: catalog, planner: planner)
-        }
-        lastReview = (voyage, loaded, review)
-        return review
+    private var lastQuote: (itinerary: VoyageItinerary, quote: ItineraryQuote)?
+    /// The engine's quote of a whole itinerary from this revision: every
+    /// stop's leg, purchases, limits, landing and commitment, from the same
+    /// dispatch and settlement code the ship runs. The only simulation.
+    func itinerary(_ itinerary: VoyageItinerary) -> ItineraryQuote {
+        if let lastQuote, lastQuote.itinerary == itinerary { return lastQuote.quote }
+        let quote = state.itineraryQuote(itinerary, catalog: catalog, planner: planner)
+        lastQuote = (itinerary, quote)
+        return quote
     }
 
-    /// The reason the engine refuses this job and party on one crossing,
-    /// if any: a private charter, seats, bags or a deadline. The engine's
-    /// own preview decides. Range and fuel belong to the flight readout.
-    nonisolated static func combination(
-        _ job: FreightOffer, _ cabin: CabinReservation, burn: BurnProfile, timing: VoyageDraft.Timing,
-        spareCargo: SpareCargoDisposition, state: GameState, catalog: GameCatalog, planner: GameTransferPlanner
-    ) -> String? {
-        var departure: GameTime?
-        if case .shift(let time) = timing { departure = time }
-        let selection = VoyageSelection(destination: job.destination, burn: burn, offer: job, cabin: cabin, spareCargo: spareCargo)
-        do {
-            _ = try state.voyagePlan(selection, departing: departure, catalog: catalog, planner: planner)
-            return nil
-        } catch let rejection as CommandRejection {
-            switch rejection.reason {
-            case .unavailableRoute, .insufficientFuel, .staleQuote: return nil
-            default: return rejection.message
-            }
-        } catch {
-            return nil
-        }
+    /// Work to start a plan from this berth. Computed once per revision.
+    private(set) lazy var suggestions = PlanSuggestions(
+        loads: FreightDesk(state: state, catalog: catalog, planner: planner, windows: false).singleLoads(),
+        departures: departures, lead: state.firstDispatch(in: catalog))
+
+    private var lastBackups: (itinerary: VoyageItinerary, loads: [BackupLoad])?
+    /// Backups the final stop may approve, quoted where the plan projects
+    /// the ship to be before that leg.
+    func backups(_ draft: VoyageDraft) -> [BackupLoad] {
+        if let lastBackups, lastBackups.itinerary == draft.itinerary { return lastBackups.loads }
+        let loads = BackupLoads.quotes(for: draft, quote: itinerary(draft.itinerary), state: state, catalog: catalog, planner: planner)
+        lastBackups = (draft.itinerary, loads)
+        return loads
+    }
+
+    private var legWork: (itinerary: VoyageItinerary, index: Int, suggestions: PlanSuggestions?)?
+    /// Suggestions for a later leg, from the dock the plan projects there.
+    func suggestions(forLeg index: Int, of draft: VoyageDraft) -> PlanSuggestions? {
+        if let legWork, legWork.itinerary == draft.itinerary, legWork.index == index { return legWork.suggestions }
+        let found = PlanSuggestions.forLeg(index, of: draft, quote: itinerary(draft.itinerary), catalog: catalog, planner: planner)
+        legWork = (draft.itinerary, index, found)
+        return found
+    }
+
+    private var lastReview: (draft: VoyageDraft, review: VoyageReview)?
+    /// Live statuses for the saved plan against this revision's dock.
+    func review(_ draft: VoyageDraft) -> VoyageReview {
+        if let lastReview, lastReview.draft == draft { return lastReview.review }
+        let review = VoyageReview(draft: draft, quote: itinerary(draft.itinerary), state: state, catalog: catalog,
+                                  gate: state.passengerOffers(catalog: catalog))
+        lastReview = (draft, review)
+        return review
     }
 
     private var draft: FlightProjections?
