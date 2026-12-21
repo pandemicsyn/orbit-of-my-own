@@ -212,7 +212,7 @@ struct ContentView: View {
                 .transition(surfaceTransition)
         }
         if navigation.path.contains(.planner) {
-            TransferPlannerView(store: store, intent: navigation.intent, returnTo: navigation.backDestination,
+            TransferPlannerView(store: store, navigation: navigation, returnTo: navigation.backDestination,
                                 goBack: returnToDesk)
                 .id(navigation.planID)
                 .coveredDesk(navigation.surface != .planner)
@@ -303,9 +303,12 @@ struct ContentView: View {
         panel = nil
     }
 
+    /// Every desk plans through the shared voyage draft. A request that
+    /// would move or drop planned work waits for the captain in Flight.
     private func openPlanner(_ request: PlannerIntent) {
         console(STOpen)
-        navigate { navigation.plan(request) }
+        let choice = store.voyage.propose(request, in: store.state)
+        navigate { navigation.plan(choice: choice) }
     }
 
     private func navigate(_ change: () -> Void) {

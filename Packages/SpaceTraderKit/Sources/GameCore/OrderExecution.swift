@@ -190,9 +190,12 @@ extension CoreLoopCommandHandler {
             throw CommandRejection.arithmetic
         }
         let paid = firstArrival ? receipt.deliveryPayment : 0
-        let guest = firstArrival ? receipt.manifest.passengers.map {
+        // A combined crossing names both commitments it settled.
+        let job = firstArrival && receipt.deliveredContract && receipt.manifest.passengers != nil
+            ? " Job delivered · \(receipt.contractPayment) cr." : ""
+        let guest = job + (firstArrival ? receipt.manifest.passengers.map {
             " \($0.booking.seats) disembarked · \($0.payout) cr in fares."
-        } ?? receipt.manifest.passenger.map { " \($0.name) disembarked." } ?? "" : ""
+        } ?? receipt.manifest.passenger.map { " \($0.name) disembarked." } ?? "" : "")
         var arrival = state
         do {
             try sellExtras(leg, ship: run.ship, in: &arrival, catalog: catalog, enforceLimits: true)

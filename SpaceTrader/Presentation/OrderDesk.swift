@@ -20,6 +20,9 @@ struct OrderDesk: View {
     @State private var confirmCancel = false
     @State private var editingWatch: PriceWatch?
     @State private var revisedBuy: LimitOrder?
+    /// The shared draft as Orders last wrote or read it. Any other change
+    /// came from another desk or window, so the route is rebuilt from it.
+    @State private var absorbed: VoyageDraft?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     init(store: GameStore, request: OrdersRequest, close: @escaping () -> Void) {
@@ -77,6 +80,11 @@ struct OrderDesk: View {
             error = nil
             if page == .route, route == nil { startRoute() }
             if page == .log, state.orders.unread > 0 { store.send(.readOrders) }
+        }
+        .onChange(of: store.voyageDraft) { _, next in
+            guard page == .route, state.orders.active == nil, next != absorbed else { return }
+            route = nil
+            startRoute()
         }
         .onChange(of: state.currentTime) {
             // A background reconciliation may replace the quote being edited.
@@ -156,18 +164,54 @@ struct OrderDesk: View {
                 .id(state.currentTime)
         } else if page == .buy {
             LimitPurchaseDesk(store: store, ticket: ticket, narrow: narrow, revision: revisedBuy, approve: approve)
-        } else if let route = Binding($route) {
-            FlightOrderDesk(route: route, narrow: narrow, paused: state.isPaused, approve: approve)
+        } else if let current = route {
+            let review = store.voyageReview()
+            VStack(spacing: 0) {
+                if let review, review.blocked {
+                    ScrollView {
+                        VoyagePlanPanel(store: store, review: review, compact: true).padding(12)
+                    }
+                    .frame(maxHeight: narrow ? 170 : 230)
+                    DockRule()
+                }
+                // Every edit here is the captain's and goes back to the shared
+                // voyage draft. Opening Orders alone changes nothing.
+                FlightOrderDesk(route: Binding(get: { route ?? current }, set: { edited in
+                    route = edited
+                    let before = store.voyageDraft
+                    store.voyage.absorb(edited, in: store.state)
+                    // A wait the plan set aside for a party comes back when
+                    // the party leaves. Show the plan's timing, not the old
+                    // one. A plan from another port that kept nothing is left.
+                    if let plan = store.voyageDraft, plan != before, plan.origin == state.player.currentStation,
+                       plan.timing != edited.rows.first?.draftTiming {
+                        self.route = nil
+                        startRoute()
+                    } else {
+                        absorbed = store.voyageDraft
+                    }
+                }), narrow: narrow, paused: state.isPaused, blocked: review?.blocked == true, approve: approvePlan)
+            }
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
+    /// Orders opens the same voyage draft as Flight, Jobs and Cabin, with
+    /// its reserve, limits and later stops. Without one, suggest a leg.
     private func startRoute() {
+        absorbed = store.voyageDraft
         guard state.orders.active == nil, !state.isTravelling else { return }
+        if let draft = store.voyageDraft, draft.origin == state.player.currentStation, draft.destination != nil,
+           let planned = OrderRoute(state: state, catalog: catalog, planner: store.transferPlanner, draft: draft) {
+            route = planned
+            return
+        }
         let intent: PlannerIntent?
-        if case .route(let entry) = request { intent = entry } else { intent = nil }
-        if let step = RouteDraft(state: state, catalog: catalog, planner: store.transferPlanner, intent: intent) {
+        if case .route(let entry) = request, !entry.isEmpty { intent = entry } else { intent = nil }
+        if var step = RouteDraft(state: state, catalog: catalog, planner: store.transferPlanner, intent: intent) {
+            // A plan with no stops yet still holds the captain's reserve and limits.
+            if let draft = store.voyageDraft, draft.origin == state.player.currentStation { step.adoptSettings(of: draft) }
             route = OrderRoute(current: step)
         }
     }
@@ -179,6 +223,15 @@ struct OrderDesk: View {
         }
         error = nil
         return true
+    }
+
+    /// Checked again when pressed: the plan's notes and any held timing.
+    private func approvePlan(_ instruction: TradeInstruction) {
+        guard store.voyageReview()?.blocked != true, route?.rows.contains(where: { $0.heldTiming != nil }) != true else {
+            error = "Resolve the voyage plan notes and choose each leg’s departure before approving."
+            return
+        }
+        approve(instruction)
     }
 
     private func approve(_ instruction: TradeInstruction) {

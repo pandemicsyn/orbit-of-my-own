@@ -405,6 +405,7 @@ struct StationKeys: View {
     let dock: Dock
     let tab: DockTab
     let layout: StationLayout
+    @State private var asking: CabinIntent?
 
     var body: some View {
         // Portrait can fit the full desk, but eight horizontal key labels would truncate.
@@ -454,7 +455,8 @@ struct StationKeys: View {
             let assigned = dock.state.orders.active != nil
             Button {
                 if assigned { openOrders(.desk) }
-                else { dock.plan(PlannerIntent()) }
+                // In Cabin, the same step as Review flight.
+                else { dock.openPlan(from: dock.cabinOpen ? dock.cabinIntent : nil) { asking = $0 } }
             } label: {
                 axis {
                     Image(systemName: "point.topleft.down.to.point.bottomright.curvepath.fill")
@@ -467,8 +469,9 @@ struct StationKeys: View {
             .accessibilityLabel(assigned ? "Review orders" : "Plan flight")
             .keyboardShortcut("5", modifiers: .command)
             .accessibilityIdentifier("dock.plan")
+            .modifier(CabinSuggestionPrompt(dock: dock, asking: $asking))
             .consoleHelp(assigned ? "Review the orders controlling this ship. · ⌘5" :
-                            "Compare routes, fuel and arrival times before departing. · ⌘5")
+                            "Open your voyage plan. Compare routes, fuel and arrival times before departing. · ⌘5")
         }
         .lineLimit(1).minimumScaleFactor(0.75)
         .padding(.horizontal, short ? 7 : 18)

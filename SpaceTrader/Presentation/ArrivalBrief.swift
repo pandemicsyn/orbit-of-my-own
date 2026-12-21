@@ -20,6 +20,14 @@ struct ArrivalHail: View {
         let receipt = report.receipt
         if stopped { return "Orders on hold. Check the dispatch log before departure." }
         let signed = receipt.throughPayment > 0 ? " Signed freight paid \(receipt.throughPayment.credits)." : ""
+        if receipt.manifest.isCombined, let job = receipt.manifest.contract, let cabin = receipt.manifest.passengers?.booking {
+            // Each commitment settles on its own terms.
+            let delivery = receipt.contractLate ? "\(job.lane.name) missed its deadline; cargo still aboard."
+                : "\(job.lane.name) delivered · \(receipt.freightPayment.credits)."
+            let party = receipt.passengersLate ? "Passengers missed the connection; fares refunded."
+                : "\(cabin.seatLabel) disembarked · \(receipt.passengerFare.credits) in fares."
+            return delivery + " " + party + signed
+        }
         if receipt.late {
             return (receipt.manifest.passengers == nil
                 ? "The contract expired. Your cargo is still aboard."

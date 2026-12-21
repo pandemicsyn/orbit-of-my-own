@@ -155,32 +155,34 @@ struct VoyageLedgerView: View {
                 Label(cabin.seatLabel + " disembarked", systemImage: "person.2.fill")
                     .font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
                 CabinList(booking: cabin)
-                if receipt.late {
+                if receipt.passengersLate {
                     Text("Missed connection. Fares refunded.").font(.callout).foregroundStyle(PortPalette.warning)
                 } else {
                     let early = receipt.passengerFare > cabin.fare
                     Text(early ? "Early connection · \(cabin.bonus.credits) bonus included" : "Connection made · Base fare paid")
                         .font(.callout.bold()).foregroundStyle(PortPalette.good)
                 }
-            } else if let job = receipt.manifest.contract {
-                if receipt.late {
+            }
+            if let job = receipt.manifest.contract {
+                if receipt.contractLate {
                     Text("Deadline missed. Reserved space released. Cargo remains available for spot sale.")
                         .font(.callout).foregroundStyle(PortPalette.warning)
                 } else {
                     if let guest = receipt.manifest.passenger {
                         CabinNote(guest: guest, arrived: true)
                     }
-                    // Signed through freight on the same crossing is listed on its own.
-                    let paid = receipt.deliveryPayment - receipt.throughPayment
-                    let bonus = paid - job.lane.payment
-                    Text("\(job.lane.name) paid \(paid.credits)\(bonus > 0 ? " including \(bonus.credits) bonus" : "").")
+                    // What the job's customer paid, charter fare included as
+                    // posted. Public fares and signed
+                    // through freight on the same crossing are listed on their own.
+                    let bonus = receipt.contractPayment - job.lane.payment
+                    Text("\(job.lane.name) paid \(receipt.contractPayment.credits)\(bonus > 0 ? " including \(bonus.credits) bonus" : "").")
                         .font(.callout.bold()).foregroundStyle(PortPalette.good)
                 }
             } else if receipt.manifest.sponsored {
                 Text("Sealed crate delivered · \((receipt.deliveryPayment - receipt.throughPayment).credits) paid.")
                     .font(.callout.bold()).foregroundStyle(PortPalette.good)
             }
-            if !receipt.late, receipt.deliveryPayment > 0,
+            if !receipt.contractLate, receipt.deliveryPayment > 0,
                let brief = dock.store.projects.first(where: {
                    $0.site.station == receipt.journey.destination &&
                    ($0.issued == receipt.journey.arrivesAt || $0.records.contains { $0.at == receipt.journey.arrivesAt })
@@ -188,7 +190,7 @@ struct VoyageLedgerView: View {
                 ProjectLink(brief: brief) { openWire.project(brief.site, dock: dock) }
             }
             if let captain = dock.state.captain, let order = receipt.manifest.contract,
-               !receipt.late, receipt.deliveryPayment > 0 {
+               !receipt.contractLate, receipt.deliveredContract {
                 let note = captain.log.last(where: { $0.at == receipt.journey.arrivesAt })
                 let count = captain.jobs(at: receipt.journey.destination)
                 Button { openCaptain(dock) } label: {
@@ -321,7 +323,7 @@ struct VoyageLedgerView: View {
                 AccountLine("Sealed delivery", (receipt.deliveryPayment - receipt.throughPayment).credits)
             }
             if let cabin = manifest.passengers?.booking {
-                AccountLine("Cabin fares · " + cabin.seatLabel, (receipt.late ? 0 : cabin.fare).credits)
+                AccountLine("Cabin fares · " + cabin.seatLabel, (receipt.passengersLate ? 0 : cabin.fare).credits)
                 if receipt.passengerFare > cabin.fare { AccountLine("Early arrival bonus", cabin.bonus.credits) }
             } else if let passenger = manifest.passenger, receipt.passengerFare > 0 {
                 AccountLine("Passenger · \(passenger.name)", receipt.passengerFare.credits)

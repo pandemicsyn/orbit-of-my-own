@@ -8,7 +8,32 @@ struct FlightOrderDesk: View {
     @Binding var route: OrderRoute
     let narrow: Bool
     let paused: Bool
+    /// The shared plan has a decision to make before anything is approved.
+    var blocked = false
     let approve: (TradeInstruction) -> Void
+    /// A change that would drop a contract or passengers from this leg.
+    @State private var pending: Pending?
+
+    private struct Pending: Identifiable {
+        let id = UUID()
+        let title: String
+        let dropped: String
+        let change: (inout RouteDraft) -> Void
+    }
+
+    /// A pick from the menu asks only when it would drop work from the leg.
+    /// The captain's reserve, burn, timing and limits always stay.
+    private func pick(_ plan: LoadPlan, title: String) {
+        confirm(title, dropping: step.dropped(by: plan)) { $0.use(plan) }
+    }
+
+    private func confirm(_ title: String, dropping dropped: [String], _ change: @escaping (inout RouteDraft) -> Void) {
+        if dropped.isEmpty {
+            change(&route.current)
+        } else {
+            pending = Pending(title: title, dropped: dropped.joined(separator: " and "), change: change)
+        }
+    }
 
     private var step: RouteDraft { route.current }
     private var catalog: GameCatalog { step.catalog }
@@ -25,6 +50,17 @@ struct FlightOrderDesk: View {
             }
             DockRule()
             footer
+        }
+        .confirmationDialog(pending?.title ?? "", isPresented: Binding(
+            get: { pending != nil }, set: { if !$0 { pending = nil } }
+        ), titleVisibility: .visible, presenting: pending) { pending in
+            Button("Replace and drop \(pending.dropped)", role: .destructive) {
+                pending.change(&route.current)
+                self.pending = nil
+            }
+            Button("Keep leg \(count) as planned", role: .cancel) { self.pending = nil }
+        } message: { pending in
+            Text("This removes \(pending.dropped) from your voyage plan. Your reserve, burn and limits stay. Nothing has been bought or signed.")
         }
     }
 
@@ -110,7 +146,8 @@ struct FlightOrderDesk: View {
                 CabinList(booking: cabin)
                 AccountLine(cabin.seatLabel + " · " + cabin.baggageLabel,
                             (forecast?.receipt.passengerFare ?? cabin.fare).credits, color: PortPalette.good)
-            } else if let offer = leg.offer {
+            }
+            if let offer = leg.offer {
                 CampaignTerms(offer: offer, state: step.start, catalog: catalog)
                 if let passenger = offer.lane.passenger {
                     Label("\(passenger.name) · \(passenger.fare.credits) fare included", systemImage: "person.fill")
@@ -121,11 +158,13 @@ struct FlightOrderDesk: View {
                     Text("Deliver \(offer.quantity) × \(catalog.good(offer.commodity))").font(.callout.bold())
                     Spacer()
                     if let forecast {
-                        Text(forecast.receipt.deliveryPayment.credits).font(.callout.monospacedDigit().bold())
+                        // The job's share. Public fares are listed above.
+                        Text((leg.cabin == nil ? forecast.receipt.deliveryPayment : forecast.receipt.freightPayment).credits)
+                            .font(.callout.monospacedDigit().bold())
                             .foregroundStyle(PortPalette.good)
                     }
                 }
-            } else {
+            } else if leg.cabin == nil {
                 load
             }
             Selector(choices: step.availableBurns, selection: Binding(
@@ -144,6 +183,14 @@ struct FlightOrderDesk: View {
                 get: { step.timing }, set: { route.current.setTiming($0) }
             )) { $0.rawValue }
             .portHint(.route(leg, paused: paused))
+            if let note = step.timingNote {
+                Label(note, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("orders.timingHeld")
+                Button("Leave now") { route.current.setTiming(.now) }
+                    .buttonStyle(StationKeyStyle(height: 34))
+                    .accessibilityIdentifier("orders.leaveNow")
+            }
             if step.timing == .delay {
                 OrderNumber(title: "Days at port", detail: "From \(GameTimeText.day(step.start.currentTime))",
                             value: step.delay, bounds: 1...3_650, key: "orders.delay") { route.current.setDelay($0) }
@@ -166,9 +213,15 @@ struct FlightOrderDesk: View {
             if let issue = step.issue {
                 Label(issue, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
-                if leg.offer != nil || leg.cabin != nil {
-                    Button(leg.cabin == nil ? "Remove contract and keep load" : "Clear passengers") { route.current.chooseDestination(leg.destination) }
+                if leg.offer != nil {
+                    Button("Remove contract and keep load") { route.current.removeOffer() }
                         .buttonStyle(StationKeyStyle())
+                        .accessibilityIdentifier("orders.removeOffer")
+                }
+                if leg.cabin != nil {
+                    Button("Clear passengers") { route.current.removeCabin() }
+                        .buttonStyle(StationKeyStyle())
+                        .accessibilityIdentifier("orders.removeCabin")
                 }
             }
             DockRule()
@@ -251,7 +304,7 @@ struct FlightOrderDesk: View {
                         let when = plan.waitSeconds > 0 ? "Next shift" : "Now"
                         if let cabin = plan.cabin {
                             Button("\(catalog.portName(plan.destination)) · \(when) · \(cabin.seatLabel) · \(plan.forecast.net.credits) net") {
-                                route.current.use(plan)
+                                pick(plan, title: "Board these passengers instead?")
                             }
                         }
                     }
@@ -263,7 +316,7 @@ struct FlightOrderDesk: View {
                         let job = jobs[i]
                         if let offer = job.offer {
                             Button("\(offer.lane.name) · \(offer.quantity) × \(catalog.good(offer.commodity)) → \(catalog.portName(job.destination))") {
-                                route.current.use(job)
+                                pick(job, title: "Take \(offer.lane.name) instead?")
                             }
                         }
                     }
@@ -275,7 +328,7 @@ struct FlightOrderDesk: View {
                         let offer = loads[i]
                         if let load = offer.purchases.first {
                             Button("\(load.quantity) × \(catalog.good(load.commodity)) → \(catalog.portName(offer.destination))") {
-                                route.current.use(offer)
+                                pick(offer, title: "Fly a spot load instead?")
                             }
                         }
                     }
@@ -284,8 +337,11 @@ struct FlightOrderDesk: View {
             Section("Choose your own cargo") {
                 ForEach(catalog.orderPorts.filter { $0 != leg.origin }, id: \.self) { id in
                     Button("To \(catalog.portName(id))") {
-                        route.current.chooseItem(nil)
-                        route.current.chooseDestination(id)
+                        let goods = leg.purchases.map { "\($0.quantity) × \(catalog.good($0.item)) to buy" }
+                        confirm("Fly to \(catalog.portName(id)) instead?", dropping: step.dropped(byItem: nil) + goods) {
+                            $0.chooseItem(nil)
+                            $0.chooseDestination(id)
+                        }
                     }
                 }
             }
@@ -294,9 +350,15 @@ struct FlightOrderDesk: View {
 
     @ViewBuilder private var load: some View {
         OrderMenu(text: leg.purchases.first.map { "Buy \(catalog.good($0.item))" } ?? "Fly with current hold", key: "orders.goods") {
-            Button("Fly with current hold") { route.current.chooseItem(nil) }
+            Button("Fly with current hold") {
+                let goods = leg.purchases.map { "\($0.quantity) × \(catalog.good($0.item)) to buy" }
+                confirm("Fly with the current hold?", dropping: step.dropped(byItem: nil) + goods) { $0.chooseItem(nil) }
+            }
             ForEach(catalog.orderGoods, id: \.self) { id in
-                Button("Buy \(catalog.good(id))") { route.current.chooseItem(id) }
+                Button("Buy \(catalog.good(id))") {
+                    let goods = leg.purchases.filter { $0.item != id }.map { "\($0.quantity) × \(catalog.good($0.item)) to buy" }
+                    confirm("Buy \(catalog.good(id)) instead?", dropping: step.dropped(byItem: id) + goods) { $0.chooseItem(id) }
+                }
                     .disabled(!catalog.hasStorage(for: id, in: step.ship.configuration.bay))
             }
         }
@@ -329,8 +391,14 @@ struct FlightOrderDesk: View {
             OrderNumber(title: "Fuel reserve", detail: fuel, value: leg.fuelReserve,
                         bounds: 0...step.ship.fuelCapacity, key: "orders.reserve") { route.current.setReserve($0) }
             let total = forecast.map { "\(($0.spend - $0.fuelCost).credits) cargo + \($0.fuelCost.credits) fuel" } ?? "Cargo and pump combined"
-            OrderNumber(title: "Maximum spend", detail: total, value: leg.maximumSpend, step: 10,
+            let capped = step.alreadySpent > 0 && step.captainLimits.maximumSpend != nil
+            OrderNumber(title: capped ? "Spend still allowed" : "Maximum spend", detail: total, value: leg.maximumSpend, step: 10,
                         key: "orders.cap") { route.current.setSpend($0) }
+            if step.alreadySpent > 0 {
+                Text("Already paid \(step.alreadySpent.credits) for this leg in Flight or Cabin."
+                     + (capped ? " It counts against your cap and isn’t refunded here." : ""))
+                    .orderHint().accessibilityIdentifier("orders.alreadySpent")
+            }
             if step.hasExtras {
                 DockRule()
                 Toggle(isOn: Binding(get: { leg.minimumSpotProceeds != nil }, set: { route.current.setSpotSale($0) })) {
@@ -378,9 +446,11 @@ struct FlightOrderDesk: View {
                 Text("\(paused ? "Queue" : "Approve") \(count) \(count == 1 ? "leg" : "legs")")
             }.buttonStyle(StationKeyStyle(primary: true, height: 46))
                 .frame(maxWidth: narrow ? 152 : 214)
-                .disabled(forecast == nil || step.issue != nil)
+                .disabled(forecast == nil || step.issue != nil || blocked || route.rows.contains { $0.heldTiming != nil })
                 .accessibilityIdentifier("orders.approve")
-                .consoleHelp(forecast == nil || step.issue != nil ? "Review the flagged leg before approving." :
+                .consoleHelp(blocked ? "Resolve the voyage plan notes above before approving." :
+                                route.rows.contains(where: { $0.heldTiming != nil }) ? "Choose a departure for the flagged leg before approving." :
+                                forecast == nil || step.issue != nil ? "Review the flagged leg before approving." :
                                 "Authorize this itinerary and its spending limits, including while you’re away.")
         }
         .padding(.horizontal, narrow ? 12 : 20).padding(.vertical, 11)
