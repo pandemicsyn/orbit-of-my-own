@@ -1154,6 +1154,11 @@ struct VoyageProposer {
     /// party boarding here for the old first stop can't, so the option is
     /// explained instead.
     private func stopFirst(_ request: PlannerIntent, _ target: StationID, _ plan: VoyageDraft) -> VoyageChoice.Outcome {
+        // A resale sold here first would take goods a later stop's sale names.
+        if let sale = request.sale, sale != .keep, request.job == nil, request.cabin == nil,
+           let later = plan.stops.first(where: { Self.sellsFirst($0, of: sale) }), let floor = later.minimumSpotProceeds {
+            return .unavailable("Selling those goods at \(catalog.portName(target)) first would take them from \(plan.saleName(floor, of: later, catalog)). Replace the plan, or set each stop’s sale in the plan.")
+        }
         var next = plan
         let edit: RouteEdit
         do {
@@ -1390,8 +1395,9 @@ struct VoyageProposer {
         default: "no sale"
         }
         let names = sales.joined(separator: "; ")
-        return "Your plan has \(names). Stopping at \(there) first or continuing there afterwards keeps it where it is. "
-            + "Replacing the plan drops it: \(there) starts with \(sells), never the old buyer’s. Keep leaves everything as it is."
+        let (it, stays) = sales.count == 1 ? ("it", "it is") : ("them", "they are")
+        return "Your plan has \(names). Adding \(there) as another stop keeps \(it) where \(stays). "
+            + "If you replace the plan, \(there) starts with \(sells), never the old buyer’s. Keep leaves everything as it is."
     }
 
     /// Why a quoted sale isn't added to a later stop that has its own.

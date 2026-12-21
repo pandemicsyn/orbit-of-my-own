@@ -1047,6 +1047,7 @@ struct VoyagePlanTests {
         let asked = try #require(store.proposeVoyage(PlannerIntent(otherPlan)))
         #expect(asked.kind == .destination && store.voyageDraft == selling)
         #expect(VoyageChoiceText.message(asked, store.catalog).contains("keeps it where it is"))
+        #expect(VoyageChoiceText.message(asked, store.catalog).contains("Replacing drops the sale of all free cargo at \(store.catalog.portName(vesta))"))
 
         // Without a sale, settings carry over to the new port with no dialog.
         try #require(store.editVoyage { try $0.updateFirst { $0.minimumSpotProceeds = nil; $0.spareCargo = nil } }.wasAccepted)
@@ -1054,8 +1055,12 @@ struct VoyagePlanTests {
         let moved = try #require(store.voyageDraft)
         #expect(moved.ports == [other.offer.destination] && moved.first?.offer == other.offer)
         #expect(moved.timing == .at(day(14)) && moved.fuelReserve == 2 && moved.first?.response == .flexible(days: 3))
-        #expect(moved.first?.minimumSpotProceeds == nil || PlannerIntent(otherPlan).sale?.units != nil,
-                "Only the new quote's own sale, if any")
+        // Only the new quote's own sale, at that buyer's floor.
+        if let units = PlannerIntent(otherPlan).sale?.units, !units.keepsEverything {
+            #expect(moved.first?.saleUnits == units && moved.first?.minimumSpotProceeds == store.voyageReview()?.quote.stops.first?.limits?.spotProceeds)
+        } else {
+            #expect(moved.first?.minimumSpotProceeds == nil)
+        }
     }
 
     /// A work-free plan's sale belongs to its buyer. Choosing another port
@@ -1078,13 +1083,16 @@ struct VoyagePlanTests {
             let choice = try #require(store.proposeVoyage(resale), "Never applied silently")
             #expect(choice.kind == .destination && store.voyageDraft == planned)
             let message = VoyageChoiceText.message(choice, store.catalog)
-            #expect(message.contains("at \(store.catalog.portName(vesta))") && message.contains("Replacing the plan drops it"), "\(message)")
+            #expect(message.contains("keeps it where it is") && message.contains("Replacing drops the sale of") && message.contains("never the old buyer’s"), "\(message)")
             // Keep (or closing the dialog) leaves everything alone.
             guard case .plan(let kept?, _)? = choice.outcome(.keep) else { Issue.record("Keep is offered"); return }
             #expect(kept == planned.itinerary)
-            // Stopping first keeps the Vesta sale at Vesta.
-            guard case .plan(let inserted?, _)? = choice.outcome(.stopFirst) else { Issue.record("Stop first is offered"); return }
-            #expect(inserted.stops.map(\.port) == [mars, vesta])
+            // Adding Mars can't sell those same goods before Vesta's buyer.
+            #expect(choice.unavailable.first { $0.0 == .stopFirst }?.1.contains("would take them from the sale of") == true)
+            // A chart pick (no sale) inserts Mars and keeps the Vesta sale at Vesta.
+            let insert = try #require(store.proposeVoyage(PlannerIntent(destination: mars)))
+            guard case .plan(let inserted?, _)? = insert.outcome(.stopFirst) else { Issue.record("Stop first is offered"); return }
+            #expect(inserted.stops.map(\.port) == [mars, vesta] && inserted.stops[0].minimumSpotProceeds == nil)
             #expect(inserted.stops[1].saleUnits == one && inserted.stops[1].minimumSpotProceeds == floor)
             // Replacing: Mars sells only the quote's units at Mars's own floor; reserve kept.
             guard case .plan(let replaced?, let removes)? = choice.outcome(.replace) else { Issue.record("Replace is offered"); return }
@@ -1092,11 +1100,13 @@ struct VoyagePlanTests {
             #expect(replaced.stops[0].fuelReserve == 2)
             #expect(removes.contains { $0.contains("the sale of") && $0.contains(store.catalog.portName(vesta)) }, "\(removes)")
             // A chart pick names no sale: replacing leaves Mars with none.
-            let chart = try #require(store.proposeVoyage(PlannerIntent(destination: mars)))
-            guard case .plan(let bare?, _)? = chart.outcome(.replace) else { Issue.record("Replace is offered"); return }
+            guard case .plan(let bare?, _)? = insert.outcome(.replace) else { Issue.record("Replace is offered"); return }
             #expect(bare.stops[0].minimumSpotProceeds == nil && bare.stops[0].saleUnits == nil)
-            #expect(store.resolveVoyage(chart, .replace) == .done)
-            #expect(store.voyageDraft?.first?.port == mars && store.voyageDraft?.first?.minimumSpotProceeds == nil)
+            // Replacing with the quote: Mars's own floor from today's quote.
+            #expect(store.resolveVoyage(choice, .replace) == .done)
+            let marsStop = try #require(store.voyageDraft?.first)
+            #expect(marsStop.port == mars && marsStop.saleUnits == one)
+            #expect(marsStop.minimumSpotProceeds == store.voyageReview()?.quote.stops.first?.limits?.spotProceeds)
         }
         // With a bought quantity for that sale: the same, never inherited.
         try #require(store.clearVoyage().wasAccepted)
@@ -1107,19 +1117,34 @@ struct VoyagePlanTests {
             $0.sell(two, floor: 11)
         } }.wasAccepted)
         let paid = try #require(store.voyageDraft)
+        // A Market buy of the same 2 water for Mars's buyer.
+        let ship = try #require(store.state.player.activeShip)
         var same = PlannerIntent(destination: mars)
+        same.purchase = try store.state.orderQuote(.buy, commodity: water, quantity: 2, station: ceres, ship: ship, catalog: store.catalog)
         same.sale = .sellUnits(two)
         let choice = try #require(store.proposeVoyage(same))
         #expect(choice.kind == .destination && store.voyageDraft == paid)
         guard case .plan(let replaced?, let removes)? = choice.outcome(.replace) else { Issue.record("Replace is offered"); return }
-        #expect(replaced.stops.map(\.port) == [mars] && replaced.stops[0].saleUnits == two && replaced.stops[0].purchases.isEmpty)
-        #expect(removes.contains { $0.contains("buying 2 × water") } && removes.contains { $0.contains("the sale of") }, "\(removes)")
-        // Stopping at Mars first keeps the Vesta sale and its floor at Vesta;
-        // continuing after can't promise the same water once Vesta sells it.
-        guard case .plan(let inserted?, _)? = choice.outcome(.stopFirst) else { Issue.record("Stop first is offered"); return }
-        #expect(inserted.stops.map(\.port) == [mars, vesta] && inserted.stops[1].saleUnits == two && inserted.stops[1].minimumSpotProceeds == 11)
+        #expect(replaced.stops.map(\.port) == [mars] && replaced.stops[0].saleUnits == two)
+        #expect(replaced.stops[0].purchases.map(\.quantity) == [2])
+        #expect(removes.contains { $0.contains("the sale of") && $0.contains(store.catalog.portName(vesta)) }, "\(removes)")
+        // Neither added stop may sell Vesta's water first or after it.
+        #expect(choice.unavailable.first { $0.0 == .stopFirst }?.1.contains("would take them from the sale of") == true)
         #expect(choice.unavailable.first { $0.0 == .stopAfter }?.1.contains("An earlier stop sells cargo first") == true)
         #expect(store.resolveVoyage(choice, .keep) == .done && store.voyageDraft == paid, "Keep leaves everything")
+        #expect(store.resolveVoyage(choice, .replace) == .done)
+        let bought = try #require(store.voyageDraft?.first)
+        #expect(bought.port == mars && bought.saleUnits == two)
+        #expect(bought.minimumSpotProceeds == store.voyageReview()?.quote.stops.first?.limits?.spotProceeds, "Mars's own floor")
+
+        // A sale-only plan left at another port is not replaced silently.
+        try #require(store.editVoyage { try $0.updateFirst { $0.purchases = [] ; $0.sell(one, floor: 5) } }.wasAccepted)
+        let left = try #require(store.voyageDraft)
+        let rafi = try party(store, to: vesta, named: "Rafi Haddad")
+        try #require(store.send(.carryPassengers(rafi, burn: .express, maximumFuelCost: 10_000, ship: ship)).wasAccepted)
+        try #require(store.send(.advanceTime(to: try #require(store.state.activeJourney).arrivesAt)).wasAccepted)
+        let stale = try #require(store.proposeVoyage(PlannerIntent(destination: ceres)), "The Mars sale isn't dropped silently")
+        #expect(stale.kind == .stale && store.voyageDraft == left)
     }
 
     /// Stopping at Mars first moves the job off the Vesta leg, so that leg
