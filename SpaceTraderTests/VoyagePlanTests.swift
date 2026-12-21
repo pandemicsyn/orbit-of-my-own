@@ -1408,23 +1408,69 @@ struct VoyagePlanTests {
     /// approval carries the same units.
     @Test func aMixedRecommendationKeepsItsJobPartyAndExactSale() throws {
         #expect(TradingForecasts.mixedAdvice)
+        // Spare water bought at Ceres rides with a job and a party.
         let store = try career()
-        let mixed = try #require(TradePriority.allCases.flatMap { store.forecasts.advice.shortlist($0, sell: false) }
-            .first { $0.work == .mixed }, "A job-and-party crossing is offered")
+        let ship = try #require(store.state.player.activeShip)
+        try #require(store.send(.buy(commodity: water, quantity: 3, station: ceres, ship: ship)).wasAccepted)
+        // The shortlist leads with keeping the spare (it nets more here);
+        // the selling variant is a ranked Next-loads choice.
+        let mixes = TradePriority.allCases.flatMap { store.forecasts.advice.shortlist($0, sell: false) }
+            + TradePriority.allCases.flatMap { store.forecasts.advice.ranked($0) }
+        #expect(mixes.contains { $0.work == .mixed && $0.plan.spareCargo == .keep }, "The kept variant is offered too")
+        let mixed = try #require(mixes.first { $0.work == .mixed && $0.plan.spareCargo != .keep && !$0.plan.plannedSale.keepsEverything },
+                                 "A job-and-party crossing that sells spare cargo is offered")
         let plan = mixed.plan
-        #expect(store.proposeVoyage(PlannerIntent(plan)) == nil)
+        // "Sell" in a quote is the units it sold, never every free unit.
+        let request = PlannerIntent(plan)
+        #expect(request.sale == .sellUnits(plan.plannedSale))
+        // Free water is aboard too; a quote that sells only part never sells it.
+        let free = try #require(store.state.player.boardedShip?.freeCargo)
+        #expect(free.contains { $0.value > plan.plannedSale[$0.key] }, "More is aboard than the quote sells")
+        #expect(store.proposeVoyage(request) == nil)
         let stop = try #require(store.voyageDraft?.first)
         #expect(stop.offer?.id == plan.offer?.id && stop.cabin?.partyIDs == plan.cabin?.partyIDs)
-        #expect(stop.disposition == plan.spareCargo, "\(stop.disposition) vs \(plan.spareCargo)")
-        if case .sellUnits(let units) = plan.spareCargo { #expect(stop.saleUnits == units && stop.minimumSpotProceeds != nil) }
+        #expect(stop.saleUnits == plan.plannedSale && stop.minimumSpotProceeds != nil, "\(stop.disposition)")
         let approval = try authorize(store, .approve(legs: 1))
         let leg = try #require(approval.legs.first)
         #expect(leg.offers.map(\.id) == [plan.offer?.id].compactMap { $0 } && leg.cabin?.partyIDs == plan.cabin?.partyIDs)
-        switch plan.spareCargo {
-        case .keep: #expect(leg.floor == nil)
-        case .sell: #expect(leg.floor != nil && leg.sale == nil)
-        case .sellUnits(let units): #expect(leg.floor != nil && leg.sale == units.units)
+        #expect(leg.floor != nil && leg.sale == plan.plannedSale.units)
+    }
+
+    /// A quoted resale for a port the plan reaches later goes to that stop,
+    /// exactly, floored at the plan's own quote there. A different sale the
+    /// captain set on that stop stays until they choose otherwise.
+    @Test func aQuotedSaleAtALaterStopIsAppliedExactlyOrAsked() throws {
+        let store = try career()
+        let free = try #require(store.state.player.boardedShip?.freeCargo.filter { $0.value > 0 }.min { $0.key.rawValue < $1.key.rawValue })
+        let one = CargoDisposal(selling: [free.key: 1])
+        #expect(store.proposeVoyage(PlannerIntent(destination: mars)) == nil)
+        try #require(store.editVoyage { try $0.itinerary.append(vesta, burn: .economy) }.wasAccepted)
+        var request = PlannerIntent(destination: vesta)
+        request.sale = .sellUnits(one)
+        #expect(store.proposeVoyage(request) == nil)
+        let later = try #require(store.voyageDraft?.stops.last)
+        #expect(later.port == vesta && later.saleUnits == one && later.minimumSpotProceeds != nil)
+        #expect(store.voyageDraft?.first?.minimumSpotProceeds == nil, "The first stop keeps all")
+        // The captain's own different sale there is kept: they choose.
+        let two = CargoDisposal(selling: [free.key: min(2, free.value)])
+        try #require(store.editVoyage { try $0.update(later.key) { $0.sell(two, floor: 5) } }.wasAccepted)
+        let set = try #require(store.voyageDraft)
+        if two != one {
+            let choice = try #require(store.proposeVoyage(request))
+            #expect(choice.kind == .laterStop && choice.reason?.contains("your own sale") == true)
+            #expect(store.voyageDraft == set)
         }
+        // Stop after: a new last stop takes the quoted sale exactly.
+        var after = PlannerIntent(destination: earth)
+        after.sale = .sellUnits(one)
+        let choice = try #require(store.proposeVoyage(after), "Another port asks where it goes")
+        guard case .plan(let planned, _)? = choice.outcome(.stopAfter), let added = planned else {
+            Issue.record("Stop after is offered: \(choice.kind)")
+            return
+        }
+        let last = try #require(added.stops.last)
+        #expect(last.port == earth && last.saleUnits == one && last.minimumSpotProceeds != nil)
+        #expect(added.stops.dropLast().map(\.disposition) == set.stops.map(\.disposition), "Earlier sales stay")
     }
 
     /// The requote confirmation saves only what the captain reviewed: a
@@ -1460,7 +1506,8 @@ struct VoyagePlanTests {
         let navigation = GameNavigation()
         navigation.plan()
         navigation.openArrival()
-        #expect(navigation.tab == .ledger && navigation.surface == .port)
+        // The Ledger turns to its Arrival page even when it was open on another.
+        #expect(navigation.tab == .ledger && navigation.surface == .port && navigation.showArrival)
     }
 
     /// The same job re-posted with a lower payment (#6 not needed: the

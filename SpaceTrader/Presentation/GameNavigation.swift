@@ -91,6 +91,8 @@ final class GameNavigation {
 
     private(set) var guidanceVisit = 0
     var showFirstReceipt = false
+    /// The Ledger turns to its Arrival page once, whatever page it was on.
+    var showArrival = false
 
     func follow(_ step: VoyageStep, in store: GameStore) {
         guard step != .travel else { return }
@@ -115,6 +117,7 @@ final class GameNavigation {
     /// card is where its spare cargo is sold or kept. Nothing is sold here.
     func openArrival() {
         path = []
+        showArrival = true
         tab = .ledger
     }
 
@@ -203,6 +206,7 @@ final class GameNavigation {
         if moved || arrival || returned {
             berth = nil
             showFirstReceipt = false
+            showArrival = false
             choice = nil
             linerDestination = nil
             dealerFocus = nil

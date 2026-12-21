@@ -224,6 +224,11 @@ struct FinancialConsistencyTests {
         #expect(late.state.saleHeldAtBerth?.id == flight.id)
         let reloaded = try JSONDecoder().decode(GameState.self, from: JSONEncoder().encode(late.state))
         #expect(reloaded.saleHeldAtBerth?.id == flight.id)
+        // A save from before this field decodes with nothing held.
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(late.state.orders)) as? [String: Any])
+        #expect(object.removeValue(forKey: "unsoldArrival") != nil)
+        let older = try JSONDecoder().decode(CaptainOrders.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(older.unsoldArrival == nil && older.revision == late.state.orders.revision && older.active == late.state.orders.active)
         // A held route (later legs) or a route stopped before departure is never this.
         #expect(held.saleHeldAtBerth == nil)
         var next = late.state

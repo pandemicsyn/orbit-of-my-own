@@ -877,6 +877,16 @@ struct VoyageProposer {
                 }
                 try next.plan(request.purchase, for: request.job, held: held)
             }
+            // The quoted sale goes to that later stop exactly, floored at
+            // the plan's own quote there. A different sale the captain set
+            // on that stop is never replaced or widened: they choose.
+            if let sale = request.sale, sale != .keep, let stop = next.stops.dropFirst().first(where: { $0.port == target }) {
+                if stop.spareCargo == nil, stop.minimumSpotProceeds == nil {
+                    try next.authorizeSale(stop.key, units: sale.units, quote: quote)
+                } else if stop.disposition != sale {
+                    return .choose(choice(.laterStop, request, target, plan, reason: laterSaleReason(sale, at: stop)))
+                }
+            }
             if let stop = next.first, let why = manifestConflict(stop, from: port) {
                 return .choose(refusal(request, onto: plan, reason: why + " Nothing was added."))
             }
@@ -1171,6 +1181,11 @@ struct VoyageProposer {
                 }
                 try next.plan(request.purchase, for: request.job, held: held)
             }
+            // The new last stop takes the quoted sale exactly, floored at
+            // the plan's own quote there.
+            if let sale = request.sale, sale != .keep, let key = next.stops.last?.key {
+                try next.authorizeSale(key, units: sale.units, quote: quote)
+            }
         } catch let rejection as CommandRejection {
             return .unavailable(rejection.message)
         } catch {
@@ -1332,6 +1347,17 @@ struct VoyageProposer {
         // A slower burn may break a party's connection or make signed
         // freight late at this stop or a later one: named, or refused.
         return checked(next, against: plan, RouteEdit())
+    }
+
+    /// Why a quoted sale isn't added to a later stop that has its own.
+    private func laterSaleReason(_ sale: SpareCargoDisposition, at stop: ItineraryStop) -> String {
+        let at = catalog.portName(stop.port)
+        let quoted = sale.units.map { units in
+            units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
+        } ?? "every free unit"
+        let own = (stop.saleSummary(catalog).components(separatedBy: ". ").first ?? "") + "."
+        return "This quote sells \(quoted) at \(at). Your plan already reaches \(at) later with your own sale: \(own) "
+            + "Keeping or flying \(at) first keeps that sale as you set it; replacing the plan takes this quote’s sale."
     }
 
     /// A route with no work whose own sale differs: the suggestion's port,

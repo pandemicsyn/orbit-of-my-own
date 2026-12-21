@@ -5,6 +5,8 @@ import SwiftUI
 struct VoyageLedgerView: View {
     let dock: Dock
     @Binding var showFirstReceipt: Bool
+    /// Set by Orders' berth-sale action: open on the docked arrival.
+    var showArrival: Binding<Bool> = .constant(false)
     private enum Page: String { case arrival = "Arrival", receipt = "Receipt", loads = "Loads", history = "History" }
     @State private var history: JourneyID?
     @Environment(\.openCaptain) private var openCaptain
@@ -95,6 +97,12 @@ struct VoyageLedgerView: View {
             guard requested else { return }
             if dock.store.firstVoyage == .receipt { page = .receipt }
             showFirstReceipt = false
+        }
+        .onChange(of: showArrival.wrappedValue, initial: true) { _, requested in
+            guard requested else { return }
+            page = .arrival
+            history = nil
+            showArrival.wrappedValue = false
         }
         .onChange(of: page) { _, next in
             if next == .receipt, dock.store.firstVoyage == .receipt { dock.store.guide.readReceipt() }
