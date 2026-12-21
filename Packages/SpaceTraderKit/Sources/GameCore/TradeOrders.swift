@@ -211,11 +211,11 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
     public static let maximumWatches = 14
     static let historyLimit = 48
     public internal(set) var paused = false
-    public internal(set) var active: OrderRun?
-    public internal(set) var standing: StandingReport?
+    @OptionalSnapshot public internal(set) var active: OrderRun?
+    @OptionalSnapshot public internal(set) var standing: StandingReport?
     /// A failed, uncommitted instruction may be edited while stopped at
     /// this berth. It has no authority to move cargo or advance time.
-    public internal(set) var revision: OrderRun?
+    @OptionalSnapshot public internal(set) var revision: OrderRun?
     public internal(set) var watches: [PriceWatch] = []
     public private(set) var entries: [OrderEntry] = []
     public internal(set) var readThrough = 0
