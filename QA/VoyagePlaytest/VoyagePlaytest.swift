@@ -2,14 +2,19 @@
 // QA/VoyagePlaytest/run.sh copies a source tree to a temporary folder, adds this
 // file to SpaceTraderTests there and runs only this suite with SILENT_PREVIEW.
 //
-// It hosts the real ContentView in an NSHostingView inside a window ordered behind
-// other windows, against an isolated temporary GameStore (seed 31, ownName Pipit,
-// licensed at Ceres, fixed wall clock, no running game clock). Actions are read from
-// a plaintext script (see README.md) and drive the UI with in-process accessibility
-// presses and synthesized AppKit events. No OS automation permission is required.
+// It hosts the real ContentView in an NSHostingView inside an off-screen window,
+// against a disposable career in a temporary CaptainFiles folder and defaults suite:
+// seed 31, ownName Pipit licensed at Ceres (or a harness-exported fixture), a fixed
+// wall clock and no running game clock. Actions are read from a plaintext script
+// (see README.md) and drive the UI with in-process accessibility presses and
+// synthesized AppKit events. No OS automation permission is required.
+//
+// Build conditions set by run.sh from the source tree it copies:
+//   ORBIT_QA_VOYAGE_DRAFTS  GameStore takes a VoyageDraftArchive (shared voyage plan)
 
 #if SILENT_PREVIEW
 import AppKit
+import CryptoKit
 import Foundation
 import GameContent
 import GameCore
@@ -18,9 +23,65 @@ import SwiftUI
 import Testing
 @testable import SpaceTrader
 
-private struct PlaytestClock: UnixWallClock {
-    // 2027-01-15T00:00:00Z. Fixed so quotes and checkpoints are repeatable.
-    func nowUnixSeconds() -> Int64 { 1_800_000_000 }
+/// The run's wall clock. Fixed, except that `reopen` moves it forward.
+private final class PlaytestClock: UnixWallClock, @unchecked Sendable {
+    static let start: Int64 = 1_800_000_000 // 2027-01-15T00:00:00Z
+    private let lock = NSLock()
+    private var now = PlaytestClock.start
+    func nowUnixSeconds() -> Int64 { lock.withLock { now } }
+    func set(_ value: Int64) { lock.withLock { now = value } }
+}
+
+/// Exported and imported fixtures: one save written by the game in a harness run,
+/// plus the run's voyage draft record when the revision has one.
+private enum Fixture {
+    static let marker = "orbit-voyage-qa-fixture 1"
+    static let maxSave = 256 * 1_024
+    static let maxDrafts = 64 * 1_024
+    static let seed: UInt64 = 31
+    /// The only captain the harness signs, exports or imports.
+    static func license() -> CaptainLicense? {
+        guard var license = GameContent.newCareer.catalog.registry?.draft() else { return nil }
+        license.origin = .ownName
+        return license
+    }
+    static func sha256(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+
+    /// `key value` lines after the marker. Unknown keys are refused.
+    static func parse(_ text: String) throws -> [String: String] {
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+        guard lines.first == marker else { throw PlaytestError("fixture manifest has no \(marker) marker") }
+        lines.removeFirst()
+        let known: Set<String> = ["sha256", "bytes", "schema", "seed", "name", "callsign", "drafts-sha256",
+                                  "drafts-bytes", "source", "day", "step", "conditions"]
+        var fields: [String: String] = [:]
+        for line in lines {
+            guard let space = line.firstIndex(of: " ") else { throw PlaytestError("bad fixture line '\(line)'") }
+            let key = String(line[..<space]), value = String(line[line.index(after: space)...])
+            guard known.contains(key), fields[key] == nil, value.count <= 128 else {
+                throw PlaytestError("unexpected fixture field '\(key)'")
+            }
+            fields[key] = value
+        }
+        return fields
+    }
+}
+
+/// The test host is started by Xcode's test runner, not by run.sh, so run.sh never
+/// signals it. Instead the host leaves on its own once run.sh's deadline passes, even
+/// if the main thread is stuck.
+private enum Watchdog {
+    static func arm(_ raw: String?) {
+        guard let raw, let deadline = TimeInterval(raw) else { return }
+        let thread = Thread {
+            while Date().timeIntervalSince1970 < deadline { Thread.sleep(forTimeInterval: 1) }
+            FileHandle.standardError.write(Data("[playtest] watchdog: run.sh deadline passed, the test host exits\n".utf8))
+            // log.txt is written line by line, so it already holds every step so far.
+            _exit(124)
+        }
+        thread.name = "VoyagePlaytest watchdog"
+        thread.start()
+    }
 }
 
 @MainActor
@@ -30,28 +91,39 @@ struct VoyagePlaytest {
         let env = ProcessInfo.processInfo.environment
         let bundle = Bundle.main.bundleIdentifier ?? ""
         // Never run inside the player's app identity or sandbox.
-        try #require(bundle.hasPrefix("dev.orb."), "Run through QA/VoyagePlaytest/run.sh (isolated bundle id), got \(bundle)")
+        try #require(bundle.hasPrefix("dev.orb.vq."), "Run through QA/VoyagePlaytest/run.sh (isolated bundle id), got \(bundle)")
+        // run.sh checks the built app's sandbox entitlement before testing; check again here.
+        try #require(env["APP_SANDBOX_CONTAINER_ID"] != nil, "the test host is not sandboxed")
+        Watchdog.arm(env["ORBIT_PLAYTEST_DEADLINE"])
         let encoded = try #require(env["ORBIT_PLAYTEST_SCRIPT"])
         let data = try #require(Data(base64Encoded: encoded), "ORBIT_PLAYTEST_SCRIPT must be base64")
         let script = try #require(String(data: data, encoding: .utf8))
-        let runID = env["ORBIT_PLAYTEST_RUN"].map { $0.filter { $0.isLetter || $0.isNumber || $0 == "-" } }
-        let session = try PlaytestSession(runID: runID?.isEmpty == false ? runID! : UUID().uuidString)
+        let runID = (env["ORBIT_PLAYTEST_RUN"] ?? "").filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+        let session = try PlaytestSession(runID: runID.isEmpty ? UUID().uuidString : runID)
         defer { session.finish() }
-        await session.run(script)
+        await session.run(script, env: env)
         for failure in session.failures { Issue.record(Comment(rawValue: failure)) }
+        #expect(session.completed, "the script did not complete")
     }
 }
 
 @MainActor
 private final class PlaytestSession {
     let output: URL
-    let store: GameStore
-    let window: NSWindow
-    let host: NSHostingView<AnyView>
-    private let defaultsSuite: String
     private let workspace: URL
-    private var log = ""
+    private let files: CaptainFiles
+    private let slot = CaptainSlot()
+    private let clock = PlaytestClock()
+    private let defaultsSuite: String
+    private let defaults: UserDefaults?
+    private var conditions: [String] = []
+    // Set by start(); every action runs after a successful start.
+    private var store: GameStore!
+    private var window: NSWindow!
+    private var host: NSHostingView<AnyView>!
+    private var log: FileHandle?
     private(set) var failures: [String] = []
+    private(set) var completed = false
     private var step = 0
     private var snapCount = 0
     private var settle: Double = 0.4
@@ -59,63 +131,346 @@ private final class PlaytestSession {
 
     init(runID: String) throws {
         let fm = FileManager.default
+        // run.sh allows one run at a time, so earlier runs' leftovers (a host that hit
+        // the watchdog) can go. Only folders named like run.sh's run ids are touched.
+        for parent in ["OrbitVoyagePlaytest", "OrbitVoyagePlaytest-data"] {
+            let folder = fm.temporaryDirectory.appendingPathComponent(parent, isDirectory: true)
+            for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
+            where name != runID && name.wholeMatch(of: /[0-9]{8}-[0-9]{6}-[0-9]+/) != nil {
+                try? fm.removeItem(at: folder.appendingPathComponent(name))
+                UserDefaults.standard.removePersistentDomain(forName: "dev.orb.vq.playtest.\(name)")
+            }
+        }
         output = fm.temporaryDirectory.appendingPathComponent("OrbitVoyagePlaytest/\(runID)", isDirectory: true)
         workspace = fm.temporaryDirectory.appendingPathComponent("OrbitVoyagePlaytest-data/\(runID)", isDirectory: true)
         try fm.createDirectory(at: output, withIntermediateDirectories: true)
         try fm.createDirectory(at: workspace, withIntermediateDirectories: true)
+        let logURL = output.appendingPathComponent("log.txt")
+        guard fm.createFile(atPath: logURL.path, contents: nil) else { throw PlaytestError("could not create log.txt") }
+        log = try FileHandle(forWritingTo: logURL)
+        files = CaptainFiles(directory: workspace)
+        // Guide hints and voyage drafts for this run only. Removed in finish().
+        defaultsSuite = "dev.orb.vq.playtest.\(runID)"
+        defaults = UserDefaults(suiteName: defaultsSuite)
+        #if ORBIT_QA_VOYAGE_DRAFTS
+        conditions.append("ORBIT_QA_VOYAGE_DRAFTS")
+        #endif
+        // For run.sh only: where the evidence is, and which process to report if it hangs.
+        FileHandle.standardError.write(Data("ORBIT_PLAYTEST_PID \(ProcessInfo.processInfo.processIdentifier)\n".utf8))
+    }
 
-        // Isolated hint storage. Removed in finish().
-        defaultsSuite = "OrbitVoyagePlaytest.\(runID)"
-        let defaults = UserDefaults(suiteName: defaultsSuite) ?? .standard
+    func finish() {
+        try? log?.close()
+        log = nil
+        window?.orderOut(nil)
+        window?.contentView = nil
+        store?.retire()
+        store = nil
+        UserDefaults.standard.removePersistentDomain(forName: defaultsSuite)
+        try? FileManager.default.removeItem(at: workspace)
+        attachEvidence()
+    }
+
+    /// Hand every evidence file to the test result as an attachment, named by its
+    /// percent-encoded path, so run.sh reads them from the result bundle and never
+    /// from this app's container. The staging folder is then removed.
+    private func attachEvidence() {
+        let fm = FileManager.default
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._"))
+        let files = fm.enumerator(at: output, includingPropertiesForKeys: [.isRegularFileKey])?
+            .compactMap { $0 as? URL } ?? []
+        let root = output.standardizedFileURL.path + "/"
+        for file in files.sorted(by: { $0.path < $1.path }) {
+            guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+                  file.standardizedFileURL.path.hasPrefix(root),
+                  let data = try? Data(contentsOf: file) else { continue }
+            let relative = String(file.standardizedFileURL.path.dropFirst(root.count))
+            guard let name = relative.addingPercentEncoding(withAllowedCharacters: allowed) else { continue }
+            Attachment.record(data, named: "orbitqa_" + name)
+        }
+        try? fm.removeItem(at: output)
+    }
+
+    // MARK: Career
+
+    /// The same construction as CaptainLibrary's, with the seed fixed at 31 and a
+    /// game clock that never runs on its own unless `rate` is nil (offline catch-up).
+    private func makeStore(rate: Int64?) -> GameStore {
         var scenario = GameContent.newCareer
-        scenario.initialState.worldSeed = 31
-        let repository = JSONSaveRepository(fileURL: workspace.appendingPathComponent("captain.json"))
-        store = GameStore(scenario: scenario, repository: repository, clock: PlaytestClock(),
-                          guide: PortGuide(defaults: defaults), gameSecondsPerRealSecond: 0)
-        guard var draft = store.catalog.registry?.draft() else { throw PlaytestError("No captain registry") }
-        draft.origin = .ownName
-        guard store.send(.signLicense(draft)).wasAccepted else { throw PlaytestError("License was refused") }
+        scenario.initialState.worldSeed = Fixture.seed
+        #if ORBIT_QA_VOYAGE_DRAFTS
+        let game = GameStore(scenario: scenario, repository: nil, clock: clock,
+                             guide: PortGuide(defaults: defaults, captain: slot.id), captainSlot: slot,
+                             drafts: defaults.map { VoyageDraftArchive(defaults: $0, captain: slot.id) },
+                             gameSecondsPerRealSecond: rate)
+        #else
+        let game = GameStore(scenario: scenario, repository: nil, clock: clock,
+                             guide: PortGuide(defaults: defaults, captain: slot.id), captainSlot: slot,
+                             gameSecondsPerRealSecond: rate)
+        #endif
+        let files = files, slot = slot
+        game.registerCaptain = { try files.create($0, in: slot) }
+        return game
+    }
 
+    /// The game's launch path: the selected captain's save from CaptainFiles,
+    /// reconciled against the wall clock and checkpointed. Never signs.
+    private func launch(rate: Int64?) throws -> GameStore {
+        let (selected, saved) = try files.startup()
+        guard selected == slot, let saved else { throw PlaytestError("the run's captain is not the selected save") }
+        let game = makeStore(rate: rate)
+        do {
+            _ = try game.restoreCaptain(saved, repository: files.repository(for: slot), atLaunch: true)
+        } catch {
+            game.retire()
+            throw PlaytestError("the game could not restore the save: \(error.localizedDescription)")
+        }
+        let notice = game.persistenceNotice
+        let acceptable: Bool
+        if case .offlineProgress = notice { acceptable = true } else { acceptable = notice == nil }
+        guard acceptable, !game.needsLicense, game.canSave, game.state.captain != nil else {
+            game.retire()
+            throw PlaytestError("restore left no signed captain: \(notice?.message ?? "no notice")")
+        }
+        do { try onlyThisCaptain() } catch { game.retire(); throw error }
+        return game
+    }
+
+    /// Exactly one save exists, the run's own: nothing signed a second career.
+    private func onlyThisCaptain() throws {
+        let names = try FileManager.default.contentsOfDirectory(atPath: workspace.path)
+        let saves = names.filter { CaptainSlot(filename: $0) != nil }
+        guard saves == [slot.filename] else { throw PlaytestError("expected one save, found \(saves.count)") }
+    }
+
+    private func start(_ env: [String: String]) throws {
+        guard let defaults else { throw PlaytestError("could not open the run's defaults suite") }
+        if let fixture = env["ORBIT_PLAYTEST_FIXTURE"] {
+            try importFixture(fixture, env: env, defaults: defaults)
+        } else {
+            let fresh = makeStore(rate: 0)
+            guard let license = Fixture.license() else { fresh.retire(); throw PlaytestError("no captain registry") }
+            guard fresh.send(.signLicense(license)).wasAccepted, !fresh.needsLicense, fresh.canSave else {
+                fresh.retire()
+                throw PlaytestError("the license was refused or not saved")
+            }
+            store = fresh
+            try onlyThisCaptain()
+            guard try files.selected() == slot, try files.load(slot)?.state == fresh.state else {
+                throw PlaytestError("signing did not save the run's captain")
+            }
+            note("signed a new ownName captain · seed 31 · \(conditionsLabel)")
+        }
+        note(stateSummary())
+
+        // Keep the test host out of the Dock, the app switcher and the user's way.
+        NSApp.setActivationPolicy(.accessory)
         // SwiftUI only builds its accessibility tree for an assistive client. Ask
         // for it in-process before the first render; no system permission is involved.
         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
-        host = NSHostingView(rootView: AnyView(ContentView(store: store)))
+        host = NSHostingView(rootView: view(for: store))
         window = PlaytestWindow(contentRect: NSRect(x: 0, y: 0, width: 1_140, height: 780),
-                          styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+                                styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.title = "Orbit voyage playtest"
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.appearance = NSAppearance(named: .darkAqua)
-        if let screen = NSScreen.main?.visibleFrame {
-            window.setFrameTopLeftPoint(NSPoint(x: screen.minX + 20, y: screen.maxY - 20))
-        }
-        // Stay behind everything and leave the user's active app alone. The host
-        // app's own launch window is also sent to the back.
-        for other in NSApp.windows where other !== window && other.isVisible { other.orderBack(nil) }
+        // Off every screen: never visible, never under the pointer.
+        let right = NSScreen.screens.map(\.frame.maxX).max() ?? 0
+        window.setFrameOrigin(NSPoint(x: right + 4_000, y: 0))
+        // The host app's own launch window (an empty license office in the
+        // isolated container) is hidden, not closed.
+        for other in NSApp.windows where other !== window && other.isVisible { other.orderOut(nil) }
         window.orderBack(nil)
         window.makeKey()
         NSApp.deactivate()
-        note("output \(output.path)")
-        note("licensed ownName captain · seed 31 · \(stateSummary())")
-        print("ORBIT_PLAYTEST_OUTPUT \(output.path)")
     }
 
-    func finish() {
-        try? log.write(to: output.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)
-        window.orderOut(nil)
-        window.contentView = nil
-        UserDefaults.standard.removePersistentDomain(forName: defaultsSuite)
-        try? FileManager.default.removeItem(at: workspace)
+    private var conditionsLabel: String { conditions.isEmpty ? "baseline build" : conditions.joined(separator: " ") }
+
+    private func view(for game: GameStore) -> AnyView {
+        AnyView(ContentView(store: game).id(ObjectIdentifier(game)))
+    }
+
+    /// Save now through the game, then read the file back through CaptainFiles.
+    @discardableResult
+    private func checkpoint() throws -> SaveEnvelope {
+        guard store.saveNow() else {
+            throw PlaytestError("Save now failed: \(store.persistenceNotice?.message ?? "no save file")")
+        }
+        guard let saved = try files.load(slot), saved.state == store.state else {
+            throw PlaytestError("the save on disk does not match the game after Save now")
+        }
+        return saved
+    }
+
+    /// `reload`: checkpoint, retire this store, and launch a new one from the save
+    /// at the same wall time; nothing may change. `reopen HOURS`: the same, after
+    /// HOURS of wall time away, caught up with the game's own offline rates.
+    private func reload(awayHours: Int?) async throws {
+        try checkpoint()
+        let before = store.state
+        let guide = store.guide.enabled
+        #if ORBIT_QA_VOYAGE_DRAFTS
+        let drafts = store.voyage.drafts
+        #endif
+        store.retire()
+        var expected = before
+        if let hours = awayHours {
+            clock.set(clock.nowUnixSeconds() + Int64(hours) * 3_600)
+            // The catch-up store is never shown, so its clock never starts.
+            let away = try launch(rate: nil)
+            expected = away.state
+            let days = Double(away.state.currentTime.elapsedSeconds - before.currentTime.elapsedSeconds) / 86_400
+            note(String(format: "  %dh away: +%.2f game days · ", hours, days) + (away.persistenceNotice?.message ?? "no notice"))
+            away.retire()
+        }
+        let next = try launch(rate: 0)
+        guard next.state == expected else {
+            next.retire()
+            throw PlaytestError("the reloaded game differs from the checkpoint · was \(summary(expected)) · now \(summary(next.state))")
+        }
+        guard let was = before.captain, let now = next.state.captain, now.license == was.license,
+              now.issued == was.issued, next.state.worldSeed == before.worldSeed else {
+            next.retire()
+            throw PlaytestError("the reloaded captain is not the same career")
+        }
+        if awayHours == nil, let notice = next.persistenceNotice {
+            next.retire()
+            throw PlaytestError("the reload raised a notice: \(notice.message)")
+        }
+        if awayHours == nil, next.guide.enabled != guide {
+            next.retire()
+            throw PlaytestError("the guide setting changed across the reload")
+        }
+        #if ORBIT_QA_VOYAGE_DRAFTS
+        if awayHours == nil, next.voyage.drafts != drafts {
+            next.retire()
+            throw PlaytestError("voyage drafts changed across the reload (\(drafts.count) before, \(next.voyage.drafts.count) after)")
+        }
+        note("  voyage drafts after reload: \(next.voyage.drafts.count)")
+        #endif
+        store = next
+        next.startClock() // As CaptainLibrary.replace does; at rate 0 game time stays put.
+        host.rootView = view(for: next)
+        #if ORBIT_QA_VOYAGE_DRAFTS
+        note(awayHours == nil ? "  reloaded from the save; state, guide and drafts unchanged" : "  reopened from the save")
+        #else
+        note(awayHours == nil ? "  reloaded from the save; state and guide unchanged" : "  reopened from the save")
+        #endif
+        await pause(settle + 0.6)
+    }
+
+    // MARK: Fixtures
+
+    /// `fixture NAME`: checkpoint, then copy the game's save file unmodified with a
+    /// manifest. Only this run's synthetic seed-31 captain can be exported.
+    private func exportFixture(_ name: String) throws {
+        guard (1...40).contains(name.count), name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else {
+            throw PlaytestError("fixture names use 1-40 letters, digits or '-'")
+        }
+        guard let license = Fixture.license(), let captain = store.state.captain else {
+            throw PlaytestError("no captain to export")
+        }
+        guard captain.license == license, store.state.worldSeed == Fixture.seed else {
+            throw PlaytestError("only the harness's synthetic captain can be exported")
+        }
+        let saved = try checkpoint()
+        let save = try Data(contentsOf: files.repository(for: slot).fileURL)
+        guard save.count <= Fixture.maxSave else { throw PlaytestError("save is \(save.count) bytes, over the fixture limit") }
+        let folder = output.appendingPathComponent("fixture-" + name, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        try save.write(to: folder.appendingPathComponent("save.json"), options: .withoutOverwriting)
+        var manifest = [Fixture.marker,
+                        "sha256 \(Fixture.sha256(save))", "bytes \(save.count)",
+                        "schema \(saved.schemaVersion)", "seed \(Fixture.seed)",
+                        "name \(license.name)", "callsign \(license.callsign)",
+                        String(format: "day %.2f", Double(saved.state.currentTime.elapsedSeconds) / 86_400),
+                        "step \(step)", "conditions \(conditionsLabel)"]
+        if let source = ProcessInfo.processInfo.environment["ORBIT_PLAYTEST_SOURCE"]?.prefix(64), !source.isEmpty {
+            manifest.append("source \(source)")
+        }
+        #if ORBIT_QA_VOYAGE_DRAFTS
+        if let record = defaults?.data(forKey: VoyageDraftArchive.key(for: slot.id)) {
+            guard record.count <= Fixture.maxDrafts else { throw PlaytestError("draft record over the fixture limit") }
+            try record.write(to: folder.appendingPathComponent("drafts.json"), options: .withoutOverwriting)
+            manifest += ["drafts-sha256 \(Fixture.sha256(record))", "drafts-bytes \(record.count)"]
+        }
+        #endif
+        try (manifest.joined(separator: "\n") + "\n")
+            .write(to: folder.appendingPathComponent("FIXTURE"), atomically: true, encoding: .utf8)
+        note("  exported fixture-\(name): \(save.count) bytes, day \(saved.state.currentTime.elapsedSeconds / 86_400)")
+    }
+
+    /// Start from a fixture: write its save unmodified into this run's CaptainFiles
+    /// folder, select it as the game does, check it is the harness's synthetic
+    /// captain, and launch it. Any mismatch stops the run before a store exists.
+    private func importFixture(_ encoded: String, env: [String: String], defaults: UserDefaults) throws {
+        guard let manifestText = env["ORBIT_PLAYTEST_FIXTURE_MANIFEST"].flatMap({ Data(base64Encoded: $0) })
+                .flatMap({ String(data: $0, encoding: .utf8) }) else { throw PlaytestError("fixture manifest missing") }
+        let fields = try Fixture.parse(manifestText)
+        guard let save = Data(base64Encoded: encoded), save.count <= Fixture.maxSave,
+              fields["bytes"] == String(save.count), fields["sha256"] == Fixture.sha256(save),
+              fields["seed"] == String(Fixture.seed), let name = fields["name"], let callsign = fields["callsign"] else {
+            throw PlaytestError("fixture save does not match its manifest")
+        }
+        let repository = files.repository(for: slot)
+        try save.write(to: repository.fileURL, options: .withoutOverwriting)
+        // The same marker CaptainFiles writes when a captain is selected.
+        try Data(slot.filename.utf8).write(to: workspace.appendingPathComponent("selected-captain"), options: .withoutOverwriting)
+        guard let saved = try files.load(slot), saved.state.worldSeed == Fixture.seed,
+              let captain = saved.state.captain?.license, captain == Fixture.license(),
+              captain.name == name, captain.callsign == callsign else {
+            throw PlaytestError("fixture is not the harness's synthetic seed-31 captain")
+        }
+        var draftNote = "no drafts in fixture"
+        if let draftsEncoded = env["ORBIT_PLAYTEST_FIXTURE_DRAFTS"] {
+            guard let record = Data(base64Encoded: draftsEncoded), record.count <= Fixture.maxDrafts,
+                  fields["drafts-bytes"] == String(record.count), fields["drafts-sha256"] == Fixture.sha256(record) else {
+                throw PlaytestError("fixture drafts do not match the manifest")
+            }
+            #if ORBIT_QA_VOYAGE_DRAFTS
+            defaults.set(record, forKey: VoyageDraftArchive.key(for: slot.id))
+            draftNote = "draft record imported"
+            #else
+            draftNote = "fixture drafts ignored: this revision has no voyage draft archive"
+            #endif
+        } else if fields["drafts-sha256"] != nil {
+            throw PlaytestError("fixture manifest lists drafts that were not supplied")
+        }
+        // Never earlier than the save's own wall time.
+        clock.set(max(PlaytestClock.start, saved.savedAtUnixSeconds))
+        store = try launch(rate: 0)
+        store.startClock() // As CaptainLibrary does; at rate 0 game time stays put.
+        #if ORBIT_QA_VOYAGE_DRAFTS
+        draftNote += " · \(store.voyage.drafts.count) draft(s) restored"
+        #endif
+        note("started from fixture (schema \(saved.schemaVersion), \(fields["source"].map { "source " + $0 } ?? "source unknown")) · \(draftNote) · \(conditionsLabel)")
+    }
+
+    private func summary(_ state: GameState) -> String {
+        String(format: "day %.2f cr %d", Double(state.currentTime.elapsedSeconds) / 86_400, state.player.credits)
     }
 
     // MARK: Script
 
-    func run(_ script: String) async {
+    func run(_ script: String, env: [String: String]) async {
+        do {
+            try start(env)
+        } catch {
+            fail("start: \(error)")
+            return
+        }
         await pause(1.0)
         for raw in script.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") { continue }
             step += 1
+            if Task.isCancelled {
+                fail("cancelled: the test's 10-minute time limit was reached")
+                note("stopped at step \(step)")
+                return
+            }
             let ok: Bool
             do { ok = try await perform(line) } catch { fail("\(line): \(error)"); ok = false }
             if !ok {
@@ -124,7 +479,8 @@ private final class PlaytestSession {
                 return
             }
         }
-        note("script complete, \(step) steps")
+        completed = failures.isEmpty
+        note(completed ? "script complete, \(step) steps" : "script finished with \(failures.count) failed check(s)")
     }
 
     private func perform(_ line: String) async throws -> Bool {
@@ -163,7 +519,7 @@ private final class PlaytestSession {
             await pause(settle)
         case "waitfor":
             let deadline = Date().addingTimeInterval(timeout)
-            while Date() < deadline {
+            while Date() < deadline, !Task.isCancelled {
                 if (try? find(rest)) != nil { note("  found"); return true }
                 await pause(0.15)
             }
@@ -179,8 +535,9 @@ private final class PlaytestSession {
             let (count, query) = leadingCount(rest)
             let found = try find(query)
             for _ in 0..<count {
-                _ = verb.lowercased() == "increment" ? found.node.accessibilityPerformIncrement?()
+                let done = verb.lowercased() == "increment" ? found.node.accessibilityPerformIncrement?()
                     : found.node.accessibilityPerformDecrement?()
+                guard done == true else { return fail("\(found.describe) did not \(verb.lowercased())") }
                 await pause(0.05)
             }
             note("  \(verb) x\(count) \(found.describe)")
@@ -209,6 +566,14 @@ private final class PlaytestSession {
             note(controlList(filter: rest.isEmpty ? nil : rest))
         case "state":
             note(stateSummary())
+        case "reload":
+            guard rest.isEmpty else { return fail("reload takes no arguments") }
+            try await reload(awayHours: nil)
+        case "reopen":
+            guard let hours = Int(rest), (1...8_760).contains(hours) else { return fail("reopen needs whole HOURS, 1-8760") }
+            try await reload(awayHours: hours)
+        case "fixture":
+            try exportFixture(rest)
         case "guide":
             store.guide.setEnabled(rest.lowercased() != "off")
             await pause(settle)
@@ -424,15 +789,7 @@ private final class PlaytestSession {
             if dy != 0, clip.bounds.origin.y == before { throw PlaytestError("scroll view is already at its limit") }
             return
         }
-        // Fallback: a synthesized wheel event at the point.
-        guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                               wheel1: Int32(-dy), wheel2: 0, wheel3: 0) else { throw PlaytestError("no scroll event") }
-        let screen = window.convertPoint(toScreen: point)
-        let height = NSScreen.screens.first?.frame.height ?? 0
-        cg.location = CGPoint(x: screen.x, y: height - screen.y)
-        guard let event = NSEvent(cgEvent: cg) else { throw PlaytestError("no scroll event") }
-        window.sendEvent(event)
-        note("  no scroll view at point; sent wheel event (\(scrollViews.count) scroll views in tree)")
+        throw PlaytestError("no scrollable view at that point (\(scrollViews.count) scroll views in the window)")
     }
 
     private func key(_ spec: String) throws {
@@ -468,7 +825,7 @@ private final class PlaytestSession {
                                                windowNumber: window.windowNumber, context: nil,
                                                characters: shifted, charactersIgnoringModifiers: characters,
                                                isARepeat: false, keyCode: keyCode) else { continue }
-            let target = window.attachedSheet ?? window
+            let target: NSWindow = window.attachedSheet ?? window
             if type == .keyDown, target.performKeyEquivalent(with: event) {
                 note("  key equivalent handled")
                 return
@@ -480,9 +837,10 @@ private final class PlaytestSession {
     // MARK: Evidence
 
     func snapshot(_ name: String) async {
+        guard host != nil, store != nil else { return }
         snapCount += 1
         let base = String(format: "%02d-", snapCount) + name.replacingOccurrences(of: " ", with: "-")
-            .filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+            .filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
         host.layoutSubtreeIfNeeded()
         if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
             host.cacheDisplay(in: host.bounds, to: rep)
@@ -567,8 +925,8 @@ private final class PlaytestSession {
     }
 
     private func note(_ text: String) {
-        log += text + "\n"
-        print("[playtest] " + text.replacingOccurrences(of: "\n", with: "\n[playtest] "))
+        log?.write(Data((text + "\n").utf8))
+        FileHandle.standardError.write(Data(("[playtest] " + text.replacingOccurrences(of: "\n", with: "\n[playtest] ") + "\n").utf8))
     }
 
     @discardableResult

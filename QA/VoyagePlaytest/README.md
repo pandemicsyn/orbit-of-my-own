@@ -2,7 +2,9 @@
 
 A small QA tool for the [Plan one voyage](../../ROADMAP.md#next-up--plan-one-voyage) work. It drives the
 real game UI (`ContentView` in an `NSHostingView`) from a plaintext action list, and records
-screenshots, visible controls and voyage state at each `snap`.
+screenshots, visible controls and voyage state at each `snap`. It can also save and reload the
+career through the game's own save path, export that save as a small synthetic fixture, and
+start a later run, on another revision, from such a fixture.
 
 Nothing here is in a build target. `run.sh` copies a source tree to a temporary folder, adds
 `VoyagePlaytest.swift` to the `SpaceTraderTests` target **in that copy only**, and runs just
@@ -25,42 +27,87 @@ mkdir -p ~/scratch/base && git -C ~/src/orbit-of-my-own archive FETCH_HEAD | tar
 # A changed build (uncommitted changes included) with your own action list:
 ~/scratch/QA/VoyagePlaytest/run.sh --repo ~/src/orbit-of-my-own --out ~/scratch/pt/fix1 \
   ~/scratch/my-journey.play
+
+# Reload, fixture export and offline reopen (reload.play), then carry the in-flight
+# fixture into another revision, here the shared-plan branch f63d55d:
+~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/base --out ~/scratch/pt/reload \
+  ~/scratch/QA/VoyagePlaytest/reload.play
+mkdir -p ~/scratch/f63 && git -C ~/src/orbit-of-my-own archive f63d55d1b1258993633f6c0b26b4e478fd6b175c | tar -x -C ~/scratch/f63
+printf 'state\nreload\nreopen 1\nsnap landed\n' > ~/scratch/landed.play
+~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/f63 --fixture ~/scratch/pt/reload/fixture-in-flight \
+  --out ~/scratch/pt/f63-landed ~/scratch/landed.play
 ```
 
-`--repo` defaults to the checkout containing the harness folder. `--out` must be new or empty
-and outside `--repo` (default `${TMPDIR}OrbitVoyagePlaytest/out/<run id>`). `run.sh` prints
+`$WORK` below is `$(getconf DARWIN_USER_TEMP_DIR)OrbitVoyagePlaytest`, one per user (normally
+the same folder as `$TMPDIR`). `--repo` defaults to the checkout containing the harness folder. `--out` must be new or empty
+and outside `--repo`, `~/Library` and `$WORK` (except `$WORK/out`), written without `.` or `..`
+parts (default `$WORK/out/<run id>`). These checks compare folders by device and inode, so
+another spelling of the same path (letter case, `/System/Volumes/Data/...`) is caught too. `run.sh` prints
 the `[playtest]` log and the evidence folder. It exits 0 only when the suite ran and every
 step passed. The first build takes about a minute; later runs reuse
-`${TMPDIR}OrbitVoyagePlaytest/DerivedData` and take 30–60 s. One run at a time (a lock in
-`${TMPDIR}OrbitVoyagePlaytest/lock`). `PLAYTEST_TIMEOUT` (seconds, default 900) kills a hung
-build or test host.
+`$WORK/DerivedData` and take 30–60 s. One run at a time (a lock in
+`$WORK/lock`). `PLAYTEST_TIMEOUT` is in seconds (default 900, 60–86400);
+see [Timeouts](#timeouts-and-processes). Problems found before anything is created (bad
+arguments, a bad fixture, `--out` in the wrong place, another run active) exit 2 and create
+nothing. After that, every failure exits non-zero and writes the reason to `ERROR.txt` in
+`--out`. Scripts are limited to 64 KiB. Swift packages (Sparkle) come only from the source tree's
+`Package.resolved` pins (`-onlyUsePackageVersionsFromResolvedFile`). The very first build
+fetches them from GitHub into `$WORK/DerivedData`; later runs reuse them.
 
-The underlying command (run by `run.sh` from `${TMPDIR}OrbitVoyagePlaytest/src`):
+`run.sh` runs three steps from `$WORK/src`, with `env -i` and a minimal
+environment (`HOME`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`, a system `PATH`, `DEVELOPER_DIR` if
+set), so nothing exported in your shell changes the build:
 
 ```sh
-TEST_RUNNER_ORBIT_PLAYTEST_SCRIPT="$(base64 < script.play)" TEST_RUNNER_ORBIT_PLAYTEST_RUN=<id> \
 xcodebuild -project SpaceTrader.xcodeproj -scheme SpaceTrader -configuration Debug \
-  -destination 'platform=macOS,arch=arm64' -derivedDataPath "${TMPDIR%/}/OrbitVoyagePlaytest/DerivedData" \
-  -resultBundlePath "${TMPDIR%/}/OrbitVoyagePlaytest/last.xcresult" \
+  -destination 'platform=macOS,arch=arm64' -derivedDataPath "$WORK/DerivedData" \
+  -resultBundlePath "$WORK/last.xcresult" \
   -parallel-testing-enabled NO -only-testing:SpaceTraderTests/VoyagePlaytest \
-  'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) SILENT_PREVIEW' \
+  'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) SILENT_PREVIEW [ORBIT_QA_VOYAGE_DRAFTS]' \
   'PRODUCT_BUNDLE_IDENTIFIER=dev.orb.vq.$(PRODUCT_NAME:rfc1034identifier)' \
-  ORBIT_RELEASE_VERSION= test
+  ENABLE_APP_SANDBOX=YES ORBIT_RELEASE_VERSION= build-for-testing
+# then: the built app must have a dev.orb.vq.* bundle id and the app-sandbox entitlement
+#       (codesign -d --entitlements), or nothing is run ("host check failed")
+# then: the same xcodebuild line with test-without-building, plus
+#   TEST_RUNNER_ORBIT_PLAYTEST_SCRIPT=<base64 script> _RUN=<id> _DEADLINE=<epoch s> _SOURCE=<short sha>
+#   [_FIXTURE, _FIXTURE_MANIFEST, _FIXTURE_DRAFTS: base64, from --fixture]
 ```
+
+`ORBIT_QA_VOYAGE_DRAFTS` is added when the copied `SpaceTrader/App/GameStore.swift` takes
+`drafts: VoyageDraftArchive?` (the shared voyage plan, f63d55d and later). With it, the harness
+gives the store a `VoyageDraftArchive` like `CaptainLibrary` does, checks drafts across
+`reload`, and exports and imports the draft record. Without it, as on 922346c, that code is
+not compiled. The condition comes from the source being built, never from the harness side.
 
 ## Opt-in and isolation
 
 - The suite compiles only with `SILENT_PREVIEW`, runs only when `ORBIT_PLAYTEST_SCRIPT` is set,
-  and refuses to run unless the bundle id starts with `dev.orb.` (it never uses the player's
-  `com.pandemicsyn.SpaceTrader` container).
+  and refuses to run unless the bundle id starts with `dev.orb.vq.` and the process is sandboxed
+  (`APP_SANDBOX_CONTAINER_ID`). The test host app launches before any harness code, so `run.sh`
+  checks the built app's bundle id and entitlements before testing. Allowed entitlements are
+  the sandbox, the game's own Sparkle mach lookups, `network.client`, hardened-runtime
+  `cs.*` flags, and what Xcode adds to a Debug test host: `get-task-allow`, testmanagerd
+  lookups, user-selected read-only and a read-only file exception for `/` (so the injected
+  test bundle can load). Anything else, such as read-write
+  exceptions or app groups, stops the run ("host check failed"). The host can therefore write
+  only inside its own `dev.orb.vq.An-Orbit-of-My-Own` container. Neither the app nor the
+  harness opens any path outside that container. The game resolves Application Support
+  inside it, so the player's `com.pandemicsyn.SpaceTrader` saves are never read or written.
 - `SILENT_PREVIEW` replaces the audio output with a silent one. No sound device is opened.
   `ORBIT_RELEASE_VERSION=` keeps the Sparkle updater off even if that variable is exported.
-- Each run creates a fresh `GameStore`: `GameContent.newCareer`, world seed 31, the registry's
-  default license draft with the **ownName** origin (a Pipit at Ceres, day 12, 2,000 cr), a fixed
-  wall clock and `gameSecondsPerRealSecond: 0` so the game clock never runs on its own. Its
-  save file and hint defaults live in temporary locations removed at the end. It does not
-  touch `CaptainLibrary` or any real captain.
-- The window is ordered behind other windows and the app does not activate. Clicks, keys and
+- Each run signs a fresh career through the game's `.signLicense` command and the same
+  `CaptainFiles` save as `CaptainLibrary` (or imports a fixture, below): `GameContent.newCareer`,
+  world seed 31, the registry's default license draft (Mika Reyes, KESTREL) with the **ownName**
+  origin (a Pipit at Ceres, day 12, 2,000 cr), a fixed wall clock (2027-01-15) and
+  `gameSecondsPerRealSecond: 0` so the game clock never runs on its own. The `CaptainFiles`
+  folder (in the isolated container's tmp) and a `dev.orb.vq.playtest.<run id>` defaults suite
+  for guide hints and voyage drafts are removed at the end, or at the start of the next run
+  if the host was stopped. The run checks that the folder holds exactly one captain file, its
+  own. The harness never uses `CaptainLibrary` or `UserDefaults.standard` keys. The app's own
+  launch does create an empty `CaptainLibrary` inside the isolated container.
+- The test host runs as an accessory app (no Dock icon). Its own game window is ordered out,
+  and the harness window sits off-screen to the right of every display, ordered back, and the
+  app deactivates. Clicks, keys and
   scrolls are AppKit events sent to that window in-process; presses use the in-process
   accessibility tree (enabled by setting `AXEnhancedUserInterface` on the test host's own
   `NSApp`). No Accessibility, Screen Recording or Automation permission is needed.
@@ -68,7 +115,96 @@ xcodebuild -project SpaceTrader.xcodeproj -scheme SpaceTrader -configuration Deb
 
 Evidence lands in `--out`: `log.txt`, `NN-name.png` (at the display's backing scale, 2x on
 Retina), `NN-name.sheet.png` when a sheet or alert is up, `NN-name.controls.txt`,
-`NN-name.state.json`, `script.play`, `xcodebuild.log`. A failing step stops the run and adds a `failure-stepN` snapshot.
+`NN-name.state.json`, `fixture-NAME/`, `script.play`, `xcodebuild.log`, and `ERROR.txt` on any
+failure. A
+failing step stops the run and adds a `failure-stepN` snapshot.
+
+## Reload, reopen and fixtures
+
+- `reload` saves through `GameStore.saveNow()` and checks that the file on disk decodes to the
+  live state. It then retires the store (no further writes) and launches a new one from the
+  same `CaptainFiles` folder: `startup()`, then `restoreCaptain(…, atLaunch: true)`, with the
+  same defaults suite. It fails unless the loaded state equals the checkpoint, the captain's
+  license and issue date and the world seed match, there is no notice at all (not even an
+  offline-progress recap), the store can save, and guide setting and voyage drafts (when compiled) are unchanged. A failed load
+  is never replaced by a new signing. The wall clock does not move and the clock never runs.
+- `reopen HOURS` (1–8760) is `reload` with the wall clock moved forward by HOURS. A hidden store
+  launches with the game's own speed, so the game's offline catch-up (`OfflineReconciler`)
+  runs over the gap. Its result and notice are logged. A second store then loads that save
+  with the clock held and must match. This is the real offline-progress path, compressed: no
+  real time passes.
+- `fixture NAME` saves, then copies the save file **byte for byte** to `--out/fixture-NAME/`:
+  `save.json`, `drafts.json` (the run's voyage draft record, when the build has one) and a
+  `FIXTURE` manifest (marker, sha256 and byte counts, schema, seed, name, callsign, game day,
+  step, build conditions and the source's short sha). Only the harness's own career can be
+  exported: seed 31 and a license equal to the registry's default draft with the ownName origin
+  (Mika Reyes, KESTREL). That license is the game's quick-start default, so a real player may
+  have it too. Seed 31 is what marks a save as synthetic: real careers get a random 64-bit
+  seed. A save is about 11–22 KB.
+- `--fixture DIR` starts a run from such a folder instead of signing. `run.sh` resolves the
+  folder and refuses: anything under `~/Library` (any letter case); a symlinked folder or file
+  inside it; any file other than the three; a manifest over 4 KiB or without the marker; a save over 256 KiB
+  or drafts over 64 KiB; byte counts or sha256 that do not match. The files travel to the
+  sandboxed test host as base64 environment values (they are not logged). A build without
+  `ORBIT_QA_VOYAGE_DRAFTS` ignores `drafts.json`, so its re-exports have no drafts. The harness checks
+  everything again, writes the save into its own temporary `CaptainFiles` slot, and requires
+  that it decodes with the game's own loader to seed 31 and exactly that license (name, callsign,
+  portrait, home, origin), matching the manifest.
+  A drafts record is imported only on builds with `ORBIT_QA_VOYAGE_DRAFTS` (otherwise it is
+  noted and ignored). The game's loader rejects a newer or older schema, and the run fails.
+  The wall clock starts at the save time, so opening the fixture adds no offline time until
+  you `reopen`. The fixture folder is only read.
+- Fixtures are game saves the harness produced. The checksum catches accidental damage, not
+  deliberate edits: someone could edit a save and recompute it. The license check means no
+  other captain gets through, but the rest of the state is trusted. Only use fixtures made by
+  this harness. A fixture re-exported from another run is equal in content but not byte for
+  byte (Swift's dictionary order varies).
+
+`reload.play` is the demonstration: load a job, `reload`, export `docked-loaded`, sign and
+depart, `reload` in flight, export `in-flight`, then `reopen 1`. Results, the same on 922346c
+and on f63d55d:
+
+| Step | Observed |
+| --- | --- |
+| `reload` docked | state, guide unchanged; f63d55d: 1 voyage draft kept |
+| `fixture docked-loaded` | 21,392 bytes, day 12 (f63d55d also writes `drafts.json`) |
+| `reload` in flight | Ceres → Mars, arrives day 51.06, Relief engineer, 1 passenger, unchanged |
+| `fixture in-flight` | 11,036 bytes (922346c), 10,917 bytes (f63d55d) |
+| `reopen 1` | +39.06 game days, "While away · 39 game days. Docked at Mars Arcadia Exchange. Received 1,165 cr. Jo Ibarra disembarked." Mars, 3,102 cr, as with `advance arrival` |
+| 922346c `fixture-in-flight` on f63d55d, `reload` + `reopen 1` | same landing, 3,102 cr, 0 drafts |
+| f63d55d `fixture-docked-loaded` on f63d55d / on 922346c | 1 draft restored, kept across `reload` / drafts noted and ignored |
+| Edited name (checksum fixed), schema 4, extra file, symlink, wrong sha, 300 KB save, missing drafts, container path | each refused, non-zero exit |
+
+## Timeouts and processes
+
+- `run.sh` runs build, host check and test as one background job (stdin from `/dev/null`) in
+  its own process group. On timeout, or when `run.sh` gets INT, TERM or HUP, it sends TERM to
+  **that group only** (`kill -- -PGID`), waits up to 10 s while `pgrep -g` still finds members,
+  then sends KILL to the same group. A second signal during clean-up is ignored. It never
+  looks processes up by name and never signals anything else. (A script calling `run.sh` in the background
+  should stop it with TERM: non-interactive shells start background jobs with INT ignored.)
+- The test host app is started by Xcode's test runner, not by `run.sh`, so `run.sh` never
+  signals it. Instead the harness inside the host arms a watchdog thread with run.sh's deadline
+  (20 s before the timeout). At the deadline the host writes a `[playtest] watchdog` line and
+  exits itself (`_exit`). The run reports the timeout (exit 124). Xcode treats that exit as a
+  crash and relaunches the host once to finish the (already finished) suite. That second
+  launch runs no harness code, so its empty license-office window can show briefly, it is
+  not covered by the watchdog, and it quits on its own when it finds no tests left to run.
+  The watchdog is armed when the test starts, so it does not cover a hang during the app's own
+  launch. Swift Testing also cancels the test after 10 minutes; the run then stops at the next
+  step. Observed: the host runs in its own process group (pgid = its pid, parent launchd),
+  outside run.sh's group. TERM to `run.sh` mid-test ended xcodebuild's group within the grace
+  period, and xcodebuild's own shutdown ended the host.
+- The lock (`$WORK/lock/run`) names run.sh's pid and start time, the job's process group, and
+  a test host that outlived `run.sh`, with its start time. A new run looks at these with `ps`
+  and `pgrep` only (start times read as `LC_ALL=C TZ=UTC0`). While any of them is alive it
+  refuses to start (exit 2); once all are gone it takes the lock over, under a second
+  `lock.takeover` folder (only ever removed by the run that made it; one left by a killed run
+  is reported for you to remove) and only if the record has not changed. A lock with a missing or
+  unreadable record is never taken over; `run.sh` says so and leaves it to you. The record is
+  replaced atomically. Nothing is signalled. Quit a lingering host by hand if you need to.
+- Run folders and defaults suites left by a stopped host are removed at the start of the next
+  run (only names shaped like run ids).
 
 ## Script vocabulary
 
@@ -94,6 +230,9 @@ One action per line. Blank lines and lines starting with `#` are ignored.
 | `wait S`, `settle S`, `timeout S` | Sleep; pause after each action (0.4 s); `waitfor` limit |
 | `guide off` / `guide on` | Turn the first-voyage port guide off or on |
 | `advance DAYS` / `advance arrival` | **Not a UI action.** Advances game time through `GameStore`, by whole days or exactly to the booked arrival (stands in for waiting out a flight) |
+| `reload` | Save, retire the store, load a new one from the save file; must be unchanged (above) |
+| `reopen HOURS` | `reload` after HOURS of wall time away (offline catch-up), 1–8760 |
+| `fixture NAME` | Export the save (and drafts) to `--out/fixture-NAME` for `--fixture` (letters, digits, `-`) |
 
 `QUERY` forms: `#identifier`, `#identifier-prefix*`, `label=Exact`, `label^=Prefix`,
 `role=Button text`, or plain text (identifier, then exact label, then case-insensitive
@@ -138,20 +277,40 @@ for example `#dock.jobs`, `#dock.cabin`, `#dock.plan`, `#orders.open`, `#job.loa
   "Cancel pending orders?") are walked and snapshotted from the attached sheet window, and
   keys go to it, but `tap`/`click` only reach the main window. Use `press` inside sheets.
   This path is not exercised by `baseline.play`.
-- `scroll` moves the `NSScrollView` under the point directly (falling back to a wheel event
-  only when there is none), so wheel-specific handlers and momentum are not exercised.
+- `scroll` moves the `NSScrollView` under the point directly and fails when there is none, so
+  wheel-specific handlers and momentum are not exercised.
 - Navigation state (selected tab, drafts) lives in SwiftUI `@State` and is not in
   `state.json`; it shows in the controls list (`selected`) and screenshots.
-- `xcodebuild test` launches the whole test host app: its own game window (an empty license office in the
-  isolated container), which the harness sends to the back, and its menu bar item appear briefly.
-  The launch itself may take focus for a moment, as with any native test run.
-- An Objective-C exception inside the app can wedge the test host; the `PLAYTEST_TIMEOUT`
-  watchdog then kills it (or run `pkill -f OrbitVoyagePlaytest/DerivedData`).
+- `xcodebuild test` launches the whole test host app. Its own game window (an empty license
+  office in the isolated container) can flash before the harness orders it out, and the app's
+  menu bar item stays while the run lasts. The launch itself may take focus for a moment, as
+  with any native test run.
+- An Objective-C exception inside the app can wedge the test host's main thread; the watchdog
+  above still ends it at the deadline.
+- `reload` compares the whole `GameState`. A revision that rewrites state on load
+  (migrations, normalisation) will fail `reload`; that is a finding, but check the logged
+  before/after summary. `reopen` only requires that two loads of the caught-up save agree.
+- Fixtures carry the save and the voyage draft record only. Guide settings, window layout and
+  other `UserDefaults` are not exported, so a fixture run starts with defaults for those.
+- The fixture's `source` is the short git sha of `--repo`, `unknown` for an archive without
+  `.git`, plus `+changes` for uncommitted edits.
 - `run.sh` patches `project.pbxproj` in the copy by anchoring on the
   `SpaceTraderTests.swift` entries; if those move, it stops with "pbxproj anchor not unique".
+- A revision with a `VoyageDraftArchive` type but no `drafts: VoyageDraftArchive?` parameter
+  on `GameStore`, or the reverse, stops the run ("does not recognise"), so drafts are never
+  silently skipped.
+- Once, a clean build of f63d55d failed in `actool` (asset catalog) with no message, and the
+  same build passed on the next run. A build failure reads "no harness output: the build
+  failed"; check `xcodebuild.log` and run again.
+- Evidence returns as Swift Testing attachments in `$WORK/last.xcresult`, exported with
+  `xcresulttool export attachments`. Names are checked before anything is written to `--out`.
+  `run.sh` never reads the app container, so macOS has no reason to ask about access to
+  another app's data. A host that stops early (watchdog, crash) attaches nothing. Its streamed
+  lines are kept as `log-streamed.txt`, and `ERROR.txt` says which case it was. Snapshot names
+  keep ASCII letters, digits, `-` and `_` only.
 
-Clean up everything with:
+Clean up everything (both folders hold only harness data) with:
 
 ```sh
-rm -rf "${TMPDIR%/}/OrbitVoyagePlaytest" ~/Library/Containers/dev.orb.vq.An-Orbit-of-My-Own
+rm -rf "$(getconf DARWIN_USER_TEMP_DIR)OrbitVoyagePlaytest" ~/Library/Containers/dev.orb.vq.An-Orbit-of-My-Own
 ```
