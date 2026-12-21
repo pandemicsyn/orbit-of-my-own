@@ -567,11 +567,20 @@ public struct VoyagePlan: Codable, Equatable, Sendable {
 
     /// Whether `journey` flies this plan's first stop. A standing run or
     /// another hand flight to the same port, on the same burn, does not.
+    /// The ports a launch of the first stop may reach: its own, or the
+    /// approved backup's when it is the final stop.
+    func launches(to port: StationID) -> Bool {
+        guard let first = itinerary.stops.first else { return false }
+        if first.port == port { return true }
+        if case .adaptive(let load)? = first.response, itinerary.stops.count == 1 { return load.destination == port }
+        return false
+    }
+
     func fliesFirstStop(_ journey: ActiveJourney) -> Bool {
         guard journey.ship == ship, let first = itinerary.stops.first, itinerary.origin == journey.origin else { return false }
         // The plan's own launch: its leg as authored, or the backup the
         // captain approved on the final stop, which may divert elsewhere.
-        if launched == journey.id { return true }
+        if launched == journey.id { return launches(to: journey.destination) }
         guard first.port == journey.destination else { return false }
         // Named work is unique to one launch: the flight that carried it
         // carried this stop. A stop with only goods or through freight
@@ -693,11 +702,8 @@ extension GameState {
     /// or, for an approved backup on the final stop, to the backup's port.
     mutating func markLaunched(_ flight: ActiveJourney, ship: ShipID) {
         guard let index = voyagePlans.firstIndex(where: { $0.ship == ship }),
-              let first = voyagePlans[index].itinerary.stops.first,
-              voyagePlans[index].itinerary.origin == flight.origin else { return }
-        let final = voyagePlans[index].itinerary.stops.count == 1
-        let backup: StationID? = if case .adaptive(let load)? = first.response, final { load.destination } else { nil }
-        guard first.port == flight.destination || backup == flight.destination else { return }
+              voyagePlans[index].itinerary.origin == flight.origin,
+              voyagePlans[index].launches(to: flight.destination) else { return }
         voyagePlans[index].launched = flight.id
     }
 
@@ -798,6 +804,11 @@ extension GameState {
         for plan in plans {
             guard player.ownedShips[plan.ship] != nil, plan.revision > 0, plan.revision <= planCounter,
                   plan.drafted >= .zero, plan.drafted <= currentTime, !plan.itinerary.stops.isEmpty else { throw invalid }
+            // A launch mark names the flight in the air that flies the stop.
+            if let launched = plan.launched {
+                guard let flight = activeJourney, flight.id == launched, flight.ship == plan.ship,
+                      flight.origin == plan.itinerary.origin, plan.launches(to: flight.destination) else { throw invalid }
+            }
             // Work signed elsewhere since the plan was saved stays on it for
             // the captain to remove: the next edit or departure refuses it.
             try checkPlan(plan.itinerary, catalog: catalog)

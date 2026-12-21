@@ -98,13 +98,21 @@ extension PlanSuggestions {
         guard index > 0, let landed = quote.stops[safe: index - 1]?.projection?.arrival,
               landed.player.currentStation == draft.itinerary.ports[index],
               let departs = quote.stops[safe: index]?.leg?.departure,
-              let start = landed.waitingAtDock(until: max(departs, landed.currentTime), catalog: catalog) else { return nil }
+              let start = landed.waitingAtDock(until: max(departs, landed.currentTime), catalog: known(catalog)) else { return nil }
         let loads = FreightDesk(state: start, catalog: catalog, planner: planner, windows: false).singleLoads()
         let departures = PassengerDesk(state: start, catalog: catalog, planner: planner).departures
         var found = PlanSuggestions(loads: loads, departures: departures, lead: nil)
         found.asOf = start.currentTime
         found.held = start.player.boardedShip?.freeCargo ?? [:]
         return found
+    }
+
+    /// The world as a plan projects it: no story event fires in a
+    /// projected wait, as in the engine's own quotes.
+    private static func known(_ catalog: GameCatalog) -> GameCatalog {
+        var known = catalog
+        known.stories = []
+        return known
     }
 
     /// What a later stop can take: work for its own port, including

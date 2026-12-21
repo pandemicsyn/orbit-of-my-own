@@ -96,7 +96,7 @@ public struct VoyageSelection: Codable, Equatable, Sendable {
             }
             let free = (try? catalog.stowage(of: loaded))?.generalFree ?? 0
             guard cabin.baggage <= free else {
-                return CommandRejection(.cargoFull, "Checked bags need \(holdUnits(cabin.baggage)). \(free) remain after the job’s cargo.")
+                return CommandRejection(.cargoFull, "Checked bags need \(holdUnits(cabin.baggage)). \(free == 1 ? "1 is" : "\(free) are") free after the job’s cargo.")
             }
         }
         return nil

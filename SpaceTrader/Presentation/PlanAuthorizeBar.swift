@@ -47,7 +47,8 @@ struct PlanTerms {
             if let floor = leg.floor {
                 let goods = spare.isEmpty ? "spare cargo" : spare
                 if manual {
-                    parts.append("you decide what to sell at \(to): \(goods) stays aboard")
+                    let stay = leg.spare.count == 1 || spare.isEmpty ? "stays" : "stay"
+                    parts.append("you decide what to sell at \(to): \(goods) \(stay) aboard")
                     sales.append("You decide what to sell at \(to)")
                 } else {
                     parts.append("orders sell \(goods) at \(to) ≈\(leg.spotProceeds.credits)" + (floor > 0 ? ", never below \(floor.credits)" : ""))

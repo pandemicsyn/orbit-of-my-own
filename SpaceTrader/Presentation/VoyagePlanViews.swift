@@ -470,9 +470,11 @@ struct ItineraryStopCard: View {
             let parts = Self.aboardParts(free, jobs: stop.jobs, catalog: catalog)
             let use = stop.minimumSpotProceeds != nil ? "Orders sell what jobs don’t take at \(catalog.portName(stop.port))."
                 : "What jobs don’t take stays aboard."
+            var left = free
             let covered = stop.jobs.compactMap { job -> String? in
-                let held = free[job.commodity, default: 0]
+                let held = left[job.commodity, default: 0]
                 guard held > 0 else { return nil }
+                left[job.commodity] = max(0, held - job.quantity)
                 let rest = max(0, job.quantity - held)
                 return "\(job.lane.name) takes \(min(held, job.quantity)) from the hold, "
                     + (rest == 0 ? "so none is bought." : "so only \(rest) more is bought.")
@@ -1007,14 +1009,15 @@ enum VoyageChoiceText {
         func party(_ cabin: CabinReservation) -> String {
             ListFormatter.localizedString(byJoining: cabin.parties.map(\.lead.name))
         }
+        // Name exactly what Replace drops: a party request drops the
+        // stop's direct job; a job request drops the stop's party.
         let first = choice.current.first
-        if let cabin = choice.request.cabin, let held = first?.jobs.first(where: { $0.lane.exclusiveCabin }) {
+        if let cabin = choice.request.cabin, let held = first?.offer, choice.request.job?.id != held.id {
             return (charter(held), party(cabin))
         }
-        if let job = choice.request.job, job.lane.exclusiveCabin, let cabin = first?.cabin {
+        if let job = choice.request.job, choice.request.cabin == nil, let cabin = first?.cabin {
             return (party(cabin), charter(job))
         }
-        if let cabin = choice.request.cabin, let planned = first?.cabin { return (party(planned), party(cabin)) }
         return nil
     }
 

@@ -115,17 +115,15 @@ struct VoyageDraft: Equatable, Sendable {
     /// once per job. A job's request only ever tops a buy up: a larger buy
     /// the captain planned stays, whether the job is new or proposed again.
     /// A unit ceiling the captain set for the item stays. A bid with no job
-    /// sets the quantity it names.
-    mutating func plan(_ purchase: OrderQuote, for job: FreightOffer?, held: [CommodityID: Int], joining: Bool = false) throws {
+    /// sets the quantity it names, never below what the stop's jobs of that
+    /// good still need.
+    mutating func plan(_ purchase: OrderQuote, for job: FreightOffer?, held: [CommodityID: Int]) throws {
         let item = purchase.commodity
         try updateFirst { stop in
-            var quantity = purchase.quantity
             let existing = stop.purchases.first { $0.item == item }?.quantity
-            if let job, job.commodity == item {
-                let jobs = stop.jobs.contains { $0.id == job.id } ? stop.jobs : stop.jobs + [job]
-                let need = jobs.filter { $0.commodity == item }.reduce(0) { $0 + $1.quantity }
-                quantity = max(max(0, need - held[item, default: 0]), existing ?? 0)
-            }
+            let jobs = job.map { job in stop.jobs.contains { $0.id == job.id } ? stop.jobs : stop.jobs + [job] } ?? stop.jobs
+            let need = max(0, jobs.filter { $0.commodity == item }.reduce(0) { $0 + $1.quantity } - held[item, default: 0])
+            let quantity = if let job, job.commodity == item { max(need, existing ?? 0) } else { max(need, purchase.quantity) }
             let ceiling = stop.purchases.first { $0.item == item }?.unitCeiling ?? VoyageItinerary.maximumQuantity
             if let at = stop.purchases.firstIndex(where: { $0.item == item }) {
                 if quantity > 0 { stop.purchases[at].quantity = quantity } else { stop.purchases.remove(at: at) }
@@ -704,11 +702,10 @@ struct VoyageProposer {
         var next = plan
         do {
             try next.keepingAllowedBackups { next in
-                let joining = request.job.map { job in !next.jobs.contains { $0.id == job.id } } ?? false
                 try next.updateFirst { stop in
                     if let job = request.job, !stop.through.contains(where: { $0.id == job.id }) { stop.through.append(job) }
                 }
-                if let buy = request.purchase { try next.plan(buy, for: request.job, held: held, joining: joining) }
+                if let buy = request.purchase { try next.plan(buy, for: request.job, held: held) }
             }
             if !plan.backupsLost(in: next, catalog).isEmpty { return .choose(choice(.laterStop, request, target, plan)) }
             return .applied(next.itinerary)
@@ -726,7 +723,6 @@ struct VoyageProposer {
 
     /// The leg keeps its burn, timing, limits and sale: only work joins.
     private func adoptWork(_ request: PlannerIntent, onFirstOf draft: inout VoyageDraft, key: Int) throws {
-        let joining = request.job.map { job in !draft.jobs.contains { $0.id == job.id } } ?? false
         try draft.update(key) { stop in
             if let job = request.job {
                 stop.through.removeAll { $0.id == job.id }
@@ -735,7 +731,7 @@ struct VoyageProposer {
             if let cabin = request.cabin { stop.cabin = cabin }
         }
         if let buy = request.purchase {
-            try draft.plan(buy, for: request.job, held: held, joining: joining)
+            try draft.plan(buy, for: request.job, held: held)
             // Goods proposed with no job or party are for sale at that port.
             if request.job == nil, request.cabin == nil, draft.stop(key)?.hasWork == false {
                 try draft.update(key) { $0.minimumSpotProceeds = $0.minimumSpotProceeds ?? 0 }
@@ -878,11 +874,14 @@ struct VoyageProposer {
             break
         }
         var reason = reason
-        if kind == .conflict, let paid = paidGoods(for: plan), !paid.isEmpty {
+        // Replacing for a party drops the planned job; its goods already
+        // bought stay aboard. Keeping it, they ride with the job.
+        if kind == .conflict, request.cabin != nil, request.job?.id != plan.first?.offer?.id,
+           let paid = paidGoods(for: plan), !paid.isEmpty {
             let sale = plan.first?.minimumSpotProceeds.map { floor in
                 " Orders offer it for sale at \(catalog.portName(plan.first?.port ?? port))" + (floor > 0 ? ", never below \(floor.credits)." : ".")
             } ?? ""
-            reason = (reason ?? "") + "\nEither way, \(paid) stays aboard as your own cargo." + sale
+            reason = (reason ?? "") + "\nIf you replace the job, \(paid) stays aboard as your own cargo; if you keep it, they ride with the job." + sale
         }
         return VoyageChoice(id: UUID(), kind: kind, ship: ship, port: port, request: request, target: target,
                             current: plan, held: held, outcomes: outcomes, reason: reason)
@@ -931,14 +930,13 @@ struct VoyageProposer {
         var next = plan
         do {
             try next.keepingAllowedBackups { next in
-                let joining = request.job.map { job in !next.jobs.contains { $0.id == job.id } } ?? false
                 try next.itinerary.append(target, burn: request.burn)
                 if let job = request.job {
                     try next.updateFirst { stop in
                         if !stop.through.contains(where: { $0.id == job.id }) { stop.through.append(job) }
                     }
                 }
-                if let buy = request.purchase { try next.plan(buy, for: request.job, held: held, joining: joining) }
+                if let buy = request.purchase { try next.plan(buy, for: request.job, held: held) }
             }
         } catch let rejection as CommandRejection {
             return .unavailable(rejection.message)

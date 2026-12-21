@@ -104,7 +104,10 @@ public struct GameTransferPlanner: Sendable {
         if let cabin {
             try cabin.check(on: hull, from: originID, to: destination, at: cabin.readyAt)
             let room = catalog.availableVolume(on: ship)
-            guard !sealedCrate, room >= cabin.baggage else {
+            if sealedCrate {
+                throw CommandRejection(.cargoFull, "Passengers can’t board while the sealed crate is aboard.")
+            }
+            guard room >= cabin.baggage else {
                 let port = catalog.stations[originID]?.displayName ?? originID.rawValue
                 throw CommandRejection(.cargoFull, "Free \(holdUnits(max(1, cabin.baggage - room))) at \(port) for passenger luggage.")
             }

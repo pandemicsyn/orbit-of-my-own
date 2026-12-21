@@ -375,6 +375,10 @@ private extension OrderTestRun {
         try flown.land()
         #expect(flown.saved?.itinerary.origin == mars && flown.saved?.itinerary.stops.map(\.port) == [vesta])
         #expect(flown.saved?.launched == nil)
+        // A save that marks a flight no longer in the air is refused: a
+        // stale mark never retires a stop on some later arrival.
+        let mark = try JSONSerialization.jsonObject(with: JSONEncoder().encode(flight.id), options: .fragmentsAllowed)
+        #expect(throws: (any Error).self) { try flown.restoreEdited { $0["launched"] = mark } }
 
         // Approved as the plan's own orders, the blank stop flies too.
         var ordered = try OrderTestRun.pipit()

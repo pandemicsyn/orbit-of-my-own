@@ -706,7 +706,7 @@ struct VoyagePlanTests {
         let fly = try authorize(store, .fly)
         #expect(fly.legs[0].freeBefore[water] == 5 && fly.legs[0].purchases.isEmpty, "Paid water is aboard, not bought again")
         let manual = PlanTerms(fly, review: try #require(store.voyageReview()), catalog: store.catalog)
-        #expect(manual.lines[0].contains("you decide what to sell at") && manual.lines[0].contains(": 1 × machinery, 5 × water stays aboard"))
+        #expect(manual.lines[0].contains("you decide what to sell at") && manual.lines[0].contains(": 1 × machinery, 5 × water stay aboard"))
         #expect(!manual.lines[0].contains("orders sell") && manual.summary.hasPrefix("You decide what to sell at"))
         #expect(!manual.lines[0].contains("no sale by hand"))
         let orders = PlanTerms(try authorize(store, .approve(legs: 1)), review: try #require(store.voyageReview()), catalog: store.catalog)
@@ -1075,7 +1075,7 @@ struct VoyagePlanTests {
     }
 
     /// A job's load never shrinks a larger buy the captain planned; a bid
-    /// with no job sets the quantity it names.
+    /// with no job sets the quantity it names, never below the jobs' need.
     @Test func aJobJoiningKeepsALargerPlannedBuy() throws {
         let store = try career()
         let ship = try #require(store.state.player.activeShip)
@@ -1083,24 +1083,28 @@ struct VoyagePlanTests {
         let job = try coolant(store)
         var draft = try #require(store.voyageDraft)
         let four = try #require(try bid(store, ship, 4).purchase), two = try #require(try bid(store, ship, 2).purchase)
-        try draft.plan(four, for: job.offer, held: [water: 4], joining: true)
+        try draft.plan(four, for: job.offer, held: [water: 4])
         #expect(draft.goods.map(\.quantity) == [4], "The job needs 2 after 4 aboard; the captain's 4 stays")
         try draft.plan(two, for: nil, held: [water: 4])
         #expect(draft.goods.map(\.quantity) == [2], "A bid with no job sets its quantity")
         try draft.plan(four, for: job.offer, held: [water: 6])
-        #expect(draft.goods.map(\.quantity) == [2], "A job proposed again never cuts the captain's buy")
+        #expect(draft.goods.map(\.quantity) == [2], "A job's request never cuts the captain's buy")
         // Two jobs of one good: the hold counts once, for both.
         var twice = draft
         let second = try sibling(job.offer)
         try twice.updateFirst { $0.purchases = []; $0.offer = job.offer }
         try twice.plan(four, for: job.offer, held: [water: 4])
         #expect(twice.goods.map(\.quantity) == [2])
+        try twice.plan(four, for: job.offer, held: [water: 6])
+        #expect(twice.goods.map(\.quantity) == [2], "The job on the stop proposed again keeps the buy")
         // The desks place a job on the stop, then plan its goods.
         try twice.updateFirst { $0.through = [second] }
         try twice.plan(four, for: second, held: [water: 4])
         #expect(twice.goods.map(\.quantity) == [8], "6 + 6 water less the 4 aboard, never 4 counted twice")
         try twice.plan(four, for: second, held: [water: 4])
         #expect(twice.goods.map(\.quantity) == [8], "The same job again adds nothing")
+        try twice.plan(two, for: nil, held: [water: 4])
+        #expect(twice.goods.map(\.quantity) == [8], "A bid with no job never leaves the stop's jobs short")
         // Through the desks: the 4 planned before the job are kept.
         #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
         #expect(store.voyageDraft?.first?.offer == job.offer && store.voyageDraft?.goods.map(\.quantity) == [4])
@@ -1283,12 +1287,11 @@ struct VoyagePlanTests {
         let asOf = try #require(later.asOf)
         #expect(asOf.elapsedSeconds >= landed.elapsedSeconds + days5, "The Mars dock is read after the 5-day wait")
         // A next-shift party read then waits from that moment, in all.
-        if let shift = later.work(for: 1, of: waiting, state: store.state, catalog: store.catalog)
-            .first(where: { $0.cabin != nil && $0.waitSeconds > 0 }) {
-            var picked = waiting
-            _ = try picked.assign(shift, to: waiting.stops[1].key, store.catalog, docked: landed, asOf: asOf)
-            #expect(picked.stops[1].waitSeconds == asOf.elapsedSeconds - landed.elapsedSeconds + shift.waitSeconds)
-        }
+        let shift = try #require(later.work(for: 1, of: waiting, state: store.state, catalog: store.catalog)
+            .first(where: { $0.cabin != nil && $0.waitSeconds > 0 }), "Mars posts a next-shift party after the wait")
+        var picked = waiting
+        _ = try picked.assign(shift, to: waiting.stops[1].key, store.catalog, docked: landed, asOf: asOf)
+        #expect(picked.stops[1].waitSeconds == asOf.elapsedSeconds - landed.elapsedSeconds + shift.waitSeconds)
     }
 
     /// The job's limits, ceiling and reserve stay when Rafi joins it.

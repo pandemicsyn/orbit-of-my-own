@@ -327,6 +327,14 @@ struct StopWorkMenu: View {
             let departs = review.quote.stops[safe: index]?.leg?.departure
             let names = try next.assign(plan, to: key, catalog, docked: docked, departs: departs, asOf: found?.asOf,
                                         held: found?.held) + draft.backupsLost(in: next, catalog).map { "Drops \($0)." }
+            // A longer wait can move a window or latest-departure rule:
+            // the edited plan's own quote says when the party's leg leaves.
+            if let cabin = plan.cabin, next.stops[safe: index]?.waitSeconds != draft.stops[safe: index]?.waitSeconds,
+               let leaves = store.forecasts.review(next).quote.stops[safe: index]?.leg?.departure, leaves > cabin.closesAt {
+                let names = ListFormatter.localizedString(byJoining: cabin.parties.map(\.lead.name))
+                notice = "\(names) must board by \(GameTimeText.stamp(cabin.closesAt)). With this wait and the stop’s departure rule the ship leaves \(catalog.portName(draft.itinerary.ports[index])) at \(GameTimeText.stamp(leaves)): a missed shift. Nothing changed."
+                return
+            }
             if names.isEmpty { save(next, over: draft) } else { changing = (draft, next, names) }
         } catch {
             notice = (error as? CommandRejection)?.message ?? "This work can’t join the stop."
