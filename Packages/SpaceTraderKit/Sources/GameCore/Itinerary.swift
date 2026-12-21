@@ -277,7 +277,11 @@ public struct ItineraryQuote: Sendable {
             return stops.prefix(max(1, count)).first { $0.issue != nil }?.issue
                 ?? CommandRejection(.invalidState, "Approve between one and \(stops.count) stops.")
         }
-        if let lost = commitments.first(where: { $0.status == .missed }) { return lost.issue }
+        // Work already aboard or signed by these stops; a later stop's own
+        // job is never signed by this approval, so it cannot block it.
+        if let lost = commitments.first(where: { $0.status == .missed && ($0.signedAtStop ?? -1) < count }) {
+            return lost.issue
+        }
         if let open = commitments.first(where: { ($0.signedAtStop ?? Int.max) < count && !$0.isDelivered }) {
             return open.issue ?? CommandRejection(.offerUnavailable, "\(open.offer.lane.name) is not delivered on this itinerary.")
         }

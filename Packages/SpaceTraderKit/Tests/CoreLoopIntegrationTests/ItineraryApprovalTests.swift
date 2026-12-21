@@ -254,6 +254,19 @@ private extension OrderTestRun {
         try hopeless.update(at: 0) { $0.through = [doomed] }
         let lost = try #require(game.quote(hopeless).commitments.first { $0.offer == doomed })
         #expect(lost.status == .missed && lost.lostAtStop == 0 && lost.eta == nil && lost.dueMargin == nil)
+        // A doomed job a later stop would sign never blocks the prefix
+        // that does not sign it: Ceres → Mars → Vesta → Ceres, its job at
+        // Vesta is already late.
+        var longer = plan
+        try longer.append(ceres)
+        let backLane = FreightLane("Quiet late return", id: FreightLaneID(rawValue: "test.quiet-back"), from: vesta,
+                                   to: ceres, cargo: water, quantity: 1, payment: 100, days: 1, earlyDays: 1,
+                                   earlyBonus: 0, priorityDays: 1, priorityBonus: 0)
+        let back = try #require(FreightOffer(lane: backLane, time: game.now))
+        try longer.update(at: 2) { $0.through = [back]; $0.maximumSpend = 1_000 }
+        let mixed = game.quote(longer)
+        #expect(mixed.commitments.first { $0.offer == back }?.status == .missed)
+        #expect(mixed.authorizationIssue(forFirst: 2) == nil && mixed.authorizationIssue(forFirst: 3) != nil)
     }
 
     @Test func changedTermsStopTheLaunchWithoutSigningOrBuying() throws {

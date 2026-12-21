@@ -19,15 +19,15 @@ struct ArrivalHail: View {
     private var status: String {
         let receipt = report.receipt
         if stopped { return "Orders on hold. Check the dispatch log before departure." }
+        let signed = receipt.throughPayment > 0 ? " Signed freight paid \(receipt.throughPayment.credits)." : ""
         if receipt.late {
-            return receipt.manifest.passengers == nil
+            return (receipt.manifest.passengers == nil
                 ? "The contract expired. Your cargo is still aboard."
-                : "Your passengers missed the connection. Fares refunded."
+                : "Your passengers missed the connection. Fares refunded.") + signed
         }
         if let response = receipt.response, response.daysSaved > 0 {
             return "Your delivery brought recovery forward by \(response.daysSaved) days."
         }
-        let signed = receipt.throughPayment > 0 ? " Signed freight paid \(receipt.throughPayment.credits)." : ""
         if let booking = receipt.manifest.passengers?.booking {
             let bonus = receipt.passengerFare > booking.fare ? " Early arrival bonus paid." : ""
             return "\(booking.seatLabel) disembarked.\(bonus)\(signed)"
