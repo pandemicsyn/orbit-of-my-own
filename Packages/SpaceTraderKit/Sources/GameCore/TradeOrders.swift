@@ -208,6 +208,8 @@ public struct OrderRun: Codable, Equatable, Sendable {
     /// Why the route stopped, as the order log first said it. Kept on a
     /// held revision so the reason outlives the log's rolling history.
     public internal(set) var stopReason: String?
+    /// When it stopped, kept with the reason.
+    public internal(set) var stoppedAt: GameTime?
 
     public var original: ScheduledLeg? {
         guard case .route(let legs) = instruction, legs.indices.contains(index) else { return nil }
@@ -313,6 +315,7 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
         unsoldArrival = nil
         if var held = active, held.standing == nil, held.journey == nil, held.retrySale == nil {
             held.stopReason = String(message.prefix(2_000))
+            held.stoppedAt = date
             revision = held
         }
         // A local limit buy ends at an explicit decision point. A route
@@ -493,7 +496,7 @@ extension OrderRun {
             guard heldAfterLanding == nil || (revision && index > 0) else {
                 throw CommandRejection(.invalidState, "Only a held route records the landing it stopped after.")
             }
-            guard stopReason.map({ revision && $0.count <= 2_000 }) ?? true else {
+            guard stopReason.map({ revision && $0.count <= 2_000 }) ?? true, stoppedAt == nil || revision else {
                 throw CommandRejection(.invalidState, "Only a held route records why it stopped.")
             }
             let end = issued.addingDays(TradeInstruction.maximumRouteDays)

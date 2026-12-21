@@ -256,6 +256,7 @@ extension CoreLoopCommandHandler {
                 remaining.moveToNextLeg()
                 remaining.heldAfterLanding = receipt.journey.id
                 remaining.stopReason = String(message.prefix(2_000))
+                remaining.stoppedAt = state.currentTime
                 state.orders.revision = remaining
             }
             return

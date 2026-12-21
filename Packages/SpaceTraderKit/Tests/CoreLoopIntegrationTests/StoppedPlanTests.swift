@@ -384,6 +384,19 @@ struct StoppedPlanTests {
         #expect(held.requotes == [StoppedPlan.Requote(stop: 1, key: held.itinerary.stops[1].key, old: later, new: live)])
         #expect(held.changes.contains(RouteChange(leg: 1, kind: .termsChanged(from: later, to: live))))
         #expect(held.reason == game.state.orders.revision?.stopReason)
+        // The reason and the time it stopped outlive the 48-entry log.
+        let stoppedAt = try #require(game.state.orders.revision?.stoppedAt)
+        var rolled = game
+        rolled.state.orders.record(.price, at: rolled.state.currentTime.addingDays(1), "Later news.")
+        for minute in 0..<CaptainOrders.historyLimit {
+            rolled.state.orders.record(.price, at: rolled.state.currentTime.addingDays(1), "Price \(minute).")
+        }
+        #expect(!rolled.state.orders.entries.contains { $0.kind == .stopped })
+        let late = try #require(rolled.stopped())
+        #expect(late.reason == held.reason && late.stoppedAt == stoppedAt && held.stoppedAt == stoppedAt)
+        // A taken requote can't be taken again from an older review.
+        let taken = try held.takingNewTerms(held.requotes[0])
+        #expect(throws: CommandRejection.self) { try StoppedPlan.taking(held.requotes[0], in: taken) }
         var repaired = held.itinerary
         try repaired.update(at: 1) { $0.through = [live] }
         try game.save(repaired)
@@ -458,7 +471,7 @@ struct StoppedPlanTests {
     /// job, the stop's party slot, purchases and sale stay, and a row
     /// whose posting is no longer on the stop is refused, unchanged.
     @Test func aDirectAndAThroughJobChangedOnOneStopAreEachTakenOnTheirOwn() throws {
-        var game = try OrderTestRun.world31()
+        let game = try OrderTestRun.world31()
         var plan = VoyageItinerary(origin: ceres)
         try plan.append(mars)
         try plan.append(vesta)
@@ -495,7 +508,6 @@ struct StoppedPlanTests {
         // A review read before the first change: its row no longer matches.
         #expect(throws: CommandRejection.self) { try StoppedPlan.taking(through, in: both) }
         #expect(throws: CommandRejection.self) { try StoppedPlan.taking(CoreLoopTestsRequote.withdrawn(direct), in: plan) }
-        _ = game
     }
 
     /// A route approved for its first stop only, with the rest of the plan

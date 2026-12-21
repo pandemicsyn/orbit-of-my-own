@@ -695,7 +695,10 @@ struct NextLoadWork {
         }
         var said: [String] = []
         if !onTime.isEmpty { said.append("Delivers signed " + names(onTime) + (paid > 0 ? " · \(paid.credits)" : "")) }
-        if !late.isEmpty { said.append("Lands after signed \(names(late)) is due: it stays aboard and earns nothing") }
+        if !late.isEmpty {
+            said.append("Lands after signed \(names(late)) \(late.count == 1 ? "is" : "are") due: "
+                + (late.count == 1 ? "it stays aboard and earns nothing" : "they stay aboard and earn nothing"))
+        }
         delivers = said.isEmpty ? nil : said.joined(separator: ". ")
         if spot.isEmpty {
             sells = here.isEmpty || plan.offer != nil || plan.cabin != nil ? nil : "Sells no spare cargo there."
@@ -707,7 +710,8 @@ struct NextLoadWork {
             "Signed \(lot.offer.lane.name) stays aboard, still due at \(catalog.portName(lot.destination)) by \(GameTimeText.stamp(lot.dueAt))."
         }.joined(separator: " ")
         kind = plan.offer?.lane.name ?? (plan.cabin != nil ? "Cabin"
-            : !here.isEmpty ? (spot.isEmpty ? "Signed freight" : "Signed freight + spot sale")
+            : !onTime.isEmpty ? (spot.isEmpty ? "Signed freight" : "Signed freight + spot sale")
+            : !here.isEmpty ? (spot.isEmpty ? "Signed freight, late" : "Spot sale · signed freight late")
             : "Spot estimate")
     }
 }

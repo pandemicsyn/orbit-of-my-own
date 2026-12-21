@@ -160,7 +160,9 @@ struct SpaceTraderTests {
         let after = raw.shortlist()
         let shown = comparison.shortlist()
         #expect(!shown.isEmpty)
-        if shown.contains(where: { $0.net > 0 }) { #expect(shown.allSatisfy { $0.net > 0 }) }
+        // A profit is on offer here, so no loss is shown beside it.
+        try #require(shown.contains { $0.net > 0 })
+        #expect(shown.allSatisfy { $0.net > 0 })
         let ranked = comparison.ranked(.balanced, sell: true)
         // This arrival has a machinery job that would buy back the crate.
         let variants = ranked.filter { !raw.candidates.contains($0.plan) }
@@ -269,12 +271,15 @@ struct SpaceTraderTests {
         let resale = try #require(game.forecasts.advice.shortlist(.spot, sell: false).first {
             $0.plan.offer == nil && $0.plan.cabin == nil && $0.plan.purchases.isEmpty && $0.plan.spareCargo != .keep
         }, "A Spot resale of the cargo aboard")
-        let sale = resale.plan.spareCargo
+        // The quote's sale is its exact units, never "every free unit".
+        let sale = try #require(PlannerIntent(resale.plan).sale)
+        let units = try #require(sale.units, "\(sale)")
+        #expect(units == resale.plan.plannedSale)
         #expect(game.proposeVoyage(PlannerIntent(resale.plan)) == nil)
         let stop = try #require(game.voyageDraft?.first)
         #expect(stop.port == resale.plan.destination && stop.burn == resale.plan.forecast.quote.burnProfile)
         #expect(stop.disposition == sale && stop.minimumSpotProceeds != nil, "\(stop.disposition) vs \(sale)")
-        if case .sellUnits(let units) = sale { #expect(stop.saleUnits == units) }
+        #expect(stop.saleUnits == units)
         let reloaded = try JSONDecoder().decode(GameState.self, from: JSONEncoder().encode(game.state))
         #expect(reloaded.voyagePlan(for: ship)?.itinerary.stops.first?.disposition == sale)
         let approval = try game.planAuthorization(.approve(legs: 1)).get()

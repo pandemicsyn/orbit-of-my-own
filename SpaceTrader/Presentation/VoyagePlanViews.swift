@@ -1160,7 +1160,11 @@ private struct VoyageChoiceDialog: ViewModifier {
         case .stale: return "Start a new plan at \(catalog.portName(choice.port))?"
         case .conflict: return "This can’t share the leg to \(catalog.portName(choice.target))"
         case .burn: return "Late on the planned burn"
-        case .suggestion: return "Your plan already flies to \(catalog.portName(choice.target))"
+        case .suggestion:
+            if let planned = choice.current.destination, planned != choice.target {
+                return "Fly to \(catalog.portName(choice.target)) instead of \(catalog.portName(planned))?"
+            }
+            return "Your plan already flies to \(catalog.portName(choice.target))"
         case .newTerms: return "Use the new terms for \(choice.request.job?.lane.name ?? "this job")?"
         case .refused: return "Plan unchanged"
         }
@@ -1205,7 +1209,8 @@ enum VoyageChoiceText {
             case .sellUnits(let units)?:
                 " and sell " + units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
             }
-            return "Fly \(choice.request.burn.rawValue.capitalized)\(sale)"
+            let moves = choice.current.destination.map { $0 != choice.target } ?? false
+            return (moves ? "Fly to \(target) on " : "Fly ") + "\(choice.request.burn.rawValue.capitalized)\(sale)"
         case .adoptBurn:
             return "Add it and fly \(choice.request.burn.rawValue.capitalized) instead of \(choice.current.burn.rawValue.capitalized)"
         case .stopFirst:
@@ -1273,8 +1278,12 @@ enum VoyageChoiceText {
             lines.insert("The plan from \(catalog.portName(plan.origin)) can’t sign or load anything here.", at: 0)
         }
         if let reason = choice.reason { lines.insert(reason, at: 0) }
-        for option in [VoyageChoice.Option.stopFirst, .stopAfter, .flyFirst, .continueHere] {
+        // Every option that would change the plan names what it breaks,
+        // moves or makes late, a suggestion's other burn included.
+        var signedLate = false
+        for option in [VoyageChoice.Option.adoptSuggestion, .adoptBurn, .stopFirst, .stopAfter, .flyFirst, .continueHere] {
             if case .plan(_, let notes)? = choice.outcome(option), !notes.isEmpty {
+                signedLate = signedLate || notes.contains(where: isSignedNote)
                 lines.append(unavailableName(option, choice, catalog) + ": " + notes.joined(separator: " "))
             }
         }
@@ -1288,7 +1297,9 @@ enum VoyageChoiceText {
         for (option, why) in choice.unavailable {
             lines.append(unavailableName(option, choice, catalog) + " isn’t offered. " + why)
         }
-        lines.append("Cargo aboard and signed freight stay as they are.")
+        lines.append(signedLate
+            ? "Signed freight stays signed aboard whichever you choose; only a late arrival forfeits its pay."
+            : "Cargo aboard and signed freight stay as they are.")
         return lines.joined(separator: "\n")
     }
 

@@ -10,22 +10,12 @@ public struct RouteChange: Equatable, Sendable {
         /// The approved departure has passed. The proposal leaves as soon as
         /// the ship can, inside the old window only if one is left.
         case departureMoved(from: GameTime, to: GameTime)
-        /// The proposed departure is after the approved latest departure.
-        /// Old consent never stretches: only a fresh approval sets a new
-        /// window, at most to `reopen`.
-        case windowPassed(latest: GameTime, reopen: GameTime)
         /// The latest departure differs from the approved one.
         case windowChanged(from: GameTime, to: GameTime)
         /// The same posting was revised: payout, cutoff or deadline.
         case termsChanged(from: FreightOffer, to: FreightOffer)
         /// The job is gone or its customer closed. The leg cannot fly as approved.
         case jobWithdrawn(String)
-        /// The job is still known, but it can no longer be signed and
-        /// delivered on time from the proposed departure.
-        case jobLapsed(String)
-        /// The job is posted, but this ship cannot carry it now: hull, hold,
-        /// buyer storage or another term the quote rejects.
-        case jobBlocked(String, reason: String)
         /// The captain released this job. Its purchases stay as approved
         /// until the captain changes them; see `purchaseKept`.
         case jobReleased(String)
@@ -38,8 +28,6 @@ public struct RouteChange: Equatable, Sendable {
         case purchaseKept(CommodityID, quantity: Int, jobUnits: Int)
         /// A job the approved leg did not carry.
         case jobAdded(String)
-        /// The passengers can no longer board this departure.
-        case cabinUnavailable
         /// The captain cleared the approved passengers, or chose others.
         case cabinChanged
         /// A requoted last unit differs from the approved ceiling.
@@ -51,6 +39,8 @@ public struct RouteChange: Equatable, Sendable {
         case ceilingChanged(CommodityID, from: Int?, to: Int?)
         /// Nil keeps spare cargo aboard; a value sells it at that floor.
         case floorChanged(from: Int?, to: Int?)
+        /// The units offered for sale differ at a floor; nil is every free unit.
+        case saleChanged(from: CargoDisposal?, to: CargoDisposal?)
         case reserveChanged(from: Int, to: Int)
         case burnChanged(from: BurnProfile, to: BurnProfile)
         case responseChanged(from: RouteResponse?, to: RouteResponse?)
@@ -61,11 +51,6 @@ public struct RouteChange: Equatable, Sendable {
         /// Stops of the plan's unapproved continuation that could not be
         /// rebuilt after the held legs. Never approved; left off, named.
         case continuationDropped(Int)
-        /// Goods in the hold when the route resumes. Sold only where a
-        /// remaining leg has an approved sale floor. Approved purchases are
-        /// never reduced for them except by an explicit repair of the job's
-        /// own goods, because they may have been aboard at approval too.
-        case cargoAboard([CommodityID: Int])
     }
 
     public let leg: Int
@@ -105,6 +90,17 @@ public extension GameTransferPlanner {
             case (let old?, let new?) where !new.matches(old): kinds.append(.termsChanged(from: old, to: new))
             default: break
             }
+            // Through freight by posting: released, added or revised.
+            let wasThrough = Dictionary(was.through.map { ($0.id, $0) }) { first, _ in first }
+            let nowThrough = Dictionary(now.through.map { ($0.id, $0) }) { first, _ in first }
+            for old in was.through where nowThrough[old.id] == nil { kinds.append(.jobReleased(old.lane.name)) }
+            for new in now.through {
+                if let old = wasThrough[new.id] {
+                    if !new.matches(old) { kinds.append(.termsChanged(from: old, to: new)) }
+                } else {
+                    kinds.append(.jobAdded(new.lane.name))
+                }
+            }
             if was.cabin != now.cabin { kinds.append(.cabinChanged) }
             let items = Set(was.purchases.map(\.item) + now.purchases.map(\.item)).sorted { $0.rawValue < $1.rawValue }
             for item in items {
@@ -134,6 +130,9 @@ public extension GameTransferPlanner {
             if was.maximumSpend != now.maximumSpend { kinds.append(.capChanged(from: was.maximumSpend, to: now.maximumSpend)) }
             if was.minimumSpotProceeds != now.minimumSpotProceeds {
                 kinds.append(.floorChanged(from: was.minimumSpotProceeds, to: now.minimumSpotProceeds))
+            }
+            if was.minimumSpotProceeds != nil, now.minimumSpotProceeds != nil, was.saleUnits != now.saleUnits {
+                kinds.append(.saleChanged(from: was.saleUnits, to: now.saleUnits))
             }
             if was.fuelReserve != now.fuelReserve { kinds.append(.reserveChanged(from: was.fuelReserve, to: now.fuelReserve)) }
             if was.response != now.response { kinds.append(.responseChanged(from: was.response, to: now.response)) }

@@ -664,6 +664,7 @@ struct StoppedRouteCard: View {
                     if store.reviewStoppedRoute(held, restore: true)?.wasAccepted ?? false { openPlan() }
                 }
                 .buttonStyle(StationKeyStyle()).accessibilityIdentifier("orders.restore")
+                Text(Self.restoreNote(held)).orderHint().accessibilityIdentifier("orders.restore.note")
             }
             Text("Nothing runs until you approve the reviewed stops again. Approval rechecks today’s terms, caps and floors.")
                 .orderHint()
@@ -713,21 +714,26 @@ struct StoppedRouteCard: View {
             .map { "\($0.value) × \(catalog.good($0.key))" }.joined(separator: ", ")
     }
 
+    /// What restoring gives up: the edited plan, every stop of it.
+    static func restoreNote(_ held: StoppedPlan) -> String {
+        func stops(_ count: Int) -> String { count == 1 ? "1 stop" : "\(count) stops" }
+        var note = "Restoring replaces your plan (\(stops(held.itinerary.stops.count))) with the held route’s \(stops(held.rebuilt.stops.count)). "
+            + "Every edit since the stop is dropped."
+        if held.unrebuilt > 0 { note += " \(stops(held.unrebuilt).capitalized) of the held route couldn’t be rebuilt and \(held.unrebuilt == 1 ? "is" : "are") left off." }
+        return note
+    }
+
     /// One difference from the approved legs, on its plan stop.
     static func text(_ change: RouteChange, _ catalog: GameCatalog) -> String {
         let leg = "Stop \(change.leg + 1)"
         return switch change.kind {
         case .departureMoved(let from, let to):
             "\(leg) leaves \(GameTimeText.stamp(to)), approved \(GameTimeText.stamp(from))."
-        case .windowPassed(let latest, _):
-            "\(leg) was approved to leave by \(GameTimeText.stamp(latest)). That window has passed."
         case .windowChanged(let from, let to):
             "\(leg) latest departure \(GameTimeText.stamp(to)), approved \(GameTimeText.stamp(from))."
         case .termsChanged(let from, let to):
             "\(leg) job revised · pays \(to.payout(at: to.dueAt).credits) by \(GameTimeText.stamp(to.dueAt)). Was \(from.payout(at: from.dueAt).credits) by \(GameTimeText.stamp(from.dueAt))."
         case .jobWithdrawn(let name): "\(leg) · \(name) was withdrawn."
-        case .jobLapsed(let name): "\(leg) · \(name) can no longer be signed and delivered on time."
-        case .jobBlocked(let name, let reason): "\(leg) · \(name) can’t be carried as set. \(reason)"
         case .jobReleased(let name): "\(leg) · \(name) is no longer on this stop."
         case .purchaseKept(let item, let quantity, _): "\(leg) still buys \(quantity) × \(catalog.good(item))."
         case .capChanged(let from, let to): "\(leg) spend limit \(OrderLimitText.cap(to)), approved \(OrderLimitText.cap(from))."
@@ -735,12 +741,13 @@ struct StoppedRouteCard: View {
             "\(leg) \(catalog.good(item)) unit limit \(to.map(OrderLimitText.ceiling) ?? "none"), approved \(from.map(OrderLimitText.ceiling) ?? "none")."
         case .floorChanged(let from, let to):
             "\(leg) spare cargo: \(to.map { "sell ≥ \($0.credits)" } ?? "keep aboard"), approved \(from.map { "sell ≥ \($0.credits)" } ?? "keep aboard")."
+        case .saleChanged(let from, let to):
+            "\(leg) sells \(to.map { goods($0.units, catalog) } ?? "every free unit"), approved \(from.map { goods($0.units, catalog) } ?? "every free unit")."
         case .reserveChanged(let from, let to): "\(leg) fuel reserve \(to), approved \(from)."
         case .burnChanged(let from, let to): "\(leg) burn \(to.rawValue.capitalized), approved \(from.rawValue.capitalized)."
         case .responseChanged: "\(leg) response to failed limits differs from the approval."
         case .originChanged(let from, let to): "\(leg) leaves from \(catalog.portName(to)) instead of \(catalog.portName(from))."
         case .jobAdded(let name): "\(leg) · adds \(name)."
-        case .cabinUnavailable: "\(leg) passengers can no longer board."
         case .cabinChanged: "\(leg) passengers differ from the approved booking."
         case .buyQuoteMoved(let item, let quoted, let approved):
             "\(leg) \(catalog.good(item)) last unit now \(quoted.credits) · approved up to \(OrderLimitText.ceiling(approved))."
@@ -749,7 +756,6 @@ struct StoppedRouteCard: View {
         case .legsDropped(let count): "\(count) approved \(count == 1 ? "stop is" : "stops are") no longer on the plan."
         case .continuationDropped(let count):
             "\(count) later planned \(count == 1 ? "stop" : "stops") (never approved) couldn’t be rebuilt and \(count == 1 ? "is" : "are") left off. Add \(count == 1 ? "it" : "them") again in the plan."
-        case .cargoAboard(let held): "Aboard: \(goods(held, catalog))."
         }
     }
 }
@@ -789,7 +795,7 @@ struct RequoteRow: View {
 
     private var catalog: GameCatalog { store.catalog }
     /// Unique per job, so two jobs on one stop never share an identifier.
-    private var id: String { "orders.requote.\(requote.stop + 1).\(requote.old.lane.id.rawValue)" }
+    private var id: String { "orders.requote.\(requote.stop + 1).\(requote.old.id)" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {

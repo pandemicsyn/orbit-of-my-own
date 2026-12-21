@@ -47,13 +47,13 @@ public struct StoppedPlan: Sendable {
         }
         guard itinerary.stops.indices.contains(requote.stop), itinerary.stops[requote.stop].key == requote.key,
               ([itinerary.stops[requote.stop].offer].compactMap { $0 } + itinerary.stops[requote.stop].through)
-                .contains(where: { $0.id == requote.old.id }) else {
+                .contains(where: { $0 == requote.old }) else {
             throw CommandRejection(.staleQuote, "The held route changed since you reviewed it. Review it again.")
         }
         var plan = itinerary
         try plan.update(at: requote.stop) { stop in
-            if stop.offer?.id == requote.old.id { stop.offer = new }
-            stop.through = stop.through.map { $0.id == requote.old.id ? new : $0 }
+            if stop.offer == requote.old { stop.offer = new }
+            stop.through = stop.through.map { $0 == requote.old ? new : $0 }
         }
         return plan
     }
@@ -188,7 +188,7 @@ public extension GameState {
         let blocked = quote.stops.first { $0.issue != nil || $0.waitsOnLimits }?.index
         return StoppedPlan(
             ship: run.ship, run: run, planRevision: voyagePlan(for: run.ship)?.revision,
-            reason: run.stopReason ?? entry?.message ?? "Orders stopped.", stoppedAt: entry?.date ?? currentTime,
+            reason: run.stopReason ?? entry?.message ?? "Orders stopped.", stoppedAt: run.stoppedAt ?? entry?.date ?? currentTime,
             completed: run.index, total: legs.count, approved: approved, planMatches: matches, planEdited: edited,
             itinerary: itinerary, rebuilt: rebuilt, quote: quote, changes: changes, landed: landed,
             heldAtBerth: atBerth, spare: ship.freeCargo, owed: owed, blockedStop: blocked,
@@ -200,7 +200,7 @@ public extension GameState {
     private static func names(_ kind: RouteChange.Kind, _ job: FreightOffer) -> Bool {
         switch kind {
         case .termsChanged(let from, _): from.id == job.id
-        case .jobWithdrawn(let name), .jobLapsed(let name), .jobReleased(let name): name == job.lane.name
+        case .jobWithdrawn(let name), .jobReleased(let name): name == job.lane.name
         default: false
         }
     }
@@ -236,7 +236,7 @@ public extension GameState {
                 // re-posting still open when the stop leaves.
                 let work = posted.filter { $0.lane.id == job.lane.id && $0.origin == job.origin
                     && $0.destination == job.destination && $0.commodity == job.commodity && $0.quantity == job.quantity }
-                let same = work.first { $0.id == job.id }
+                let same = work.first { $0.id == job.id && $0.isOpen(at: leaves) }
                     ?? work.filter { $0.isOpen(at: leaves) }
                         .min { abs($0.postedAt.elapsedSeconds - job.postedAt.elapsedSeconds)
                             < abs($1.postedAt.elapsedSeconds - job.postedAt.elapsedSeconds) }
