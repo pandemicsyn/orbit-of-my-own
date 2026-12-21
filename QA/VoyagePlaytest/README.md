@@ -36,6 +36,12 @@ mkdir -p ~/scratch/f63 && git -C ~/src/orbit-of-my-own archive f63d55d1b12589936
 printf 'state\nreload\nreopen 1\nsnap landed\n' > ~/scratch/landed.play
 ~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/f63 --fixture ~/scratch/pt/reload/fixture-in-flight \
   --out ~/scratch/pt/f63-landed ~/scratch/landed.play
+
+# Menus (menu.play) on the itinerary branch c817466:
+mkdir -p ~/scratch/c81 && git -C ~/src/orbit-of-my-own fetch origin voyage/itinerary-922346c
+git -C ~/src/orbit-of-my-own archive c8174669e82ea3bf371a899e22cc8dccfcddad60 | tar -x -C ~/scratch/c81
+~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/c81 --out ~/scratch/pt/menu \
+  ~/scratch/QA/VoyagePlaytest/menu.play
 ```
 
 `$WORK` below is `$(getconf DARWIN_USER_TEMP_DIR)OrbitVoyagePlaytest`, one per user (normally
@@ -212,17 +218,19 @@ One action per line. Blank lines and lines starting with `#` are ignored.
 
 | Action | Meaning |
 | --- | --- |
-| `press QUERY` | Accessibility press on the first matching control (falls back to a click at its centre); fails on a disabled or covered match |
-| `tap QUERY` | Synthesized mouse click at the centre of the match; fails on a disabled or covered match |
-| `click X Y [in QUERY]` | Click at fractions (0–1) or points (>1) of the window, or of a matched element |
+| `press QUERY` | Accessibility press on the first matching control (falls back to a click at its centre); fails on a disabled or covered match, and on a menu control (use `menu`) |
+| `tap QUERY` | Synthesized mouse click at the centre of the match; fails on a disabled or covered match, and on a menu control |
+| `click X Y [in QUERY]` | Click at fractions (0–1) or points (>1) of the window, or of a matched element; fails on a menu control or pop-up picker |
+| `menu QUERY` | List the items of a menu control (SwiftUI `Menu`): title, `#identifier`, `disabled`, `(submenu)`. [Menus](#menus) |
+| `menu QUERY -> ITEM` | Choose the one item whose identifier is `#ITEM-ID` or whose title is exactly `ITEM`, running its own action; fails, listing the items, on none or several matches, and on a disabled item or submenu |
 | `waitfor QUERY` | Wait until a match is visible (`timeout`, default 10 s) |
 | `expect QUERY` / `absent QUERY` | Record a failure (and continue) if the match is missing / present |
 | `scroll DY [at X Y \| in QUERY]` | Scroll the innermost vertically scrollable view under the point; positive DY reveals lower content; fails if it cannot move |
 | `increment [N] QUERY` / `decrement [N] QUERY` | Accessibility increment/decrement (steppers, sliders) |
-| `key SPEC` | e.g. `key cmd+2`, `key cmd+shift+c`, `key escape`, `key return`, `key tab`, arrows, `space`, `delete`. Shortcuts handled by views only; app menu items (⌥⌘K Captains…) are not reachable |
+| `key SPEC` | e.g. `key cmd+2`, `key cmd+shift+c`, `key escape`, `key return`, `key tab`, arrows, `space`, `delete`. Shortcuts handled by views only; app menu items (⌥⌘K Captains…) are not reachable. Space, return and arrows (without ⌘ or ⌃) are refused while an AppKit menu control has keyboard focus; a focused SwiftUI picker without one is not detected |
 | `escape` | Same as `key escape` (closes panels via their cancel shortcut) |
 | `back` | Press the visible `Back to …` key, or a `Close …` key |
-| `type TEXT` | Type characters into the focused field |
+| `type TEXT` | Type characters into the focused field (text with a space is refused while an AppKit menu control has focus) |
 | `snap NAME` | Screenshot + visible controls (role, id, label, value, frame, enabled, selected, range) + state |
 | `controls [FILTER]` | Write the visible control list to the log |
 | `state` | Write a one-line state summary to the log |
@@ -243,6 +251,52 @@ buttons and refuse disabled matches. "Visible" means inside the window: rows scr
 of an inner list but still inside the window frame are listed too. Use `controls` or a snapshot's `.controls.txt` to find ids,
 for example `#dock.jobs`, `#dock.cabin`, `#dock.plan`, `#orders.open`, `#job.load`,
 `#job.plan`, `#flight.depart`, `#cabin.review`, `#cabin.confirm`, `#cabin.party.N`.
+
+## Menus
+
+Pressing or clicking a SwiftUI `Menu` starts AppKit's modal menu-tracking loop, which never
+returns without a real mouse, so the run would block until the watchdog. `press`, `tap`,
+`click` and `key` therefore refuse menu controls, and `menu` reaches their items instead,
+without ever showing the menu:
+
+1. The element must sit on an AppKit `NSPopUpButton` in the harness window's own view tree:
+   hit-testing the element's centre must find the button whose cell (or itself) is that
+   accessibility element. A covered or scrolled-out control fails ("no menu control at the
+   centre"); scroll or resize first.
+2. The harness calls the menu delegate's public `menuWillOpen(_:)`, as AppKit does before it
+   shows a menu. SwiftUI then builds the real items on its next view update; the harness runs
+   layout passes on its own hosting view until visible items appear, up to `timeout`.
+3. It lists the items, or picks exactly one by `#identifier` (the view's
+   `accessibilityIdentifier`) or exact title, calls `menuDidClose(_:)`, and runs the item's
+   own action with `NSMenu.performActionForItem(at:)`. A pull-down's title item is skipped. The game state changes only through
+   that action, as when a player chooses the item.
+
+`menu` reaches controls in the main window only, not inside sheets (it fails with "no menu
+control at the centre" or "has no AppKit menu control at its centre"). If closing the menu rebuilds it, the chosen item must still be there,
+or nothing is chosen.
+
+Everything happens inside the test host process: no menu window, no global or synthetic
+system events, no Accessibility permission, no other application. Failures are steps like any
+other: no match or several matches (with the item list), a disabled item or submenu, a
+disabled control, no items within `timeout`, an empty `-> ITEM`.
+
+`menu.play` exercises this on itinerary builds (c817466): load the Vesta coolant job (a new
+captain has no plan; loading it drafts one), `#dock.plan`, insert Mars before Vesta by title,
+extend to Titan by identifier, then at 1140×1100 add the Mars → Vesta passenger from
+`#plan.stop.2.work` and see `#plan.stop.2.disembark` appear:
+
+| Step | Observed (c817466) |
+| --- | --- |
+| `menu #plan.insert.1` | 7 items, `"Mercury" #plan.insert.1.station.mercury-helios-forge` … Neptune |
+| `menu #plan.insert.1 -> Mars` | Mars becomes stop 1, Vesta stop 2 |
+| `menu #plan.extend -> #plan.extend.station.titan-stillwater` | Titan becomes stop 3 |
+| `menu #plan.stop.2.work` | `"1 passenger → Vesta · 989 cr net" #plan.stop.2.work.cabin` |
+| `menu #plan.stop.2.work -> #plan.stop.2.work.cabin` | Tess Lin, Signs later, boards at Mars, leaves at Vesta |
+| `press #plan.insert.1` | refused at once: "opens a menu; use `menu #plan.insert.1`" |
+| `menu #plan.insert.1 -> Pluto` | fails, listing the 7 items |
+
+At 1140×780 the plan's work menus sit under the fixed footer (the plan's scroll view has only
+a few points of travel), so `menu.play` resizes first.
 
 ## Baseline evidence (922346c)
 
@@ -277,6 +331,14 @@ for example `#dock.jobs`, `#dock.cabin`, `#dock.plan`, `#orders.open`, `#job.loa
   "Cancel pending orders?") are walked and snapshotted from the attached sheet window, and
   keys go to it, but `tap`/`click` only reach the main window. Use `press` inside sheets.
   This path is not exercised by `baseline.play`.
+- `menu` needs an AppKit pop-up button behind the control, as SwiftUI `Menu` with
+  `.menuStyle(.borderlessButton)` has. SwiftUI pickers shown as pop-ups (role `PopUpButton`, for
+  example `#plan.stop.N.wait`) and button-style menus (`.menuStyle(.button)`, role `MenuButton`,
+  for example `#dock.cargo` in the expanded dock) are drawn without one and build their menu
+  only when shown, so `menu` cannot choose from them ("has no AppKit menu control at its
+  centre"). `press`, `tap` and `click` refuse them by role, because they open a blocking menu
+  (for pickers, a moment after the press returns). Submenus are listed but cannot be chosen. Menu items are never highlighted,
+  so `menu(_:willHighlightItem:)` hover effects are not exercised.
 - `scroll` moves the `NSScrollView` under the point directly and fails when there is none, so
   wheel-specific handlers and momentum are not exercised.
 - Navigation state (selected tab, drafts) lives in SwiftUI `@State` and is not in

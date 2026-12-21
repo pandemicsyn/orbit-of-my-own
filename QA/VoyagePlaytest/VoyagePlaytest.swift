@@ -503,14 +503,18 @@ private final class PlaytestSession {
         case "press":
             let found = try find(rest, controlsFirst: true)
             guard found.enabled else { return fail("\(found.describe) is disabled or covered") }
+            // Opening a menu runs AppKit's modal tracking loop, which would block the run.
+            if let refusal = menuRefusal(found, query: rest) { return fail(refusal) }
             var pressed = found.node.accessibilityPerformPress?() ?? false
-            if !pressed, found.frame.width > 0 { click(at: found.center); pressed = true; note("  press fell back to a click") }
+            if !pressed, found.frame.width > 0 { try refuseMenu(at: found.center); click(at: found.center); pressed = true; note("  press fell back to a click") }
             note("  pressed \(found.describe)")
             await pause(settle)
             return pressed || fail("could not press \(rest)")
         case "tap":
             let found = try find(rest, controlsFirst: true)
             guard found.enabled else { return fail("\(found.describe) is disabled or covered") }
+            if let refusal = menuRefusal(found, query: rest) { return fail(refusal) }
+            try refuseMenu(at: found.center)
             click(at: found.center)
             note("  clicked centre of \(found.describe)")
             await pause(settle)
@@ -558,12 +562,17 @@ private final class PlaytestSession {
             await pause(settle)
             return pressed || fail("could not press \(found.describe)")
         case "type":
+            if rest.contains(" "), menuHasFocus() {
+                return fail("a menu control has keyboard focus and a space would open it; use `menu QUERY`")
+            }
             for character in rest { send(keyCode: 0, characters: String(character), modifiers: []) }
             await pause(settle)
         case "snap", "snapshot":
             await snapshot(rest.isEmpty ? "snap" : rest)
         case "controls", "dump":
             note(controlList(filter: rest.isEmpty ? nil : rest))
+        case "menu":
+            try await chooseFromMenu(rest)
         case "state":
             note(stateSummary())
         case "reload":
@@ -714,6 +723,150 @@ private final class PlaytestSession {
                                                 width: inHost.width, height: inHost.height)
     }
 
+    // MARK: Menus
+
+    /// The AppKit pop-up button behind a SwiftUI `Menu` (or menu-style picker) element,
+    /// found by hit-testing this window's own view tree at the element's centre.
+    private func menuButton(for element: Element) -> NSPopUpButton? {
+        guard element.frame.width > 0, element.frame.height > 0,
+              let button = popUpButton(at: element.center) else { return nil }
+        // The control under the point must be this element itself, not a neighbour.
+        let node = unsafeBitCast(element.node, to: NSObject.self)
+        return node === button || node === button.cell ? button : nil
+    }
+
+    private func popUpButton(at topLeft: CGPoint) -> NSPopUpButton? {
+        guard let hit = window.contentView?.hitTest(windowPoint(topLeft)) else { return nil }
+        var view: NSView? = hit
+        for _ in 0..<5 {
+            guard let current = view, current !== host else { return nil }
+            if let button = current as? NSPopUpButton { return button }
+            view = current.superview
+        }
+        return nil
+    }
+
+    /// Pressing or clicking a menu control starts AppKit's modal menu loop (for SwiftUI pickers
+    /// a moment later), which would block the run until the watchdog: refuse, and say why.
+    private func menuRefusal(_ element: Element, query: String) -> String? {
+        if menuButton(for: element) != nil {
+            return "\(element.describe) opens a menu; use `menu \(query)` to list or choose its items"
+        }
+        if ["MenuButton", "PopUpButton"].contains(element.role) {
+            return "\(element.describe) opens a menu that has no AppKit menu before it is shown (e.g. a SwiftUI picker); the harness cannot choose from it"
+        }
+        return nil
+    }
+
+    /// Clicks never land on a menu control: AppKit would start its modal menu loop. That covers
+    /// AppKit pop-up buttons and SwiftUI menus and pickers drawn without one (by their role).
+    private func refuseMenu(at topLeft: CGPoint) throws {
+        if popUpButton(at: topLeft) != nil { throw PlaytestError("that point is a menu control; use `menu QUERY` to list or choose its items") }
+        if let control = elements().first(where: { $0.enabled && ["MenuButton", "PopUpButton"].contains($0.role) && $0.frame.contains(topLeft) }) {
+            throw PlaytestError("that point is on \(control.describe), which opens a menu; use `menu QUERY` for AppKit menus")
+        }
+    }
+
+    /// True when an AppKit pop-up button has keyboard focus, so space, return or arrows would open its menu.
+    private func menuHasFocus() -> Bool {
+        var responder = (window.attachedSheet ?? window).firstResponder as? NSView
+        for _ in 0..<5 {
+            guard let view = responder else { return false }
+            if view is NSPopUpButton { return true }
+            responder = view.superview
+        }
+        return false
+    }
+
+    /// `menu QUERY` lists the items of a menu control; `menu QUERY -> ITEM` chooses one,
+    /// where ITEM is `#identifier` or an exact item title. The menu is never shown and no
+    /// tracking loop runs: the harness tells the menu's own delegate that it will open
+    /// (`menuWillOpen`, as AppKit does before showing it) so SwiftUI builds the real items,
+    /// closes it again (`menuDidClose`), and then asks the menu to perform the chosen
+    /// item's own action (`NSMenu.performActionForItem(at:)`), all inside this process.
+    private func chooseFromMenu(_ rest: String) async throws {
+        let parts = (" " + rest + " ").components(separatedBy: " -> ").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard (1...2).contains(parts.count), !parts[0].isEmpty else {
+            throw PlaytestError("menu needs QUERY or QUERY -> ITEM")
+        }
+        let query = parts[0]
+        let wanted = parts.count == 2 ? parts[1] : nil
+        if let wanted, wanted.isEmpty { throw PlaytestError("menu QUERY -> ITEM needs an item") }
+        let found = try find(query, controlsFirst: true)
+        guard found.enabled else { throw PlaytestError("\(found.describe) is disabled or covered") }
+        guard let button = menuButton(for: found), let menu = button.menu,
+              button.window === window, button.isDescendant(of: host) else {
+            if ["MenuButton", "PopUpButton"].contains(found.role), popUpButton(at: found.center) == nil {
+                throw PlaytestError("\(found.describe) has no AppKit menu control at its centre (a SwiftUI picker or button-style menu has none, and `menu` cannot reach sheets; or it is covered or scrolled out of view: scroll first)")
+            }
+            throw PlaytestError("no menu control at the centre of \(found.describe) (not a menu, or covered or scrolled out of view: scroll first)")
+        }
+        guard !button.isHiddenOrHasHiddenAncestor, button.isEnabled else {
+            throw PlaytestError("\(found.describe) is hidden or disabled")
+        }
+        let delegate = menu.delegate
+        // The public NSMenuDelegate call AppKit makes before showing a menu: SwiftUI fills the menu on its
+        // next view update. A layout pass of our own hosting view lets that update run while the window is
+        // off screen. Wait, bounded by `timeout`; no menu is shown and nothing tracks the mouse.
+        // A pull-down button's first item is its title and is never shown in the menu.
+        let first = button.pullsDown ? 1 : 0
+        func visible() -> [(offset: Int, element: NSMenuItem)] {
+            Array(menu.items.enumerated().filter { $0.offset >= first && !$0.element.isHidden && !$0.element.isSeparatorItem }.prefix(200))
+        }
+        // Items left from an earlier open must not be used before SwiftUI refreshes them:
+        // then keep updating for a short while (or until the items change) before reading.
+        let earlier = visible().map { ObjectIdentifier($0.element) }
+        delegate?.menuNeedsUpdate?(menu)
+        delegate?.menuWillOpen?(menu)
+        let deadline = Date().addingTimeInterval(timeout)
+        let refreshed = Date().addingTimeInterval(earlier.isEmpty ? 0 : 0.3)
+        repeat {
+            host.needsLayout = true
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            await pause(0.05)
+        } while (visible().isEmpty || (Date() < refreshed && visible().map { ObjectIdentifier($0.element) } == earlier))
+            && Date() < deadline && !Task.isCancelled
+        let items = visible()
+        func describe(_ item: NSMenuItem) -> String {
+            let id = item.accessibilityIdentifier()
+            return "\"\(item.title)\"" + (id.isEmpty ? "" : " #\(id)") + (item.isEnabled ? "" : " disabled")
+                + (item.hasSubmenu ? " (submenu)" : "")
+        }
+        guard !items.isEmpty else {
+            delegate?.menuDidClose?(menu)
+            throw PlaytestError("\(found.describe) has no items after \(timeout)s (\(menu.items.count) hidden, separators or title)")
+        }
+        guard let wanted else {
+            delegate?.menuDidClose?(menu)
+            note("  menu \(found.describe): \(items.count) item(s)")
+            for (_, item) in items { note("    " + describe(item)) }
+            await pause(settle)
+            return
+        }
+        let matches = items.filter { _, item in
+            wanted.hasPrefix("#") ? item.accessibilityIdentifier() == String(wanted.dropFirst()) : item.title == wanted
+        }
+        guard matches.count == 1, let (index, item) = matches.first else {
+            delegate?.menuDidClose?(menu)
+            let list = items.map { describe($0.element) }.joined(separator: ", ")
+            throw PlaytestError("\(matches.isEmpty ? "no" : "\(matches.count)") items match '\(wanted)' in \(found.describe); items: \(list)")
+        }
+        guard item.isEnabled, !item.hasSubmenu, item.action != nil else {
+            delegate?.menuDidClose?(menu)
+            throw PlaytestError("\(describe(item)) cannot be chosen (disabled, a submenu, or no action)")
+        }
+        delegate?.menuDidClose?(menu)
+        // Closing may let SwiftUI rebuild the menu: act only on the same item, wherever it is now.
+        let current = menu.index(of: item)
+        guard current >= 0, current < menu.numberOfItems, menu.items[current] === item, item.isEnabled else {
+            throw PlaytestError("\(describe(item)) changed when the menu closed (index \(index)); nothing was chosen")
+        }
+        menu.performActionForItem(at: current)
+        note("  chose \(describe(item)) from \(found.describe)")
+        await pause(settle)
+    }
+
     // MARK: Events
 
     private func windowPoint(_ topLeft: CGPoint) -> NSPoint {
@@ -745,6 +898,7 @@ private final class PlaytestSession {
             v <= 1 ? origin + CGFloat(v) * length : origin + CGFloat(v)
         }
         let point = CGPoint(x: axis(numbers[0], area.minX, area.width), y: axis(numbers[1], area.minY, area.height))
+        try refuseMenu(at: point)
         click(at: point)
         note("  clicked \(Int(point.x)),\(Int(point.y))")
     }
@@ -814,6 +968,11 @@ private final class PlaytestSession {
             throw PlaytestError("unknown key '\(name)'")
         }
         let (code, characters) = entry
+        // A focused menu control opens its modal menu on space, return or arrows.
+        if ["space", "return", "enter", "up", "down", "left", "right", " "].contains(name),
+           flags.isDisjoint(with: [.command, .control]), menuHasFocus() {
+            throw PlaytestError("a menu control has keyboard focus and `key \(spec)` would open it; use `menu QUERY` to list or choose its items")
+        }
         send(keyCode: code, characters: characters, modifiers: flags)
     }
 
