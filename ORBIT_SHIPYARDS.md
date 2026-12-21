@@ -128,30 +128,30 @@ The career survey starts three Dockworkers on seeds 1, 31 and 999. Each earns a 
 
 ### Trading up to a Gantry
 
-These are medians for the nine-port network with a 1,000,000 cr Gantry. All captains bought their first Mule on paid trip 25. Compare each column independently. The final column uses each captain's actual total.
+These are beta 23 medians for the nine-port network with a 1,000,000 cr Gantry and [live freight rates](ECONOMY_PLAN.md#competing-for-public-freight). Captains bought the Mule on paid trip 25 or 26. Each column is a separate median. The final column uses each captain’s actual total.
 
 | Medium purchased | Trips in Mule | Trips in medium | Medium net per flight day | Total trips to Gantry |
 | --- | ---: | ---: | ---: | ---: |
-| Original market, new Caravel | 48 | 230 | 41.79 cr | 303 |
-| Original market, used Caravel | 41 | 227 | 41.19 cr | 292 |
-| New Reach | 48 | 226 | 43.00 cr | 299 |
-| Retired Caravel | 33 | 235 | 38.64 cr | 293 |
-| Fitted lease return | 33 | 274 | 19.73 cr | 332 |
+| Original market, new Caravel | 53 | 202 | 39.02 cr | 281 |
+| Original market, used Caravel | 46 | 208 | 37.81 cr | 279 |
+| New Reach | 55 | 197 | 41.39 cr | 277 |
+| Retired Caravel | 37 | 216 | 39.17 cr | 279 |
+| Fitted lease return | 37 | 256 | 26.58 cr | 322 |
 
-Buying the retired Caravel saved 15 trips on the way to the medium compared with buying new in the original market. The gap narrowed to ten trips at the Gantry. The lease captains kept the supplied builder system. Their medium stage took 269–278 paid trips, and the median captain needed 29 more trips overall than a new Caravel buyer. Compare the system, condition and repair estimate against the work you plan to fly. All 15 careers purchased the Gantry with the required reserve. Posted work and seat demand matched across all five branches for each seed. This is a small sample of one trading strategy.
+In these three worlds, the median buyer of a retired Caravel left the Mule 16 flights sooner than a new Caravel buyer. By the time they bought the Gantry, the difference was down to two flights. Lease captains kept the supplied builder system. Their medium stage took 196–259 paid trips, with a median of 41 more trips overall than buying a new Caravel. Compare the equipment, condition and repair estimate with the work you plan to fly. All 15 captains purchased the Gantry with the required reserve. Posted work and seat demand matched across the five branches for each seed.
 
 The extended [network tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/HullNetworkTests.swift) cover all 15 factory ships, the Reach and Vesper. [Emergency recovery](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/RecoveryNetworkTests.swift) checks a captain with an empty tank and wallet at every station across dealer exits, closures and launches. The [design tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/ShipMarketTests.swift) exercise all factory class definitions with a synthetic drawing fixture. Each real release still needs its own visual review.
 
 ### A new maker and a failing one
 
-The `--builders` survey starts **Under My Own Name** on seeds 1, 31 and 999. The same strategy buys a small ship and then trades toward a Caravel, keeping at least 8,000 cr to operate. It installs both parts as soon as the budget, fittings and route permit. Every captain made the first purchase on paid trip 26. Each column gives the median of three careers.
+The `--builders` survey starts **Under My Own Name** on seeds 1, 31 and 999. The same strategy buys a small ship and then trades toward a Caravel, keeping at least 8,000 cr to operate. It installs both parts as soon as the budget, fittings and route permit. Captains bought their first ship on paid trip 25 or 26. Each column gives the median of three careers.
 
 | First ship → Caravel | More paid trips | Trips with both parts | Net per flight day | Service spent | Caravel price | Cash left |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Swift → new | 116 | 114 | 73.60 cr | 7,288 | 128,000 | 8,852 |
-| Vesper → new | 118 | 116 | 71.33 cr | 7,311 | 128,000 | 8,840 |
-| Mule → new | 54 | 52 | 25.42 cr | 1,038 | 128,000 | 8,679 |
-| Mule → used | 51 | 49 | 25.28 cr | 1,038 | 114,524 | 14,267 |
-| Mule → used after closure | 41 | 39 | 26.00 cr | 1,194 | 99,060 | 9,095 |
+| Swift → new | 79 | 78 | 81.06 cr | 3,114 | 142,000 | 9,788 |
+| Vesper → new | 77 | 75 | 70.25 cr | 3,181 | 142,000 | 8,986 |
+| Mule → new | 56 | 55 | 24.88 cr | 1,038 | 142,000 | 12,681 |
+| Mule → used | 50 | 49 | 25.72 cr | 1,038 | 127,176 | 13,807 |
+| Mule → used after closure | 45 | 44 | 25.04 cr | 1,194 | 110,084 | 9,850 |
 
-The faster packets earned more per flight day and took more trips. All three closure careers bought after Meridian’s final sale. Their median service bill rose by 156 cr, while a used medium became affordable ten trips earlier. The withdrawal did not change published work or passenger demand at the same Earth–Luna snapshot. These are small matched samples. Real results depend on which jobs the captain takes, how long they wait and which used listings they find.
+The faster packets earned more per flight day and took more trips. All three closure careers bought after Meridian’s final sale. Their median service bill rose by 156 cr, while a used medium became affordable five trips earlier. The withdrawal did not change published work or passenger demand at the same Earth–Luna snapshot. These are small matched samples. Real results depend on which jobs the captain takes, how long they wait and which used listings they find.

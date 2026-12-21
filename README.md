@@ -84,6 +84,11 @@ to fly a regular line or choose a profitable load at each stop. Set the work,
 clock, spending limit, minimum profit and reserve cash. Your captain can keep
 trading while you’re away. A failed sale leaves the cargo aboard.
 
+Repeated deliveries can fill a buyer’s warehouse and draw competing haulers.
+Check [why the pay changed](ECONOMY_PLAN.md#competing-for-public-freight)
+in **Jobs**. Open routing can take you farther afield as the rates change.
+Choose two ports to keep working the same circuit.
+
 The game saves as you play. Use **Save now** (⌘S) to take an extra checkpoint
 or **Pause** (⌘P) to freeze time, even while away. On Mac, close the game
 window and follow the flight from the [menu bar](MENU_BAR.md).

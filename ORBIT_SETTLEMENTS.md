@@ -62,21 +62,24 @@ The [survey](Packages/SpaceTraderKit/Sources/EconomyReport/SettlementSurvey.swif
 
 | World | History | Funded jobs | Net cr per flight day | Seats to Ceres | Seats to Mars | Paid trips to Mule | Days to Mule |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 31 | Imports | 88.1 | 21.00 | 25.2 | 23.1 | 25 | 1,216 |
-| 31 | Lantern | 89.9 | 21.07 | 35.5 | 23.1 | 26 | 2,628 |
-| 31 | Needle Hall | 90.1 | 21.37 | 25.2 | 32.7 | 26 | 3,224 |
-| 812 | Imports | 89.1 | 21.24 | 27.3 | 23.2 | 25 | 1,216 |
-| 812 | Lantern | 90.9 | 21.28 | 36.6 | 23.2 | 26 | 2,628 |
-| 812 | Needle Hall | 91.1 | 21.60 | 27.7 | 33.1 | 25 | 3,020 |
-| 1 | Imports | 88.6 | 21.52 | 26.6 | 22.6 | 25 | 1,216 |
-| 1 | Lantern | 90.3 | 21.63 | 36.2 | 22.2 | 26 | 2,609 |
-| 1 | Needle Hall | 90.6 | 21.89 | 26.6 | 32.6 | 26 | 3,224 |
+| 31 | Imports | 129.4 | 21.22 | 22.3 | 22.7 | 25 | 1,639 |
+| 31 | Lantern | 131.4 | 21.29 | 31.0 | 22.7 | 25 | 2,908 |
+| 31 | Needle Hall | 131.3 | 21.51 | 22.3 | 32.7 | 25 | 3,206 |
+| 812 | Imports | 130.0 | 21.40 | 23.3 | 22.5 | 25 | 1,659 |
+| 812 | Lantern | 131.9 | 21.46 | 32.0 | 22.5 | 27 | 2,700 |
+| 812 | Needle Hall | 132.0 | 21.70 | 23.3 | 33.1 | 25 | 3,450 |
+| 1 | Imports | 129.5 | 21.58 | 22.5 | 22.6 | 25 | 1,824 |
+| 1 | Lantern | 131.4 | 21.62 | 31.8 | 22.6 | 25 | 2,765 |
+| 1 | Needle Hall | 131.5 | 21.87 | 22.5 | 32.6 | 25 | 3,378 |
 
-Jobs and seats are means from 21 snapshots, 25 years apart. Jobs cover all public boards. Seats include the next shift. Net measures the best profitable, affordable single load for each starter with a full tank and 1,600 cr, averaged over eligible visits. Setup crews wait between qualifying years. That explains why a similar number of paid trips can take much longer. Players can earn during those gaps.
+Each history covers 21 snapshots, 25 years apart. Jobs and seats are averages across the public boards, including the next passenger shift. The report compares each starter’s best affordable, profitable single load at each port with a full tank and 1,600 cr. The rate is the mean net per flight day for the checks that found one. The crews in the setup runs wait between qualifying years. A player can keep trading during those gaps.
 
-- In world 31 the final Ceres machinery stock rose from 37 to 78 with Lantern. With Needle Hall, Mars ore fell from 110 to 62. The largest passenger gains followed the new jobs. All three histories stayed distinct in every world.
-- In each history, 419 of 441 starter checks found immediate profitable work. Of 441 checks, 432 could depart immediately. The remaining nine had a free departure window within 66 days. Every zero-cash, zero-fuel check found sponsorship. Every starter at every port found work during the sample.
-- At annual observations, quoted bids ranged from 0.53 to 1.74 times local base price. Ceres food ran out at two consecutive annual observations during migration in the Lantern runs, then recovered. Annual observations can miss shorter outages. The canteen order gives captains a paid response.
-- One leap matched 500 yearly advances exactly for all nine runs. The largest sampled save was 86,891 bytes. On the development Mac, the release-mode single leaps took 111–228 ms. That measures simulation time on this machine. The normal [offline limits](CORE_LOOP_SPEC.md) still apply.
+- In world 31, Lantern raised final Ceres machinery stock from 37 to 78. Needle Hall reduced Mars ore from 110 to 62. The largest passenger gains followed the new jobs. All three histories stayed distinct in every world.
+- In each history, 545 of 567 starter checks found immediate profitable work. Of the 567 checks, 558 could depart immediately. The remaining nine had a free departure window within 66 days. Every zero-cash, zero-fuel check found sponsorship. Every starter at every port found work during the sample.
+- Bids ranged from 0.53 to 1.74 times the local base price. The longest shortage was food at Ceres, missing from two consecutive yearly observations in two Lantern runs. The canteen order gives captains a paid response. Annual samples can miss shorter outages.
+- At every one of the 501 observations, four factory inputs lacked a whole unit for sale while the plants could still run. Mars was bidding for silicon wafers, Callisto for methane, Titan for helium and Neptune for polymer film. These are delivery opportunities. Check the [supply chain](ECONOMY_PLAN.md#reading-the-supply-chain) for a source.
+- One leap matched 500 yearly advances exactly in all nine runs. The largest sampled save was 97,323 bytes. On the development Mac a single leap took 265–339 ms in the release build. The usual [offline limits](CORE_LOOP_SPEC.md) still apply.
+
+**How the drought check works.** Five dry samples since a port last had a whole unit for sale fail the survey. A year in the **Plant-fed years** column pauses the count. It takes a restock to reset it. The port must have no local producer of that good, be bidding for it and have another port offering whole units. A local factory must also be able to use some at the next midnight without running short of space for its output. The [survey tests](Packages/SpaceTraderKit/Tests/EconomyReportTests/PlantIntakeTests.swift) cover an idle plant, blocked output, a missing second ingredient, local production and a lost supplier.
 
 Run the [survey and eleven playable checkpoints](BUILDING.md#workshop-playtest) after changing shift rates, trade, the event calendar or transport. The [economy report](ECONOMY_PLAN.md#verification-and-balance) also flies every standing contract. The [settlement tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/SettlementTests.swift) exercise competition, recovery, construction, offline settlement and damaged saves.

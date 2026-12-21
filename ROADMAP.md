@@ -53,6 +53,8 @@ The captain should be able to build that trip a piece at a time. A draft records
 
 ### P2 · Give the captain reasons to explore
 
+**Competing for freight.** The [public freight market](ECONOMY_PLAN.md#competing-for-public-freight) tracks deliveries to each buyer and traffic between ports. The new rates sent 64 of 72 open-routing captains beyond Ceres and Vesta within 12 flights, up from 16. All 864 flights completed. The longer journeys earned more per trip and less per day on average. A fixed line still serves only the ports the captain selected.
+
 6. **Economic diversity and route competition.** Keep a reliable starter circuit. Make changing local demand, competing freight, repeat supply, shortages and temporary opportunities create credible alternatives. Show the captain why a different market is worth visiting. Use data-driven rules that work for new goods and ports. Protect agreed payments and explicit two-port lines. Keep trade profitable across ship roles and respect the [long-term progression curve](SHIP_PROGRESSION.md).
 
 **Baseline and playtest gate.** In beta 22, 56 of 72 unrestricted 12-trip runs stayed entirely between Ceres and Vesta. That included 24 of 24 optimizing per day, 20 of 24 on Mix and 12 of 24 optimizing per trip. Repeat all six backgrounds with seeds 1, 17, 31 and 104 at each priority. Start at Ceres, sell the opening cargo and use mixed work on the starter hull with the standard limits. Compare unique destinations, routes, completion, profit, time and progression. Check longer careers and specialists separately. A new corridor that dominates every run would reproduce the problem.

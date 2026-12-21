@@ -15,7 +15,7 @@ A full hold can still earn a fare. In a Pipit starting at Ceres, check **Jobs** 
 
 You can plan up to six stops. Use **Insert a stop** to call somewhere on the way or **Continue after** to extend the route. Review any changes to work at the next port when you move or remove a stop.
 
-The proposed route can change. A signed delivery stays with its hull, with its original rate, including any [market adjustment](ECONOMY_PLAN.md#competing-for-public-freight), and deadline. Only the buyer's payment counts toward later market rates; a stop on the way counts for nothing. The receiving warehouse holds space for it. Nothing about opening a chart or selecting a different port turns protected goods into stock for sale.
+You can change the route after signing. The job stays with its ship and keeps its deadline and original rate, including any [market adjustment](ECONOMY_PLAN.md#competing-for-public-freight). Only the final delivery affects future rates. The buyer reserves warehouse space for it. Visiting another port or previewing a different flight keeps the freight protected.
 
 ## Ceres to Vesta with a stop at Mars
 
@@ -31,6 +31,12 @@ The proposed route can change. A signed delivery stays with its hull, with its o
 Suppose you want to carry six bearing sets back from Vesta in the same Pipit. With the spare machinery still aboard, the hold is full again. A traveler with a checked bag needs one more unit of space. You can sell the machine at Vesta, wait for a traveler with a carry-on or skip the fare. Compare the sale price, the extra time and the fuel before choosing.
 
 Choosing **Next shift** adds a proposed boarding time. If you want the quoted fare, approve that departure before the booking closes. Just waiting at the dock can let the party leave.
+
+### What will the next job pay?
+
+Delivering water to Vesta can attract rival haulers to the Ceres–Vesta route, even if you stopped at Mars. On world 31 the return job **Lantern winch sets** offered 1,316 cr for six bearing sets, down from 1,430 cr. The 310 cr priority bonus brought the payment to 1,626 cr. The passenger fare appeared separately.
+
+The return quote already accounts for your planned delivery. A new event can still change a future posting. If the job changes before you sign it, check the new terms before giving more orders. The delivery you signed at Ceres keeps its agreed rate.
 
 ## Reading the receipt
 
@@ -60,7 +66,9 @@ On a manual flight, you make the sale yourself at the berth. For approved orders
 
 A planned sale belongs to its port. If you offer six water to Ceres and then pick up a passenger for Mars, choose to stop at Mars first. The water stays aboard at Mars. Check the Ceres bid again if you changed the arrival date.
 
-**On arrival**, check the current bid. Change the quantities to compare return loads. Previewing a sale leaves the cargo and wallet untouched. Confirm the quantities you want to sell. The unsold units keep their original cost.
+**On arrival**, check the current bid. On a manual flight, a planned sale below cost starts unselected. At Mars, for example, you might get 162 cr for a machine that cost 389 cr. Select it to see the 227 cr loss and compare what you could earn by freeing that space. You can still keep the machine. Only confirming the sale changes the wallet. Unsold units keep their original cost.
+
+If you want to split one good between two buyers, add both stops and set the quantities and minimums at each. Choosing a second quote for the same good asks which sale to keep.
 
 If the warehouse offers less than you authorized, the spare goods stay aboard. In **Orders**, choose **Open the arrival in Ledger**. You’ll see the current bid before deciding what to sell. Check for passengers on the next leg before keeping a large item. An unsold machine can take the last space needed for their bags.
 
