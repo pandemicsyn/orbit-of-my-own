@@ -39,6 +39,9 @@ struct CabinFlightPanel: View {
                     if preview == nil, let review {
                         VoyagePlanPanel(store: store, review: review, compact: true)
                     }
+                    Text(planned == nil ? "Fuel and time only: this leg can’t be quoted on the plan."
+                         : "Each burn quotes this plan with only the burn changed.")
+                        .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
                     profiles
                         .portHint(preview == nil ? active.flatMap {
                             PortHint.reserve($0, fuel: store.state.player.boardedShip?.fuel ?? 0)
@@ -47,6 +50,10 @@ struct CabinFlightPanel: View {
                         let early = DeliveryMargin(arriving: arrival, by: booking.priorityBy)
                         let timely = arrival <= booking.priorityBy
                         VStack(spacing: 7) {
+                            if let planned, planned.net != nil {
+                                AccountLine("Fares on arrival", planned.fares.credits,
+                                            color: planned.fares > 0 ? PortPalette.good : PortPalette.warning)
+                            }
                             AccountLine("Base fares", booking.fare.credits)
                             AccountLine(timely ? "Connection bonus" : "Missed bonus",
                                         timely ? booking.bonus.netText : "0 of " + booking.bonus.credits,

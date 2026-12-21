@@ -359,7 +359,7 @@ private struct ProjectOperations: View {
         if market, let dock = request.dock {
             Button {
                 close()
-                let side: OrderSide = input && dock.ship.cargo[id, default: 0] > 0 ? .sell : .buy
+                let side: OrderSide = input && dock.ship.freeCargo[id, default: 0] > 0 ? .sell : .buy
                 dock.trade(MarketTicket(item: id, side: side))
             } label: { label }
             .buttonStyle(.console).accessibilityHint("Trade " + catalog.good(id))

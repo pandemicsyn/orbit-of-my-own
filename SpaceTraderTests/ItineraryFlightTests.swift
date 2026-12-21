@@ -125,6 +125,7 @@ struct ItineraryFlightTests {
 
         let (window, host) = openFlight(store)
         defer { window.close() }
+        #expect(host.fittingSize.width <= 1_141, "The empty chart still fits the smallest window")
         #expect(store.voyageDraft == nil && store.state.voyagePlans == cleared.voyagePlans, "Opening Flight saved nothing")
 
         let reopened = try career(repository: SavedCareer(repository.saved))
@@ -156,6 +157,10 @@ struct ItineraryFlightTests {
         #expect(!report.bids.contains { $0.basis.commodity == water }, "Signed water is never bid on")
         #expect(PaymentText.owed(job, now: store.state.currentTime).contains("base"))
 
+        // Cancelling at the berth still names what stays owed.
+        let docked = OrderDesk.cancelMessage(store.state, store.catalog)
+        #expect(docked.contains("6 × Water stays aboard, still owed at Vesta"), "\(docked)")
+
         // Picking Ceres on the chart asks first and keeps Vesta.
         let draft = try #require(store.voyageDraft)
         let detour = try #require(FlightDetour(to: ceres, from: draft, state: store.state, catalog: store.catalog))
@@ -171,6 +176,36 @@ struct ItineraryFlightTests {
         try #require(store.editVoyage { try FlightDetour.addOwed(to: &$0, state: store.state) }.wasAccepted)
         #expect(store.voyageDraft?.ports == [ceres, vesta])
         #expect(FlightDetour.unreached(store.state, plan: store.voyageDraft).isEmpty)
+
+        // Add back never silently costs the final stop's backup load.
+        var onlyCeres = try #require(store.voyageDraft)
+        _ = try onlyCeres.itinerary.remove(at: 1)
+        let backup = AlternateLoad(destination: vesta, purchase: PurchaseLimit(item: water, quantity: 1, unitCeiling: 40),
+                                   minimumProceeds: 0, minimumNet: 0)
+        try onlyCeres.itinerary.update(at: 0) { $0.response = .adaptive(backup) }
+        var restored = onlyCeres
+        try FlightDetour.addOwed(to: &restored, state: store.state)
+        #expect(restored.ports == [ceres, vesta])
+        let costs = FlightDetour.changes(from: onlyCeres, to: restored, catalog: store.catalog)
+        #expect(costs.contains { $0.contains("backup load to Vesta") }, "\(costs)")
+    }
+
+    /// With the plan cleared at Mars the signed water is still owed, shown
+    /// and repairable, and at the berth it can be given up, never sold.
+    @Test func signedFreightStaysOwedAndReleasableWithNoPlan() throws {
+        let store = try career()
+        let job = try layover(store)
+        let ship = try #require(store.state.player.activeShip)
+        let revision = try #require(store.state.voyagePlan(for: ship)?.revision)
+        try #require(store.send(.editVoyagePlan(nil, ship: ship, revision: revision)).wasAccepted)
+        #expect(store.voyageDraft == nil)
+        #expect(FlightDetour.unreached(store.state, plan: nil) == [vesta], "Flight offers Vesta to repair")
+        #expect(FlightDetour.owed(store.state, ship: ship).map(\.port) == [vesta])
+        let cash = store.state.player.credits
+        let lot = try #require(store.state.consignments.first { $0.offer == job })
+        try #require(store.send(.releaseFreight(lot.id, ship: ship)).wasAccepted)
+        let hull = try #require(store.state.player.boardedShip)
+        #expect(hull.consignments.isEmpty && hull.freeCargo[water] == 6 && store.state.player.credits == cash)
     }
 
     /// A short tank never blocks Fly or Approve: the plan buys its fuel.

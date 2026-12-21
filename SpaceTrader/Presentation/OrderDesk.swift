@@ -98,7 +98,16 @@ struct OrderDesk: View {
     /// later port rides on, stays owed there, and no order will carry it.
     static func cancelMessage(_ state: GameState, _ catalog: GameCatalog) -> String {
         guard let flight = state.activeJourney else {
-            return "The ship stays here. No more purchases or flights will be made."
+            var lines = ["The ship stays here. No more purchases or flights will be made."]
+            let ship = state.orders.active?.ship ?? state.player.activeShip
+            let held = state.consignments.filter { $0.ship == ship }
+            for (destination, lots) in Dictionary(grouping: held, by: \.destination).sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+                let units = lots.reduce(0) { $0 + $1.basis.quantity }
+                let goods = Set(lots.map { catalog.good($0.basis.commodity) }).sorted().joined(separator: ", ")
+                let due = lots.map(\.dueAt).min().map { " by " + GameTimeText.day($0) } ?? ""
+                lines.append("\(units) × \(goods) stays aboard, still owed at \(catalog.portName(destination))\(due). Cancelled orders won’t deliver it: plan that leg yourself.")
+            }
+            return lines.joined(separator: " ")
         }
         let port = catalog.portName(flight.destination)
         let held = state.consignments.filter { $0.ship == flight.ship }

@@ -644,7 +644,7 @@ extension GameState {
             try storeVoyagePlan(itinerary, ship: ship, catalog: catalog)
         } else {
             guard locked == 0 else {
-                throw CommandRejection(.invalidState, "Orders are flying this plan. Cancel them before clearing it.")
+                throw CommandRejection(.invalidState, "A leg of this plan is approved or in flight. Cancel the orders, or wait until it lands, before clearing it.")
             }
             if current != nil {
                 planCounter = try nextPlanRevision()
@@ -722,6 +722,11 @@ extension GameState {
         for stop in itinerary.stops.dropFirst(locked) {
             for job in [stop.offer].compactMap({ $0 }) + stop.through where taken.contains(Consignment.id(for: job)) {
                 throw CommandRejection(.offerUnavailable, "\(job.lane.name) is already signed or closed. Remove it from the plan.")
+            }
+            // A backup must clear its own costs, as the leg that flies it
+            // checks. Older saves with a negative floor still load.
+            if case .adaptive(let load)? = stop.response, load.minimumNet < 0 {
+                throw CommandRejection(.invalidQuantity, "A backup load’s minimum net can’t be below zero.")
             }
         }
     }

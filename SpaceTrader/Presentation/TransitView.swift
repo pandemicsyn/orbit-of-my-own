@@ -209,8 +209,15 @@ struct TransitView: View {
             } else if load.cargo.isEmpty {
                 Text("Empty transfer").font(.callout).foregroundStyle(PortPalette.secondaryInk)
             }
+            // Free cargo only: signed units are listed with their buyer.
+            let signed = store.state.consignments.filter { $0.ship == journey.ship }
+                .reduce(into: [CommodityID: Int]()) { $0[$1.basis.commodity, default: 0] += $1.basis.quantity }
             ForEach(load.cargo, id: \.commodity) { item in
-                row("\(item.quantity) × \(store.catalog.good(item.commodity))", "\(item.cost.credits) cost")
+                let free = item.quantity - min(item.quantity, signed[item.commodity, default: 0])
+                if free > 0 {
+                    row("\(free) × \(store.catalog.good(item.commodity))",
+                        "\((free == item.quantity ? item.cost : item.cost / item.quantity * free).credits) cost")
+                }
             }
             // Signed freight rides protected to its own buyer: paid here on
             // its signed terms, or carried on and still owed further on.
@@ -225,11 +232,13 @@ struct TransitView: View {
             ForEach(load.forecastSales.filter { $0.kind == .spot }, id: \.basis.commodity) { sale in
                 row("Spot est. · \(sale.basis.quantity) × \(store.catalog.good(sale.basis.commodity))", sale.proceeds.credits)
             }
-            if load.keepExtras == true {
-                Text("Keep \((load.quantity - load.forecastQuantity).itemCount) aboard at arrival.")
+            let signedUnits = min(load.quantity, signed.values.reduce(0, +))
+            let unsold = max(0, load.quantity - signedUnits - load.forecastQuantity)
+            if load.keepExtras == true, unsold > 0 {
+                Text("Keep \(unsold.itemCount) aboard at arrival.")
                     .font(.caption).foregroundStyle(PortPalette.instrumentBlue)
-            } else if load.quantity > load.forecastQuantity {
-                Text("\((load.quantity - load.forecastQuantity).itemCount) may remain unsold.")
+            } else if unsold > 0 {
+                Text("\(unsold.itemCount) may remain unsold.")
                     .font(.caption).foregroundStyle(PortPalette.warning)
             }
             AccountLine("Estimated net", load.forecastNet.netText, color: load.forecastNet.netColor)

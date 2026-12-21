@@ -146,6 +146,10 @@ private extension OrderTestRun {
         ] {
             #expect(throws: CommandRejection.self) { try final.update(at: 0) { $0.response = .adaptive(bad) } }
         }
+        // A floor below zero is in range but never flies: refused on save.
+        var losing = final
+        try losing.update(at: 0) { $0.response = .adaptive(AlternateLoad(destination: vesta, purchase: buy, minimumProceeds: 10, minimumNet: -5)) }
+        game.reject(.editVoyagePlan(losing, ship: game.ship, revision: game.revision))
         try final.update(at: 0) { $0.response = .adaptive(good) }
         try game.save(final)
         #expect(try game.reloaded() == game.state)
