@@ -198,17 +198,17 @@ enum GuideTopic: String, CaseIterable {
         case .plan:
             "Compare burns before you fly. Check the signing cutoff and the time left at arrival. A faster burn can earn a bonus, but it also burns more fuel. Fly now signs the job and commits the flight."
         case .margin:
-            "Compare the buyer’s bid with what you paid for the lot. Prices change with each unit. Open Buyers to estimate net for the whole hold after cargo costs and fuel. Spot bids can move in flight."
+            "Compare the buyer’s bid with what you paid for the lot. Prices change with each unit. Open Buyers to estimate net for selling that good alone after its cost and fuel; other cargo stays aboard. Spot bids can move in flight."
         case .reserve:
             "Reserve is the fuel left at landing. Flying buys the fuel a leg needs; with no reserve set, you land with an empty tank. Set a reserve on the stop, or use Fuel at the dock, to buy extra for the next leg. Propellant Cells are cargo and won’t refill your tank."
         case .time:
             "Change speed in flight to reach the next port sooner. Away from the game, travel runs at ×1. Pause freezes the clock even while you’re away."
         case .arrival:
-            "Ledger → Arrival shows what cleared. Trip net deducts the cost of cleared goods, fuel burned and fees. Keep aboard lets you compare onward loads without selling. Receipt lists the charges."
+            "Ledger → Arrival shows what cleared. Trip net deducts the cost of cleared goods, fuel burned and fees. Keep all lets you compare onward loads without selling. Receipt lists the charges."
         case .refit:
             "In Hangar → Refit, preview a part and check a loaded route before paying. A rack trades tank space for cargo. A tank does the reverse. Utility unlocks after \(UtilityFitting.requiredJobs) deliveries or passenger flights. Buying your first ship takes \(GameState.firstPurchaseTrips) paid trips."
         case .route:
-            "A plan holds up to \(VoyageItinerary.maximumStops) stops. Approve the next leg, several stops or the whole route as orders in Flight or Orders. Each stop’s cap covers cargo and fuel, including the reserve you keep at landing. Check the departure time and any sale floor. Approved orders can spend when due, even while you’re away. Choose whether to stop, retry or fly an approved backup. After an interruption the ship stays docked and the world clock continues."
+            "A plan holds up to \(VoyageItinerary.maximumStops) stops. Approve the next leg, several stops or the whole route as orders in Flight or Orders. Each stop’s cap covers cargo and fuel, including the reserve you keep at landing. Check the departure time and each stop’s cargo choice (Keep all, Sell chosen or Sell all free) and its floor. Approved orders can spend when due, even while you’re away. Choose whether to stop, retry or fly an approved backup. After an interruption the ship stays docked and the world clock continues."
         case .limit:
             "An alert only reports a price. An approved limit buy can spend while you’re away. Every unit must fit the ceiling and the whole order must fit the cap. A fill or expiry pauses time."
         }

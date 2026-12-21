@@ -344,8 +344,11 @@ extension GameState {
         if let port = position(of: item.ship)?.station, item.destination != port,
            let index = ledger.voyages.firstIndex(where: { $0.journey.ship == item.ship }),
            ledger.voyages[index].journey.destination == port {
-            let units = player.ownedShips[item.ship]?.signedQuantity(item.id) ?? 0
-            ledger.voyages[index].freeOnward(item.offer.commodity, units)
+            let lots = player.ownedShips[item.ship]?.lots.filter { $0.consignment == item.id } ?? []
+            let units = lots.reduce(0) { $0 + $1.quantity }
+            // The exact FIFO cost of this job's own lots, never a share.
+            let cost = Int(clamping: lots.reduce(Int128(0)) { $0 + Int128($1.quantity) * Int128($1.unitCost) })
+            ledger.voyages[index].freeOnward(item.offer.commodity, units, cost: cost)
         }
         player.ownedShips[item.ship]?.release(item.id)
         let result = ConsignmentOutcome(id: item.id, ship: item.ship, kind: kind, at: time ?? currentTime, payment: 0)

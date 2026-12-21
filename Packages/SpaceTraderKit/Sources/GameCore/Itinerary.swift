@@ -43,6 +43,12 @@ public struct ItineraryStop: Codable, Equatable, Sendable, Identifiable {
     /// Flown by hand, the sale is the captain's at the berth, and the next
     /// departure is quoted again from the hold as it is.
     public var minimumSpotProceeds: Int?
+    /// Which spare goods that sale offers. Nil or `.sell` offers every free
+    /// unit at the stop, as before beta 24; `.sellUnits` offers exactly those
+    /// units and keeps the rest; `.keep` sells nothing and has no floor.
+    /// Signed freight is never offered. A quote records the units each stop
+    /// sells on its leg, so approving never widens a sale.
+    public var spareCargo: SpareCargoDisposition?
     /// What approved orders do when this leg's limits or posted terms fail:
     /// nil stops at the berth and reports; `.flexible(days)` retries daily
     /// within that window. An adaptive alternate is allowed only on the
@@ -55,8 +61,9 @@ public struct ItineraryStop: Codable, Equatable, Sendable, Identifiable {
         port: StationID, burn: BurnProfile = .economy, waitSeconds: Int64 = 0, offer: FreightOffer? = nil,
         cabin: CabinReservation? = nil, through: [FreightOffer] = [], purchases: [PurchaseLimit] = [],
         maximumSpend: Int? = nil, fuelReserve: Int = 0, minimumSpotProceeds: Int? = nil, response: RouteResponse? = nil,
-        departure: StopDeparture? = nil
+        departure: StopDeparture? = nil, spareCargo: SpareCargoDisposition? = nil
     ) {
+        self.spareCargo = spareCargo
         key = 0
         self.response = response
         self.port = port
@@ -74,6 +81,38 @@ public struct ItineraryStop: Codable, Equatable, Sendable, Identifiable {
 
     /// Jobs and parties authored on this stop's leg.
     public var hasWork: Bool { offer != nil || cabin != nil || !through.isEmpty }
+
+    /// The goods this stop's sale offers: nil keeps everything, an empty
+    /// selection offers every free unit.
+    public var saleUnits: CargoDisposal? {
+        guard minimumSpotProceeds != nil else { return nil }
+        switch spareCargo {
+        case nil, .sell?: return .keepAll
+        case .keep?: return nil
+        case .sellUnits(let units)?: return units
+        }
+    }
+
+    /// The stop's sale as one disposition: `.keep`, `.sell` (every free
+    /// unit) or `.sellUnits`.
+    public var disposition: SpareCargoDisposition {
+        guard let units = saleUnits else { return .keep }
+        return units.keepsEverything ? .sell : .sellUnits(units)
+    }
+
+    /// Keep every spare unit aboard at this stop.
+    public mutating func keepCargo() {
+        spareCargo = .keep
+        minimumSpotProceeds = nil
+    }
+
+    /// Authorize a sale of exactly `units` (or every free unit when nil)
+    /// for at least `floor`. An empty selection keeps everything.
+    public mutating func sell(_ units: CargoDisposal?, floor: Int) {
+        if let units, units.keepsEverything { return keepCargo() }
+        spareCargo = units.map(SpareCargoDisposition.sellUnits) ?? .sell
+        minimumSpotProceeds = max(0, floor)
+    }
 }
 
 /// The captain's route from the current port. Editing changes only the
@@ -205,6 +244,20 @@ public struct VoyageItinerary: Codable, Equatable, Sendable {
                 && Set(stop.purchases.map(\.item)).count == stop.purchases.count
         }) else {
             throw CommandRejection(.invalidQuantity, "Waits, limits, reserves and quantities must be in range.")
+        }
+        for stop in list {
+            switch stop.spareCargo {
+            case nil, .sell?: break
+            case .keep?:
+                guard stop.minimumSpotProceeds == nil else {
+                    throw CommandRejection(.invalidQuantity, "A stop that keeps its cargo has no sale floor.")
+                }
+            case .sellUnits(let units)?:
+                guard stop.minimumSpotProceeds != nil, !units.keepsEverything,
+                      units.lines.allSatisfy({ (1...bound).contains($0.quantity) }) else {
+                    throw CommandRejection(.invalidQuantity, "Choose the goods to sell at each stop, with a floor, or keep them all aboard.")
+                }
+            }
         }
         // A job is authored once on the whole route.
         let jobs = list.flatMap { [$0.offer].compactMap { $0 } + $0.through }.map(\.id)
@@ -464,7 +517,10 @@ extension CoreLoopCommandHandler {
             origin: origin, destination: stop.port, burn: stop.burn, departure: departure,
             latestDeparture: max(departure, latest), offer: stop.offer, cabin: stop.cabin,
             purchases: stop.purchases, maximumSpend: stop.maximumSpend ?? max(0, cash), fuelReserve: stop.fuelReserve,
-            minimumSpotProceeds: stop.minimumSpotProceeds, through: stop.through
+            minimumSpotProceeds: stop.minimumSpotProceeds,
+            // A whole-hold sale is priced on the free hold, then recorded as
+            // the exact units the quote sells (see `PlanWalker.record`).
+            spareCargo: stop.spareCargo == .sell ? nil : stop.spareCargo, through: stop.through
         )
         leg.response = stop.response
         return leg
@@ -1008,6 +1064,23 @@ private final class PlanWalker {
         var leg = authored
         let open = openCaps.contains(index)
         if open { leg.maximumSpend = projection.spend }
+        var nothingToSell = false
+        // A whole-hold sale authorizes exactly the units quoted here, so a
+        // later purchase, import or shortage never widens it.
+        if leg.spareCargo == nil, leg.minimumSpotProceeds != nil {
+            let sold = projection.receipt.manifest.plannedSale
+            if !sold.keepsEverything {
+                leg.spareCargo = .sellUnits(sold)
+            } else if leg.minimumSpotProceeds == 0 {
+                leg.spareCargo = .keep
+                leg.minimumSpotProceeds = nil
+            } else if !lenientLimits {
+                // Nothing to sell against a floor: never approved as an open
+                // whole-hold sale that a later load could fill. Flagged
+                // below, after any work lost on this stop.
+                nothingToSell = true
+            }
+        }
         let arrival = projection.flight.arrivesAt
         let landed = projection.arrival
         register(index, leg)
@@ -1043,6 +1116,26 @@ private final class PlanWalker {
             flag(index, leg.destination, leg,
                  CommandRejection(.deadlineMissed, "\(item.offer.lane.name) would \(what) on this stop. Release it or change the plan."),
                  arrival: arrival)
+            return
+        }
+        if nothingToSell {
+            demote(at: index)
+            flag(index, leg.destination, leg,
+                 CommandRejection(.staleQuote, "Nothing aboard is projected to sell at this stop. Choose Keep all, or the goods to sell."),
+                 limits: limits, projection: projection, arrival: arrival)
+            return
+        }
+        // A chosen sale the buyer can't fully take would fail at launch:
+        // say so here, before anything is spent, with the figures shown.
+        if let units = leg.saleUnits, projection.receipt.manifest.plannedSale != units {
+            let sold = projection.receipt.manifest.plannedSale
+            let short = units.lines.filter { sold[$0.item] < $0.quantity }.map { line in
+                "\(sold[line.item]) of \(line.quantity) × \(catalog.commodities[line.item]?.displayName.lowercased() ?? line.item.rawValue)"
+            }.joined(separator: ", ")
+            demote(at: index)
+            flag(index, leg.destination, leg,
+                 CommandRejection(.staleQuote, "The buyer here takes only \(short). Sell fewer, or keep the rest aboard."),
+                 limits: limits, projection: projection, arrival: arrival)
             return
         }
         if arrival > horizon {

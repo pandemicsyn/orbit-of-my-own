@@ -29,9 +29,13 @@ public struct VoyageSelection: Codable, Equatable, Sendable {
     /// never raises it; see `LoadPlan.readiness(maximumFuelCost:)`.
     public var maximumFuelCost: Int
 
+    /// Setting `false` on a selection that already names its units leaves
+    /// those units alone; it never widens a named sale to the whole hold.
     public var keepSpareCargo: Bool {
         get { spareCargo.keepsAboard }
-        set { spareCargo = newValue ? .keep : .sell }
+        set {
+            if newValue { spareCargo = .keep } else if spareCargo.keepsAboard { spareCargo = .sell }
+        }
     }
 
     public init(destination: StationID, burn: BurnProfile, offer: FreightOffer? = nil,
@@ -140,16 +144,65 @@ public struct VoyageSelection: Codable, Equatable, Sendable {
 }
 
 /// The captain's instruction for goods outside the job. A forecast prices
-/// it; a manual flight never sells by itself. New dispositions (such as
-/// selling chosen quantities) extend this type and `keepsAboard`'s callers.
-public enum SpareCargoDisposition: Codable, Equatable, Sendable {
+/// it; a manual flight never sells by itself. It is the one disposition
+/// shared by plans, launches, scheduled legs and arrival defaults. A price
+/// may suggest a choice in the UI but is never itself permission to sell.
+public enum SpareCargoDisposition: Codable, Hashable, Sendable {
     /// Keep every spare unit aboard at arrival.
     case keep
-    /// Forecast a sale of the whole spare hold at the projected bids.
+    /// Forecast a sale of the whole spare hold at the projected bids. A
+    /// scheduled leg records the explicit units instead.
     case sell
+    /// Sell exactly these units and keep everything else. Never enlarged
+    /// by later loading, a re-quote or a different departure.
+    case sellUnits(CargoDisposal)
 
-    /// The single mapping into the forecast's warehouse projection.
+    /// The canonical form of an explicit sale: no units means keep.
+    public static func selling(_ units: CargoDisposal) -> Self {
+        units.keepsEverything ? .keep : .sellUnits(units)
+    }
+
+    /// True only for an explicit keep. `keepSpareCargo` reads this.
     var keepsAboard: Bool { self == .keep }
+
+    /// The explicit units, if the captain named them.
+    public var units: CargoDisposal? {
+        if case .sellUnits(let units) = self { return units }
+        return nil
+    }
+
+    private enum CodingKeys: String, CodingKey { case keep, sell, sellUnits }
+    private struct Empty: Codable {}
+
+    // `keep` and `sell` encode exactly as before; `sellUnits` must name at
+    // least one valid line, so a decoded sale is never an implicit keep.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        guard container.allKeys.count == 1, let key = container.allKeys.first else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                    debugDescription: "Name exactly one spare-cargo disposition."))
+        }
+        switch key {
+        case .keep: _ = try container.decode(Empty.self, forKey: .keep); self = .keep
+        case .sell: _ = try container.decode(Empty.self, forKey: .sell); self = .sell
+        case .sellUnits:
+            let units = try container.decode(CargoDisposal.self, forKey: .sellUnits)
+            guard !units.keepsEverything else {
+                throw DecodingError.dataCorruptedError(forKey: .sellUnits, in: container,
+                                                       debugDescription: "An explicit sale needs at least one unit.")
+            }
+            self = .sellUnits(units)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .keep: try container.encode(Empty(), forKey: .keep)
+        case .sell: try container.encode(Empty(), forKey: .sell)
+        case .sellUnits(let units): try container.encode(units, forKey: .sellUnits)
+        }
+    }
 }
 
 /// Whether a priced plan can launch as authorized. The first unmet
@@ -270,7 +323,7 @@ extension CoreLoopCommandHandler {
         return try depart(
             to: selection.destination, burn: selection.burn, ship: id, offer: offer, cabin: selection.cabin,
             fuelLimit: selection.maximumFuelCost > 0 ? selection.maximumFuelCost : nil,
-            keepCargo: selection.spareCargo.keepsAboard, in: &state, catalog: catalog
+            spareCargo: selection.spareCargo, in: &state, catalog: catalog
         )
     }
 }

@@ -39,7 +39,9 @@ struct SpaceTraderTests {
         let loaded = try #require(first.loaded)
         #expect(loaded != store.state)
         let route = try #require(first.quote(mars, .standard, at: nil))
-        let predicted = try loaded.forecast(route, catalog: store.catalog)
+        // A bare purchase offers exactly what it buys, as Orders does.
+        let predicted = try loaded.forecast(route, catalog: store.catalog,
+                                            spareCargo: .sellUnits(CargoDisposal(selling: [water: 1])))
         #expect(first.forecast(route, offer: nil) == predicted)
         #expect(same.forecast(route, offer: nil) == predicted)
         let invalid = GameCommand.buy(commodity: water, quantity: -1, station: ceres, ship: shipID)
@@ -144,7 +146,9 @@ struct SpaceTraderTests {
         #expect(report.id == flight.id)
         #expect(report.offered > 0)
         #expect(report.bidMargin < 0)
-        #expect(report.defaultKeepAboard)
+        // Selling everything loses money, but the water alone sells above cost.
+        #expect(!report.defaultKeepAboard)
+        #expect(report.defaultSelection == CargoDisposal(selling: [water: 2]))
         #expect(report.dueAt == nil)
         let paid = game.preview(report.sale)
         #expect(paid.result.wasAccepted)
@@ -1030,7 +1034,15 @@ struct SpaceTraderTests {
         let forecast = try proposed.state.forecast(flight, catalog: store.catalog, offer: offer)
         #expect(forecast.manifest.quantity == 11)
         #expect(forecast.manifest.contract == offer)
-        #expect(forecast.manifest.forecastSales.count == 2)
+        // The legacy estimate counts the spare machinery's bid. The Jobs
+        // desk keeps it instead: keeping is a choice, not a price inference.
+        let machinery = CommodityID(rawValue: "commodity.machinery")
+        #expect(forecast.manifest.forecastSales.map(\.kind) == [.contract, .spot])
+        #expect(forecast.manifest.keptUnits.isEmpty)
+        let kept = try proposed.state.forecast(flight, catalog: store.catalog, offer: offer, spareCargo: .keep)
+        #expect(kept.manifest.forecastSales.map(\.kind) == [.contract])
+        #expect(kept.manifest.keptUnits == [machinery: 1])
+        #expect(kept.keptBids.map(\.basis.commodity) == [machinery])
         #expect(store.state == old)
     }
 
@@ -2412,5 +2424,69 @@ struct CabinPlanningTests {
             return
         }
         #expect(recap?.contains(party.seatLabel) == true)
+    }
+}
+
+// Fix 4: selected arrival sales and explicit per-good order sales.
+extension SpaceTraderTests {
+    @Test @MainActor
+    func aSelectedPartOfTheArrivalCargoSellsOnceAndKeepsTheRest() throws {
+        let repo = MemoryRepository(loadResult: .missing)
+        let game = GameStore(scenario: GameContent.coreLoop, repository: repo, clock: FixedClock(now: 50))
+        #expect(game.send(.depart(destination: mars, burnProfile: .standard, ship: shipID)).wasAccepted)
+        let flight = try #require(game.state.activeJourney)
+        #expect(game.send(.advanceTime(to: flight.arrivesAt)).wasAccepted)
+        let desk = game.forecasts
+        let report = try #require(desk.arrival)
+        let good = try #require(report.offerable.keys.sorted { $0.rawValue < $1.rawValue }.first)
+        let aboard = try #require(game.state.player.boardedShip?.cargo[good])
+        try #require(aboard >= 1)
+        let one = CargoDisposal(selling: [good: 1])
+        let sale = try #require(desk.arrivalSale(one))
+        #expect(sale.selection == one)
+        #expect(sale.bids.map(\.basis.quantity) == [1])
+        #expect(sale.kept[good, default: 0] == aboard - 1)
+        #expect(sale.cashAfter == game.state.player.credits + sale.proceeds)
+        #expect(desk.arrivalSale(.keepAll)?.command == nil)
+        let command = try #require(sale.command)
+        let paid = game.preview(command)
+        #expect(paid.result.wasAccepted)
+        let before = game.state
+        let selected = desk.afterSelling(report.id, selection: one) { paid }
+        let cached = desk.afterSelling(report.id, selection: one) {
+            Issue.record("The same selection ran its sale again")
+            return paid
+        }
+        #expect(selected.shortlist() == cached.shortlist())
+        var everything = false
+        _ = desk.afterSelling(report.id, selection: .everything(in: report.offerable)) {
+            everything = true
+            return game.preview(report.sale)
+        }
+        #expect(everything)
+        #expect(game.state == before)
+        #expect(game.send(command).wasAccepted)
+        #expect(game.state.player.boardedShip?.cargo[good, default: 0] == aboard - 1)
+        #expect(game.state.player.credits == sale.cashAfter)
+        #expect(game.forecasts.accounts.recent.last?.net == sale.netAfter)
+        #expect(repo.savedEnvelope?.state == game.state)
+        #expect(!game.send(command).wasAccepted)
+        // The rest of a partly sold good defaults to staying aboard, so the
+        // Sell button cannot re-arm it, now or after a relaunch. A deliberate
+        // further sale still quotes every remaining unit.
+        func holdsBack(_ store: GameStore, sourceLocation: SourceLocation = #_sourceLocation) throws {
+            let next = try #require(store.forecasts.arrival, sourceLocation: sourceLocation)
+            #expect(next.defaultSelection[good] == 0, sourceLocation: sourceLocation)
+            let button = store.forecasts.arrivalSale(next.defaultSelection)
+            #expect(button?.bids.contains { $0.basis.commodity == good } != true, sourceLocation: sourceLocation)
+            if aboard > 1 {
+                #expect(store.forecasts.arrivalSale(CargoDisposal(selling: [good: 1]))?.command != nil, sourceLocation: sourceLocation)
+            }
+        }
+        try holdsBack(game)
+        let saved = try #require(repo.savedEnvelope)
+        let relaunched = GameStore(scenario: GameContent.coreLoop, repository: MemoryRepository(loadResult: .loaded(saved)),
+                                   clock: FixedClock(now: 50))
+        try holdsBack(relaunched)
     }
 }
