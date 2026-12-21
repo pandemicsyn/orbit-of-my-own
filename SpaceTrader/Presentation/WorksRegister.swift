@@ -552,7 +552,7 @@ private struct WorksDetail: View {
     private func trade(_ item: CommodityID, in dock: Dock) -> some View {
         Button {
             close()
-            dock.trade(MarketTicket(item: item, side: dock.ship.cargo[item, default: 0] > 0 ? .sell : .buy))
+            dock.trade(MarketTicket(item: item, side: dock.ship.freeCargo[item, default: 0] > 0 ? .sell : .buy))
         } label: {
             Text("Trade " + catalog.good(item))
         }

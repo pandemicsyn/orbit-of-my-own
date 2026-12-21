@@ -307,7 +307,7 @@ struct ContentView: View {
     /// would move or drop planned work waits for the captain in Flight.
     private func openPlanner(_ request: PlannerIntent) {
         console(STOpen)
-        let choice = store.voyage.propose(request, in: store.state)
+        let choice = store.proposeVoyage(request)
         navigate { navigation.plan(choice: choice) }
     }
 

@@ -14,15 +14,11 @@ struct OrderDesk: View {
     let request: OrdersRequest
     let close: () -> Void
     @State private var page: Page
-    @State private var route: OrderRoute?
     @State private var ticket: MarketTicket
     @State private var error: String?
     @State private var confirmCancel = false
     @State private var editingWatch: PriceWatch?
     @State private var revisedBuy: LimitOrder?
-    /// The shared draft as Orders last wrote or read it. Any other change
-    /// came from another desk or window, so the route is rebuilt from it.
-    @State private var absorbed: VoyageDraft?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     init(store: GameStore, request: OrdersRequest, close: @escaping () -> Void) {
@@ -78,19 +74,13 @@ struct OrderDesk: View {
         .background(Color.black.opacity(0.72).ignoresSafeArea())
         .onChange(of: page, initial: true) { _, page in
             error = nil
-            if page == .route, route == nil { startRoute() }
+            if page == .route { startRoute() }
             if page == .log, state.orders.unread > 0 { store.send(.readOrders) }
         }
-        .onChange(of: store.voyageDraft) { _, next in
-            guard page == .route, state.orders.active == nil, next != absorbed else { return }
-            route = nil
-            startRoute()
-        }
         .onChange(of: state.currentTime) {
-            // A background reconciliation may replace the quote being edited.
-            route = nil
+            // The plan is requoted from the new clock. Every button checks
+            // its terms again when pressed.
             if state.orders.active != nil || state.isTravelling { page = .log }
-            else if page == .route { startRoute() }
             error = "Time advanced while away. Check the updated dates and prices."
         }
         .confirmationDialog("Cancel pending orders?", isPresented: $confirmCancel, titleVisibility: .visible) {
@@ -99,10 +89,38 @@ struct OrderDesk: View {
             }
             Button("Keep orders", role: .cancel) {}
         } message: {
-            Text(state.isTravelling
-                 ? "This flight and its signed delivery will finish. Spot sales and later departures will be cancelled."
-                 : "The ship stays here. No more purchases or flights will be made.")
+            Text(Self.cancelMessage(state, catalog))
         }
+    }
+
+    /// What cancelling leaves behind, named. A flight in progress still
+    /// lands and settles what is owed at that port; signed freight for a
+    /// later port rides on, stays owed there, and no order will carry it.
+    static func cancelMessage(_ state: GameState, _ catalog: GameCatalog) -> String {
+        guard let flight = state.activeJourney else {
+            var lines = ["The ship stays here. No more purchases or flights will be made."]
+            let ship = state.orders.active?.ship ?? state.player.activeShip
+            let held = state.consignments.filter { $0.ship == ship }
+            for (destination, lots) in Dictionary(grouping: held, by: \.destination).sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+                lines.append("Still owed at \(catalog.portName(destination)) and staying aboard: \(OwedText.lots(lots, catalog: catalog)). Cancelled orders won’t deliver it: plan that leg yourself.")
+            }
+            return lines.joined(separator: " ")
+        }
+        let port = catalog.portName(flight.destination)
+        let held = state.consignments.filter { $0.ship == flight.ship }
+        var lines: [String] = []
+        let landing = held.filter { $0.destination == flight.destination }
+        if flight.manifest.contract != nil || !landing.isEmpty {
+            lines.append("This flight still lands at \(port) and delivers the work signed for \(port).")
+        } else {
+            lines.append("This flight still lands at \(port).")
+        }
+        let later = Dictionary(grouping: held.filter { $0.destination != flight.destination }, by: \.destination)
+        for (destination, lots) in later.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+            lines.append("Still owed at \(catalog.portName(destination)) and riding on to \(port): \(OwedText.lots(lots, catalog: catalog)). Cancelled orders won’t deliver it: plan that leg yourself.")
+        }
+        lines.append("Spot sales and later departures will be cancelled.")
+        return lines.joined(separator: " ")
     }
 
     private func header(width: CGFloat) -> some View {
@@ -164,55 +182,53 @@ struct OrderDesk: View {
                 .id(state.currentTime)
         } else if page == .buy {
             LimitPurchaseDesk(store: store, ticket: ticket, narrow: narrow, revision: revisedBuy, approve: approve)
-        } else if let current = route {
-            let review = store.voyageReview()
-            VStack(spacing: 0) {
-                if let review, review.blocked {
-                    ScrollView {
-                        VoyagePlanPanel(store: store, review: review, compact: true).padding(12)
-                    }
-                    .frame(maxHeight: narrow ? 170 : 230)
-                    DockRule()
-                }
-                // Every edit here is the captain's and goes back to the shared
-                // voyage draft. Opening Orders alone changes nothing.
-                FlightOrderDesk(route: Binding(get: { route ?? current }, set: { edited in
-                    route = edited
-                    let before = store.voyageDraft
-                    store.voyage.absorb(edited, in: store.state)
-                    // A wait the plan set aside for a party comes back when
-                    // the party leaves. Show the plan's timing, not the old
-                    // one. A plan from another port that kept nothing is left.
-                    if let plan = store.voyageDraft, plan != before, plan.origin == state.player.currentStation,
-                       plan.timing != edited.rows.first?.draftTiming {
-                        self.route = nil
-                        startRoute()
-                    } else {
-                        absorbed = store.voyageDraft
-                    }
-                }), narrow: narrow, paused: state.isPaused, blocked: review?.blocked == true, approve: approvePlan)
-            }
+        } else if page == .route {
+            routePage(narrow: narrow)
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    /// Orders opens the same voyage draft as Flight, Jobs and Cabin, with
-    /// its reserve, limits and later stops. Without one, suggest a leg.
-    private func startRoute() {
-        absorbed = store.voyageDraft
-        guard state.orders.active == nil, !state.isTravelling else { return }
-        if let draft = store.voyageDraft, draft.origin == state.player.currentStation, draft.destination != nil,
-           let planned = OrderRoute(state: state, catalog: catalog, planner: store.transferPlanner, draft: draft) {
-            route = planned
-            return
+    /// The same saved plan Flight, Jobs and Cabin show. Opening Orders
+    /// changes nothing; approval is explicit and covers the stops chosen.
+    @ViewBuilder private func routePage(narrow: Bool) -> some View {
+        if let review = store.voyageReview(), !review.draft.stops.isEmpty {
+            OrderColumns(narrow: narrow) {
+                ScrollView {
+                    VoyagePlanPanel(store: store, review: review, compact: narrow).padding(12)
+                }
+            } right: {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        InstrumentLabel("Approve as orders", tone: PortPalette.keyLight)
+                        Text("Orders fly the stops you approve with each stop’s limits. Stops after them stay in the plan to fly by hand or approve later.")
+                            .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                        PlanAuthorizeBar(store: store, mode: .orders, done: close)
+                    }
+                    .padding(12)
+                }
+            }
+        } else {
+            VStack(spacing: 12) {
+                Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").font(.largeTitle).foregroundStyle(PortPalette.brass)
+                Text("No route planned yet.").font(.headline)
+                Text("Choose a destination in Flight, or add a job or passengers. Your plan appears here to approve.")
+                    .font(.callout).foregroundStyle(PortPalette.secondaryInk).multilineTextAlignment(.center)
+                if state.orders.active == nil, !state.isTravelling {
+                    PlanSuggestionMenu(store: store, title: "Start from a suggestion")
+                }
+            }
+            .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier("orders.noPlan")
         }
-        let intent: PlannerIntent?
-        if case .route(let entry) = request, !entry.isEmpty { intent = entry } else { intent = nil }
-        if var step = RouteDraft(state: state, catalog: catalog, planner: store.transferPlanner, intent: intent) {
-            // A plan with no stops yet still holds the captain's reserve and limits.
-            if let draft = store.voyageDraft, draft.origin == state.player.currentStation { step.adoptSettings(of: draft) }
-            route = OrderRoute(current: step)
+    }
+
+    /// A route request from another desk joins the shared plan first.
+    private func startRoute() {
+        guard state.orders.active == nil, !state.isTravelling else { return }
+        if case .route(let entry) = request, !entry.isEmpty, store.voyageDraft == nil {
+            store.proposeVoyage(entry)
         }
     }
 
@@ -223,15 +239,6 @@ struct OrderDesk: View {
         }
         error = nil
         return true
-    }
-
-    /// Checked again when pressed: the plan's notes and any held timing.
-    private func approvePlan(_ instruction: TradeInstruction) {
-        guard store.voyageReview()?.blocked != true, route?.rows.contains(where: { $0.heldTiming != nil }) != true else {
-            error = "Resolve the voyage plan notes and choose each leg’s departure before approving."
-            return
-        }
-        approve(instruction)
     }
 
     private func approve(_ instruction: TradeInstruction) {
@@ -347,11 +354,8 @@ struct OrderDesk: View {
                     if let stopped = state.orders.revision {
                         if let leg = stopped.leg {
                             Button("Review stopped leg") {
-                                if var edit = RouteDraft(state: state, catalog: catalog, planner: store.transferPlanner) {
-                                    edit.review(leg)
-                                    route = OrderRoute(current: edit)
-                                    page = .route
-                                }
+                                store.reviewStoppedLeg(leg)
+                                page = .route
                             }
                             .buttonStyle(StationKeyStyle(primary: true)).accessibilityIdentifier("orders.revise")
                             Text("Recheck this leg at the current time. Later legs need fresh approval.").orderHint()

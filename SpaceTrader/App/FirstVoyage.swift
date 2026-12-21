@@ -50,7 +50,7 @@ extension GameStore {
             return progress == .underway ? .receipt : nil
         }
         guard let offer = state.firstDispatch(in: catalog) else { return nil }
-        if vessel.cargo[offer.commodity, default: 0] >= offer.quantity { return .plan }
+        if vessel.freeCargo[offer.commodity, default: 0] >= offer.quantity { return .plan }
         return progress == .offered ? .find : .load
     }
 }

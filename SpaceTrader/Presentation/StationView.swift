@@ -177,7 +177,7 @@ struct StationView: View {
                         // Remember a pick or a clear per route. The plan's own
                         // parties and the gate's suggestion aren't kept, so a
                         // party dropped from the plan elsewhere never returns.
-                        if let value { picks.wrappedValue[value.route] = value.remembered(in: store.voyage, plan: store.voyageDraft) }
+                        if let value { picks.wrappedValue[value.route] = value.remembered(plan: store.voyageDraft) }
                     }
             }
         }
@@ -341,6 +341,9 @@ struct GameFeedback: Identifiable {
             case .scheduled:
                 title = "Orders approved"
                 message = "Check Orders for progress."
+            case .voyagePlanSaved:
+                title = "Plan saved"
+                message = "Nothing is bought or signed until you fly or approve it."
             case .ordersCancelled:
                 title = "Orders cancelled"
                 message = "All signed flights keep their terms."
@@ -391,6 +394,9 @@ struct GameFeedback: Identifiable {
                 handling = .unload(item)
                 title = "Cargo surrendered"
                 message = "\(count) × \(catalog.good(item)) removed without payment."
+            case .freightReleased:
+                title = "Signed freight released"
+                message = "No payment. The cargo is free to sell and the buyer’s space is released."
             case .customized:
                 title = "Register updated"
                 message = "Name and paint saved."

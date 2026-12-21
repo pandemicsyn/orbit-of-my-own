@@ -163,10 +163,10 @@ struct EconomyModuleTests {
                                quantity: 4, payment: 100, days: 300, earlyDays: 150, earlyBonus: 20,
                                priorityDays: 100, priorityBonus: 30)
         let reserved = try #require(FreightOffer(lane: lane, time: full.lastUpdatedAt))
-        let report = try full.factories(at: full.lastUpdatedAt, catalog: catalog, events: [], reservation: reserved)
+        let report = try full.factories(at: full.lastUpdatedAt, catalog: catalog, events: [], reservation: WarehouseHolds(reserved))
         #expect(report.first?.storageLimited == true && report.first?.batchesMilli == 0)
-        let paused = try full.advanced(to: day, catalog: catalog, reservation: reserved)
-        #expect(paused == (try full.advanced(to: day, catalog: off, reservation: reserved)))
+        let paused = try full.advanced(to: day, catalog: catalog, reservation: WarehouseHolds(reserved))
+        #expect(paused == (try full.advanced(to: day, catalog: off, reservation: WarehouseHolds(reserved))))
     }
 
     @Test func aShortShiftClearsInWholeMilliBatchesAndReportsActualDemand() throws {

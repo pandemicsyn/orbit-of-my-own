@@ -13,9 +13,22 @@ extension ShipHullDefinition {
 struct FlightComparison: Equatable {
     let options: [TransferQuote]
     let forecasts: [BurnProfile: VoyageForecast]
+    /// The saved plan's first leg on each burn, frozen when the preview
+    /// starts. Flight shows these: the plan's own terms, not a forecast.
+    var legs: [BurnProfile: PlanLeg] = [:]
     let availableCredits: Int?
     let pricedAt: GameTime?
     let events: [WorldEvent]
+
+    /// Freeze the plan's legs, as the engine quoted them, at one moment.
+    init(options: [TransferQuote], legs: [BurnProfile: PlanLeg], state: GameState) {
+        self.options = options
+        self.legs = legs
+        forecasts = [:]
+        availableCredits = state.player.credits
+        pricedAt = state.currentTime
+        events = state.liveEvents
+    }
 
     init(options: [TransferQuote], loaded: GameState?, offer: FreightOffer?, catalog: GameCatalog, cabin: CabinReservation? = nil,
          spareCargo: SpareCargoDisposition? = nil) {

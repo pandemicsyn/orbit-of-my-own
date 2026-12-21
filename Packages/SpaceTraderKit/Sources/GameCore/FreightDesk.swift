@@ -44,7 +44,7 @@ public extension GameTransferPlanner {
             throw CommandRejection(.wrongStation, "Board a ship at the pickup port.")
         }
         var loaded = state
-        let missing = max(0, offer.quantity - ship.cargo[offer.commodity, default: 0])
+        let missing = max(0, offer.quantity - ship.freeCargo[offer.commodity, default: 0])
         let purchase = missing > 0
             ? try loaded.clear(.buy, offer.commodity, missing, at: offer.origin, ship: ship.id, catalog: catalog)
             : nil
@@ -146,7 +146,7 @@ public struct FreightDesk: Sendable {
     public var jobs: [JobPreview] {
         guard let port = state.player.currentStation, let ship = state.player.boardedShip else { return [] }
         return state.board.offers.compactMap { offer in
-            let missing = max(0, offer.quantity - ship.cargo[offer.commodity, default: 0])
+            let missing = max(0, offer.quantity - ship.freeCargo[offer.commodity, default: 0])
             guard offer.origin == port, offer.isOpen(at: state.currentTime),
                   catalog.canHaul(offer.lane, on: ship),
                   let market = try? state.pricing(at: port, for: offer.commodity, catalog: catalog),
@@ -242,7 +242,7 @@ public struct FreightDesk: Sendable {
                 }
                 if let forecast = plan?.forecast, forecast.unsold > 0 {
                     let accepted = forecast.manifest.forecastSales.first { $0.basis.commodity == good }?.basis.quantity ?? 0
-                    count = accepted - ship.cargo[good, default: 0]
+                    count = accepted - ship.freeCargo[good, default: 0]
                     guard count > 0 else { continue }
                     plan = priced(count)
                 }

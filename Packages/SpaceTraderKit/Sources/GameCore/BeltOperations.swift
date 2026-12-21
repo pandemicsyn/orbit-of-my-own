@@ -31,7 +31,7 @@ extension GameState {
         }
         let original = try dockedShip(id, at: region.hub)
         func buyMissing(_ item: CommodityID, in state: inout GameState) throws -> Int {
-            if original.cargo[item, default: 0] > 0 { return 0 }
+            if original.freeCargo[item, default: 0] > 0 { return 0 }
             return try state.clear(.buy, item, 1, at: region.hub, ship: id, catalog: catalog).total
         }
         let foodBought = try buyMissing(region.food, in: &self)
@@ -79,12 +79,13 @@ extension GameState {
               currentTime <= time, time <= run.arrival else { throw CommandRejection.arithmetic }
         if currentTime < run.handoff, time >= run.handoff {
             try advanceMarkets(to: run.handoff, catalog: catalog)
+            let arrival = ledger.voyages.firstIndex { $0.journey.ship == ship.id }
+                .flatMap { ledger.voyages[$0].journey.destination == run.hub ? $0 : nil }
             for supply in [run.food, run.machinery] {
+                // Provenance is read from the lots, so count before the unit leaves.
+                let inbound = arrival.map { unsoldArrival(ledger.voyages[$0], aboard: ship)[supply.commodity, default: 0] } ?? 0
                 guard try ship.consume(supply.commodity, quantity: 1) == supply else { throw CommandRejection.arithmetic }
-                if let i = ledger.voyages.firstIndex(where: { $0.journey.ship == ship.id }),
-                   ledger.voyages[i].journey.destination == run.hub {
-                    ledger.voyages[i].allocateToShift(supply)
-                }
+                if let i = arrival, inbound > 0 { ledger.voyages[i].allocateToShift(supply) }
             }
             player.ownedShips[ship.id] = ship
         }
@@ -115,6 +116,8 @@ extension GameState {
         player.ownedShips[ship.id] = ship
         player.currentStation = run.hub
         beltFlight = nil
+        // Through freight that lapsed during the shift is free cargo again.
+        releaseLapsedConsignments()
         beltReceipts = [receipt] + beltReceipts.prefix(7)
         // A local loop may cross a posting. Returning early never renews
         // the same freight deadline, so the urgent departure is a real choice.
@@ -142,6 +145,11 @@ extension CoreLoopCommandHandler {
     /// wait the original launch, reserve, hold and spend limits must still fit.
     func rehearseBelt(sellAtClaim: Bool, from state: GameState, catalog: GameCatalog) throws
         -> (shift: BeltShift, departed: GameState, returned: GameState) {
+        // A shift is a round trip to the claim. Signed freight is never
+        // flown out to the Belt and back on the buyer's time.
+        guard state.player.boardedShip?.consignments.isEmpty != false else {
+            throw CommandRejection(.invalidState, "Signed freight is aboard. Deliver it or release it at this berth before a Belt shift.")
+        }
         var departure = state
         let shift = try departure.prepareBeltShift(sellAtClaim: sellAtClaim, catalog: catalog)
         var known = catalog

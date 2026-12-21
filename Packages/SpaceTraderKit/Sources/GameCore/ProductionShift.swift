@@ -17,7 +17,7 @@ public extension GameState {
     func factories(at station: StationID, catalog: GameCatalog) throws -> [FactoryReport] {
         guard let market = markets[station] else { throw CommandRejection(.wrongStation, "No such exchange.") }
         return try market.factories(at: currentTime, catalog: catalog, events: liveEvents,
-                                    reservation: activeJourney?.manifest.contract)
+                                    reservation: warehouseHolds)
     }
 }
 
@@ -46,7 +46,7 @@ private struct ProductionShift {
     var handled: Set<CommodityID> = []
 
     init(_ recipes: [EconomyModule.Recipe], legacy: [ProductionLine], market: MarketState,
-         catalog: GameCatalog, events: [WorldEvent], reservation: FreightOffer?) throws {
+         catalog: GameCatalog, events: [WorldEvent], reservation: WarehouseHolds) throws {
         let station = market.station
         var slots: [CommodityID: Int] = [:]
         var inventory: [Bin] = []
@@ -163,7 +163,7 @@ private struct ProductionShift {
 
 extension MarketState {
     func factories(at date: GameTime, catalog: GameCatalog, events: [WorldEvent],
-                   reservation: FreightOffer?) throws -> [FactoryReport] {
+                   reservation: WarehouseHolds) throws -> [FactoryReport] {
         guard let recipes = catalog.economyRecipes[station], !recipes.isEmpty else { return [] }
         var shift = try ProductionShift(recipes, legacy: productionLines(in: catalog), market: self,
                                         catalog: catalog, events: events, reservation: reservation)
@@ -175,7 +175,7 @@ extension MarketState {
 
     /// Quotes, settlement inspections and actual warehouse movement share
     /// the exact same shifts. Keep isolated pairs on their small fast path.
-    mutating func advanceIndustry(through date: GameTime, catalog: GameCatalog, reservation: FreightOffer?,
+    mutating func advanceIndustry(through date: GameTime, catalog: GameCatalog, reservation: WarehouseHolds,
                                   events: [WorldEvent], sample: StockSample?) throws -> Set<CommodityID> {
         let legacy = productionLines(in: catalog)
         var handled: Set<CommodityID> = []

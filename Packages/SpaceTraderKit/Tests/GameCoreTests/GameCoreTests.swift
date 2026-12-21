@@ -36,6 +36,32 @@ struct GameCoreTests {
         #expect(decoded == journey)
     }
 
+    /// Records held off the stack keep the plain optional format: no key
+    /// while empty, the bare record when set, and a null still loads.
+    @Test
+    func heldOptionalRecordsAreSavedLikePlainOptionals() throws {
+        func object(_ value: some Encodable) throws -> NSDictionary {
+            try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? NSDictionary)
+        }
+        var state = emptyState(at: .zero)
+        let empty = try object(state)
+        #expect(empty["activeJourney"] == nil && empty["passage"] == nil)
+        let orders = try object(CaptainOrders())
+        #expect(orders["active"] == nil && orders["standing"] == nil && orders["revision"] == nil)
+        let catalog = try object(GameCatalog(commodities: [:], hulls: [:], bodies: [:], stations: [:], characters: [:]))
+        #expect(catalog["belt"] == nil && catalog["registry"] == nil)
+        let journey = ActiveJourney(ship: ShipID(rawValue: "ship.cicada"), origin: StationID(rawValue: "station.ceres"),
+                                    destination: StationID(rawValue: "station.mars"),
+                                    departedAt: GameTime(elapsedSeconds: 10), arrivesAt: GameTime(elapsedSeconds: 20))
+        state.activeJourney = journey
+        #expect(try object(state)["activeJourney"] as? NSDictionary == object(journey))
+        #expect(try JSONDecoder().decode(GameState.self, from: JSONEncoder().encode(state)) == state)
+        let nulled = try #require(empty.mutableCopy() as? NSMutableDictionary)
+        nulled["passage"] = NSNull()
+        let decoded = try JSONDecoder().decode(GameState.self, from: JSONSerialization.data(withJSONObject: nulled))
+        #expect(decoded == emptyState(at: .zero))
+    }
+
     @Test
     func preciseStockSurvivesCoding() throws {
         var listing = MarketListing(stock: 12)

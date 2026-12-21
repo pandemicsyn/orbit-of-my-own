@@ -15,7 +15,7 @@ struct OpeningDispatch: View {
         guard let job = dock.openingJob else { return nil }
         if let spare = dock.spareSale(for: job), let units = dock.catalog.commodities[spare.commodity]?.cargoUnitsPerItem,
            let call = dock.state.captain?.license.callsign {
-            return PortHint(.spare, "Welcome, \(call). Sell the spare to free \(units) hold units, or keep it and check Jobs.")
+            return PortHint(.spare, "Welcome, \(call). Sell the spare to free \(units == 1 ? "1 hold unit" : "\(units) hold units"), or keep it and check Jobs.")
         }
         return PortHint.cargo(job, catalog: dock.catalog)
     }
@@ -576,8 +576,15 @@ struct FreightJobsView: View {
                 InstrumentLabel("In your plan", tone: PortPalette.keyLight)
                 VoyageStatusTag(status: entry.status)
                 Spacer(minLength: 2)
+                let shown = review.draft
                 Button("Remove") {
-                    dock.store.voyage.update(review.draft.ship, at: dock.state.currentTime) { $0.removeJob(offer.id) }
+                    // Only from the plan this row was drawn from.
+                    dock.store.editVoyage(from: shown) { draft in
+                        try draft.update(entry.key) { stop in
+                            if stop.offer?.id == offer.id { stop.offer = nil }
+                            stop.through.removeAll { $0.id == offer.id }
+                        }
+                    }
                 }
                 .buttonStyle(.console).font(.callout.bold()).foregroundStyle(PortPalette.brass)
                 .accessibilityIdentifier("job.removeFromPlan")
@@ -586,7 +593,7 @@ struct FreightJobsView: View {
             .lineLimit(1).minimumScaleFactor(0.8)
             .accessibilityIdentifier("job.planState")
         } else if dock.store.voyage.leftOut.contains(offer.id),
-                  let ship = dock.state.player.boardedShip, ship.cargo[offer.commodity, default: 0] >= offer.quantity {
+                  let ship = dock.state.player.boardedShip, ship.freeCargo[offer.commodity, default: 0] >= offer.quantity {
             // Loaded for this job, but the plan holds other work. Adding
             // it asks the captain first, never replaces the plan here.
             HStack(spacing: 8) {

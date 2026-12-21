@@ -1,4 +1,5 @@
 import Foundation
+import OrbitalMechanics
 import GameContent
 @testable import GameCore
 import GamePersistence
@@ -129,6 +130,75 @@ struct RouteResponseTests {
         #expect(game.state.ledger.latest?.realizedNet == quote.net)
         #expect(game.state.player == quote.arrival.player)
         #expect(game.state.ledger.completedJobs == 0)
+    }
+
+    /// The saved plan's final stop to Mars, approved with a backup load to
+    /// another port. The
+    /// planned job is withdrawn before departure, so orders fly the backup
+    /// instead: that flight is the stop's own launch. It stays locked in
+    /// flight and after a reload, lands once and retires the plan.
+    @Test func anApprovedBackupToAnotherPortRetiresThePlansFinalStop() throws {
+        var game = try OrderTestRun()
+        try game.send(.sell(commodity: water, quantity: 2, station: ceres, ship: game.ship))
+        let leg = try game.first()
+        let job = try #require(leg.offer)
+        #expect(leg.destination == mars)
+        // A profitable spot load elsewhere on the same burn, as Flight offers.
+        let desk = FreightDesk(state: game.state, catalog: game.catalog,
+                               planner: GameTransferPlanner(transferQuoting: DeterministicTransferCalculator()), windows: false)
+        let loads: [LoadPlan] = desk.singleLoads().filter { (plan: LoadPlan) -> Bool in
+            guard plan.offer == nil, plan.cabin == nil, plan.purchases.count == 1, plan.destination != mars else { return false }
+            return plan.forecast.quote.burnProfile == leg.burn && plan.forecast.unsold == 0 && plan.forecast.net > 0
+        }
+        let spot = try #require(loads.max { $0.forecast.net < $1.forecast.net })
+        let buy = try #require(spot.purchases.first)
+        let load = AlternateLoad(destination: spot.destination,
+                                 purchase: .init(item: buy.commodity, quantity: buy.quantity, unitCeiling: buy.lastUnitPrice * 2),
+                                 minimumProceeds: 1, minimumNet: 1)
+        let away = spot.destination
+        let stop = ItineraryStop(port: leg.destination, burn: leg.burn, offer: job,
+                                 purchases: leg.purchases, maximumSpend: 800, fuelReserve: leg.fuelReserve,
+                                 response: .adaptive(load))
+        try game.send(.editVoyagePlan(VoyageItinerary(origin: ceres, stops: [stop]), ship: game.ship, revision: 0))
+        let revision = try #require(game.state.voyagePlan(for: game.ship)?.revision)
+        game.state.orders.paused = true
+        try game.send(.approveVoyagePlan(ship: game.ship, legs: 1, revision: revision))
+        #expect(game.state.lockedStops(for: game.ship) == 1)
+        // The planned job closes before the leg is due.
+        game.state.board.offers.removeAll { $0.id == job.id }
+        var backup = try #require(game.state.orders.active?.original?.alternative)
+        backup.departure = game.now
+        let quote = try game.projected(backup)
+        try game.send(.setPaused(false))
+        if game.state.activeJourney == nil { try game.send(.advanceTime(to: GameTime(elapsedSeconds: game.now.elapsedSeconds + 1))) }
+        let flight = try #require(game.state.activeJourney)
+        #expect(flight.destination == away && game.state.orders.active?.usedAlternate == true)
+        #expect(game.state.voyagePlan(for: game.ship)?.launched == flight.id)
+        #expect(game.state.lockedStops(for: game.ship) == 1)
+        // Locked in flight: no edit, no clear, and cancelling keeps it.
+        let saved = try #require(game.state.voyagePlan(for: game.ship))
+        game.reject(.editVoyagePlan(nil, ship: game.ship, revision: saved.revision))
+        var cancelled = game
+        try cancelled.send(.cancelOrders)
+        #expect(cancelled.state.lockedStops(for: game.ship) == 1 && cancelled.state.voyagePlan(for: game.ship) == saved)
+        // A reload in flight keeps which flight flies the stop.
+        try game.coldLoad()
+        #expect(game.state.voyagePlan(for: game.ship)?.launched == flight.id)
+        let voyages = game.state.ledger.voyages.count
+        #expect(!game.state.isPaused, "A reload keeps the running clock")
+        try game.send(.advanceTime(to: flight.arrivesAt))
+        #expect(game.state.player.currentStation == away && game.state.voyagePlan(for: game.ship) == nil)
+        #expect(game.state.ledger.voyages.count == voyages + 1 && game.state.ledger.latest?.realizedNet == quote.net)
+        #expect(game.state.player.credits == quote.arrival.player.credits)
+        #expect(game.state.orders.active == nil)
+        // Later time replays nothing.
+        let landed = game.state
+        if game.state.isPaused { try game.send(.setPaused(false)) }
+        try game.send(.advanceTime(to: flight.arrivesAt.addingDays(3)))
+        #expect(game.state.ledger.voyages.count == landed.ledger.voyages.count && game.state.player.credits == landed.player.credits)
+        if cancelled.state.isPaused { try cancelled.send(.setPaused(false)) }
+        try cancelled.send(.advanceTime(to: flight.arrivesAt))
+        #expect(cancelled.state.voyagePlan(for: game.ship) == nil && cancelled.state.player.currentStation == away)
     }
 
     @Test func extraCargoAndUnapprovedConnectionsPreventAdaptiveAuthority() throws {

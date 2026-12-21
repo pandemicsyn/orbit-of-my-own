@@ -81,12 +81,14 @@ struct FlightDisplay {
         }
         aboard = volume
         dedicated = min(reserved, bay?.capacity ?? 0)
-        // A combined crossing pays the job and the fares, each once. The
+        // A combined crossing pays the job and the fares, each once. Signed
+        // through freight due at this port pays on its own terms too. The
         // tighter of the two deadlines sets the margin shown in flight.
         let fares = cargo.passengers?.payout ?? 0
         let job = cargo.contract?.payout(at: flight.arrivesAt)
-        payment = job.map { Int(clamping: Int128($0) + Int128(fares)) } ?? (cargo.passengers != nil ? fares :
+        let base = job.map { Int(clamping: Int128($0) + Int128(fares)) } ?? (cargo.passengers != nil ? fares :
             (cargo.sponsored ? FlightManifest.sponsorshipPay : 0))
+        payment = Int(clamping: Int128(base) + Int128(cargo.forecastThroughPayment))
         deadline = [cargo.contract?.dueAt, cargo.passengers?.booking.dueAt].compactMap { $0 }.min()
         trajectory = catalog.trajectory(from: flight.origin, to: flight.destination,
                                         departure: flight.departedAt.elapsedSeconds,
@@ -104,6 +106,7 @@ struct FlightDisplay {
         if let job = cargo.contract { return job.lane.name }
         if let party = cargo.passengers { return party.booking.seatLabel }
         if cargo.sponsored { return "Sealed crate" }
+        if cargo.forecastThroughPayment > 0 { return "Signed freight" }
         return cargo.quantity == 0 ? "Empty transfer" : "Open cargo"
     }
 }
