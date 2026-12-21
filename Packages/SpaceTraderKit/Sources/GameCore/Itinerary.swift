@@ -568,9 +568,11 @@ public struct VoyagePlan: Codable, Equatable, Sendable {
     /// Whether `journey` flies this plan's first stop. A standing run or
     /// another hand flight to the same port, on the same burn, does not.
     func fliesFirstStop(_ journey: ActiveJourney) -> Bool {
-        guard journey.ship == ship, let first = itinerary.stops.first, itinerary.origin == journey.origin,
-              first.port == journey.destination else { return false }
+        guard journey.ship == ship, let first = itinerary.stops.first, itinerary.origin == journey.origin else { return false }
+        // The plan's own launch: its leg as authored, or the backup the
+        // captain approved on the final stop, which may divert elsewhere.
         if launched == journey.id { return true }
+        guard first.port == journey.destination else { return false }
         // Named work is unique to one launch: the flight that carried it
         // carried this stop. A stop with only goods or through freight
         // ahead of it is never matched by its port and burn alone.
@@ -687,10 +689,15 @@ extension GameState {
         voyagePlans = voyagePlans.filter { $0.ship != ship } + [plan]
     }
 
-    /// Remember that `flight` launched the plan's first stop.
+    /// Remember that `flight` launched the plan's first stop: to its port,
+    /// or, for an approved backup on the final stop, to the backup's port.
     mutating func markLaunched(_ flight: ActiveJourney, ship: ShipID) {
         guard let index = voyagePlans.firstIndex(where: { $0.ship == ship }),
-              voyagePlans[index].itinerary.stops.first?.port == flight.destination else { return }
+              let first = voyagePlans[index].itinerary.stops.first,
+              voyagePlans[index].itinerary.origin == flight.origin else { return }
+        let final = voyagePlans[index].itinerary.stops.count == 1
+        let backup: StationID? = if case .adaptive(let load)? = first.response, final { load.destination } else { nil }
+        guard first.port == flight.destination || backup == flight.destination else { return }
         voyagePlans[index].launched = flight.id
     }
 
