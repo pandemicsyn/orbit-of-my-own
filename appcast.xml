@@ -6,6 +6,36 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <link>https://github.com/pandemicsyn/orbit-of-my-own/releases</link>
         <sparkle:bundleIdentifier>com.pandemicsyn.SpaceTrader</sparkle:bundleIdentifier>
         <item>
+            <title>An Orbit of My Own 0.1.0-beta.23</title>
+            <sparkle:version>195</sparkle:version>
+            <sparkle:shortVersionString>0.1.0-beta.23</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <pubDate>Mon, 21 Dec 2026 14:35:05 GMT</pubDate>
+            <sparkle:fullReleaseNotesLink>https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.23</sparkle:fullReleaseNotesLink>
+            <description sparkle:format="markdown">### A job and a passenger on one trip
+
+At Ceres, plan a water delivery to Vesta. Open **Cabin** and look for a traveler to Mars with just a carry-on. Add them to the flight and choose **Stop at Mars first, then Vesta**. Check the passenger’s connection at Mars and the freight bonus at Vesta, then fly the first leg or approve both. The passenger pays at Mars. The water stays reserved until Vesta.
+
+**Jobs**, **Cabin**, **Market**, **Flight** and **Orders** share one saved plan for each ship. You can insert a stop, extend the route to six stops and choose how far to automate. A plan spends nothing until you buy, depart or authorize orders.
+
+### Keep the machine for the return trip
+
+On a separate run, take your own cargo to Vesta. Try selling just the water and keeping a machine for **Replacement heads**. Compare the return jobs and fares before selling. The receipt separates cash in your wallet from trip profit after cargo, fuel and fees. A full hold can still leave room for a fare.
+
+If a bid falls short or a connection changes, **Orders** identifies the affected stop. You can reconsider a sale, review the new terms and approve the rest of the voyage without starting over.
+
+### Follow the demand
+
+Repeated deliveries and competing haulers can lower the next offer. Shortages can raise it. **Jobs** explains the rate before you accept. Signed freight keeps its agreed pay.
+
+In **Orders → Standing**, choose **Any profitable destination** to follow better rates, or pick two ports to stay on your circuit.
+
+**Continuing a beta 22 career?** Your current posting and signed payments carry over. Future offers use the new rates, so an open standing order may choose different ports. A planned job that comes back on different terms waits for your review.</description>
+            <enclosure url="https://github.com/pandemicsyn/orbit-of-my-own/releases/download/v0.1.0-beta.23/An-Orbit-of-My-Own-0.1.0-beta.23-macOS.dmg" type="application/octet-stream" length="183361012" sparkle:edSignature="83AT9DnviZuhSEJ0fyKL8w9aFVVK7G7QDCm7zmI3lskgSdP6LXFv6zDonTh31aeSMIzOiZ7WzrfOXa8rbmhwBw=="></enclosure>
+        </item>
+        <item>
             <title>An Orbit of My Own 0.1.0-beta.22</title>
             <sparkle:version>74</sparkle:version>
             <sparkle:shortVersionString>0.1.0-beta.22</sparkle:shortVersionString>
@@ -209,6 +239,6 @@ If you’re running beta.15 or earlier, choose **Quit** from Orbit’s menu bar 
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: rdf83dujtuianFRVxqCVLAU6oU+g8XHPsX/aOLJuaiTkEfX8R/VgEpFZT/mArsGTRM1eMPGPOBS0p60aBTaHBA==
-length: 19788
+edSignature: UfMEqGJQ/vWXg8DRT8rChl2IKuk0IlUq3XdAA5ru9mHKbhX9jEt+bGk9qwOfkg4VjzaRr0uLOWWXhxjwLYhyAg==
+length: 22593
 -->
