@@ -108,7 +108,7 @@ public struct FreightLane: Codable, Equatable, Sendable, Identifiable {
 /// All deadlines and amounts are frozen when the board is posted. Once
 /// signed this entire value travels with the ship, independent of later boards.
 public struct FreightOffer: Codable, Equatable, Sendable, Identifiable {
-    public private(set) var lane: FreightLane
+    @SnapshotValue public private(set) var lane: FreightLane
     public let postedAt: GameTime
     public let acceptUntil: GameTime
     public let dueAt: GameTime

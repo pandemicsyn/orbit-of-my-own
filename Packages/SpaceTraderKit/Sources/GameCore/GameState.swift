@@ -148,6 +148,44 @@ public indirect enum SnapshotValue<Value: Codable & Equatable & Sendable>: Codab
     public func encode(to encoder: Encoder) throws { try wrappedValue.encode(to: encoder) }
 }
 
+/// A large optional record held like `SnapshotValue`, one word inline and
+/// nothing allocated while empty. It is saved exactly as a plain optional:
+/// the key is absent when nil.
+@propertyWrapper
+public struct OptionalSnapshot<Value: Codable & Equatable & Sendable>: Codable, Equatable, Sendable {
+    private var record: SnapshotValue<Value>?
+
+    public var wrappedValue: Value? {
+        get { record?.wrappedValue }
+        set { record = newValue.map(SnapshotValue.value) }
+    }
+
+    public init(wrappedValue: Value?) { record = wrappedValue.map(SnapshotValue.value) }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self.init(wrappedValue: container.decodeNil() ? nil : try container.decode(Value.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        if let value = wrappedValue { try container.encode(value) } else { try container.encodeNil() }
+    }
+}
+
+// Synthesized coding in this module picks these over the generic members.
+extension KeyedDecodingContainer {
+    func decode<Value>(_: OptionalSnapshot<Value>.Type, forKey key: Key) throws -> OptionalSnapshot<Value> {
+        OptionalSnapshot(wrappedValue: try decodeIfPresent(Value.self, forKey: key))
+    }
+}
+
+extension KeyedEncodingContainer {
+    mutating func encode<Value>(_ snapshot: OptionalSnapshot<Value>, forKey key: Key) throws {
+        try encodeIfPresent(snapshot.wrappedValue, forKey: key)
+    }
+}
+
 public struct ActiveJourney: Codable, Equatable, Sendable {
     public var id: JourneyID
     public var ship: ShipID
@@ -196,8 +234,8 @@ public struct GameState: Codable, Equatable, Sendable {
     public var player: PlayerState
     public var markets: [StationID: MarketState]
     var networkRevision: Int?
-    public var activeJourney: ActiveJourney?
-    public var passage: Passage?
+    @OptionalSnapshot public var activeJourney: ActiveJourney?
+    @OptionalSnapshot public var passage: Passage?
     // Keep a signed manifest off the synchronous command stack. Only
     // immutable values are shared when projecting routes on a state copy.
     private indirect enum Tender: Codable, Equatable, Sendable { case signed(BeltShift) }

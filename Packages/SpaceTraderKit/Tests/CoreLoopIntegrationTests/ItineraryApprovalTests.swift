@@ -170,7 +170,7 @@ private extension OrderTestRun {
     }
 
     @Test func limitsArePricedPerStopApartFromWhatTheShipCanFly() throws {
-        var game = try OrderTestRun.gate()
+        let game = try OrderTestRun.gate()
         let plan = try game.gatePlan()
         let quote = game.quote(plan)
         let limits = try #require(quote.stops[0].limits)
@@ -287,5 +287,38 @@ private extension OrderTestRun {
         // The reviewed plan stays for the captain to change.
         #expect(game.state.voyagePlan(for: game.ship)?.remaining == plan)
         #expect(try game.reloaded() == game.state)
+    }
+
+    /// The deepest work the app runs off the main thread, on one ordinary
+    /// detached task: a six-stop mixed quote, an approval that launches
+    /// against the signed continuation, an offline reconcile and the rest
+    /// flown by hand.
+    @Test func aSixStopMixedPlanRunsOnAnOrdinaryDetachedTask() async throws {
+        let (foreground, offline) = try await Task.detached {
+            var game = try OrderTestRun.gate()
+            var plan = try game.gatePlan()
+            for port in [ceres, mars, vesta, ceres] { try plan.append(port) }
+            for index in 2..<plan.stops.count { try plan.update(at: index) { $0.maximumSpend = 1_000 } }
+            let quote = game.quote(plan)
+            #expect(quote.issue == nil && quote.legs.count == 6 && quote.authorizationIssue(forFirst: 1) == nil)
+            game.state.orders.paused = true
+            try game.send(.scheduleItinerary(plan, legs: 1, ship: game.ship))
+            var offline = game
+            try game.send(.setPaused(false))
+            let atMars = try #require(quote.stops[0].arrival)
+            try game.send(.advanceTime(to: atMars))
+            try offline.send(.setPaused(false))
+            offline.state = try offline.sleep(atMars.elapsedSeconds - offline.now.elapsedSeconds).state
+            #expect(game.state.ledger.latest == quote.stops[0].projection?.receipt)
+            let rest = try #require(offline.state.voyagePlan(for: offline.ship)?.remaining)
+            #expect(rest.stops == Array(plan.stops.dropFirst()))
+            try offline.send(.setPaused(false))
+            try offline.send(.departItinerary(rest, ship: offline.ship))
+            try offline.land()
+            return (game.state, offline)
+        }.value
+        #expect(offline.state.ledger.voyages.dropFirst().first == foreground.ledger.latest)
+        #expect(offline.state.player.currentStation == vesta && offline.boarded.consignments.isEmpty)
+        #expect(try offline.reloaded() == offline.state)
     }
 }

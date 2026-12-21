@@ -231,7 +231,7 @@ struct VoyageItineraryTests {
 
     @Test func aRouteStopsAndReportsBeforeSignedWorkCanNoLongerArrive() throws {
         var game = try OrderTestRun.playtest()
-        let job = try game.job(coolant)
+        _ = try game.job(coolant)
         // A tight Vesta job: due five days after a prompt Mars → Vesta crossing.
         let base = try #require(game.quote(try game.playtestPlan()).stops.last?.arrival)
         let days = Int((base.elapsedSeconds - game.now.elapsedSeconds) / 86_400) + 5
