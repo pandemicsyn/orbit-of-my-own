@@ -1075,6 +1075,7 @@ struct VoyagePlanTests {
     @Test func aSaleOnlyPlanMetByAnotherPortIsSaidInAFewLines() throws {
         let store = try career()
         let free = try #require(store.state.player.boardedShip?.freeCargo.filter { $0.value > 0 }.min { $0.key.rawValue < $1.key.rawValue })
+        try #require(free.value == 1, "One unit aboard: not enough for two sales")
         let one = CargoDisposal(selling: [free.key: 1])
         #expect(store.proposeVoyage(PlannerIntent(destination: vesta)) == nil)
         try #require(store.editVoyage { try $0.updateFirst { $0.sell(one, floor: 37) } }.wasAccepted)
@@ -1115,7 +1116,8 @@ struct VoyagePlanTests {
         trade.purchase = try store.state.orderQuote(.buy, commodity: water, quantity: 1, station: ceres,
                                                     ship: try #require(store.state.player.activeShip), catalog: store.catalog)
         #expect(try #require(store.proposeVoyage(trade)).kind == .destination)
-        #expect(VoyageChoiceText.saleOnly(try #require(store.proposeVoyage(trade))) != .swap)
+        let traded = try #require(store.proposeVoyage(trade))
+        #expect(VoyageChoiceText.saleOnly(traded) == nil && !VoyageChoiceText.message(traded, store.catalog).contains("Nothing is sold now."))
         // Enough aboard for both: never "only enough for one".
         let plenty = try #require(store.state.player.boardedShip?.freeCargo.first { $0.value >= 2 }?.key, "Two free units of a good")
         let single = CargoDisposal(selling: [plenty: 1])
@@ -1141,6 +1143,7 @@ struct VoyagePlanTests {
     @Test func aSaleStaysWithItsBuyerWhenAnotherPortIsChosen() throws {
         let store = try career()
         let free = try #require(store.state.player.boardedShip?.freeCargo.filter { $0.value > 0 }.min { $0.key.rawValue < $1.key.rawValue })
+        try #require(free.value == 1, "One unit aboard: not enough for two sales")
         let one = CargoDisposal(selling: [free.key: 1])
         // Floors of 0 and above, on goods aboard (no purchase).
         for floor in [0, 37] {

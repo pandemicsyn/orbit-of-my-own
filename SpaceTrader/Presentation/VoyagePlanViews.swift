@@ -1312,14 +1312,11 @@ enum VoyageChoiceText {
             lines.append(wanted + (short ? " There’s only enough aboard for one sale."
                 : " Orders can’t promise them to both buyers; set each stop’s sale in the plan to sell at both."))
             lines.append("Your \(old) order has " + (floor > 0 ? "a \(floor.credits) minimum." : "no minimum."))
-            if let replaceRefused {
-                lines.append("Replacing it isn’t offered. \(replaceRefused)")
-            } else if choice.outcome(.replace) != nil {
-                let newFloor = replaced?.stops.first?.minimumSpotProceeds
-                lines.append("Replacing it " + (newFloor.map { $0 > 0 ? "sets the \(new) minimum to \($0.credits)." : "plans a sale at \(new) with no minimum." }
-                    ?? "plans no sale at \(new)."))
-                if !others.isEmpty { lines.append("Replacing also drops " + joined(others) + ".") }
-            }
+            // `.swap` is only chosen when Replace is offered.
+            let newFloor = replaced?.stops.first?.minimumSpotProceeds
+            lines.append("Replacing it " + (newFloor.map { $0 > 0 ? "sets the \(new) minimum to \($0.credits)." : "plans a sale at \(new) with no minimum." }
+                ?? "plans no sale at \(new)."))
+            if !others.isEmpty { lines.append("Replacing also drops " + joined(others) + ".") }
             lines.append("Nothing is sold now.")
         case .addFirst:
             let afterImplied = choice.request.cabin != nil
