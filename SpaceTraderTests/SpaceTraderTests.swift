@@ -21,7 +21,7 @@ struct SpaceTraderTests {
         let direct = FreightDesk(state: store.state, catalog: store.catalog, planner: store.transferPlanner)
         #expect(snapshot.jobs(to: [mars, mars]) == direct.jobs.filter { $0.offer.destination == mars })
         #expect(snapshot.jobs == direct.jobs)
-        #expect(snapshot.recommendations == direct.recommendations)
+        #expect(snapshot.recommendations == direct.onward(using: direct.jobs, mixed: TradingForecasts.mixedAdvice).shortlist().map(\.plan))
         #expect(snapshot.buyers(for: water, buying: 2) == direct.buyers(for: water, buying: 2))
         #expect(snapshot.buyers(for: water, buying: 0) == direct.buyers(for: water, buying: 0))
         let order = GameCommand.buy(commodity: water, quantity: 1, station: ceres, ship: shipID)
@@ -152,15 +152,42 @@ struct SpaceTraderTests {
         #expect(report.dueAt == nil)
         let paid = game.preview(report.sale)
         #expect(paid.result.wasAccepted)
-        let after = desk.afterSelling(report.id) { paid }.shortlist()
+        let comparison = desk.afterSelling(report.id) { paid }
+        // Rank on the state after the full sale. A job that would buy back
+        // goods sold here is shown with those goods kept instead, and every
+        // option is ranked and filtered on its flight plus its sale here.
+        let raw = try #require(comparison.selling)
+        let after = raw.shortlist()
+        let shown = comparison.shortlist()
+        #expect(!shown.isEmpty)
+        if shown.contains(where: { $0.net > 0 }) { #expect(shown.allSatisfy { $0.net > 0 }) }
+        let ranked = comparison.ranked(.balanced, sell: true)
+        // This arrival has a machinery job that would buy back the crate.
+        let variants = ranked.filter { !raw.candidates.contains($0.plan) }
+        #expect(!variants.isEmpty)
+        for option in variants {
+            let twin = try #require(raw.candidates.first {
+                $0.offer?.id == option.plan.offer?.id && $0.destination == option.plan.destination &&
+                    $0.forecast.quote.burnProfile == option.plan.forecast.quote.burnProfile &&
+                    $0.forecast.quote.departureElapsedSeconds == option.plan.forecast.quote.departureElapsedSeconds
+            })
+            #expect(option.partialSale && option.rebuys.isEmpty)
+            #expect(option.net > OnwardOption(twin, sale: comparison.sale, seats: 0).net)
+            #expect(!ranked.contains { $0.plan == twin })
+        }
+        for option in ranked where raw.candidates.contains(option.plan) { #expect(option.sale == comparison.sale) }
         let alternate = desk.afterSelling(report.id) {
             Issue.record("Changing the ranking unexpectedly ran the sale again")
             return paid
         }.shortlist(.spot)
-        #expect(alternate.allSatisfy { $0.isSpot && $0.affordable })
+        #expect(alternate.allSatisfy { $0.plan.isSpot && $0.plan.affordable && $0.sale != nil })
         let retained = desk.recommendations
-        #expect(after == FreightDesk(state: paid.state, catalog: game.catalog, planner: game.transferPlanner).recommendations)
-        #expect(retained == FreightDesk(state: before, catalog: game.catalog, planner: game.transferPlanner).recommendations)
+        let sold = FreightDesk(state: paid.state, catalog: game.catalog, planner: game.transferPlanner)
+        #expect(after == sold.onward(using: sold.jobs, mixed: TradingForecasts.mixedAdvice).keeping.shortlist())
+        let kept = FreightDesk(state: before, catalog: game.catalog, planner: game.transferPlanner)
+        #expect(retained == kept.onward(using: kept.jobs, mixed: TradingForecasts.mixedAdvice).shortlist().map(\.plan))
+        #expect(comparison.shortlist(sell: false).map(\.plan) == retained)
+        #expect(comparison.sale?.proceeds == paid.state.player.credits - before.player.credits)
         #expect(desk.accounts.recent.last?.net == report.receipt.realizedNet)
         #expect(before == game.state)
         game.dismissArrivalSummary()
@@ -175,6 +202,47 @@ struct SpaceTraderTests {
         #expect(repo.savedEnvelope?.state == paid.state)
         #expect(!game.send(report.sale).wasAccepted)
         #expect(game.state == paid.state)
+    }
+
+    /// Beta 22: a full Pipit lands at Vesta on day 30. Next loads must lead
+    /// with the carry-on passenger, not with losses on the cargo aboard.
+    @Test @MainActor
+    func aFullPipitAtVestaLeadsNextLoadsWithTheCarryOnPassenger() throws {
+        var scenario = GameContent.newCareer
+        scenario.initialState.worldSeed = 31
+        let game = GameStore(scenario: scenario, repository: nil, clock: FixedClock(now: 0))
+        var license = try #require(game.catalog.registry?.draft())
+        license.origin = .ownName
+        try #require(game.send(.signLicense(license)).wasAccepted)
+        let ship = try #require(game.state.player.activeShip)
+        let vesta = StationID(rawValue: "station.vesta-quiet-works")
+        let machinery = CommodityID(rawValue: "commodity.machinery")
+        try #require(game.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
+        let party = try #require(game.forecasts.passengers.offers.first { $0.id == vesta })
+        let rafi = try #require(party.parties.first { $0.lead.name == "Rafi Haddad" })
+        let booking = try #require(party.reserving([rafi.id]))
+        try #require(game.send(.carryPassengers(booking, burn: .express, maximumFuelCost: 10_000, ship: ship)).wasAccepted)
+        let flight = try #require(game.state.activeJourney)
+        try #require(game.send(.advanceTime(to: flight.arrivesAt)).wasAccepted)
+        #expect(game.state.player.boardedShip?.cargo == [water: 6, machinery: 1])
+
+        let before = game.state
+        let best = try #require(game.forecasts.advice.shortlist().first)
+        #expect(best.work == .cabin && best.reviewOnly && best.net == 521)
+        #expect(best.plan.destination == ceres && best.plan.cabin?.parties.map(\.lead.name) == ["Mira Sen"])
+        #expect(game.forecasts.recommendations.first == best.plan)
+        #expect(game.forecasts.advice.shortlist().allSatisfy { $0.net > 0 })
+        // The planner intent carries the party for review. Nothing is booked.
+        let intent = PlannerIntent(best.plan)
+        #expect(intent.cabin == best.plan.cabin && intent.destination == ceres && intent.boardingTime == nil)
+
+        // The arrival ledger prices both choices without selling.
+        let report = try #require(game.forecasts.arrival)
+        let both = game.forecasts.afterSelling(report.id) { game.preview(report.sale) }
+        #expect(both.shortlist(sell: false).first?.plan == best.plan)
+        #expect(both.keepAdvantage().map { $0 == best.net - (both.shortlist(sell: true).first?.net ?? 0) } == true)
+        #expect(both.shortlist(.perTrip, sell: true).allSatisfy { $0.work != .freight || $0.rebuys.isEmpty })
+        #expect(game.state == before)
     }
 
     @Test @MainActor

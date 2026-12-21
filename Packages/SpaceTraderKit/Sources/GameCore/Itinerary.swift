@@ -43,9 +43,10 @@ public struct ItineraryStop: Codable, Equatable, Sendable, Identifiable {
     /// Flown by hand, the sale is the captain's at the berth, and the next
     /// departure is quoted again from the hold as it is.
     public var minimumSpotProceeds: Int?
-    /// Which spare goods that sale offers. Nil or `.sell` offers every free
-    /// unit at the stop, as before beta 24; `.sellUnits` offers exactly those
-    /// units and keeps the rest; `.keep` sells nothing and has no floor.
+    /// Which spare goods that sale offers. With a floor, nil (a plan saved
+    /// before per-stop selections) or `.sell` offers every free unit at the
+    /// stop; `.sellUnits` offers exactly those units and keeps the rest.
+    /// `.keep` sells nothing and has no floor. Read it through `disposition`.
     /// Signed freight is never offered. A quote records the units each stop
     /// sells on its leg, so approving never widens a sale.
     public var spareCargo: SpareCargoDisposition?
@@ -82,23 +83,22 @@ public struct ItineraryStop: Codable, Equatable, Sendable, Identifiable {
     /// Jobs and parties authored on this stop's leg.
     public var hasWork: Bool { offer != nil || cabin != nil || !through.isEmpty }
 
-    /// The goods this stop's sale offers: nil keeps everything, an empty
-    /// selection offers every free unit.
-    public var saleUnits: CargoDisposal? {
-        guard minimumSpotProceeds != nil else { return nil }
+    /// The stop's sale as one disposition: `.keep` (no floor), `.sell`
+    /// (every free unit; also a floor with no named goods, as older plans
+    /// saved it) or `.sellUnits`. The one reading of the sale.
+    public var disposition: SpareCargoDisposition {
+        guard minimumSpotProceeds != nil else { return .keep }
         switch spareCargo {
-        case nil, .sell?: return .keepAll
-        case .keep?: return nil
-        case .sellUnits(let units)?: return units
+        case nil, .sell?: return .sell
+        case .keep?: return .keep // Refused by `validate`.
+        case .sellUnits(let units)?: return .selling(units)
         }
     }
 
-    /// The stop's sale as one disposition: `.keep`, `.sell` (every free
-    /// unit) or `.sellUnits`.
-    public var disposition: SpareCargoDisposition {
-        guard let units = saleUnits else { return .keep }
-        return units.keepsEverything ? .sell : .sellUnits(units)
-    }
+    /// The explicit units this stop sells, only when the captain named
+    /// them. Nil for Keep all and for a sale of every free unit: read
+    /// `disposition` to tell those apart.
+    public var saleUnits: CargoDisposal? { disposition.units }
 
     /// Keep every spare unit aboard at this stop.
     public mutating func keepCargo() {
@@ -247,7 +247,11 @@ public struct VoyageItinerary: Codable, Equatable, Sendable {
         }
         for stop in list {
             switch stop.spareCargo {
-            case nil, .sell?: break
+            case nil: break
+            case .sell?:
+                guard stop.minimumSpotProceeds != nil else {
+                    throw CommandRejection(.invalidQuantity, "A stop that sells its free cargo needs a sale floor, or keep it all aboard.")
+                }
             case .keep?:
                 guard stop.minimumSpotProceeds == nil else {
                     throw CommandRejection(.invalidQuantity, "A stop that keeps its cargo has no sale floor.")
@@ -320,6 +324,10 @@ public struct ItineraryQuote: Sendable {
         public var overspend: Int { max(0, spend - maximumSpend) }
         public var overCeiling: [Price] { purchases.filter { $0.lastUnitPrice > $0.unitCeiling } }
         public var floorShortfall: Int { floor.map { max(0, $0 - spotProceeds) } ?? 0 }
+        /// Only the authorized sale at the arrival falls short: every spend
+        /// and buy limit holds. A hand flight sells nothing automatically,
+        /// so this never stops the captain flying the leg.
+        public var onlyFloorFails: Bool { floorShortfall > 0 && overspend == 0 && overCeiling.isEmpty }
         /// The first limit today's prices break, if any.
         public var issue: CommandRejection? {
             if let price = overCeiling.first {
@@ -364,6 +372,13 @@ public struct ItineraryQuote: Sendable {
         /// The landing time even where the projection is withheld.
         public let plannedArrival: GameTime?
         public var arrival: GameTime? { projection?.flight.arrivesAt ?? plannedArrival }
+        /// The only thing wrong with this stop is its sale floor: flagged on
+        /// a strict stop, or held on a flexible one. Flown by hand, nothing
+        /// is sold, so the leg itself can fly.
+        public var onlySaleFloorFails: Bool {
+            guard let limits, limits.onlyFloorFails else { return false }
+            return issue == nil || issue == limits.issue
+        }
         public var departure: GameTime? { leg?.departure }
     }
 
@@ -458,6 +473,17 @@ public extension GameState {
     ) -> ItineraryQuote {
         CoreLoopCommandHandler(transferQuoting: planner.transferQuoting).quote(itinerary, from: self, catalog: catalog)
     }
+
+    /// What flying the first stop by hand is checked against: the same
+    /// quote with no automatic sale at that stop. A sale floor there is the
+    /// captain's at the berth; caps, ceilings, reserves and signed work
+    /// are checked as for orders.
+    func handFlightQuote(
+        _ itinerary: VoyageItinerary, catalog: GameCatalog,
+        planner: GameTransferPlanner = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
+    ) -> ItineraryQuote {
+        CoreLoopCommandHandler(transferQuoting: planner.transferQuoting).handFlightQuote(itinerary, from: self, catalog: catalog)
+    }
 }
 
 extension CoreLoopCommandHandler {
@@ -470,6 +496,18 @@ extension CoreLoopCommandHandler {
         var port: StationID {
             switch self { case .leg(let leg): leg.destination; case .stop(let stop): stop.port }
         }
+    }
+
+    /// The plan as a hand flight of its first stop sees it: nothing is sold
+    /// on arrival there (the captain decides at the berth), so the next
+    /// departure is quoted from the hold as it lands. Spend and buy limits,
+    /// jobs, parties and later stops stay exactly as authored.
+    func handFlightQuote(_ itinerary: VoyageItinerary, from state: GameState, catalog: GameCatalog) -> ItineraryQuote {
+        var manual = itinerary
+        if itinerary.stops.first?.disposition != .keep {
+            try? manual.update(at: 0) { $0.keepCargo() }
+        }
+        return quote(manual, from: state, catalog: catalog)
     }
 
     func quote(_ itinerary: VoyageItinerary, from state: GameState, catalog: GameCatalog) -> ItineraryQuote {
@@ -559,15 +597,26 @@ extension CoreLoopCommandHandler {
             throw CommandRejection(.invalidState, "Orders are running for this ship. Cancel them to fly by hand.")
         }
         _ = try state.dockedShip(id, at: port)
-        let plan = quote(itinerary, from: state, catalog: catalog)
+        // Flown by hand, nothing is sold on arrival: a sale floor there is
+        // the captain's at the berth, never a reason to stay. Spend and buy
+        // limits hold exactly as for orders.
+        let plan = handFlightQuote(itinerary, from: state, catalog: catalog)
         if let issue = plan.authorizationIssue(forFirst: 1) { throw issue }
-        guard let first = plan.stops.first, let leg = first.leg, first.limits?.issue == nil else {
+        guard let first = plan.stops.first, var leg = first.leg, first.limits?.issue == nil else {
             throw plan.stops.first?.limits?.issue ?? CommandRejection(.invalidState, "Add a stop to fly.")
         }
         guard first.departsNow else {
             throw CommandRejection(.invalidState, "This stop is scheduled for \(leg.departure.dayStamp). Approve it as orders, or fly it when it is due.")
         }
-        try dispatch(leg, ship: id, in: &state, catalog: catalog, enforceLimits: true)
+        // The flight records the stop's own sale as its plan, so the berth
+        // preselects the same goods (never more, never below cost). Nothing
+        // sells until the captain confirms there; the floor and the buyer's
+        // limit never hold a hand departure.
+        if let authored = itinerary.stops.first, authored.disposition != .keep {
+            leg.minimumSpotProceeds = authored.minimumSpotProceeds
+            leg.spareCargo = authored.disposition == .sell ? nil : authored.disposition
+        }
+        try dispatch(leg, ship: id, in: &state, catalog: catalog, enforceLimits: true, enforceFloor: false)
         guard let flight = state.activeJourney else { throw CommandRejection.arithmetic }
         state.markLaunched(flight, ship: id)
         return .departed(journey: flight.id, ship: id, destination: flight.destination,
@@ -655,7 +704,7 @@ extension GameTime {
 extension ItineraryStop {
     /// Whether an approved leg is this stop as authored: its port, burn
     /// and work. A route that only shares a destination is not.
-    func authored(_ leg: ScheduledLeg) -> Bool {
+    public func authored(_ leg: ScheduledLeg) -> Bool {
         port == leg.destination && burn == leg.burn && offer?.id == leg.offer?.id
             && cabin?.partyIDs == leg.cabin?.partyIDs && through.map(\.id) == leg.through.map(\.id)
     }
@@ -951,7 +1000,11 @@ private final class PlanWalker {
                       limits: ItineraryQuote.Limits? = nil, projection: LegProjection? = nil, arrival: GameTime? = nil) {
         stops.append(.init(index: index, port: port, leg: leg, projection: projection, issue: issue, limits: limits,
                            waitsOnLimits: false, departsNow: leg?.departure == now,
-                           freeCargo: [:], signedCargo: [:], cash: nil, postedOnArrival: [], plannedArrival: arrival))
+                           freeCargo: [:], signedCargo: [:], cash: nil,
+                           // A stop flagged after its projection still shows
+                           // the board it would land at, so later work can be
+                           // read against it (see `StoppedPlan.requotes`).
+                           postedOnArrival: projection?.arrival.board.offers ?? [], plannedArrival: arrival))
         blocked = CommandRejection(.invalidState, "Fix stop \(index + 1) first.")
     }
 

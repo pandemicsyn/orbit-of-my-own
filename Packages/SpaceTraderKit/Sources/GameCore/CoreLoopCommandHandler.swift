@@ -48,7 +48,23 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             case .schedule(let instruction, let ship):
                 try approve(instruction, ship: ship, in: &next, catalog: catalog)
                 return .scheduled
+            case .setAsideHeldRoute(let shown):
+                // A route held for review after a stop has no authority.
+                // Setting it aside walks away from exactly the route the
+                // captain reviewed: nothing is flown, bought, signed or
+                // sold, and the saved plan stays as it is.
+                guard next.orders.active == nil, let held = next.orders.revision else {
+                    throw CommandRejection(.invalidState, "There is no held route to set aside.")
+                }
+                guard held == shown else {
+                    throw CommandRejection(.staleQuote, "The held route changed since you reviewed it. Review it again.")
+                }
+                next.orders.revision = nil
+                next.orders.record(.cancelled, at: next.currentTime,
+                                   "Held route set aside. Nothing was flown, bought, signed or sold. The saved plan is unchanged.")
+                return .ordersCancelled
             case .cancelOrders:
+                // A held route is set aside only as reviewed; see above.
                 guard next.orders.active != nil else {
                     throw CommandRejection(.invalidState, "There are no pending orders.")
                 }

@@ -625,8 +625,10 @@ struct TransferPlannerView: View {
                                 Text(net.netText)
                                     .font(.system(.caption, design: .monospaced, weight: .bold))
                                     .foregroundStyle(net.netColor)
-                                Text(quoted.ratePerDay?.rateText ?? "")
-                                    .font(.caption2).foregroundStyle(PortPalette.secondaryInk)
+                                // The net counts a sale below the captain's floor:
+                                // say so instead of a rate.
+                                Text(quoted.floorShort ? "Sale below floor" : quoted.ratePerDay?.rateText ?? "")
+                                    .font(.caption2).foregroundStyle(quoted.floorShort ? PortPalette.warning : PortPalette.secondaryInk)
                                     .lineLimit(1).minimumScaleFactor(0.75)
                             } else if quoted != nil {
                                 Text("Can’t fly").font(.caption).foregroundStyle(PortPalette.warning)
@@ -697,7 +699,9 @@ struct TransferPlannerView: View {
     /// what it is paid on arrival, what stays signed aboard, and its net.
     @ViewBuilder private func legDetails(_ leg: PlanLeg, title: String) -> some View {
         InstrumentLabel(title, tone: PortPalette.keyLight)
-        if let issue = leg.issue {
+        if leg.floorShort {
+            caution("Today’s bids miss this stop’s sale floor. Flown by hand nothing is sold and the cargo stays aboard. Orders with a retry wait for better bids, then stop for your repair; without one they can’t be approved.")
+        } else if let issue = leg.issue {
             caution(issue)
         } else if leg.waitsOnLimits {
             caution("Today’s prices miss this leg’s limits. Approved orders would wait for better prices.")
@@ -932,8 +936,9 @@ struct TransferPlannerView: View {
                         .lineLimit(1).truncationMode(.tail)
                 }
                 if let quoted, let net = quoted.net, quoted.flies {
-                    Text("\(net.netText) leg net").font(.system(.caption, design: .monospaced, weight: .bold))
-                        .foregroundStyle(net.netColor)
+                    Text("\(net.netText) leg net" + (quoted.floorShort ? " · sale below floor" : ""))
+                        .font(.system(.caption, design: .monospaced, weight: .bold))
+                        .foregroundStyle(quoted.floorShort ? PortPalette.warning : net.netColor)
                 } else {
                     Text("Unavailable").font(.caption).foregroundStyle(PortPalette.warning)
                 }

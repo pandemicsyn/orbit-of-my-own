@@ -272,6 +272,11 @@ struct ArrivalBrief: View {
                 Text("Keeping everything aboard. Nothing is sold unless you choose it.")
                     .font(.system(size: 13)).foregroundStyle(PortPalette.brass)
             }
+            ForEach(report.heldBelowCost, id: \.item) { held in
+                Text("Your plan sold \(held.quantity) × \(dock.catalog.good(held.item).lowercased()) here, but today’s bid of \(held.proceeds.credits) is below its \(held.cost.credits) cost, so it isn’t selected. Select it, or Select all, to sell anyway.")
+                    .font(.system(size: 13)).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("arrival.belowCost.\(held.item.rawValue)")
+            }
             if report.offered < report.aboard {
                 Text("The dock can take \(report.offered) of \(report.aboard). The rest stays aboard.")
                     .font(.callout).foregroundStyle(PortPalette.warning)
@@ -300,9 +305,18 @@ struct ArrivalBrief: View {
                 .buttonStyle(StationKeyStyle(primary: !keeping && (sale?.margin ?? 0) >= 0))
                 .disabled(keeping)
                 .accessibilityIdentifier("arrival.sell")
-                .consoleHelp("Sell exactly the selected units at the live bid. Signed freight has already cleared.")
+                .consoleHelp(Self.sellHelp(report, dock.catalog))
             }
         }
+    }
+
+    /// Signed freight is never offered here. Units still owed at a later
+    /// port are named as protected, never as cleared.
+    static func sellHelp(_ report: ArrivalReport, _ catalog: GameCatalog) -> String {
+        let base = "Sell exactly the selected units at the live bid. Only free cargo is offered."
+        guard !report.owed.isEmpty else { return base + " Signed freight is never sold." }
+        let owed = report.owed.map { "\($0.offer.lane.name) for \(catalog.portName($0.destination))" }.joined(separator: ", ")
+        return base + " Signed freight still owed (\(owed)) stays protected aboard."
     }
 
     private func netAfterSale(_ sale: ArrivalSale) -> some View {

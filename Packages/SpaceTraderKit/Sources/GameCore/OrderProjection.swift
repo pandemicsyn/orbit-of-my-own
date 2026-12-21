@@ -154,7 +154,7 @@ extension CoreLoopCommandHandler {
     @discardableResult
     func dispatch(
         _ leg: ScheduledLeg, ship id: ShipID, in state: inout GameState,
-        catalog: GameCatalog, enforceLimits: Bool
+        catalog: GameCatalog, enforceLimits: Bool, enforceFloor: Bool = true
     ) throws -> [OrderQuote] {
         guard state.currentTime == leg.departure, state.currentTime <= leg.latestDeparture else {
             throw CommandRejection(.deadlineMissed, "The approved departure window has passed.")
@@ -212,7 +212,7 @@ extension CoreLoopCommandHandler {
         // the receipt and the arrival ledger all start from the same choice.
         let sale = leg.departureDisposition
         _ = try depart(to: leg.destination, burn: leg.burn, ship: id, offer: leg.offer, cabin: leg.cabin,
-                       spareCargo: sale, exactSale: enforceLimits, in: &state, catalog: catalog)
+                       spareCargo: sale, exactSale: enforceLimits && enforceFloor, in: &state, catalog: catalog)
         guard let flight = state.activeJourney, flight.projectedArrivalFuel >= leg.fuelReserve else {
             throw CommandRejection(.insufficientFuel, "The burn would cut into your fuel reserve.")
         }
@@ -220,7 +220,9 @@ extension CoreLoopCommandHandler {
         // sale floor the forecast no longer meets stops the departure, so
         // nothing is bought, pumped or signed on terms the captain did not
         // approve. Explicit units were already matched exactly at launch.
-        if enforceLimits, let floor = leg.minimumSpotProceeds {
+        // A hand flight sells nothing on arrival (the captain decides at the
+        // berth), so its floor never holds the departure.
+        if enforceLimits, enforceFloor, let floor = leg.minimumSpotProceeds {
             let sales = flight.manifest.forecastSales.filter { $0.kind == .spot }
             let expected = Int(clamping: sales.reduce(Int128(0)) { $0 + Int128($1.proceeds) })
             // Signed freight for a later port is never part of the sale.

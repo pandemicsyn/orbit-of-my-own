@@ -1339,8 +1339,129 @@ struct VoyagePlanTests {
         let choice = try #require(store.proposeVoyage(PlannerIntent(destination: earth)))
         #expect(choice.kind == .destination && choice.options.contains(.stopFirst) && store.voyageDraft == layover)
         guard case .plan(_, let drops)? = choice.outcome(.replace) else { Issue.record("Replace is offered"); return }
-        #expect(drops.contains { $0.hasPrefix("signed Gauge House · Cooling loop (6 × water") && $0.contains("stays signed aboard") })
-        #expect(VoyageChoiceText.message(choice, store.catalog).contains("Replacing drops"))
+        #expect(drops.contains { $0.hasPrefix("Skips \(store.catalog.portName(vesta)). Signed Gauge House · Cooling loop (6 × water") && $0.contains("remains due there by") })
+        let message = VoyageChoiceText.message(choice, store.catalog)
+        #expect(message.contains("Replacing skips \(store.catalog.portName(vesta)). Signed Gauge House"), "\(message)")
+        #expect(!message.contains("drops signed") && !message.contains("no longer delivered"))
+        // The signed sentence is never counted as an item the button drops.
+        let dropped = drops.filter { !VoyageChoiceText.isSignedNote($0) }.count
+        let label = VoyageChoiceText.label(.replace, choice, store.catalog)
+        #expect(dropped == 0 ? label == "Replace the plan" : label.hasSuffix(dropped == 1 ? "drop 1 item" : "drop \(dropped) items"), "\(label)")
+    }
+
+    /// Mars layover with water signed for Vesta. Next loads name the signed
+    /// job and the real spare sale for a Vesta option, never only a spot
+    /// estimate; an option that bypasses Vesta says the water stays due
+    /// there. Choosing a Vesta option that flies or sells differently asks,
+    /// and taking it flies exactly the chosen burn and sale.
+    @Test func nextLoadsAtALayoverNameSignedFreightAndHonorTheChosenBurn() throws {
+        let store = try career()
+        let (job, _) = try gatePlan(store)
+        try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
+        try land(store)
+        // The arrival sale at Mars never says the Vesta water has cleared.
+        let arrival = try #require(store.forecasts.arrival)
+        let help = ArrivalBrief.sellHelp(arrival, store.catalog)
+        #expect(help.contains("\(job.lane.name) for \(store.catalog.portName(vesta))") && help.contains("stays protected aboard"), "\(help)")
+        #expect(!help.contains("cleared"))
+        let ship = try #require(store.state.player.activeShip)
+        let options = TradePriority.allCases.flatMap { store.forecasts.advice.shortlist($0, immediate: false, sell: false) }
+        try #require(!options.isEmpty)
+        for option in options {
+            let work = NextLoadWork(option.plan, state: store.state, ship: ship, catalog: store.catalog)
+            if option.plan.destination == vesta {
+                #expect(work.delivers?.hasPrefix("Delivers signed \(job.lane.name)") == true, "\(work)")
+                #expect(work.kind != "Spot estimate" && work.skips == nil)
+                if let sells = work.sells { #expect(sells.contains("signed freight is never sold") || sells == "Sells no spare cargo there.") }
+            } else {
+                #expect(work.delivers == nil)
+                #expect(work.skips?.contains("still due at \(store.catalog.portName(vesta))") == true, "\(work)")
+            }
+        }
+        let planned = try #require(store.voyageDraft)
+        // The QA case: Vesta on Economy selling the spare machinery, while
+        // the plan flies Express.
+        let detour = try #require(options.first { $0.plan.destination == vesta && $0.plan.offer == nil && $0.plan.cabin == nil
+                && $0.plan.purchases.isEmpty && $0.plan.forecast.quote.burnProfile != planned.first?.burn })
+        do {
+            let choice = try #require(store.proposeVoyage(PlannerIntent(detour.plan)))
+            #expect(choice.kind == .suggestion && store.voyageDraft == planned, "Never applied or dropped silently")
+            #expect(VoyageChoiceText.message(choice, store.catalog).contains("is delivered either way"))
+            #expect(store.resolveVoyage(choice, .adoptSuggestion) == .done)
+            #expect(store.voyageDraft?.first?.burn == detour.plan.forecast.quote.burnProfile)
+            #expect(store.voyageDraft?.first?.saleUnits == detour.plan.spareCargo.units, "The chosen sale is the one flown")
+            #expect(store.voyageDraft?.ports == planned.ports)
+        }
+    }
+
+    /// Next loads with every option behind a wait say how long the nearest
+    /// wait is and how many choices it opens; scheduling stays opt-in.
+    @Test func aWaitNoteNamesTheNearestWaitAndTheChoicesItOpens() throws {
+        let store = try career()
+        let waiting = store.forecasts.advice.shortlist(.balanced, immediate: false, sell: false).map(\.plan).filter { $0.waitSeconds > 0 }
+        let now = NextLoads.waitNote(waiting, leavingNow: true)
+        let later = NextLoads.waitNote(waiting, leavingNow: false)
+        // A forecast's net names the load's own sale, never the whole hold.
+        for spare in [SpareCargoDisposition.keep, .sell, .sellUnits(CargoDisposal(selling: [water: 1]))] {
+            #expect(!StarlinerView.netNote(spare).localizedCaseInsensitiveContains("whole hold"))
+        }
+        if let nearest = waiting.map(\.waitSeconds).min() {
+            let span = GameTimeText.interval(nearest)
+            #expect(now.contains("Waiting \(span)") && now.contains("Nothing is scheduled unless you choose one."))
+            #expect(later.contains("at least \(span)"))
+            #expect(now.contains(waiting.count == 1 ? "1 choice" : "\(waiting.count) choices"))
+        } else {
+            #expect(now == "The next feasible load requires a wait.")
+        }
+    }
+
+    /// The same job re-posted with a lower payment (#6 not needed: the
+    /// posted payment is changed here). Choosing it from Jobs names only
+    /// the terms that changed and swaps the posting on its own stop: the
+    /// party and every other stop stay, and nothing is replaced.
+    @Test func aRepostedJobComparesItsTermsAndKeepsThePartyAndSignedFreight() throws {
+        let store = try career()
+        let (job, nell) = try gatePlan(store)
+        let plan = try #require(store.voyageDraft)
+        let index = try #require(plan.stops.firstIndex { $0.offer?.id == job.id || $0.through.contains { $0.id == job.id } })
+        // The plan carries an older posting of the same job that paid 114 more.
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(job)) as? [String: Any])
+        var lane = try #require(object["lane"] as? [String: Any])
+        lane["payment"] = (lane["payment"] as? Int ?? 0) + 114
+        object["lane"] = lane
+        if let base = object["basePayment"] as? Int { object["basePayment"] = base + 114 }
+        for date in ["postedAt", "acceptUntil", "dueAt", "earlyBy", "priorityBy"] {
+            var time = try #require(object[date] as? [String: Any], "\(object.keys)")
+            time["elapsedSeconds"] = (time["elapsedSeconds"] as? Int ?? 0) - 60
+            object[date] = time
+        }
+        let older = try JSONDecoder().decode(FreightOffer.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(older.id != job.id && older.lane.payment == job.lane.payment + 114)
+        let key = plan.stops[index].key
+        let swap: (inout ItineraryStop) -> Void = { stop in
+            if stop.offer?.id == job.id { stop.offer = older }
+            stop.through = stop.through.map { $0.id == job.id ? older : $0 }
+        }
+        let saved = store.editVoyage { try $0.update(key, swap) }
+        try #require(saved.wasAccepted)
+        let carried = try #require(store.voyageDraft)
+        let choice = try #require(store.proposeVoyage(PlannerIntent(try coolant(store).plan)))
+        #expect(choice.kind == .newTerms, "\(choice.kind) \(choice.outcomes.map { "\($0.0): \($0.1)" }) \(VoyageChoiceText.message(choice, store.catalog))")
+        #expect(choice.options == [.keep, .useNewTerms] && store.voyageDraft == carried, "\(choice.unavailable)")
+        let message = VoyageChoiceText.message(choice, store.catalog)
+        #expect(message.contains("on stop \(index + 1) was re-posted"), "\(message)")
+        #expect(message.contains("Pays \(older.lane.payment.credits) → \(job.lane.payment.credits) on time"))
+        #expect(message.contains(nell.parties[0].lead.name) && !message.contains("Replacing") && !message.contains("drops"))
+        #expect(VoyageChoiceText.label(.useNewTerms, choice, store.catalog) == "Use the new terms")
+        #expect(VoyageChoiceText.label(.keep, choice, store.catalog) == "Keep the planned terms")
+        #expect(store.resolveVoyage(choice, .useNewTerms) == .done)
+        let taken = try #require(store.voyageDraft)
+        #expect(taken.ports == carried.ports && taken.cabins == carried.cabins)
+        #expect(taken.stops[index].offer?.id == job.id || taken.stops[index].through.contains { $0.id == job.id })
+        #expect(!taken.jobs.contains { $0.id == older.id })
+        for (a, b) in zip(taken.stops, carried.stops) {
+            #expect(a.purchases == b.purchases && a.maximumSpend == b.maximumSpend && a.cabin == b.cabin && a.spareCargo == b.spareCargo)
+        }
     }
 
     /// A stop that can't fly is named with its number and port, once; the
@@ -1542,6 +1663,27 @@ struct VoyagePlanTests {
         #expect(store.voyageDraft == planned)
     }
 
+    /// A held route's card, its requote rows and the plan banner fit the
+    /// smallest supported window and a 4K desk, reading one cached quote.
+    @Test(arguments: [CGSize(width: 1_140, height: 780), CGSize(width: 1_876, height: 1_220), CGSize(width: 3_840, height: 2_160)])
+    func aHeldRouteCardFitsSmallAndLargeWindows(_ size: CGSize) throws {
+        let store = try career()
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        try #require(store.editVoyage { try $0.updateFirst { $0.minimumSpotProceeds = 250; $0.response = .flexible(days: 1) } }.wasAccepted)
+        try #require(store.approvePlan(try authorize(store, .approve(legs: 1))).wasAccepted)
+        try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(3))).wasAccepted)
+        let held = try #require(store.stoppedPlan())
+        let orders = host(OrderDesk(store: store, request: .desk, close: {}), size: size)
+        #expect(orders.fittingSize.width <= size.width + 1)
+        let column = min(size.width / 2, 520)
+        let card = NSHostingView(rootView: StoppedRouteCard(store: store, held: held, headline: held.reason, openPlan: {}, setAside: {})
+            .frame(width: column).environment(\.colorScheme, .dark))
+        #expect(card.fittingSize.width <= column + 1 && card.fittingSize.height < size.height)
+        let banner = NSHostingView(rootView: StoppedPlanBanner(held: held, catalog: store.catalog).frame(width: column))
+        #expect(banner.fittingSize.width <= column + 1)
+    }
+
     /// Six stops at the smallest window: the approve row goes compact with
     /// full words for VoiceOver, and wordy terms scroll in a bounded box.
     @Test func aSixStopRouteKeepsTheApproveRowAndTermsInTheWindow() throws {
@@ -1575,6 +1717,214 @@ struct VoyagePlanTests {
         }.frame(width: 460)).fittingSize.height
         #expect(raw > PlanAuthorizeBar.termsHeight, "Six legs of terms are taller than the box: \(raw)")
         #expect(bar.fittingSize.height <= PlanAuthorizeBar.termsHeight + 200, "\(bar.fittingSize.height)")
+    }
+}
+
+// MARK: Interrupted plans (roadmap P1 #5)
+
+extension VoyagePlanTests {
+    /// Ceres, world 31, Own Name: the Quiet coolant water and Rafi on
+    /// Express, the machinery kept as spare. Sell spare on arrival for at
+    /// least 250 cr and retry for 1 day, against today's lower bid. Orders
+    /// may be approved with a plain warning that the leg may not fly; by
+    /// hand it flies and sells nothing. Without the retry, orders are
+    /// refused on that stop. A strict cap the leg breaks refuses both.
+    @Test func aSaleFloorWithARetryIsApprovableAndAlwaysFliesByHand() throws {
+        let store = try career()
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        let rafi = try party(store, to: vesta, named: "Rafi Haddad")
+        try #require(store.editVoyage { try $0.updateFirst {
+            $0.cabin = rafi
+            $0.burn = .express
+            $0.minimumSpotProceeds = 250
+            $0.response = .flexible(days: 1)
+        } }.wasAccepted)
+        let review = try #require(store.voyageReview())
+        let first = try #require(review.quote.stops.first)
+        let bid = try #require(first.limits?.spotProceeds)
+        #expect(bid < 250 && first.onlySaleFloorFails && first.waitsOnLimits && first.issue == nil, "Bid \(bid) cr")
+        #expect(PlanLeg(first).flies, "Flight never shows Can’t fly for a sale floor alone")
+
+        let orders = try authorize(store, .approve(legs: 1))
+        #expect(orders.legs[0].holds?.contains("250 cr floor") == true && orders.legs[0].floorShort)
+        let warned = PlanTerms(orders, review: review, catalog: store.catalog).lines[0]
+        #expect(warned.contains("MAY NOT FLY") && warned.contains("for up to 1 day") && warned.contains("orders stop at"))
+        #expect(warned.contains("nothing is bought, signed, boarded or sold"))
+        let fly = try authorize(store, .fly)
+        #expect(fly.legs[0].holds == nil && fly.legs[0].floorShort)
+        let manual = PlanTerms(fly, review: review, catalog: store.catalog).lines[0]
+        #expect(manual.contains("flown by hand nothing is sold") && !manual.contains("MAY NOT FLY"))
+
+        // No retry: a strict order is refused on its stop; by hand it flies.
+        try #require(store.editVoyage { try $0.updateFirst { $0.response = nil } }.wasAccepted)
+        #expect(refusal(store, .approve(legs: 1))?.contains("250 cr floor") == true)
+        let strictFly = try authorize(store, .fly)
+
+        // A strict cap the leg breaks (664 against 639 in the report).
+        let spend = strictFly.legs[0].spend
+        let capped = store.editVoyage { try $0.updateFirst { $0.minimumSpotProceeds = nil; $0.maximumSpend = spend - 25 } }
+        try #require(capped.wasAccepted)
+        let over = "Cargo and fuel cost \(spend) cr, over your \(spend - 25) cr cap."
+        #expect(refusal(store, .approve(legs: 1))?.contains(over) == true)
+        #expect(refusal(store, .fly)?.contains(over) == true)
+
+        // Back to the retried floor, flown by hand: paid once, nothing sold.
+        try #require(store.editVoyage { try $0.updateFirst {
+            $0.maximumSpend = nil
+            $0.minimumSpotProceeds = 250
+            $0.response = .flexible(days: 1)
+        } }.wasAccepted)
+        try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
+        try land(store)
+        let receipt = try #require(store.state.ledger.latest)
+        #expect(receipt.contractPayment > 0 && receipt.passengerFare > 0 && !receipt.sales.contains { $0.kind == .spot })
+        #expect(store.state.player.boardedShip?.cargo[machinery] == 1)
+    }
+
+    /// The approved retry runs out: orders stop at Ceres with nothing
+    /// bought, signed or sold. The held route is the saved plan's own stop,
+    /// with its reason; only an explicit repair and a fresh approval of the
+    /// reviewed terms run it again.
+    @Test func aHeldRouteIsRepairedOnTheSharedPlanAndApprovedAfresh() throws {
+        let store = try career()
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        try #require(store.editVoyage { try $0.updateFirst { $0.minimumSpotProceeds = 250; $0.response = .flexible(days: 1) } }.wasAccepted)
+        let cash = store.state.player.credits
+        try #require(store.approvePlan(try authorize(store, .approve(legs: 1))).wasAccepted)
+        try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(3))).wasAccepted)
+        #expect(store.state.orders.active == nil && store.state.player.credits == cash)
+        let held = try #require(store.stoppedPlan())
+        #expect(held.planMatches && held.stoppedStop == 0 && held.reason.contains("250"))
+        #expect(StoppedPlanBanner.identifier(held) == "plan.stop.1.stopped")
+        #expect(StoppedPlanBanner.place(held, store.catalog).hasPrefix("Stop 1 · "))
+        let line = try #require(StoppedRouteCard.stopLine(held, store.catalog))
+        #expect(line.hasPrefix("Held at \(store.catalog.portName(held.itinerary.origin)) before stop 1 ("), "\(line)")
+        #expect(!line.contains("Leg ") && !line.contains("/"))
+        #expect(store.reviewStoppedRoute(held) == nil, "The plan already carries the held stop: nothing to save")
+        // The waiting log reads plainly: one day, not "1 days".
+        #expect(store.state.orders.entries.contains { $0.kind == .waiting && $0.message.contains("up to 1 day.") })
+        #expect(!store.state.orders.entries.contains { $0.message.contains("1 days") })
+        let key = try #require(store.voyageDraft?.first?.key)
+        #expect(held.itinerary.stops.first?.key == key)
+        // Repair in the shared editor, then approve the reviewed terms.
+        try #require(store.editVoyage { try $0.updateFirst { $0.minimumSpotProceeds = nil } }.wasAccepted)
+        #expect(store.voyageDraft?.first?.key == key, "Same stop, repaired in place")
+        try #require(store.approvePlan(try authorize(store, .approve(legs: 1))).wasAccepted)
+        #expect(store.state.orders.revision == nil && store.stoppedPlan() == nil)
+    }
+
+    /// Two windows: the held route is restored and set aside only as the
+    /// captain reviewed it. A plan saved since in another window is never
+    /// overwritten by an older review; the retry note names the wait.
+    @Test func aHeldRouteIsRestoredOnlyFromTheReviewedSnapshot() throws {
+        let store = try career()
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        try #require(store.editVoyage { try $0.updateFirst { $0.minimumSpotProceeds = 250; $0.response = .flexible(days: 1) } }.wasAccepted)
+        try #require(store.approvePlan(try authorize(store, .approve(legs: 1))).wasAccepted)
+        try #require(store.send(.advanceTime(to: GameTime(elapsedSeconds: store.state.currentTime.elapsedSeconds + 7_200))).wasAccepted)
+        let waiting = try #require(store.state.orders.active)
+        if waiting.retryDeparture != nil, let leg = waiting.leg {
+            let note = OrderDesk.retryNote(waiting, leg: leg, state: store.state, catalog: store.catalog)
+            #expect(note.contains("until ") && note.contains("fly by hand") && note.contains("Nothing is bought"), "\(note)")
+        }
+        try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(3))).wasAccepted)
+        // The captain's own edit here: the held route now differs.
+        let approvedBurn = try #require(store.voyageDraft?.first?.burn)
+        let otherBurn: BurnProfile = approvedBurn == .express ? .standard : .express
+        try #require(store.editVoyage { try $0.updateFirst { $0.burn = otherBurn } }.wasAccepted)
+        let reviewed = try #require(store.stoppedPlan())
+        #expect(reviewed.planEdited && !reviewed.planMatches)
+        #expect(store.stoppedPlan()?.planRevision == reviewed.planRevision, "Cached once per state")
+        // Another window saves the plan again before this one restores.
+        try #require(store.editVoyage { try $0.updateFirst { $0.fuelReserve += 1 } }.wasAccepted)
+        let stale = store.reviewStoppedRoute(reviewed, restore: true)
+        #expect(stale?.wasAccepted == false, "An older review never overwrites a newer plan")
+        let reserve = store.voyageDraft?.first?.fuelReserve
+        let fresh = try #require(store.stoppedPlan())
+        #expect(fresh.planRevision != reviewed.planRevision)
+        try #require(store.reviewStoppedRoute(fresh, restore: true)?.wasAccepted == true)
+        #expect(store.voyageDraft?.first?.burn == approvedBurn && store.voyageDraft?.first?.minimumSpotProceeds == 250)
+        #expect(store.voyageDraft?.first?.fuelReserve != reserve || reserve == nil)
+        // Set aside names the reviewed run; afterwards an old review is refused.
+        try #require(store.send(.setAsideHeldRoute(fresh.run)).wasAccepted)
+        #expect(store.state.orders.revision == nil && store.stoppedPlan() == nil)
+        #expect(store.reviewStoppedRoute(fresh, restore: true)?.wasAccepted == false)
+    }
+
+    /// Jobs → Quiet coolant → Preview → stop 1. The leg's purchase is all
+    /// claimed by the job, so Sell chosen starts from the free goods aboard
+    /// instead of saving nothing; free and chosen units stay distinct, a
+    /// stale request can be lowered, and the segment always matches the
+    /// saved decision. With nothing free, the choice is refused, named.
+    @Test func sellChosenStartsFromRealFreeGoodsAndMatchesTheSavedDecision() throws {
+        let store = try career()
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        var review = try #require(store.voyageReview())
+        let stop = review.draft.stops[0]
+        let quoted = try #require(review.quote.stops.first)
+        let rows = StopSaleModel.rows(stop, quoted)
+        // Free units come from the projected free hold only: signed freight
+        // and the job's claimed purchase are never spares.
+        let spot = (quoted.projection?.receipt.sales ?? []).filter { $0.kind == .spot }
+            .reduce(into: [CommodityID: Int]()) { $0[$1.basis.commodity, default: 0] += $1.basis.quantity }
+        #expect(!rows.isEmpty)
+        for row in rows { #expect(row.free == quoted.freeCargo[row.item, default: 0] + spot[row.item, default: 0] && row.chosen == 0) }
+        #expect(!rows.contains { $0.item == job.offer.commodity && $0.free > 0 }, "\(rows)")
+        let units = try StopSaleModel.start(stop, rows, projected: quoted.projection != nil).get()
+        #expect(!units.keepsEverything, "Sell chosen never silently saves Keep all")
+        #expect(Set(units.lines.map(\.item)) == Set(rows.filter { $0.free > 0 }.map(\.item)))
+        let key = stop.key
+        let forecasts = store.forecasts
+        try #require(store.editVoyage { try $0.authorizeSale(key, units: units) { forecasts.itinerary($0) } }.wasAccepted)
+        review = try #require(store.voyageReview())
+        let saved = review.draft.stops[0]
+        #expect(StopSaleModel.mode(saved) == .chosen && saved.saleUnits == units && saved.minimumSpotProceeds != nil)
+        // A stale request above what is free: shown honestly, still lowerable.
+        let item = try #require(units.lines.first?.item)
+        let free = StopSaleModel.rows(saved, review.quote.stops.first).first { $0.item == item }?.free ?? 0
+        try #require(store.editVoyage { try $0.update(key) { $0.sell(units.setting(item, to: free + 5), floor: 0) } }.wasAccepted)
+        review = try #require(store.voyageReview())
+        let stale = try #require(StopSaleModel.rows(review.draft.stops[0], review.quote.stops.first).first { $0.item == item })
+        #expect(stale.chosen == free + 5 && stale.range == free + 5, "\(stale)")
+        let staleLabel = StopSaleModel.label(stale, chosen: stale.chosen, store.catalog)
+        if stale.known {
+            #expect(stale.free == free && staleLabel.contains("only \(free) free"), "\(staleLabel)")
+        } else {
+            #expect(!staleLabel.contains("only 0 free") && staleLabel.contains("once this stop can be quoted"), "\(staleLabel)")
+        }
+        #expect(StopSaleModel.mode(review.draft.stops[0]) == .chosen, "A floor of 0 is still a sale")
+        // Nothing chosen at all is Keep all, and the segment says so.
+        try #require(store.editVoyage { try $0.update(key) { $0.sell(CargoDisposal(), floor: 0) } }.wasAccepted)
+        #expect(StopSaleModel.mode(try #require(store.voyageReview()).draft.stops[0]) == .keep)
+        // Nothing free: refused with a reason, never a lit segment over Keep all.
+        let empty = StopSaleModel.start(stop, rows.map { .init(item: $0.item, free: 0, chosen: 0) }, projected: true)
+        guard case .failure(let refusal) = empty else { Issue.record("Nothing free must be refused"); return }
+        #expect(refusal.message.contains("nothing to choose"))
+    }
+
+    /// Nell to Mars with the Vesta water signed at Ceres, approved to
+    /// Vesta: each leg lists its pickup and its due freight with its state,
+    /// and a switched-off unit limit reads as none, never as a price.
+    @Test func activeRouteRowsListPickupsDueFreightAndLimitsAsSet() throws {
+        let store = try career()
+        let (job, _) = try gatePlan(store)
+        let catalog = store.catalog
+        try #require(store.approvePlan(try authorize(store, .approve(legs: 2))).wasAccepted)
+        let run = try #require(store.state.orders.active)
+        let work = store.state.routeWork(run)
+        #expect(work.map(\.leg) == [0, 1] && work.map(\.pickup) == [true, false] && work.allSatisfy { $0.offer.id == job.id })
+        #expect(work.allSatisfy { $0.state == .signed })
+        #expect(RouteWorkRows.label(.queued, pickup: true).contains("not signed yet"))
+        #expect(RouteWorkRows.label(.signed, pickup: false).hasPrefix("Signed"))
+        let open = PurchaseLimit(item: water, quantity: 6, unitCeiling: VoyageItinerary.maximumQuantity)
+        #expect(OrderLimitText.buy(open, catalog: catalog) == "Buy 6 × \(catalog.good(water)) · no unit limit")
+        #expect(!OrderLimitText.buy(open, catalog: catalog).contains("1,000,000,000"))
+        #expect(OrderLimitText.buy(PurchaseLimit(item: water, quantity: 6, unitCeiling: 30), catalog: catalog).contains("up to 30"))
+        #expect(OrderLimitText.cap(VoyageItinerary.maximumQuantity) == "No spending cap" && OrderLimitText.ceiling(12).hasPrefix("12"))
     }
 }
 
@@ -1705,9 +2055,9 @@ extension VoyagePlanTests {
     /// refused, never read as keep or as a wider sale.
     @Test func olderAndMalformedStopSalesLoadWithTheSameIntent() throws {
         var legacy = ItineraryStop(port: vesta, minimumSpotProceeds: 40)
-        #expect(legacy.disposition == .sell && legacy.saleUnits == .keepAll)
+        #expect(legacy.disposition == .sell && legacy.saleUnits == nil, "A whole sale names no units: read `disposition`")
         var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
-        #expect(json["spareCargo"] == nil, "Encoded as before beta 24")
+        #expect(json["spareCargo"] == nil, "Encoded as plans saved before per-stop selections")
         legacy.sell(CargoDisposal(selling: [water: 2]), floor: 30)
         let round = try JSONDecoder().decode(ItineraryStop.self, from: JSONEncoder().encode(legacy))
         #expect(round == legacy && round.disposition == .sellUnits(CargoDisposal(selling: [water: 2])))
@@ -1719,6 +2069,18 @@ extension VoyagePlanTests {
         #expect(throws: CommandRejection.self) { try VoyageItinerary(origin: ceres, stops: [contradictory]).validate() }
         json["spareCargo"] = ["sellUnits": ["lines": [[String: Any]]()]]
         #expect(throws: (any Error).self) { try JSONDecoder().decode(ItineraryStop.self, from: JSONSerialization.data(withJSONObject: json)) }
+        // A whole sale with no floor contradicts itself: refused, never
+        // read as keep. An explicit keep with no floor persists.
+        let unfloored = ItineraryStop(port: vesta, spareCargo: .sell)
+        #expect(unfloored.disposition == .keep)
+        #expect(throws: CommandRejection.self) { try VoyageItinerary(origin: ceres, stops: [unfloored]).validate() }
+        var kept = ItineraryStop(port: vesta)
+        kept.keepCargo()
+        var plan = VoyageItinerary(origin: ceres, stops: [kept])
+        try plan.validate()
+        try plan.update(at: 0) { $0.burn = .express; $0.fuelReserve = 3 }
+        let again = try JSONDecoder().decode(VoyageItinerary.self, from: JSONEncoder().encode(plan))
+        #expect(again.stops.first?.spareCargo == .keep && again.stops.first?.disposition == .keep)
     }
 
     /// Two jobs of one good on the first leg draw on one pool of free

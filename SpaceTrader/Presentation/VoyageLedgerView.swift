@@ -403,10 +403,15 @@ struct VoyageLedgerView: View {
 
     /// Next loads start from the hold and wallet the selected sale leaves.
     private func nextLeg(_ report: ArrivalReport) -> some View {
+        // Price the selected sale beside the hold as it is, so either view
+        // can say how the other compares. With nothing selected, the whole
+        // bid is the comparison. Neither preview sells anything.
         let quote = sale(report)
         let command = quote?.command
         let advice = if let quote, let command {
             dock.desk.afterSelling(report.id, selection: quote.selection) { dock.store.preview(command) }
+        } else if !report.bids.isEmpty {
+            dock.desk.afterSelling(report.id) { dock.store.preview(report.sale) }
         } else {
             dock.desk.advice
         }
@@ -462,14 +467,14 @@ extension TradePriority {
 
 struct NextLoads: View {
     let dock: Dock
-    let advice: TradeAdvice
+    let advice: OnwardAdvice
     let afterSale: Bool
     var keeping = false
     @AppStorage("orbit.trade.priority") private var priority = TradePriority.balanced
     @AppStorage("orbit.trade.immediate") private var immediate = false
 
     var body: some View {
-        let plans = advice.shortlist(priority, immediate: immediate)
+        let options = advice.shortlist(priority, immediate: immediate, sell: afterSale)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 SectionLabel("Next loads")
@@ -496,11 +501,20 @@ struct NextLoads: View {
             } else if keeping {
                 Text("Keeping cargo aboard").font(.caption.bold()).foregroundStyle(PortPalette.brass)
             }
-            if plans.isEmpty {
-                if immediate && !advice.shortlist(priority).isEmpty {
-                    Text("The next feasible load requires a wait.").font(.callout)
+            if let note = holdComparison {
+                Text(note).font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("trading.holdComparison")
+            }
+            if options.isEmpty {
+                if immediate && !advice.shortlist(priority, sell: afterSale).isEmpty {
+                    // Waiting could open a choice: say how long, from the
+                    // departures already quoted. Nothing is scheduled here.
+                    Text(Self.waitNote(advice.ranked(priority, sell: afterSale).map(\.plan), leavingNow: true))
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("trading.wait")
                     Button("Include later departures") { immediate = false }.buttonStyle(StationKeyStyle())
-                } else if priority == .spot && !advice.candidates.isEmpty {
+                } else if priority == .spot && !advice.shortlist(.balanced, immediate: immediate, sell: afterSale).isEmpty {
                     Text("No spot load fits. Check contracts or cabin fares.").font(.callout)
                     Button("See all work") { priority = .balanced }.buttonStyle(StationKeyStyle())
                 } else {
@@ -508,26 +522,70 @@ struct NextLoads: View {
                         .font(.callout).foregroundStyle(PortPalette.secondaryInk)
                     Button("Visit ship") { dock.service(.cargo) }.buttonStyle(StationKeyStyle())
                 }
+            } else if options.allSatisfy({ $0.plan.waitSeconds > 0 }) {
+                Text(Self.waitNote(advice.ranked(priority, sell: afterSale).map(\.plan), leavingNow: false))
+                    .font(.system(size: 13)).foregroundStyle(PortPalette.brass)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("trading.wait")
             }
-            ForEach(Array(plans.enumerated()), id: \.offset) { index, plan in
+            if !options.isEmpty, options.allSatisfy({ $0.net <= 0 }) {
+                Text("Every departure here loses money. Compare keeping the hold, a later shift or another priority before flying.")
+                    .font(.system(size: 13)).foregroundStyle(PortPalette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                 DockRule()
                 if afterSale {
-                    summary(plan)
+                    summary(option)
                 } else {
-                    Button { dock.plan(PlannerIntent(plan)) } label: {
-                        summary(plan)
+                    Button { dock.plan(PlannerIntent(option.plan)) } label: {
+                        summary(option)
                     }
                     .buttonStyle(.console)
                     .accessibilityIdentifier("trading.load.\(index)")
-                    .consoleHelp("Preview the recommended load and route without committing credits.")
+                    .consoleHelp(option.reviewOnly
+                                 ? "Review this party in the flight planner. Nothing is booked until you confirm."
+                                 : "Preview the recommended load and route without committing credits.")
                     .accessibilityHint("Review the quote in Flight Plan")
                 }
             }
         }.padding(16)
     }
 
-    private func summary(_ plan: LoadPlan) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    /// Nothing leaves sooner than the nearest launch window among the
+    /// departures already quoted here. Waiting may open them; scheduling
+    /// a wait stays the captain's call.
+    static func waitNote(_ plans: [LoadPlan], leavingNow: Bool) -> String {
+        guard let nearest = plans.map(\.waitSeconds).filter({ $0 > 0 }).min() else {
+            return "The next feasible load requires a wait."
+        }
+        let wait = GameTimeText.interval(nearest)
+        let count = plans.filter { $0.waitSeconds > 0 }.count
+        let choices = count == 1 ? "1 choice" : "\(count) choices"
+        return leavingNow
+            ? "Nothing here can leave now. Waiting \(wait) for the nearest launch window opens \(choices). Nothing is scheduled unless you choose one."
+            : "Nothing here leaves sooner: every choice waits at least \(wait) for a launch window. Nothing is scheduled unless you choose one."
+    }
+
+    /// Selling now and keeping the hold, each with its own sale counted.
+    private var holdComparison: String? {
+        guard advice.selling != nil, let difference = advice.keepAdvantage(priority, immediate: immediate),
+              difference != 0 else { return nil }
+        // Goods kept aboard count at what they cost. They are still unsold.
+        if difference > 0 {
+            return "Keeping the hold nets \(difference.credits) more per trip on the best departure. Kept cargo is counted at cost until sold."
+        }
+        return "Selling here first nets \((-difference).credits) more per trip on the best departure, including this port’s sale."
+    }
+
+    private func goods(_ items: [CommodityID: Int]) -> String {
+        items.sorted { $0.key.rawValue < $1.key.rawValue }
+            .map { "\($0.value) × \(dock.catalog.good($0.key))" }.joined(separator: ", ")
+    }
+
+    private func summary(_ option: OnwardOption) -> some View {
+        let plan = option.plan
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 if let icon = dock.catalog.stations[plan.destination]?.visualIdentity.mapIconAssetName {
                     Image(icon).resizable().interpolation(.none).scaledToFit().frame(width: 34, height: 34)
@@ -540,32 +598,71 @@ struct NextLoads: View {
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(plan.forecast.net.netText)
+                    // Ranked, filtered and labeled on this total: the
+                    // flight plus any sale it assumes at this port.
+                    Text(option.net.netText)
                         .font(.system(size: 15, weight: .bold, design: .monospaced))
-                        .foregroundStyle(plan.forecast.net.netColor)
-                    Text(plan.forecast.ratePerDay.rateText)
+                        .foregroundStyle(option.net.netColor)
+                    Text(option.ratePerDay.rateText)
                         .font(.system(size: 12, design: .monospaced)).foregroundStyle(PortPalette.secondaryInk)
                 }.fixedSize(horizontal: true, vertical: false)
                 if !afterSale { Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass) }
             }
+            let work = NextLoadWork(plan, state: dock.state, ship: dock.ship.id, catalog: dock.catalog)
             if let purchase = plan.purchases.first {
                 Text("Load \(purchase.quantity) × \(dock.catalog.good(purchase.commodity)) · \(plan.outlay.credits) up front")
                     .font(.callout)
             } else if let cabin = plan.cabin {
                 Text("\(cabin.seatLabel) · \(cabin.baggageLabel)").font(.callout)
-            } else if plan.offer == nil {
+            } else if plan.offer == nil, work.delivers == nil {
                 Text("Find a buyer for cargo aboard").font(.callout)
             }
-            Text("\(plan.offer?.lane.name ?? (plan.cabin == nil ? "Spot estimate" : "Cabin")) · \(plan.forecast.quote.burnProfile.rawValue.capitalized)")
+            if let delivers = work.delivers {
+                Text(delivers).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            if let sells = work.sells {
+                Text(sells).font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("\(work.kind) · \(plan.forecast.quote.burnProfile.rawValue.capitalized)")
                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
+            if let skips = work.skips {
+                Text(skips).font(.caption).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("trading.load.skips")
+            }
+            if let sale = option.sale, option.partialSale {
+                Text((sale.sold.isEmpty ? "Sell nothing here and keep \(goods(option.retained))"
+                      : "Sell only \(goods(sale.sold)) here and keep \(goods(option.retained))")
+                     + " for this job · flight \(plan.forecast.net.netText), sale \(sale.gain.netText)")
+                    .font(.caption).foregroundStyle(PortPalette.brass).fixedSize(horizontal: false, vertical: true)
+                if let first = sale.sold.sorted(by: { $0.key.rawValue < $1.key.rawValue }).first {
+                    Button("Sell \(first.value) × \(dock.catalog.good(first.key)) in Market") {
+                        var ticket = MarketTicket(item: first.key)
+                        ticket.side = .sell
+                        ticket.count = first.value
+                        dock.trade(ticket)
+                    }
+                    .buttonStyle(StationKeyStyle())
+                    .consoleHelp("Open a sell ticket for just this cargo. Nothing is sold until you confirm.")
+                }
+            } else if let sale = option.sale, sale.gain != 0 {
+                Text("Flight \(plan.forecast.net.netText) · this port’s sale \(sale.gain.netText) over cost")
+                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+            }
+            if !option.rebuys.isEmpty {
+                Text("Buys back \(goods(option.rebuys)) sold here").font(.caption).foregroundStyle(PortPalette.warning)
+            }
+            if option.reviewOnly {
+                Text("Public passenger in your berth · review before booking").font(.caption).foregroundStyle(PortPalette.brass)
+            }
             if plan.waitSeconds > 0 {
                 Text("Wait \(GameTimeText.interval(plan.waitSeconds)) before departure")
                     .font(.caption).foregroundStyle(PortPalette.brass)
             }
-            if plan.forecast.net <= 0 {
-                Text(plan.forecast.net < 0 ? "Projected loss" : "Break-even only").font(.caption.bold()).foregroundStyle(PortPalette.warning)
-            } else if !plan.forecast.manifest.keptUnits.isEmpty {
-                Text("Keeps " + plan.forecast.manifest.keptUnits.sorted { $0.key.rawValue < $1.key.rawValue }
+            if option.net <= 0 {
+                Text(option.net < 0 ? "Projected loss" : "Break-even only").font(.caption.bold()).foregroundStyle(PortPalette.warning)
+            } else if !plan.forecast.keptUnits.isEmpty {
+                // Signed freight owed at a later port is committed, not kept.
+                Text("Keeps " + plan.forecast.keptUnits.sorted { $0.key.rawValue < $1.key.rawValue }
                     .map { "\($0.value) × \(dock.catalog.good($0.key))" }.joined(separator: ", ") + " aboard at cost.")
                     .font(.caption).foregroundStyle(PortPalette.brass)
             }
@@ -589,5 +686,46 @@ extension VoyageReceipt {
                 groups.append((delivery.offer, 1))
             }
         }
+    }
+}
+
+/// What a Next loads option does with work already aboard: the signed
+/// freight it delivers (named, never called a spot estimate), the spare
+/// goods it sells, and signed freight it leaves for a port it skips.
+struct NextLoadWork {
+    let delivers: String?
+    let sells: String?
+    let skips: String?
+    let kind: String
+
+    init(_ plan: LoadPlan, state: GameState, ship: ShipID, catalog: GameCatalog) {
+        let held = state.consignments.filter { $0.ship == ship }
+        let here = held.filter { $0.destination == plan.destination }
+        let sales = plan.forecast.manifest.forecastSales
+        let paid = sales.filter { $0.kind == .through }.reduce(0) { $0 + $1.proceeds }
+        let spot = sales.filter { $0.kind == .spot }
+            .reduce(into: [CommodityID: Int]()) { $0[$1.basis.commodity, default: 0] += $1.basis.quantity }
+        func goods(_ items: [CommodityID: Int]) -> String {
+            items.sorted { $0.key.rawValue < $1.key.rawValue }
+                .map { "\($0.value) × \(catalog.good($0.key).lowercased())" }.joined(separator: ", ")
+        }
+        if here.isEmpty {
+            delivers = nil
+        } else {
+            let names = here.map { "\($0.offer.lane.name) (\($0.offer.quantity) × \(catalog.good($0.offer.commodity).lowercased()))" }
+            delivers = "Delivers signed " + names.joined(separator: ", ") + (paid > 0 ? " · \(paid.credits)" : "")
+        }
+        if spot.isEmpty {
+            sells = here.isEmpty || plan.offer != nil || plan.cabin != nil ? nil : "Sells no spare cargo there."
+        } else {
+            sells = "Sells spare \(goods(spot)) there" + (here.isEmpty ? "." : "; signed freight is never sold.")
+        }
+        let elsewhere = held.filter { $0.destination != plan.destination }
+        skips = elsewhere.isEmpty ? nil : elsewhere.map { lot in
+            "Signed \(lot.offer.lane.name) stays aboard, still due at \(catalog.portName(lot.destination)) by \(GameTimeText.stamp(lot.dueAt))."
+        }.joined(separator: " ")
+        kind = plan.offer?.lane.name ?? (plan.cabin != nil ? "Cabin"
+            : !here.isEmpty ? (spot.isEmpty ? "Signed freight" : "Signed freight + spot sale")
+            : "Spot estimate")
     }
 }

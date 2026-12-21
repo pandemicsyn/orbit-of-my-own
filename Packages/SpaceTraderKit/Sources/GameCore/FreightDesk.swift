@@ -143,10 +143,10 @@ public struct FreightDesk: Sendable {
     public let state: GameState
     public let catalog: GameCatalog
     public let flights: [TransferQuote]
-    private let planner: GameTransferPlanner
-    private let ports: Set<StationID>
-    private let profiles: [BurnProfile]
-    private let windows: Bool
+    let planner: GameTransferPlanner
+    let ports: Set<StationID>
+    let profiles: [BurnProfile]
+    let windows: Bool
 
     public init(
         state: GameState, catalog: GameCatalog, planner: GameTransferPlanner, windows: Bool = true,

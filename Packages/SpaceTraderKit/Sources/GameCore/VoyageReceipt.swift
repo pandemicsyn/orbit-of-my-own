@@ -126,7 +126,7 @@ public struct VoyageReceipt: Codable, Equatable, Sendable, Identifiable {
     // Absent from receipts without through freight.
     private var throughJobs: [ThroughDelivery]?
     private var onwardUnits: [CommodityID: Int]?
-    // The FIFO cost of those onward units, by good. Absent before beta 24.
+    // The FIFO cost of those onward units, by good. Absent from older receipts.
     private var onwardBasis: [CommodityID: Int]?
     /// The cost of signed freight still aboard for a later port: carried,
     /// but never the captain's kept cargo.

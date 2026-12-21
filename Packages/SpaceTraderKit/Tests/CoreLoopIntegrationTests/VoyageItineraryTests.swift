@@ -462,8 +462,13 @@ struct VoyageItineraryTests {
         let short = game.quote(greedy)
         #expect(short.stops.first?.issue?.message.contains("floor") == true)
         let before = game.state
-        game.reject(.departItinerary(greedy, ship: game.ship))
-        #expect(game.state == before)
+        // Flown by hand nothing is sold on arrival, so the floor never holds
+        // the flight: the captain decides at Mars, with every unit aboard.
+        var hand = game
+        try hand.send(.departItinerary(greedy, ship: hand.ship))
+        try hand.land()
+        #expect(!(hand.state.ledger.latest?.sales.contains { $0.kind == .spot } ?? true))
+        #expect(hand.boarded.signedQuantity(Consignment.id(for: job)) == 6 && hand.boarded.freeCargo[water, default: 0] == 1)
         // Hand-written legs with that floor cannot sign the job either: its
         // delivery would depend on a limit today's prices break.
         let raised = quote.legs.map { var leg = $0; leg.minimumSpotProceeds = proceeds + 1; return leg }

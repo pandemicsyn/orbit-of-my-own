@@ -9,6 +9,11 @@ final class TradingForecasts {
     private let catalog: GameCatalog
     private let planner: GameTransferPlanner
 
+    /// Job-plus-party advice waits for the shared voyage editor, which can
+    /// carry both commitments to launch. Until then the Ledger offers each
+    /// commitment on its own.
+    static let mixedAdvice = false
+
     init(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner) {
         self.state = state
         self.catalog = catalog
@@ -16,14 +21,19 @@ final class TradingForecasts {
     }
 
     private(set) lazy var arrival = ArrivalReport(state: state, catalog: catalog)
+    /// The held route read against the plan, quoted once per revision so
+    /// Orders, the plan banner and every redraw share one quote.
+    private(set) lazy var stoppedPlan = state.stoppedPlan(catalog: catalog, planner: planner)
     private(set) lazy var accounts = CaptainAccounts(state: state, catalog: catalog)
     private lazy var freight = FreightDesk(state: state, catalog: catalog, planner: planner)
     private(set) lazy var assistance = planner.departureAssistance(for: state, catalog: catalog)
     private(set) lazy var passengers = PassengerDesk(state: state, catalog: catalog, planner: planner)
     private(set) lazy var departures = passengers.departures
     private(set) lazy var jobs = freight.jobs
-    private(set) lazy var advice = freight.advice(using: jobs)
-    private(set) lazy var recommendations = advice.shortlist()
+    /// Every ship class sees the same candidates, including a public party
+    /// for a single private berth. Advice never books, buys or sells.
+    private(set) lazy var advice = freight.onward(using: jobs, mixed: TradingForecasts.mixedAdvice)
+    private(set) lazy var recommendations = advice.shortlist().map(\.plan)
 
     // A dispatch card should only solve its own routes, even when the full
     // board hasn't been opened. Preserve authored offer order across ports.
@@ -49,15 +59,23 @@ final class TradingForecasts {
     }
 
     /// Next loads after the selected arrival sale, from the hold and wallet
-    /// that sale leaves. Nil `selection` is the whole quoted bid.
-    private var sold: (journey: JourneyID, selection: CargoDisposal?, advice: TradeAdvice)?
+    /// that sale leaves, beside the hold as it is, on one basis. Nil
+    /// `selection` is the whole quoted bid.
+    private var sold: (journey: JourneyID, selection: CargoDisposal?, advice: OnwardAdvice)?
     func afterSelling(_ journey: JourneyID, selection: CargoDisposal? = nil,
-                      preview: () -> CommandTransition) -> TradeAdvice {
+                      preview: () -> CommandTransition) -> OnwardAdvice {
         if let sold, sold.journey == journey, sold.selection == selection { return sold.advice }
         let result = preview()
-        guard result.result.wasAccepted else { return TradeAdvice([], ledger: state.ledger) }
+        guard result.result.wasAccepted else {
+            // No sale to compare. Keep the kept-hold advice and remember
+            // the refusal so redraws don't preview the same sale again.
+            let failed = OnwardAdvice(keeping: advice.keeping.candidates, state: state, catalog: catalog)
+            sold = (journey, selection, failed)
+            return failed
+        }
         let desk = FreightDesk(state: result.state, catalog: catalog, planner: planner)
-        let advice = desk.advice(using: desk.jobs)
+        let advice = freight.onward(using: jobs, selling: desk, keeping: self.advice.keeping.candidates,
+                                    mixed: TradingForecasts.mixedAdvice)
         sold = (journey, selection, advice)
         return advice
     }
@@ -246,6 +264,9 @@ struct PlanLeg: Equatable {
     let signedOnward: [CommodityID: Int]
     let issue: String?
     let waitsOnLimits: Bool
+    /// Only the authorized sale on arrival misses its floor. A hand flight
+    /// sells nothing, so the leg itself still flies.
+    let floorShort: Bool
 
     init(_ stop: ItineraryQuote.Stop) {
         let projection = stop.projection
@@ -271,6 +292,7 @@ struct PlanLeg: Equatable {
         signedOnward = stop.signedCargo
         issue = stop.issue?.message
         waitsOnLimits = stop.waitsOnLimits
+        floorShort = stop.onlySaleFloorFails
     }
 
     var flightSeconds: Int64? {
@@ -279,5 +301,7 @@ struct PlanLeg: Equatable {
     }
 
     /// Nothing stops the leg from flying as quoted.
-    var flies: Bool { issue == nil && net != nil && !waitsOnLimits }
+    /// A sale floor alone never grounds the leg: by hand nothing is sold,
+    /// and orders hold or stop on it as the stop's retry says.
+    var flies: Bool { net != nil && (floorShort || (issue == nil && !waitsOnLimits)) }
 }
