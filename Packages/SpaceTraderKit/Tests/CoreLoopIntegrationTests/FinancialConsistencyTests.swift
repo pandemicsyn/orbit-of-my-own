@@ -219,6 +219,16 @@ struct FinancialConsistencyTests {
         #expect(late.state.orders.entries.first { $0.kind == .stopped }?.message.hasSuffix("Spare cargo kept aboard. Sell it at the berth, or keep it.") == true)
         let berth = try #require(ArrivalReport(state: late.state, catalog: late.catalog))
         #expect(berth.aboard == 2 && berth.owed.isEmpty)
+        // That arrival is named as the sale held at this berth, through a
+        // save and reload; any later order news clears it.
+        #expect(late.state.saleHeldAtBerth?.id == flight.id)
+        let reloaded = try JSONDecoder().decode(GameState.self, from: JSONEncoder().encode(late.state))
+        #expect(reloaded.saleHeldAtBerth?.id == flight.id)
+        // A held route (later legs) or a route stopped before departure is never this.
+        #expect(held.saleHeldAtBerth == nil)
+        var next = late.state
+        next.orders.stop(at: late.now, "A later, unrelated stop.")
+        #expect(next.saleHeldAtBerth == nil)
     }
 
     @Test func anExplicitSaleNeverGrowsWithLaterLoadingOrARequote() throws {

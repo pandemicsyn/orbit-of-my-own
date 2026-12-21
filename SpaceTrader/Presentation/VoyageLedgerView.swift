@@ -678,12 +678,17 @@ struct NextLoadWork {
             items.sorted { $0.key.rawValue < $1.key.rawValue }
                 .map { "\($0.value) × \(catalog.good($0.key).lowercased())" }.joined(separator: ", ")
         }
-        if here.isEmpty {
-            delivers = nil
-        } else {
-            let names = here.map { "\($0.offer.lane.name) (\($0.offer.quantity) × \(catalog.good($0.offer.commodity).lowercased()))" }
-            delivers = "Delivers signed " + names.joined(separator: ", ") + (paid > 0 ? " · \(paid.credits)" : "")
+        // Signed freight is named as delivered only when this load lands
+        // by its due date; otherwise it is named late, earning nothing.
+        let lands = GameTime(elapsedSeconds: plan.forecast.quote.arrivalElapsedSeconds)
+        let onTime = here.filter { lands <= $0.dueAt }, late = here.filter { lands > $0.dueAt }
+        func names(_ lots: [Consignment]) -> String {
+            lots.map { "\($0.offer.lane.name) (\($0.offer.quantity) × \(catalog.good($0.offer.commodity).lowercased()))" }.joined(separator: ", ")
         }
+        var said: [String] = []
+        if !onTime.isEmpty { said.append("Delivers signed " + names(onTime) + (paid > 0 ? " · \(paid.credits)" : "")) }
+        if !late.isEmpty { said.append("Lands after signed \(names(late)) is due: it stays aboard and earns nothing") }
+        delivers = said.isEmpty ? nil : said.joined(separator: ". ")
         if spot.isEmpty {
             sells = here.isEmpty || plan.offer != nil || plan.cabin != nil ? nil : "Sells no spare cargo there."
         } else {

@@ -433,7 +433,8 @@ struct StoppedPlanTests {
         #expect(held.planMatches && held.blockedStop == 1)
         let requote = try #require(held.requotes.first)
         let live = try #require(requote.new, "Still posted at Vesta: re-quoted, never withdrawn")
-        #expect(held.requotes.count == 1 && requote.stop == 1 && requote.old == later)
+        #expect(held.requotes.count == 1 && requote.stop == 1 && requote.old == later && requote.id == "\(requote.key):\(later.id)")
+        #expect(!held.requotes.contains { $0.old.id == signed.offer.id }, "Signed freight is never requoted")
         #expect(live.lane.payment == later.lane.payment - 114 && live.lane.id == later.lane.id)
         // No placeholder caps: an unpriced stop that follows the quote has
         // no cap to change; nothing paid is described for a departure stop.
@@ -443,13 +444,58 @@ struct StoppedPlanTests {
         #expect(held.owed.map(\.id) == [signed.id])
         // Taking the new terms is one explicit edit; the party, the signed
         // water and every other stop stay as they were.
-        var repaired = held.itinerary
-        try repaired.update(at: 1) { $0.through = [live] }
+        let repaired = try held.takingNewTerms(requote)
+        #expect(repaired.stops[1].through == [live])
         #expect(repaired.stops[0] == held.itinerary.stops[0] && repaired.stops[1].cabin == party)
         try game.save(repaired)
         #expect(game.quote(repaired).issue == nil)
         try game.send(.approveVoyagePlan(ship: game.ship, legs: 2, revision: game.revision))
         #expect(game.state.orders.revision == nil && game.state.consignments == [signed])
+    }
+
+    /// A held stop carrying a direct charter and through freight, both
+    /// re-posted: each is its own row and is taken on its own. The other
+    /// job, the stop's party slot, purchases and sale stay, and a row
+    /// whose posting is no longer on the stop is refused, unchanged.
+    @Test func aDirectAndAThroughJobChangedOnOneStopAreEachTakenOnTheirOwn() throws {
+        var game = try OrderTestRun.world31()
+        var plan = VoyageItinerary(origin: ceres)
+        try plan.append(mars)
+        try plan.append(vesta)
+        try plan.append(ceres)
+        try plan.update(at: 0) { $0.through = [try! game.job(coolant)]; $0.purchases = [try! game.waterLimit(4)] }
+        let landing = try #require(game.quote(plan).stops[1].projection?.arrival)
+        let charter = try #require(landing.board.offers.first { $0.destination == ceres && $0.lane.passenger != nil })
+        let freight = try #require(landing.board.offers.first { $0.destination == ceres && $0.lane.passenger == nil })
+        try plan.update(at: 2) { $0.offer = charter; $0.through = [freight]; $0.sell(CargoDisposal(selling: [water: 1]), floor: 10) }
+        let stop = plan.stops[2]
+        func reposted(_ job: FreightOffer, by change: Int) throws -> FreightOffer {
+            var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(job)) as? [String: Any])
+            var lane = try #require(object["lane"] as? [String: Any])
+            lane["payment"] = try #require(lane["payment"] as? Int) + change
+            object["lane"] = lane
+            if let base = object["basePayment"] as? Int { object["basePayment"] = base + change }
+            for date in ["postedAt", "acceptUntil", "dueAt", "earlyBy", "priorityBy"] {
+                var time = try #require(object[date] as? [String: Any])
+                time["elapsedSeconds"] = try #require(time["elapsedSeconds"] as? Int) + 60
+                object[date] = time
+            }
+            return try JSONDecoder().decode(FreightOffer.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        let direct = StoppedPlan.Requote(stop: 2, key: stop.key, old: charter, new: try reposted(charter, by: -50))
+        let through = StoppedPlan.Requote(stop: 2, key: stop.key, old: freight, new: try reposted(freight, by: -114))
+        #expect(direct.id != through.id, "One row per job, never per stop")
+        let first = try StoppedPlan.taking(through, in: plan)
+        #expect(first.stops[2].through == [through.new!] && first.stops[2].offer == charter)
+        #expect(first.stops[2].purchases == stop.purchases && first.stops[2].disposition == stop.disposition)
+        #expect(first.stops[2].cabin == stop.cabin && Array(first.stops.prefix(2)) == Array(plan.stops.prefix(2)))
+        let both = try StoppedPlan.taking(direct, in: first)
+        #expect(both.stops[2].offer == direct.new && both.stops[2].through == [through.new!])
+        #expect(both.stops[2].disposition == stop.disposition && both.stops[2].key == stop.key)
+        // A review read before the first change: its row no longer matches.
+        #expect(throws: CommandRejection.self) { try StoppedPlan.taking(through, in: both) }
+        #expect(throws: CommandRejection.self) { try StoppedPlan.taking(CoreLoopTestsRequote.withdrawn(direct), in: plan) }
+        _ = game
     }
 
     /// A route approved for its first stop only, with the rest of the plan
@@ -516,5 +562,12 @@ struct StoppedPlanTests {
         #expect(game.state.orders.revision == nil && game.state.orders.latest?.kind == .cancelled)
         #expect(game.state.player == wallet && game.state.voyagePlan(for: game.ship) == saved)
         game.reject(.cancelOrders)
+    }
+}
+
+private enum CoreLoopTestsRequote {
+    /// The same row with its new posting gone.
+    static func withdrawn(_ requote: StoppedPlan.Requote) -> StoppedPlan.Requote {
+        StoppedPlan.Requote(stop: requote.stop, key: requote.key, old: requote.old, new: nil)
     }
 }

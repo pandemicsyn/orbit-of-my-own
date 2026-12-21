@@ -58,6 +58,9 @@ public struct RouteChange: Equatable, Sendable {
         case rerouted(from: StationID, to: StationID)
         /// The captain dropped this leg and every one after it.
         case legsDropped(Int)
+        /// Stops of the plan's unapproved continuation that could not be
+        /// rebuilt after the held legs. Never approved; left off, named.
+        case continuationDropped(Int)
         /// Goods in the hold when the route resumes. Sold only where a
         /// remaining leg has an approved sale floor. Approved purchases are
         /// never reduced for them except by an explicit repair of the job's

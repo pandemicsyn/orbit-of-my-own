@@ -273,7 +273,7 @@ struct ArrivalBrief: View {
                     .font(.system(size: 13)).foregroundStyle(PortPalette.brass)
             }
             ForEach(report.heldBelowCost, id: \.item) { held in
-                Text("Your plan sold \(held.quantity) × \(dock.catalog.good(held.item).lowercased()) here, but today’s bid of \(held.proceeds.credits) is below its \(held.cost.credits) cost, so it isn’t selected. Select it, or Select all, to sell anyway.")
+                Text("Your plan was to sell \(held.quantity) × \(dock.catalog.good(held.item).lowercased()) here, but today’s bid of \(held.proceeds.credits) is below its \(held.cost.credits) cost, so it isn’t selected. Select it, or Select all, to sell anyway.")
                     .font(.system(size: 13)).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("arrival.belowCost.\(held.item.rawValue)")
             }

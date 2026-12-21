@@ -9,10 +9,9 @@ final class TradingForecasts {
     private let catalog: GameCatalog
     private let planner: GameTransferPlanner
 
-    /// Job-plus-party advice waits for the shared voyage editor, which can
-    /// carry both commitments to launch. Until then the Ledger offers each
-    /// commitment on its own.
-    static let mixedAdvice = false
+    /// Job-plus-party advice: the shared voyage editor carries both
+    /// commitments, the purchase and the quoted sale to launch.
+    static let mixedAdvice = true
 
     init(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner) {
         self.state = state

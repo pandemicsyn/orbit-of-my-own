@@ -156,20 +156,6 @@ extension GameStore {
 }
 
 extension GameStore {
-    /// A stopped order leg returns to the shared plan with its own limits,
-    /// so the captain reviews today's quote and terms and approves again.
-    /// A plan already saved for this hull is the captain's and is kept.
-    @discardableResult
-    func reviewStoppedLeg(_ leg: ScheduledLeg) -> Bool {
-        guard voyageDraft == nil, let ship = state.player.activeShip, let port = state.player.currentStation,
-              leg.origin == port, state.orders.active == nil else { return false }
-        let stop = ItineraryStop(port: leg.destination, burn: leg.burn, offer: leg.offer, cabin: leg.cabin,
-                                 through: leg.through, purchases: leg.purchases, maximumSpend: leg.maximumSpend,
-                                 fuelReserve: leg.fuelReserve, minimumSpotProceeds: leg.minimumSpotProceeds,
-                                 response: leg.response, spareCargo: leg.spareCargo)
-        return saveVoyage(VoyageDraft(ship: ship, itinerary: VoyageItinerary(origin: port, stops: [stop]), revision: 0)).wasAccepted
-    }
-
     /// The route held at this berth after orders stopped, read against the
     /// shared plan. Nil when nothing is held here.
     func stoppedPlan() -> StoppedPlan? {
@@ -205,19 +191,14 @@ extension GameStore {
         guard state.orders.revision == shown.run, state.orders.active == nil else {
             return .rejected(CommandRejection(reason: .staleQuote, message: "The held route changed since you reviewed it. Review it again."))
         }
-        guard let new = requote.new else {
-            return .rejected(CommandRejection(reason: .offerUnavailable, message: "\(requote.old.lane.name) is no longer posted. Remove it from the stop instead."))
-        }
-        var plan = shown.itinerary
         do {
-            try plan.update(at: requote.stop) { stop in
-                if stop.offer?.id == requote.old.id { stop.offer = new }
-                stop.through = stop.through.map { $0.id == requote.old.id ? new : $0 }
-            }
+            // Only that job's posting changes; a newer plan revision refuses
+            // the save, so another window's edit is never overwritten.
+            let plan = try shown.takingNewTerms(requote)
+            return send(.editVoyagePlan(plan, ship: shown.ship, revision: shown.planRevision ?? 0))
         } catch {
             return .rejected((error as? CommandRejection) ?? CommandRejection(reason: .invalidState, message: "This stop can’t take the new terms."))
         }
-        return send(.editVoyagePlan(plan, ship: shown.ship, revision: shown.planRevision ?? 0))
     }
 }
 

@@ -111,6 +111,13 @@ final class GameNavigation {
         }
     }
 
+    /// Ledger on the docked arrival, from any desk or chart: the arrival
+    /// card is where its spare cargo is sold or kept. Nothing is sold here.
+    func openArrival() {
+        path = []
+        tab = .ledger
+    }
+
     func prepare(port: StationID, ship: ShipID, featured: CommodityID) {
         guard berth?.port != port || berth?.ship != ship else { return }
         berth = (port, ship)

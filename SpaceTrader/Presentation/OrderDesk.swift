@@ -24,10 +24,15 @@ struct OrderDesk: View {
     @State private var revisedBuy: LimitOrder?
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(store: GameStore, request: OrdersRequest, close: @escaping () -> Void) {
+    /// Closes Orders and opens the Ledger on the docked arrival, whatever
+    /// desk was underneath. It sells nothing.
+    let openArrival: (() -> Void)?
+
+    init(store: GameStore, request: OrdersRequest, close: @escaping () -> Void, openArrival: (() -> Void)? = nil) {
         self.store = store
         self.request = request
         self.close = close
+        self.openArrival = openArrival
         let state = store.state
         var selected = MarketTicket(item: CommodityID(rawValue: "commodity.water"))
         let initial: Page
@@ -360,11 +365,9 @@ struct OrderDesk: View {
                         if !state.isPaused { Text("Ship held at the berth. Dock time continues outside Orders.").orderHint() }
                         // A final stop's sale fell short: nothing is held for
                         // review, the choice is the captain's at this berth.
-                        if state.orders.revision == nil, let arrival = store.forecasts.arrival, arrival.aboard > 0 {
-                            Text("\(arrival.aboard.itemCount) of spare cargo from this arrival is still aboard. Sell the units you choose from the arrival card at the berth, or keep them all at cost. Signed freight is never offered.")
-                                .orderHint().accessibilityIdentifier("orders.berth.note")
-                            Button("Sell or keep at the berth") { close() }
-                                .buttonStyle(StationKeyStyle(primary: true)).accessibilityIdentifier("orders.berth.sale")
+                        if let receipt = state.saleHeldAtBerth, let arrival = store.forecasts.arrival,
+                           arrival.id == receipt.id, arrival.aboard > 0 {
+                            BerthSaleAction(aboard: arrival.aboard, open: openArrival ?? close)
                         }
                     }
                     if let report = state.orders.lastReport {
@@ -394,16 +397,18 @@ struct OrderDesk: View {
                     if let held = store.stoppedPlan() {
                         StoppedRouteCard(store: store, held: held,
                                          headline: last?.kind == .stopped ? last?.message : nil,
+                                         openArrival: openArrival ?? close,
                                          openPlan: { page = .route },
                                          setAside: { setAsideRun = held.run; confirmSetAside = true })
                     } else if let stopped = state.orders.revision {
-                        if let leg = stopped.leg {
-                            Button("Review stopped leg") {
-                                store.reviewStoppedLeg(leg)
-                                page = .route
-                            }
-                            .buttonStyle(StationKeyStyle(primary: true)).accessibilityIdentifier("orders.revise")
-                            Text("Recheck this leg at the current time. Later legs need fresh approval.").orderHint()
+                        if case .route(let legs) = stopped.instruction, legs.indices.contains(stopped.index) {
+                            // Held for another hull or berth: reviewed there, on
+                            // the shared plan, never as a one-leg copy here.
+                            let leg = legs[stopped.index]
+                            Text("A route is held for review at \(catalog.portName(leg.origin)) for \(state.player.ownedShips[stopped.ship]?.displayName ?? "another ship"). Board it there to review it, or set it aside.")
+                                .orderHint().accessibilityIdentifier("orders.stopped.elsewhere")
+                            Button("Set held route aside") { setAsideRun = stopped; confirmSetAside = true }
+                                .buttonStyle(StationKeyStyle()).accessibilityIdentifier("orders.setAside")
                         } else if case .purchase(let buy) = stopped.instruction {
                             Button("Review limit buy") {
                                 revisedBuy = buy
@@ -585,6 +590,8 @@ struct StoppedRouteCard: View {
     let held: StoppedPlan
     /// The stop message already shown above the card, if any.
     var headline: String? = nil
+    /// Opens the Ledger on this berth's arrival, for a sale held here.
+    var openArrival: (() -> Void)? = nil
     let openPlan: () -> Void
     let setAside: () -> Void
 
@@ -602,8 +609,11 @@ struct StoppedRouteCard: View {
                 Text(Self.landedLine(held, landed, catalog)).orderHint().accessibilityIdentifier("orders.stopped.landed")
             }
             if held.heldAtBerth {
-                Text("The sale here stopped the route, at this berth. Fix it here: sell by hand at the Market, keep the cargo, or change the next stop’s sale before approving again.")
+                Text("The sale here stopped the route, at this berth. Sell or keep the spare cargo here, or change the next stop’s sale, before approving again.")
                     .orderHint().accessibilityIdentifier("orders.stopped.berth")
+                if let open = openArrival, let arrival = store.forecasts.arrival, arrival.id == held.landed?.id, arrival.aboard > 0 {
+                    BerthSaleAction(aboard: arrival.aboard, open: open)
+                }
             } else if let line = Self.stopLine(held, catalog) {
                 Text(line).orderHint().accessibilityIdentifier("orders.stopped.stop")
             }
@@ -621,13 +631,14 @@ struct StoppedRouteCard: View {
                     .font(.callout).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("orders.stopped.blocked")
             }
-            ForEach(held.requotes, id: \.key) { requote in
+            ForEach(held.requotes) { requote in
                 RequoteRow(store: store, held: held, requote: requote)
             }
-            if !held.changes.isEmpty {
+            let listed = held.changes.filter { !Self.shownAsRequote($0, held) }
+            if !listed.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(held.planMatches || !held.planEdited ? "Since approval" : "Your plan differs from the held route").font(.caption.bold())
-                    ForEach(Array(held.changes.filter { !Self.shownAsRequote($0, held) }.enumerated()), id: \.offset) { _, change in
+                    ForEach(Array(listed.enumerated()), id: \.offset) { _, change in
                         Text(Self.text(change, catalog)).font(.caption).foregroundStyle(PortPalette.secondaryInk)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -683,12 +694,17 @@ struct StoppedRouteCard: View {
         return "The last leg landed at \(port) and \(paid). It is never flown or paid again."
     }
 
-    /// A job change named by its own row with an action, not twice.
+    /// A job change named by its own row with an action, not twice. Only
+    /// the change for that same job is folded in; another job's change on
+    /// the stop is still listed.
     static func shownAsRequote(_ change: RouteChange, _ held: StoppedPlan) -> Bool {
-        let stops = Set(held.requotes.map(\.stop))
-        return switch change.kind {
-        case .termsChanged, .jobWithdrawn: stops.contains(change.leg)
-        default: false
+        held.requotes.contains { requote in
+            guard requote.stop == change.leg else { return false }
+            return switch change.kind {
+            case .termsChanged(let from, _): from.id == requote.old.id
+            case .jobWithdrawn(let name): requote.new == nil && name == requote.old.lane.name
+            default: false
+            }
         }
     }
 
@@ -731,11 +747,27 @@ struct StoppedRouteCard: View {
         case .purchaseChanged(let item, let from, let to): "\(leg) buys \(to) × \(catalog.good(item)), approved \(from)."
         case .rerouted(let from, let to): "\(leg) goes to \(catalog.portName(to)) instead of \(catalog.portName(from))."
         case .legsDropped(let count): "\(count) approved \(count == 1 ? "stop is" : "stops are") no longer on the plan."
+        case .continuationDropped(let count):
+            "\(count) later planned \(count == 1 ? "stop" : "stops") (never approved) couldn’t be rebuilt and \(count == 1 ? "is" : "are") left off. Add \(count == 1 ? "it" : "them") again in the plan."
         case .cargoAboard(let held): "Aboard: \(goods(held, catalog))."
         }
     }
 }
 
+/// Spare cargo from this arrival waits at the berth: one action opens the
+/// Ledger on that arrival. Opening it sells nothing.
+struct BerthSaleAction: View {
+    let aboard: Int
+    let open: () -> Void
+
+    var body: some View {
+        Text("\(aboard.itemCount) of spare cargo from this arrival is still aboard. Choose the units to sell on its Ledger arrival, or keep them all at cost. Signed freight is never offered.")
+            .orderHint().accessibilityIdentifier("orders.berth.note")
+        Button("Open the arrival in Ledger") { open() }
+            .buttonStyle(StationKeyStyle(primary: true)).accessibilityIdentifier("orders.berth.sale")
+            .consoleHelp("Closes Orders and opens this arrival in Ledger. Nothing is sold until you choose.")
+    }
+}
 
 /// A job on a held stop whose posting changed since approval. The new
 /// terms go on the plan only when the captain takes them here; a withdrawn
@@ -744,10 +776,20 @@ struct RequoteRow: View {
     let store: GameStore
     let held: StoppedPlan
     let requote: StoppedPlan.Requote
-    @State private var confirm = false
+    /// The row and route exactly as shown when the captain asked: the
+    /// dialog's terms and the save both use it, never a newer read.
+    @State private var pending: Pending?
     @State private var error: String?
 
+    struct Pending {
+        let held: StoppedPlan
+        let requote: StoppedPlan.Requote
+        let new: FreightOffer
+    }
+
     private var catalog: GameCatalog { store.catalog }
+    /// Unique per job, so two jobs on one stop never share an identifier.
+    private var id: String { "orders.requote.\(requote.stop + 1).\(requote.old.lane.id.rawValue)" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -756,24 +798,33 @@ struct RequoteRow: View {
                 ForEach(Self.terms(requote.old, new, catalog), id: \.self) { line in
                     Text(line).font(.caption).foregroundStyle(PortPalette.secondaryInk)
                 }
-                Button("Use the new terms on stop \(requote.stop + 1)") { confirm = true }
-                    .buttonStyle(StationKeyStyle()).accessibilityIdentifier("orders.requote.\(requote.stop + 1)")
-                    .confirmationDialog("Use the new terms for \(new.lane.name)?", isPresented: $confirm, titleVisibility: .visible) {
-                        Button("Use the new terms") {
-                            let result = store.takeRequote(requote, in: held)
-                            if case .rejected(let refusal) = result { error = refusal.message } else { error = nil }
-                        }
-                        Button("Keep reviewing", role: .cancel) {}
-                    } message: {
-                        Text((Self.terms(requote.old, new, catalog) + ["Nothing is signed now. The stop’s other work, passengers, limits and sale stay as they are, and you approve the route again."]).joined(separator: "\n"))
+                Button("Use the new terms for \(new.lane.name)") {
+                    error = nil
+                    pending = Pending(held: held, requote: requote, new: new)
+                }
+                .buttonStyle(StationKeyStyle()).accessibilityIdentifier(id)
+                .confirmationDialog(pending.map { "Use the new terms for \($0.new.lane.name)?" } ?? "",
+                                    isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                                    titleVisibility: .visible, presenting: pending) { shown in
+                    Button("Use the new terms") {
+                        let result = store.takeRequote(shown.requote, in: shown.held)
+                        if case .rejected(let refusal) = result { error = refusal.message } else { error = nil }
+                        pending = nil
                     }
+                    Button("Keep reviewing", role: .cancel) { pending = nil }
+                } message: { shown in
+                    Text((Self.terms(shown.requote.old, shown.new, catalog)
+                          + ["Nothing is signed now. The stop’s other jobs, passengers, purchases, limits and sale stay as they are, and you approve the route again."])
+                        .joined(separator: "\n"))
+                }
             } else {
                 Text("Stop \(requote.stop + 1) · \(requote.old.lane.name) is no longer posted. Remove it from the stop in the plan.")
                     .font(.caption).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
             }
             if let error { Text(error).font(.caption).foregroundStyle(PortPalette.warning) }
         }
-        .accessibilityIdentifier("orders.requote.row.\(requote.stop + 1)")
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(id + ".row")
     }
 
     /// The terms that actually differ, old → new.
