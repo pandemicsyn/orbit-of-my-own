@@ -308,10 +308,11 @@ extension VoyageDraft {
             }
             // A wait the captain chose at this dock stays with the next
             // plan. A party boarding at another time asks before it replaces
-            // it. A shift belonged to the old plan's party and doesn't carry.
+            // it. A shift belonged to the old plan's party and the latest
+            // departure to its job, so neither carries.
             if previous.origin == origin {
-                if !previous.timing.isShift { timing = previous.timing }
-                if previous.replacedTiming?.isShift == false { replacedTiming = previous.replacedTiming }
+                if !previous.timing.followsWork { timing = previous.timing }
+                if previous.replacedTiming?.followsWork == false { replacedTiming = previous.replacedTiming }
             }
         }
         if let target = request.target { stops = [target] }
@@ -722,7 +723,13 @@ extension VoyageReview.Conflict {
 }
 
 extension VoyageDraft.Timing {
-    var isShift: Bool { if case .shift = self { true } else { false } }
+    /// A shift boards a party and the latest departure follows a job.
+    var followsWork: Bool {
+        switch self {
+        case .shift, .latest: true
+        case .now, .window, .delay: false
+        }
+    }
 
     /// The captain's timing in a sentence: "3-day delay".
     var phrase: String {

@@ -1408,7 +1408,6 @@ struct VoyagePlanTests {
     /// A party for a later stop never changes the first leg's timing.
     @Test func boardingChoicesStayWithTheirOwnLeg() throws {
         let store = try career()
-        let ship = try #require(store.state.player.activeShip)
         let gate = try #require(store.state.passengerOffers(catalog: store.catalog).first { $0.id == vesta })
         let party = try #require(gate.parties.first { $0.baggage == 0 && $0.canBoard(at: store.state.currentTime) })
         var later = PlannerIntent(destination: vesta)
@@ -1437,7 +1436,20 @@ struct VoyagePlanTests {
         let draft = try #require(other.voyageDraft)
         #expect(draft.stops == [vesta, mars] && draft.cabin?.destination == mars)
         #expect(draft.timing == .delay(days: 2) && draft.replacedTiming == nil, "Leg one keeps its delay")
-        _ = ship
+
+        // Replacing the plan drops the old job's latest departure with it.
+        other.voyage.update(crew, at: other.state.currentTime) {
+            $0.cabin = nil
+            $0.stops = [vesta]
+            $0.timing = .latest
+        }
+        #expect(other.voyageDraft?.timingConflict == nil)
+        var marsOnly = PlannerIntent(destination: mars)
+        marsOnly.cabin = marsGate.reserving([marsParty.id])
+        let replace = try #require(other.voyage.propose(marsOnly, in: other.state))
+        _ = other.voyage.resolve(replace, .replace, in: other.state)
+        #expect(other.voyageDraft?.stops == [mars] && other.voyageDraft?.timing == .now)
+        #expect(other.voyageDraft?.timingConflict == nil, "No latest departure for a job that's gone")
     }
 
     /// Orders holds only a timing the captain chose, and gives it back once
@@ -1454,9 +1466,10 @@ struct VoyagePlanTests {
         route.current.use(job.plan)
         #expect(route.current.heldTiming == nil && route.current.timing == .latest, "The job is back, so is its latest departure")
 
-        var suggested = try #require(RouteDraft(state: store.state, catalog: store.catalog, planner: store.transferPlanner))
-        suggested.chooseDestination(mars)
-        suggested.chooseItem(nil)
-        #expect(suggested.heldTiming == nil && suggested.timingNote == nil, "A suggested timing is never held")
+        // Later legs Orders builds from the plan's stops start from a
+        // suggestion. Picking their stop never holds a timing.
+        store.voyage.update(ship, at: store.state.currentTime) { $0.chooseTiming(.now); $0.stops = [vesta, mars] }
+        let itinerary = try orders(store)
+        #expect(itinerary.rows.count == 2 && itinerary.rows.allSatisfy { $0.heldTiming == nil && $0.timingNote == nil })
     }
 }

@@ -349,7 +349,7 @@ struct VoyagePlanPanel: View {
                 .accessibilityIdentifier("voyage.confirmBoarding")
             if case .shift(let time) = wait {
                 // An earlier party's shift, offered only while this party can still make it.
-                if let cabin = draft.firstLegCabin, time > store.state.currentTime, time <= cabin.closesAt {
+                if let cabin = draft.firstLegCabin, canBoard(cabin, at: time) {
                     Button("Board at \(GameTimeText.stamp(time)) instead") { edit { $0.chooseTiming(wait) } }
                         .buttonStyle(StationKeyStyle(height: 34))
                 }
@@ -363,7 +363,7 @@ struct VoyagePlanPanel: View {
             Button("Board now") { edit { $0.chooseTiming(.now) } }
                 .buttonStyle(StationKeyStyle(height: 34))
                 .accessibilityIdentifier("voyage.boardNow")
-            if let cabin = draft.firstLegCabin, cabin.nextShift > store.state.currentTime, cabin.nextShift <= cabin.closesAt {
+            if let cabin = draft.firstLegCabin, canBoard(cabin, at: cabin.nextShift) {
                 Button("Board at next shift") { edit { $0.chooseTiming(.shift(cabin.nextShift)) } }
                     .buttonStyle(StationKeyStyle(height: 34))
             }
@@ -378,6 +378,11 @@ struct VoyagePlanPanel: View {
             Button("Wait for the next window") { edit { $0.chooseTiming(.window) } }
                 .buttonStyle(StationKeyStyle(height: 34))
         }
+    }
+
+    /// Every party can still board at this time.
+    private func canBoard(_ cabin: CabinReservation, at time: GameTime) -> Bool {
+        time > store.state.currentTime && time <= cabin.closesAt && cabin.parties.allSatisfy { $0.canBoard(at: time) }
     }
 
     private var boardingLabel: String {

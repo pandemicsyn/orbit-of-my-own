@@ -178,10 +178,13 @@ struct OrderDesk: View {
                 // voyage draft. Opening Orders alone changes nothing.
                 FlightOrderDesk(route: Binding(get: { route ?? current }, set: { edited in
                     route = edited
+                    let before = store.voyageDraft
                     store.voyage.absorb(edited, in: store.state)
                     // A wait the plan set aside for a party comes back when
-                    // the party leaves. Show the plan's timing, not the old one.
-                    if let plan = store.voyageDraft, plan.timing != edited.rows.first?.draftTiming {
+                    // the party leaves. Show the plan's timing, not the old
+                    // one. A plan from another port that kept nothing is left.
+                    if let plan = store.voyageDraft, plan != before, plan.origin == state.player.currentStation,
+                       plan.timing != edited.rows.first?.draftTiming {
                         self.route = nil
                         startRoute()
                     } else {
