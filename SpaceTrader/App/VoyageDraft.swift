@@ -166,15 +166,19 @@ struct VoyageDraft: Equatable, Sendable {
         // Goods the job freed join the free hold here and further on. A
         // whole-hold sale on any stop from here keeps to what it sold as
         // quoted, so the freed goods stay aboard, as the account says.
-        // A stop the plan couldn't quote is left as the captain set it; it
-        // is quoted again, and flagged if it has nothing to sell.
-        var frozen: [String] = []
+        // A stop the plan couldn't quote is left as the captain set it and
+        // named: once quoted, its sale would include the freed goods.
+        var frozen: [String] = [], kept: [String] = [], unquoted: [String] = []
         for later in stops.indices where later >= index && stops[later].disposition == .sell {
-            guard let sold = quote.stops[safe: later]?.projection?.receipt.manifest.plannedSale else { continue }
+            let name = catalog.portName(stops[later].port)
+            guard let sold = quote.stops[safe: later]?.projection?.receipt.manifest.plannedSale else {
+                unquoted.append(name)
+                continue
+            }
             try itinerary.update(at: later) { stop in
                 if sold.keepsEverything { stop.keepCargo() } else { stop.spareCargo = .sellUnits(sold) }
             }
-            frozen.append(catalog.portName(stops[later].port))
+            if sold.keepsEverything { kept.append(name) } else { frozen.append(name) }
         }
         var claimed = 0
         try update(key) { stop in
@@ -197,9 +201,18 @@ struct VoyageDraft: Equatable, Sendable {
         if !frozen.isEmpty {
             account += " The sale of all free cargo at \(frozen.joined(separator: ", ")) keeps to the goods it was quoted to sell."
         }
+        if !kept.isEmpty {
+            account += " \(kept.joined(separator: ", ")) now keeps all cargo aboard: nothing was quoted to sell there."
+        }
+        if !unquoted.isEmpty {
+            account += " The sale of all free cargo at \(unquoted.joined(separator: ", ")) can’t be quoted yet; once it is, it would include the freed goods. Choose Keep all or the goods to sell there."
+        }
         if index == 0, let aboard = free[item], aboard > 0 {
             let own = max(0, aboard - claimed)
-            if own > 0 { account += " \(own) × \(good) already aboard stays aboard as your cargo." }
+            if own > 0 {
+                account += unquoted.isEmpty ? " \(own) × \(good) already aboard stays aboard as your cargo."
+                    : " \(own) × \(good) already aboard is free cargo again."
+            }
             if claimed > 0 { account += " \(claimed) × \(good) aboard now goes to the other work on this leg." }
         }
         return account
@@ -864,14 +877,17 @@ struct VoyageProposer {
         // in step with the new buy: the units its buyer takes, or the buy.
         // A floor that was the old quote follows the new quote; a floor the
         // captain set stays. A sale naming other goods is left alone.
-        if let purchase = request.purchase, request.job == nil, request.cabin == nil, let before,
+        // Only a sale no larger than the earlier buy follows it: a sale
+        // that also names goods already aboard is the captain's own.
+        if let purchase = request.purchase, request.job == nil, request.cabin == nil, request.sale != .keep, let before,
            let floor = before.minimumSpotProceeds, let sale = before.saleUnits, !sale.keepsEverything,
            sale.lines.allSatisfy({ $0.item == purchase.commodity }),
-           let new = draft.stop(key)?.purchases.first(where: { $0.item == purchase.commodity })?.quantity,
-           new != before.purchases.first(where: { $0.item == purchase.commodity })?.quantity {
+           let old = before.purchases.first(where: { $0.item == purchase.commodity })?.quantity,
+           sale[purchase.commodity] <= old,
+           let new = draft.stop(key)?.purchases.first(where: { $0.item == purchase.commodity })?.quantity, new != old {
             let units = request.sale?.units ?? CargoDisposal(selling: [purchase.commodity: new])
             let quoted = earlier.index(of: key).flatMap { quote(earlier).stops[safe: $0]?.limits?.spotProceeds }
-            if floor == quoted {
+            if floor > 0, floor == quoted {
                 try draft.authorizeSale(key, units: units, quote: quote)
             } else {
                 try draft.update(key) { $0.sell(units, floor: floor) }

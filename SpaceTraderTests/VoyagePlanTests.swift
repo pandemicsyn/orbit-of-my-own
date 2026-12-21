@@ -1652,6 +1652,23 @@ extension VoyagePlanTests {
         #expect(store.state.player.boardedShip?.cargo[water] == 2, "Nothing was bought or sold")
     }
 
+    /// A sale the captain chose of goods already aboard is theirs: a first
+    /// Market buy of that good, or a Keep choice, never rewrites it.
+    @Test func aFirstMarketBuyNeverRewritesTheCaptainsSale() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        #expect(store.proposeVoyage(PlannerIntent(destination: vesta)) == nil)
+        let key = try #require(store.voyageDraft?.first?.key)
+        let forecasts = { store.forecasts }
+        let held = CargoDisposal(selling: [water: 2])
+        try #require(store.editVoyage { try $0.authorizeSale(key, units: held) { forecasts().itinerary($0) } }.wasAccepted)
+        let floor = store.voyageDraft?.first?.minimumSpotProceeds
+        #expect(store.proposeVoyage(try bid(store, ship, 3)) == nil)
+        let after = try #require(store.voyageDraft?.first)
+        #expect(after.saleUnits == held && after.minimumSpotProceeds == floor, "\(after.disposition)")
+        #expect(after.purchases.map(\.quantity) == [3])
+    }
+
     /// A chosen sale survives a re-quote, a move and a smaller buy, and
     /// it saves and loads exactly.
     @Test func aChosenSaleIsNeverWidenedByMovesBuysOrReload() throws {
@@ -1786,9 +1803,10 @@ extension VoyagePlanTests {
         var whole = draft
         try whole.updateFirst { $0.sell(nil, floor: 0) }
         let wholeQuote = store.forecasts.itinerary(whole.itinerary)
-        _ = try whole.removeJob(job, quote: wholeQuote, free: [water: 2], catalog: store.catalog)
+        let unquoted = try whole.removeJob(job, quote: wholeQuote, free: [water: 2], catalog: store.catalog)
         #expect(wholeQuote.stops.first?.projection == nil, "13 water can't load on this Pipit")
         #expect(whole.first?.disposition == .sell, "An unquoted stop is left as set, to be quoted again")
+        #expect(unquoted.contains("can’t be quoted yet") && !unquoted.contains("stays aboard as your cargo"), "\(unquoted)")
         var exact = draft
         try exact.updateFirst { $0.purchases[0].quantity = 10 }
         _ = try exact.removeJob(job, quote: quote, free: [water: 2], catalog: store.catalog)
