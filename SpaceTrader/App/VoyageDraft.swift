@@ -876,12 +876,13 @@ struct VoyageProposer {
         var reason = reason
         // Replacing for a party drops the planned job; its goods already
         // bought stay aboard. Keeping it, they ride with the job.
-        if kind == .conflict, request.cabin != nil, request.job?.id != plan.first?.offer?.id,
+        let replaces = outcomes.contains { if $0.0 == .replace, case .plan = $0.1 { true } else { false } }
+        if kind == .conflict, replaces, request.cabin != nil, request.job?.id != plan.first?.offer?.id,
            let paid = paidGoods(for: plan), !paid.isEmpty {
             let sale = plan.first?.minimumSpotProceeds.map { floor in
                 " Orders offer it for sale at \(catalog.portName(plan.first?.port ?? port))" + (floor > 0 ? ", never below \(floor.credits)." : ".")
             } ?? ""
-            reason = (reason ?? "") + "\nIf you replace the job, \(paid) stays aboard as your own cargo; if you keep it, they ride with the job." + sale
+            reason = (reason ?? "") + "\nIf you replace the job, \(paid) stays aboard as your own cargo; if you keep it, it rides with the job." + sale
         }
         return VoyageChoice(id: UUID(), kind: kind, ship: ship, port: port, request: request, target: target,
                             current: plan, held: held, outcomes: outcomes, reason: reason)

@@ -1003,6 +1003,8 @@ enum VoyageChoiceText {
 
     /// Who can't share the leg, by name: "Jo’s charter" and "Nell Ward".
     static func conflictNames(_ choice: VoyageChoice) -> (planned: String, requested: String)? {
+        // Only a replacement that can be made names what it would drop.
+        guard case .plan? = choice.outcome(.replace) else { return nil }
         func charter(_ job: FreightOffer) -> String {
             job.lane.passenger.map { "\($0.name.split(separator: " ").first.map(String.init) ?? $0.name)’s charter" } ?? job.lane.name
         }
