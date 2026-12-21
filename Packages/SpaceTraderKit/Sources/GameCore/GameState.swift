@@ -173,14 +173,15 @@ public struct OptionalSnapshot<Value: Codable & Equatable & Sendable>: Codable, 
     }
 }
 
-// Synthesized coding in this module picks these over the generic members.
-extension KeyedDecodingContainer {
+// Synthesized coding picks these over the generic members wherever the
+// wrapper is used.
+public extension KeyedDecodingContainer {
     func decode<Value>(_: OptionalSnapshot<Value>.Type, forKey key: Key) throws -> OptionalSnapshot<Value> {
         OptionalSnapshot(wrappedValue: try decodeIfPresent(Value.self, forKey: key))
     }
 }
 
-extension KeyedEncodingContainer {
+public extension KeyedEncodingContainer {
     mutating func encode<Value>(_ snapshot: OptionalSnapshot<Value>, forKey key: Key) throws {
         try encodeIfPresent(snapshot.wrappedValue, forKey: key)
     }

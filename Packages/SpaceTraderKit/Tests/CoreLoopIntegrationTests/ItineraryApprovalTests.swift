@@ -289,12 +289,12 @@ private extension OrderTestRun {
         #expect(try game.reloaded() == game.state)
     }
 
-    /// The deepest work the app runs off the main thread, on one ordinary
-    /// detached task: a six-stop mixed quote, an approval that launches
-    /// against the signed continuation, an offline reconcile and the rest
-    /// flown by hand.
-    @Test func aSixStopMixedPlanRunsOnAnOrdinaryDetachedTask() async throws {
-        let (foreground, offline) = try await Task.detached {
+    /// A six-stop mixed quote, an approval that launches against the signed
+    /// continuation, an offline reconcile and the next stop flown by hand
+    /// all fit one ordinary task on the cooperative pool. An unstructured
+    /// task, not a detached one, so its expectations report to this test.
+    @Test func aSixStopMixedPlanRunsOnAnOrdinaryTask() async throws {
+        let (foreground, offline) = try await Task {
             var game = try OrderTestRun.gate()
             var plan = try game.gatePlan()
             for port in [ceres, mars, vesta, ceres] { try plan.append(port) }

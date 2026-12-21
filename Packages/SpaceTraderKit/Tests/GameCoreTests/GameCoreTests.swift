@@ -48,6 +48,8 @@ struct GameCoreTests {
         #expect(empty["activeJourney"] == nil && empty["passage"] == nil)
         let orders = try object(CaptainOrders())
         #expect(orders["active"] == nil && orders["standing"] == nil && orders["revision"] == nil)
+        let catalog = try object(GameCatalog(commodities: [:], hulls: [:], bodies: [:], stations: [:], characters: [:]))
+        #expect(catalog["belt"] == nil && catalog["registry"] == nil)
         let journey = ActiveJourney(ship: ShipID(rawValue: "ship.cicada"), origin: StationID(rawValue: "station.ceres"),
                                     destination: StationID(rawValue: "station.mars"),
                                     departedAt: GameTime(elapsedSeconds: 10), arrivesAt: GameTime(elapsedSeconds: 20))
