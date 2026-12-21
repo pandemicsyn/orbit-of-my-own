@@ -126,9 +126,10 @@ extension Playthrough {
     /// copy now and again at the departure, and the wallet must move by
     /// exactly the receipt's payments less that purchase, the top-up and
     /// fees. The spend cap is the quoted purchase and top-up, so only a
-    /// total outlay at or under the quote can fly. A story that changes the sale,
-    /// or a price over the plan's limits, stops the orders at the berth;
-    /// the probe reports that as a failed forecast rather than reviewing it.
+    /// total outlay at or under the quote can fly. A story that changes
+    /// the sale, or a price over the plan's limits, stops the orders at
+    /// the berth; the probe reports that as a failed forecast rather than
+    /// reviewing it.
     mutating func approveAhead(_ plan: LoadPlan) throws {
         guard let origin = state.player.currentStation else { throw ProbeError.missingContent }
         let flight = plan.forecast.quote
