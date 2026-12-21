@@ -1087,7 +1087,12 @@ struct FlightDetour {
         var single = VoyageItinerary(origin: plan.origin)
         var replacement: VoyageDraft?
         if (try? single.append(station, burn: plan.burn)) != nil, let first = plan.first,
-           (try? single.update(at: 0, { $0.fuelReserve = first.fuelReserve; $0.maximumSpend = first.maximumSpend })) != nil {
+           (try? single.update(at: 0, { stop in
+               stop.fuelReserve = first.fuelReserve
+               stop.maximumSpend = first.maximumSpend
+               // A flexible departure is timing, not work: it stays.
+               if case .flexible = first.response { stop.response = first.response }
+           })) != nil {
             replacement = VoyageDraft(ship: plan.ship, itinerary: single, revision: plan.revision)
         }
         only = replacement
