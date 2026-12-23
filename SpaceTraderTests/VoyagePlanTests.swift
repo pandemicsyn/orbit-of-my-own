@@ -2218,7 +2218,7 @@ extension VoyagePlanTests {
         #expect(soldCard.label == "est. if sold" && soldCard.value == soldNet.netText && soldCard.tone != .good)
         let note = try #require(estimate.net?.note)
         #expect(note.contains(sold.spot.credits) && note.contains("for spare cargo sold at arrival, after any delivery")
-                && note.contains("Approved orders sell it only if bids at arrival allow")
+                && note.contains("Approved orders sell it only if bids meet your floor. With a retry set, they try again daily until the retry ends.")
                 && note.contains("Flown by hand, nothing sells unless you sell it") && !note.contains(";"), "\(note)")
         _ = try authorize(store, .approve(legs: 1))
 

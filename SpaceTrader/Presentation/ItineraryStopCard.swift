@@ -1217,7 +1217,7 @@ enum StopCopy {
             switch self {
             case .scheduled: nil
             case .ifSold(_, _, let spot):
-                "Counts an estimated \(spot.credits) for spare cargo sold at arrival, after any delivery. Approved orders sell it only if bids at arrival allow. Flown by hand, nothing sells unless you sell it."
+                "Counts an estimated \(spot.credits) for spare cargo sold at arrival, after any delivery. Approved orders sell it only if bids meet your floor. With a retry set, they try again daily until the retry ends. Flown by hand, nothing sells unless you sell it."
             case .belowFloor:
                 "The sale forecast at arrival, after any delivery, misses this stop’s floor, so the leg’s net isn’t shown. Flown by hand, nothing is sold. Review the stop’s floor."
             }
