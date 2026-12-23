@@ -245,8 +245,7 @@ struct PlannedLoadShortfall: Equatable {
         var pool = ship.freeCargo
         for buy in stop.purchases { pool[buy.item, default: 0] += buy.quantity }
         let shares = stop.heldShares(from: pool)
-        guard let first = (stop.through + [stop.offer].compactMap { $0 })
-            .first(where: { shares[$0.id, default: 0] < $0.quantity }) else { return nil }
+        guard let first = stop.jobsInSigningOrder.first(where: { shares[$0.id, default: 0] < $0.quantity }) else { return nil }
         self.init(item: first.commodity, stop: stop, ship: ship, giving: 0)
     }
 
@@ -256,8 +255,7 @@ struct PlannedLoadShortfall: Equatable {
         let buying = stop.purchases.first { $0.item == item }?.quantity ?? 0
         let before = stop.heldShares(from: [item: aboard + buying])
         let after = stop.heldShares(from: [item: free + buying])
-        // In signing order: through work, then the direct job.
-        let work = (stop.through + [stop.offer].compactMap { $0 }).filter { $0.commodity == item }
+        let work = stop.jobsInSigningOrder.filter { $0.commodity == item }
         let jobs = work.compactMap { job -> Job? in
             let covered = after[job.id, default: 0]
             guard covered < job.quantity else { return nil }
