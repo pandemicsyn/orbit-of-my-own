@@ -1,0 +1,48 @@
+# Console switches and steppers through accessibility, one action each (1a5f53f and later).
+# AppKit reports false after flipping a switch; `press` now sees the new value and never clicks
+# a second time, and `axpress` makes exactly one accessibility press and asserts the result.
+waitfor #dock.jobs
+
+# Guide hints (#guide.enabled): starts on for a new captain.
+press #guide.open
+waitfor #guide.enabled
+value #guide.enabled == 1
+press #guide.enabled
+value #guide.enabled == 0
+axpress #guide.enabled == 1
+snap guide-hints
+press #guide.close
+absent #guide.enabled
+
+# Idle cabin bleeps (#sound.cabinTones), saved in the isolated container's defaults:
+# flipped and restored.
+press #sound.open
+waitfor #sound.cabinTones
+value #sound.cabinTones == 1
+axpress #sound.cabinTones == 0
+press #sound.cabinTones
+value #sound.cabinTones == 1
+press #sound.close
+
+# The game's ConsoleStepper and console switch on the harness probe (not yet on a game screen).
+variant contrast increased
+variant motion reduced
+probe console
+value #probe.environment == contrast increased · motion reduced
+value #probe.switch == 0
+press #probe.switch
+value #probe.switch == 1
+axpress #probe.switch == 0
+value #probe.stepper == 4 units
+increment #probe.stepper == 6 units
+# 6 -> 7 clamps at the bound; the next step holds there.
+increment 2 #probe.stepper == 7 units
+decrement 2 #probe.stepper == 3 units
+probe counts 2 4
+snap probe
+variant contrast system
+variant motion system
+value #probe.environment == contrast standard · motion full
+probe game
+waitfor #dock.jobs
+state
