@@ -2075,12 +2075,23 @@ struct FlightResizeTests {
         settle(window)
     }
 
-    /// One chart and one set of controls on screen, and no question open.
-    private func expectDeck(in host: NSView, _ note: Comment, sourceLocation: SourceLocation = #_sourceLocation) {
-        #expect(all("flight.back", in: host).count == 1, note, sourceLocation: sourceLocation)
-        #expect(all("plan.route", in: host).count == 1, note, sourceLocation: sourceLocation)
+    /// One chart and one set of controls on screen, and no question open:
+    /// the controls (`panel`) beside the chart's Back key on a wide deck,
+    /// beneath it on a narrow one.
+    private func expectDeck(in host: NSView, wide: Bool, panel: String = "plan.route", _ note: Comment,
+                            sourceLocation: SourceLocation = #_sourceLocation) {
         #expect(find("plan.confirm.plate", in: host) == nil && find("flight.release.plate", in: host) == nil,
                 note, sourceLocation: sourceLocation)
+        let backs = all("flight.back", in: host), panels = all(panel, in: host)
+        #expect(backs.count == 1 && panels.count == 1, note, sourceLocation: sourceLocation)
+        guard let back = backs.first.flatMap({ read($0, "accessibilityFrame") as? CGRect }),
+              let controls = panels.first.flatMap({ read($0, "accessibilityFrame") as? CGRect }) else { return }
+        // Screen coordinates: y grows upward.
+        if wide {
+            #expect(controls.minX >= back.maxX, "Beside the chart: \(note)", sourceLocation: sourceLocation)
+        } else {
+            #expect(controls.maxY <= back.minY, "Beneath the chart: \(note)", sourceLocation: sourceLocation)
+        }
     }
 
     // MARK: Clear
@@ -2098,7 +2109,7 @@ struct FlightResizeTests {
         try assisted {
             let (window, host) = open(store, size: Self.opened)
             defer { window.close() }
-            expectDeck(in: host, "Flight at 1,470 × 940")
+            expectDeck(in: host, wide: true, "Flight at 1,470 × 940")
             try press("plan.clear", in: window)
             try #require(element("plan.confirm.plate", in: host) != nil, "Clear asks first")
             let asked = plate("plan.confirm.plate", in: host)
@@ -2114,12 +2125,12 @@ struct FlightResizeTests {
 
             escape(in: window)
             #expect(find("plan.confirm.plate", in: host) == nil && find("plan.confirm", in: host) == nil, "Escape closed the plate")
-            expectDeck(in: host, "Onto the same Flight deck")
+            expectDeck(in: host, wide: true, "Onto the same Flight deck")
             #expect(store.state == before && store.voyageDraft == plan && repository.saved == saved, "Escape kept the plan and the save")
 
             // Asked on the smallest window, answered on a wide one.
             resize(window, to: Self.smallest)
-            expectDeck(in: host, "The narrow deck")
+            expectDeck(in: host, wide: false, "The narrow deck")
             try press("plan.clear", in: window)
             #expect(plate("plan.confirm.plate", in: host) == asked, "The same question on the narrow deck")
             resize(window, to: Self.regular)
@@ -2157,7 +2168,8 @@ struct FlightResizeTests {
         try #require(store.state.player.currentStation == mars)
         try pause(store)
         try #require(store.clearVoyage().wasAccepted)
-        let lot = try #require(store.state.consignments.first, "The water signed at Ceres")
+        try #require(store.state.consignments.count == 1, "The water signed at Ceres")
+        let lot = store.state.consignments[0]
         let before = store.state
         let saved = repository.saved
         let release = "flight.release.\(lot.id.rawValue)"
@@ -2172,6 +2184,7 @@ struct FlightResizeTests {
             for size in Self.sizes {
                 resize(window, to: size)
                 #expect(all("flight.release.plate", in: host).count == 1, "One question at \(size)")
+                #expect(all("flight.release.confirm", in: host).count == 1, "One Release key at \(size)")
                 #expect(plate("flight.release.plate", in: host) == asked, "The same lot and terms at \(size)")
             }
             #expect(store.state == before && repository.saved == saved, "Resizing answers nothing")
@@ -2179,8 +2192,10 @@ struct FlightResizeTests {
             escape(in: window)
             #expect(find("flight.release.plate", in: host) == nil && find("flight.release.confirm", in: host) == nil)
             #expect(store.state == before && repository.saved == saved, "Escape kept it signed")
+            expectDeck(in: host, wide: true, panel: "flight.owed", "Onto the same Flight deck")
 
             resize(window, to: Self.smallest)
+            expectDeck(in: host, wide: false, panel: "flight.owed", "The narrow deck")
             try press(release, in: window)
             resize(window, to: Self.desktop)
             #expect(plate("flight.release.plate", in: host) == asked)
@@ -2197,6 +2212,7 @@ struct FlightResizeTests {
             #expect(store.state.consignments.isEmpty, "Only the lot shown was released")
             #expect(store.state.player.boardedShip?.cargo == before.player.boardedShip?.cargo, "The water stays aboard")
             #expect(store.voyageDraft == nil, "No plan was made")
+            #expect(repository.saved != saved, "The release was saved")
         }
     }
 }
