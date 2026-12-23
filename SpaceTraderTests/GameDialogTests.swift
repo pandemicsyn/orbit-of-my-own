@@ -1949,11 +1949,9 @@ private struct SupplyOpener: View {
 
 // MARK: - Hangar, shipyard, starliner and ship plans
 
-private let vesta = StationID(rawValue: "station.vesta-quiet-works")
-
 /// A question the test asks from outside the view, observed like state.
 @MainActor @Observable
-private final class Asked<Item> {
+private final class HangarQuestion<Item> {
     var item: Item?
     var binding: Binding<Item?> { Binding(get: { self.item }, set: { self.item = $0 }) }
     init(_ item: Item? = nil) { self.item = item }
@@ -2225,7 +2223,7 @@ extension GameDialogTests {
         let hull = try #require(store.catalog.hulls[ship.hull])
         let plan = try #require(hull.design.plan)
         let room = try #require(plan.rooms.first)
-        let open = Asked(true)
+        let open = HangarQuestion(true)
         var closed = 0
         let factor = InterfaceScale.automatic.factor(in: size)
         let scene = viewport(
@@ -2385,8 +2383,8 @@ extension GameDialogTests {
         let model = try #require(harbor.localStock.first)
         let terms = try store.state.purchaseQuote(for: model.id, catalog: store.catalog)
         let review = ShipPurchaseDecision.review(terms, harbor: harbor, active: ship)
-        let refitting = Asked<ShipRefit.Review>()
-        let buying = Asked(review)
+        let refitting = HangarQuestion<ShipRefit.Review>()
+        let buying = HangarQuestion(review)
         let credits = store.state.player.credits
         var installs = 0
         let scene = viewport(
@@ -2467,7 +2465,7 @@ extension GameDialogTests {
         let second = try sign("WREN")
         let running = library.store
         let saved = try #require(library.files.list(excluding: library.current).captains.first { $0.id == first })
-        let asked = Asked<CaptainDeletion>()
+        let asked = HangarQuestion<CaptainDeletion>()
         var deletions = 0
         // The plate as the panel builds it: it deletes the captain it was asked about.
         let plate = { (request: CaptainDeletion) in
