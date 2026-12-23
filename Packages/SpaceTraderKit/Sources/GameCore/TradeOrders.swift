@@ -259,7 +259,9 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
     }
 
     /// Move the running orders by one lifecycle transition. A refused
-    /// transition leaves them exactly as they were.
+    /// transition leaves them exactly as they were and fails the whole
+    /// command: a broken invariant stops the clock on the last good
+    /// checkpoint rather than being repaired in place.
     mutating func transitionActive(_ step: (inout OrderRun) throws -> Void) throws {
         guard var run = active else { throw CommandRejection(.invalidState, "There are no running orders.") }
         try step(&run)

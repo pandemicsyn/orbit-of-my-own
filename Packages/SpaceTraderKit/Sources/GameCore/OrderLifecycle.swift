@@ -24,8 +24,9 @@ public enum OrderPhase: Equatable, Sendable {
     /// A route leg landed and settled. Its approved sale is retried at
     /// `next`; `retried` is the departure retry the leg flew on, if any.
     case holdingSale(next: GameTime, retried: GameTime?)
-    /// Stopped and held for the captain's review. A held route may be
-    /// requoted and approved again or set aside; it spends nothing.
+    /// Stopped and held for the captain's review: a docked route or an
+    /// expired or refused limit buy. A held route may be requoted and
+    /// approved again or set aside; nothing held spends or moves.
     case review(OrderReview)
 }
 
@@ -392,6 +393,11 @@ extension OrderPhase {
 /// Saved in the beta 23 shape, so either build reads the other's saves.
 /// Decoding maps the fields onto exactly one phase and refuses
 /// combinations no transition produces, rather than repairing them.
+///
+/// A run held before saves recorded a reason carries no review fields, so
+/// on its own it decodes as ready or holding its departure. Only its place
+/// as `CaptainOrders.revision` marks it held; any other container that
+/// stores held runs must promote them the same way.
 extension OrderRun: Codable {
     private enum CodingKeys: String, CodingKey {
         case ship, issued, instruction, index, journey, waitingSince, retryDeparture, usedAlternate, retrySale,
@@ -420,8 +426,15 @@ extension OrderRun: Codable {
             stopReason: try c.decodeIfPresent(String.self, forKey: .stopReason),
             stoppedAt: try c.decodeIfPresent(GameTime.self, forKey: .stoppedAt))
         guard let phase = OrderPhase(saved: fields, for: instruction) else {
-            throw DecodingError.dataCorruptedError(forKey: .journey, in: c,
-                                                   debugDescription: "The saved order state is not one orders can reach.")
+            let present = [
+                ("journey", fields.journey != nil), ("waitingSince", fields.waitingSince != nil),
+                ("retryDeparture", fields.retryDeparture != nil), ("usedAlternate", fields.usedAlternate != nil),
+                ("retrySale", fields.retrySale != nil), ("heldAfterLanding", fields.heldAfterLanding != nil),
+                ("stopReason", fields.stopReason != nil), ("stoppedAt", fields.stoppedAt != nil),
+            ].filter(\.1).map(\.0)
+            throw DecodingError.dataCorruptedError(
+                forKey: .journey, in: c,
+                debugDescription: "No order state saves \(present.isEmpty ? "these fields" : present.joined(separator: ", ")) together for this instruction.")
         }
         self.phase = phase
     }

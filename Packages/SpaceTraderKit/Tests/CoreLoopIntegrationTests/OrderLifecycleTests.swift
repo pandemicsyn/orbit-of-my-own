@@ -109,6 +109,10 @@ private extension OrderTestRun {
                     && old.retryDeparture == fields.retryDeparture && old.usedAlternate == fields.usedAlternate
                     && old.retrySale == fields.retrySale && old.heldAfterLanding == fields.heldAfterLanding
                     && old.stopReason == fields.stopReason && old.stoppedAt == fields.stoppedAt, sourceLocation: location)
+        // Byte for byte the same object a beta 23 build writes back.
+        let written = try #require(save[run: key]) as NSDictionary
+        let rewritten = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? JSON) as NSDictionary
+        #expect(written == rewritten, sourceLocation: location)
         #expect(try save.writing(old, as: key).restored() == state.restored(in: catalog), sourceLocation: location)
         return old
     }
@@ -119,8 +123,9 @@ struct OrderLifecycleTests {
 
     /// Every phase an instruction reaches saves one combination of the
     /// beta 23 fields, and that combination reads back as the same phase.
-    /// (A held route with no reason saves like a waiting one; only its
-    /// place in the save tells them apart, as the next tests show.)
+    /// (A held route saved with no reason looks like a ready or waiting
+    /// one; only its place in the save tells them apart. See
+    /// `olderAndCorruptHeldRunsAreReadOrRefused`.)
     @Test func everyReachablePhaseSavesOneBeta23CombinationAndReadsItBack() throws {
         let game = try OrderTestRun()
         var leg = try game.first()
@@ -298,8 +303,8 @@ struct OrderLifecycleTests {
         #expect(game.state.ledger.voyages == landed.ledger.voyages && game.state.player.credits == landed.player.credits)
     }
 
-    /// A landing that waits for a buyer settles its signed job once, across
-    /// a beta 23 save and an offline wait to the retry cutoff.
+    /// A landing that waits for a buyer settles its signed job once: from a
+    /// save a beta 23 build wrote, day by day and offline past the cutoff.
     @Test func aSaleWaitSettlesOnceAcrossBeta23Saves() throws {
         var game = try OrderTestRun(sellSpare: false)
         var leg = try game.first()
@@ -320,13 +325,25 @@ struct OrderLifecycleTests {
         let old = try game.crossesBeta23()
         #expect(old.retrySale == next && old.journey == nil && old.retryDeparture == nil)
         let jobs = game.state.ledger.completedJobs, credits = game.state.player.credits
-        // The cutoff passes on the beta 23 save: the hold is kept, nothing
-        // is paid again and nothing is held for review.
+        // Resume from what the beta 23 build wrote. Each daily retry fails;
+        // the cutoff keeps the hold, pays nothing again and holds nothing.
         var away = game
-        try away.send(.advanceTime(to: flight.arrivesAt.addingDays(9)))
-        #expect(away.state.ledger.completedJobs == jobs && away.state.player.credits == credits)
-        #expect(away.state.orders.active == nil && away.state.orders.revision == nil)
-        #expect(away.state.player.boardedShip?.cargo[machine] == 1)
+        away.state = try SavedCareer(game).writing(old, as: "active").restored()
+        #expect(try away.state == game.state.restored(in: game.catalog))
+        var stepped = away
+        for day in 2...9 {
+            try stepped.send(.advanceTime(to: flight.arrivesAt.addingDays(day)))
+            if stepped.state.orders.active == nil { break }
+            #expect(stepped.state.ledger.completedJobs == jobs && stepped.state.player.credits == credits)
+        }
+        let offline = try away.sleep(12).state
+        for end in [stepped.state, offline] {
+            #expect(end.ledger.completedJobs == jobs && end.player.credits == credits)
+            #expect(end.ledger.voyages == game.state.ledger.voyages, "The landing is never settled again")
+            #expect(end.orders.active == nil && end.orders.revision == nil)
+            #expect(end.player.boardedShip?.cargo[machine] == 1)
+        }
+        #expect(stepped.state.orders.latest == offline.orders.latest)
     }
 
     /// The approved alternate flies on its own flag through a beta 23 save.
@@ -442,6 +459,54 @@ struct OrderLifecycleTests {
         #expect(held.isHeldForReview && held.stopReason == nil && held.leg == leg)
         let review = try #require(restored.stoppedPlan(catalog: game.catalog))
         #expect(review.reason == game.state.orders.latest?.message && review.stoppedAt == leg.departure)
+    }
+
+    /// A route whose departure retries ran out, and an expired buy, saved
+    /// by a beta 23 build with or without their reasons, are still held;
+    /// held runs that claim a pending sale or an overlong reason are not.
+    @Test func olderAndCorruptHeldRunsAreReadOrRefused() throws {
+        var game = try OrderTestRun()
+        var leg = try game.first(wait: 1)
+        leg.purchases[0].unitCeiling = 1
+        leg.response = .flexible(days: 4)
+        try game.send(.schedule(.route([leg]), ship: game.ship))
+        try game.send(.advanceTime(to: leg.departure.addingDays(5)))
+        let held = try #require(game.state.orders.revision)
+        let retried = leg.departure.addingDays(4)
+        #expect(held.review == OrderReview(reason: game.state.orders.latest?.message, stoppedAt: retried, retried: retried))
+        let old = try game.crossesBeta23("revision")
+        #expect(old.retryDeparture == retried && old.stopReason != nil)
+        let save = try SavedCareer(game)
+
+        // Saved before reasons were kept: still held, on the same retry.
+        var bare = old
+        bare.stopReason = nil
+        bare.stoppedAt = nil
+        let legacy = try save.writing(bare, as: "revision").restored()
+        #expect(legacy.orders.revision?.review == OrderReview(reason: nil, stoppedAt: nil, retried: retried))
+        #expect(legacy.orders.revision?.leg?.departure == retried && legacy.orders.active == nil)
+
+        // A held route cannot also be waiting for a buyer.
+        var selling = bare
+        selling.retryDeparture = nil
+        selling.retrySale = retried
+        #expect(throws: (any Error).self) { _ = try save.writing(selling, as: "revision").decoded() }
+        // Nor carry a reason longer than any stop writes.
+        var long = old
+        long.stopReason = String(repeating: "x", count: 2_001)
+        #expect(throws: CommandRejection.self) { _ = try save.writing(long, as: "revision").restored() }
+
+        // An expired limit buy saved without its reason is still held.
+        var buy = try OrderTestRun()
+        try buy.send(.schedule(buy.buy(unit: 1, spend: 10, days: 1), ship: buy.ship))
+        try buy.send(.advanceTime(to: buy.now.addingDays(1)))
+        let buySave = try SavedCareer(buy)
+        var plain = try buySave.beta23("revision")
+        plain.stopReason = nil
+        plain.stoppedAt = nil
+        let restored = try buySave.writing(plain, as: "revision").restored()
+        #expect(restored.orders.revision?.isHeldForReview == true && restored.orders.revision?.stopReason == nil)
+        #expect(restored.isPaused && restored.orders.active == nil)
     }
 
     /// Saves whose orders say two things at once are refused whole, and
