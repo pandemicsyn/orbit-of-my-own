@@ -271,14 +271,17 @@ struct OrderFigures: Equatable {
         return ended ? OrderFigures(totals: account.totals, fromApproval: account.fromApproval) : nil
     }
 
-    /// How long the last orders ran, approval to the entry that ended them,
-    /// never counting a later wait before their held route was set aside.
-    /// Nil once either entry has left the log.
+    /// How long the last orders ran, counted from approval: the engine's
+    /// report, except that a held route set aside later ends when it
+    /// stopped, not after the captain's review. Nil for a partial count.
     static func lastSpan(_ orders: CaptainOrders) -> Int64? {
-        guard last(orders) != nil, let account = orders.account, let closed = account.closed,
-              let start = orders.entries.first(where: { $0.id == account.opened }),
-              let end = orders.entries.first(where: { $0.id == closed }) else { return nil }
-        return end.date.elapsedSeconds - start.date.elapsedSeconds
+        guard let figures = last(orders), figures.fromApproval,
+              let account = orders.account, let closed = account.closed else { return nil }
+        guard orders.entries.first(where: { $0.kind != .price })?.id != closed else { return orders.lastReport?.duration }
+        let standing = orders.standing.flatMap { $0.end?.id == closed ? $0 : nil }
+        guard let start = orders.entries.first(where: { $0.id == account.opened })?.date ?? standing?.started,
+              let end = orders.entries.first(where: { $0.id == closed })?.date ?? standing?.end?.date else { return nil }
+        return end.elapsedSeconds - start.elapsedSeconds
     }
 
     /// Standing orders show the engine's totals only when they count from
