@@ -30,6 +30,7 @@ public struct StandingSearch: Sendable {
     public let budget: Int
     public let decision: LoadDecision
     private let propellantPrice: Int
+    /// The boarded hull after any service, as the decision checked it.
     private let ship: ShipState
     /// A two-port line's next port; nil for open routing.
     private let destination: StationID?
@@ -52,22 +53,31 @@ public struct StandingSearch: Sendable {
 
     /// Nil when the line has a departure.
     public var shortfall: StandingShortfall? {
-        guard departures.isEmpty else { return nil }
+        departures.isEmpty ? missing : nil
+    }
+
+    private var missing: StandingShortfall {
         if let best = decision.bestFundedNet {
             return .belowFloor(bestNet: best - serviceCost, floor: line.minimumNet)
         }
         return .noEligibleLoad(destination: destination, budget: budget, fuelReserve: line.fuelReserve)
     }
 
+    /// What one of `departures` would spend here: goods, propellant to keep
+    /// the reserve, and service. Nil for any other plan.
+    public func spend(_ plan: LoadPlan) -> Int? {
+        guard departures.contains(plan),
+              let goods = plan.departureSpend(ship: ship, reserve: line.fuelReserve, propellantPrice: propellantPrice),
+              goods <= Int128(budget) else { return nil }
+        return Int(goods) + serviceCost
+    }
+
     /// The order's quote for one of `departures`: what it spends here,
     /// service included, and the leg it would schedule.
     public func quote(_ plan: LoadPlan) throws -> StandingQuote {
-        guard departures.contains(plan),
-              let goods = plan.departureSpend(ship: ship, reserve: line.fuelReserve, propellantPrice: propellantPrice),
-              goods <= Int128(budget) else {
+        guard let spent = spend(plan) else {
             throw CommandRejection(.invalidState, "That departure is not one this line may take.")
         }
-        let spend = Int(goods)
         var leg = ScheduledLeg(plan: plan)
         leg.maximumSpend = budget
         leg.fuelReserve = line.fuelReserve
@@ -78,19 +88,17 @@ public struct StandingSearch: Sendable {
             leg.minimumSpotProceeds = try checkedCredits(Int128(line.minimumNet) + Int128(serviceCost)
                 + Int128(payload.fuelValue) + Int128(payload.fees) + Int128(payload.basis))
         }
-        return StandingQuote(plan: plan, spent: spend + serviceCost, serviceCost: serviceCost, leg: leg)
+        return StandingQuote(plan: plan, spent: spent, serviceCost: serviceCost, leg: leg)
     }
 
     /// The departure the line flies, or why there is none.
     public func best() throws -> StandingQuote {
         if let winner = departures.first { return try quote(winner) }
-        switch shortfall {
+        switch missing {
         case .belowFloor(let best, let floor):
             throw CommandRejection(.staleQuote, "Best net \(best) cr, below your \(floor) cr floor.")
         case .noEligibleLoad(_, let budget, let reserve):
             throw CommandRejection(.offerUnavailable, "No eligible load\(destinationName.map { " to " + $0 } ?? "") with \(budget) cr available and \(reserve) fuel in reserve.")
-        case nil:
-            throw CommandRejection.arithmetic
         }
     }
 }
@@ -134,7 +142,8 @@ public extension GameTransferPlanner {
         let decision = desk.decide(.standing(line), criteria: .standing(line, budget: budget, service: service),
                                    priority: line.priority, ledger: state.ledger)
         return StandingSearch(line: line, serviceCost: service, budget: budget, decision: decision,
-                              propellantPrice: station.services.propellantUnitPrice, ship: ship,
+                              propellantPrice: station.services.propellantUnitPrice,
+                              ship: sample.player.boardedShip ?? ship,
                               destination: destinations?.first, destinationName: destinations?.first.flatMap { catalog.stations[$0]?.displayName })
     }
 }

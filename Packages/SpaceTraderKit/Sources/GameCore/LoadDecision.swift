@@ -1,10 +1,13 @@
 import Foundation
 
 // One way to find, check and rank departures. The Ledger's next loads, the
-// flight planner's suggestions and standing orders each generate candidates
-// with `FreightDesk.loads(_:using:)` under their own `LoadScope`, reject
-// what their `LoadCriteria` forbid, and order the rest with `TradeAdvice`
-// or `LoadMenu`. Nothing here signs, buys, sells or changes a price.
+// flight planner's suggestions and backups, and standing orders each
+// generate candidates with `FreightDesk.loads(_:using:)` under their own
+// `LoadScope`. The Ledger ranks them with `TradeAdvice`, whose filter is
+// `LoadCriteria.ranking`. The planner orders them with `LoadMenu`. Standing
+// orders check them against `LoadCriteria` and rank them in
+// `FreightDesk.decide`, keeping the reason for each refusal. Nothing here
+// signs, buys, sells or changes a price.
 
 /// The kinds of work one consumer may be offered at a dock. A scope only
 /// narrows what the board, the market and the launch already allow.
@@ -31,9 +34,13 @@ public struct LoadScope: Equatable, Sendable {
     /// always offered to buyers when the hold has free cargo.
     public var spot: Bool
     public var cabins: Cabins
-    /// Also price an ordinary job with public parties on one crossing.
+    /// Also price an ordinary job with public parties on one crossing,
+    /// where `jobs` admits the job and `cabins` admits the parties' hull.
     public var mixed: Bool
-    /// Propellant units a spot load must leave in the tank at arrival.
+    /// Propellant units a spot load must leave in the tank at arrival; with
+    /// a reserve, the wallet must also cover its goods and that propellant.
+    /// Jobs, cabins, mixed pairings and sales of goods already aboard are
+    /// not held to it here: use `LoadCriteria` to hold every departure to it.
     public var fuelReserve: Int
 
     public init(jobs: Jobs, spot: Bool, cabins: Cabins, mixed: Bool = false, fuelReserve: Int = 0) {
@@ -86,7 +93,8 @@ public enum LoadRejection: Equatable, Sendable {
     case unsold
     /// The work is not a kind the consumer approved.
     case workNotApproved
-    /// The burn would use propellant the arrival reserve protects.
+    /// The burn would use propellant the arrival reserve protects, or no
+    /// ship is boarded to check it against.
     case fuelReserve
     /// Goods and propellant bought here exceed the spending limit.
     case overBudget(spend: Int128)
@@ -115,7 +123,8 @@ public struct LoadCriteria: Equatable, Sendable {
     /// The most goods plus propellant this departure may buy here. Nil
     /// skips the spending and reserve checks.
     public var spendLimit: Int?
-    /// Propellant units the ship must still hold at arrival.
+    /// Propellant units the ship must still hold at arrival. With a
+    /// `spendLimit`, keep it equal to the scope's own reserve.
     public var fuelReserve: Int
     /// The smallest forecast net, after `serviceCost`.
     public var minimumNet: Int?
@@ -199,20 +208,26 @@ public struct LoadDecision: Sendable {
     public let bestFundedNet: Int?
 }
 
-public extension FreightDesk {
+extension FreightDesk {
     /// Every departure `scope` may offer from this dock, in the desk's fixed
     /// order. `jobs` reuses previews already priced for this desk.
-    func loads(_ scope: LoadScope, using jobs: [JobPreview]? = nil) -> [LoadPlan] {
+    public func loads(_ scope: LoadScope, using jobs: [JobPreview]? = nil) -> [LoadPlan] {
         let work = scope.jobs == .none ? [] : (jobs ?? self.jobs).filter { scope.admits($0.offer, catalog: catalog) }
         let single = singleLoads(using: work, spot: scope.spot, cabins: scope.cabins != .none,
                                  includeSingleSeat: scope.cabins == .anyBerth, reserve: scope.fuelReserve)
-        return scope.mixed ? single + mixedLoads(using: work) : single
+        let seats = state.player.boardedShip.flatMap { catalog.hulls[$0.hull]?.passengerSeats } ?? 0
+        let parties = scope.cabins == .anyBerth || (scope.cabins == .shared && seats > 1)
+        return scope.mixed && parties ? single + mixedLoads(using: work) : single
     }
 
     /// Generate, check and rank departures for one consumer. `ledger`
     /// supplies the recent round trip the balanced ranking breaks ties on.
+    /// Callers read it through `standingDepartures`, which keeps the
+    /// scope's and the criteria's reserve the same.
     func decide(_ scope: LoadScope, criteria: LoadCriteria, priority: TradePriority,
                 using jobs: [JobPreview]? = nil, ledger: VoyageLedger? = nil) -> LoadDecision {
+        precondition(criteria.spendLimit == nil || criteria.fuelReserve == scope.fuelReserve,
+                     "One departure is held to one arrival reserve.")
         let ship = state.player.boardedShip
         let price = state.player.currentStation.flatMap { catalog.stations[$0]?.services.propellantUnitPrice } ?? 0
         var passed: [LoadPlan] = [], rejected: [LoadDecision.Rejected] = []
@@ -246,5 +261,44 @@ public struct LoadMenu: Equatable, Sendable {
         jobs = posted
         spot = ranked.filter { $0.isSpot && !$0.purchases.isEmpty && ports.insert($0.destination).inserted }
         self.lead = lead.flatMap { first in posted.first { $0.offer?.id == first.id && $0.forecast.net > 0 } }
+    }
+}
+
+/// A spot load approved orders may fly instead if a final leg's own
+/// departure fails, with its estimated net when approved.
+public struct BackupOption: Equatable, Sendable {
+    public let load: AlternateLoad
+    public let net: Int
+}
+
+public extension GameTransferPlanner {
+    /// Profitable spot loads `start` could fly in place of `leg`: one
+    /// purchase, every unit sold, by quoted rate, on the leg's own burn,
+    /// timing and reserve, at most one per buyer and never the leg's own
+    /// load. Each is projected by the walk orders fly; it must land with an
+    /// empty hold. The hold must be empty at `leg`'s origin.
+    func backups(for leg: ScheduledLeg, from start: GameState, catalog: GameCatalog) -> [BackupOption] {
+        guard start.player.currentStation == leg.origin, start.player.boardedShip?.cargo.isEmpty == true else { return [] }
+        let desk = FreightDesk(state: start, catalog: catalog, planner: self, windows: false)
+        var seen: Set<StationID> = []
+        var options: [BackupOption] = []
+        for plan in TradeAdvice.byRate(desk.loads(.desk)) where plan.isSpot && plan.purchases.count == 1
+            && plan.forecast.unsold == 0 && plan.affordable {
+            var candidate = ScheduledLeg(plan: plan)
+            guard candidate.burn == leg.burn, let buy = candidate.purchases.first,
+                  leg.offer != nil || leg.destination != candidate.destination || leg.purchases.first?.item != buy.item,
+                  seen.insert(candidate.destination).inserted else { continue }
+            candidate.departure = leg.departure
+            candidate.latestDeparture = leg.departure
+            candidate.fuelReserve = leg.fuelReserve
+            guard let projection = try? project(candidate, from: start, catalog: catalog),
+                  projection.net > 0, projection.arrival.player.boardedShip?.cargo.isEmpty == true,
+                  let purchase = projection.purchases.first else { continue }
+            let load = AlternateLoad(destination: candidate.destination,
+                                     purchase: PurchaseLimit(item: buy.item, quantity: buy.quantity, unitCeiling: purchase.lastUnitPrice),
+                                     minimumProceeds: projection.spotProceeds, minimumNet: 1)
+            options.append(BackupOption(load: load, net: projection.net))
+        }
+        return options
     }
 }

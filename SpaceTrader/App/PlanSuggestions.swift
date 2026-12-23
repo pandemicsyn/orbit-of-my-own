@@ -32,10 +32,7 @@ struct PlanSuggestions {
 
 /// A spot load approved orders may fly instead if the final leg's own
 /// departure fails, with its estimated net when approved.
-struct BackupLoad: Equatable {
-    let load: AlternateLoad
-    let net: Int
-}
+typealias BackupLoad = BackupOption
 
 extension AlternateLoad {
     /// The engine allows a backup only on the final stop, with no signed
@@ -62,29 +59,7 @@ enum BackupLoads {
         } else {
             return []
         }
-        guard start.player.currentStation == leg.origin, start.player.boardedShip?.cargo.isEmpty == true else { return [] }
-        let desk = FreightDesk(state: start, catalog: catalog, planner: planner, windows: false)
-        let ranked = TradeAdvice.byRate(desk.loads(.desk))
-        var seen: Set<StationID> = []
-        var quotes: [BackupLoad] = []
-        for plan in ranked where plan.offer == nil && plan.cabin == nil && plan.purchases.count == 1
-            && plan.forecast.unsold == 0 && plan.affordable {
-            var candidate = ScheduledLeg(plan: plan)
-            guard candidate.burn == leg.burn, let buy = candidate.purchases.first,
-                  leg.offer != nil || leg.destination != candidate.destination || leg.purchases.first?.item != buy.item,
-                  seen.insert(candidate.destination).inserted else { continue }
-            candidate.departure = leg.departure
-            candidate.latestDeparture = leg.departure
-            candidate.fuelReserve = leg.fuelReserve
-            guard let projection = try? planner.project(candidate, from: start, catalog: catalog),
-                  projection.net > 0, projection.arrival.player.boardedShip?.cargo.isEmpty == true,
-                  let purchase = projection.purchases.first else { continue }
-            let load = AlternateLoad(destination: candidate.destination,
-                                     purchase: PurchaseLimit(item: buy.item, quantity: buy.quantity, unitCeiling: purchase.lastUnitPrice),
-                                     minimumProceeds: projection.spotProceeds, minimumNet: 1)
-            quotes.append(BackupLoad(load: load, net: projection.net))
-        }
-        return quotes
+        return planner.backups(for: leg, from: start, catalog: catalog)
     }
 }
 

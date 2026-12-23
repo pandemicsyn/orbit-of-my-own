@@ -215,13 +215,14 @@ public struct FreightDesk: Sendable {
         return Self.distinctBuyers(plans)
     }
 
-    /// Leave room in the wallet for the pump first. Smaller holds, more
-    /// expensive fuel, and newly acquired lots change the recommendation.
     /// The dock's own desk: see `LoadScope.desk`.
     public func singleLoads() -> [LoadPlan] { loads(.desk) }
 
-    /// The generator behind every `LoadScope`. Consumers ask through
-    /// `loads(_:using:)`, which states their permissions by name.
+    /// Leave room in the wallet for the pump first. Smaller holds, more
+    /// expensive fuel, and newly acquired lots change the recommendation.
+    /// The generator behind every `LoadScope`: the Ledger, the planner and
+    /// standing orders ask through `loads(_:using:)`, which names their
+    /// permissions.
     func singleLoads(using jobs: [JobPreview], spot: Bool = true, cabins: Bool = true,
                      includeSingleSeat: Bool = false, reserve: Int = 0) -> [LoadPlan] {
         guard let origin = state.player.currentStation, let ship = state.player.boardedShip else { return [] }

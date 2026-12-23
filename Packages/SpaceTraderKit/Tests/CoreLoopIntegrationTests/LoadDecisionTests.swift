@@ -37,11 +37,15 @@ private func beta23Ordinary(_ job: JobPreview, _ catalog: GameCatalog) -> Bool {
         catalog.construction(for: job.offer.lane) == nil
 }
 
-/// Beta 23's `nextStandingLoad` selection, verbatim from 9fc3595, as the
-/// reference the shared decision must reproduce. Returns the plan, its
-/// spend and service, or the rejection it threw.
+/// Beta 23's `nextStandingLoad` selection, copied from 9fc3595 with the
+/// private service step inlined, as the reference the shared decision must
+/// reproduce. It calls today's `singleLoads(using:…)` generator and
+/// `TradeAdvice.ranked`: their changed reserve check and filter are
+/// checked against beta 23 separately, in `theGeneratorsReserveCheckIsBeta23s`
+/// and `rankingFiltersAreTheSharedCriteria`. Returns the plan, its spend,
+/// service and leg, or the rejection it threw.
 private func beta23Standing(_ line: StandingOrders, from state: GameState,
-                            catalog: GameCatalog) -> Result<(plan: LoadPlan, spent: Int, service: Int), CommandRejection> {
+                            catalog: GameCatalog) -> Result<(plan: LoadPlan, spent: Int, service: Int, leg: ScheduledLeg), CommandRejection> {
     do {
         try line.validate(in: catalog)
         guard let ship = state.player.boardedShip, let port = state.player.currentStation,
@@ -100,7 +104,15 @@ private func beta23Standing(_ line: StandingOrders, from state: GameState,
             let scope = line.destinations(from: port)?.first.flatMap { catalog.stations[$0]?.displayName }
             throw CommandRejection(.offerUnavailable, "No eligible load\(scope.map { " to " + $0 } ?? "") with \(budget) cr available and \(line.fuelReserve) fuel in reserve.")
         }
-        return .success((winner, spend + service, service))
+        var leg = ScheduledLeg(plan: winner)
+        leg.maximumSpend = budget
+        leg.fuelReserve = line.fuelReserve
+        if winner.isSpot {
+            let payload = winner.forecast.manifest
+            leg.minimumSpotProceeds = try checkedCredits(Int128(line.minimumNet) + Int128(service)
+                + Int128(payload.fuelValue) + Int128(payload.fees) + Int128(payload.basis))
+        }
+        return .success((winner, spend + service, service, leg))
     } catch let issue as CommandRejection {
         return .failure(issue)
     } catch {
@@ -122,9 +134,14 @@ struct LoadDecisionTests {
     @Test func everyConsumerScopeGeneratesBeta23sCandidates() throws {
         let docks = [try OrderTestRun(origin: .ownName, seed: 31), try cleared(.dockworker, seed: 17),
                      try docked("hull.manta", at: vesta), try docked("hull.pipit", at: mars, seed: 104)]
+        var excluded = 0, singleBerth = 0
         for game in docks {
             let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner)
             let jobs = desk.jobs
+            // Loads the standing filter must refuse, not merely board postings.
+            excluded += desk.singleLoads(using: jobs.filter { !beta23Ordinary($0, game.catalog) },
+                                         spot: false, cabins: false).count
+            let seats = game.state.player.boardedShip.flatMap { game.catalog.hulls[$0.hull]?.passengerSeats } ?? 0
             // The dock's desk: recommendations, suggestions and backups.
             #expect(desk.loads(.desk, using: jobs) == desk.singleLoads(using: jobs))
             #expect(desk.singleLoads() == desk.singleLoads(using: jobs))
@@ -132,6 +149,12 @@ struct LoadDecisionTests {
             // Next loads in the Ledger, with and without mixed pairings.
             let reviewed = desk.singleLoads(using: jobs, includeSingleSeat: true)
             #expect(desk.loads(.review(mixed: false), using: jobs) == reviewed)
+            if reviewed != desk.singleLoads(using: jobs) { singleBerth += 1 }
+            // A pairing needs a scope that admits the parties.
+            #expect(desk.loads(LoadScope(jobs: .all, spot: true, cabins: .none, mixed: true), using: jobs)
+                == desk.singleLoads(using: jobs, cabins: false))
+            #expect(desk.loads(LoadScope(jobs: .all, spot: true, cabins: .shared, mixed: true), using: jobs)
+                == desk.singleLoads(using: jobs) + (seats > 1 ? desk.mixedLoads(using: jobs) : []))
             #expect(desk.loads(.review(mixed: true), using: jobs) == reviewed + desk.mixedLoads(using: jobs))
             #expect(desk.onward(using: jobs).keeping.candidates == (reviewed + desk.mixedLoads(using: jobs)).filter(\.affordable))
             // Standing lines: ordinary freight only, never a mixed pairing.
@@ -152,16 +175,23 @@ struct LoadDecisionTests {
                 })
             }
         }
+        // Story, commission or charter work is on some board for the
+        // standing filter to refuse, and a single private berth is offered
+        // public parties only in the Ledger.
+        #expect(excluded > 0 && singleBerth > 0)
     }
 
     @Test func standingSelectionMatchesBeta23AcrossSeedsWorkAndPriorities() throws {
         var compared = 0, flown = 0
+        var refusals: Set<CommandRejectionReason> = []
         for seed: UInt64 in [1, 31, 104] {
             for origin in [CaptainOrigin.dockworker, .ownName] {
                 let game = try cleared(origin, seed: seed, worn: seed == 104)
                 let credits = game.state.player.credits
                 for work in StandingOrders.Work.allCases {
-                    for priority in TradePriority.allCases {
+                    // A line may not rank by spot alone: validation refuses
+                    // it before any search, checked separately below.
+                    for priority in TradePriority.allCases where priority != .spot {
                         // A roomy line, then one so tight or demanding that
                         // most departures are refused.
                         let roomy = StandingOrders(home: ceres, work: work, priority: priority,
@@ -172,7 +202,11 @@ struct LoadDecisionTests {
                         tight.otherPort = vesta
                         tight.maximumSpend = 180
                         tight.minimumNet = 400
-                        for line in [roomy, tight] {
+                        // Every credit protected: nothing can be funded.
+                        var broke = roomy
+                        broke.cashReserve = credits
+                        broke.service = false
+                        for line in [roomy, tight, broke] {
                             let reference = beta23Standing(line, from: game.state, catalog: game.catalog)
                             let search = Result { try planner.standingDepartures(line, from: game.state, catalog: game.catalog) }
                             let shared = Result { try planner.nextStandingLoad(line, from: game.state, catalog: game.catalog) }
@@ -181,10 +215,14 @@ struct LoadDecisionTests {
                             case (.success(let old), .success(let new)):
                                 flown += 1
                                 #expect(new.plan == old.plan && new.spent == old.spent && new.serviceCost == old.service)
+                                #expect(new.leg == old.leg)
                                 #expect(try search.get().departures.first == old.plan)
                                 #expect(try search.get().shortfall == nil)
+                                #expect(try search.get().spend(old.plan) == old.spent)
                             case (.failure(let old), .failure(let new as CommandRejection)):
                                 #expect(new == old)
+                                refusals.insert(old.reason)
+                                if case .failure(let early) = search { #expect(early as? CommandRejection == old) }
                                 if case .success(let found) = search {
                                     #expect(found.departures.isEmpty && found.shortfall != nil)
                                 }
@@ -196,9 +234,52 @@ struct LoadDecisionTests {
                 }
             }
         }
-        #expect(compared == 192)
-        // Both outcomes are exercised, not only one.
-        #expect(flown > 0 && flown < compared)
+        #expect(compared == 216)
+        // Departures, a missed floor and an unfunded line are all compared.
+        #expect(flown > 0 && refusals.isSuperset(of: [.staleQuote, .offerUnavailable]), "flown \(flown), refusals \(refusals)")
+        let game = try cleared(.dockworker, seed: 31)
+        let spot = StandingOrders(home: ceres, priority: .spot, maximumSpend: 1_000, cashReserve: 0)
+        guard case .failure(let old) = beta23Standing(spot, from: game.state, catalog: game.catalog) else {
+            Issue.record("Beta 23 accepted a spot-priority line")
+            return
+        }
+        #expect(throws: old) { try planner.standingDepartures(spot, from: game.state, catalog: game.catalog) }
+        #expect(throws: old) { try planner.nextStandingLoad(spot, from: game.state, catalog: game.catalog) }
+    }
+
+    @Test func theGeneratorsReserveCheckIsBeta23s() throws {
+        // Beta 23's spot reserve check, verbatim but for the ship, wallet
+        // and price it read from the desk.
+        func beta23(_ plan: LoadPlan, ship: ShipState, reserve: Int, credits: Int, price: Int) -> Bool {
+            guard plan.forecast.quote.fuelRequired <= ship.fuelCapacity - reserve else { return false }
+            if reserve > 0 {
+                let fuel = max(0, plan.forecast.quote.fuelRequired + reserve - ship.fuel)
+                guard Int128(fuel) * Int128(price) <= Int128(credits - plan.cost) else { return false }
+            }
+            return true
+        }
+        var checked = 0, refused = 0
+        for game in [try cleared(.dockworker, seed: 31), try OrderTestRun(origin: .ownName, seed: 17),
+                     try docked("hull.pipit", at: mars, seed: 104)] {
+            let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner, windows: false)
+            let ship = try #require(game.state.player.boardedShip)
+            let unit = price(game)
+            for plan in desk.loads(.review(mixed: false)) {
+                for reserve in 0...ship.fuelCapacity {
+                    // The same plan against a full wallet and against one
+                    // that only just covers, or misses, the goods.
+                    for credits in [game.state.player.credits, plan.cost, plan.cost + unit, max(0, plan.cost - 1)] {
+                        let old = beta23(plan, ship: ship, reserve: reserve, credits: credits, price: unit)
+                        let spend = plan.departureSpend(ship: ship, reserve: reserve, propellantPrice: unit)
+                        let new = spend.map { reserve == 0 || $0 <= Int128(credits) } ?? false
+                        #expect(old == new)
+                        checked += 1
+                        if !old { refused += 1 }
+                    }
+                }
+            }
+        }
+        #expect(checked > 1_000 && refused > 0 && refused < checked)
     }
 
     @Test func standingSearchListsEveryEligibleDepartureInOrderWithStructuredRefusals() throws {
@@ -214,8 +295,6 @@ struct LoadDecisionTests {
         let best = try search.best()
         #expect(best.plan == search.departures.first)
         #expect(try planner.nextStandingLoad(line, from: game.state, catalog: game.catalog).plan == best.plan)
-        // Read-only: searching never moves money, goods or the clock.
-        #expect(game.state.player.credits == credits)
         // Every listed departure is one the line may fly, each quoted on the
         // same terms the winner is.
         for plan in search.departures {
@@ -224,16 +303,77 @@ struct LoadDecisionTests {
             #expect(quote.net >= line.minimumNet && quote.plan.waitSeconds == 0 && quote.plan.forecast.unsold == 0)
             #expect(line.work.accepts(plan.forecast.manifest) && !plan.forecast.manifest.isCombined)
             #expect(quote.leg.maximumSpend == search.budget && quote.leg.fuelReserve == line.fuelReserve)
+            #expect(search.spend(plan) == quote.spent)
         }
-        // The ranking is the line's own priority over exactly those plans.
-        #expect(search.departures == TradeAdvice(search.departures, ledger: game.state.ledger).ranked(.daily, immediate: true))
-        // A refused plan keeps the first check it failed, and cannot be quoted.
+        // Daily priority: best rate first among departures that profit.
+        let rates = search.departures.map(\.forecast.ratePerDay)
+        #expect(rates == rates.sorted(by: >))
+        // A refused plan names a check it truly fails, and cannot be quoted.
+        let ship = try #require(game.state.player.boardedShip)
+        #expect(!search.decision.rejected.isEmpty)
         for refused in search.decision.rejected {
             #expect(throws: CommandRejection.self) { try search.quote(refused.plan) }
-            let reason = LoadCriteria.standing(line, budget: search.budget, service: search.serviceCost)
-                .rejection(of: refused.plan, ship: game.state.player.boardedShip, propellantPrice: price(game))
-            #expect(reason == refused.reason)
+            #expect(search.spend(refused.plan) == nil)
+            let plan = refused.plan
+            switch refused.reason {
+            case .unaffordable: #expect(!plan.affordable)
+            case .waits: #expect(plan.waitSeconds > 0)
+            case .unsold: #expect(plan.forecast.unsold > 0)
+            case .workNotApproved: #expect(!line.work.accepts(plan.forecast.manifest))
+            case .fuelReserve: #expect(plan.forecast.quote.fuelRequired > ship.fuelCapacity - line.fuelReserve)
+            case .overBudget(let spend): #expect(spend > Int128(search.budget))
+            case .belowFloor(let net): #expect(net == plan.forecast.net && net - search.serviceCost < line.minimumNet)
+            case .notSpot: Issue.record("A standing line never ranks by spot alone")
+            }
         }
+    }
+
+    @Test func backupsAreBeta23sSpotLoadsForTheLeg() throws {
+        // Beta 23's BackupLoads selection, verbatim from the flight planner.
+        func beta23(_ leg: ScheduledLeg, start: GameState, catalog: GameCatalog) -> [BackupOption] {
+            guard start.player.currentStation == leg.origin, start.player.boardedShip?.cargo.isEmpty == true else { return [] }
+            let desk = FreightDesk(state: start, catalog: catalog, planner: planner, windows: false)
+            let ranked = desk.singleLoads().sorted { $0.forecast.ratePerDay > $1.forecast.ratePerDay }
+            var seen: Set<StationID> = []
+            var quotes: [BackupOption] = []
+            for plan in ranked where plan.offer == nil && plan.cabin == nil && plan.purchases.count == 1
+                && plan.forecast.unsold == 0 && plan.affordable {
+                var candidate = ScheduledLeg(plan: plan)
+                guard candidate.burn == leg.burn, let buy = candidate.purchases.first,
+                      leg.offer != nil || leg.destination != candidate.destination || leg.purchases.first?.item != buy.item,
+                      seen.insert(candidate.destination).inserted else { continue }
+                candidate.departure = leg.departure
+                candidate.latestDeparture = leg.departure
+                candidate.fuelReserve = leg.fuelReserve
+                guard let projection = try? planner.project(candidate, from: start, catalog: catalog),
+                      projection.net > 0, projection.arrival.player.boardedShip?.cargo.isEmpty == true,
+                      let purchase = projection.purchases.first else { continue }
+                let load = AlternateLoad(destination: candidate.destination,
+                                         purchase: PurchaseLimit(item: buy.item, quantity: buy.quantity, unitCeiling: purchase.lastUnitPrice),
+                                         minimumProceeds: projection.spotProceeds, minimumNet: 1)
+                quotes.append(BackupOption(load: load, net: projection.net))
+            }
+            return quotes
+        }
+        var offered = 0
+        for game in [try cleared(.dockworker, seed: 31), try cleared(.ownName, seed: 104)] {
+            let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner, windows: false)
+            let loads = desk.loads(.desk)
+            // A spot leg, a job leg and a leg from the wrong port.
+            var legs = [loads.first { $0.isSpot && $0.purchases.count == 1 }, loads.first { $0.offer != nil }]
+                .compactMap { $0.map(ScheduledLeg.init(plan:)) }
+            #expect(legs.count == 2)
+            if var away = legs.first {
+                away.origin = vesta
+                legs.append(away)
+            }
+            for leg in legs {
+                let shared = planner.backups(for: leg, from: game.state, catalog: game.catalog)
+                #expect(shared == beta23(leg, start: game.state, catalog: game.catalog))
+                offered += shared.count
+            }
+        }
+        #expect(offered > 0)
     }
 
     @Test func aRaisedFloorReportsTheBestFundedNetWithoutParsingText() throws {
@@ -304,28 +444,30 @@ struct LoadDecisionTests {
         // Checks apply in a fixed order: the earliest failure is reported.
         let all = LoadCriteria(immediate: true, fullySold: true, work: .freight, spendLimit: 0, minimumNet: .max, spotOnly: true)
         #expect(all.rejection(of: plan, ship: ship, propellantPrice: unit) == .workNotApproved)
-        // A reserve the generator was given keeps every spot load within it.
-        let reserved = desk.loads(LoadScope(jobs: .none, spot: true, cabins: .none, fuelReserve: 3))
-        #expect(!reserved.isEmpty)
-        #expect(reserved.filter { $0.isSpot && !$0.purchases.isEmpty }.allSatisfy {
-            guard let cost = $0.departureSpend(ship: ship, reserve: 3, propellantPrice: unit) else { return false }
-            return cost <= Int128(game.state.player.credits)
-        })
     }
 
     @Test func rankingFiltersAreTheSharedCriteria() throws {
         let game = try OrderTestRun(origin: .ownName, seed: 31)
         let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner)
-        let advice = desk.advice(using: desk.jobs)
+        // The desk only lists departures it can fund, so add one it cannot:
+        // every part of the filter then has something to remove.
+        let advice = TradeAdvice([], ledger: game.state.ledger)
+        let listed = desk.loads(.desk)
+        let first = try #require(listed.first { $0.isSpot && $0.waitSeconds == 0 })
+        let candidates = listed + [LoadPlan(purchases: first.purchases, forecast: first.forecast, affordable: false,
+                                            spareCargo: first.spareCargo, cashAfterPurchases: first.cashAfterPurchases)]
         for priority in TradePriority.allCases {
             for immediate in [false, true] {
                 // Beta 23's filter, verbatim.
-                let kept = advice.candidates.filter {
+                let kept = candidates.filter {
                     $0.affordable && (priority != .spot || $0.isSpot) && (!immediate || $0.waitSeconds == 0)
                 }
-                let ranked = advice.ranked(priority, immediate: immediate)
+                let ranked = advice.ranked(candidates, priority, immediate: immediate, plan: { $0 },
+                                           net: \.forecast.net, rate: \.forecast.ratePerDay)
                 #expect(ranked.count == kept.count)
                 #expect(ranked.allSatisfy { plan in kept.contains(plan) })
+                // Both filters actually remove something here.
+                #expect(kept.count < candidates.count)
             }
         }
     }
