@@ -136,7 +136,15 @@ Each successful [command](Packages/SpaceTraderKit/Sources/GameCore/CoreLoopComma
 - [Offline reconciliation](Packages/SpaceTraderKit/Sources/GamePersistence/OfflineReconciler.swift) uses the restored save as its baseline. It includes any dock time left after an interrupted route. Saving that result and reopening at the same wall time emits nothing.
 - [GameTimeline](SpaceTrader/App/GameTimeline.swift) owns the foreground timer, interpolation and window holds. It asks the store to advance the simulation through commands and respects the actual stopping time. The store publishes accepted state and hands important crossings to [CareerCheckpoints](SpaceTrader/App/CareerCheckpoints.swift), which owns the writable slot, recovery copy and error notices.
 - [ReturnReport](SpaceTrader/App/ReturnReport.swift) composes the recap from the saved and final snapshots. Audio chooses one cue independently. An order stop takes priority over a purchase, departure or price alert. Silencing the game cannot affect progress or the recap.
-- [TradingForecasts](SpaceTrader/App/TradingForecasts.swift) owns one read-only set of opportunities per revision and a separate set for a previewed arrival sale. Ranking them again requires no new orders or orbit calculations. A successful edit invalidates both.
+- [TradingForecasts](SpaceTrader/App/TradingForecasts.swift) prices a hold and the result of a proposed sale separately. The Ledger can compare the two and rank the same choices again without launching a ship. A change to sale quantities, captain or trade conditions invalidates the affected preview. The command handler checks the live terms again before spending credits.
+
+### Choosing and executing a load
+
+[LoadScope and LoadCriteria](Packages/SpaceTraderKit/Sources/GameCore/LoadDecision.swift) separate the work a desk can consider from the checks a departure has to pass. A captain can ask the Ledger about a job with a fare on the same flight. A standing line can choose among its approved categories but still takes one kind of work per flight. Keep the order of tied options stable. Choosing a different first delivery changes which postings and bids the ship sees next.
+
+[OrderRun](Packages/SpaceTraderKit/Sources/GameCore/OrderLifecycle.swift) carries the current phase of the instruction. While the ship waits for a better bid, the flight has already landed and the buyer owes no second payment for the signed job. A route held for review has no authority to launch, spend or sell. Restoring a save checks that its instruction, phase, ship and journey agree. The save keeps the field names used by beta 23.
+
+The [order account](Packages/SpaceTraderKit/Sources/GameCore/OrderRecords.swift) counts a run from approval through its final entry. Add freight, fares and spot sales, then subtract purchases and service to get the change in cash. For profit, subtract service once from the settled legs’ realized net. The account outlives the 48 recent messages. When an older save has a run in progress, counting starts with the first new entry. Only accounts that start at approval qualify for a full-run breakdown. The offline report uses the change since the last checkpoint.
 
 ### Public cabin service
 

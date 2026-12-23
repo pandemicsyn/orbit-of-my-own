@@ -43,6 +43,10 @@ On a Pipit or Petrel, open [Cabin](SHIPS_AND_STARLINERS.md#run-a-passenger-servi
 to earn a fare on your first flight. A carry-on passenger can still fit when
 your hold is full. Try a [Vesta delivery with a stop at Mars](VOYAGE_MANIFESTS.md).
 You can fly each leg yourself or approve part of the trip in **Orders**.
+Read the itinerary from top to bottom. At Mars, look for the passenger fare
+and the water marked **Rides through to Vesta**. A missed bonus reduces
+the payout. The delivery deadline tells you whether the job still pays.
+
 After [25 paid trips](SHIPS_AND_STARLINERS.md#the-first-upgrade), compare a new or used
 ship with a refit. The [ship progression guide](SHIP_PROGRESSION.md) covers costs and earning paths.
 
@@ -68,6 +72,9 @@ by profit or by flight day.
 In [**Accounts → Career**](SHIP_PROGRESSION.md#collecting-and-qualifying), see
 which ships you’ve owned, train for a license and choose a savings target.
 Standing orders can pause at the target while you’re away.
+Check the first flight in **Orders → Standing**. If the projected balance
+reaches your target, the preview shows where the ship expects to stop.
+The actual balance on landing decides whether it goes on.
 
 Open **Market → Supply chain** to compare prices, warehouse stock and factories.
 Try hauling silicon wafers from Vesta or refined metals from Ceres to the

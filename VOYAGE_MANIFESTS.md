@@ -46,6 +46,8 @@ The wallet tracks cash paid and received. Trip profit charges the original cost 
 
 **Stopping at Mars.** On the same board, take Nell instead. Fly Economy to Mars and Express to Vesta. Nell pays 595 cr at Mars. Keeping the machinery means buying 14 more fuel for 154 cr there. Vesta pays 1,035 cr on day 72, including the early bonus. That leaves 3,413 cr in the wallet and the machinery aboard. The larger balance on the direct route comes from a faster delivery, a different fare and fewer fuel purchases.
 
+**Reading the margins.** On that Mars trip, the itinerary shows more than 56 days to spare for Nell’s connection. She misses her 148 cr early bonus by about 13 days and pays her full base fare. The Vesta delivery misses priority by 13 hours and 20 minutes and still qualifies for the 115 cr early bonus. The buyer pays 920 + 115 = 1,035 cr. Only one freight bonus can apply.
+
 For a repeatable playtest see [Voyage checks](BUILDING.md#voyage-checks).
 
 ## Deciding what to sell
