@@ -206,21 +206,19 @@ struct OrderDesk: View {
     /// changes nothing; approval is explicit and covers the stops chosen.
     @ViewBuilder private func routePage(narrow: Bool) -> some View {
         if let review = store.voyageReview(), !review.draft.stops.isEmpty {
+            // Each column already scrolls on a wide desk, and the whole
+            // desk on a narrow one: no scroll view of their own inside.
             OrderColumns(narrow: narrow) {
-                ScrollView {
-                    VoyagePlanPanel(store: store, review: review, compact: narrow).padding(12)
-                }
+                VoyagePlanPanel(store: store, review: review, compact: narrow).padding(12)
             } right: {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        InstrumentLabel("Approve as orders", tone: PortPalette.keyLight)
-                        Text("Orders fly the stops you approve with each stop’s limits. Stops after them stay in the plan to fly by hand or approve later.")
-                            .font(.caption).foregroundStyle(PortPalette.secondaryInk)
-                            .fixedSize(horizontal: false, vertical: true)
-                        PlanAuthorizeBar(store: store, mode: .orders, done: close)
-                    }
-                    .padding(12)
+                VStack(alignment: .leading, spacing: 10) {
+                    InstrumentLabel("Approve as orders", tone: PortPalette.keyLight)
+                    Text("Orders fly the stops you approve with each stop’s limits. Stops after them stay in the plan to fly by hand or approve later.")
+                        .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                    PlanAuthorizeBar(store: store, mode: .orders, done: close)
                 }
+                .padding(12)
             }
         } else {
             VStack(spacing: 12) {
@@ -507,27 +505,61 @@ private struct StandingDeskKey: Hashable {
     let ship: ShipID?
 }
 
+/// Two columns side by side, each scrolling on its own, or one above the
+/// other scrolling together on a narrow desk. Both are the same tree:
+/// crossing the width moves the columns and switches which scroll view
+/// scrolls, so nothing inside is rebuilt. A plate a column asked, a stop
+/// being edited and the terms under review all survive a resize.
 struct OrderColumns<Left: View, Right: View>: View {
     let narrow: Bool
     @ViewBuilder let left: () -> Left
     @ViewBuilder let right: () -> Right
+    /// Each column's full height, for the narrow desk to stack them.
+    @State private var heights: [CGFloat] = [0, 0]
+    @Environment(\.isScrollEnabled) private var scrollEnabled
 
     var body: some View {
-        if narrow {
-            WorkPane {
-                VStack(alignment: .leading, spacing: 17) { left(); DockRule(); right() }.padding(16)
-            }.scrollDismissesKeyboard(.interactively)
-        } else {
-            GeometryReader { proxy in
-                HStack(spacing: 0) {
-                    WorkPane { left().padding(proxy.size.width > 900 ? 20 : 14) }
-                        .frame(width: proxy.size.width * 0.426)
-                    Rectangle().fill(PortPalette.seam).frame(width: 1)
-                    WorkPane { right().padding(proxy.size.width > 900 ? 20 : 14) }
-                        .background(PortPalette.deepSteel.opacity(0.77))
+        GeometryReader { proxy in
+            let pad: CGFloat = narrow ? 16 : proxy.size.width > 900 ? 20 : 14
+            let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 17)) : AnyLayout(HStackLayout(spacing: 0))
+            // The desk scrolls only when narrow; on a wide desk it is held
+            // to the window and each column scrolls instead.
+            ScrollView(narrow ? .vertical : []) {
+                layout {
+                    column(0, left(), top: pad, bottom: narrow ? 0 : pad, pad: pad)
+                        .frame(width: narrow ? nil : proxy.size.width * 0.426)
+                    Rectangle().fill(PortPalette.seam)
+                        .frame(width: narrow ? nil : 1, height: narrow ? 1 : nil)
+                        .padding(.horizontal, narrow ? pad : 0)
+                    column(1, right(), top: narrow ? 0 : pad, bottom: pad, pad: pad)
+                        .background(PortPalette.deepSteel.opacity(narrow ? 0 : 0.77))
                 }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(height: narrow ? nil : proxy.size.height, alignment: .topLeading)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
         }
+    }
+
+    /// One column in its own scroll view. On a wide desk it scrolls; on a
+    /// narrow one it stands at its full height and the desk scrolls it.
+    private func column(_ index: Int, _ content: some View, top: CGFloat, bottom: CGFloat, pad: CGFloat) -> some View {
+        ScrollView(.vertical) {
+            content
+                .padding(EdgeInsets(top: top, leading: pad, bottom: bottom, trailing: pad))
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                // Laid out at its natural height either way: measured
+                // here, it sizes the column on the narrow desk.
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[index] = $0 }
+                // Only the column stops scrolling: a bounded box inside it,
+                // such as long approval terms, still scrolls as before.
+                .environment(\.isScrollEnabled, scrollEnabled)
+        }
+        .environment(\.isScrollEnabled, scrollEnabled && !narrow)
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: narrow ? heights[index] : nil)
+        .frame(maxWidth: .infinity, maxHeight: narrow ? nil : .infinity, alignment: .topLeading)
     }
 }
 
