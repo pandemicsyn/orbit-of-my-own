@@ -1,5 +1,6 @@
 import GameContent
 import GameCore
+import OrbitalMechanics
 import SwiftUI
 
 /// A read-only snapshot for the receiver, exchange and dock. The warehouse
@@ -140,11 +141,14 @@ struct StationProjects: View {
             ScrollView {
                 VStack(spacing: 0) {
                     if sites.count > 1 {
-                        Picker("Project", selection: $selected) {
-                            ForEach(sites) { project in
-                                Text(project.site.name).tag(Optional(project.id))
-                            }
-                        }.padding()
+                        ConsoleMenu("Project", selection: Binding(get: { brief.id }, set: { selected = $0 }),
+                                    choices: sites.map(\.id), showsTitle: true) { id in
+                            sites.first { $0.id == id }?.site.name ?? id
+                        }
+                        .frame(maxWidth: 420, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                        .accessibilityIdentifier("project.picker")
                     }
                     SiteHeader(brief: brief, wide: wide, low: low)
                     DockRule()
@@ -464,7 +468,7 @@ private struct LoadedDeparture: View {
     let offer: FreightOffer
     let dock: Dock
     let close: () -> Void
-    @State private var waitUntil: GameTime?
+    @State private var waiting: ApprovedWait?
 
     private var range: Result<FreightWindow, Error> {
         Result { try dock.store.transferPlanner.freightWindow(for: offer, state: dock.state, catalog: dock.catalog) }
@@ -493,22 +497,14 @@ private struct LoadedDeparture: View {
                          ? "The next window opens after signing closes. Check the new board after waiting."
                          : "This window misses the delivery terms. Check the new board after waiting.").orderHint()
                     Button(dock.state.isPaused ? "Resume time to wait" : "Wait in port for this window") {
-                        waitUntil = departure
+                        waiting = ApprovedWait(until: departure, port: dock.port, ship: dock.ship.id)
                     }
                     .buttonStyle(StationKeyStyle())
                     .disabled(dock.state.isPaused || dock.state.orders.active != nil)
                     .accessibilityIdentifier("project.wait")
-                    .confirmationDialog("Wait for the loaded window?", isPresented: Binding(
-                        get: { waitUntil != nil }, set: { if !$0 { waitUntil = nil } }
-                    ), presenting: waitUntil) { target in
-                        Button("Wait until " + GameTimeText.stamp(target)) {
-                            if target > dock.state.currentTime, !dock.state.isPaused, dock.state.orders.active == nil {
-                                dock.send(.advanceTime(to: target))
-                            }
-                        }
-                        Button("Cancel", role: .cancel) {}
-                    } message: { _ in
-                        Text("Prices and jobs can change. You’ll stay docked. No cargo or fuel will be bought.")
+                    .consoleHelp("Review the wait first. Nothing changes until you confirm.")
+                    .gameDialog(item: $waiting) { wait in
+                        ProjectWaitDecision.dialog(dock: dock, offer: offer, window: next, current: departure, wait: wait)
                     }
                 }
             } else if need > tank {
@@ -517,6 +513,53 @@ private struct LoadedDeparture: View {
                 Text("Check the deadline and reserve space on the next posting.").orderHint()
             }
         }
+    }
+}
+
+/// Waiting docked for a project load's efficient window: the load, the
+/// window, what the wait costs this posting and the rest of the board.
+@MainActor
+enum ProjectWaitDecision {
+    static func dialog(dock: Dock, offer: FreightOffer, window: TransferQuote, current: GameTime?, wait: ApprovedWait) -> GameDialog {
+        let catalog = dock.catalog
+        let why = DockWaitTerms.blocked(wait, current: current, state: dock.store.state)
+        let risk = !DockWaitTerms.lapsing(dock.store.state, before: wait.until).isEmpty
+        let confirm = GameDialogAction("Wait until " + GameTimeText.stamp(wait.until), id: "project.wait.confirm",
+                                       role: risk ? .destructive : .primary, isEnabled: why == nil,
+                                       help: why ?? "Advance the clock in port to this window. Nothing is bought or signed.") {
+            // Only the reviewed time, and only while it is still the window offered.
+            guard DockWaitTerms.blocked(wait, current: current, state: dock.store.state) == nil else { return }
+            dock.send(.advanceTime(to: wait.until))
+        }
+        let seconds = wait.until.elapsedSeconds - dock.store.state.currentTime.elapsedSeconds
+        return GameDialog("Wait for the loaded window?", department: "Projects · \(catalog.portName(wait.port))",
+                          reading: "Wait " + GameTimeText.interval(seconds),
+                          message: "Prices and jobs can change. You’ll stay docked. No cargo or fuel will be bought.",
+                          width: 620, identifier: "project.wait.prompt", actions: [confirm],
+                          cancel: GameDialogCancel("Cancel", id: "project.wait.cancel"))
+            .hero { DockRouteBanner(catalog: catalog, from: offer.origin, to: offer.destination) }
+            .emblem { CommodityIcon(id: offer.commodity, size: 58) }
+            .details {
+                PlateTerms(rows: terms(dock: dock, offer: offer, window: window, wait: wait), identifier: "project.wait.terms")
+            }
+    }
+
+    static func terms(dock: Dock, offer: FreightOffer, window: TransferQuote, wait: ApprovedWait) -> [PlateTerms.Row] {
+        let catalog = dock.catalog
+        let state = dock.store.state
+        var rows: [PlateTerms.Row] = [
+            .init("Load", "\(offer.quantity) × \(catalog.good(offer.commodity))", key: "load",
+                  detail: offer.lane.name + " · " + catalog.portName(offer.origin) + " → " + catalog.portName(offer.destination)),
+            .init("Window", GameTimeText.stamp(wait.until), key: "window",
+                  detail: "\(window.burnProfile.rawValue.capitalized) · \(window.fuelRequired) / \(dock.ship.fuelCapacity) fuel",
+                  tone: .amount),
+        ]
+        rows.append(.init("This posting", "Closes " + GameTimeText.stamp(offer.acceptUntil), key: "posting",
+                          detail: wait.until > offer.acceptUntil ? "Before the window opens. Check the new board after waiting."
+                              : "The window misses its delivery terms. Check the new board after waiting.",
+                          tone: .warning))
+        rows += DockWaitTerms.rows(wait, state: state, catalog: catalog)
+        return rows
     }
 }
 

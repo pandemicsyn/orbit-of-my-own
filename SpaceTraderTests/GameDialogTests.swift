@@ -545,3 +545,407 @@ struct GameDialogTests {
         #expect(log.events == ["kept"] && log.item == nil)
     }
 }
+
+// MARK: - Trade and project decisions
+
+/// A question the tests can ask again: reassigning it redraws the window.
+@MainActor @Observable
+private final class Asked<Value> {
+    var value: Value
+    init(_ value: Value) { self.value = value }
+    var binding: Binding<Value> { Binding(get: { self.value }, set: { self.value = $0 }) }
+}
+
+/// Surrender, the two waits in port, the sponsored flight and the supply
+/// chain: each asks with the game's own plate, sends only the terms the
+/// captain reviewed, and leaves the career untouched when cancelled.
+extension GameDialogTests {
+    /// The same career with `edit` applied, as a fresh in-memory store.
+    private func career(_ edit: (inout GameState, GameCatalog) throws -> Void) throws -> GameStore {
+        let signed = try career()
+        var state = signed.state
+        try edit(&state, signed.catalog)
+        return GameStore(scenario: GameScenario(catalog: signed.catalog, initialState: state), repository: nil,
+                         clock: StillClock(), gameSecondsPerRealSecond: 0, uptime: { 1_000 })
+    }
+
+    private func recordingDock(_ store: GameStore, results: @escaping (GameFeedback) -> Void) throws -> Dock {
+        let station = try #require(store.state.player.currentStation.flatMap { store.catalog.stations[$0] })
+        let layout = StationLayout(size: CGSize(width: 1_140, height: 704), sizeClass: .regular, folded: false, largeText: false)
+        return Dock(store: store, station: station, ship: try #require(store.state.player.boardedShip),
+                    layout: layout, assistance: nil, show: { _ in }, service: { _ in }, reviewJob: { _ in },
+                    trade: { _ in }, plan: { _ in }, feedback: results)
+    }
+
+    /// Free cargo aboard, with the dock's warehouse for it filled so it has
+    /// no bid: the only state in which the exchange offers a surrender.
+    private func fullWarehouse() throws -> (GameStore, CommodityID) {
+        let probe = try career()
+        let ship = try #require(probe.state.player.boardedShip)
+        let item = try #require(ship.freeCargo.filter { $0.value > 1 }.keys.sorted { $0.rawValue < $1.rawValue }.first,
+                                "The starting hold carries more than one free unit of something")
+        let store = try career { state, catalog in
+            let book = try state.pricing(at: ceres, for: item, catalog: catalog)
+            state.markets[ceres]?.listings[item]?.stockMilli = book.rule.storageCapacity * 1_000
+        }
+        #expect(try store.state.pricing(at: ceres, for: item, catalog: store.catalog).warehouseRoom == 0)
+        return (store, item)
+    }
+
+    private func snapshot(_ host: NSView, _ name: String) throws {
+        guard let folder = ProcessInfo.processInfo.environment["GAME_DIALOG_SNAPSHOTS"],
+              let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(folder, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent(name + ".png"))
+    }
+
+    /// The scaled game viewport over the Ceres dock, as the window draws it.
+    private func viewport(_ size: CGSize, @ViewBuilder _ content: () -> some View) -> some View {
+        let factor = InterfaceScale.automatic.factor(in: size)
+        return ZStack {
+            Image("port.ceres.mining.background").resizable().aspectRatio(contentMode: .fill)
+            content()
+        }
+        .frame(width: size.width / factor, height: size.height / factor)
+        .clipped()
+        .gameDialogHost()
+        .scaleEffect(factor)
+        .frame(width: size.width, height: size.height)
+    }
+
+    // MARK: Surrender
+
+    @Test func surrenderNamesWhatLeavesWhatItCostAndWhatStays() throws {
+        let (store, item) = try fullWarehouse()
+        let ship = try #require(store.state.player.boardedShip)
+        let free = ship.freeCargo[item, default: 0]
+        let dock = try recordingDock(store) { _ in }
+        let request = SurrenderRequest(item: item, count: 1, port: ceres, ship: ship.id)
+        var done = 0
+        let dialog = SurrenderDecision.dialog(dock: dock, request: request) { done += 1 }
+        let good = store.catalog.good(item)
+        #expect(dialog.title == "Surrender 1 × \(good)?")
+        #expect(dialog.department == "Cargo hold · Ceres")
+        #expect(dialog.identifier == "exchange.surrender.prompt")
+        #expect(dialog.actions.map(\.id) == ["exchange.surrender.confirm"])
+        #expect(dialog.actions.map(\.role) == [.destructive], "Nothing answers Return")
+        #expect(dialog.actions[0].isEnabled)
+        #expect(dialog.cancel.id == "exchange.surrender.cancel" && dialog.cancel.title == "Keep aboard")
+        let rows = SurrenderDecision.terms(dock: dock, request: request)
+        #expect(rows.map(\.key).starts(with: ["removed", "paid"]))
+        #expect(rows.contains { $0.key == "hold" } && rows.contains { $0.key == "kept" && $0.value.hasPrefix("\(free - 1) ×") })
+        #expect(rows.first { $0.key == "paid" }?.value == "0 cr")
+
+        dialog.cancel.perform()
+        #expect(store.state.player.boardedShip?.freeCargo[item] == free && done == 0, "Cancel leaves the hold alone")
+
+        // More than is free, or a warehouse with room again: refused, even if called.
+        let greedy = SurrenderRequest(item: item, count: free + 1, port: ceres, ship: ship.id)
+        let over = SurrenderDecision.dialog(dock: dock, request: greedy) { done += 1 }
+        #expect(!over.actions[0].isEnabled && over.actions[0].help == "Only \(free) free aboard now.")
+        over.actions[0].perform()
+        let roomy = try career()
+        let open = SurrenderDecision.dialog(dock: try recordingDock(roomy) { _ in },
+                                            request: SurrenderRequest(item: item, count: 1, port: ceres, ship: ship.id)) { done += 1 }
+        #expect(!open.actions[0].isEnabled && open.actions[0].help == "The warehouse has room again. Sell it instead.")
+        open.actions[0].perform()
+        #expect(store.state.player.boardedShip?.freeCargo[item] == free && done == 0)
+        #expect(roomy.state.player.boardedShip?.freeCargo[item] == free)
+
+        dialog.actions[0].perform()
+        #expect(store.state.player.boardedShip?.freeCargo[item] == free - 1 && done == 1, "Exactly the reviewed unit")
+    }
+
+    /// Over the dock at the smallest and a large window: Return never
+    /// surrenders, Escape keeps the cargo, and two presses of the key give
+    /// up the reviewed cargo once.
+    @Test(arguments: [CGSize(width: 1_140, height: 780), CGSize(width: 2_560, height: 1_440)])
+    func surrenderPlateActsOnceAndOnlyOnPurpose(_ size: CGSize) throws {
+        let (store, item) = try fullWarehouse()
+        let ship = try #require(store.state.player.boardedShip)
+        let free = ship.freeCargo[item, default: 0]
+        let credits = store.state.player.credits
+        var done = 0
+        let dock = try recordingDock(store) { _ in }
+        let asking = Asked<SurrenderRequest?>(SurrenderRequest(item: item, count: 1, port: ceres, ship: ship.id))
+        let scene = viewport(size) {
+            Color.clear.gameDialog(item: asking.binding) { SurrenderDecision.dialog(dock: dock, request: $0) { done += 1 } }
+        }
+        let (window, host) = window(scene, size: size)
+        defer { window.close() }
+        try snapshot(host, "surrender-\(Int(size.width))x\(Int(size.height))")
+        press(.enter, in: window)
+        #expect(asking.value != nil && done == 0, "Return never surrenders")
+        press(.escape, in: window)
+        #expect(asking.value == nil && done == 0)
+        #expect(store.state.player.boardedShip?.freeCargo[item] == free && store.state.player.credits == credits)
+
+        asking.value = SurrenderRequest(item: item, count: 1, port: ceres, ship: ship.id)
+        settle(host)
+        try pressTwice("exchange.surrender.confirm", in: host)
+        #expect(asking.value == nil && done == 1)
+        #expect(store.state.player.boardedShip?.freeCargo[item] == free - 1, "Two presses surrender the reviewed unit once")
+        #expect(store.state.player.credits == credits)
+    }
+
+    /// Presses a plate key twice as an assistive client would, without
+    /// letting the first press settle.
+    private func pressTwice(_ id: String, in host: NSView) throws {
+        let enhanced = "AXEnhancedUserInterface" as NSString
+        let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?
+            .takeUnretainedValue() ?? NSNumber(false)
+        let assign = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        NSApp.perform(assign, with: NSNumber(true), with: enhanced)
+        defer { NSApp.perform(assign, with: previous, with: enhanced) }
+        func read(_ object: NSObject, _ getter: String) -> Any? {
+            object.responds(to: NSSelectorFromString(getter)) ? object.value(forKey: getter) : nil
+        }
+        func find(_ node: Any) -> NSObject? {
+            guard let object = node as? NSObject else { return nil }
+            if read(object, "accessibilityIdentifier") as? String == id { return object }
+            for child in (read(object, "accessibilityChildren") as? [Any]) ?? [] {
+                if let found = find(child) { return found }
+            }
+            return nil
+        }
+        var key: NSObject?
+        for _ in 0..<20 where key == nil {
+            key = find(host)
+            if key == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        }
+        let element = try #require(key, "\(id) is on the plate")
+        let selector = NSSelectorFromString("accessibilityPerformPress")
+        typealias Press = @convention(c) (AnyObject, ObjectiveC.Selector) -> Bool
+        let call = unsafeBitCast(element.method(for: selector), to: Press.self)
+        _ = call(element, selector)
+        _ = call(element, selector)
+        settle(host)
+    }
+
+    // MARK: Waiting in port
+
+    @Test func theBeltWaitRunsOnlyTheReviewedDate() throws {
+        let store = try career()
+        let region = try #require(store.catalog.belt)
+        let claim = try #require(store.state.beltClaim(in: store.catalog))
+        #expect(region.hub == ceres)
+        let until = store.state.currentTime.addingDays(5)
+        let wait = ApprovedWait(until: until, port: ceres, ship: store.state.player.activeShip)
+        var sent: [GameCommand] = []
+        let dialog = BeltWaitDecision.dialog(store: store, region: region, claim: claim, current: until, wait: wait) { sent.append($0) }
+        #expect(dialog.title == "Advance to \(GameTimeText.stamp(until))?")
+        #expect(dialog.message == "Markets, events and unsigned freight deadlines will advance.")
+        #expect(dialog.identifier == "belt.wait.prompt" && dialog.cancel.id == "belt.wait.cancel")
+        #expect(dialog.actions.map(\.id) == ["belt.wait.confirm"] && dialog.actions[0].role == .primary)
+        #expect(dialog.actions[0].title == "Wait until \(GameTimeText.day(until))")
+        let rows = BeltWaitDecision.terms(store: store, claim: claim, wait: wait)
+        #expect(rows.first?.key == "call" && rows.contains { $0.key == "wait" } && rows.last?.key == "unchanged")
+
+        // The desk now offers another date: the reviewed one is refused.
+        let moved = BeltWaitDecision.dialog(store: store, region: region, claim: claim,
+                                            current: until.addingDays(1), wait: wait) { sent.append($0) }
+        #expect(!moved.actions[0].isEnabled)
+        moved.actions[0].perform()
+        dialog.cancel.perform()
+        #expect(sent.isEmpty)
+        dialog.actions[0].perform()
+        #expect(sent == [.advanceTime(to: until)])
+    }
+
+    @Test(arguments: [CGSize(width: 1_140, height: 780), CGSize(width: 2_560, height: 1_440), CGSize(width: 820, height: 600)])
+    func theBeltWaitPlateKeepsTheClockUntilConfirmed(_ size: CGSize) throws {
+        let store = try career()
+        let region = try #require(store.catalog.belt)
+        let claim = try #require(store.state.beltClaim(in: store.catalog))
+        let start = store.state.currentTime
+        let until = start.addingDays(3)
+        var sends = 0
+        let asking = Asked<ApprovedWait?>(ApprovedWait(until: until, port: ceres, ship: store.state.player.activeShip))
+        let scene = viewport(size) {
+            Color.clear.gameDialog(item: asking.binding) { wait in
+                BeltWaitDecision.dialog(store: store, region: region, claim: claim, current: until, wait: wait) {
+                    sends += 1
+                    store.send($0)
+                }
+            }
+        }
+        let (window, host) = window(scene, size: size)
+        defer { window.close() }
+        try snapshot(host, "belt-wait-\(Int(size.width))x\(Int(size.height))")
+        press(.escape, in: window)
+        #expect(asking.value == nil && sends == 0 && store.state.currentTime == start, "Escape leaves the clock")
+        asking.value = ApprovedWait(until: until, port: ceres, ship: store.state.player.activeShip)
+        settle(host)
+        press(.enter, in: window, settling: false)
+        press(.enter, in: window)
+        #expect(asking.value == nil && sends == 1 && store.state.currentTime == until, "Return waits once, to the reviewed time")
+    }
+
+    @Test func theProjectWaitWarnsThatThePostingCloses() throws {
+        let store = try career()
+        let loadable = store.state.board.offers.filter { $0.origin == ceres && $0.isOpen(at: store.state.currentTime) }
+            .compactMap { offer in
+                (try? store.transferPlanner.freightWindow(for: offer, state: store.state, catalog: store.catalog)).map { (offer, $0) }
+            }
+        let (offer, range) = try #require(loadable.first, "Some posting at Ceres fits the starting hold")
+        let window = range.efficient ?? range.now
+        let until = GameTime(elapsedSeconds: max(window.departureElapsedSeconds, offer.acceptUntil.elapsedSeconds + 3_600))
+        let wait = ApprovedWait(until: until, port: ceres, ship: store.state.player.activeShip)
+        var results: [GameFeedback] = []
+        let dock = try recordingDock(store) { results.append($0) }
+        let dialog = ProjectWaitDecision.dialog(dock: dock, offer: offer, window: window, current: until, wait: wait)
+        #expect(dialog.title == "Wait for the loaded window?")
+        #expect(dialog.message == "Prices and jobs can change. You’ll stay docked. No cargo or fuel will be bought.")
+        #expect(dialog.actions.map(\.id) == ["project.wait.confirm"] && dialog.cancel.id == "project.wait.cancel")
+        #expect(dialog.actions[0].title == "Wait until " + GameTimeText.stamp(until))
+        let rows = ProjectWaitDecision.terms(dock: dock, offer: offer, window: window, wait: wait)
+        let posting = try #require(rows.first { $0.key == "posting" })
+        #expect(posting.tone == .warning && posting.value == "Closes " + GameTimeText.stamp(offer.acceptUntil))
+        #expect(rows.contains { $0.key == "board" }, "The posting itself closes before the window")
+        let start = store.state.currentTime
+        let stale = ProjectWaitDecision.dialog(dock: dock, offer: offer, window: window, current: nil, wait: wait)
+        #expect(!stale.actions[0].isEnabled)
+        stale.actions[0].perform()
+        dialog.cancel.perform()
+        #expect(results.isEmpty && store.state.currentTime == start)
+        dialog.actions[0].perform()
+        #expect(results.count == 1 && store.state.currentTime == until)
+    }
+
+    // MARK: Sponsored delivery
+
+    @Test func theSponsoredFlightSendsOnlyTheReviewedTerms() throws {
+        let store = try career { state, _ in
+            state.player.credits = 0
+            if let id = state.player.activeShip {
+                state.player.ownedShips[id]?.fuel = 0
+                state.player.ownedShips[id]?.lots = []
+            }
+        }
+        let route = try #require(store.transferPlanner.sponsorship(for: store.state, catalog: store.catalog))
+        let ship = try #require(store.state.player.activeShip)
+        var results: [GameFeedback] = []
+        let dock = try recordingDock(store) { results.append($0) }
+        let ask = SponsoredAsk(route: route, port: ceres, ship: ship)
+        let dialog = SponsoredDecision.dialog(dock: dock, current: route, ask: ask)
+        let port = store.catalog.portName(route.destination)
+        #expect(dialog.title == "Accept sponsored delivery?")
+        #expect(dialog.identifier == "sponsored.prompt" && dialog.cancel.id == "sponsored.cancel")
+        #expect(dialog.actions.map(\.id) == ["sponsored.depart"] && dialog.actions[0].role == .primary)
+        #expect(dialog.actions[0].title == (route.waitUntil == nil ? "Depart for \(port)" : "Wait and depart for \(port)"))
+        let rows = SponsoredDecision.terms(dock: dock, ask: ask)
+        #expect(rows.map(\.key).starts(with: ["departs", "arrives", "pay", "fuel", "hold"]))
+        #expect(rows.first { $0.key == "arrives" }?.value == GameTimeText.stamp(route.arrival))
+
+        // Terms the authority no longer offers are never swapped for new ones.
+        let withdrawn = SponsoredDecision.dialog(dock: dock, current: nil, ask: ask)
+        #expect(!withdrawn.actions[0].isEnabled)
+        withdrawn.actions[0].perform()
+        dialog.cancel.perform()
+        #expect(results.isEmpty && !store.state.isTravelling)
+        dialog.actions[0].perform()
+        #expect(results.count == 1 && results.first?.accepted == true)
+        #expect(store.state.isTravelling)
+    }
+
+    /// The sponsored and project plates over the dock: Escape answers
+    /// neither, and the clock, wallet and hold stay where they were.
+    @Test(arguments: [CGSize(width: 1_140, height: 780), CGSize(width: 2_560, height: 1_440)])
+    func departurePlatesRenderAndEscapeChangesNothing(_ size: CGSize) throws {
+        let store = try career { state, _ in
+            state.player.credits = 0
+            if let id = state.player.activeShip {
+                state.player.ownedShips[id]?.fuel = 0
+                state.player.ownedShips[id]?.lots = []
+            }
+        }
+        let route = try #require(store.transferPlanner.sponsorship(for: store.state, catalog: store.catalog))
+        let before = store.state
+        var results: [GameFeedback] = []
+        let dock = try recordingDock(store) { results.append($0) }
+        let asking = Asked<SponsoredAsk?>(SponsoredAsk(route: route, port: ceres, ship: try #require(store.state.player.activeShip)))
+        let scene = viewport(size) {
+            Color.clear.gameDialog(item: asking.binding) { SponsoredDecision.dialog(dock: dock, current: route, ask: $0) }
+        }
+        let (window, host) = window(scene, size: size)
+        defer { window.close() }
+        try snapshot(host, "sponsored-\(Int(size.width))x\(Int(size.height))")
+        press(.escape, in: window)
+        #expect(asking.value == nil && results.isEmpty && store.state == before, "Escape changes nothing")
+
+        let docked = try career()
+        let (offer, range) = try #require(docked.state.board.offers.filter { $0.origin == ceres && $0.isOpen(at: docked.state.currentTime) }
+            .compactMap { offer in
+                (try? docked.transferPlanner.freightWindow(for: offer, state: docked.state, catalog: docked.catalog)).map { (offer, $0) }
+            }.first)
+        let quote = range.efficient ?? range.now
+        let until = GameTime(elapsedSeconds: max(quote.departureElapsedSeconds, offer.acceptUntil.elapsedSeconds + 3_600))
+        let projectDock = try recordingDock(docked) { results.append($0) }
+        let waiting = Asked<ApprovedWait?>(ApprovedWait(until: until, port: ceres, ship: docked.state.player.activeShip))
+        let start = docked.state
+        let projectScene = viewport(size) {
+            Color.clear.gameDialog(item: waiting.binding) {
+                ProjectWaitDecision.dialog(dock: projectDock, offer: offer, window: quote, current: until, wait: $0)
+            }
+        }
+        let (projectWindow, projectHost) = self.window(projectScene, size: size)
+        defer { projectWindow.close() }
+        try snapshot(projectHost, "project-wait-\(Int(size.width))x\(Int(size.height))")
+        press(.escape, in: projectWindow)
+        #expect(waiting.value == nil && results.isEmpty && docked.state == start, "Escape leaves the clock")
+    }
+
+    // MARK: Supply chain
+
+    /// The workspace over the dock, opened from the asking view's own state
+    /// as the exchange opens it: Escape hands nothing off; the ticket key
+    /// hands off the good shown, once, and closes the workspace.
+    @Test(arguments: [CGSize(width: 1_140, height: 780), CGSize(width: 2_560, height: 1_440), CGSize(width: 820, height: 600)])
+    func theSupplyChainHandsOffTheItemShownOnce(_ size: CGSize) throws {
+        let store = try career()
+        let dock = try recordingDock(store) { _ in }
+        let water = CommodityID(rawValue: "commodity.water")
+        let log = Log()
+        let factor = InterfaceScale.automatic.factor(in: size)
+        let scene = SupplyOpener(dock: dock, item: water, log: log)
+            .frame(width: size.width / factor, height: size.height / factor)
+            .gameDialogHost()
+            .scaleEffect(factor)
+            .frame(width: size.width, height: size.height)
+        let (window, host) = window(scene, size: size)
+        defer { window.close() }
+        try snapshot(host, "supply-\(Int(size.width))x\(Int(size.height))")
+        press(.escape, in: window)
+        #expect(log.events == ["closed"], "Escape closes without a ticket")
+        press(.command("o"), in: window)
+        press(.enter, in: window, settling: false)
+        press(.enter, in: window)
+        #expect(log.events == ["closed", "trade commodity.water", "closed"], "One ticket, for the good shown")
+    }
+}
+
+/// Opens the supply chain from its own state, as the exchange does. ⌘O
+/// opens it again.
+private struct SupplyOpener: View {
+    let dock: Dock
+    let item: CommodityID
+    let log: Log
+    @State private var open = true
+
+    var body: some View {
+        ZStack {
+            Image("port.ceres.mining.background").resizable().aspectRatio(contentMode: .fill)
+            Button("Supply chain") { open = true }
+                .keyboardShortcut("o", modifiers: .command)
+                .opacity(0)
+        }
+        .clipped()
+        .gameWorkspace(isPresented: $open, onDismiss: { log.events.append("closed") }) {
+            GameWorkspace("Supply chain", department: "Exchange · Ceres", identifier: "supply.workspace") {
+                SupplyChainView(dock: dock, item: item) { log.events.append("trade " + $0.rawValue) }
+            }
+        }
+    }
+}

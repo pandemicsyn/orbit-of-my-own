@@ -5,7 +5,7 @@ struct MarketView: View {
     let dock: Dock
     @Binding var ticket: MarketTicket
     let dealer: (ShipHullID) -> Void
-    @State private var surrender: MarketTicket?
+    @State private var surrender: SurrenderRequest?
     @State private var showSupply = false
     @Environment(\.openWire) private var openWire
     @Environment(\.openOrders) private var openOrders
@@ -90,22 +90,17 @@ struct MarketView: View {
         }
         .onChange(of: ticket.item) { ticket.showBuyers = false }
         .onChange(of: ticket.editing) { if !ticket.editing { ticket.showBuyers = false } }
-        .sheet(isPresented: $showSupply) {
-            SupplyChainView(dock: dock, item: ticket.item) { item in
-                ticket = MarketTicket(item: item, side: dock.ship.freeCargo[item, default: 0] > 0 ? .sell : .buy, editing: true)
-            }
-        }
-        .alert("Surrender cargo?", isPresented: Binding(
-            get: { surrender != nil }, set: { if !$0 { surrender = nil } }
-        ), presenting: surrender) { request in
-            Button("Surrender \(request.count)", role: .destructive) {
-                if dock.send(.surrender(commodity: request.item, quantity: request.count, station: dock.port, ship: dock.ship.id)) {
-                    ticket.count = 1
+        .gameWorkspace(isPresented: $showSupply) {
+            // Drawn by the window's host: everything it needs is passed in.
+            GameWorkspace("Supply chain", department: "Exchange · \(dock.catalog.portName(dock.port))",
+                          identifier: "supply.workspace") {
+                SupplyChainView(dock: dock, item: ticket.item) { item in
+                    ticket = MarketTicket(item: item, side: dock.ship.freeCargo[item, default: 0] > 0 ? .sell : .buy, editing: true)
                 }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: { request in
-            Text("Remove \(request.count) × \(dock.catalog.good(request.item)) from the hold for 0 cr. This cannot be undone.")
+        }
+        .gameDialog(item: $surrender) { request in
+            SurrenderDecision.dialog(dock: dock, request: request) { ticket.count = 1 }
         }
     }
 
@@ -367,8 +362,12 @@ struct MarketView: View {
         }
         .buttonStyle(.console).font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
         if dock.state.orders.active == nil, ticket.side == .sell, held >= ticket.count, book.warehouseRoom == 0 {
-            Button("Surrender \(ticket.count) for 0 cr…") { surrender = ticket }
-                .buttonStyle(.console).font(.callout).foregroundStyle(PortPalette.warning).frame(minHeight: 44)
+            Button("Surrender \(ticket.count) for 0 cr…") {
+                surrender = SurrenderRequest(item: ticket.item, count: ticket.count, port: dock.port, ship: dock.ship.id)
+            }
+            .buttonStyle(.console).font(.callout).foregroundStyle(PortPalette.warning).frame(minHeight: 44)
+            .accessibilityIdentifier("exchange.surrender")
+            .consoleHelp("Review what leaves the hold. Nothing is removed until you confirm.")
         }
     }
 
@@ -523,6 +522,88 @@ struct MarketView: View {
             Text("Choose a quantity you can buy or select cargo already aboard to preview routes.")
                 .font(.callout).foregroundStyle(PortPalette.secondaryInk)
         }
+    }
+}
+
+/// The exact cargo the captain asked to give up, from the dock and ship
+/// that showed it. Nothing else may be surrendered on this approval.
+struct SurrenderRequest: Equatable {
+    let item: CommodityID
+    let count: Int
+    let port: StationID
+    let ship: ShipID
+}
+
+/// Giving cargo to the dock for nothing when its warehouse is full: what
+/// leaves, what it cost, what stays protected and the hold afterwards.
+@MainActor
+enum SurrenderDecision {
+    static func dialog(dock: Dock, request: SurrenderRequest, done: @escaping @MainActor () -> Void) -> GameDialog {
+        let catalog = dock.catalog
+        let good = catalog.good(request.item)
+        let why = blocked(request, state: dock.store.state, catalog: catalog)
+        let used = catalog.cargoUnitsUsed(by: dock.ship)
+        let confirm = GameDialogAction("Surrender \(request.count)", id: "exchange.surrender.confirm", role: .destructive,
+                                       isEnabled: why == nil,
+                                       help: why ?? "Give \(request.count) × \(good) to the dock for 0 cr.") {
+            // Exactly the reviewed cargo, at the reviewed dock, while nobody here pays for it.
+            guard blocked(request, state: dock.store.state, catalog: catalog) == nil else { return }
+            if dock.send(.surrender(commodity: request.item, quantity: request.count, station: request.port, ship: request.ship)) {
+                done()
+            }
+        }
+        return GameDialog("Surrender \(request.count) × \(good)?", department: "Cargo hold · \(catalog.portName(request.port))",
+                          reading: "Hold \(used)/\(dock.ship.cargoCapacity)",
+                          message: "The dock takes it from the hold for 0 cr. This cannot be undone.",
+                          width: 600, identifier: "exchange.surrender.prompt", actions: [confirm],
+                          cancel: GameDialogCancel("Keep aboard", id: "exchange.surrender.cancel"))
+            .emblem { CommodityIcon(id: request.item, size: 64) }
+            .details { PlateTerms(rows: terms(dock: dock, request: request), identifier: "exchange.surrender.terms") }
+    }
+
+    /// Why this surrender can't go ahead now, or nil.
+    static func blocked(_ request: SurrenderRequest, state: GameState, catalog: GameCatalog) -> String? {
+        guard state.player.currentStation == request.port, state.player.activeShip == request.ship, !state.isTravelling,
+              let ship = state.player.boardedShip else {
+            return "You’re no longer docked with this ship."
+        }
+        if state.orders.active != nil { return "The hold is reserved. Cancel pending orders first." }
+        let free = ship.freeCargo[request.item, default: 0]
+        if free < request.count { return free == 0 ? "None of it is free aboard now." : "Only \(free) free aboard now." }
+        if let book = try? state.pricing(at: request.port, for: request.item, catalog: catalog), book.warehouseRoom > 0 {
+            return "The warehouse has room again. Sell it instead."
+        }
+        return nil
+    }
+
+    static func terms(dock: Dock, request: SurrenderRequest) -> [PlateTerms.Row] {
+        let catalog = dock.catalog
+        let ship = dock.ship
+        let good = catalog.good(request.item)
+        let units = (catalog.commodities[request.item]?.cargoUnitsPerItem ?? 1) * request.count
+        let free = ship.freeCargo[request.item, default: 0]
+        let signed = ship.cargo[request.item, default: 0] - free
+        var rows: [PlateTerms.Row] = [
+            .init("Removed", "\(request.count) × \(good)", key: "removed",
+                  detail: units == 1 ? "Frees 1 hold unit" : "Frees \(units) hold units"),
+            .init("Paid", "0 cr", key: "paid", detail: "The warehouse is full: no bid here", tone: .warning),
+        ]
+        if let basis = try? ship.basis(of: request.item, quantity: request.count), basis.cost > 0 {
+            rows.append(.init("Lot cost", "−" + basis.cost.credits, key: "cost", detail: "Paid earlier, not recovered", tone: .warning))
+        }
+        let after = catalog.cargoUnitsUsed(by: ship) - units
+        rows.append(.init("Hold after", "\(max(0, after))/\(ship.cargoCapacity)", key: "hold", tone: .amount))
+        if free > request.count {
+            rows.append(.init("Stays aboard", "\(free - request.count) × \(good) free", key: "kept"))
+        }
+        if signed > 0 {
+            let ports = Set(ship.consignments.filter { $0.offer.commodity == request.item }.map(\.destination))
+                .map { catalog.portName($0) }.sorted()
+            rows.append(.init("Protected", "\(signed) × \(good) signed", key: "protected",
+                              detail: "For \(ports.isEmpty ? "another port" : ports.joined(separator: " and ")) · never surrendered",
+                              tone: .good))
+        }
+        return rows
     }
 }
 
