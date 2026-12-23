@@ -2737,7 +2737,8 @@ extension VoyagePlanTests {
 
     /// A column narrow enough to drop the keys, the insert pull-down and
     /// the response pull-down below their labels still holds one native
-    /// copy of each: nothing hidden to tab into or to answer to a lookup.
+    /// copy of each, hidden or not: nothing left behind to tab into or to
+    /// answer an identifier lookup.
     @Test func narrowColumnsHoldOneCopyOfEachPullDown() throws {
         let store = try career()
         _ = try gatePlan(store)
@@ -2746,22 +2747,32 @@ extension VoyagePlanTests {
             var found: [String] = []
             let content = view.frame(width: width).environment(\.colorScheme, .dark)
             try windowed(AnyView(content), size: CGSize(width: width, height: 3_000)) { host in
-                found = nativeControls(host, in: host).compactMap { control, _ in
-                    guard control is NSPopUpButton, !control.isHiddenOrHasHiddenAncestor else { return nil }
-                    return (control as? NSPopUpButton)?.title ?? ""
-                }
+                found = nativeControls(host, in: host).compactMap { ($0.0 as? NSPopUpButton)?.title }
             }
             return found
         }
-        let wide = try popups(VoyagePlanPanel(store: store, review: review), width: 760)
-        let narrow = try popups(VoyagePlanPanel(store: store, review: review), width: 260)
-        #expect(!wide.isEmpty && wide.sorted() == narrow.sorted(), "wide \(wide) narrow \(narrow)")
-        for (index, stop) in review.draft.stops.enumerated() {
-            let card = { ItineraryStopCard(store: store, review: review, index: index, open: .constant(stop.key), move: { _ in }, remove: {}) }
-            let wideCard = try popups(card(), width: 760), narrowCard = try popups(card(), width: 260)
-            #expect(!wideCard.isEmpty && wideCard.sorted() == narrowCard.sorted(), "stop \(index + 1): wide \(wideCard) narrow \(narrowCard)")
-            #expect(Set(wideCard).count == wideCard.count, "stop \(index + 1) duplicates a pull-down: \(wideCard)")
+        for width in [CGFloat(760), 260] {
+            let panel = try popups(VoyagePlanPanel(store: store, review: review), width: width)
+            #expect(panel.count >= 3 && Set(panel).count == panel.count, "panel at \(width): \(panel)")
+            for (index, stop) in review.draft.stops.enumerated() {
+                let card = try popups(ItineraryStopCard(store: store, review: review, index: index, open: .constant(stop.key),
+                                                        move: { _ in }, remove: {}), width: width)
+                #expect(!card.isEmpty && Set(card).count == card.count, "stop \(index + 1) at \(width): \(card)")
+            }
         }
+    }
+
+    /// Side by side while both parts fit at their natural widths, else the
+    /// second drops below, indented; an absent control takes no room.
+    @Test func besideOrBelowStacksOnlyWhenBothDoNotFit() {
+        let pair = BesideOrBelow(spacing: 8, rowSpacing: 4, indent: 30) {
+            Color.clear.frame(width: 150, height: 20)
+            Color.clear.frame(width: 100, height: 28)
+        }
+        #expect(fits(pair, width: 258).height == 28)
+        #expect(fits(pair, width: 257).height == 52)
+        let alone = BesideOrBelow { Color.clear.frame(width: 150, height: 20); if Bool(false) { Color.red } }
+        #expect(fits(alone, width: 100).height == 20)
     }
 
     /// The insert, extend, suggest, work, buy and response menus stay
