@@ -96,16 +96,9 @@ struct ItineraryStopCard: View {
     /// leg's terms. Keys drop below the name when the column is narrow.
     private var header: some View {
         VStack(alignment: .leading, spacing: 3) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: 6) {
-                    title
-                    Spacer(minLength: 4)
-                    keys
-                }
-                VStack(alignment: .leading, spacing: 5) {
-                    title
-                    keys
-                }
+            BesideOrBelow(spacing: 10, rowSpacing: 5) {
+                title
+                keys
             }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -325,11 +318,12 @@ struct ItineraryStopCard: View {
         }
     }
 
-    /// Passengers leaving the ship here: their payout at this ETA and the
-    /// connection and early-bonus cutoffs it is measured against.
+    /// Passengers leaving the ship here: their payout at the quoted ETA and
+    /// the connection and early-bonus cutoffs it is measured against. Only a
+    /// quoted arrival prices it, as before; the flight's own time only labels.
     /// With the party's own line above it, its base fare is already shown.
     @ViewBuilder private func disembark(_ cabin: CabinReservation, under line: Bool = false) -> some View {
-        if let arrival {
+        if let arrival = quote?.arrival {
             VStack(alignment: .leading, spacing: 2) {
                 let payout = cabin.payout(at: arrival)
                 ManifestHeadline {
@@ -785,7 +779,7 @@ private struct StopSettings: View {
             }
             rule
             section("Limits") {
-                ConsoleStepper("Fuel reserve", value: binding(\.fuelReserve), in: 0...10_000)
+                ConsoleStepper("Fuel reserve", value: binding(\.fuelReserve), in: 0...10_000) { "\($0)" }
                     .accessibilityIdentifier("\(id).reserve")
                 cap
             }
@@ -867,9 +861,9 @@ private struct StopSettings: View {
             }
             .accessibilityIdentifier("\(id).wait")
             VStack(alignment: .leading, spacing: 4) {
-                InstrumentLabel("Then leave")
+                InstrumentLabel("Then leave").accessibilityHidden(true)
                 Selector("Then leave", choices: [StopDeparture?.none, .some(.window), .some(.latest)], selection: Binding(
-                    get: { stop.departure }, set: { value in edit { $0.departure = value } }),
+                    get: { stop.departure }, set: { value in if value != stop.departure { edit { $0.departure = value } } }),
                          key: { "\(id).departure.\($0?.rawValue ?? "once")" }) { rule in
                     switch rule {
                     case nil: "At once"
@@ -925,8 +919,11 @@ private struct StopSettings: View {
         report(store.editVoyage(from: draft) { try $0.setTiming(next) }.refusal)
     }
 
-    private func binding<Value>(_ path: WritableKeyPath<ItineraryStop, Value>) -> Binding<Value> {
-        Binding(get: { stop[keyPath: path] }, set: { value in edit { $0[keyPath: path] = value } })
+    /// Re-choosing the lit segment saves nothing, as a stock picker did.
+    private func binding<Value: Equatable>(_ path: WritableKeyPath<ItineraryStop, Value>) -> Binding<Value> {
+        Binding(get: { stop[keyPath: path] }, set: { value in
+            if value != stop[keyPath: path] { edit { $0[keyPath: path] = value } }
+        })
     }
 
     /// Saved only onto the plan these controls showed.

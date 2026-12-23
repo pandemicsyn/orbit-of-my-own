@@ -90,16 +90,9 @@ struct StopResponse: View {
     var body: some View {
         let backups = AlternateLoad.allowed(on: index, of: draft) ? store.forecasts.backups(draft) : []
         VStack(alignment: .leading, spacing: 6) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    caption.fixedSize()
-                    Spacer(minLength: 0)
-                    menu(backups)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    caption
-                    menu(backups)
-                }
+            BesideOrBelow {
+                caption
+                menu(backups)
             }
             if case .adaptive(let load) = stop.response {
                 backup(load)
@@ -112,7 +105,7 @@ struct StopResponse: View {
     }
 
     private var caption: some View {
-        InstrumentLabel("If terms fail under orders").lineLimit(1).minimumScaleFactor(0.8)
+        InstrumentLabel("If terms fail under orders").lineLimit(1).minimumScaleFactor(0.8).accessibilityHidden(true)
     }
 
     /// The native pull-down, its face showing the choice; VoiceOver reads
@@ -217,7 +210,7 @@ struct StopPurchases: View {
                     HStack(alignment: .center, spacing: 8) {
                         CommodityIcon(id: buy.item, size: 24)
                         ConsoleStepper("Buy \(catalog.good(buy.item))", value: Binding(get: { buy.quantity }, set: { value in edit(buy.item) { $0.quantity = value } }),
-                                       in: 1...max(1, hold))
+                                       in: 1...max(1, hold)) { "\($0)" }
                             .accessibilityIdentifier("\(id).buy.\(buy.item.rawValue).quantity")
                     }
                     VStack(alignment: .leading, spacing: 2) {

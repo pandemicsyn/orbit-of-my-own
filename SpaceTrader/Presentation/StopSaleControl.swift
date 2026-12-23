@@ -51,7 +51,7 @@ struct StopSale: View {
                         ConsoleStepper(StopSaleModel.name(good, catalog), detail: StopSaleModel.detail(good, chosen: chosen),
                                        value: Binding(get: { chosen },
                                                       set: { value in sell(units.setting(good.item, to: min(good.range, max(0, value)))) }),
-                                       in: 0...max(good.range, 0))
+                                       in: 0...max(good.range, 0)) { "\($0)" }
                             .accessibilityIdentifier("\(id).sale.\(good.item.rawValue)")
                     }
                     .help(StopSaleModel.label(good, chosen: chosen, catalog))

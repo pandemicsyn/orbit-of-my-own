@@ -406,6 +406,53 @@ private struct ExtendRouteButton: View {
 
 // MARK: - Route rail
 
+/// A part and its control side by side when both fit at their natural
+/// widths, the control pushed to the trailing edge; otherwise the control
+/// drops below, indented. Unlike ViewThatFits it holds a single copy of
+/// each, so a native pull-down or key keeps one identifier and its focus
+/// when the column flips.
+struct BesideOrBelow: Layout {
+    var spacing: CGFloat = 8
+    var rowSpacing: CGFloat = 4
+    var indent: CGFloat = 0
+
+    private func beside(_ subviews: Subviews, width: CGFloat?) -> Bool {
+        guard subviews.count == 2, let width else { return subviews.count == 2 }
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }
+        return ideal[0] + spacing + ideal[1] <= width
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let first = subviews.first else { return .zero }
+        if beside(subviews, width: proposal.width) {
+            let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+            return CGSize(width: proposal.width ?? sizes[0].width + spacing + sizes[1].width,
+                          height: max(sizes[0].height, sizes[1].height))
+        }
+        let top = first.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        guard subviews.count > 1 else { return top }
+        let below = subviews[1].sizeThatFits(ProposedViewSize(width: proposal.width.map { max(0, $0 - indent) }, height: nil))
+        return CGSize(width: max(top.width, indent + below.width), height: top.height + rowSpacing + below.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let first = subviews.first else { return }
+        if beside(subviews, width: bounds.width) {
+            let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+            first.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(sizes[0]))
+            subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: ProposedViewSize(sizes[1]))
+            return
+        }
+        let top = first.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        first.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: top.height))
+        guard subviews.count > 1 else { return }
+        let width = max(0, bounds.width - indent)
+        let below = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        subviews[1].place(at: CGPoint(x: bounds.minX + indent, y: bounds.minY + top.height + rowSpacing),
+                          proposal: ProposedViewSize(width: width, height: below.height))
+    }
+}
+
 /// The state of one leg on the rail: approved or flying, the next leg to
 /// fly, a later planned leg, or room to extend.
 enum RouteLeg: Equatable {
@@ -521,16 +568,9 @@ private struct RouteOrigin<Accessory: View>: View {
     @ViewBuilder let accessory: () -> Accessory
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: RouteRail.spacing) {
-                label.fixedSize()
-                Spacer(minLength: 6)
-                accessory()
-            }
-            VStack(alignment: .leading, spacing: 5) {
-                label
-                accessory().padding(.leading, RouteRail.gutter + RouteRail.spacing)
-            }
+        BesideOrBelow(spacing: RouteRail.spacing + 6, rowSpacing: 5, indent: RouteRail.gutter + RouteRail.spacing) {
+            label
+            accessory()
         }
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)

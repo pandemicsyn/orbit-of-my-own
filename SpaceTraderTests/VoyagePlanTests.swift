@@ -2661,10 +2661,11 @@ extension VoyagePlanTests {
         // At the 1,140 × 780 Flight column the closed plan stays within a
         // screen: no scrolling just to see both stops.
         if width >= 400 { #expect(panel.height < 640, "panel at \(width): \(panel)") }
+        // Measured at its own width, not framed: a fixed dial or pull-down
+        // that cannot shrink would report wider than the column.
         for index in planned.stops.indices {
             let card = fits(ItineraryStopCard(store: store, review: review, index: index,
-                                              open: .constant(planned.stops[index].key), move: { _ in }, remove: {})
-                .frame(width: width), width: width)
+                                              open: .constant(planned.stops[index].key), move: { _ in }, remove: {}), width: width)
             #expect(card.width <= width + 1, "stop \(index + 1) open at \(width): \(card)")
         }
         #expect(store.voyageDraft == planned)
@@ -2727,11 +2728,40 @@ extension VoyagePlanTests {
         let planned = store.voyageDraft
         for width in [CGFloat(300), 400, 560] {
             let card = fits(ItineraryStopCard(store: store, review: review, index: 0, open: .constant(stop.key),
-                                              move: { _ in }, remove: {}).frame(width: width), width: width)
+                                              move: { _ in }, remove: {}), width: width)
             #expect(card.width <= width + 1, "open at \(width): \(card)")
             #expect(fits(VoyagePlanPanel(store: store, review: review), width: width).width <= width + 1)
         }
         #expect(store.voyageDraft == planned, "Laying out the controls never edits the plan")
+    }
+
+    /// A column narrow enough to drop the keys, the insert pull-down and
+    /// the response pull-down below their labels still holds one native
+    /// copy of each: nothing hidden to tab into or to answer to a lookup.
+    @Test func narrowColumnsHoldOneCopyOfEachPullDown() throws {
+        let store = try career()
+        _ = try gatePlan(store)
+        let review = try #require(store.voyageReview())
+        func popups(_ view: some View, width: CGFloat) throws -> [String] {
+            var found: [String] = []
+            let content = view.frame(width: width).environment(\.colorScheme, .dark)
+            try windowed(AnyView(content), size: CGSize(width: width, height: 3_000)) { host in
+                found = nativeControls(host, in: host).compactMap { control, _ in
+                    guard control is NSPopUpButton, !control.isHiddenOrHasHiddenAncestor else { return nil }
+                    return (control as? NSPopUpButton)?.title ?? ""
+                }
+            }
+            return found
+        }
+        let wide = try popups(VoyagePlanPanel(store: store, review: review), width: 760)
+        let narrow = try popups(VoyagePlanPanel(store: store, review: review), width: 260)
+        #expect(!wide.isEmpty && wide.sorted() == narrow.sorted(), "wide \(wide) narrow \(narrow)")
+        for (index, stop) in review.draft.stops.enumerated() {
+            let card = { ItineraryStopCard(store: store, review: review, index: index, open: .constant(stop.key), move: { _ in }, remove: {}) }
+            let wideCard = try popups(card(), width: 760), narrowCard = try popups(card(), width: 260)
+            #expect(!wideCard.isEmpty && wideCard.sorted() == narrowCard.sorted(), "stop \(index + 1): wide \(wideCard) narrow \(narrowCard)")
+            #expect(Set(wideCard).count == wideCard.count, "stop \(index + 1) duplicates a pull-down: \(wideCard)")
+        }
     }
 
     /// The insert, extend, suggest, work, buy and response menus stay
