@@ -1563,6 +1563,29 @@ extension SpaceTraderTests {
         #expect(store.paceLabel == "Real time")
     }
 
+    /// A pending sale comes from the phase the orders end in, never from
+    /// counts: a sale held at departure that settled while away, then a new
+    /// landing held again, counts as many settlements as landings.
+    @Test @MainActor
+    func returnRecapNamesAPendingSaleOnlyWhileOneIsHeld() throws {
+        func totals(_ fields: [String: Int]) throws -> OrderTotals {
+            var all = ["departures": 0, "landings": 0, "settled": 0, "waits": 0, "spent": 0, "service": 0,
+                       "freight": 0, "fares": 0, "spot": 0, "cashChange": 0, "realizedNet": 0]
+            all.merge(fields) { $1 }
+            return try JSONDecoder().decode(OrderTotals.self, from: JSONEncoder().encode(all))
+        }
+        let resold = try totals(["departures": 1, "landings": 1, "settled": 1, "waits": 1, "spent": 30,
+                                 "spot": 160, "cashChange": 130, "realizedNet": 205])
+        let held = try #require(ReturnReport.ordersRecap(resold, standing: false, saleHeld: true))
+        #expect(held.contains("Sale pending") && held.contains("Sales \(160.credits)") && !held.contains("Freight"))
+        #expect(ReturnReport.ordersRecap(resold, standing: false, saleHeld: false)?.contains("pending") == false)
+        // A landing not yet settled, then cancelled or stopped: no sale is
+        // held by the orders, so none is pending.
+        let unsettled = try totals(["landings": 1, "freight": 1_100, "cashChange": 1_100])
+        let ended = try #require(ReturnReport.ordersRecap(unsettled, standing: false, saleHeld: false))
+        #expect(!ended.contains("pending") && ended.contains("Freight \(1_100.credits)"))
+    }
+
     @Test @MainActor
     func routeDeskOffersAnExplicitBackupOnTheFinalStopAndSharesTheCaptainsLimits() throws {
         let store = try firstWire()

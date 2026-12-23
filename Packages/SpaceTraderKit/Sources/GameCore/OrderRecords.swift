@@ -41,6 +41,10 @@ public struct OrderMoney: Codable, Equatable, Sendable {
     }
     public var isZero: Bool { self == OrderMoney() }
 
+    /// Every amount the engine records is a payment in one direction: goods
+    /// and fuel only cost, service only costs, pay and sales only pay.
+    var isValid: Bool { [spent, service, freight, fares, spot].allSatisfy { $0 >= 0 } }
+
     /// A departure that changed the wallet by `cash` (negative when it
     /// spent), of which `service` paid for wear service.
     static func departure(cash: Int, service: Int = 0) -> OrderMoney {
@@ -206,14 +210,31 @@ public struct OrderAccount: Codable, Equatable, Sendable {
         self.fromApproval = fromApproval
     }
 
+    /// What the engine guarantees by construction, so a save that breaks
+    /// it was not written by these orders. The account explains; nothing
+    /// reads it to decide, spend or authorize.
     func check(_ orders: CaptainOrders) -> Bool {
         let latest = orders.latest?.id ?? 0
         let t = totals
+        // Ids are consecutive, so the entries this account may have counted
+        // are at most the ids from its opening to its end.
+        let span = Int128(closed ?? latest) - Int128(opened) + 1
+        let counts = [t.departures, t.landings, t.settled, t.waits]
+        let money = [t.spent, t.service, t.freight, t.fares, t.spot]
+        // Every counted entry has `credits == money.cash`, so the sums agree
+        // exactly unless one of them reached the clamp.
+        let exact = Int128(t.freight) + Int128(t.fares) + Int128(t.spot) - Int128(t.spent) - Int128(t.service)
+        let capped = exact > Int128(Int.max) || (money + [t.cashChange]).contains(.max)
         return opened > 0 && opened <= latest + 1 && (closed.map { $0 >= opened && $0 <= latest } ?? true)
-            // An open account counts the running orders, on their ship.
-            && (closed != nil || orders.active?.ship == ship)
-            && [t.departures, t.landings, t.settled, t.waits].allSatisfy { $0 >= 0 }
-            && [t.cashChange, t.realizedNet, t.spent, t.service, t.freight, t.fares, t.spot].allSatisfy { $0 != .min }
+            // An open account counts the running orders, on their ship; a
+            // closed one never claims orders still running.
+            && (closed == nil ? orders.active?.ship == ship : orders.active == nil)
+            && counts.allSatisfy { $0 >= 0 && Int128($0) <= span }
+            // One entry is one departure or one landing, never both.
+            && Int128(t.departures) + Int128(t.landings) <= span
+            && money.allSatisfy { $0 >= 0 }
+            && t.cashChange != .min && t.realizedNet != .min
+            && (capped || Int128(t.cashChange) == exact)
     }
 }
 
@@ -248,6 +269,11 @@ public struct StandingPreview: Sendable {
 }
 
 extension CaptainOrders {
+    /// A route leg landed and was paid, and its approved sale is retried
+    /// later. Only the phase says so: a load search, a departure wait, a
+    /// stop or a cancellation holds no sale, whatever the counts.
+    public var salePending: Bool { active?.retrySale != nil }
+
     /// The account of the orders now running, or of the last ones, if the
     /// latest order news ended them. Nil when they predate accounts.
     public var lastRun: OrderAccount? {

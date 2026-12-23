@@ -302,35 +302,37 @@ public extension GameTransferPlanner {
             throw CommandRejection(.invalidQuantity, "Already at the cash target. Clear it to keep trading.")
         }
         let first = try nextStandingLoad(line, from: state, catalog: catalog)
-        guard line.trips > 1 else { return StandingPreview(first: first, next: .singleFlight) }
-        // Open routing without a target needs no projection: each next port
-        // is chosen after landing.
-        guard line.otherPort != nil || line.stopAtCash != nil else {
-            return StandingPreview(first: first, next: .openRouting)
-        }
-        guard let ship = state.player.activeShip else {
-            throw CommandRejection(.wrongStation, "Dock and board a ship to start a line.")
-        }
-        var start = state
+        // A fixed line flies back after its first landing. One flight, or
+        // open routing, ends or chooses its next port there instead.
+        let returns = line.otherPort != nil && line.trips > 1
+        let ends: StandingNext = line.trips > 1 ? .openRouting : .singleFlight
+        guard returns || line.stopAtCash != nil else { return StandingPreview(first: first, next: ends) }
         let arrival: GameState
-        if line.otherPort == nil {
-            // Only to show an open line's pause: a projection it cannot make
-            // never blocks a line beta 23 previewed without one.
-            guard (try? start.serviceForDeparture(line, ship: ship, catalog: catalog)) != nil,
-                  let projected = try? project(first.leg, from: start, catalog: catalog).arrival else {
-                return StandingPreview(first: first, next: .openRouting)
+        if returns {
+            guard let ship = state.player.activeShip else {
+                throw CommandRejection(.wrongStation, "Dock and board a ship to start a line.")
             }
-            arrival = projected
-        } else {
+            var start = state
             _ = try start.serviceForDeparture(line, ship: ship, catalog: catalog)
             arrival = try project(first.leg, from: start, catalog: catalog).arrival
+        } else {
+            // Only to show whether the first landing reaches the target, as
+            // settlement checks it before the trip count: a projection it
+            // cannot make never blocks a line beta 23 previewed without one.
+            var start = state
+            guard let ship = state.player.activeShip,
+                  (try? start.serviceForDeparture(line, ship: ship, catalog: catalog)) != nil,
+                  let projected = try? project(first.leg, from: start, catalog: catalog).arrival else {
+                return StandingPreview(first: first, next: ends)
+            }
+            arrival = projected
         }
         // The landing that reaches the target pauses the line there, so a
         // return is neither searched for nor missing.
         if let goal = line.stopAtCash, arrival.player.credits >= goal {
             return StandingPreview(first: first, next: .cashTarget(cash: arrival.player.credits, goal: goal))
         }
-        guard line.otherPort != nil else { return StandingPreview(first: first, next: .openRouting) }
+        guard returns else { return StandingPreview(first: first, next: ends) }
         do {
             let search = try standingDepartures(line, from: arrival, catalog: catalog)
             if let shortfall = search.shortfall { return StandingPreview(first: first, next: .noReturn(shortfall)) }

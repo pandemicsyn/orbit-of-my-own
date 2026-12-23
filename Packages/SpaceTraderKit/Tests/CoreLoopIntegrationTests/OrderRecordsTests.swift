@@ -9,6 +9,9 @@ private let planner = GameTransferPlanner(transferQuoting: DeterministicTransfer
 private let engine = CoreLoopCommandHandler(transferQuoting: DeterministicTransferCalculator())
 private let ceres = StationID(rawValue: "station.ceres-mining-one")
 private let vesta = StationID(rawValue: "station.vesta-quiet-works")
+private let mars = StationID(rawValue: "station.mars-arcadia-exchange")
+private let callisto = StationID(rawValue: "station.callisto-freeport")
+private let bearings = CommodityID(rawValue: "commodity.bearings")
 private let water = CommodityID(rawValue: "commodity.water")
 private let ore = CommodityID(rawValue: "commodity.ore")
 private let machine = CommodityID(rawValue: "commodity.machinery")
@@ -19,6 +22,26 @@ private typealias JSON = [String: Any]
 private struct RecordsClock: UnixWallClock {
     let seconds: Int64
     func nowUnixSeconds() -> Int64 { seconds }
+}
+
+/// The deterministic quoter, until `budget` quotes are spent; after that
+/// every burn needs more propellant than any tank holds.
+private final class ExhaustingQuoter: TransferQuoting, @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls = 0
+    var budget = Int.max
+
+    var count: Int { lock.withLock { calls } }
+
+    func quote(for request: TransferRequest) -> TransferQuote {
+        let spent = lock.withLock { () -> Bool in
+            calls += 1
+            return calls > budget
+        }
+        var quote = DeterministicTransferCalculator().quote(for: request)
+        if spent { quote.fuelRequired = 1_000_000 }
+        return quote
+    }
 }
 
 /// Under My Own Name on world 31, docked at Ceres in the Pipit with the
@@ -77,6 +100,28 @@ private func asBeta23(_ state: GameState, catalog: GameCatalog) throws -> GameSt
     root["state"] = saved
     let data = try JSONSerialization.data(withJSONObject: root)
     return try JSONDecoder().decode(SaveEnvelope.self, from: data).state.restored(in: catalog)
+}
+
+/// `state` saved, edited as JSON, and loaded again with every check.
+private func tampered(_ state: GameState, catalog: GameCatalog, _ edit: (inout JSON) throws -> Void) throws -> GameState {
+    let envelope = SaveEnvelope(savedAtUnixSeconds: 0, state: state, catalog: catalog)
+    var root = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(envelope)) as? JSON)
+    var saved = try #require(root["state"] as? JSON)
+    var orders = try #require(saved["savedOrders"] as? JSON)
+    try edit(&orders)
+    saved["savedOrders"] = orders
+    root["state"] = saved
+    let data = try JSONSerialization.data(withJSONObject: root)
+    return try JSONDecoder().decode(SaveEnvelope.self, from: data).state.restored(in: catalog)
+}
+
+/// Edit the saved account's totals.
+private func totals(_ orders: inout JSON, _ edit: (inout JSON) -> Void) throws {
+    var account = try #require(orders["account"] as? JSON)
+    var totals = try #require(account["totals"] as? JSON)
+    edit(&totals)
+    account["totals"] = totals
+    orders["account"] = account
 }
 
 /// Every entry's money is its credits, and the totals add up to the wallet.
@@ -403,6 +448,7 @@ struct OrderRecordsTests {
         try waiting.send(.schedule(.standing(idle), ship: waiting.ship))
         #expect(waiting.state.orders.latest?.reason == .noDeparture(.belowFloor(bestNet: 911, floor: 1_000_000)))
         #expect(waiting.state.orders.latest?.kind == .waiting)
+        #expect(!waiting.state.orders.salePending, "A load search holds no sale")
         try waiting.send(.cancelOrders)
         #expect(waiting.state.orders.latest?.reason == .cancelled(inFlight: false))
         #expect(waiting.state.orders.lastRun?.totals == {
@@ -508,5 +554,224 @@ struct OrderRecordsTests {
         let totals = try #require(game.state.orders.lastRun?.totals)
         #expect(totals.landings == 1 && totals.departures == 1)
         reconciles(totals)
+    }
+
+    // MARK: Edge cases
+
+    /// One approved flight whose landing reaches the cash target: the live
+    /// landing names the target before the trip count, and the preview
+    /// says the same. Short of the target it is one flight.
+    @Test func oneFlightThatReachesTheTargetPausesThereAsTheLandingSays() throws {
+        let start = try ownName()
+        var single = playtestLine()
+        single.trips = 1
+        var rich = start.state
+        rich.player.credits = 24_999
+        let preview = try planner.standingPreview(single, from: rich, catalog: start.catalog)
+        guard case .cashTarget(26_036, 25_000) = preview.next else {
+            Issue.record("Expected a pause at the target, got \(preview.next)")
+            return
+        }
+        #expect(preview.first.net == 827 && preview.returning == nil)
+        _ = try apply(.schedule(.standing(single), ship: start.ship), to: &rich, catalog: start.catalog)
+        _ = try apply(.advanceTime(to: #require(rich.activeJourney).arrivesAt), to: &rich, catalog: start.catalog)
+        let landing = try #require(rich.orders.latest)
+        #expect(landing.message == "Run 1/1 · Vesta Quiet Works. Cash target reached · 26036 cr. Net 827 cr.")
+        #expect(landing.reason == .cashTarget(cash: 26_036, goal: 25_000))
+        #expect(rich.player.credits == 26_036 && rich.orders.active == nil)
+
+        // Short of the target, from 2,415 cr or with a higher target.
+        var higher = single
+        higher.stopAtCash = 30_000
+        var near = start.state
+        near.player.credits = 24_999
+        for (line, state) in [(single, start.state), (higher, near)] {
+            guard case .singleFlight = try planner.standingPreview(line, from: state, catalog: start.catalog).next else {
+                Issue.record("One flight short of its target ends at its destination")
+                continue
+            }
+            var flown = state
+            _ = try apply(.schedule(.standing(line), ship: start.ship), to: &flown, catalog: start.catalog)
+            _ = try apply(.advanceTime(to: #require(flown.activeJourney).arrivesAt), to: &flown, catalog: start.catalog)
+            #expect(flown.orders.latest?.reason == .flightsComplete(1))
+            #expect(flown.orders.latest?.message.contains("Standing orders complete.") == true)
+        }
+        // A projection that cannot be made never refuses a quote the
+        // line could fly: one flight, or open routing, says so instead.
+        let quoter = ExhaustingQuoter()
+        let failing = GameTransferPlanner(transferQuoting: quoter)
+        var open = single
+        open.otherPort = nil
+        open.trips = 12
+        for (line, expected) in [(single, "single"), (open, "open")] {
+            quoter.budget = .max
+            // With every quote, the first landing reaches the target.
+            guard case .cashTarget = try failing.standingPreview(line, from: near, catalog: start.catalog).next else {
+                Issue.record("Expected the \(expected) line to reach its target")
+                continue
+            }
+            let before = quoter.count
+            let first = try failing.nextStandingLoad(line, from: near, catalog: start.catalog)
+            // Enough quotes for the first load again, none for its projection.
+            quoter.budget = quoter.count + (quoter.count - before)
+            let preview = try failing.standingPreview(line, from: near, catalog: start.catalog)
+            #expect(preview.first.net == first.net)
+            switch preview.next {
+            case .singleFlight: #expect(expected == "single")
+            case .openRouting: #expect(expected == "open")
+            default: Issue.record("A failed projection forecasts \(preview.next)")
+            }
+        }
+        // Without a target, one flight needs no projection at all.
+        var plain = single
+        plain.stopAtCash = nil
+        guard case .singleFlight = try planner.standingPreview(plain, from: start.state, catalog: start.catalog).next else {
+            Issue.record("One flight without a target")
+            return
+        }
+    }
+
+    /// A route's first sale is held when the captain leaves. While away it
+    /// sells, the second leg flies, and its sale is held in turn. The
+    /// absence counts one landing and one settled leg, yet a sale is
+    /// pending: only the ending phase says so. The first leg's pay, made
+    /// before the absence, is not counted again.
+    @Test func aSaleHeldAtSleepSettlesWhileAnotherIsHeldByTheEnd() throws {
+        var game = try OrderTestRun(sellSpare: false)
+        var first = try game.first()
+        first.spareCargo = nil
+        first.minimumSpotProceeds = 0
+        let quote = try game.projected(first)
+        first.spareCargo = .selling(quote.receipt.manifest.plannedSale)
+        first.minimumSpotProceeds = quote.spotProceeds
+        first.response = .flexible(days: 5)
+        let desk = FreightDesk(state: quote.arrival, catalog: game.catalog, planner: planner, windows: false, profiles: [.economy])
+        let plan = try #require(desk.singleLoads().first { $0.destination == callisto && $0.purchases.first?.commodity == bearings })
+        var second = ScheduledLeg(plan: plan)
+        second.departure = quote.arrival.currentTime.addingDays(2)
+        second.latestDeparture = second.departure
+        second.response = .flexible(days: 5)
+        let catalog = game.catalog
+        try game.send(.schedule(.route([first, second]), ship: game.ship))
+        let flight = try #require(game.state.activeJourney)
+        game.catalog.stations[mars]?.marketRules[machine]?.basePrice = 1
+        try game.send(.advanceTime(to: GameTime(elapsedSeconds: flight.arrivesAt.elapsedSeconds + 43_200)))
+        let asleep = game.state
+        let paid = try #require(asleep.ledger.latest)
+        #expect(asleep.orders.salePending && paid.freightPayment == 1_100)
+        #expect(asleep.orders.account?.totals.freight == 1_100)
+
+        // Away: the Mars bid recovers, the second leg leaves, and Callisto's
+        // bid falls while it flies.
+        game.catalog = catalog
+        try game.send(.advanceTime(to: second.departure))
+        #expect(!game.state.orders.salePending, "In flight, nothing is held")
+        let leaving = try #require(game.state.activeJourney)
+        #expect(leaving.destination == callisto)
+        game.catalog.stations[callisto]?.marketRules[bearings]?.basePrice = 1
+        try game.send(.advanceTime(to: leaving.arrivesAt))
+        let back = game.state
+        #expect(back.orders.salePending && back.orders.latest?.kind == .waiting)
+        #expect(back.orders.latest?.reason == .saleRefused(.staleQuote) && back.orders.latest?.flight == .landed(leaving.id))
+        // What one report from `asleep` to `back` counts.
+        let away = try #require(OrderTotals.change(from: asleep.orders.account, to: back.orders.account))
+        #expect(away.departures == 1 && away.landings == 1 && away.settled == 1 && away.waits == 1)
+        #expect(away.landings - away.settled == 0, "Counts alone would say nothing is pending")
+        #expect(away.freight == 0 && away.fares == 0 && away.spot == quote.spotProceeds)
+        #expect(away.cashChange == back.player.credits - asleep.player.credits)
+        reconciles(away)
+        let run = try #require(back.orders.lastRun?.totals)
+        #expect(run.freight == 1_100 && run.landings == 2 && run.settled == 1)
+        try back.checkOrders(catalog: game.catalog)
+
+        // Cancelled, nothing is pending, and no net is made up for the
+        // unsold landing.
+        try game.send(.cancelOrders)
+        #expect(!game.state.orders.salePending)
+        #expect(game.state.orders.latest?.reason == .cancelled(inFlight: false))
+        let closed = try #require(game.state.orders.lastRun?.totals)
+        #expect(closed.settled == run.settled && closed.realizedNet == run.realizedNet)
+    }
+
+    /// Signed freight closed unpaid while the first flight was underway: the
+    /// landing still pays what it delivered, once, and stops with that
+    /// reason. The save reloads, and a catch-up adds nothing.
+    @Test func signedWorkLostBeforeTheFirstLandingPaysOnceAndStops() throws {
+        var game = try OrderTestRun()
+        let initial = game.state.player.credits
+        let leg = try game.first()
+        try game.send(.schedule(.route([leg]), ship: game.ship))
+        let flight = try #require(game.state.activeJourney)
+        game.state.consignmentOutcomes.append(ConsignmentOutcome(id: ConsignmentID(rawValue: "records.lost"), ship: game.ship,
+                                                                 kind: .lapsed, at: game.now, payment: 0))
+        try game.send(.advanceTime(to: flight.arrivesAt))
+        let receipt = try #require(game.state.ledger.latest)
+        let stop = try #require(game.state.orders.latest)
+        #expect(receipt.id == flight.id && receipt.deliveryPayment > 0)
+        #expect(stop.kind == .stopped && stop.reason == .signedWorkClosed(.lapsed) && stop.flight == .landed(flight.id))
+        #expect(stop.money == OrderMoney(freight: receipt.freightPayment, fares: receipt.passengerFare))
+        #expect(stop.realizedNet == receipt.realizedNet)
+        let totals = try #require(game.state.orders.lastRun?.totals)
+        #expect(totals.departures == 1 && totals.landings == 1 && totals.settled == 1)
+        #expect(totals.payments == receipt.deliveryPayment && totals.cashChange == game.state.player.credits - initial)
+        reconciles(totals)
+        try game.coldLoad(seconds: 3_600)
+        #expect(game.state.orders.lastRun?.totals == totals && game.state.orders.latest == stop)
+    }
+
+    /// The records explain and authorize nothing, so a save whose records
+    /// the engine could not have written is refused whole, like any other
+    /// inconsistent order. Totals that reached the clamp still load.
+    @Test func recordsTheEngineCouldNotHaveWrittenAreRefused() throws {
+        var game = try ownName()
+        var line = playtestLine()
+        line.stopAtCash = nil
+        line.trips = 1
+        try game.send(.schedule(.standing(line), ship: game.ship))
+        let open = game.state
+        try game.send(.advanceTime(to: #require(game.state.activeJourney).arrivesAt))
+        let closed = game.state
+        let catalog = game.catalog
+        // Untouched, both load as they were.
+        for state in [closed, open] {
+            #expect(try tampered(state, catalog: catalog) { _ in }.orders == state.orders)
+        }
+        let account = try #require(closed.orders.lastRun)
+        #expect(account.totals.departures == 1 && account.totals.landings == 1 && account.closed == closed.orders.latest?.id)
+        func shift(_ key: String, by amount: Int) -> (inout JSON) -> Void {
+            { $0[key] = ($0[key] as? Int ?? 0) + amount }
+        }
+
+        let refused: [(String, GameState, (inout JSON) throws -> Void)] = [
+            // Each keeps cash equal to pay less spend, so only the sign is wrong.
+            ("negative service", closed, { try totals(&$0) { $0["service"] = -5; shift("spent", by: 5)(&$0) } }),
+            ("negative spot", closed, { try totals(&$0) { shift("freight", by: ($0["spot"] as? Int ?? 0) + 1)(&$0); $0["spot"] = -1 } }),
+            ("more landings than entries", closed, { try totals(&$0) { $0["landings"] = 4 } }),
+            ("a departure and a landing per entry", closed, { try totals(&$0) { $0["departures"] = 2; $0["landings"] = 2 } }),
+            ("negative waits", closed, { try totals(&$0) { $0["waits"] = -1 } }),
+            ("cash that is not pay less spend", closed, { try totals(&$0, shift("cashChange", by: 1)) }),
+            ("an entry's negative spend", closed, { orders in
+                var entries = try #require(orders["entries"] as? [JSON])
+                let index = try #require(entries.firstIndex { $0["kind"] as? String == "departed" })
+                // Still `credits == cash`: 7 - service == credits.
+                let credits = try #require(entries[index]["credits"] as? Int)
+                entries[index]["money"] = ["spent": -7, "service": 7 - credits, "freight": 0, "fares": 0, "spot": 0]
+                orders["entries"] = entries
+            }),
+            ("closed while the orders run", open, { orders in
+                var account = try #require(orders["account"] as? JSON)
+                let entries = try #require(orders["entries"] as? [JSON])
+                account["closed"] = try #require(entries.first?["id"])
+                orders["account"] = account
+            }),
+        ]
+        for (name, state, edit) in refused {
+            // Refused by the orders check itself, not by decoding.
+            let issue = #expect(throws: CommandRejection.self, "\(name)") { try tampered(state, catalog: catalog, edit) }
+            #expect(issue?.reason == .invalidState && issue?.message == "The captain’s orders or market watches are inconsistent.", "\(name)")
+        }
+        // A total at the clamp no longer has to reconcile exactly.
+        let capped = try tampered(closed, catalog: catalog) { try totals(&$0) { $0["freight"] = Int.max; $0["cashChange"] = Int.max } }
+        #expect(capped.orders.account?.totals.freight == .max)
     }
 }
