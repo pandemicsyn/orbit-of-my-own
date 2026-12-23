@@ -92,7 +92,8 @@ struct CancelOrdersRequest: Equatable {
     /// counting them; any new approval has one. Price alerts and clock
     /// ticks never change it.
     static func approval(_ orders: CaptainOrders) -> Int? {
-        orders.active == nil ? nil : orders.lastRun?.opened
+        guard orders.active != nil, let run = orders.lastRun, run.closed == nil else { return nil }
+        return run.opened
     }
 
     /// The same orders under the same approval, still running, with

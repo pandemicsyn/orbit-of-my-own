@@ -148,9 +148,11 @@ struct OrderDeskTests {
         #expect(refusal?.contains("changed since you asked") == true, "\(refusal ?? "nil")")
         #expect(store.state.orders.active == again && cancelled(store) == 1, "The new approval keeps running")
 
-        // A price alert or a quiet tick does not make a fresh prompt stale.
+        // Time passing on an unfilled buy does not make a fresh prompt stale.
         let fresh = try #require(CancelOrdersRequest(store.state, store.catalog))
-        store.synchronizeClock()
+        try resume(store)
+        try #require(store.send(.advanceTime(to: GameTime(elapsedSeconds: issued.elapsedSeconds + 6 * 3_600))).wasAccepted)
+        try #require(store.state.orders.active == again && store.state.currentTime > issued)
         #expect(fresh.isCurrent(in: store.state))
         #expect(OrderDecisions.cancel(fresh, in: store) == nil && cancelled(store) == 2)
     }
@@ -222,8 +224,6 @@ struct OrderDeskTests {
         // The captain reviews it for two days before setting it aside.
         let stoppedAt = try #require(store.state.orders.entries.first { $0.kind == .stopped }).date
         try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(2))).wasAccepted)
-        // A quiet tick does not make the review stale.
-        store.synchronizeClock()
         #expect(OrderDecisions.setAside(request, in: store) == nil)
         let repeated = OrderDecisions.setAside(request, in: store)
         #expect(repeated?.contains("no longer held") == true, "\(repeated ?? "nil")")
@@ -242,6 +242,22 @@ struct OrderDeskTests {
         let asideAt = try #require(store.state.orders.latest).date
         #expect(logged == asideAt.elapsedSeconds - approvedAt.elapsedSeconds && logged != OrderFigures.lastSpan(store.state.orders),
                 "The log's report runs on through the review")
+
+        // The same route approved and held again is a different stop: the
+        // old review sets nothing aside.
+        try approveCoolant(store, held: true)
+        try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(3))).wasAccepted)
+        let heldAgain = try #require(store.stoppedPlan())
+        let again = SetAsideRequest(heldAgain.run, store.state.orders)
+        #expect(again.stop != nil && again.stop != request.stop && !request.isCurrent(in: store.state))
+        let stale = OrderDecisions.setAside(request, in: store)
+        #expect(stale?.contains("changed since you reviewed it") == true, "\(stale ?? "nil")")
+        #expect(store.state.orders.revision == heldAgain.run && setAsides(store) == 1, "The new hold stays for review")
+        #expect(OrderDecisions.setAside(again, in: store) == nil && setAsides(store) == 2)
+    }
+
+    private func setAsides(_ store: GameStore) -> Int {
+        store.state.orders.entries.filter { $0.reason == .setAside }.count
     }
 
     // MARK: What each order reports
@@ -372,10 +388,9 @@ struct OrderDeskTests {
         let partial = try #require(OrderFigures.current(legacy.state.orders) ?? OrderFigures.last(legacy.state.orders))
         #expect(!partial.fromApproval, "Labelled as counted since the update")
         #expect(legacy.state.orders.lastRun == nil)
-        if legacy.state.orders.active != nil {
-            // Counting started; the authority did not change.
-            #expect(CancelOrdersRequest.approval(legacy.state.orders) == nil)
-        }
+        // Counting started mid-line; the authority did not change.
+        try #require(legacy.state.orders.active != nil)
+        #expect(CancelOrdersRequest.approval(legacy.state.orders) == nil)
         #expect(CancelOrdersRequest(legacy.state, legacy.catalog)?.soFar == nil)
         if legacy.state.orders.active != nil {
             // Running: the line's whole summary, never the partial count.
