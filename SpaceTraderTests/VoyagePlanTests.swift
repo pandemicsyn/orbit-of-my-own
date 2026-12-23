@@ -2547,3 +2547,67 @@ extension VoyagePlanTests {
         #expect(TransitView.sections(FlightManifest()) == [.empty])
     }
 }
+
+// MARK: - Planner decomposition: names, the dock strip and party edits
+
+extension VoyagePlanTests {
+    /// A stop's own instructions are named leg first (cap, reserve,
+    /// departure rule, retry), then the wait at the dock call it leaves,
+    /// and its work names end with them for a removal confirmation.
+    @Test func instructionsAreNamedOnTheirLegThenTheWaitBeforeIt() throws {
+        let store = try career()
+        _ = try gatePlan(store)
+        var draft = try #require(store.voyageDraft)
+        #expect(draft.ports == [mars, vesta])
+        let later = try #require(draft.stops.last)
+        let day = CoreLoopCommandHandler.gameDaySeconds
+        try draft.update(later.key) { stop in
+            stop.maximumSpend = 1_500
+            stop.fuelReserve = 4
+            stop.departure = .window
+            stop.response = .flexible(days: 2)
+            stop.waitSeconds = day
+        }
+        let leg = "the leg to \(store.catalog.portName(vesta))"
+        let from = store.catalog.portName(mars)
+        let named = ["the \(1_500.credits) spending cap on \(leg)", "the fuel reserve of 4 on \(leg)",
+                     "leaving \(from) at the next window", "retrying \(leg) for 2 days"]
+        let wait = "the \(GameTimeText.interval(day)) wait at \(from)"
+        #expect(draft.legInstructionNames(on: later.key, store.catalog) == named)
+        #expect(draft.instructionNames(on: later.key, store.catalog) == named + [wait])
+        #expect(Array(draft.workNames(on: later.key, store.catalog).suffix(5)) == named + [wait])
+        #expect(draft.instructionNames(on: -1, store.catalog).isEmpty, "A stop off the route names nothing")
+    }
+
+    /// The dock strip's one line: the route, then jobs, parties and the
+    /// goods the first leg still buys. No stops, no destination.
+    @Test func theDockStripNamesTheRouteThenItsWork() throws {
+        let store = try career()
+        let catalog = store.catalog
+        let ship = try #require(store.state.player.activeShip)
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        let water4 = "buy 4 \(catalog.good(water).lowercased())"
+        #expect(store.voyageReview()?.summary(catalog) == "\(catalog.portName(vesta)) · 1 job · \(water4)")
+        let (_, nell) = try gatePlan(store)
+        #expect(store.voyageReview()?.summary(catalog)
+                == "\(catalog.portName(mars)) → \(catalog.portName(vesta)) · 1 job · \(nell.partyLabel)")
+        let empty = store.forecasts.review(VoyageDraft(ship: ship, itinerary: VoyageItinerary(origin: ceres), revision: 0))
+        #expect(empty.summary(catalog) == "No destination yet")
+    }
+
+    /// A planned booking takes a one-party toggle on the same posting in
+    /// place; swapping one party for another needs the captain.
+    @Test func aPlannedPartyTakesOnlyAOnePartyToggleInPlace() throws {
+        let store = try career()
+        let gate = try #require(store.state.passengerOffers(catalog: store.catalog).first { gate in
+            gate.parties.count >= 2 && gate.reserving([gate.parties[0].id, gate.parties[1].id]) != nil
+        })
+        let first = gate.parties[0].id, second = gate.parties[1].id
+        let one = try #require(gate.reserving([first]))
+        let both = try #require(gate.reserving([first, second]))
+        let other = try #require(gate.reserving([second]))
+        #expect(one.acceptsEdit(one) && one.acceptsEdit(both) && both.acceptsEdit(one))
+        #expect(!one.acceptsEdit(other), "A swap replaces the booking")
+    }
+}
