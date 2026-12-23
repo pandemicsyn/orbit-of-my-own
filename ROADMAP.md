@@ -48,6 +48,10 @@ Use a signed Mac prerelease for each milestone. Verify existing careers across t
 
 **Release checks.** Compare the [beta 23 economy trials](ECONOMY_PLAN.md#competing-for-public-freight), signed freight, mixed voyages and interrupted orders on identical starting saves. Check foreground play against one long absence, a pause and a reload. Verify cash, inventory, reservations, timing, order authority, receipts and progress. Exercise the Mac app, the menu bar and MCP. Explain any difference before shipping.
 
+**Beta 24 playtest.** On [Nell’s trip through Mars](VOYAGE_MANIFESTS.md#why-a-profitable-flight-can-include-a-bad-sale), six units of water earned the freight payment. Selling a seventh unit for 67 cr lost 25 cr. Flight quoted +627 cr for the leg including that sale. A manual sale after landing and an approved sale while away both closed at 3,704 cr, with the same receipt, inventory and arrival time. A 36-flight standing line kept its full totals after older entries left the log. A line already underway at the upgrade showed which part of the breakdown was available.
+
+**Balance check.** All 42 economy reports agreed with beta 23 on gameplay outcomes, including 126 simulated careers and 116,577 paid flights. The new order records add detail to saves. The [replay guide](REPLAY.md) explains how to distinguish those additions from a change in play. The two-leg comparison remains a developer tool.
+
 ## After beta 24
 
 - **Beta 25 · Smarter idle trading.** Let a captain explicitly approve combined loads, reusable strategies and repeating circuits. Weigh the return journey, explain missed opportunities overnight and limit the cost of repositioning. Protect cash, fuel, signed work and the ports on a fixed line.

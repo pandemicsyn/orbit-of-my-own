@@ -50,6 +50,14 @@ The wallet tracks cash paid and received. Trip profit charges the original cost 
 
 For a repeatable playtest see [Voyage checks](BUILDING.md#voyage-checks).
 
+### Why a profitable flight can include a bad sale
+
+Try another version of Nell’s trip on world 31. Sell the spare machinery at Mars, buy one water for 92 cr and select Vesta in **Reachable buyers**. The Pipit now carries seven water. Six belong to Gauge House. Only the seventh is yours to sell.
+
+The Economy estimate of **+627 cr** covers the entire Mars–Vesta leg. Gauge House pays 1,035 cr. The spare water fetches an estimated 67 cr after delivery. The seven units and the fuel burned cost 475 cr in all. You would **lose 25 cr on the spare water** even though the flight earns money. The current bid can change before you arrive, and unloading the signed goods first can move the price.
+
+Accepting the suggestion edits the plan. You’re still docked. If you fly by hand, the six signed units pay automatically at Vesta. Keep the seventh and the receipt shows +652 cr, with its 92 cr cost still in the hold. Sell it for 67 cr and the receipt falls to +627 cr. If you approved the sale in **Orders**, the ship can make that sale for you within the limits you set.
+
 ## Deciding what to sell
 
 At Vesta, imagine arriving with water and a spare machine. The warehouse will buy both. Your next job could need that same machine. Compare the jobs you can take with everything aboard, with only the water sold and with an empty hold. The highest bid today can leave less money after the return trip.
