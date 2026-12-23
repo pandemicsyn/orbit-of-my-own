@@ -2222,6 +2222,12 @@ extension VoyagePlanTests {
         // hold isn't known: said so, never "only 0 free".
         #expect(!stale.known && review.quote.stops.first?.projection == nil)
         #expect(!staleLabel.contains("only 0 free") && staleLabel.contains("once this stop can be quoted"), "\(staleLabel)")
+        // The stepper's caption says the same, beside the chosen count.
+        #expect(StopSaleModel.detail(stale, chosen: stale.chosen) == "Free units show once this stop can be quoted")
+        #expect(StopSaleModel.detail(.init(item: item, free: 3, chosen: 5), chosen: 5) == "Only 3 free")
+        #expect(StopSaleModel.detail(.init(item: item, free: 3, chosen: 2), chosen: 2) == "3 free")
+        #expect([StopSale.Mode.keep, .chosen, .all].map(StopSaleModel.title) == ["Keep all", "Sell chosen", "Sell all free"])
+        #expect(Set([StopSale.Mode.keep, .chosen, .all].map(StopSaleModel.key)).count == 3)
         #expect(StopSaleModel.mode(review.draft.stops[0]) == .chosen, "A floor of 0 is still a sale")
         // Nothing chosen at all is Keep all, and the segment says so.
         try #require(store.editVoyage { try $0.update(key) { $0.sell(CargoDisposal(), floor: 0) } }.wasAccepted)
@@ -2609,5 +2615,240 @@ extension VoyagePlanTests {
         let other = try #require(gate.reserving([second]))
         #expect(one.acceptsEdit(one) && one.acceptsEdit(both) && both.acceptsEdit(one))
         #expect(!one.acceptsEdit(other), "A swap replaces the booking")
+    }
+}
+
+// MARK: Route rail (beta 24 route editor)
+
+extension VoyagePlanTests {
+    private func fits(_ view: some View, width: CGFloat) -> CGSize {
+        NSHostingController(rootView: view.environment(\.colorScheme, .dark))
+            .sizeThatFits(in: CGSize(width: width, height: 20_000))
+    }
+
+    /// Every SwiftUI-hosted native control under `view`, in its frame.
+    private func nativeControls(_ view: NSView, in root: NSView) -> [(NSControl, CGRect)] {
+        view.subviews.flatMap { child -> [(NSControl, CGRect)] in
+            let own = (child as? NSControl).map { [($0, $0.convert($0.bounds, to: root))] } ?? []
+            return own + nativeControls(child, in: root)
+        }
+    }
+
+    private func windowed(_ view: AnyView, size: CGSize, _ body: (NSView) throws -> Void) throws {
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        defer { window.contentView = nil }
+        try body(host)
+    }
+
+    /// Ceres → Mars with Nell, the Quiet Works water riding through to
+    /// Vesta: each leg reads as one rail with its planet, ETA and the
+    /// work it carries, from a narrow Cabin column to a wide desk, closed
+    /// and with each stop's settings open. Looking never edits the plan.
+    @Test(arguments: [CGFloat(300), 340, 400, 520, 760])
+    func theRouteRailFitsNarrowAndWideColumns(_ width: CGFloat) throws {
+        let store = try career()
+        _ = try gatePlan(store)
+        let planned = try #require(store.voyageDraft)
+        let review = try #require(store.voyageReview())
+        #expect(RouteLeg(0, review) == .next && RouteLeg(1, review) == .planned)
+        let panel = fits(VoyagePlanPanel(store: store, review: review, compact: width < 400), width: width)
+        #expect(panel.width <= width + 1, "panel at \(width): \(panel)")
+        // At the 1,140 × 780 Flight column the closed plan stays within a
+        // screen: no scrolling just to see both stops.
+        if width >= 400 { #expect(panel.height < 640, "panel at \(width): \(panel)") }
+        // Measured at its own width, not framed: a fixed dial or pull-down
+        // that cannot shrink would report wider than the column.
+        for index in planned.stops.indices {
+            let card = fits(ItineraryStopCard(store: store, review: review, index: index,
+                                              open: .constant(planned.stops[index].key), move: { _ in }, remove: {}), width: width)
+            #expect(card.width <= width + 1, "stop \(index + 1) open at \(width): \(card)")
+        }
+        #expect(store.voyageDraft == planned)
+    }
+
+    /// In flight to Mars the first stop is locked and shows no keys; the
+    /// rail marks it approved. Six stops still fit the narrow column.
+    @Test func aFlyingLegAndASixStopRouteKeepTheirColumns() throws {
+        let store = try career()
+        _ = try gatePlan(store)
+        try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
+        let flying = try #require(store.voyageReview())
+        #expect(flying.locked == 1 && RouteLeg(0, flying) == .approved && RouteLeg(1, flying) == .planned)
+        for width in [CGFloat(300), 400] {
+            #expect(fits(VoyagePlanPanel(store: store, review: flying), width: width).width <= width + 1)
+        }
+
+        let six = try career()
+        _ = try gatePlan(six)
+        for port in [ceres, vesta, ceres, vesta] { try #require(six.editVoyage { try $0.extend(port) }.wasAccepted) }
+        let review = try #require(six.voyageReview())
+        #expect(review.draft.stops.count == 6)
+        for width in [CGFloat(300), 400] {
+            let size = fits(VoyagePlanPanel(store: six, review: review, compact: width < 400), width: width)
+            #expect(size.width <= width + 1, "six stops at \(width): \(size)")
+        }
+    }
+
+    /// The Vesta water job with its buy still planned, a unit ceiling, a
+    /// spending cap, chosen units for sale with a floor and a retry: every
+    /// stepper, switch and selector the stop offers, open in a narrow and
+    /// a Flight column.
+    private func limitedStop(_ store: GameStore) throws -> VoyageReview {
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        try #require(store.editVoyage {
+            try $0.updateFirst { stop in
+                stop.maximumSpend = 400
+                stop.fuelReserve = 2
+                stop.response = .flexible(days: 3)
+                if !stop.purchases.isEmpty { stop.purchases[0].unitCeiling = 30 }
+            }
+        }.wasAccepted)
+        var review = try #require(store.voyageReview())
+        let rows = StopSaleModel.rows(review.draft.stops[0], review.quote.stops.first)
+        if case .success(let units) = StopSaleModel.start(review.draft.stops[0], rows, projected: review.quote.stops.first?.projection != nil) {
+            let key = review.draft.stops[0].key
+            let forecasts = store.forecasts
+            try #require(store.editVoyage { try $0.authorizeSale(key, units: units) { forecasts.itinerary($0) } }.wasAccepted)
+            review = try #require(store.voyageReview())
+        }
+        return review
+    }
+
+    @Test func aStopWithEveryLimitSetFitsItsColumn() throws {
+        let store = try career()
+        let review = try limitedStop(store)
+        let stop = review.draft.stops[0]
+        #expect(!stop.purchases.isEmpty && stop.maximumSpend == 400 && StopSaleModel.mode(stop) == .chosen, "\(stop)")
+        let planned = store.voyageDraft
+        for width in [CGFloat(300), 400, 560] {
+            let card = fits(ItineraryStopCard(store: store, review: review, index: 0, open: .constant(stop.key),
+                                              move: { _ in }, remove: {}), width: width)
+            #expect(card.width <= width + 1, "open at \(width): \(card)")
+            #expect(fits(VoyagePlanPanel(store: store, review: review), width: width).width <= width + 1)
+        }
+        #expect(store.voyageDraft == planned, "Laying out the controls never edits the plan")
+    }
+
+    /// A column narrow enough to drop the keys, the insert pull-down and
+    /// the response pull-down below their labels still holds one native
+    /// copy of each, hidden or not: nothing left behind to tab into or to
+    /// answer an identifier lookup.
+    @Test func narrowColumnsHoldOneCopyOfEachPullDown() throws {
+        let store = try career()
+        _ = try gatePlan(store)
+        let review = try #require(store.voyageReview())
+        func popups(_ view: some View, width: CGFloat) throws -> [String] {
+            var found: [String] = []
+            let content = view.frame(width: width).environment(\.colorScheme, .dark)
+            try windowed(AnyView(content), size: CGSize(width: width, height: 3_000)) { host in
+                found = nativeControls(host, in: host).compactMap { ($0.0 as? NSPopUpButton)?.title }
+            }
+            return found
+        }
+        for width in [CGFloat(760), 260] {
+            let panel = try popups(VoyagePlanPanel(store: store, review: review), width: width)
+            #expect(panel.count >= 3 && Set(panel).count == panel.count, "panel at \(width): \(panel)")
+            for (index, stop) in review.draft.stops.enumerated() {
+                let card = try popups(ItineraryStopCard(store: store, review: review, index: index, open: .constant(stop.key),
+                                                        move: { _ in }, remove: {}), width: width)
+                #expect(!card.isEmpty && Set(card).count == card.count, "stop \(index + 1) at \(width): \(card)")
+            }
+        }
+    }
+
+    /// Side by side while both parts fit at their natural widths, else the
+    /// second drops below, indented; an absent control takes no room.
+    @Test func besideOrBelowStacksOnlyWhenBothDoNotFit() {
+        let pair = BesideOrBelow(spacing: 8, rowSpacing: 4, indent: 30) {
+            Color.clear.frame(width: 150, height: 20)
+            Color.clear.frame(width: 100, height: 28)
+        }
+        #expect(fits(pair, width: 258).height == 28)
+        #expect(fits(pair, width: 257).height == 52)
+        let alone = BesideOrBelow { Color.clear.frame(width: 150, height: 20); if Bool(false) { Color.red } }
+        #expect(fits(alone, width: 100).height == 20)
+    }
+
+    /// The insert, extend, suggest, work, buy and response menus stay
+    /// borderless AppKit pull-downs. Their steel face hugs the native
+    /// button, so no part of the face is a dead target and nothing outside
+    /// it opens a menu.
+    @Test func aMenuFaceNeverDrawsBeyondItsNativeButton() throws {
+        let titles = ["Suggest", "Insert a stop before Mars", "Continue after Earth-Luna", "If terms fail under orders: Retry for 30 days"]
+        for title in titles {
+            let face = Menu { Button("Vesta") {} } label: { Label(title, systemImage: "plus.circle") }
+                .planMenuFace()
+                .fixedSize()
+                .environment(\.colorScheme, .dark)
+            try windowed(AnyView(face), size: CGSize(width: 600, height: 80)) { host in
+                let outer = CGRect(origin: .zero, size: host.fittingSize)
+                let buttons = nativeControls(host, in: host).filter { $0.0 is NSPopUpButton || String(describing: type(of: $0.0)).contains("Popup") }
+                let button = try #require(buttons.first?.1, "\(title) is a native pull-down")
+                // Native popups sit at the top-left of an unflipped host: compare sizes and the gap on each side.
+                let insetX = PlanMenuFace.inset.width, insetY = PlanMenuFace.inset.height
+                #expect(outer.width - button.width <= 2 * insetX + 1, "\(title): face \(outer) button \(button)")
+                #expect(outer.height - button.height <= 2 * insetY + 1, "\(title): face \(outer) button \(button)")
+                #expect(button.width <= outer.width + 1 && button.height <= outer.height + 1, "\(title): face \(outer) button \(button)")
+            }
+        }
+    }
+
+    /// Set PLAN_SNAPSHOTS=1 (TEST_RUNNER_PLAN_SNAPSHOTS under xcodebuild)
+    /// to write PNGs of the plan in the sandboxed test host's temporary
+    /// folder: the mixed Mars and Vesta route closed and open, in flight
+    /// and with six stops, at Cabin, Flight and desk widths.
+    @Test func writePlanSnapshotsWhenRequested() throws {
+        guard ProcessInfo.processInfo.environment["PLAN_SNAPSHOTS"] != nil else { return }
+        let directory = FileManager.default.temporaryDirectory.appending(path: "PlanSnapshots", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let store = try career()
+        _ = try gatePlan(store)
+        let review = try #require(store.voyageReview())
+        for width in [CGFloat(300), 400, 560] {
+            try snapshot(VoyagePlanPanel(store: store, review: review, compact: width < 400), width: width,
+                         to: directory.appending(path: "plan-\(Int(width)).png"))
+            for index in review.draft.stops.indices {
+                try snapshot(ItineraryStopCard(store: store, review: review, index: index,
+                                               open: .constant(review.draft.stops[index].key), move: { _ in }, remove: {}),
+                             width: width, to: directory.appending(path: "stop\(index + 1)-open-\(Int(width)).png"))
+            }
+        }
+        let limited = try career()
+        let review2 = try limitedStop(limited)
+        for width in [CGFloat(300), 400] {
+            try snapshot(ItineraryStopCard(store: limited, review: review2, index: 0, open: .constant(review2.draft.stops[0].key),
+                                           move: { _ in }, remove: {}),
+                         width: width, to: directory.appending(path: "limits-open-\(Int(width)).png"))
+        }
+        try snapshot(VoyagePlanPanel(store: store, review: review).environment(\._colorSchemeContrast, .increased), width: 400,
+                     to: directory.appending(path: "plan-400-contrast.png"))
+        let six = try career()
+        _ = try gatePlan(six)
+        for port in [ceres, vesta, ceres, vesta] { try #require(six.editVoyage { try $0.extend(port) }.wasAccepted) }
+        try snapshot(VoyagePlanPanel(store: six, review: try #require(six.voyageReview())), width: 400,
+                     to: directory.appending(path: "plan-six-400.png"))
+        try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
+        try snapshot(VoyagePlanPanel(store: store, review: try #require(store.voyageReview())), width: 400,
+                     to: directory.appending(path: "plan-flying-400.png"))
+        print("Plan snapshots: \(directory.path)")
+    }
+
+    private func snapshot(_ view: some View, width: CGFloat, to url: URL) throws {
+        let height = min(4_000, fits(view.frame(width: width).padding(10), width: width + 20).height)
+        let size = CGSize(width: width + 20, height: height)
+        let content = view.frame(width: width).padding(10).frame(width: size.width, height: size.height, alignment: .top)
+            .foregroundStyle(PortPalette.ink).background(PortPalette.instrument).environment(\.colorScheme, .dark)
+        try windowed(AnyView(content), size: size) { host in
+            host.display()
+            let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try #require(rep.representation(using: .png, properties: [:])).write(to: url)
+        }
     }
 }

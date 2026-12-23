@@ -59,11 +59,12 @@ struct PlanSuggestionMenu: View {
                 }
             }
         } label: {
-            Label(title, systemImage: "sparkle.magnifyingglass").font(.caption.bold())
+            Label(title, systemImage: "sparkle.magnifyingglass")
         }
-        .menuStyle(.borderlessButton).fixedSize()
+        .planMenuFace(tone: PortPalette.keyLight)
         .disabled(suggestions.isEmpty || store.state.orders.active != nil || store.state.isTravelling)
         .accessibilityIdentifier("plan.suggest")
+        .help("Jobs, passengers and spot loads quoted from this berth. A pick joins the plan; anything that would move or drop work asks first.")
         .voyageChoice($choice, store: store)
     }
 
@@ -88,39 +89,54 @@ struct StopResponse: View {
 
     var body: some View {
         let backups = AlternateLoad.allowed(on: index, of: draft) ? store.forecasts.backups(draft) : []
-        VStack(alignment: .leading, spacing: 5) {
-            Menu {
-                Button("Stop and report") { set(nil) }.accessibilityIdentifier("\(id).response.stop")
-                Section("Retry daily") {
-                    ForEach([1, 3, 7, 14, 30], id: \.self) { days in
-                        Button("For \(days) \(days == 1 ? "day" : "days")") { set(.flexible(days: days)) }
-                            .accessibilityIdentifier("\(id).response.retry.\(days)")
-                    }
-                }
-                if !backups.isEmpty {
-                    Section("Fly a backup load") {
-                        ForEach(backups, id: \.load.destination) { quote in
-                            let load = quote.load
-                            Button("\(load.purchase.quantity) × \(catalog.good(load.purchase.item)) → \(catalog.portName(load.destination)) · \(quote.net.netText) est. net") {
-                                set(.adaptive(load))
-                            }
-                            .accessibilityIdentifier("\(id).response.backup.\(load.destination.rawValue)")
-                        }
-                    }
-                }
-            } label: {
-                Text("If terms fail under orders: " + name).font(.caption)
+        VStack(alignment: .leading, spacing: 6) {
+            BesideOrBelow {
+                caption
+                menu(backups)
             }
-            .menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("\(id).response")
             if case .adaptive(let load) = stop.response {
                 backup(load)
             } else if index == draft.stops.count - 1, backups.isEmpty, stop.response == nil {
                 Text("A backup load needs the final stop, an empty hold, no passengers and a profitable load on this burn.")
-                    .font(.caption2).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
             }
             EditRefusal(text: notice)
         }
+    }
+
+    private var caption: some View {
+        InstrumentLabel("If terms fail under orders").lineLimit(1).minimumScaleFactor(0.8).accessibilityHidden(true)
+    }
+
+    /// The native pull-down, its face showing the choice; VoiceOver reads
+    /// the whole question with it.
+    private func menu(_ backups: [BackupLoad]) -> some View {
+        Menu {
+            Button("Stop and report") { set(nil) }.accessibilityIdentifier("\(id).response.stop")
+            Section("Retry daily") {
+                ForEach([1, 3, 7, 14, 30], id: \.self) { days in
+                    Button("For \(days) \(days == 1 ? "day" : "days")") { set(.flexible(days: days)) }
+                        .accessibilityIdentifier("\(id).response.retry.\(days)")
+                }
+            }
+            if !backups.isEmpty {
+                Section("Fly a backup load") {
+                    ForEach(backups, id: \.load.destination) { quote in
+                        let load = quote.load
+                        Button("\(load.purchase.quantity) × \(catalog.good(load.purchase.item)) → \(catalog.portName(load.destination)) · \(quote.net.netText) est. net") {
+                            set(.adaptive(load))
+                        }
+                        .accessibilityIdentifier("\(id).response.backup.\(load.destination.rawValue)")
+                    }
+                }
+            }
+        } label: {
+            Text(name)
+        }
+        .accessibilityLabel("If terms fail under orders: " + name)
+        .planMenuFace()
+        .accessibilityIdentifier("\(id).response")
+        .help("What approved orders do when this leg’s limits or posted terms fail: stop and report, retry daily for a few days, or on the final stop fly a backup load you approve here.")
     }
 
     private var name: String {
@@ -132,20 +148,26 @@ struct StopResponse: View {
     }
 
     private func backup(_ load: AlternateLoad) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("\(load.purchase.quantity) × \(catalog.good(load.purchase.item)) → \(catalog.portName(load.destination))")
-                .font(.caption.bold())
-            Stepper("Unit ceiling \(load.purchase.unitCeiling.credits)", value: Binding(
-                get: { load.purchase.unitCeiling }, set: { value in edit { $0.purchase.unitCeiling = max(1, value) } }), in: 1...999_999)
-                .font(.caption).accessibilityIdentifier("\(id).backup.ceiling")
-            Stepper("Minimum sale \(load.minimumProceeds.credits)", value: Binding(
-                get: { load.minimumProceeds }, set: { value in edit { $0.minimumProceeds = max(0, value) } }), in: 0...10_000_000, step: 10)
-                .font(.caption).accessibilityIdentifier("\(id).backup.sale")
-            Stepper("Minimum net \(load.minimumNet.credits)", value: Binding(
-                get: { load.minimumNet }, set: { value in edit { $0.minimumNet = value } }), in: -10_000_000...10_000_000, step: 10)
-                .font(.caption).accessibilityIdentifier("\(id).backup.net")
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                CommodityIcon(id: load.purchase.item, size: 22)
+                Text("\(load.purchase.quantity) × \(catalog.good(load.purchase.item)) → \(catalog.portName(load.destination))")
+                    .font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            }
+            ConsoleStepper("Unit ceiling", value: Binding(
+                get: { load.purchase.unitCeiling }, set: { value in edit { $0.purchase.unitCeiling = max(1, value) } }),
+                           in: 1...999_999) { $0.credits }
+                .accessibilityIdentifier("\(id).backup.ceiling")
+            ConsoleStepper("Minimum sale", value: Binding(
+                get: { load.minimumProceeds }, set: { value in edit { $0.minimumProceeds = max(0, value) } }),
+                           in: 0...10_000_000, step: 10) { $0.credits }
+                .accessibilityIdentifier("\(id).backup.sale")
+            ConsoleStepper("Minimum net", value: Binding(
+                get: { load.minimumNet }, set: { value in edit { $0.minimumNet = value } }),
+                           in: -10_000_000...10_000_000, step: 10) { $0.credits }
+                .accessibilityIdentifier("\(id).backup.net")
             Text("Only if this departure fails. Same burn, cap and reserve. If the bid falls short on arrival, the load stays aboard.")
-                .font(.caption2).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("\(id).backup")
@@ -180,24 +202,36 @@ struct StopPurchases: View {
 
     var body: some View {
         let hold = store.state.player.ownedShips[draft.ship]?.cargoCapacity ?? 1
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             ForEach(stop.purchases, id: \.item) { buy in
                 let price = review.quote.stops[safe: index]?.limits?.purchases.first { $0.item == buy.item }
-                VStack(alignment: .leading, spacing: 2) {
-                    Stepper("Buy \(buy.quantity) × \(catalog.good(buy.item))", value: Binding(
-                        get: { buy.quantity }, set: { value in edit(buy.item) { $0.quantity = value } }), in: 1...max(1, hold))
-                        .accessibilityIdentifier("\(id).buy.\(buy.item.rawValue).quantity")
-                    HStack {
-                        Toggle("Unit ceiling", isOn: Binding(
-                            get: { buy.unitCeiling < VoyageItinerary.maximumQuantity },
-                            set: { on in edit(buy.item) { $0.unitCeiling = on ? (price?.lastUnitPrice ?? 1) : VoyageItinerary.maximumQuantity } }))
-                        if buy.unitCeiling < VoyageItinerary.maximumQuantity {
-                            Stepper(buy.unitCeiling.credits + "/u", value: Binding(
-                                get: { buy.unitCeiling }, set: { value in edit(buy.item) { $0.unitCeiling = max(1, value) } }), in: 1...999_999)
+                let capped = buy.unitCeiling < VoyageItinerary.maximumQuantity
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .center, spacing: 8) {
+                        CommodityIcon(id: buy.item, size: 24)
+                        ConsoleStepper("Buy \(catalog.good(buy.item))", value: Binding(get: { buy.quantity }, set: { value in edit(buy.item) { $0.quantity = value } }),
+                                       in: 1...max(1, hold)) { "\($0)" }
+                            .accessibilityIdentifier("\(id).buy.\(buy.item.rawValue).quantity")
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Toggle(isOn: Binding(
+                            get: { capped },
+                            set: { on in edit(buy.item) { $0.unitCeiling = on ? (price?.lastUnitPrice ?? 1) : VoyageItinerary.maximumQuantity } })) {
+                            Text("Unit ceiling").font(.system(size: 14, weight: .semibold))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .toggleStyle(.console)
+                        if !capped {
+                            Text("Any price · ≈\((price?.lastUnitPrice ?? 0).credits)/u now")
+                                .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk)
+                                .padding(.leading, 5)
                         } else {
-                            Text("Any price · ≈\((price?.lastUnitPrice ?? 0).credits)/u now").foregroundStyle(PortPalette.secondaryInk)
+                            ConsoleStepper("Most per unit", value: Binding(
+                                get: { buy.unitCeiling }, set: { value in edit(buy.item) { $0.unitCeiling = max(1, value) } }),
+                                           in: 1...999_999) { $0.credits + "/u" }
                         }
                     }
+                    .padding(.leading, 32)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("\(id).buy.\(buy.item.rawValue).ceiling")
                 }
@@ -213,14 +247,14 @@ struct StopPurchases: View {
                     .accessibilityIdentifier("\(id).buy.add.\(item.rawValue)")
                 }
             } label: {
-                Label("Buy goods at \(catalog.portName(port))", systemImage: "cart.badge.plus").font(.caption)
+                Label("Buy goods at \(catalog.portName(port))", systemImage: "cart.badge.plus")
             }
-            .menuStyle(.borderlessButton).fixedSize()
+            .planMenuFace()
             .disabled(goods.isEmpty)
             .accessibilityIdentifier("\(id).buy.add")
+            .help("Plan a purchase at \(catalog.portName(port)) before this leg leaves. Nothing is bought until it departs.")
             EditRefusal(text: notice)
         }
-        .font(.caption)
     }
 
     /// Goods listed at the departure port that the stop doesn't buy yet.
@@ -261,21 +295,23 @@ struct StopWorkMenu: View {
         let from = catalog.portName(draft.itinerary.ports[index])
         let found = store.forecasts.suggestions(forLeg: index, of: draft)
         let options = found?.work(for: index, of: draft, state: store.state, catalog: catalog) ?? []
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             Menu {
                 ForEach(Array(options.enumerated()), id: \.offset) { _, plan in
                     Button(label(plan, asOf: found?.asOf)) { pick(plan, from: found) }
                         .accessibilityIdentifier("\(id).work.\(key(plan))")
                 }
             } label: {
-                Label("Work from \(from)", systemImage: "shippingbox").font(.caption)
+                Label("Work from \(from)", systemImage: "shippingbox")
             }
-            .menuStyle(.borderlessButton).fixedSize()
+            .planMenuFace()
             .disabled(options.isEmpty)
             .accessibilityIdentifier("\(id).work")
+            .help("Jobs, passengers and spot loads the plan projects at \(from) when this leg leaves. Nothing signs until it departs.")
             if options.isEmpty {
                 Text("Nothing posted at \(from) is projected to fit this stop.")
-                    .font(.caption2).foregroundStyle(PortPalette.secondaryInk)
+                    .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             EditRefusal(text: notice)
         }
@@ -355,9 +391,60 @@ struct EditRefusal: View {
     var body: some View {
         if let text {
             Label(text, systemImage: "exclamationmark.triangle.fill")
-                .font(.caption2).foregroundStyle(PortPalette.warning)
+                .font(.system(size: 12)).foregroundStyle(PortPalette.warning)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("plan.edit.refused")
         }
+    }
+}
+
+// MARK: - Route instrument faces
+
+/// A steel face for a borderless native menu. The menu stays an AppKit
+/// pull-down: its items, identifiers, actions and keyboard handling are
+/// native and choosing never moves through a button style. AppKit sizes the
+/// clickable button to its title, so the face hugs it and never draws a
+/// target the button does not cover.
+struct PlanMenuFace: ViewModifier {
+    var tone: Color = PortPalette.ink
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    /// Space between the native button and the edge of its face.
+    static let inset = CGSize(width: 5, height: 3)
+
+    func body(content: Content) -> some View {
+        let plate = ClippedPlate(cut: 4)
+        let firm = contrast == .increased
+        content
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .foregroundStyle(tone)
+            .padding(.horizontal, Self.inset.width).padding(.vertical, Self.inset.height)
+            .background {
+                plate.fill(LinearGradient(colors: [PortPalette.keyTop.opacity(0.8), PortPalette.keyBase],
+                                          startPoint: .top, endPoint: .bottom))
+                    .shadow(color: .black.opacity(0.6), radius: 0.5, y: 1)
+                    .accessibilityHidden(true)
+            }
+            .overlay {
+                plate.stroke(firm ? PortPalette.secondaryInk : PortPalette.emptyMeter, lineWidth: firm ? 1.5 : 1)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .modifier(ConsoleLight())
+            .opacity(enabled ? 1 : 0.5)
+    }
+}
+
+extension View {
+    func planMenuFace(tone: Color = PortPalette.ink) -> some View {
+        modifier(PlanMenuFace(tone: tone))
+    }
+
+    /// A raised steel key that keeps the plan's quiet: the flat keys it
+    /// replaces made no sound, so neither does this one.
+    func planKey(height: CGFloat = 28, selected: Bool = false) -> some View {
+        buttonStyle(StationKeyStyle(selected: selected, height: height, expand: false))
+            .environment(\.consoleSound, ConsoleSound())
     }
 }
