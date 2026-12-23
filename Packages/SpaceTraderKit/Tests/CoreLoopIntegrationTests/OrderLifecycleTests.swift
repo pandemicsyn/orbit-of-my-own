@@ -575,4 +575,117 @@ struct OrderLifecycleTests {
         revived.orders["revision"] = nil
         #expect(throws: (any Error).self) { _ = try revived.decoded() }
     }
+
+    // MARK: Engine boundary
+
+    /// A held or mismatched run handed to the engine never buys, flies or
+    /// writes the order log, even when its terms could be met right now.
+    @Test func heldOrMismatchedOrdersNeverActWhenHandedToTheEngine() throws {
+        var buy = try OrderTestRun()
+        try buy.send(.schedule(buy.buy(unit: 1, spend: 10, days: 1), ship: buy.ship))
+        try buy.send(.advanceTime(to: buy.now.addingDays(1)))
+        let held = try #require(buy.state.orders.revision)
+        #expect(held.isHeldForReview)
+        // The market now meets the buy; only its held phase stands in the way.
+        buy.catalog.stations[ceres]?.marketRules[water]?.basePrice = 1
+        var forced = buy.state
+        forced.orders.active = held
+        forced.orders.revision = nil
+        forced.orders.paused = false
+        var attempt = forced
+        #expect(throws: CommandRejection.self) {
+            try lifecycleEngine.processOrder(held, after: nil, in: &attempt, catalog: buy.catalog)
+        }
+        #expect(attempt == forced, "Nothing bought, flown or logged")
+        var advanced = forced
+        #expect(throws: CommandRejection.self) {
+            _ = try lifecycleEngine.advanceSimulation(to: forced.currentTime.addingDays(1), in: &advanced, catalog: buy.catalog)
+        }
+        #expect(advanced.player == forced.player && advanced.orders.entries == forced.orders.entries)
+
+        // A running order only acts as itself: another run is refused.
+        var game = try OrderTestRun()
+        let leg = try game.first(wait: 1)
+        try game.send(.schedule(.route([leg]), ship: game.ship))
+        let other = OrderRun(ship: game.ship, issued: game.now, instruction: .route([leg]), followsPlan: true)
+        var due = game.state
+        due.currentTime = leg.departure
+        var mismatch = due
+        #expect(throws: CommandRejection.self) {
+            try lifecycleEngine.processOrder(other, after: nil, in: &mismatch, catalog: game.catalog)
+        }
+        #expect(mismatch == due)
+    }
+
+    /// A refused lifecycle transition after a successful dispatch fails the
+    /// command; it is never mistaken for a refused quote that stops the
+    /// route and writes the log. Here a saved adaptive leg claims a flexible
+    /// retry, so its approved alternate can fly but cannot depart from there.
+    @Test func aRefusedTransitionAfterDispatchFailsInsteadOfStopping() throws {
+        var game = try OrderTestRun()
+        try game.send(.sell(commodity: water, quantity: 2, station: ceres, ship: game.ship))
+        var leg = try game.first(wait: 2)
+        leg.maximumSpend = 800
+        leg.purchases[0].unitCeiling = 1
+        leg.response = .adaptive(AlternateLoad(destination: mars, purchase: .init(item: ore, quantity: 20, unitCeiling: 50),
+                                               minimumProceeds: 50, minimumNet: 50))
+        try game.send(.setPaused(true))
+        try game.send(.schedule(.route([leg]), ship: game.ship))
+        // The same order, saved as if waiting on a retry at its departure.
+        var save = try SavedCareer(game)
+        var run = try save.beta23("active")
+        run.retryDeparture = leg.departure.addingDays(1)
+        save = try save.writing(run, as: "active")
+        var state = try save.decoded().state
+        let mismatched = try #require(state.orders.active)
+        #expect(mismatched.phase == .holdingDeparture(next: leg.departure.addingDays(1)))
+        #expect(throws: CommandRejection.self) { try state.checkOrders(catalog: game.catalog) }
+        state.orders.paused = false
+        state.currentTime = leg.departure.addingDays(1)
+        let due = state
+        var attempt = due
+        #expect(throws: CommandRejection.self) {
+            try lifecycleEngine.processOrder(mismatched, after: nil, in: &attempt, catalog: game.catalog)
+        }
+        #expect(attempt == due, "No departure, stop, revision or log entry")
+        #expect(attempt.orders.latest == game.state.orders.latest)
+    }
+
+    /// Ordinary refusals keep their beta 23 outcomes: a conservative leg
+    /// stops and is held with no charge, a flexible one waits, an adaptive
+    /// one flies its alternate, and standing orders look again later.
+    @Test func ordinaryRefusalsStillStopWaitOrDivert() throws {
+        func scheduled(_ response: RouteResponse?) throws -> OrderTestRun {
+            var game = try OrderTestRun()
+            try game.send(.sell(commodity: water, quantity: 2, station: ceres, ship: game.ship))
+            var leg = try game.first(wait: 2)
+            leg.maximumSpend = 800
+            leg.purchases[0].unitCeiling = 1
+            leg.response = response
+            try game.send(.schedule(.route([leg]), ship: game.ship))
+            try game.send(.advanceTime(to: leg.departure))
+            return game
+        }
+        let stopped = try scheduled(nil)
+        #expect(stopped.state.orders.entries.map(\.kind) == [.stopped, .approved])
+        #expect(stopped.state.orders.latest?.message.contains("before departure") == true
+                    && stopped.state.orders.latest?.message.hasSuffix("No departure charge.") == true)
+        #expect(stopped.state.orders.revision?.isHeldForReview == true && stopped.state.activeJourney == nil)
+
+        let waiting = try scheduled(.flexible(days: 3))
+        #expect(waiting.state.orders.entries.map(\.kind) == [.waiting, .approved])
+        if case .holdingDeparture = waiting.phase {} else { Issue.record("Expected a held departure, got \(String(describing: waiting.phase))") }
+
+        let diverted = try scheduled(.adaptive(AlternateLoad(destination: mars, purchase: .init(item: ore, quantity: 20, unitCeiling: 50),
+                                                             minimumProceeds: 50, minimumNet: 50)))
+        #expect(diverted.state.orders.entries.map(\.kind) == [.departed, .approved])
+        #expect(diverted.state.orders.latest?.usedAlternate == true && diverted.state.orders.active?.usedAlternate == true)
+
+        var line = try OrderTestRun.clearedAtMars()
+        var standing = line.line
+        standing.minimumNet = 1_000_000
+        try line.send(.schedule(.standing(standing), ship: line.ship))
+        #expect(line.state.orders.entries.prefix(2).map(\.kind) == [.waiting, .approved])
+        if case .seekingLoad = line.phase {} else { Issue.record("Expected a standing wait") }
+    }
 }

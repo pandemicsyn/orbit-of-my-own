@@ -91,6 +91,12 @@ extension CoreLoopCommandHandler {
     func processOrder(
         _ run: OrderRun, after flight: ActiveJourney?, in state: inout GameState, catalog: GameCatalog
     ) throws {
+        // Only the running orders, in a phase their instruction reaches,
+        // may act. A held or mismatched run never buys, flies or records.
+        guard state.orders.active == run else {
+            throw CommandRejection(.invalidState, "Only the running orders can act.")
+        }
+        try run.checkPhase(held: false)
         switch run.instruction {
         case .standing(let terms):
             try processStanding(run, terms: terms, after: flight, in: &state, catalog: catalog)
@@ -144,6 +150,11 @@ extension CoreLoopCommandHandler {
         for choice in [leg, leg.alternative].compactMap({ $0 }) {
             let alternate = choice != leg
             var trial = state
+            let flight: ActiveJourney
+            var note = ""
+            // Only the quote and dispatch are tried here. Their refusals
+            // wait, divert or stop as approved; the lifecycle transition
+            // below is outside, so a broken invariant fails the command.
             do {
                 if alternate, trial.player.boardedShip?.cargo.isEmpty != true {
                     throw CommandRejection(.invalidState, "The alternate load needs an empty hold.")
@@ -159,37 +170,18 @@ extension CoreLoopCommandHandler {
                     try recheck(ahead, continuation: tail, from: trial, after: run.index, of: legs.count, catalog: catalog)
                 }
                 try dispatch(choice, ship: run.ship, in: &trial, catalog: catalog, enforceLimits: true)
-                guard let flight = trial.activeJourney,
-                      flight.arrivesAt <= run.issued.addingDays(TradeInstruction.maximumRouteDays) else {
+                guard let flown = trial.activeJourney,
+                      flown.arrivesAt <= run.issued.addingDays(TradeInstruction.maximumRouteDays) else {
                     throw CommandRejection(.deadlineMissed, "The flight is beyond the approved horizon.")
                 }
-                var note = ""
                 if alternate, case .adaptive(let load) = leg.response {
-                    guard flight.manifest.forecastNet >= load.minimumNet else {
+                    guard flown.manifest.forecastNet >= load.minimumNet else {
                         throw CommandRejection(.staleQuote, "Alternate net below \(load.minimumNet) cr.")
                     }
                     let cargo = catalog.commodities[load.purchase.item]?.displayName ?? load.purchase.item.rawValue
                     note = "\(reason) Using approved alternate · \(load.purchase.quantity) × \(cargo). "
                 }
-                try trial.orders.transitionActive { try $0.depart(on: flight.id, alternate: alternate) }
-                // The approved start of the plan flies its first stop, with
-                // the primary load or the approved backup.
-                if run.followsPlan == true, let plan = trial.voyagePlan(for: run.ship)?.itinerary,
-                   plan.origin == leg.origin, plan.stops.first?.authored(leg) == true {
-                    trial.markLaunched(flight, ship: run.ship)
-                }
-                let cost = trial.player.credits - state.player.credits
-                trial.checkWatches(catalog: catalog)
-                let guests = choice.cabin.map { " \($0.seats) aboard." } ?? ""
-                let signing = choice.through.map { job in
-                    " Signed \(job.lane.name) for \(catalog.stations[job.destination]?.displayName ?? job.destination.rawValue)."
-                }.joined()
-                let destination = catalog.stations[choice.destination]?.displayName ?? choice.destination.rawValue
-                trial.orders.record(.departed, at: state.currentTime,
-                                    "\(label) · \(note)Underway to \(destination).\(signing)\(guests) \(flight.fuelCommitted) fuel committed.",
-                                    credits: cost)
-                state = trial
-                return
+                flight = flown
             } catch {
                 let issue = (error as? CommandRejection) ?? .arithmetic
                 reason += (alternate ? " Alternate · " : "") + issue.message
@@ -198,7 +190,27 @@ extension CoreLoopCommandHandler {
                     issue.reason != .invalidState, try waitForTerms(run, leg: leg, sale: false, reason: reason, in: &state) {
                     return
                 }
+                continue
             }
+            try trial.orders.transitionActive { try $0.depart(on: flight.id, alternate: alternate) }
+            // The approved start of the plan flies its first stop, with
+            // the primary load or the approved backup.
+            if run.followsPlan == true, let plan = trial.voyagePlan(for: run.ship)?.itinerary,
+               plan.origin == leg.origin, plan.stops.first?.authored(leg) == true {
+                trial.markLaunched(flight, ship: run.ship)
+            }
+            let cost = trial.player.credits - state.player.credits
+            trial.checkWatches(catalog: catalog)
+            let guests = choice.cabin.map { " \($0.seats) aboard." } ?? ""
+            let signing = choice.through.map { job in
+                " Signed \(job.lane.name) for \(catalog.stations[job.destination]?.displayName ?? job.destination.rawValue)."
+            }.joined()
+            let destination = catalog.stations[choice.destination]?.displayName ?? choice.destination.rawValue
+            trial.orders.record(.departed, at: state.currentTime,
+                                "\(label) · \(note)Underway to \(destination).\(signing)\(guests) \(flight.fuelCommitted) fuel committed.",
+                                credits: cost)
+            state = trial
+            return
         }
         let origin = catalog.stations[leg.origin]?.displayName ?? leg.origin.rawValue
         state.orders.stop(at: state.currentTime, "\(label) held at \(origin) before departure.\(reason.hasPrefix(" ") ? "" : " ")\(reason) No departure charge.")
