@@ -28,6 +28,7 @@
 		24D1A1000000000000B00004 /* GameDialogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D1A1000000000000A00004 /* GameDialogTests.swift */; };
 		24D1A2400000000000B0D002 /* OrderDeskTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D1A2400000000000A0D002 /* OrderDeskTests.swift */; };
 		5D1A0C0000000000000B0005 /* ItineraryFlightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D1A0C0000000000000A0005 /* ItineraryFlightTests.swift */; };
+		7B24A0000000000000000B01 /* HeldCargoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B24A0000000000000000A01 /* HeldCargoTests.swift */; };
 		15EAC8A5A5DE47D1B29FFAF9 /* PortGuideTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97C99FC127684183A14913A8 /* PortGuideTests.swift */; };
 		43643539F6F84B80834E1D66 /* CaptainLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D418AFD37942C09B9A06F1 /* CaptainLibraryTests.swift */; };
 		A00000000000000000000266 /* PortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000166 /* PortTests.swift */; };
@@ -197,6 +198,7 @@
 		24D1A1000000000000A00004 /* GameDialogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameDialogTests.swift; sourceTree = "<group>"; };
 		24D1A2400000000000A0D002 /* OrderDeskTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderDeskTests.swift; sourceTree = "<group>"; };
 		5D1A0C0000000000000A0005 /* ItineraryFlightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItineraryFlightTests.swift; sourceTree = "<group>"; };
+		7B24A0000000000000000A01 /* HeldCargoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeldCargoTests.swift; sourceTree = "<group>"; };
 		97C99FC127684183A14913A8 /* PortGuideTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortGuideTests.swift; sourceTree = "<group>"; };
 		E2D418AFD37942C09B9A06F1 /* CaptainLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptainLibraryTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000166 /* PortTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortTests.swift; sourceTree = "<group>"; };
@@ -406,6 +408,7 @@
 				24D1A1000000000000A00004 /* GameDialogTests.swift */,
 				24D1A2400000000000A0D002 /* OrderDeskTests.swift */,
 				5D1A0C0000000000000A0005 /* ItineraryFlightTests.swift */,
+				7B24A0000000000000000A01 /* HeldCargoTests.swift */,
 				97C99FC127684183A14913A8 /* PortGuideTests.swift */,
 				E2D418AFD37942C09B9A06F1 /* CaptainLibraryTests.swift */,
 				D00000000000000000000105 /* SoundTests.swift */,
@@ -834,6 +837,7 @@
 				24D1A1000000000000B00004 /* GameDialogTests.swift in Sources */,
 				24D1A2400000000000B0D002 /* OrderDeskTests.swift in Sources */,
 				5D1A0C0000000000000B0005 /* ItineraryFlightTests.swift in Sources */,
+				7B24A0000000000000000B01 /* HeldCargoTests.swift in Sources */,
 				15EAC8A5A5DE47D1B29FFAF9 /* PortGuideTests.swift in Sources */,
 				43643539F6F84B80834E1D66 /* CaptainLibraryTests.swift in Sources */,
 				D00000000000000000000205 /* SoundTests.swift in Sources */,

@@ -131,7 +131,7 @@ struct MarketView: View {
             column("Stock").help("How many items the station has for sale.")
             column("Buy").help("What you pay for the next item. Buying more can raise the price.")
             column("Sell").help("What the station pays for the next item. Selling more can lower the bid.")
-            column("Held").help("Items aboard your active ship, including opening cargo.")
+            column("Held").help("Items aboard your active ship, including opening cargo. A lock counts units signed for delivery elsewhere. Only free units sell here.")
         }
         .padding(.leading, dock.compact ? 13 : 21)
         .padding(.trailing, dock.compact ? 13 : 22)
@@ -154,10 +154,33 @@ struct MarketView: View {
             .monospacedDigit()
     }
 
+    /// Everything aboard, level with the other prices, with a lock line for
+    /// the signed part hung just below it when there is one. The shortest
+    /// rows lift the pair a few points so the lock clears the row rule.
+    private func heldCell(_ goods: HeldGoods, height: CGFloat) -> some View {
+        number(goods.total, tone: goods.free > 0 ? PortPalette.good : PortPalette.secondaryInk)
+            .overlay(alignment: .bottomTrailing) {
+                if goods.signed > 0 {
+                    HStack(spacing: 2) {
+                        Image(systemName: "lock.fill")
+                        Text(goods.signed.formatted())
+                    }
+                    .font(.system(size: dock.compact ? 10 : 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(PortPalette.instrumentBlue)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .frame(width: dock.layout.columnWidth, alignment: .trailing)
+                    .alignmentGuide(.bottom) { $0[.top] - 1 }
+                }
+            }
+            .offset(y: goods.signed > 0 ? min(0, height / 2 - 26.5) : 0)
+    }
+
     private func row(_ good: CommodityDefinition, _ book: MarketPricing, height: CGFloat) -> some View {
         let selected = !dock.compact && ticket.item == good.id
-        // Signed freight is never for sale here: only free units count.
-        let held = dock.ship.freeCargo[good.id, default: 0]
+        // Held shows everything aboard. Signed freight is never for sale
+        // here: only free units open a sell ticket.
+        let goods = HeldGoods(good.id, on: dock.ship, catalog: dock.catalog)
+        let held = goods.free
         let importing = book.pressureMilliPerDay < 0
         let signal = dock.state.news(at: dock.port, commodity: good.id).first
         return Button {
@@ -194,7 +217,7 @@ struct MarketView: View {
                 number(book.listing.stock, tone: PortPalette.secondaryInk)
                 number(book.ask)
                 number(book.bid)
-                number(held, tone: held > 0 ? PortPalette.good : PortPalette.secondaryInk)
+                heldCell(goods, height: height)
             }
             .padding(.leading, dock.compact ? 9 : 16)
             .padding(.trailing, dock.compact ? 13 : 22)
@@ -203,16 +226,19 @@ struct MarketView: View {
             .modifier(SelectionRow(selected: selected))
         }
         .buttonStyle(.console)
-        .accessibilityLabel("\(good.displayName), \(book.listing.stock) in stock, buy \(book.ask.map(String.init) ?? "unavailable"), sell \(book.bid.map(String.init) ?? "unavailable"), \(held) aboard. \(signal?.headline ?? "")")
+        .accessibilityLabel("\(good.displayName), \(book.listing.stock) in stock, buy \(book.ask.map(String.init) ?? "unavailable"), sell \(book.bid.map(String.init) ?? "unavailable"), \(goods.spoken). \(signal?.headline ?? "")")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("exchange.\(good.id.rawValue)")
-        .consoleHelp("Review prices and quantities for \(good.displayName). Opening the ticket costs nothing.")
+        .consoleHelp("Review prices and quantities for \(good.displayName). "
+                     + (goods.protectedNote.map { "\($0). Only free units sell here. " } ?? "")
+                     + "Opening the ticket costs nothing.")
     }
 
     @ViewBuilder private func order(_ item: CommodityDefinition, _ book: MarketPricing,
                                       quote: Result<OrderQuote, Error>) -> some View {
         let held = dock.ship.freeCargo[item.id, default: 0]
         let signed = dock.ship.cargo[item.id, default: 0] - held
+        let owedAt = HeldGoods(item.id, on: dock.ship, catalog: dock.catalog).owedAt
         let maxOrder = dock.state.maximumOrder(ticket.side, for: item.id, catalog: dock.catalog)
         let limit = ticket.side == .sell && book.warehouseRoom == 0 ? held : maxOrder
         HStack(spacing: 11) {
@@ -220,7 +246,8 @@ struct MarketView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.displayName).font(.system(size: 21, weight: .bold))
                 ViewThatFits(in: .horizontal) {
-                    Text("\(held) free\(signed > 0 ? " · \(signed) signed" : " aboard")  ·  \(item.cargoUnitsPerItem) hold per item")
+                    Text("\(held) free\(signed > 0 ? " · \(signed) signed for \(owedAt)" : " aboard")  ·  \(item.cargoUnitsPerItem) hold per item")
+                    Text("\(held) free\(signed > 0 ? " · \(signed) signed for \(owedAt)" : "") · \(item.cargoUnitsPerItem) u each")
                     Text("\(held) free\(signed > 0 ? " · \(signed) signed" : "") · \(item.cargoUnitsPerItem) u each")
                 }
                 .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
@@ -487,8 +514,10 @@ struct MarketView: View {
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel("Reachable buyers", detail: "\(count + held) × \(dock.catalog.good(ticket.item))")
                 let good = dock.catalog.good(ticket.item)
-                let units = count > 0 && held > 0 ? "the \(held) aboard plus the \(count) bought"
-                    : count > 0 ? "the \(count) bought" : "the \(held) aboard"
+                // With signed units of this good aboard, say which ones travel.
+                let aboard = signed > 0 ? "the \(held) free aboard" : "the \(held) aboard"
+                let units = count > 0 && held > 0 ? "\(aboard) plus the \(count) bought"
+                    : count > 0 ? "the \(count) bought" : aboard
                 Text("Each estimate sells only \(good): \(units), as far as the buyer has room. "
                      + "Other cargo stays aboard and is not counted. Bids may change en route.")
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk)
