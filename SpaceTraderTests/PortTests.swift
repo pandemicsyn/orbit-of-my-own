@@ -841,6 +841,9 @@ private struct CoverableDock: View {
     }
 }
 
+/// Main-actor isolated like `Frames`: the geometry action inherits this
+/// isolation, and SwiftUI delivers it on the main thread during layout.
+@MainActor
 private func probe(_ name: String, _ frames: Frames) -> some View {
     Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.named[name] = $0 }
 }
