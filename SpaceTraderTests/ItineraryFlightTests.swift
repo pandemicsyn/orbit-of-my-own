@@ -822,7 +822,7 @@ struct PlanDialogTests {
         #expect(replace.keeps.isEmpty && replace.route.facts(at: 0) == [.leaves(nell)])
         // After isn't offered, and why.
         #expect(brief.unoffered == ["Continuing to Mars afterwards isn’t offered. Nell Ward must fly directly from Ceres to Mars."])
-        #expect(brief.closing == "Cargo aboard and signed freight stay as they are.")
+        #expect(brief.closing == "Cargo aboard and signed freight stay as they are. Only the plan changes; the ship stays docked.")
         #expect(brief.keep == "Keep the plan as it is" && brief.keepID == "plan.choice.keep")
         expectEveryFact(choice, catalog)
 
@@ -832,7 +832,7 @@ struct PlanDialogTests {
         }
         #expect(dialog.identifier == "plan.choice" && dialog.cancel.id == "plan.choice.keep" && dialog.width == 1_000)
         #expect(dialog.message == "Nell Ward · 1 seat · Ceres → Mars · 595 cr fare · not signed until departure")
-        #expect(dialog.cancel.title == "Keep the plan as it is" && dialog.reading == "Plan · signs at departure")
+        #expect(dialog.cancel.title == "Keep the plan as it is" && dialog.reading == "Plan edit · signs at departure")
         #expect(dialog.actions.map(\.id) == ["plan.choice.stopFirst", "plan.choice.replace"])
         #expect(dialog.actions.map(\.role) == [.standard, .destructive])
         #expect(dialog.actions[0].help == "Plans Ceres → Mars → Vesta. Nothing signs, boards or is bought until each leg departs.")

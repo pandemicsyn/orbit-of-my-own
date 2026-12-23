@@ -1566,7 +1566,41 @@ struct VoyagePlanTests {
             let choice = try #require(store.proposeVoyage(PlannerIntent(detour.plan)))
             #expect(choice.kind == .suggestion && store.voyageDraft == planned, "Never applied or dropped silently")
             #expect(VoyageChoiceText.message(choice, store.catalog).contains("is delivered on time either way"))
+            // The key only plans: the burn and a sale, never a launch or a
+            // sale now; the card names the planned sale and its floor.
+            let catalog = store.catalog
+            let brief = VoyageChoiceText.brief(choice, catalog)
+            let take = try #require(brief.options.first { $0.option == .adoptSuggestion })
+            let burn = detour.plan.forecast.quote.burnProfile.rawValue.capitalized
+            #expect(take.label.hasPrefix("Plan \(catalog.portName(vesta)) on \(burn)"), "\(take.label)")
+            #expect(!take.label.hasPrefix("Fly") && !take.label.contains("sell"), "\(take.label)")
+            #expect(brief.closing.contains(VoyageChoiceText.editsOnly) && VoyageChoiceText.planReading.hasPrefix("Plan edit"))
+            guard case .plan(let next, _)? = choice.outcome(.adoptSuggestion), let stop = next?.stops.first else {
+                Issue.record("The suggestion is offered"); return
+            }
+            if case .sellUnits(let units)? = choice.request.sale {
+                let goods = units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
+                #expect(take.label == "Plan \(catalog.portName(vesta)) on \(burn) · sale of \(goods)", "\(take.label)")
+                let floor = try #require(stop.minimumSpotProceeds)
+                let facts = take.route.stops.indices.flatMap { take.route.facts(at: $0) }.map { VoyageChoiceText.fact($0, catalog) }
+                #expect(facts.contains("Planned sale · \(goods) · " + (floor > 0 ? "at least \(floor.credits)" : "no minimum")), "\(facts)")
+                #expect(!facts.contains { $0.hasPrefix("Sells ") })
+                #expect(VoyageChoiceText.help(take, catalog).hasSuffix(" " + VoyageChoiceText.saleRuns))
+                #expect(brief.request == "Sale of \(goods) at \(catalog.portName(vesta))", "\(String(describing: brief.request))")
+                #expect(brief.closing.hasSuffix(VoyageChoiceText.editsOnly + " " + VoyageChoiceText.saleRuns), "\(brief.closing)")
+            } else {
+                Issue.record("The Vesta suggestion names its spare units: \(String(describing: choice.request.sale))")
+            }
+            // Taking it edits the plan only: still docked, nothing sold,
+            // spent or signed.
+            let cash = store.state.player.credits
+            let free = store.state.player.ownedShips[ship]?.freeCargo
+            let signed = store.state.player.ownedShips[ship]?.consignments
+            let berth = store.state.player.currentStation
             #expect(store.resolveVoyage(choice, .adoptSuggestion) == .done)
+            #expect(store.state.activeJourney == nil && !store.state.isTravelling && store.state.player.currentStation == berth)
+            #expect(store.state.player.credits == cash && store.state.player.ownedShips[ship]?.freeCargo == free)
+            #expect(store.state.player.ownedShips[ship]?.consignments == signed)
             #expect(store.voyageDraft?.first?.burn == detour.plan.forecast.quote.burnProfile)
             #expect(store.voyageDraft?.first?.saleUnits == detour.plan.spareCargo.units, "The chosen sale is the one flown")
             #expect(store.voyageDraft?.ports == planned.ports)
@@ -1680,6 +1714,10 @@ struct VoyagePlanTests {
         let set = try #require(store.voyageDraft)
         let asked = try #require(store.proposeVoyage(request))
         #expect(asked.kind == .laterStop && asked.reason?.contains("your own sale") == true && store.voyageDraft == set)
+        // Edit-only keys say they plan, never that the ship flies now.
+        #expect(VoyageChoiceText.label(.flyFirst, asked, store.catalog) == "Plan \(store.catalog.portName(vesta)) as the next stop")
+        #expect(VoyageChoiceText.label(.adoptBurn, asked, store.catalog)
+                == "Add it on \(asked.request.burn.rawValue.capitalized), not \(asked.current.burn.rawValue.capitalized)")
         // Keep leaves the plan; replacing takes the quote's exact sale.
         guard case .plan(let kept, _)? = asked.outcome(.keep), case .plan(let replaced, _)? = asked.outcome(.replace) else {
             Issue.record("Keep and Replace are offered")
