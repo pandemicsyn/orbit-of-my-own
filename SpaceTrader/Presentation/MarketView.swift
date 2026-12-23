@@ -93,7 +93,7 @@ struct MarketView: View {
         .gameWorkspace(isPresented: $showSupply) {
             // Drawn by the window's host: everything it needs is passed in.
             GameWorkspace("Supply chain", department: "Exchange · \(dock.catalog.portName(dock.port))",
-                          identifier: "supply.workspace") {
+                          identifier: "supply.workspace", maxSize: SupplyChainView.largest) {
                 SupplyChainView(dock: dock, item: ticket.item) { item in
                     ticket = MarketTicket(item: item, side: dock.ship.freeCargo[item, default: 0] > 0 ? .sell : .buy, editing: true)
                 }

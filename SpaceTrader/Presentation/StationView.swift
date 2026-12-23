@@ -46,15 +46,15 @@ struct StationView: View {
                     guidedJob: tab == .jobs && store.firstVoyage != nil &&
                         navigation.selectedJob == store.state.firstDispatch(in: store.catalog)?.id ? navigation.selectedJob : nil
                 )
-                VStack(spacing: 0) {
-                    // Keep one live SKView across window changes and Dock view.
-                    HStack(spacing: 0) {
-                        berth(dock, layout).frame(width: layout.berthWidth)
-                        if layout.sideBySide { workspace(dock) }
-                    }
-                    .frame(height: layout.berthHeight)
+                // Keep one live SKView across window changes and Dock view,
+                // and one desk: a resize that moves it beside or below the
+                // berth keeps its pages and anything it asked for.
+                StationArrangement(layout: layout) {
+                    berth(dock, layout).frame(width: layout.berthWidth)
+                        .stationPart(.berth, layout: layout)
                     StationInstruments(dock: dock, layout: layout, service: openService)
-                    if !layout.sideBySide {
+                        .stationPart(.instruments, layout: layout)
+                    Group {
                         if layout.counter {
                             DockCounter(dock: dock, ticket: $navigation.ticket)
                                 .frame(height: layout.workHeight)
@@ -62,7 +62,8 @@ struct StationView: View {
                             workspace(dock)
                         }
                     }
-                    if !layout.counter { StationKeys(dock: dock, tab: tab, layout: layout) }
+                    .stationPart(.desk, layout: layout)
+                    if !layout.counter { StationKeys(dock: dock, tab: tab, layout: layout).stationPart(.keys, layout: layout) }
                 }
                 .onChange(of: navigation.guidanceVisit) { expanded = false }
                 .onChange(of: layout.canExpand) { if !layout.canExpand { expanded = false } }
@@ -136,7 +137,6 @@ struct StationView: View {
                     .padding(.top, layout.expanded ? 52 : layout.folded ? 0 : 8)
             }
         }
-        .zIndex(1)
     }
 
     private func openService(_ service: ShipService) {
@@ -184,6 +184,97 @@ struct StationView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(PortPalette.deepSteel)
+    }
+}
+
+/// The four parts of a dock, each in one place in the view tree whichever
+/// way the window arranges them.
+enum StationPart: Int {
+    case berth, instruments, desk, keys
+}
+
+private struct StationPartKey: LayoutValueKey {
+    static let defaultValue = StationPart.desk
+}
+
+extension View {
+    /// Tags a part for ``StationArrangement`` and draws it in the order the
+    /// arrangement's stacks used: the desk under the berth's transient
+    /// notices beside it, over the gauge strip's below it.
+    func stationPart(_ part: StationPart, layout: StationLayout) -> some View {
+        let order: Double = switch part {
+        case .berth: layout.sideBySide ? 1 : 0
+        case .instruments: 2
+        case .desk: layout.sideBySide ? 0 : 3
+        case .keys: 4
+        }
+        return layoutValue(key: StationPartKey.self, value: part).zIndex(order)
+    }
+}
+
+/// Places the berth, gauge strip, desk and keys as two stacks did: in a
+/// wide split the desk shares the berth's row, otherwise it fills the
+/// height between the gauges and the keys. A layout rather than two stacks
+/// so the desk never moves in the tree, and a resize across
+/// ``StationLayout/sideBySide`` keeps its state and its open presentations.
+struct StationArrangement: Layout {
+    let layout: StationLayout
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = proposal.replacingUnspecifiedDimensions()
+        let frames = frames(subviews, in: size)
+        return CGSize(width: size.width, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(subviews, in: bounds.size)) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                          proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    /// Each subview's frame, in subview order, from the top left.
+    func frames(_ subviews: Subviews, in size: CGSize) -> [CGRect] {
+        let parts = subviews.map { $0[StationPartKey.self] }
+        let width = size.width
+        func strip(_ part: StationPart) -> CGFloat {
+            zip(subviews, parts).filter { $0.1 == part }
+                .map { $0.0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.reduce(0, +)
+        }
+        let below = strip(.instruments) + strip(.keys)
+        let berthHeight = layout.berthHeight
+        // Beside the berth the desk shares its row; below it the desk
+        // takes whatever height the berth and both strips leave.
+        let deskRoom = layout.sideBySide ? CGSize(width: max(0, width - layout.berthWidth), height: berthHeight) :
+            CGSize(width: width, height: max(0, size.height - berthHeight - below))
+        var frames = Array(repeating: CGRect.zero, count: subviews.count)
+        var y = berthHeight
+        // Stack order below the berth: the desk first when it sits there.
+        let order: [StationPart] = layout.sideBySide ? [.instruments, .keys] : [.instruments, .desk, .keys]
+        for (index, part) in parts.enumerated() {
+            switch part {
+            case .berth:
+                let fitted = subviews[index].sizeThatFits(ProposedViewSize(width: layout.berthWidth, height: berthHeight))
+                // A stack centers the berth's row; a split starts it at the leading edge.
+                let x = layout.sideBySide ? 0 : (width - fitted.width) / 2
+                frames[index] = CGRect(x: x, y: (berthHeight - fitted.height) / 2, width: fitted.width, height: fitted.height)
+            case .desk where layout.sideBySide:
+                let fitted = subviews[index].sizeThatFits(ProposedViewSize(deskRoom))
+                frames[index] = CGRect(x: layout.berthWidth, y: (berthHeight - fitted.height) / 2,
+                                       width: fitted.width, height: fitted.height)
+            default:
+                break
+            }
+        }
+        for part in order {
+            for index in parts.indices where parts[index] == part {
+                let room = part == .desk ? ProposedViewSize(deskRoom) : ProposedViewSize(width: width, height: nil)
+                let fitted = subviews[index].sizeThatFits(room)
+                frames[index] = CGRect(x: (width - fitted.width) / 2, y: y, width: fitted.width, height: fitted.height)
+                y += fitted.height
+            }
+        }
+        return frames
     }
 }
 

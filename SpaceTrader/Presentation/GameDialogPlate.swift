@@ -19,8 +19,8 @@ struct GamePresentationCard: View {
                 .frame(maxHeight: max(0, room.height - margin * 2))
         case .workspace(let workspace):
             GameWorkspacePlate(workspace: workspace, close: { answer({}) })
-                .frame(width: max(0, min(1_680, room.width - margin * 2)),
-                       height: max(0, min(1_120, room.height - margin * 2)))
+                .frame(width: max(0, min(workspace.maxSize.width, room.width - margin * 2)),
+                       height: max(0, min(workspace.maxSize.height, room.height - margin * 2)))
         }
     }
 
