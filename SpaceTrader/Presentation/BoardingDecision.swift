@@ -2,27 +2,161 @@ import GameContent
 import GameCore
 import SwiftUI
 
+/// What Add leads to, resolved once from the engine's own pure proposal,
+/// the same one Flight makes when the request arrives. The plate's plan
+/// line and its primary key both read this one value.
+enum BoardingOutlook: Equatable {
+    /// Add starts a plan with them.
+    case starts(route: [StationID])
+    /// Add puts them in the plan, as it is or with a route that carried no
+    /// work replaced (`replacing` names what goes).
+    case adds(route: [StationID], replacing: Replaced?)
+    /// Flight offers choices first; nothing changes until the captain picks.
+    case options(VoyageChoice.Kind, plan: [StationID], origin: StationID)
+    /// Flight shows why they can't join; nothing is added.
+    case refused(String)
+    /// They can't share the planned leg to their port as it stands.
+    case conflict(String)
+    /// Flight opens the plan as it is.
+    case unchanged
+
+    enum Replaced: Equatable {
+        case planFrom(StationID)
+        case stops([StationID])
+    }
+
+    /// What the outlook depends on. It is worked out again only when one of
+    /// these changes, never on every tick of the clock.
+    struct Inputs: Equatable {
+        let plan: VoyageDraft?
+        /// The boarded hull, with its free cargo and signed freight.
+        let ship: ShipState
+        let intent: CabinIntent
+        let hour: Int64
+        /// Why the planned leg to their port misses their shift. Its
+        /// departure moves with the clock while the plan waits: nil until it
+        /// crosses their shift, then a line that names it, which is cheap
+        /// to resolve.
+        let missedShift: String?
+
+        @MainActor init(dock: Dock, intent: CabinIntent) {
+            let plan = dock.store.voyageDraft
+            self.plan = plan
+            ship = dock.ship
+            self.intent = intent
+            hour = dock.state.currentTime.elapsedSeconds / 3_600
+            missedShift = Self.missedShift(dock: dock, plan: plan, intent: intent)
+        }
+
+        /// The same check Cabin makes, reading the review Flight shares only
+        /// when that leg leaves from here and can wait.
+        @MainActor private static func missedShift(dock: Dock, plan: VoyageDraft?, intent: CabinIntent) -> String? {
+            guard let plan, let cabin = intent.cabin, plan.origin == dock.port, let first = plan.first,
+                  first.port == intent.route, plan.timing != .now || first.waitSeconds != 0 else { return nil }
+            return VoyageProposer.shiftConflict(cabin, plan: plan, departs: dock.store.voyageReview()?.quote.stops.first?.leg?.departure,
+                                               boarding: intent.boardingTime)
+        }
+    }
+
+    @MainActor static func resolve(_ inputs: Inputs, dock: Dock) -> BoardingOutlook {
+        let intent = inputs.intent
+        // A missed shift: Flight can only keep the plan.
+        if let why = inputs.missedShift { return .refused(why) }
+        if let cabin = intent.cabin, let why = dock.cabinConflict(cabin, boarding: intent.boardingTime) { return .conflict(why) }
+        guard let proposer = VoyageProposer(state: dock.state, catalog: dock.catalog, planner: dock.store.transferPlanner) else {
+            return .unchanged
+        }
+        let draft = dock.store.voyageDraft
+        switch proposer.propose(intent.request, onto: draft) {
+        case .unchanged:
+            return .unchanged
+        case .applied(let itinerary):
+            guard let draft, !draft.stops.isEmpty else { return .starts(route: itinerary.ports) }
+            if draft.origin != itinerary.origin { return .adds(route: itinerary.ports, replacing: .planFrom(draft.origin)) }
+            let dropped = draft.ports.filter { !itinerary.ports.contains($0) }
+            return .adds(route: itinerary.ports, replacing: dropped.isEmpty ? nil : .stops(dropped))
+        case .choose(let choice):
+            // The proposer words a refusal as an answer; this is a preview.
+            let why = choice.reason?.replacingOccurrences(of: " Nothing was added.", with: "")
+            switch choice.kind {
+            case .refused: return .refused(why ?? "This plan can’t take them.")
+            case .conflict: return .conflict(why ?? "They can’t share the planned leg.")
+            default: break
+            }
+            return .options(choice.kind, plan: choice.current.itinerary.ports, origin: choice.current.origin)
+        }
+    }
+
+    /// The primary key: Add only when adding is what happens next. Before
+    /// the outlook is known it promises nothing.
+    static func key(_ outlook: BoardingOutlook?, cabin: CabinReservation) -> (title: String, help: String) {
+        switch outlook {
+        case .starts?, .adds?:
+            ("Add \(cabin.seatLabel) and review", "Adds them to the plan and opens Flight. Nobody boards until you depart.")
+        case .options?:
+            ("Review route options", "Opens Flight to choose how they fit. The plan stays as it is until you choose.")
+        case .conflict?:
+            ("Review conflict", "Opens Flight to keep the plan or replace its work with them.")
+        case .refused?:
+            ("Review conflict", "Opens Flight. They aren’t added.")
+        case .unchanged?:
+            ("Review in Flight", "Opens Flight. The plan stays as it is.")
+        case nil:
+            ("Review in Flight", "Opens Flight.")
+        }
+    }
+
+    /// The plan line.
+    func summary(to destination: StationID, catalog: GameCatalog) -> String {
+        func route(_ ports: [StationID]) -> String { ports.map(catalog.portName).joined(separator: " → ") }
+        let name = catalog.portName(destination)
+        switch self {
+        case .starts(let ports):
+            return "Starts a plan: \(route(ports))."
+        case .adds(let ports, nil):
+            return "Joins: \(route(ports))."
+        case .adds(let ports, .planFrom(let origin)?):
+            return "Replaces the plan from \(catalog.portName(origin)): \(route(ports))."
+        case .adds(let ports, .stops(let dropped)?):
+            return "Replaces the route to \(route(dropped)): \(route(ports))."
+        case .options(let kind, let plan, let origin):
+            switch kind {
+            case .stale: return "Saved plan starts at \(catalog.portName(origin)). Flight asks before replacing it."
+            case .sameStop: return "The leg to \(name) has other work. Flight asks before replacing it."
+            case .laterStop: return "\(name) is a later stop on \(route(plan)). Flight asks where they board."
+            case .destination: return "Plan flies \(route(plan)). Flight offers ways to add \(name)."
+            default: return "Plan flies \(route(plan)). Flight asks before changing it."
+            }
+        case .refused(let why):
+            return why
+        case .conflict:
+            return "Can’t share the planned leg to \(name)."
+        case .unchanged:
+            return "Plan stays as it is."
+        }
+    }
+}
+
 /// The gate's suggested parties as a boarding decision: who they are,
 /// where they go, what they pay, what it does to the plan and the terms.
 /// Read-only: the keys call the same `dock.plan` requests as before.
 @MainActor
 enum BoardingDecision {
-    static func dialog(dock: Dock, intent: CabinIntent) -> GameDialog {
+    /// `outlook` is nil only for the moment before it is first resolved;
+    /// the key then promises nothing.
+    static func dialog(dock: Dock, intent: CabinIntent, outlook: BoardingOutlook?) -> GameDialog {
         let catalog = dock.catalog
         let cabin = intent.cabin
-        let conflict = cabin.flatMap { dock.cabinConflict($0, boarding: intent.boardingTime) }
         let destination = catalog.portName(intent.route)
         var actions: [GameDialogAction] = []
         if let cabin {
-            actions.append(GameDialogAction(conflict == nil ? "Add \(cabin.seatLabel) and review" : "Review the conflict in Flight",
-                                            id: "cabin.prompt.add", role: .primary,
-                                            help: conflict == nil ? "Add them to the plan and open Flight. Nobody boards until you depart."
-                                                : "Open Flight. Nothing is added until you choose there.") {
+            let key = BoardingOutlook.key(outlook, cabin: cabin)
+            actions.append(GameDialogAction(key.title, id: "cabin.prompt.add", role: .primary, help: key.help) {
                 dock.plan(intent.request)
             })
         }
         actions.append(GameDialogAction("Review plan without them", id: "cabin.prompt.skip",
-                                        help: "Open Flight with the plan unchanged.") {
+                                        help: "Opens Flight with the plan as it is.") {
             dock.plan(PlannerIntent())
         })
         let reading = cabin.map { "Cabin \($0.seats)/\(dock.seats)" }
@@ -32,16 +166,18 @@ enum BoardingDecision {
                           cancel: GameDialogCancel("Cancel", id: "cabin.prompt.cancel"))
             .hero { RouteHero(dock: dock, destination: intent.route) }
             .emblem { if let cabin { BoardingPortraits(parties: cabin.parties) } }
-            .details { BoardingTerms(dock: dock, intent: intent, conflict: conflict) }
+            .details { BoardingTerms(intent: intent, outlook: outlook, catalog: catalog) }
     }
 
-    /// One line per party: name, trade, size and bags.
+    /// One line per party: trade, seats and bags, and the name when the
+    /// title doesn't already give it.
     static func parties(_ cabin: CabinReservation) -> String {
         cabin.parties.map { party in
             let role = PassengerProfile.all.first { $0.id == party.lead.id }?.role ?? party.lead.role
-            let size = party.seats == 1 ? "travelling alone" : "party of \(party.seats)"
-            let bags = party.baggage == 0 ? "carry-on only" : "bags take \(party.baggage) hold"
-            return "\(party.lead.name) · \(role) · \(size) · \(bags)"
+            let size = party.seats == 1 ? "alone" : "party of \(party.seats)"
+            let bags = party.baggage == 0 ? "carry-on" : "\(party.baggage) hold for bags"
+            let line = "\(role) · \(size) · \(bags)"
+            return cabin.parties.count == 1 ? line : "\(party.lead.name) · \(line)"
         }.joined(separator: "\n")
     }
 
@@ -56,48 +192,11 @@ enum BoardingDecision {
          cabin.bonus > 0 ? "+\(cabin.bonus.credits) if you land by \(GameTimeText.stamp(cabin.priorityBy))" : nil)
     }
 
-    /// What Add would do to the plan, from the same pure proposal Flight
-    /// makes when the request arrives. Nothing is sent or saved here.
-    static func impact(dock: Dock, intent: CabinIntent, conflict: String?) -> String {
-        let catalog = dock.catalog
-        let name = catalog.portName(intent.route)
-        func route(_ ports: [StationID]) -> String { ports.map(catalog.portName).joined(separator: " → ") }
-        if conflict != nil { return "Can’t join the planned leg to \(name) as it stands. Flight asks before changing any work." }
-        guard let proposer = VoyageProposer(state: dock.state, catalog: catalog, planner: dock.store.transferPlanner) else {
-            return "Flight shows the plan before anything changes."
-        }
-        let draft = dock.store.voyageDraft
-        switch proposer.propose(intent.request, onto: draft) {
-        case .unchanged:
-            return "Flight opens your plan unchanged."
-        case .applied(let itinerary):
-            guard let draft, !draft.stops.isEmpty else { return "Starts a plan: " + route(itinerary.ports) + "." }
-            // A route with no work is replaced, not extended.
-            let dropped = draft.ports.filter { !itinerary.ports.contains($0) }
-            if draft.origin != itinerary.origin {
-                return "Replaces your route from \(catalog.portName(draft.origin)): " + route(itinerary.ports) + "."
-            }
-            if !dropped.isEmpty {
-                return "Replaces your route to \(route(dropped.isEmpty ? draft.ports : dropped)): " + route(itinerary.ports) + "."
-            }
-            return "Joins your plan: " + route(itinerary.ports) + "."
-        case .choose(let choice):
-            let planned = route(choice.current.itinerary.ports)
-            switch choice.kind {
-            case .refused:
-                // The proposer words its refusal as an answer; this is a preview.
-                let why = (choice.reason ?? "this plan can’t take them.").replacingOccurrences(of: " Nothing was added.", with: "")
-                return "Flight won’t add them: " + why
-            case .stale:
-                return "Your saved plan leaves from \(catalog.portName(choice.current.origin)). Flight asks before replacing it."
-            case .sameStop:
-                return "Your leg to \(name) already carries other work. Flight asks before replacing it."
-            case .laterStop:
-                return "\(name) is a later stop on \(planned). Flight asks where they fit."
-            default:
-                return "Your plan flies \(planned). Flight asks before moving or dropping any work."
-            }
-        }
+    /// When they board, the last departure they'll wait for, and when the
+    /// fare is paid. A late landing pays nothing and costs nothing.
+    static func terms(_ cabin: CabinReservation, boarding: GameTime?) -> String {
+        let boards = boarding.map { "Boards at the next shift, \(GameTimeText.stamp($0))." } ?? "Boards when you depart."
+        return "\(boards) Leave by \(GameTimeText.stamp(cabin.closesAt)). Paid on landing by \(GameTimeText.stamp(cabin.dueAt)); later, they ride free."
     }
 }
 
@@ -175,24 +274,12 @@ private struct BoardingPortraits: View {
     }
 }
 
-/// Who, what it pays, what it does to the plan and the boarding terms.
+/// What it pays, what it does to the plan and the boarding terms.
 private struct BoardingTerms: View {
-    let dock: Dock
     let intent: CabinIntent
-    let conflict: String?
-    /// The plan line, worked out again only when its inputs change, not on
-    /// every tick of the clock.
-    @State private var impact: String?
+    let outlook: BoardingOutlook?
+    let catalog: GameCatalog
     @Environment(\.colorSchemeContrast) private var contrast
-
-    private struct ImpactInputs: Equatable {
-        let plan: VoyageDraft?
-        /// The boarded hull, with its free cargo and signed freight.
-        let ship: ShipState
-        let intent: CabinIntent
-        let conflict: String?
-        let hour: Int64
-    }
 
     var body: some View {
         let soft = contrast == .increased ? PortPalette.ink : PortPalette.secondaryInk
@@ -211,20 +298,20 @@ private struct BoardingTerms: View {
                         if let bonus = fare.bonus { Text(bonus).foregroundStyle(soft) }
                     }
                     row("Plan") {
-                        Text(impact ?? " ")
+                        Text(outlook?.summary(to: intent.route, catalog: catalog) ?? " ")
                             .foregroundStyle(PortPalette.ink)
                             .accessibilityIdentifier("cabin.prompt.impact")
                     }
                     row("Terms") {
-                        Text(terms(cabin)).foregroundStyle(PortPalette.ink)
+                        Text(BoardingDecision.terms(cabin, boarding: intent.boardingTime)).foregroundStyle(PortPalette.ink)
                     }
                 }
                 .font(.system(size: 13))
             }
-            if let conflict {
+            if case .conflict(let why) = outlook {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true)
-                    Text("Conflict · \(conflict) Nothing is added: Flight asks whether to keep the plan or replace its work.")
+                    Text("Conflict · \(why) Nothing is added: Flight asks whether to keep the plan or replace its work.")
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.system(size: 13, weight: .medium))
@@ -236,19 +323,6 @@ private struct BoardingTerms: View {
                 .accessibilityIdentifier("cabin.prompt.conflict")
             }
         }
-        .onChange(of: inputs, initial: true) {
-            impact = intent.cabin == nil ? nil : BoardingDecision.impact(dock: dock, intent: intent, conflict: conflict)
-        }
-    }
-
-    private var inputs: ImpactInputs {
-        ImpactInputs(plan: dock.store.voyageDraft, ship: dock.ship, intent: intent,
-                     conflict: conflict, hour: dock.state.currentTime.elapsedSeconds / 3_600)
-    }
-
-    private func terms(_ cabin: CabinReservation) -> String {
-        let boards = intent.boardingTime.map { "Boards at the next shift, \(GameTimeText.stamp($0))." } ?? "Boards when you depart."
-        return "Not in your plan yet. \(boards) Paid on landing by \(GameTimeText.stamp(cabin.dueAt)); later, the fare goes back to them at no cost to you."
     }
 
     private func row(_ label: String, @ViewBuilder _ value: () -> some View) -> some View {
