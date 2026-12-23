@@ -123,10 +123,10 @@ struct FlightCargoChoices: View {
                     Text(job.lane.name).font(.caption).foregroundStyle(PortPalette.secondaryInk)
                         .lineLimit(1).truncationMode(.tail)
                 }
-                if let quoted, let net = quoted.net, quoted.flies {
-                    Text("\(net.netText) leg net" + (quoted.floorShort ? " · sale below floor" : ""))
+                if let legNet = StopCopy.legNet(quoted) {
+                    Text(legNet.short)
                         .font(.system(.caption, design: .monospaced, weight: .bold))
-                        .foregroundStyle(quoted.floorShort ? PortPalette.warning : net.netColor)
+                        .foregroundStyle(legNet.line.tone.color)
                 } else {
                     Text("Unavailable").font(.caption).foregroundStyle(PortPalette.warning)
                 }
@@ -137,7 +137,7 @@ struct FlightCargoChoices: View {
             .overlay { RoundedRectangle(cornerRadius: 8).stroke(selected ? PortPalette.brass : PortPalette.seam) }
             .contentShape(Rectangle())
         }.buttonStyle(.console).accessibilityAddTraits(selected ? .isSelected : [])
-            .consoleHelp(quoted?.issue ?? "Quoted as this plan with this job on the first leg.")
+            .consoleHelp(quoted?.issue ?? StopCopy.legNet(quoted)?.note ?? "Quoted as this plan with this job on the first leg.")
     }
 }
 
@@ -149,8 +149,6 @@ struct FlightPartySummary: View {
     let planLeg: PlanLeg?
     /// A job flies on the same crossing.
     let withJob: Bool
-    /// The dock clock. Never stands in for an arrival the plan can't quote.
-    let now: GameTime
 
     var body: some View {
         // Only a quoted landing at the party's own port prices or times them.

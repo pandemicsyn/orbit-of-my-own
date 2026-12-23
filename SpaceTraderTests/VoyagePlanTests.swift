@@ -2050,6 +2050,74 @@ struct VoyagePlanTests {
 // MARK: Interrupted plans (roadmap P1 #5)
 
 extension VoyagePlanTests {
+    /// The same floor-only leg in the Cabin and Flight details: it flies,
+    /// so Rafi's fare and the job still read as scheduled, but the leg's
+    /// net counts a sale under the 250 cr minimum and claims nothing. With
+    /// no floor the same sale counts only as an estimate; selling nothing,
+    /// the net is scheduled pay alone.
+    @Test func aFloorShortLegClaimsNoNetAndASaleOnlyAsAnEstimate() throws {
+        let store = try career()
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        let rafi = try party(store, to: vesta, named: "Rafi Haddad")
+        try #require(store.editVoyage { try $0.updateFirst {
+            $0.cabin = rafi
+            $0.burn = .express
+            $0.minimumSpotProceeds = 250
+            $0.response = .flexible(days: 1)
+        } }.wasAccepted)
+        // With PLAN_SNAPSHOTS set, the Cabin and Flight job details as drawn.
+        func shoot(_ name: String) throws {
+            guard ProcessInfo.processInfo.environment["PLAN_SNAPSHOTS"] != nil else { return }
+            let directory = FileManager.default.temporaryDirectory.appending(path: "PlanSnapshots", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let draft = try #require(store.voyageDraft)
+            let leg = store.forecasts.firstLeg(of: draft.itinerary)
+            let quotes = store.transferPlanner.routes(from: store.state, to: vesta, catalog: store.catalog, windows: false)
+            try snapshot(CabinFlightPanel(store: store, booking: rafi, departure: leg?.departure, quotes: quotes,
+                                          leg: { burn in store.forecasts.firstLeg(of: draft.itinerary) { $0.burn = burn } },
+                                          burn: .constant(draft.first?.burn ?? .economy), preview: .constant(nil), review: nil, edit: {})
+                            .frame(height: 900),
+                         width: 400, to: directory.appending(path: "cabin-\(name)-400.png"))
+            try snapshot(FlightCargoChoices(store: store, draft: draft, ship: store.state.player.boardedShip, destination: vesta,
+                                            offer: draft.first?.offer, goods: draft.goods, planLeg: leg,
+                                            pick: { _, _ in }, removePurchase: { _ in }),
+                         width: 400, to: directory.appending(path: "flight-job-\(name)-400.png"))
+        }
+        let first = try #require(store.voyageReview()?.quote.stops.first)
+        try #require(first.onlySaleFloorFails && first.projection != nil)
+        try shoot("floor")
+        let short = PlanLeg(first)
+        #expect(short.flies && short.floorShort && short.spot > 0 && short.net != nil)
+        #expect(StopCopy.legNet(short) == .belowFloor)
+        #expect(StopCopy.legNet(short)?.net == nil)
+        #expect(StopCopy.legNet(short)?.line.value == "needs review")
+        #expect(StopCopy.legNet(short)?.short.contains("below floor") == true)
+        // The scheduled pay still reads: the fares at Rafi's landing.
+        let at = try #require(StopCopy.landing(short, preview: nil, for: rafi))
+        #expect(at.quoted && StopCopy.quotedFares(short, landing: at) == short.fares && short.fares > 0)
+
+        // A 0 cr floor: the same sale is an estimate the net is conditional on.
+        try #require(store.editVoyage { try $0.updateFirst { $0.minimumSpotProceeds = 0 } }.wasAccepted)
+        let sold = PlanLeg(try #require(store.voyageReview()?.quote.stops.first))
+        let net = try #require(sold.net)
+        try #require(sold.flies && !sold.floorShort && sold.spot > 0)
+        try shoot("ifsold")
+        #expect(StopCopy.legNet(sold) == .ifSold(net: net, rate: sold.ratePerDay, spot: sold.spot))
+        #expect(StopCopy.legNet(sold)?.line.label.hasPrefix("Est. leg net if sold") == true)
+        #expect(StopCopy.legNet(sold)?.note?.contains(sold.spot.credits) == true)
+
+        // Selling nothing: the net is scheduled pay alone and says so plainly.
+        try #require(store.editVoyage { try $0.updateFirst { $0.sell(CargoDisposal(), floor: 0) } }.wasAccepted)
+        let kept = PlanLeg(try #require(store.voyageReview()?.quote.stops.first))
+        try #require(kept.flies && kept.spot == 0)
+        #expect(StopCopy.legNet(kept) == .scheduled(net: try #require(kept.net), rate: kept.ratePerDay))
+        #expect(StopCopy.legNet(kept)?.note == nil && StopCopy.legNet(kept)?.line.label.hasPrefix("Leg net") == true)
+
+        // A leg that can't fly claims no net at all.
+        #expect(StopCopy.legNet(nil) == nil)
+    }
+
     /// Ceres, world 31, Own Name: the Quiet coolant water and Rafi on
     /// Express, the machinery kept as spare. Sell spare on arrival for at
     /// least 250 cr and retry for 1 day, against today's lower bid. Orders
@@ -3114,9 +3182,9 @@ extension VoyagePlanTests {
                      to: directory.appending(path: "limits-flying-400.png"))
         if let nell = review.draft.first?.cabin {
             let leg = store.forecasts.firstLeg(of: review.draft.itinerary)
-            try snapshot(FlightPartySummary(cabin: nell, planLeg: leg, withJob: true, now: store.state.currentTime), width: 400,
+            try snapshot(FlightPartySummary(cabin: nell, planLeg: leg, withJob: true), width: 400,
                          to: directory.appending(path: "party-quoted-400.png"))
-            try snapshot(FlightPartySummary(cabin: nell, planLeg: nil, withJob: true, now: store.state.currentTime), width: 400,
+            try snapshot(FlightPartySummary(cabin: nell, planLeg: nil, withJob: true), width: 400,
                          to: directory.appending(path: "party-unquoted-400.png"))
             let quotes = store.transferPlanner.routes(from: store.state, to: mars, catalog: store.catalog, windows: false)
             for (name, legs) in [("quoted", true), ("preview", false)] {
