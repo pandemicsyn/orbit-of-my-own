@@ -53,7 +53,7 @@ struct VoyagePlanPanel: View {
     private var catalog: GameCatalog { store.catalog }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 7 : 9) {
+        VStack(alignment: .leading, spacing: compact ? 8 : 10) {
             header
             if review.elsewhere {
                 StalePlanNotice(store: store, review: review)
@@ -64,34 +64,24 @@ struct VoyagePlanPanel: View {
                 StoppedPlanBanner(held: held, catalog: catalog)
             }
             SignedCargoList(store: store, review: review)
-            ForEach(Array(draft.stops.enumerated()), id: \.element.key) { index, stop in
-                if index > 0 || review.locked == 0 {
-                    InsertStopButton(store: store, draft: draft, index: index, locked: index < review.locked) { port in
-                        apply("Insert \(catalog.portName(port))", { try $0.insertStop(port, before: index, store.state, catalog) })
-                    }
-                }
-                ItineraryStopCard(store: store, review: review, index: index, open: $open,
-                                  move: { target in move(stop.key, to: target) },
-                                  remove: { remove(stop.key) },
-                                  report: { notice = $0 })
-            }
-            if !draft.stops.isEmpty {
-                ExtendRouteButton(store: store, draft: draft) { port in
-                    apply("Extend to \(catalog.portName(port))", { try $0.extend(port); return RouteEdit() })
-                }
-            }
+            route
             PlanIssues(store: store, review: review)
             if let notice {
                 Label(notice, systemImage: "info.circle")
-                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("plan.notice")
             }
         }
-        .padding(compact ? 9 : 11)
-        .background(PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 8))
+        .padding(compact ? 10 : 12)
+        .background {
+            ClippedPlate(cut: 8).fill(LinearGradient(colors: [PortPalette.instrument, PortPalette.deepSteel],
+                                                     startPoint: .top, endPoint: .bottom))
+                .accessibilityHidden(true)
+        }
         .overlay {
-            RoundedRectangle(cornerRadius: 8).stroke(review.attention ? PortPalette.warning.opacity(0.6) : PortPalette.seam)
+            ClippedPlate(cut: 8).stroke(review.attention ? PortPalette.warning.opacity(0.6) : PortPalette.seam)
+                .allowsHitTesting(false).accessibilityHidden(true)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("plan.panel")
@@ -107,20 +97,56 @@ struct VoyagePlanPanel: View {
         }
     }
 
+    /// The port the plan leaves from, each stop on the rail in order, and
+    /// between them the native menus that insert or extend.
+    @ViewBuilder private var route: some View {
+        if !draft.stops.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                // Inserting before the first stop sits on the origin's line.
+                RouteOrigin(port: draft.origin, leg: RouteLeg(0, review), catalog: catalog) {
+                    if review.locked == 0 { insert(0) }
+                }
+                ForEach(Array(draft.stops.enumerated()), id: \.element.key) { index, stop in
+                    if index > 0 {
+                        insert(index).railRow(RouteLeg(index, review))
+                    }
+                    ItineraryStopCard(store: store, review: review, index: index, open: $open,
+                                      move: { target in move(stop.key, to: target) },
+                                      remove: { remove(stop.key) },
+                                      report: { notice = $0 })
+                }
+                ExtendRouteButton(store: store, draft: draft) { port in
+                    apply("Extend to \(catalog.portName(port))", { try $0.extend(port); return RouteEdit() })
+                }
+                .railRow(.open, ends: true)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("plan.route")
+        }
+    }
+
+    private func insert(_ index: Int) -> some View {
+        InsertStopButton(store: store, draft: draft, index: index, locked: index < review.locked) { port in
+            apply("Insert \(catalog.portName(port))", { try $0.insertStop(port, before: index, store.state, catalog) })
+        }
+    }
+
     private var header: some View {
-        HStack(spacing: 6) {
-            InstrumentLabel("Voyage plan", tone: PortPalette.keyLight)
-            Text(standing)
-                .font(.caption2).foregroundStyle(PortPalette.secondaryInk)
-                .lineLimit(1).minimumScaleFactor(0.75)
-                .consoleHelp("Nothing new is signed, boarded or bought until its leg departs. Freight already signed stays protected.")
-                .accessibilityIdentifier("plan.standing")
-            Spacer(minLength: 4)
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                InstrumentLabel("Voyage plan", tone: PortPalette.keyLight)
+                Text(standing)
+                    .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    .consoleHelp("Nothing new is signed, boarded or bought until its leg departs. Freight already signed stays protected.")
+                    .accessibilityIdentifier("plan.standing")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if !review.elsewhere {
                 PlanSuggestionMenu(store: store, title: "Suggest")
             }
             if review.locked == 0, !draft.stops.isEmpty {
-                Button("Clear") {
+                Button {
                     var cleared = draft
                     cleared.itinerary = VoyageItinerary(origin: draft.origin)
                     var names = draft.stops.flatMap { draft.workNames(on: $0.key, catalog) }
@@ -131,9 +157,12 @@ struct VoyagePlanPanel: View {
                         detail: (names.isEmpty ? "The route goes. " : "Removes " + names.joined(separator: "; ") + ". ")
                             + "Cargo aboard stays aboard and signed freight stays signed.",
                         draft: cleared)
+                } label: {
+                    Text("Clear").font(.system(size: 13, weight: .semibold)).foregroundStyle(PortPalette.secondaryInk)
                 }
-                .buttonStyle(.console).font(.caption.bold()).foregroundStyle(PortPalette.secondaryInk)
+                .planKey(height: 28)
                 .accessibilityIdentifier("plan.clear")
+                .help("Remove every stop from the plan. You see everything it takes with it before anything changes.")
             }
         }
     }
@@ -253,7 +282,7 @@ private struct SignedCargoList: View {
         let ship = review.draft.ship
         let signed = store.state.consignments.filter { $0.ship == ship }
         if !signed.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 ForEach(signed) { item in row(item) }
             }
             .confirmationDialog("Release \(releasing?.offer.lane.name ?? "")?", isPresented: Binding(
@@ -275,22 +304,30 @@ private struct SignedCargoList: View {
         let commitment = review.quote.commitments.first { $0.offer.id == item.offer.id }
         let docked = !store.state.isTravelling && store.state.orders.active == nil
             && store.state.position(of: item.ship)?.station != nil
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Image(systemName: "lock.fill").font(.caption).foregroundStyle(PortPalette.keyLight)
-                Text("\(item.offer.quantity) × \(catalog.good(item.offer.commodity))").font(.callout.bold()).fixedSize()
-                Text("SIGNED").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(PortPalette.keyLight)
-                Spacer(minLength: 2)
-                Text("to \(catalog.portName(item.destination))").font(.caption).foregroundStyle(PortPalette.secondaryInk)
+        return ManifestLine {
+            ManifestIcon(item: item.offer.commodity, mark: "lock.fill", tone: PortPalette.keyLight)
+        } content: {
+            ManifestHeadline {
+                ManifestTitle("\(item.offer.quantity) × \(catalog.good(item.offer.commodity))")
+            } tag: {
+                Text("SIGNED").font(.system(size: 10, weight: .bold, design: .monospaced)).tracking(0.6)
+                    .foregroundStyle(PortPalette.keyLight)
+            } figure: {
+                Text("to \(catalog.portName(item.destination))").font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(PortPalette.ink.opacity(0.86))
             }
             Text("\(item.offer.lane.name) · protected through to \(catalog.portName(item.destination)) · due \(GameTimeText.day(item.dueAt))")
-                .font(.caption).foregroundStyle(PortPalette.secondaryInk).lineLimit(2)
+                .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk).lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
             if let issue = commitment?.issue {
-                Text(issue.message).font(.caption).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
+                Text(issue.message).font(.system(size: 12)).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
                 if docked {
-                    Button("Release at berth…") { releasing = item }
-                        .buttonStyle(.console).font(.caption.bold()).foregroundStyle(PortPalette.warning)
-                        .accessibilityIdentifier("plan.signed.\(item.id.rawValue).release")
+                    Button { releasing = item } label: {
+                        Text("Release at berth…").font(.system(size: 13, weight: .semibold)).foregroundStyle(PortPalette.warning)
+                    }
+                    .planKey(height: 28)
+                    .accessibilityIdentifier("plan.signed.\(item.id.rawValue).release")
+                    .help("Give up this signed job here. You confirm first; the goods stay aboard as your own cargo.")
                 }
             }
         }
@@ -311,7 +348,7 @@ private struct PlanIssues: View {
             .filter { !shown.contains($0) }
         ForEach(Array(Set(lines)).sorted(), id: \.self) { line in
             Label(line, systemImage: "exclamationmark.triangle.fill")
-                .font(.caption).foregroundStyle(PortPalette.warning)
+                .font(.system(size: 12)).foregroundStyle(PortPalette.warning)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -336,10 +373,8 @@ private struct InsertStopButton: View {
             }
         } label: {
             Label("Insert a stop before \(store.catalog.portName(after))", systemImage: "plus.circle")
-                .font(.caption).frame(minHeight: 24)
         }
-        .menuStyle(.borderlessButton).fixedSize()
-        .foregroundStyle(PortPalette.secondaryInk)
+        .planMenuFace(tone: PortPalette.secondaryInk)
         .disabled(locked || draft.stops.count >= VoyageItinerary.maximumStops)
         .accessibilityIdentifier("plan.insert.\(ordinal)")
         .help("Add an empty stop before \(store.catalog.portName(after)). Its deliveries still reach \(store.catalog.portName(after)). The new stop has no work until you add some.")
@@ -361,13 +396,165 @@ private struct ExtendRouteButton: View {
             }
         } label: {
             Label("Continue after \(store.catalog.portName(last))", systemImage: "arrow.forward.circle")
-                .font(.caption).frame(minHeight: 24)
         }
-        .menuStyle(.borderlessButton).fixedSize()
-        .foregroundStyle(PortPalette.brass)
+        .planMenuFace(tone: PortPalette.brass)
         .disabled(draft.stops.count >= VoyageItinerary.maximumStops)
         .accessibilityIdentifier("plan.extend")
         .help("Add an empty stop after \(store.catalog.portName(last)), beyond every delivery on the plan.")
+    }
+}
+
+// MARK: - Route rail
+
+/// The state of one leg on the rail: approved or flying, the next leg to
+/// fly, a later planned leg, or room to extend.
+enum RouteLeg: Equatable {
+    case approved, next, planned, open
+
+    init(_ index: Int, _ review: VoyageReview) {
+        self = index < review.locked ? .approved : index == 0 ? .next : .planned
+    }
+
+    var tone: Color {
+        switch self {
+        case .approved: PortPalette.keyLight
+        case .next: PortPalette.brass
+        case .planned: PortPalette.instrumentBlue
+        case .open: PortPalette.secondaryInk
+        }
+    }
+
+    /// Committed legs are solid; anything still a plan is dashed.
+    var dashed: Bool { self == .planned || self == .open }
+}
+
+/// The line joining consecutive stops, drawn behind a row's gutter. A
+/// node sits on it at `node` points from the top.
+struct RouteRail: View {
+    var above: RouteLeg?
+    var below: RouteLeg?
+    var node: CGFloat
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    static let gutter: CGFloat = 34
+    static let spacing: CGFloat = 9
+
+    var body: some View {
+        VStack(spacing: 0) {
+            segment(above).frame(height: node)
+            segment(below).frame(maxHeight: .infinity)
+        }
+        .frame(width: Self.gutter)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func segment(_ leg: RouteLeg?) -> some View {
+        if let leg {
+            let firm = contrast == .increased
+            RailStroke()
+                .stroke(leg == .open ? leg.tone.opacity(firm ? 0.8 : 0.45) : leg.tone.opacity(leg == .planned && !firm ? 0.7 : 1),
+                        style: StrokeStyle(lineWidth: firm ? 3 : 2, lineCap: .butt, dash: leg.dashed ? [4, 3] : []))
+        } else {
+            Color.clear
+        }
+    }
+}
+
+private struct RailStroke: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        return path
+    }
+}
+
+extension View {
+    /// A row between stops: the rail runs through its gutter.
+    func railRow(_ leg: RouteLeg, ends: Bool = false) -> some View {
+        padding(.leading, RouteRail.gutter + RouteRail.spacing)
+            .padding(.vertical, 3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(alignment: .topLeading) {
+                RouteRail(above: leg, below: ends ? nil : leg, node: 14)
+            }
+    }
+}
+
+/// The planet a stop reaches, with its place in the route.
+struct StopBadge: View {
+    let port: StationID
+    let ordinal: Int
+    let leg: RouteLeg
+    let catalog: GameCatalog
+    static let side: CGFloat = 32
+
+    var body: some View {
+        let lit = leg == .approved || leg == .next
+        ZStack {
+            Circle().fill(PortPalette.deepSteel)
+            WorldBadge(port: port, catalog: catalog, size: Self.side - 6)
+            Circle().stroke(leg.tone.opacity(lit ? 1 : 0.7), lineWidth: lit ? 2 : 1.5)
+        }
+        .frame(width: Self.side, height: Self.side)
+        .overlay(alignment: .bottomTrailing) {
+            Text("\(ordinal)")
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .foregroundStyle(lit ? PortPalette.actionInk : PortPalette.ink)
+                .frame(minWidth: 17, minHeight: 17)
+                .background(lit ? leg.tone : PortPalette.keyBase, in: Circle())
+                .overlay(Circle().stroke(PortPalette.deepSteel, lineWidth: 1.5))
+                .offset(x: 4, y: 4)
+                .accessibilityLabel("Stop \(ordinal)")
+        }
+        .frame(width: RouteRail.gutter)
+    }
+}
+
+/// Where the route starts: the berth the first leg leaves, and beside it,
+/// when the column allows, the menu that inserts a stop before the first.
+private struct RouteOrigin<Accessory: View>: View {
+    let port: StationID
+    let leg: RouteLeg
+    let catalog: GameCatalog
+    @ViewBuilder let accessory: () -> Accessory
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: RouteRail.spacing) {
+                label.fixedSize()
+                Spacer(minLength: 6)
+                accessory()
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                label
+                accessory().padding(.leading, RouteRail.gutter + RouteRail.spacing)
+            }
+        }
+        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .topLeading) { RouteRail(above: nil, below: leg, node: 14) }
+    }
+
+    private var label: some View {
+        HStack(alignment: .center, spacing: RouteRail.spacing) {
+            ZStack {
+                Circle().fill(PortPalette.deepSteel)
+                WorldBadge(port: port, catalog: catalog, size: 18)
+                Circle().stroke(PortPalette.seam, lineWidth: 1.5)
+            }
+            .frame(width: 22, height: 22)
+            .frame(width: RouteRail.gutter)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                InstrumentLabel("From")
+                Text(catalog.portName(port)).font(.system(size: 14, weight: .semibold)).foregroundStyle(PortPalette.ink)
+                    .lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("From \(catalog.portName(port))")
+        .accessibilityIdentifier("plan.origin")
     }
 }
 

@@ -21,9 +21,6 @@ struct StopSale: View {
     private var catalog: GameCatalog { store.catalog }
     private var quoted: ItineraryQuote.Stop? { review.quote.stops[safe: index] }
 
-    /// Bumped when a choice is refused, so the segmented control redraws
-    /// on the saved decision instead of keeping the refused segment lit.
-    @State private var resync = 0
     @State private var refusal: String?
 
     private var mode: Mode { StopSaleModel.mode(stop) }
@@ -36,52 +33,53 @@ struct StopSale: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Picker("Cargo at \(catalog.portName(stop.port))", selection: Binding(get: { mode }, set: { choose($0) })) {
-                Text("Keep all").tag(Mode.keep)
-                Text("Sell chosen").tag(Mode.chosen)
-                Text("Sell all free").tag(Mode.all)
-            }
-            .pickerStyle(.segmented)
-            .font(.caption)
-            .id(resync)
-            .accessibilityIdentifier("\(id).sale")
-            .consoleHelp("Keep all sells nothing here. Sell chosen offers only the quantities you set. Sell all free offers every unit no job needs, as quoted now. Signed freight is never sold.")
+        VStack(alignment: .leading, spacing: 6) {
+            // The lit segment is always read from the saved decision, so a
+            // refused choice never stays lit.
+            Selector("Cargo at \(catalog.portName(stop.port))", choices: [Mode.keep, .chosen, .all],
+                     selection: Binding(get: { mode }, set: { choose($0) }),
+                     key: { "\(id).sale.\(StopSaleModel.key($0))" }) { StopSaleModel.title($0) }
+                .accessibilityIdentifier("\(id).sale")
+                .consoleHelp("Keep all sells nothing here. Sell chosen offers only the quantities you set. Sell all free offers every unit no job needs, as quoted now. Signed freight is never sold.")
             if case .sellUnits(let units) = stop.disposition {
                 ForEach(goods, id: \.item) { good in
                     let chosen = units[good.item]
                     // The range reaches a stale request so it can be lowered;
                     // the label always says what is really free.
-                    Stepper(StopSaleModel.label(good, chosen: chosen, catalog), value: Binding(
-                        get: { chosen },
-                        set: { value in sell(units.setting(good.item, to: min(good.range, max(0, value)))) }), in: 0...max(good.range, 0))
-                        .font(.caption)
-                        .accessibilityIdentifier("\(id).sale.\(good.item.rawValue)")
+                    HStack(alignment: .center, spacing: 8) {
+                        CommodityIcon(id: good.item, size: 24)
+                        ConsoleStepper(StopSaleModel.name(good, catalog), detail: StopSaleModel.detail(good, chosen: chosen),
+                                       value: Binding(get: { chosen },
+                                                      set: { value in sell(units.setting(good.item, to: min(good.range, max(0, value)))) }),
+                                       in: 0...max(good.range, 0))
+                            .accessibilityIdentifier("\(id).sale.\(good.item.rawValue)")
+                    }
+                    .help(StopSaleModel.label(good, chosen: chosen, catalog))
                 }
                 let short = units.lines.filter { sold[$0.item, default: 0] < $0.quantity }
                 if quoted?.projection != nil, !short.isEmpty {
                     Text(short.map { "The buyer here takes \(sold[$0.item, default: 0]) of \($0.quantity) × \(catalog.good($0.item).lowercased())" }
                         .joined(separator: "; ") + ". The rest stays aboard.")
-                        .font(.caption).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 12)).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("\(id).sale.short")
                 }
             }
             if mode != .keep, goods.isEmpty {
                 Text(quoted?.projection == nil ? "Fix this stop to see the goods it can sell." : "No free cargo is projected aboard here.")
-                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
             }
             if let refusal {
-                Text(refusal).font(.caption).foregroundStyle(PortPalette.warning)
+                Text(refusal).font(.system(size: 12)).foregroundStyle(PortPalette.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("\(id).sale.refused")
             }
             if let floor = stop.minimumSpotProceeds {
-                Stepper("Only for at least \(floor.credits)", value: Binding(
-                    get: { floor }, set: { value in edit { $0.minimumSpotProceeds = max(0, value) } }), in: 0...10_000_000, step: 50)
-                    .font(.caption).accessibilityIdentifier("\(id).saleFloor")
+                ConsoleStepper("Only for at least", value: Binding(
+                    get: { floor }, set: { value in edit { $0.minimumSpotProceeds = max(0, value) } }), in: 0...10_000_000, step: 50) { $0.credits }
+                    .accessibilityIdentifier("\(id).saleFloor")
                 if let limits = quoted?.limits {
                     Text("Quoted \(limits.spotProceeds.credits) for these units now")
-                        .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                        .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk)
                         .accessibilityIdentifier("\(id).saleQuote")
                 }
             }
@@ -99,7 +97,6 @@ struct StopSale: View {
             case .success(let units): sell(units)
             case .failure(let why):
                 refusal = why.message
-                resync += 1
             }
         }
     }
@@ -111,15 +108,12 @@ struct StopSale: View {
         let result = store.editVoyage(from: draft) { draft in
             try draft.authorizeSale(key, units: units) { forecasts.itinerary($0) }
         }
-        if result.refusal != nil { resync += 1 }
         report(result.refusal)
     }
 
     private func edit(_ change: @escaping (inout ItineraryStop) -> Void) {
         let key = stop.key
-        let refusal = store.editVoyage(from: draft) { try $0.update(key, change) }.refusal
-        if refusal != nil { resync += 1 }
-        report(refusal)
+        report(store.editVoyage(from: draft) { try $0.update(key, change) }.refusal)
     }
 }
 
@@ -160,6 +154,33 @@ enum StopSaleModel {
         let known = quoted?.projection != nil
         return items.sorted { $0.rawValue < $1.rawValue }
             .map { Row(item: $0, free: free[$0, default: 0], chosen: chosen[$0, default: 0], known: known) }
+    }
+
+    /// The segment's words.
+    static func title(_ mode: StopSale.Mode) -> String {
+        switch mode {
+        case .keep: "Keep all"
+        case .chosen: "Sell chosen"
+        case .all: "Sell all free"
+        }
+    }
+
+    /// The segment's identifier suffix.
+    static func key(_ mode: StopSale.Mode) -> String {
+        switch mode {
+        case .keep: "keep"
+        case .chosen: "chosen"
+        case .all: "all"
+        }
+    }
+
+    /// A chosen-units stepper's caption: the good, and beneath it what is
+    /// really free, never the request.
+    static func name(_ row: Row, _ catalog: GameCatalog) -> String { "Sell \(catalog.good(row.item).lowercased())" }
+
+    static func detail(_ row: Row, chosen: Int) -> String {
+        guard row.known else { return "Free units show once this stop can be quoted" }
+        return chosen > row.free ? "Only \(row.free) free" : "\(row.free) free"
     }
 
     static func label(_ row: Row, chosen: Int, _ catalog: GameCatalog) -> String {
