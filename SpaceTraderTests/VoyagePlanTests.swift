@@ -2869,6 +2869,30 @@ extension VoyagePlanTests {
         #expect(StopCopy.tier(offer, at: nil) == .unpaid)
     }
 
+    /// The water's own lane has separate cutoffs: landing by priority, the
+    /// early bonus is only a fallback. A customer lane sharing one cutoff
+    /// for both shows a single bonus, never one "if priority slips".
+    @Test func anEarlyBonusShowsOnlyAsItsOwnTier() throws {
+        let store = try career()
+        let water = try coolant(store).offer
+        try #require(water.earlyBy > water.priorityBy && water.lane.earlyBonus > 0)
+        let byPriority = StopCopy.freightWindows(water, eta: water.priorityBy)
+        #expect(byPriority.map(\.kind) == [.owed, .bonus, .fallback])
+        #expect(byPriority.last?.label == "Freight early bonus \(water.lane.earlyBonus.credits) if priority slips")
+        let byEarly = StopCopy.freightWindows(water, eta: water.earlyBy)
+        #expect(byEarly.map(\.kind) == [.owed, .bonus, .bonus])
+        #expect(StopCopy.reading(byEarly[1].margin, .bonus)?.tone == .quiet && StopCopy.reading(byEarly[2].margin, .bonus)?.tone == .cutoff)
+        #expect(StopCopy.freightWindows(water, eta: nil).allSatisfy { $0.margin == nil })
+
+        let shared = try #require(store.state.board.offers.first { $0.earlyBy == $0.priorityBy && $0.lane.earlyBonus > 0 },
+                                  "a customer lane on the board shares its cutoffs")
+        for eta in [shared.priorityBy, GameTime(elapsedSeconds: shared.priorityBy.elapsedSeconds + 3_600)] {
+            let windows = StopCopy.freightWindows(shared, eta: eta)
+            #expect(windows.map(\.kind) == [.owed, .bonus], "\(windows)")
+            #expect(!windows.contains { $0.label.hasPrefix("Freight early bonus") })
+        }
+    }
+
     /// Nell on the dot: the bonus still pays and the price says where the
     /// rest came from. Past her connection the fare is returned: late.
     @Test func aPassengerBonusOnTheDotPaysAndAMissedConnectionIsLate() throws {
@@ -2904,7 +2928,10 @@ extension VoyagePlanTests {
         #expect(StopCopy.boarded(nell, on: flight))
         #expect(StopCopy.jobDetail(planned, blocked: false, signed: true, catalog) == "\(planned.lane.name) · signed at Ceres")
         #expect(StopCopy.partyDetail(nell, blocked: false, boarded: true, leavesHere: true, catalog) == "Boarded at Ceres · \(nell.baggageLabel)")
-        #expect(StopCopy.flown(flight, catalog) == [flight.burnProfile.rawValue.capitalized, "left Ceres " + GameTimeText.stamp(flight.departedAt)])
+        #expect(StopCopy.flown(flight, planned: mars, catalog) == ["Economy", "left Ceres " + GameTimeText.stamp(flight.departedAt)])
+        #expect(StopCopy.flown(flight, planned: vesta, catalog).last == "bound for Mars instead")
+        // In the air the quote has no berth: a calm note, not a fault.
+        #expect(review.quote.stops.first?.issue?.reason == .wrongStation && RouteLeg(0, review) == .approved)
 
         // The same leg flown without the contract or the party aboard.
         var empty = flight

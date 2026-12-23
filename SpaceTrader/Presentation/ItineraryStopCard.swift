@@ -25,15 +25,20 @@ struct ItineraryStopCard: View {
     private var id: String { "plan.stop.\(ordinal)" }
     private var name: String { catalog.portName(stop.port) }
     private var leg: RouteLeg { RouteLeg(index, review) }
-    /// The leg the ship is flying now: its work is aboard.
+    /// The flight that launched this leg, now in the air: to this port, or
+    /// to the approved backup's when it diverted. What it carries decides
+    /// what the stop says.
     private var flying: ActiveJourney? {
         guard locked, index == 0, let journey = store.state.activeJourney, journey.ship == draft.ship,
-              journey.destination == stop.port else { return nil }
+              journey.origin == draft.origin else { return nil }
         return journey
     }
-    /// The flight's own arrival while it is in the air, else the quote's.
-    /// Only the quoted arrival prices passengers; this one only labels.
-    private var arrival: GameTime? { flying?.arrivesAt ?? quote?.arrival }
+    /// The flight's own arrival while it is in the air to this port, else
+    /// the quote's. Only the quoted arrival prices passengers; this only labels.
+    private var arrival: GameTime? {
+        if let flying, flying.destination == stop.port { return flying.arrivesAt }
+        return quote?.arrival
+    }
 
     var body: some View {
         // The party leaving here is the one this stop's leg boards: one
@@ -65,7 +70,13 @@ struct ItineraryStopCard: View {
                         .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("\(id).saleSummary")
                 }
-                if let issue = review.stopIssue(index, catalog) {
+                if flying != nil, quote?.issue?.reason == .wrongStation {
+                    // Not a fault: in the air there is no berth to quote from.
+                    Label(StopCopy.unquotedInFlight, systemImage: "clock")
+                        .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("\(id).issue")
+                } else if let issue = review.stopIssue(index, catalog) {
                     warning(issue).accessibilityIdentifier(quote?.issue != nil ? "\(id).issue" : "\(id).limits")
                 }
                 ForEach(review.breaks.filter { $0.key == stop.key }, id: \.self) { problem in warning(problem.message) }
@@ -253,7 +264,7 @@ struct ItineraryStopCard: View {
         var parts: [String] = [stop.burn.rawValue.capitalized]
         if let flying {
             // The leg has left: what it actually flies, not what it was to do.
-            parts = StopCopy.flown(flying, catalog)
+            parts = StopCopy.flown(flying, planned: stop.port, catalog)
         } else if stop.waitSeconds > 0 {
             parts.append("waits \(GameTimeText.interval(stop.waitSeconds)) at \(catalog.portName(draft.itinerary.ports[index]))")
         }
@@ -280,7 +291,7 @@ struct ItineraryStopCard: View {
             ManifestIcon(item: buy.item, mark: "cart.fill", tone: flying != nil ? PortPalette.secondaryInk : PortPalette.instrumentBlue)
         } content: {
             ManifestHeadline {
-                ManifestTitle((flying != nil ? "Buy at departure: " : "To buy ") + "\(buy.quantity) × \(catalog.good(buy.item))")
+                ManifestTitle((flying != nil ? "Departure buy of " : "To buy ") + "\(buy.quantity) × \(catalog.good(buy.item))")
             } figure: {
                 if let price { Money("≈" + price.total.credits, tone: PortPalette.ink) }
             }
@@ -350,11 +361,6 @@ struct MarginRow: View {
     let label: String
     let margin: Int64?
     var kind: StopCopy.Window.Kind = .owed
-
-    init(label: String, margin: Int64?) {
-        self.label = label
-        self.margin = margin
-    }
 
     init(window: StopCopy.Window) {
         label = window.label
@@ -1026,15 +1032,27 @@ enum StopCopy {
     }
 
     static func freightWindows(_ item: ItineraryQuote.Commitment) -> [Window] {
-        let lane = item.offer.lane
-        var windows = [Window(label: "Freight due", margin: item.dueMargin, kind: .owed)]
+        freightWindows(item.offer, eta: item.eta, due: item.dueMargin, early: item.earlyMargin, priority: item.priorityMargin)
+    }
+
+    /// The same windows for a landing at `eta`, margins measured to it.
+    static func freightWindows(_ offer: FreightOffer, eta: GameTime?) -> [Window] {
+        func margin(_ cutoff: GameTime) -> Int64? { eta.map { cutoff.elapsedSeconds - $0.elapsedSeconds } }
+        return freightWindows(offer, eta: eta, due: margin(offer.dueAt), early: margin(offer.earlyBy), priority: margin(offer.priorityBy))
+    }
+
+    /// An early window shows only where it is its own tier: customer lanes
+    /// share the priority cutoff, so their early bonus never pays apart.
+    private static func freightWindows(_ offer: FreightOffer, eta: GameTime?, due: Int64?, early: Int64?, priority: Int64?) -> [Window] {
+        let lane = offer.lane
+        var windows = [Window(label: "Freight due", margin: due, kind: .owed)]
         if lane.priorityBonus > 0 {
-            windows.append(Window(label: "Freight priority bonus \(lane.priorityBonus.credits)", margin: item.priorityMargin, kind: .bonus))
+            windows.append(Window(label: "Freight priority bonus \(lane.priorityBonus.credits)", margin: priority, kind: .bonus))
         }
-        if lane.earlyBonus > 0 {
-            windows.append(tier(item.offer, at: item.eta) == .priority
-                ? Window(label: "Freight early bonus \(lane.earlyBonus.credits) if priority slips", margin: item.earlyMargin, kind: .fallback)
-                : Window(label: "Freight early bonus \(lane.earlyBonus.credits)", margin: item.earlyMargin, kind: .bonus))
+        if lane.earlyBonus > 0, offer.earlyBy > offer.priorityBy {
+            windows.append(tier(offer, at: eta) == .priority
+                ? Window(label: "Freight early bonus \(lane.earlyBonus.credits) if priority slips", margin: early, kind: .fallback)
+                : Window(label: "Freight early bonus \(lane.earlyBonus.credits)", margin: early, kind: .bonus))
         }
         return windows
     }
@@ -1099,13 +1117,19 @@ enum StopCopy {
         return boarding + (leavesHere ? "" : " · leaves at \(catalog.portName(cabin.destination))") + " · \(cabin.baggageLabel)"
     }
 
-    /// The leg as flown: its actual burn and when it left.
-    static func flown(_ flight: ActiveJourney, _ catalog: GameCatalog) -> [String] {
+    /// The leg as flown: its actual burn, when it left, and where it is
+    /// really bound when that isn't the planned port.
+    static func flown(_ flight: ActiveJourney, planned port: StationID, _ catalog: GameCatalog) -> [String] {
         [flight.burnProfile.rawValue.capitalized, "left \(catalog.portName(flight.origin)) " + GameTimeText.stamp(flight.departedAt)]
+            + (flight.destination == port ? [] : ["bound for \(catalog.portName(flight.destination)) instead"])
     }
 
-    /// A buy planned for a leg that has already left: settled either way.
+    /// In the air there is no berth to quote the plan from.
+    static let unquotedInFlight = "In flight · the plan is quoted again once the ship berths."
+
+    /// A buy planned for a leg that has already left: whatever it bought
+    /// is aboard; it buys nothing more.
     static func pastBuy(from port: String) -> String {
-        "planned for leaving \(port) · the leg has left, so nothing more is bought for it"
+        "planned for leaving \(port) · the leg has left, so this buy is closed"
     }
 }
