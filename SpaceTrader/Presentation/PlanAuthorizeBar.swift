@@ -73,16 +73,16 @@ struct PlanTerms {
                 if let why = leg.holds {
                     // Today's prices already miss this leg's limits: say what
                     // the retry does, and what happens if it doesn't recover.
-                    parts.append("MAY NOT FLY: \(why) Orders hold this departure for up to \(days) \(days == 1 ? "day" : "days") for prices within your limits. If they don’t recover, orders stop at \(from) for your repair: nothing is bought, signed, boarded or sold, and the cargo aboard stays")
+                    parts.append("MAY NOT FLY: \(why) Orders hold this departure for up to \(days) \(days == 1 ? "day" : "days") for prices within your limits. If they don’t recover, orders stop at \(from) for your review: nothing is bought, signed, boarded or sold, and the cargo aboard stays")
                     if leg.floorShort {
-                        parts.append("if bids recover enough to leave but the sale at \(to) still falls short, the freight and fares are paid once on landing, the spare stays aboard, and after the same retry orders stop at \(to) for your repair")
+                        parts.append("if bids recover enough to leave but the sale at \(to) still falls short, the freight and fares are paid once on landing, the spare stays aboard, and after the same retry orders stop at \(to) for your review")
                     }
                 } else {
                     parts.append("retries for \(days) \(days == 1 ? "day" : "days") if terms fail")
                 }
             }
             if manual, leg.floorShort {
-                parts.append("bids at \(to) miss your sale floor today: flown by hand nothing is sold")
+                parts.append("forecast bids at \(to) miss your sale floor")
             }
             if !manual, case .adaptive(let load)? = leg.response {
                 parts.append("if this departure fails, a backup flies instead to \(catalog.portName(load.destination)) and buys \(load.purchase.quantity) × \(catalog.good(load.purchase.item).lowercased()) at most \(load.purchase.unitCeiling.credits) a unit, within this leg’s \(leg.maximumSpend.credits)")
