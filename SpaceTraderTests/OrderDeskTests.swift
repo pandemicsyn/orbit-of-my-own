@@ -243,12 +243,15 @@ struct OrderDeskTests {
         #expect(logged == asideAt.elapsedSeconds - approvedAt.elapsedSeconds && logged != OrderFigures.lastSpan(store.state.orders),
                 "The log's report runs on through the review")
 
-        // The same route approved and held again is a different stop: the
-        // old review sets nothing aside.
+        // The same route approved and held again later. Its run differs by
+        // approval time, so this checks the new hold survives and that its
+        // stop is a new entry; an identical run re-held in the same second
+        // is not reachable here.
         try approveCoolant(store, held: true)
         try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(3))).wasAccepted)
         let heldAgain = try #require(store.stoppedPlan())
         let again = SetAsideRequest(heldAgain.run, store.state.orders)
+        #expect(heldAgain.run != request.run, "A later approval, so the run itself differs")
         #expect(again.stop != nil && again.stop != request.stop && !request.isCurrent(in: store.state))
         let stale = OrderDecisions.setAside(request, in: store)
         #expect(stale?.contains("changed since you reviewed it") == true, "\(stale ?? "nil")")
@@ -385,17 +388,15 @@ struct OrderDeskTests {
             try #require(legacy.send(.advanceTime(to: try #require(legacy.state.schedule.nextBoundary))).wasAccepted)
         }
         if legacy.state.activeJourney != nil { try land(legacy) }
-        let partial = try #require(OrderFigures.current(legacy.state.orders) ?? OrderFigures.last(legacy.state.orders))
+        let partial = try #require(OrderFigures.current(legacy.state.orders))
         #expect(!partial.fromApproval, "Labelled as counted since the update")
         #expect(legacy.state.orders.lastRun == nil)
         // Counting started mid-line; the authority did not change.
         try #require(legacy.state.orders.active != nil)
         #expect(CancelOrdersRequest.approval(legacy.state.orders) == nil)
         #expect(CancelOrdersRequest(legacy.state, legacy.catalog)?.soFar == nil)
-        if legacy.state.orders.active != nil {
-            // Running: the line's whole summary, never the partial count.
-            #expect(!OrderFigures.standingUsesTotals(OrderFigures.current(legacy.state.orders)))
-        }
+        // Running: the line's whole summary, never the partial count.
+        #expect(!OrderFigures.standingUsesTotals(partial))
 
         // Fly the line out. Its last-order figures are the whole summary,
         // net already after service, not the count since the update.
