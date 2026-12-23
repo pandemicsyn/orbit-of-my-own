@@ -1372,7 +1372,8 @@ extension GameDialogTests {
         let credits = store.state.player.credits
         var done = 0
         let dock = try recordingDock(store) { _ in }
-        let asking = Asked<SurrenderRequest?>(try #require(SurrenderRequest(item: item, count: 1, state: store.state)))
+        let request = try #require(SurrenderRequest(item: item, count: 1, state: store.state))
+        let asking = Asked<SurrenderRequest?>(request)
         let scene = viewport(size) {
             Color.clear.gameDialog(item: asking.binding) { SurrenderDecision.dialog(dock: dock, request: $0) { done += 1 } }
         }
@@ -1385,7 +1386,8 @@ extension GameDialogTests {
         #expect(asking.value == nil && done == 0)
         #expect(store.state.player.boardedShip?.freeCargo[item] == free && store.state.player.credits == credits)
 
-        asking.value = try #require(SurrenderRequest(item: item, count: 1, state: store.state))
+        let again = try #require(SurrenderRequest(item: item, count: 1, state: store.state))
+        asking.value = again
         settle(host)
         try pressTwice("exchange.surrender.confirm", in: host)
         #expect(asking.value == nil && done == 1)
@@ -1779,8 +1781,8 @@ extension GameDialogTests {
         #expect(none.jobs.map(\.id) == [job.id, other.id] && none.units == other.quantity + 2 && none.added == 2)
         #expect(none.headline(store.catalog) == "\(other.quantity + 2) × Water short for the planned leg to Mars, 2 more than now")
         // The surrender plate says the same: the whole shortage, and the part it adds.
-        let request = try #require(SurrenderRequest(item: water, count: 2, port: ceres, ship: try #require(store.state.player.activeShip),
-                                                    state: store.state))
+        let hull = try #require(store.state.player.activeShip)
+        let request = try #require(SurrenderRequest(item: water, count: 2, port: ceres, ship: hull, state: store.state))
         let row = try #require(SurrenderDecision.terms(dock: try recordingDock(store) { _ in }, request: request).first { $0.key == "plan" })
         #expect(row.value == "\(other.quantity + 2) × Water short" && row.detail?.hasPrefix("2 more than now · Leg to Mars") == true)
         #expect(SurrenderRequest(item: water, count: 2, port: mars, state: store.state) == nil, "Not the dock that asked")
@@ -1872,6 +1874,7 @@ extension GameDialogTests {
         #expect(stop?.contains("\(marsJob.quantity) × Water short for \(marsJob.lane.name) for Mars") == true)
         #expect(stop?.contains("Covered \(vestaJob.quantity) of \(vestaJob.quantity + marsJob.quantity): \(vestaJob.quantity) free aboard.") == true)
         #expect(six.added == 0)
+        try expectHeldAtVesta(review, vestaJob, store.catalog)
         // Only this hull's plan from this berth: another origin or hull reads nothing.
         let away = VoyageDraft(ship: ship, itinerary: VoyageItinerary(origin: mars, stops: [ItineraryStop(port: vesta, offer: vestaJob)]),
                                revision: 0)
@@ -1886,6 +1889,7 @@ extension GameDialogTests {
         #expect(both.jobs.map(\.id) == [vestaJob.id, marsJob.id] && both.units == marsJob.quantity + 1)
         #expect(stop == "Stop 1, Mars: " + both.issue(store.catalog) && fly == stop)
         #expect(stop?.contains("for \(vestaJob.lane.name) for Vesta and \(marsJob.lane.name) for Mars") == true)
+        try expectHeldAtVesta(review, vestaJob, store.catalog)
 
         // The plan's unpaid buy counts once, toward the work that signs first.
         try plan(store, [ItineraryStop(port: mars, offer: marsJob, through: [vestaJob],
@@ -1896,6 +1900,170 @@ extension GameDialogTests {
         #expect(bought.jobs.map(\.id) == [marsJob.id] && bought.buying == 1 && bought.free == vestaJob.quantity - 1)
         #expect(stop?.contains("Covered \(vestaJob.quantity) of \(vestaJob.quantity + marsJob.quantity): \(vestaJob.quantity - 1) free aboard and 1 to buy here.") == true)
         #expect(fly == stop)
+        try expectHeldAtVesta(review, vestaJob, store.catalog)
+    }
+
+    /// The reported case's Vesta job: signed on the Mars leg, its buyer is
+    /// stop 2, which waits on stop 1. The engine still leaves it unpaid,
+    /// but the plan never asks for a stop at Vesta the route already has:
+    /// stop 2 says what it waits on, and nothing route-wide repeats it.
+    private func expectHeldAtVesta(_ review: VoyageReview, _ job: FreightOffer, _ catalog: GameCatalog) throws {
+        let item = try #require(review.quote.commitments.first { $0.offer.id == job.id })
+        #expect(item.status == .undelivered && item.signedAtStop == 0)
+        #expect(item.issue?.reason == .offerUnavailable, "The engine's verdict stands")
+        let held = try #require(review.quote.heldDelivery(of: item))
+        #expect(held.buyer == 1 && held.buyerPort == vesta && held.blocking == 0 && held.blockingPort == mars)
+        #expect(review.stopIssue(1, catalog) == "Stop 2, Vesta, waits on stop 1, Mars.")
+        #expect(review.routeIssues.isEmpty, "\(review.routeIssues)")
+    }
+
+    /// Approving the first stop, or flying it by hand, is still refused
+    /// when the work it signs is paid at a later stop that can't fly. The
+    /// refusal names that stop, never a missing buyer. Without the stop,
+    /// or past the deadline, the engine's own warning stands.
+    @Test func aLaterBuyerStopThatCantFlyIsNamedNotDuplicated() throws {
+        let (store, job, _) = try plannedWater()
+        func refusal(_ kind: PlanAuthorization.Kind) -> CommandRejection? {
+            if case .failure(let rejection) = store.planAuthorization(kind) { return rejection }
+            return nil
+        }
+        let missing = "\(job.lane.name) is not delivered on this itinerary. Add a stop at its buyer before the deadline."
+
+        // Stop 2 waits past the planning horizon: its own issue.
+        let ages = Int64(TradeInstruction.maximumRouteDays) * CoreLoopCommandHandler.gameDaySeconds
+        try plan(store, [ItineraryStop(port: mars, through: [job]), ItineraryStop(port: vesta, waitSeconds: ages)])
+        var review = try #require(store.voyageReview())
+        try #require(review.quote.stops.count == 2)
+        #expect(review.quote.stops[0].issue == nil && review.quote.stops[1].issue != nil)
+        let item = try #require(review.quote.commitments.first { $0.offer.id == job.id })
+        #expect(item.status == .undelivered && item.issue?.message == missing, "The engine's verdict is unchanged")
+        let held = try #require(review.quote.heldDelivery(of: item))
+        #expect(held.buyer == 1 && held.blocking == 1)
+        let named = "\(job.lane.name) delivers at stop 2, Vesta. Fix that stop first."
+        #expect(held.message(lane: job.lane.name, store.catalog) == named)
+        #expect(review.routeIssues.isEmpty, "\(review.routeIssues)")
+        #expect(review.stopIssue(1, store.catalog) == "Stop 2, Vesta: This wait passes the planning horizon.")
+        for kind in [PlanAuthorization.Kind.approve(legs: 1), .fly] {
+            let refused = refusal(kind)
+            #expect(refused?.reason == .offerUnavailable && refused?.message == named, "\(kind): \(String(describing: refused))")
+        }
+        #expect(refusal(.approve(legs: 2))?.message == "Stop 2, Vesta: This wait passes the planning horizon.")
+
+        // Room in the hold for the planned buy: the free cargo besides water is sold.
+        let ship = try #require(store.state.player.activeShip)
+        for (goods, units) in store.state.player.boardedShip?.freeCargo ?? [:] where goods != water && units > 0 {
+            try #require(store.send(.sell(commodity: goods, quantity: units, station: ceres, ship: ship)).wasAccepted)
+        }
+
+        // Stop 1 waits for prices within a flexible limit: flagged by its
+        // limit alone, it is the stop stop 2 waits on.
+        let retry = ItineraryStop(port: mars, through: [job], purchases: [PurchaseLimit(item: water, quantity: 1, unitCeiling: 1)],
+                                  response: .flexible(days: 1))
+        try plan(store, [retry, ItineraryStop(port: vesta)])
+        review = try #require(store.voyageReview())
+        try #require(review.quote.stops.count == 2)
+        #expect(review.quote.stops[0].issue == nil && review.quote.stops[0].limits?.issue != nil)
+        let waiting = try #require(review.quote.commitments.first { $0.offer.id == job.id })
+        #expect(waiting.status == .undelivered && waiting.issue?.message == missing)
+        let limited = try #require(review.quote.heldDelivery(of: waiting))
+        #expect(limited.buyer == 1 && limited.blocking == 0 && limited.blockingPort == mars)
+        let fixFirst = "\(job.lane.name) delivers at stop 2, Vesta, which waits on stop 1, Mars. Fix stop 1 first."
+        #expect(review.routeIssues.isEmpty, "\(review.routeIssues)")
+        for kind in [PlanAuthorization.Kind.approve(legs: 1), .fly] {
+            #expect(refusal(kind)?.message == fixFirst, "\(kind): \(String(describing: refusal(kind)))")
+        }
+
+        // No stop at the buyer: a missing buyer, in the engine's words on
+        // the route, and the plan's own break on the keys.
+        try plan(store, [ItineraryStop(port: mars, through: [job])])
+        review = try #require(store.voyageReview())
+        let alone = try #require(review.quote.commitments.first { $0.offer.id == job.id })
+        #expect(alone.status == .undelivered && review.quote.heldDelivery(of: alone) == nil)
+        #expect(review.routeIssues == [missing])
+        #expect(review.quote.authorizationIssue(forFirst: 1, store.catalog)?.message == missing)
+        let noStop = try #require(review.breaks.first?.message)
+        #expect(noStop == "\(job.lane.name) has no stop at Vesta after Ceres.")
+        for kind in [PlanAuthorization.Kind.approve(legs: 1), .fly] {
+            #expect(refusal(kind)?.message == noStop, "\(kind): \(String(describing: refusal(kind)))")
+        }
+
+        // The buyer reached after the deadline: missed, in the engine's words.
+        try plan(store, [ItineraryStop(port: mars, through: [job]), ItineraryStop(port: vesta)])
+        review = try #require(store.voyageReview())
+        #expect(refusal(.approve(legs: 2)) == nil, "On time, the plan approves")
+        let landed = try #require(review.quote.stops.first?.arrival)
+        let late = job.dueAt.elapsedSeconds - landed.elapsedSeconds + CoreLoopCommandHandler.gameDaySeconds
+        try plan(store, [ItineraryStop(port: mars, through: [job]), ItineraryStop(port: vesta, waitSeconds: late)])
+        review = try #require(store.voyageReview())
+        let lost = try #require(review.quote.commitments.first { $0.offer.id == job.id })
+        #expect(lost.status == .missed && review.quote.heldDelivery(of: lost) == nil)
+        let deadline = "\(job.lane.name) would miss its deadline on this itinerary."
+        #expect(review.routeIssues == [deadline])
+        for kind in [PlanAuthorization.Kind.approve(legs: 1), .fly] {
+            #expect(refusal(kind)?.message == deadline, "\(kind): \(String(describing: refusal(kind)))")
+        }
+    }
+
+    /// Beside a held job, other work the prefix signs with no buyer stop is
+    /// named first: a held job never hides a missing buyer. A stock Mule
+    /// has the general hold for both jobs.
+    @Test func aHeldJobNeverHidesAMissingBuyer() throws {
+        let store = try career { state, catalog in
+            let ship = try #require(state.player.activeShip)
+            let model = try #require(catalog.hulls[ShipHullID(rawValue: "hull.mule")])
+            state.player.ownedShips[ship] = model.stockShip(id: ship, serial: 1)
+            state.player.credits = 200_000
+        }
+        let ship = try #require(store.state.player.activeShip)
+        let now = store.state.currentTime
+        let open = store.state.board.offers.filter { $0.origin == ceres && $0.isOpen(at: now) }
+        let job = try #require(open.first { $0.destination == vesta && $0.commodity == water })
+        // Plain freight that can ride through, as the plan's own check reads it.
+        let stray = try #require(open.filter {
+            $0.destination != mars && $0.destination != vesta && !$0.lane.isSpecialist
+                && store.state.throughFreightIssue($0, catalog: store.catalog) == nil
+        }.min { ($0.quantity, $0.id) < ($1.quantity, $1.id) }, "Ceres posts freight beyond Mars and Vesta")
+        for goods in [job, stray] {
+            try #require(store.send(.buy(commodity: goods.commodity, quantity: goods.quantity, station: ceres, ship: ship)).wasAccepted)
+        }
+        let ages = Int64(TradeInstruction.maximumRouteDays) * CoreLoopCommandHandler.gameDaySeconds
+        try plan(store, [ItineraryStop(port: mars, through: [job, stray]), ItineraryStop(port: vesta, waitSeconds: ages)])
+        let review = try #require(store.voyageReview())
+        #expect(review.quote.stops.first?.issue == nil && review.quote.stops.dropFirst().first?.issue != nil)
+        let pending = review.quote.commitments.filter { !$0.isDelivered }
+        #expect(pending.map(\.offer.id) == [job.id, stray.id] && pending.allSatisfy { $0.status == .undelivered })
+        try #require(pending.count == 2)
+        #expect(review.quote.heldDelivery(of: pending[0]) != nil && review.quote.heldDelivery(of: pending[1]) == nil)
+        let missing = { (offer: FreightOffer) in
+            "\(offer.lane.name) is not delivered on this itinerary. Add a stop at its buyer before the deadline."
+        }
+        #expect(review.quote.authorizationIssue(forFirst: 1)?.message == missing(job), "The engine names the first open job")
+        #expect(review.quote.authorizationIssue(forFirst: 1, store.catalog)?.message == missing(stray))
+        #expect(review.routeIssues == [missing(stray)])
+    }
+
+    /// Only a later call at the buyer, at or after the signing leg's own
+    /// landing, holds work, and only while a stop up to it is flagged. A
+    /// buyer only earlier on the route, or only the port the work signs
+    /// at, or nowhere, is a missing buyer.
+    @Test func onlyALaterBuyerStopHoldsWork() throws {
+        let catalog = try career().catalog
+        let far = try #require(catalog.stations.keys.sorted { $0.rawValue < $1.rawValue }.first { ![ceres, mars, vesta].contains($0) })
+        let route: [(index: Int, port: StationID, flagged: Bool)] = [(0, mars, false), (1, vesta, false), (2, ceres, true), (3, far, true)]
+        let waits = try #require(HeldDelivery(signedAt: 0, buyer: far, stops: route))
+        #expect(waits.buyer == 3 && waits.blocking == 2 && waits.blockingPort == ceres)
+        #expect(waits.message(lane: "Cooling loop", catalog) == "Cooling loop delivers at stop 4, \(catalog.portName(far)), which waits on stop 3, Ceres. Fix stop 3 first.")
+        let own = try #require(HeldDelivery(signedAt: 0, buyer: ceres, stops: route))
+        #expect(own.buyer == 2 && own.blocking == 2)
+        #expect(HeldDelivery(signedAt: 0, buyer: vesta, stops: route) == nil, "Nothing flagged up to its buyer")
+        #expect(HeldDelivery(signedAt: 2, buyer: vesta, stops: route) == nil, "Its buyer is only earlier, and where it signs")
+        #expect(HeldDelivery(signedAt: 1, buyer: mars, stops: route) == nil, "Its buyer is only the port it signs at")
+        #expect(HeldDelivery(signedAt: 0, buyer: StationID(rawValue: "station.nowhere"), stops: route) == nil, "No buyer stop")
+        // A repeat call: the first at or after signing is the buyer.
+        let loop: [(index: Int, port: StationID, flagged: Bool)] = [(0, vesta, false), (1, mars, true), (2, vesta, false)]
+        let again = try #require(HeldDelivery(signedAt: 1, buyer: vesta, stops: loop))
+        #expect(again.buyer == 2 && again.blocking == 1)
+        #expect(HeldDelivery(signedAt: 0, buyer: vesta, stops: loop) == nil, "Delivered at stop 1 before the flag")
     }
 
     /// With orders running the ship is reserved: the sponsored key is off

@@ -173,6 +173,18 @@ struct VoyageReview {
         return "Stop \(index + 1), \(catalog.portName(stop.port)): \(issue.message)"
     }
 
+    /// Route-wide problems the stop cards don't show: work this plan signs
+    /// with no buyer stop, or loses to a deadline. Work whose buyer is a
+    /// later stop, held only by a flagged stop up to it, is left out: those
+    /// stop cards already say why, and the buyer is on the route.
+    var routeIssues: [String] {
+        let shown = Set(quote.stops.compactMap { $0.issue?.message })
+        let lines = quote.commitments.compactMap { item in
+            item.signedAtStop != nil && quote.heldDelivery(of: item) == nil ? item.issue?.message : nil
+        }
+        return Set(lines.filter { !shown.contains($0) }).sorted()
+    }
+
     /// The party leaving the ship at this stop, unless its booking lapsed.
     func disembarking(at index: Int) -> CabinReservation? {
         guard let stop = draft.stops[safe: index], let cabin = stop.cabin else { return nil }
@@ -187,6 +199,71 @@ struct VoyageReview {
         for party in parties { parts.append(party.planned.partyLabel) }
         for goods in draft.goods { parts.append("buy \(goods.quantity) \(catalog.good(goods.item).lowercased())") }
         return parts.isEmpty ? "No destination yet" : parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - Work held by a flagged stop
+
+/// Signed work whose buyer is a later stop on the plan, left undelivered
+/// only because that stop, or one before it, can't fly as quoted. The
+/// engine's "add a stop at its buyer" would ask for a stop the plan has:
+/// this names the stop to fix instead. Nil when no stop from the signing
+/// leg on calls at the buyer (it is missing, earlier, or only the port
+/// the work signs at), or nothing up to the buyer is flagged.
+struct HeldDelivery: Equatable {
+    /// The buyer's stop: the first call there from the signing leg on.
+    let buyer: Int
+    let buyerPort: StationID
+    /// The first flagged stop up to the buyer, perhaps the buyer itself.
+    let blocking: Int
+    let blockingPort: StationID
+
+    /// `stops` in plan order, each flagged by its own issue or a broken
+    /// limit. Work signed at stop `signed` departs the port before it and
+    /// is first paid at stop `signed` itself.
+    init?(signedAt signed: Int, buyer port: StationID, stops: [(index: Int, port: StationID, flagged: Bool)]) {
+        guard let buyer = stops.first(where: { $0.index >= signed && $0.port == port }),
+              let blocking = stops.first(where: { $0.index <= buyer.index && $0.flagged }) else { return nil }
+        self.buyer = buyer.index
+        buyerPort = buyer.port
+        self.blocking = blocking.index
+        blockingPort = blocking.port
+    }
+
+    /// "Cooling loop delivers at stop 2, Vesta, which waits on stop 1,
+    /// Mars. Fix stop 1 first."
+    func message(lane: String, _ catalog: GameCatalog) -> String {
+        let at = "\(lane) delivers at stop \(buyer + 1), \(catalog.portName(buyerPort))"
+        if blocking == buyer { return at + ". Fix that stop first." }
+        return at + ", which waits on stop \(blocking + 1), \(catalog.portName(blockingPort)). Fix stop \(blocking + 1) first."
+    }
+}
+
+extension ItineraryQuote {
+    /// Where work this plan signs and doesn't deliver is held by a flagged
+    /// stop up to its later buyer. Missed work, and work with no later
+    /// buyer stop, is never held: the engine's warning stands.
+    func heldDelivery(of item: Commitment) -> HeldDelivery? {
+        guard item.status == .undelivered, let signed = item.signedAtStop else { return nil }
+        return HeldDelivery(signedAt: signed, buyer: item.offer.destination,
+                            stops: stops.map { ($0.index, $0.port, $0.issue != nil || $0.limits?.issue != nil) })
+    }
+
+    /// The engine's refusal to authorize the first `count` stops, refused
+    /// exactly when it refuses. Missed work and work with no buyer stop keep
+    /// its words. Only when every open job the prefix signs is held by a
+    /// flagged stop up to its buyer is the first named at the stop to fix.
+    func authorizationIssue(forFirst count: Int, _ catalog: GameCatalog) -> CommandRejection? {
+        guard let issue = authorizationIssue(forFirst: count) else { return nil }
+        // The engine's own order: a flagged prefix, then missed work, then
+        // the first open job.
+        guard count >= 1, count <= stops.count, count <= legs.count,
+              !commitments.contains(where: { $0.status == .missed && ($0.signedAtStop ?? -1) < count }) else { return issue }
+        let open = commitments.filter { ($0.signedAtStop ?? Int.max) < count && !$0.isDelivered }
+        // Signed work that isn't delivered always has an issue of its own.
+        if let unheld = open.first(where: { heldDelivery(of: $0) == nil }) { return unheld.issue ?? issue }
+        guard let first = open.first, let held = heldDelivery(of: first) else { return issue }
+        return CommandRejection(reason: issue.reason, message: held.message(lane: first.offer.lane.name, catalog))
     }
 }
 
