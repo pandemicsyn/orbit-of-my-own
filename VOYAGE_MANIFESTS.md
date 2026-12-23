@@ -96,7 +96,7 @@ Review the remaining stops and authorize only the part you still want to run.
 
 ## How the game enforces the plan
 
-The captain's save includes one [voyage plan per ship](Packages/SpaceTraderKit/Sources/GameCore/Itinerary.swift). The plan stores instructions. An active order records which instructions the captain approved. A [consignment](Packages/SpaceTraderKit/Sources/GameCore/Consignment.swift) records what the ship has already signed for. These have different lifetimes. Canceling an order can stop an automatic departure without canceling a signed delivery.
+The captain's save includes one [voyage plan per ship](Packages/SpaceTraderKit/Sources/GameCore/VoyagePlan.swift). The plan stores instructions. An active order records which instructions the captain approved. A [consignment](Packages/SpaceTraderKit/Sources/GameCore/Consignment.swift) records what the ship has already signed for. These have different lifetimes. Canceling an order can stop an automatic departure without canceling a signed delivery.
 
 - **Editing.** Every stop has a key distinct from the station ID. Two visits to Ceres can have different assignments. The [app](SpaceTrader/App/VoyageDrafts.swift) sends the version of the plan it edited. An obsolete version cannot overwrite a newer one. The clock advances before a departure or approval is checked against the live terms.
 - **Booking.** A public party travels together on one leg. Check seats, service range, free hold, gate restrictions and boarding times. Checked bags need space after loading freight. A private charter reserves the cabin. A proposal guarantees no fare. An approved departure can keep a particular shift's fare while waiting for boarding.
