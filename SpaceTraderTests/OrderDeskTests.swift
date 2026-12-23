@@ -175,6 +175,8 @@ struct OrderDeskTests {
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
+        // No open or close animation: while the screen is locked each one stalls and strands a thread.
+        window.animationBehavior = .none
         window.orderFrontRegardless()
         window.makeKey()
         defer { window.close() }
