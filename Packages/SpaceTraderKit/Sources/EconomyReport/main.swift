@@ -68,7 +68,8 @@ func report() throws {
 
 do {
     let arguments = try SurveyDemand.arguments.get()
-    if let demand = arguments.demand, arguments.survey != "--routes", arguments.survey != "--earnings" {
+    if let demand = arguments.demand, arguments.survey != "--routes", arguments.survey != "--earnings",
+       arguments.survey != "--lookahead" {
         print(RouteSurveyOptions.describe(demand: demand) + "; applies to the licensed careers this survey signs")
     }
     switch arguments.survey {
@@ -76,6 +77,7 @@ do {
     case "--collection": try surveyCollection()
     case "--outer": try surveyOuter()
     case "--routes": try surveyRoutes(RouteSurveyOptions(arguments))
+    case "--lookahead": try surveyLookahead(LookaheadOptions(arguments))
     case "--standing": try surveyStanding()
     case "--recommendations": try surveyRecommendations(arguments)
     case "--settlements": try surveySettlements()
