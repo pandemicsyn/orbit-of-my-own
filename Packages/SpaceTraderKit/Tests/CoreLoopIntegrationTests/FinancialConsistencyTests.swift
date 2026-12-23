@@ -24,6 +24,14 @@ private extension OrderTestRun {
         try #require((state ?? self.state).board.offers.first { $0.lane.id.rawValue == lane })
     }
 
+    /// Price alerts that fire at once, enough to fill the order log. Each
+    /// clears its watch, so it is set again.
+    mutating func rotateOrderLog() throws {
+        let alert = PriceWatch(station: ceres, item: water, side: .buy, target: 1_000_000)
+        for _ in 0..<CaptainOrders.historyLimit { try send(.watch(alert)) }
+        #expect(state.orders.entries.count == CaptainOrders.historyLimit && state.orders.entries.allSatisfy { $0.kind == .price })
+    }
+
     func quote(to port: StationID, _ burn: BurnProfile, in state: GameState? = nil) throws -> TransferQuote {
         try planner.quote(destination: port, burnProfile: burn, ship: ship, state: state ?? self.state,
                           catalog: catalog, searchForWindow: false)
@@ -234,6 +242,43 @@ struct FinancialConsistencyTests {
         var next = late.state
         next.orders.stop(at: late.now, "A later, unrelated stop.")
         #expect(next.saleHeldAtBerth == nil)
+
+        // Price alerts rotate the stop, and every other order entry, out of
+        // the log. The kept account still closes on that stop for this ship,
+        // so the arrival is still the sale held here, through a reload.
+        let stopEntry = try #require(late.state.orders.unsoldArrival?.entry)
+        var rotated = late
+        try rotated.rotateOrderLog()
+        #expect(rotated.state.orders.account?.closed == stopEntry && rotated.state.orders.account?.ship == rotated.ship)
+        #expect(rotated.state.saleHeldAtBerth?.id == flight.id)
+        let rotatedReload = try JSONDecoder().decode(GameState.self, from: JSONEncoder().encode(rotated.state))
+        #expect(rotatedReload.orders.entries.allSatisfy { $0.kind == .price })
+        #expect(rotatedReload.saleHeldAtBerth?.id == flight.id)
+        // Without a kept account, as in a save from before accounts, the
+        // rotated stop cannot be proven: nothing is named.
+        var unproven = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(rotated.state.orders)) as? [String: Any])
+        #expect(unproven.removeValue(forKey: "account") != nil)
+        var noAccount = rotated.state
+        noAccount.orders = try JSONDecoder().decode(CaptainOrders.self, from: JSONSerialization.data(withJSONObject: unproven))
+        #expect(noAccount.orders.unsoldArrival != nil && noAccount.saleHeldAtBerth == nil)
+
+        // A later run at this same berth that never departs: a limit buy,
+        // rotated out while it waits, names nothing while it runs; once
+        // cancelled and rotated out again, its own account closed on its
+        // cancellation, so the old stop is never named again, though the
+        // field and the docked arrival are unchanged.
+        var later = late
+        let wait = LimitOrder(station: vesta, buy: .init(item: water, quantity: 1, unitCeiling: 1),
+                              maximumSpend: 1, through: later.now.addingDays(30))
+        try later.send(.schedule(.purchase(wait), ship: later.ship))
+        #expect(later.state.orders.active != nil && later.state.saleHeldAtBerth == nil)
+        try later.rotateOrderLog()
+        #expect(later.state.orders.active != nil && later.state.saleHeldAtBerth == nil, "Running orders are never this")
+        try later.send(.cancelOrders)
+        #expect(later.state.saleHeldAtBerth == nil)
+        try later.rotateOrderLog()
+        #expect(later.state.orders.unsoldArrival?.entry == stopEntry && later.state.dockedReceipt?.id == flight.id)
+        #expect(later.state.orders.account?.closed != stopEntry && later.state.saleHeldAtBerth == nil)
     }
 
     /// The change list names a wider sale at the same floor and through

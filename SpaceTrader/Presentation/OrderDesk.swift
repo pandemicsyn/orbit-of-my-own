@@ -363,10 +363,7 @@ struct OrderDesk: View {
                         if !state.isPaused { Text("Ship held at the berth. Dock time continues outside Orders.").orderHint() }
                         // A final stop's sale fell short: nothing is held for
                         // review, the choice is the captain's at this berth.
-                        if let receipt = state.saleHeldAtBerth, let arrival = store.forecasts.arrival,
-                           arrival.id == receipt.id, arrival.aboard > 0 {
-                            BerthSaleAction(aboard: arrival.aboard, open: openArrival ?? close)
-                        }
+                        berthSale
                     }
                     lastFigures(figures)
                     DockRule()
@@ -380,6 +377,9 @@ struct OrderDesk: View {
                         .accessibilityIdentifier("orders.last.rotated")
                     Text("No orders are running. Price alerts have since filled the order log; these figures were kept.")
                         .orderHint()
+                    // Only when the kept account proves that stop is still
+                    // the last order news for this arrival.
+                    berthSale
                     lastFigures(figures)
                     DockRule()
                 } else {
@@ -429,6 +429,15 @@ struct OrderDesk: View {
                 }
                 Button("Manage price alerts") { page = .alerts }.buttonStyle(StationKeyStyle())
             }
+        }
+    }
+
+    /// The spare cargo from the arrival held at this berth, still aboard:
+    /// one action opens it in Ledger. Opening it sells nothing.
+    @ViewBuilder private var berthSale: some View {
+        if let receipt = state.saleHeldAtBerth, let arrival = store.forecasts.arrival,
+           arrival.id == receipt.id, arrival.aboard > 0 {
+            BerthSaleAction(aboard: arrival.aboard, open: openArrival ?? close)
         }
     }
 

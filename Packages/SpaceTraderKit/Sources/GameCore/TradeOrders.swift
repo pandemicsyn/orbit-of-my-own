@@ -415,10 +415,20 @@ extension GameState {
     /// The docked arrival whose final authorized sale fell short, while
     /// that stop is still the latest order news and nothing is held or
     /// running. Its spare cargo is the captain's to sell or keep here.
+    ///
+    /// Once price alerts rotate every order entry out of the log, the stop
+    /// is still the latest news only if the kept account closed on it, for
+    /// the boarded ship, and it is older than every entry kept: any later
+    /// approval opens a new account, and nothing else writes order news
+    /// while this is held without first clearing it.
     public var saleHeldAtBerth: VoyageReceipt? {
         guard let held = orders.unsoldArrival, orders.revision == nil, orders.active == nil,
-              orders.entries.first(where: { $0.kind != .price })?.id == held.entry,
               let receipt = dockedReceipt, receipt.journey.id == held.journey else { return nil }
+        if let news = orders.entries.first(where: { $0.kind != .price }) {
+            return news.id == held.entry ? receipt : nil
+        }
+        guard let account = orders.account, account.closed == held.entry, account.ship == player.boardedShip?.id,
+              let oldest = orders.entries.last?.id, held.entry < oldest else { return nil }
         return receipt
     }
 }
