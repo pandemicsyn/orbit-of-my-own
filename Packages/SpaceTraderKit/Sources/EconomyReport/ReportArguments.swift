@@ -9,7 +9,7 @@ struct ReportArguments: Sendable {
     /// Surveys that replace the default report. Choose at most one.
     static let surveys = [
         "--supply", "--collection", "--outer", "--routes", "--standing", "--recommendations", "--settlements",
-        "--builders", "--shipyards", "--family-business", "--passengers", "--earnings", "--progression",
+        "--builders", "--shipyards", "--family-business", "--passengers", "--earnings", "--progression", "--lookahead",
     ]
     /// Additions to the default report.
     static let reportExtras = ["--events", "--network", "--ships"]
@@ -17,8 +17,10 @@ struct ReportArguments: Sendable {
 
     /// Each option, whether it takes a value, and the surveys that read it.
     static let options: [String: (value: Bool, surveys: Set<String>)] = [
-        "--seeds": (true, ["--routes"]), "--trips": (true, ["--routes"]), "--priorities": (true, ["--routes"]),
-        "--origins": (true, ["--routes"]), "--line": (true, ["--routes"]), "--rows": (false, ["--routes"]),
+        "--seeds": (true, ["--routes", "--lookahead"]), "--trips": (true, ["--routes"]),
+        "--priorities": (true, ["--routes", "--lookahead"]), "--origins": (true, ["--routes", "--lookahead"]),
+        "--line": (true, ["--routes", "--lookahead"]), "--rows": (false, ["--routes"]),
+        "--stops": (true, ["--lookahead"]), "--candidates": (true, ["--lookahead"]), "--board": (true, ["--lookahead"]),
         "--menu": (false, ["--routes"]), "--no-alternatives": (false, ["--routes"]),
         "--track": (true, ["--progression", report]), "--first-seed": (true, ["--progression", report]),
         "--worlds": (true, ["--progression", report, "--earnings"]),
@@ -27,7 +29,7 @@ struct ReportArguments: Sendable {
         "--immediate": (false, ["--recommendations"]), "--priority": (true, ["--recommendations"]),
         // Only surveys that sign a licensed career have market rates.
         "--demand": (true, ["--routes", "--progression", "--standing", "--collection", "--recommendations",
-                            "--family-business", "--shipyards", "--builders", "--passengers", "--earnings", report]),
+                            "--family-business", "--shipyards", "--builders", "--passengers", "--earnings", "--lookahead", report]),
     ]
 
     let survey: String
