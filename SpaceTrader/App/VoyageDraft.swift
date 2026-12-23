@@ -43,7 +43,9 @@ struct VoyageDraft: Equatable, Sendable {
     var first: ItineraryStop? { stops.first }
     var destination: StationID? { first?.port }
 
-    /// Every job the plan authors, in the order it signs them.
+    /// Every job the plan authors, stop by stop, each stop's direct job
+    /// before its through work. A display order: each leg signs in
+    /// ``ItineraryStop/jobsInSigningOrder``.
     var jobs: [FreightOffer] { stops.flatMap { $0.jobs } }
     /// Jobs signed when the first leg departs: its direct job and its pickups.
     var firstLegJobs: [FreightOffer] { first?.jobs ?? [] }
@@ -228,8 +230,13 @@ struct VoyageDraft: Equatable, Sendable {
 }
 
 extension ItineraryStop {
-    /// The direct job, then pickups, as signed when this leg departs.
+    /// The direct job, then through work: the order the plan shows them.
+    /// Signing runs the other way: ``jobsInSigningOrder``.
     var jobs: [FreightOffer] { [offer].compactMap { $0 } + through }
+
+    /// The order the engine signs this leg's work when it departs: through
+    /// work first, then the direct job.
+    var jobsInSigningOrder: [FreightOffer] { through + [offer].compactMap { $0 } }
 }
 
 extension ItineraryStop {
@@ -239,7 +246,7 @@ extension ItineraryStop {
     func heldShares(from free: [CommodityID: Int]) -> [String: Int] {
         var left = free
         var shares: [String: Int] = [:]
-        for job in through + [offer].compactMap({ $0 }) {
+        for job in jobsInSigningOrder {
             let take = min(job.quantity, left[job.commodity, default: 0])
             shares[job.id] = take
             left[job.commodity, default: 0] -= take
