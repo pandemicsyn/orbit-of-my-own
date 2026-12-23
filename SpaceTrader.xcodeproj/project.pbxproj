@@ -31,6 +31,13 @@
 		A00000000000000000000206 /* GameStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000108 /* GameStore.swift */; };
 		5D1A0C0000000000000B0002 /* VoyageDrafts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D1A0C0000000000000A0002 /* VoyageDrafts.swift */; };
 		5D1A0C0000000000000B0001 /* VoyageDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D1A0C0000000000000A0001 /* VoyageDraft.swift */; };
+		5D24A0000000000000B00001 /* VoyageDraftWording.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A00001 /* VoyageDraftWording.swift */; };
+		5D24A0000000000000B00002 /* VoyagePlanBreaks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A00002 /* VoyagePlanBreaks.swift */; };
+		5D24A0000000000000B00003 /* VoyageRouteEdits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A00003 /* VoyageRouteEdits.swift */; };
+		5D24A0000000000000B00004 /* VoyageChoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A00004 /* VoyageChoice.swift */; };
+		5D24A0000000000000B00005 /* VoyageProposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A00005 /* VoyageProposer.swift */; };
+		5D24A0000000000000B00006 /* VoyageProposerOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A00006 /* VoyageProposerOptions.swift */; };
+		5D24A0000000000000B00007 /* VoyageReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A00007 /* VoyageReview.swift */; };
 		FF043A8BC8FE89BCE3F88285 /* ReturnReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FA419BA1794FDB62FF1D462 /* ReturnReport.swift */; };
 		12D138A529C2A500F0B0D32F /* CareerCheckpoints.swift in Sources */ = {isa = PBXBuildFile; fileRef = 803C9BAE46A787D201622C6A /* CareerCheckpoints.swift */; };
 		944B47C0EAAED86C3661E18C /* GameTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76EFAEDF047C9125296AD2E7 /* GameTimeline.swift */; };
@@ -53,6 +60,12 @@
 		A00000000000000000000211 /* GamePersistence in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000904 /* GamePersistence */; };
 		D00000000000000000000212 /* SpaceAudio in Frameworks */ = {isa = PBXBuildFile; productRef = D00000000000000000000905 /* SpaceAudio */; };
 		A00000000000000000000212 /* TransferPlannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000110 /* TransferPlannerView.swift */; };
+		5D24A0000000000000B0000C /* FlightDetour.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A0000C /* FlightDetour.swift */; };
+		5D24A0000000000000B0000D /* FlightDestinationStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A0000D /* FlightDestinationStrip.swift */; };
+		5D24A0000000000000B0000E /* FlightBurnCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A0000E /* FlightBurnCards.swift */; };
+		5D24A0000000000000B0000F /* FlightReadout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A0000F /* FlightReadout.swift */; };
+		5D24A0000000000000B00010 /* FlightCargoChoices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A00010 /* FlightCargoChoices.swift */; };
+		5D24A0000000000000B00011 /* FlightObligations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A00011 /* FlightObligations.swift */; };
 		A00000000000000000000215 /* OrbitalMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000113 /* OrbitalMapView.swift */; };
 		A00000000000000000000213 /* TransitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000111 /* TransitView.swift */; };
 		B00000000000000000000224 /* VoyageLedgerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000124 /* VoyageLedgerView.swift */; };
@@ -96,6 +109,10 @@
 		C00000000000000000000284 /* OrderDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000184 /* OrderDesk.swift */; };
 		C00000000000000000000285 /* PlanAuthorizeBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000185 /* PlanAuthorizeBar.swift */; };
 		5D1A0C0000000000000B0003 /* VoyagePlanViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D1A0C0000000000000A0003 /* VoyagePlanViews.swift */; };
+		5D24A0000000000000B00008 /* ItineraryStopCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A00008 /* ItineraryStopCard.swift */; };
+		5D24A0000000000000B00009 /* StopSaleControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A00009 /* StopSaleControl.swift */; };
+		5D24A0000000000000B0000A /* VoyageChoiceDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A0000A /* VoyageChoiceDialog.swift */; };
+		5D24A0000000000000B0000B /* VoyageChoiceText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D24A0000000000000A0000B /* VoyageChoiceText.swift */; };
 		C00000000000000000000287 /* OrderInputs.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000187 /* OrderInputs.swift */; };
 		C00000000000000000000288 /* MarketOrders.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000188 /* MarketOrders.swift */; };
 		C3E7B02B3537125B298D9B59 /* PassengerBoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9BEB5D284BAF39023A10879 /* PassengerBoardView.swift */; };
@@ -178,6 +195,13 @@
 		A00000000000000000000108 /* GameStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStore.swift; sourceTree = "<group>"; };
 		5D1A0C0000000000000A0002 /* VoyageDrafts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyageDrafts.swift; sourceTree = "<group>"; };
 		5D1A0C0000000000000A0001 /* VoyageDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyageDraft.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A00001 /* VoyageDraftWording.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyageDraftWording.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A00002 /* VoyagePlanBreaks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyagePlanBreaks.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A00003 /* VoyageRouteEdits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyageRouteEdits.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A00004 /* VoyageChoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyageChoice.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A00005 /* VoyageProposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyageProposer.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A00006 /* VoyageProposerOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyageProposerOptions.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A00007 /* VoyageReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyageReview.swift; sourceTree = "<group>"; };
 		9FA419BA1794FDB62FF1D462 /* ReturnReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReturnReport.swift; sourceTree = "<group>"; };
 		803C9BAE46A787D201622C6A /* CareerCheckpoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CareerCheckpoints.swift; sourceTree = "<group>"; };
 		76EFAEDF047C9125296AD2E7 /* GameTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameTimeline.swift; sourceTree = "<group>"; };
@@ -195,6 +219,12 @@
 		7A44717C5D63C8C6EF2E13A2 /* BeltVisuals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeltVisuals.swift; sourceTree = "<group>"; };
 		2EA77FF91F8E17A20E7E9456 /* BeltDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeltDesk.swift; sourceTree = "<group>"; };
 		A00000000000000000000110 /* TransferPlannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferPlannerView.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A0000C /* FlightDetour.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightDetour.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A0000D /* FlightDestinationStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightDestinationStrip.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A0000E /* FlightBurnCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightBurnCards.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A0000F /* FlightReadout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightReadout.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A00010 /* FlightCargoChoices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightCargoChoices.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A00011 /* FlightObligations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightObligations.swift; sourceTree = "<group>"; };
 		A00000000000000000000113 /* OrbitalMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitalMapView.swift; sourceTree = "<group>"; };
 		A00000000000000000000111 /* TransitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitView.swift; sourceTree = "<group>"; };
 		B00000000000000000000124 /* VoyageLedgerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyageLedgerView.swift; sourceTree = "<group>"; };
@@ -238,6 +268,10 @@
 		C00000000000000000000184 /* OrderDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderDesk.swift; sourceTree = "<group>"; };
 		C00000000000000000000185 /* PlanAuthorizeBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanAuthorizeBar.swift; sourceTree = "<group>"; };
 		5D1A0C0000000000000A0003 /* VoyagePlanViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyagePlanViews.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A00008 /* ItineraryStopCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItineraryStopCard.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A00009 /* StopSaleControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StopSaleControl.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A0000A /* VoyageChoiceDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyageChoiceDialog.swift; sourceTree = "<group>"; };
+		5D24A0000000000000A0000B /* VoyageChoiceText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyageChoiceText.swift; sourceTree = "<group>"; };
 		C00000000000000000000187 /* OrderInputs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderInputs.swift; sourceTree = "<group>"; };
 		C00000000000000000000188 /* MarketOrders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketOrders.swift; sourceTree = "<group>"; };
 		F9BEB5D284BAF39023A10879 /* PassengerBoardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassengerBoardView.swift; sourceTree = "<group>"; };
@@ -371,6 +405,13 @@
 				5D1A0C0000000000000A0002 /* VoyageDrafts.swift */,
 				5D1A0C0000000000000A0010 /* PlanSuggestions.swift */,
 				5D1A0C0000000000000A0001 /* VoyageDraft.swift */,
+				5D24A0000000000000A00001 /* VoyageDraftWording.swift */,
+				5D24A0000000000000A00002 /* VoyagePlanBreaks.swift */,
+				5D24A0000000000000A00003 /* VoyageRouteEdits.swift */,
+				5D24A0000000000000A00004 /* VoyageChoice.swift */,
+				5D24A0000000000000A00005 /* VoyageProposer.swift */,
+				5D24A0000000000000A00006 /* VoyageProposerOptions.swift */,
+				5D24A0000000000000A00007 /* VoyageReview.swift */,
 				9FA419BA1794FDB62FF1D462 /* ReturnReport.swift */,
 				803C9BAE46A787D201622C6A /* CareerCheckpoints.swift */,
 				76EFAEDF047C9125296AD2E7 /* GameTimeline.swift */,
@@ -398,6 +439,12 @@
 				7A44717C5D63C8C6EF2E13A2 /* BeltVisuals.swift */,
 				2EA77FF91F8E17A20E7E9456 /* BeltDesk.swift */,
 				A00000000000000000000110 /* TransferPlannerView.swift */,
+				5D24A0000000000000A0000C /* FlightDetour.swift */,
+				5D24A0000000000000A0000D /* FlightDestinationStrip.swift */,
+				5D24A0000000000000A0000E /* FlightBurnCards.swift */,
+				5D24A0000000000000A0000F /* FlightReadout.swift */,
+				5D24A0000000000000A00010 /* FlightCargoChoices.swift */,
+				5D24A0000000000000A00011 /* FlightObligations.swift */,
 				A00000000000000000000113 /* OrbitalMapView.swift */,
 				A00000000000000000000111 /* TransitView.swift */,
 				B00000000000000000000124 /* VoyageLedgerView.swift */,
@@ -443,6 +490,10 @@
 				C00000000000000000000185 /* PlanAuthorizeBar.swift */,
 				5D1A0C0000000000000A0011 /* PlanStopControls.swift */,
 				5D1A0C0000000000000A0003 /* VoyagePlanViews.swift */,
+				5D24A0000000000000A00008 /* ItineraryStopCard.swift */,
+				5D24A0000000000000A00009 /* StopSaleControl.swift */,
+				5D24A0000000000000A0000A /* VoyageChoiceDialog.swift */,
+				5D24A0000000000000A0000B /* VoyageChoiceText.swift */,
 				C00000000000000000000187 /* OrderInputs.swift */,
 				C00000000000000000000188 /* MarketOrders.swift */,
 				F9BEB5D284BAF39023A10879 /* PassengerBoardView.swift */,
@@ -631,6 +682,13 @@
 				5D1A0C0000000000000B0002 /* VoyageDrafts.swift in Sources */,
 				5D1A0C0000000000000B0010 /* PlanSuggestions.swift in Sources */,
 				5D1A0C0000000000000B0001 /* VoyageDraft.swift in Sources */,
+				5D24A0000000000000B00001 /* VoyageDraftWording.swift in Sources */,
+				5D24A0000000000000B00002 /* VoyagePlanBreaks.swift in Sources */,
+				5D24A0000000000000B00003 /* VoyageRouteEdits.swift in Sources */,
+				5D24A0000000000000B00004 /* VoyageChoice.swift in Sources */,
+				5D24A0000000000000B00005 /* VoyageProposer.swift in Sources */,
+				5D24A0000000000000B00006 /* VoyageProposerOptions.swift in Sources */,
+				5D24A0000000000000B00007 /* VoyageReview.swift in Sources */,
 				FF043A8BC8FE89BCE3F88285 /* ReturnReport.swift in Sources */,
 				12D138A529C2A500F0B0D32F /* CareerCheckpoints.swift in Sources */,
 				944B47C0EAAED86C3661E18C /* GameTimeline.swift in Sources */,
@@ -649,6 +707,12 @@
 				CB624DF3C4C124D140F0EA9B /* BeltVisuals.swift in Sources */,
 				9861F6BC73741854CFF61D72 /* BeltDesk.swift in Sources */,
 				A00000000000000000000212 /* TransferPlannerView.swift in Sources */,
+				5D24A0000000000000B0000C /* FlightDetour.swift in Sources */,
+				5D24A0000000000000B0000D /* FlightDestinationStrip.swift in Sources */,
+				5D24A0000000000000B0000E /* FlightBurnCards.swift in Sources */,
+				5D24A0000000000000B0000F /* FlightReadout.swift in Sources */,
+				5D24A0000000000000B00010 /* FlightCargoChoices.swift in Sources */,
+				5D24A0000000000000B00011 /* FlightObligations.swift in Sources */,
 				A00000000000000000000215 /* OrbitalMapView.swift in Sources */,
 				A00000000000000000000213 /* TransitView.swift in Sources */,
 				B00000000000000000000224 /* VoyageLedgerView.swift in Sources */,
@@ -694,6 +758,10 @@
 				C00000000000000000000285 /* PlanAuthorizeBar.swift in Sources */,
 				5D1A0C0000000000000B0011 /* PlanStopControls.swift in Sources */,
 				5D1A0C0000000000000B0003 /* VoyagePlanViews.swift in Sources */,
+				5D24A0000000000000B00008 /* ItineraryStopCard.swift in Sources */,
+				5D24A0000000000000B00009 /* StopSaleControl.swift in Sources */,
+				5D24A0000000000000B0000A /* VoyageChoiceDialog.swift in Sources */,
+				5D24A0000000000000B0000B /* VoyageChoiceText.swift in Sources */,
 				C00000000000000000000287 /* OrderInputs.swift in Sources */,
 				C00000000000000000000288 /* MarketOrders.swift in Sources */,
 				C3E7B02B3537125B298D9B59 /* PassengerBoardView.swift in Sources */,

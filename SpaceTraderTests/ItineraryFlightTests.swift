@@ -498,6 +498,61 @@ struct ItineraryFlightTests {
         #expect(store.voyageDraft == nil, "The flown leg was the whole plan")
     }
 
+    // MARK: Flight sections
+
+    /// The Flight sections are their own views now. Their rows still sit
+    /// in the controls column as they did inline: each row takes the
+    /// column's spacing, so a wider spacing grows every section. Drawing
+    /// them never changes the plan.
+    @Test func flightSectionsKeepTheColumnSpacingOfTheirRows() throws {
+        let store = try career()
+        let job = try gatePlan(store)
+        let draft = try #require(store.voyageDraft)
+        let review = try #require(store.voyageReview())
+        let leg = try #require(review.quote.stops.first.map(PlanLeg.init))
+        let ship = try #require(store.state.player.activeShip)
+        let quote = try store.transferPlanner.quote(destination: mars, burnProfile: draft.burn, ship: ship,
+                                                    state: store.state, catalog: store.catalog)
+        func height(_ spacing: CGFloat, _ content: some View) -> CGFloat {
+            NSHostingView(rootView: VStack(alignment: .leading, spacing: spacing) { content }
+                .frame(width: 400).environment(\.colorScheme, .dark)).fittingSize.height
+        }
+        func grows(_ content: some View) -> Bool { height(40, content) - height(0, content) >= 40 }
+        #expect(grows(PlanLegDetails(leg: leg, title: "This leg as planned", offer: nil, catalog: store.catalog)))
+        let boarded = store.state.player.boardedShip
+        // The Vesta job picked for a Vesta leg, beside a planned purchase:
+        // the job choices and the purchases are two sections.
+        #expect(grows(FlightCargoChoices(store: store, draft: draft, ship: boarded, destination: vesta, offer: job,
+                                         goods: [PurchaseLimit(item: water, quantity: 1, unitCeiling: 40)], planLeg: leg,
+                                         pick: { _, _ in }, removePurchase: { _ in })))
+        #expect(height(0, FlightReadout(store: store, plan: quote, quoted: leg, previewing: false, ship: boarded,
+                                        fuelPrice: 10, offer: nil)) > 0)
+        // The window comparison draws from the two quoted legs alone.
+        #expect(height(0, NextWindowComparison(now: leg, waited: leg, leavesNow: true, offer: nil, catalog: store.catalog,
+                                               offersWindow: true, planWindowDisabled: false, rehearse: {}, planWindow: {})) > 0)
+        #expect(store.voyageDraft == draft, "Drawing a section never edits the plan")
+    }
+
+    /// Signed water owed at Vesta and an unsaved route elsewhere are two
+    /// sections in the column, each taking its spacing as when inline.
+    /// The pending release stays with Flight: the section only binds it.
+    @Test func owedFreightAndASuggestionKeepTheColumnSpacing() throws {
+        let store = try career()
+        _ = try layover(store)
+        let ship = try #require(store.state.player.activeShip)
+        let owed = FlightDetour.owed(store.state, ship: ship)
+        #expect(owed.map(\.port) == [vesta])
+        func height(_ spacing: CGFloat) -> CGFloat {
+            let section = FlightObligations(
+                store: store, owed: owed, missing: [], hasPlan: false, here: false, unplanned: true,
+                suggested: PlannerIntent(destination: ceres, burn: .economy), burn: .economy, releasing: .constant(nil),
+                plan: { _ in }, addBack: {}, release: { _ in })
+            return NSHostingView(rootView: VStack(alignment: .leading, spacing: spacing) { section }
+                .frame(width: 400).environment(\.colorScheme, .dark)).fittingSize.height
+        }
+        #expect(height(40) - height(0) >= 40)
+    }
+
     @Test func paymentsNameTheirBaseAndBonus() {
         #expect(PaymentText.paid(1_035, base: 920) == "\(1_035.credits) (\(920.credits) base + \(115.credits) bonus)")
         #expect(PaymentText.paid(920, base: 920) == 920.credits)

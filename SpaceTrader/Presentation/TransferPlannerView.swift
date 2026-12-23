@@ -407,12 +407,14 @@ struct TransferPlannerView: View {
                                              arrival: planLeg?.arrival ?? GameTime(elapsedSeconds: selected.arrivalElapsedSeconds),
                                              offer: offer, withinTank: selected.withinTank)
                             }
-                            cargoChoices(selected)
-                            if let cabin { combinedParty(cabin) }
+                            cargoChoices
+                            if let cabin {
+                                FlightPartySummary(cabin: cabin, planLeg: planLeg, withJob: offer != nil, now: store.state.currentTime)
+                            }
                         }
                         readout(selected)
                         if preview == nil, here, !preferWindow, let better = nextWindow(selected) {
-                            window(current: selected, better: better)
+                            window(better)
                         }
                     }
                     if let feedback { FeedbackView(feedback: feedback) }
@@ -427,7 +429,7 @@ struct TransferPlannerView: View {
                 }
                 if preview != nil {
                     if let offer, !store.state.board.offers.contains(offer) {
-                        caution("This job closed on the live board. Preview prices are frozen.")
+                        FlightCaution("This job closed on the live board. Preview prices are frozen.")
                     } else {
                         Text(store.state.isPaused ? "Preview prices are fixed. The dock clock is paused." : "Preview prices are fixed. The dock clock keeps running.")
                             .font(.caption).foregroundStyle(PortPalette.secondaryInk)
@@ -446,359 +448,67 @@ struct TransferPlannerView: View {
         .background(PortPalette.instrument)
     }
 
-    /// Signed freight aboard is the captain's obligation whatever the
-    /// plan says. It stays visible, and a plan that no longer reaches its
-    /// buyer offers the repair.
-    @ViewBuilder private var obligations: some View {
-        let missing = unreached
+    /// Signed freight aboard and, with no plan, the unsaved route. The
+    /// pending release, the suggestion and every edit stay with this view.
+    private var obligations: some View {
         let shown = shownNow
-        // With no plan, delivering what is owed is the one route offered:
-        // the suggestion shows only when it is a different trip.
-        let owedPort = draft == nil && (here || unplanned) ? owed.first?.port : nil
-        let owedBurn = suggested?.destination == owedPort ? suggested?.burn ?? burnProfile : burnProfile
-        if !owed.isEmpty && (draft == nil || !missing.isEmpty) {
-            VStack(alignment: .leading, spacing: 7) {
-                InstrumentLabel("Signed freight aboard", tone: PortPalette.keyLight)
-                ForEach(owed, id: \.port) { port, lots in
-                    ForEach(OwedText.groups(lots, catalog: store.catalog), id: \.text) { group in
-                        AccountLine("\(group.units) × \(group.good) · owed at \(store.catalog.portName(port))",
-                                    "by " + GameTimeText.day(group.due),
-                                    color: missing.contains(port) || draft == nil ? PortPalette.warning : PortPalette.ink)
-                    }
-                    // A ship that can't reach the buyer may give the work up
-                    // at its berth. Never sold, never paid.
-                    if missing.contains(port) || draft == nil, store.state.orders.active == nil, !store.state.isTravelling {
-                        ForEach(lots) { lot in
-                            Button("Release \(lot.offer.lane.name) at berth…") { releasing = lot }
-                                .buttonStyle(.console).font(.caption.bold()).foregroundStyle(PortPalette.warning)
-                                .accessibilityIdentifier("flight.release.\(lot.id.rawValue)")
-                        }
-                    }
-                }
-                if let port = owedPort {
-                    Button("Plan delivery to \(store.catalog.portName(port)) · \(owedBurn.rawValue.capitalized)") {
-                        plan(PlannerIntent(destination: port, burn: owedBurn), shown: shown)
-                    }
-                    .consoleHelp("Saves a plan to \(store.catalog.portName(port)) on this burn. Compare other burns on the cards first.")
-                    .buttonStyle(StationKeyStyle(primary: true))
-                    .accessibilityIdentifier("flight.planOwed")
-                } else if here, !missing.isEmpty {
-                    Text("This plan doesn’t reach " + missing.map { store.catalog.portName($0) }.joined(separator: ", ")
-                         + ". The freight stays signed and is still owed there.")
-                        .font(.caption).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
-                    Button("Add " + missing.map { store.catalog.portName($0) }.joined(separator: ", ") + " back") { addOwedBack(shown) }
-                        .buttonStyle(StationKeyStyle(primary: true))
-                        .disabled(store.state.orders.active != nil)
-                        .accessibilityIdentifier("flight.addOwedBack")
-                }
-            }
-            .padding(12)
-            .background(PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 8))
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("flight.owed")
-            .confirmationDialog("Release \(releasing?.offer.lane.name ?? "")?", isPresented: Binding(
-                get: { releasing != nil }, set: { if !$0 { releasing = nil } }
-            ), titleVisibility: .visible, presenting: releasing) { lot in
-                Button("Release without payment", role: .destructive) {
-                    let result = store.send(.releaseFreight(lot.id, ship: lot.ship))
-                    if !result.wasAccepted { feedback = GameFeedback(result: result, catalog: store.catalog) }
-                }
-                Button("Keep it signed", role: .cancel) {}
-            } message: { lot in
-                Text("You give up \(lot.offer.lane.name). It pays nothing and can’t be signed again. The \(lot.basis.quantity) × \(store.catalog.good(lot.basis.commodity).lowercased()) stay aboard as your own cargo.")
-            }
-        }
-        if unplanned, let suggested, let port = suggested.destination, port != owedPort {
-            VStack(alignment: .leading, spacing: 7) {
-                Text("No plan is saved. This route is a suggestion until you plan it.")
-                    .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
-                Button("Plan \(store.catalog.portName(port)) · \(suggested.burn.rawValue.capitalized)") { plan(suggested, shown: shown) }
-                    .buttonStyle(StationKeyStyle(primary: owed.isEmpty))
-                    .accessibilityIdentifier("flight.planSuggested")
-            }
-        }
+        return FlightObligations(
+            store: store, owed: owed, missing: unreached, hasPlan: draft != nil, here: here, unplanned: unplanned,
+            suggested: suggested, burn: burnProfile, releasing: $releasing,
+            plan: { plan($0, shown: shown) },
+            addBack: { addOwedBack(shown) },
+            release: { lot in
+                let result = store.send(.releaseFreight(lot.id, ship: lot.ship))
+                if !result.wasAccepted { feedback = GameFeedback(result: result, catalog: store.catalog) }
+            })
     }
 
     private var destinationsStrip: some View {
-        let ports = destinations
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 5) {
-                ForEach(ports, id: \.id) { destinationKey($0, inline: false) }
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 5)], spacing: 5) {
-                ForEach(ports, id: \.id) { destinationKey($0, inline: true) }
-            }
-        }
-    }
-
-    private func destinationKey(_ station: StationDefinition, inline: Bool) -> some View {
-        let selected = station.id == destination
-        let layout = inline ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 4))
-        let side: CGFloat = inline ? 22 : 31
         let shown = shownNow
-        return Button { select(station.id, shown: shown) } label: {
-            layout {
-                if let icon = station.visualIdentity.mapIconAssetName {
-                    Image(icon).resizable().interpolation(.none).scaledToFit()
-                        .frame(width: side, height: side)
-                }
-                Text(store.catalog.chartName(station.id))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(selected ? PortPalette.brass : PortPalette.ink)
-                    .lineLimit(1).minimumScaleFactor(0.75)
-            }
-            .padding(.vertical, 7)
-            .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
-            .background(selected ? PortPalette.selected : PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 7))
-            .overlay { RoundedRectangle(cornerRadius: 7).stroke(selected ? PortPalette.brass : PortPalette.seam) }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.console)
-        .accessibilityLabel(station.displayName)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(destinationHelp(station))
-    }
-
-    private func destinationHelp(_ station: StationDefinition) -> String {
-        guard let body = store.catalog.bodies[station.body] else { return station.displayName }
-        let period = body.orbit.periodSeconds
-        let interval = period < 2 * 365 * 86_400
-            ? "\(Int((Double(period) / 86_400).rounded())) days" : GameTimeText.duration(period)
-        let text = "\(station.displayName)\n\(body.displayName) orbits the Sun every \(interval)."
-        guard let degrees = preview?.degreesTravelled(by: body.orbit) else { return text }
-        let movement = degrees < 0.01 ? "<0.01" : degrees.formatted(.number.precision(.fractionLength(2)))
-        return text + "\nOrbital motion during this preview  ·  \(movement)°"
+        return FlightDestinationStrip(catalog: store.catalog, destinations: destinations, selected: destination,
+                                      preview: preview, select: { select($0, shown: shown) })
     }
 
     private func profiles(_ plans: [TransferQuote]) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Text("Burn profile").font(.headline)
-                Spacer()
-                if let ship {
-                    Label("\(ship.fuel) / \(ship.fuelCapacity) fuel", systemImage: "fuelpump.fill")
-                        .font(.caption.weight(.semibold)).foregroundStyle(PortPalette.secondaryInk)
+        let shown = shownNow
+        return FlightBurnCards(
+            plans: plans, burn: burnProfile, leg: { leg($0) }, offer: offer, ship: ship, here: here,
+            disabled: !here && !unplanned || locked && preview == nil,
+            choose: { option in
+                // A window plan looks for the new burn's window. The
+                // captain's timing never changes with the burn.
+                // While a locked leg's preview plays, a card only
+                // changes the preview. A refused edit keeps its reason
+                // on screen and the preview where it was.
+                feedback = nil
+                if here, !locked {
+                    guard editFirst(shown, { $0.burn = option.burnProfile }) else { return }
+                } else if unplanned {
+                    suggested?.burn = option.burnProfile
                 }
-            }
-            // Name what each card assumes.
-            Text(here ? "Each burn quotes this plan with only the first leg’s burn changed: same work, purchases, timing and later stops."
-                 : "Fuel and time only. Plan the route to see its earnings.")
-                .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("flight.burnAssumption")
-            HStack(spacing: 6) {
-                ForEach(plans, id: \.burnProfile) { option in
-                    let shown = shownNow
-                    let selected = option.burnProfile == burnProfile
-                    let quoted = leg(option.burnProfile)
-                    Button {
-                        // A window plan looks for the new burn's window. The
-                        // captain's timing never changes with the burn.
-                        // While a locked leg's preview plays, a card only
-                        // changes the preview. A refused edit keeps its reason
-                        // on screen and the preview where it was.
-                        feedback = nil
-                        if here, !locked {
-                            guard editFirst(shown, { $0.burn = option.burnProfile }) else { return }
-                        } else if unplanned {
-                            suggested?.burn = option.burnProfile
-                        }
-                        preview = preview?.changingBurn(to: option)
-                    } label: {
-                        VStack(spacing: 5) {
-                            Text(option.burnProfile.rawValue.capitalized)
-                                .font(.callout.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                                .foregroundStyle(selected ? PortPalette.brass : PortPalette.ink)
-                            Text("\(quoted?.fuelUsed ?? option.fuelRequired) fuel")
-                                .font(.system(.body, design: .monospaced, weight: .bold))
-                                .foregroundStyle(option.withinTank ? PortPalette.ink : PortPalette.warning)
-                            Text(GameTimeText.interval(quoted?.flightSeconds ?? option.flightDurationSeconds))
-                                .font(.caption).foregroundStyle(PortPalette.secondaryInk)
-                            if let timing = MissionTiming(offer, leg: quoted) {
-                                Text(timing.openAtDeparture ? timing.margin.label : "Job closed")
-                                    .font(.system(.caption, design: .monospaced, weight: .semibold))
-                                    .foregroundStyle(timing.openAtDeparture ? timing.margin.color : PortPalette.warning)
-                                    .lineLimit(1).minimumScaleFactor(0.72)
-                                    .accessibilityLabel("Delivery deadline")
-                                    .accessibilityValue(timing.openAtDeparture ? timing.margin.label : "Job closed")
-                            }
-                            if let quoted, let net = quoted.net, quoted.flies {
-                                Text(net.netText)
-                                    .font(.system(.caption, design: .monospaced, weight: .bold))
-                                    .foregroundStyle(net.netColor)
-                                // The net counts a sale below the captain's floor:
-                                // say so instead of a rate.
-                                Text(quoted.floorShort ? "Sale below floor" : quoted.ratePerDay?.rateText ?? "")
-                                    .font(.caption2).foregroundStyle(quoted.floorShort ? PortPalette.warning : PortPalette.secondaryInk)
-                                    .lineLimit(1).minimumScaleFactor(0.75)
-                            } else if quoted != nil {
-                                Text("Can’t fly").font(.caption).foregroundStyle(PortPalette.warning)
-                            } else {
-                                Text(option.withinTank ? "—" : "Out of range")
-                                    .font(.caption).foregroundStyle(option.withinTank ? PortPalette.secondaryInk : PortPalette.warning)
-                            }
-                        }
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity)
-                        .background(selected ? PortPalette.selected : PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 7))
-                        .overlay { RoundedRectangle(cornerRadius: 7).stroke(selected ? PortPalette.brass : PortPalette.seam) }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.console)
-                    .disabled(!here && !unplanned || locked && preview == nil)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("flight.\(option.burnProfile.rawValue)")
-                    .consoleHelp(quoted?.issue ?? (option.withinTank ? "Compare this burn on the saved plan. You stay docked." : "Even a full tank cannot cover this burn. Compare a slower burn or a later window."))
-                }
-            }
-        }
+                preview = preview?.changingBurn(to: option)
+            })
     }
 
     private func readout(_ plan: TransferQuote) -> some View {
-        let quoted = leg(plan.burnProfile)
-        return VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Text(preview != nil ? "Preview only" : quoted.map { $0.departsNow ? "Leaves now" : "Leaves later" } ?? "Leaving now")
-                    .font(.headline)
-                Spacer()
-                Text("\(plan.alignment.rawValue.capitalized) alignment")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(plan.alignment == .poor ? PortPalette.warning : PortPalette.good)
-            }
-            detail("Departure", GameTimeText.stamp(quoted?.departure ?? GameTime(elapsedSeconds: plan.departureElapsedSeconds)))
-            detail("Arrival", GameTimeText.stamp(quoted?.arrival ?? GameTime(elapsedSeconds: plan.arrivalElapsedSeconds)))
-            if let fuel = quoted?.arrivalFuel {
-                detail("Arrival reserve", "\(fuel) units")
-            } else {
-                detail("Arrival reserve", plan.withinTank ? "\(plan.projectedArrivalFuel) units" : "—")
-            }
-            if quoted == nil, let value = fuelValue(plan.fuelRequired) {
-                detail("Fuel at local price", "\(value.formatted()) cr")
-            }
-            if let ship, plan.withinTank {
-                let wear = ship.wear(for: plan.burnProfile, duration: plan.arrivalElapsedSeconds - plan.departureElapsedSeconds)
-                detail("Arrival condition", "\(ship.condition - wear)%  ·  \(wear) wear")
-                if let system = ship.system { detail(system.spec.name, system.spec.effects) }
-                if ship.fuelPenalty > 0 { caution(ship.efficiencyLabel + ". Service available in Hangar.") }
-            }
-            if let quoted {
-                legDetails(quoted, title: "This leg as planned")
-                if preview == nil { onward(plan) }
-            }
-            ForEach(plan.warnings, id: \.self) { warning in
-                caution(warning.message)
-            }
-            if store.state.player.credits < 500 {
-                caution("Low cash. A sponsored route may be available if you can’t afford fuel after docking.")
-            }
-        }
-        .padding(13)
-        .background(PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 9))
-    }
-
-    /// One leg of the saved plan as the engine quotes it: what it buys,
-    /// what it is paid on arrival, what stays signed aboard, and its net.
-    @ViewBuilder private func legDetails(_ leg: PlanLeg, title: String) -> some View {
-        InstrumentLabel(title, tone: PortPalette.keyLight)
-        if leg.floorShort {
-            caution("Today’s bids miss this stop’s sale floor. Flown by hand nothing is sold and the cargo stays aboard. Orders with a retry wait for better bids, then stop for your repair; without one they can’t be approved.")
-        } else if let issue = leg.issue {
-            caution(issue)
-        } else if leg.waitsOnLimits {
-            caution("Today’s prices miss this leg’s limits. Approved orders would wait for better prices.")
-        }
-        if leg.fuelCost > 0 { detail("Fuel bought before leaving", leg.fuelCost.credits) }
-        ForEach(leg.purchases, id: \.item) { price in
-            detail("Buy \(price.quantity) × \(store.catalog.good(price.item))", price.total.credits)
-        }
-        if let cap = leg.maximumSpend, cap > 0 {
-            detail("Spend before leaving", "\(leg.spend.credits) of \(cap.credits)")
-        }
-        let throughPaid = leg.through.reduce(0) { $0 + $1.payment }
-        let direct = leg.delivery - leg.fares - throughPaid
-        if direct > 0, let job = offer {
-            detail("Job · \(job.quantity) × \(store.catalog.good(job.commodity))", PaymentText.paid(direct, base: job.lane.payment))
-        }
-        ForEach(leg.through, id: \.offer.id) { delivery in
-            detail("Signed freight · \(delivery.offer.lane.name)", PaymentText.paid(delivery.payment, base: delivery.offer.lane.payment))
-        }
-        if leg.fares > 0 { detail("Fares on arrival", leg.fares.credits) }
-        if leg.spot > 0 { detail("Spot sales on arrival", leg.spot.credits) }
-        ForEach(leg.signedOnward.sorted { $0.key.rawValue < $1.key.rawValue }, id: \.key) { item, units in
-            detail("Still signed aboard", "\(units) × \(store.catalog.good(item))")
-        }
-        if let cash = leg.cash { detail("Cash on arrival", cash.credits) }
-        if let net = leg.net {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Leg net").font(.callout.bold())
-                    .help("The engine’s quote for this leg: the same one approval checks. Cargo kept aboard stays at its cost.")
-                Spacer()
-                Text(net.netText).foregroundStyle(net.netColor).font(.system(.headline, design: .monospaced, weight: .bold))
-                if let rate = leg.ratePerDay {
-                    Text(rate.rateText).font(.caption.weight(.semibold)).foregroundStyle(PortPalette.secondaryInk)
-                }
-            }
-        }
+        FlightReadout(store: store, plan: plan, quoted: leg(plan.burnProfile), previewing: preview != nil, ship: ship,
+                      fuelPrice: origin?.services.propellantUnitPrice, offer: offer)
     }
 
     /// The saved plan against the same plan leaving at the next efficient
-    /// window: two engine quotes, compared figure by figure. Shown only
-    /// when the engine can quote both.
-    @ViewBuilder private func window(current: TransferQuote, better: TransferQuote) -> some View {
-        if let now = planLeg, let waited = windowLeg, let leaves = now.departure, let later = waited.departure,
-           let arrives = now.arrival, let then = waited.arrival {
-            let waitTime = later.elapsedSeconds - leaves.elapsedSeconds
-            let difference = then.elapsedSeconds - arrives.elapsedSeconds
-            VStack(alignment: .leading, spacing: 9) {
-                HStack {
-                    Text("Next efficient window").font(.headline)
-                    Spacer()
-                    Button {
-                        rehearse(better, legs: [better.burnProfile: waited])
-                    } label: {
-                        Label("Preview", systemImage: "play.circle")
-                    }
-                    .buttonStyle(.console)
-                    .foregroundStyle(PortPalette.brass)
-                    .accessibilityLabel("Preview flight at the next window")
-                }
-                Text(draft?.timing == .now ? "This plan, leaving at the window instead of now."
-                     : "This plan, leaving at the window instead of its chosen time.")
-                    .font(.caption).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("flight.windowAssumption")
-                detail("Wait", waitTime > 0 ? GameTimeText.interval(waitTime) : "None")
-                detail("Departure", GameTimeText.stamp(later))
-                detail("Arrival", GameTimeText.stamp(then))
-                if let timing = MissionTiming(offer, leg: waited) {
-                    AccountLine("Delivery margin", timing.margin.label, color: timing.margin.color)
-                }
-                if difference != 0 {
-                    detail("Compared with the plan", "\(GameTimeText.interval(abs(difference))) \(difference > 0 ? "later" : "earlier")")
-                }
-                if let fuel = waited.fuelUsed, let planned = now.fuelUsed, fuel != planned {
-                    detail("Burn", "\(fuel) fuel · \(planned - fuel > 0 ? "\(planned - fuel) less" : "\(fuel - planned) more")")
-                }
-                if waited.fuelCost != now.fuelCost {
-                    detail("Fuel bought", "\(waited.fuelCost.credits) instead of \(now.fuelCost.credits)")
-                }
-                if now.delivery > waited.delivery {
-                    caution("Waiting is paid \((now.delivery - waited.delivery).credits) less on arrival.")
-                }
-                legDetails(waited, title: "If the plan waits for this window")
-                Text("Markets and jobs advance while you wait. You’ll stay docked.")
-                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
-                if !preferWindow, draft?.firstLegCabin == nil {
-                    let shown = shownNow
-                    Button("Plan to leave at this window") {
-                        guard isShown(shown), let draft = shown.draft else { return }
-                        report(store.editVoyage(from: draft) { try $0.setTiming(.window) })
-                    }
-                        .buttonStyle(StationKeyStyle())
-                        .disabled(store.state.orders.active != nil || locked)
-                        .accessibilityIdentifier("flight.planWindow")
-                        .consoleHelp("Set the first leg to leave at the next efficient window. Nothing is bought or signed until it flies or you approve it.")
-                }
-            }
-            .padding(.horizontal, 2)
+    /// window. Shown only when the engine can quote both.
+    @ViewBuilder private func window(_ better: TransferQuote) -> some View {
+        if let now = planLeg, let waited = windowLeg {
+            let shown = shownNow
+            NextWindowComparison(
+                now: now, waited: waited, leavesNow: draft?.timing == .now, offer: offer, catalog: store.catalog,
+                offersWindow: !preferWindow && draft?.firstLegCabin == nil,
+                planWindowDisabled: store.state.orders.active != nil || locked,
+                rehearse: { rehearse(better, legs: [better.burnProfile: waited]) },
+                planWindow: {
+                    guard isShown(shown), let draft = shown.draft else { return }
+                    report(store.editVoyage(from: draft) { try $0.setTiming(.window) })
+                })
         }
     }
 
@@ -826,189 +536,37 @@ struct TransferPlannerView: View {
         return quote(destination, flight.burnProfile, at: seconds)
     }
 
-    /// Jobs this berth could add to the first leg with cargo aboard or
-    /// planned to buy here, each priced as the plan with that job.
-    @ViewBuilder private func cargoChoices(_ flight: TransferQuote) -> some View {
-        if here, let ship, let draft {
-            let planned = goods.reduce(into: ship.freeCargo) { $0[$1.item, default: 0] += $1.quantity }
-            let jobs = store.state.board.offers.filter {
-                $0.origin == store.state.player.currentStation && $0.destination == destination &&
-                $0.lane.accepts(store.catalog.hulls[ship.hull]) &&
-                $0.isOpen(at: store.state.currentTime) && planned[$0.commodity, default: 0] >= $0.quantity
-            }
-            if !jobs.isEmpty || offer != nil {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Each choice quotes this plan with that job on the first leg.")
-                        .font(.caption).foregroundStyle(PortPalette.secondaryInk)
-                    let layout = jobs.count > 1 ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 7))
-                    layout {
-                        saleChoice(nil, draft: draft)
-                        ForEach(jobs) { job in saleChoice(job, draft: draft) }
-                    }
-                    if let offer {
-                        if !jobs.contains(offer) {
-                            caution("The selected job is no longer open. Choose current terms before departure.")
-                        } else {
-                            CampaignTerms(offer: offer, state: store.state, catalog: store.catalog)
-                            FreightPostingLine(offer: offer)
-                            AccountLine("Deliver by", GameTimeText.deadline(offer.dueAt))
-                            let timing = MissionTiming(offer, leg: planLeg)
-                            bonusLine("Priority", bonus: offer.lane.priorityBonus, by: offer.priorityBy, timing: timing)
-                            bonusLine("Early", bonus: offer.lane.earlyBonus, by: offer.earlyBy, timing: timing)
-                        }
-                    }
-                }
-            }
-        }
-        if !goods.isEmpty {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    Text(goods.count == 1 ? "Planned purchase" : "Planned purchases").font(.callout.bold())
-                    VoyageStatusTag(status: .proposed)
-                    Spacer()
-                }
-                ForEach(goods, id: \.item) { limit in
-                    let shown = shownNow
-                    HStack {
-                        CargoName(item: limit.item, catalog: store.catalog, quantity: limit.quantity)
-                        Spacer()
-                        Button("Remove") { editFirst(shown) { $0.purchases.removeAll { $0.item == limit.item } } }
-                            .buttonStyle(.console).foregroundStyle(PortPalette.brass)
-                            .accessibilityIdentifier("flight.removeLoad." + limit.item.rawValue)
-                            .consoleHelp("Remove this purchase. Other purchases and any job stay in your plan.")
-                    }
-                    if let held = ship?.freeCargo[limit.item], held > 0 {
-                        AccountLine("Already aboard", "\(held) × \(store.catalog.good(limit.item))")
-                    }
-                    if let price = planLeg?.purchases.first(where: { $0.item == limit.item }) {
-                        AccountLine("Quoted now", "\(price.quantity) for \(price.total.credits)")
-                    }
-                }
-            }.padding(12).background(PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 8))
-        }
-    }
-
-    @ViewBuilder private func bonusLine(_ name: String, bonus: Int, by cutoff: GameTime, timing: MissionTiming?) -> some View {
-        if bonus > 0 {
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text("\(name) +\(bonus.credits)")
-                Spacer(minLength: 1)
-                Text(GameTimeText.deadline(cutoff))
-                if let timing, timing.openAtDeparture {
-                    let margin = DeliveryMargin(arriving: timing.arrival, by: cutoff)
-                    Text(margin.interval).fontWeight(.bold)
-                        .frame(minWidth: 65, alignment: .trailing)
-                        .foregroundStyle(margin.seconds < 0 ? PortPalette.secondaryInk : margin.color)
-                        .accessibilityLabel(margin.label)
-                }
-            }
-            .font(.system(.caption, design: .monospaced)).foregroundStyle(PortPalette.secondaryInk)
-            .lineLimit(1).minimumScaleFactor(0.7).accessibilityElement(children: .combine)
-        }
-    }
-
-    private func saleChoice(_ job: FreightOffer?, draft: VoyageDraft) -> some View {
-        let selected = job == offer
-        // The job moves to the first leg's direct slot, as adopting it does.
-        let quoted = selected ? planLeg : store.forecasts.firstLeg(of: draft.itinerary) { stop in
-            stop.through.removeAll { $0.id == job?.id }
-            stop.offer = job
-        }
-        return Button {
-            feedback = nil
-            guard job != offer else { return }
-            if let job {
-                plan(PlannerIntent(destination: job.destination, burn: burnProfile, job: job), shown: PlanShown(ship: draft.ship, draft: draft))
-            } else if offer != nil {
-                editFirst(PlanShown(ship: draft.ship, draft: draft)) { $0.offer = nil }
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 5) {
-                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                        .foregroundStyle(selected ? PortPalette.brass : PortPalette.secondaryInk)
-                    // What is hauled never truncates. The lane name may.
-                    Text(job.map { "\($0.quantity) × \(store.catalog.good($0.commodity))" } ?? "No job on this leg")
-                        .font(.callout.bold()).fixedSize()
-                }
+    /// Jobs this berth could add to the first leg, each priced as the plan
+    /// with that job, and the plan's purchases here.
+    private var cargoChoices: some View {
+        let shown = shownNow
+        return FlightCargoChoices(
+            store: store, draft: here ? draft : nil, ship: ship, destination: destination, offer: offer, goods: goods,
+            planLeg: planLeg,
+            pick: { job, draft in
+                feedback = nil
+                guard job != offer else { return }
                 if let job {
-                    Text(job.lane.name).font(.caption).foregroundStyle(PortPalette.secondaryInk)
-                        .lineLimit(1).truncationMode(.tail)
+                    plan(PlannerIntent(destination: job.destination, burn: burnProfile, job: job), shown: PlanShown(ship: draft.ship, draft: draft))
+                } else if offer != nil {
+                    editFirst(PlanShown(ship: draft.ship, draft: draft)) { $0.offer = nil }
                 }
-                if let quoted, let net = quoted.net, quoted.flies {
-                    Text("\(net.netText) leg net" + (quoted.floorShort ? " · sale below floor" : ""))
-                        .font(.system(.caption, design: .monospaced, weight: .bold))
-                        .foregroundStyle(quoted.floorShort ? PortPalette.warning : net.netColor)
-                } else {
-                    Text("Unavailable").font(.caption).foregroundStyle(PortPalette.warning)
-                }
-            }
-            .padding(9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? PortPalette.selected : PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).stroke(selected ? PortPalette.brass : PortPalette.seam) }
-            .contentShape(Rectangle())
-        }.buttonStyle(.console).accessibilityAddTraits(selected ? .isSelected : [])
-            .consoleHelp(quoted?.issue ?? "Quoted as this plan with this job on the first leg.")
-    }
-
-    /// The Economy leg home from Mercury, from where the plan lands there.
-    @ViewBuilder private func onward(_ flight: TransferQuote) -> some View {
-        if flight.destination.rawValue == "station.mercury-helios-forge", draft?.stops.count == 1,
-           let landed = review?.quote.stops.first?.projection?.arrival {
-            let venus = StationID(rawValue: "station.venus-aerostat-exchange")
-            let mercury = StationID(rawValue: flight.destination.rawValue)
-            if let route = store.transferPlanner.routes(from: landed, to: venus, catalog: store.catalog, profiles: [.economy]).first {
-                let arrived = landed.currentTime.elapsedSeconds
-                let wait = max(0, route.departureElapsedSeconds - arrived)
-                let fuel = landed.player.boardedShip?.fuel ?? 0
-                let units = max(0, route.fuelRequired - fuel)
-                let rate = store.catalog.stations[mercury]?.services.propellantUnitPrice ?? 0
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Mercury → Venus", systemImage: "arrow.uturn.backward")
-                        .font(.callout.bold()).foregroundStyle(PortPalette.brass)
-                    Text(wait == 0 ? "Economy can leave as soon as you dock." : "Wait \(GameTimeText.interval(wait)) for Economy. Depart \(GameTimeText.stamp(GameTime(elapsedSeconds: route.departureElapsedSeconds))).")
-                    Text("With the hold as this plan lands it · \(route.fuelRequired) fuel for the return. Buy \(units) at Mercury for \((units * rate).credits).")
-                }.font(.caption).foregroundStyle(PortPalette.secondaryInk)
-            } else {
-                caution("No Economy return to Venus fits this tank, even at the next window.")
-            }
-        }
+            },
+            removePurchase: { item in editFirst(shown) { $0.purchases.removeAll { $0.item == item } } })
     }
 
     /// Fly the plan's next leg by hand or approve it as orders. The
     /// buttons carry exactly the plan's terms as the engine quotes them.
     @ViewBuilder private func action(_ candidate: TransferQuote?) -> some View {
         if store.state.orders.active == nil, let reason = unavailableReason(candidate) {
-            caution(reason)
+            FlightCaution(reason)
         }
         if here || store.state.orders.active != nil {
             PlanAuthorizeBar(store: store, mode: .flight, openOrders: { openOrders(.desk) })
         } else if draft != nil {
-            caution("This plan was made at another port. Review it above before flying.")
+            FlightCaution("This plan was made at another port. Review it above before flying.")
                 .accessibilityIdentifier("flight.blocked")
         }
-    }
-
-    private func fuelValue(_ units: Int) -> Int? {
-        guard let price = origin?.services.propellantUnitPrice else { return nil }
-        let (credits, overflow) = units.multipliedReportingOverflow(by: price)
-        return overflow ? nil : credits
-    }
-
-    private func detail(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label).font(.caption).foregroundStyle(PortPalette.secondaryInk)
-            Spacer(minLength: 0)
-            Text(value)
-                .font(.system(.callout, design: .monospaced, weight: .semibold))
-                .multilineTextAlignment(.trailing)
-        }
-    }
-
-    private func caution(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle.fill")
-            .font(.caption).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
     }
 
     /// Why the plan's leg cannot fly as shown. Fly and approve buy the
@@ -1025,166 +583,5 @@ struct TransferPlannerView: View {
         case .exceedsTankCapacity: return "This burn exceeds the tank. Check the next window or try a shorter leg."
         case .invalidRequest: return "The route data is incomplete."
         }
-    }
-
-    /// Public parties flying with the job on the same crossing. Each keeps
-    /// its own fare, bonus and connection deadline.
-    private func combinedParty(_ cabin: CabinReservation) -> some View {
-        let arrival = planLeg?.arrival ?? store.state.currentTime
-        let connect = DeliveryMargin(arriving: arrival, by: cabin.dueAt)
-        let early = DeliveryMargin(arriving: arrival, by: cabin.priorityBy)
-        return VStack(alignment: .leading, spacing: 6) {
-            InstrumentLabel(offer == nil ? "Passengers" : "Passengers · same crossing", tone: PortPalette.keyLight)
-            CabinList(booking: cabin)
-            AccountLine("Fares at arrival", (planLeg?.fares ?? cabin.fare).credits, color: PortPalette.good)
-            AccountLine("Bonus by " + GameTimeText.day(cabin.priorityBy), early.label, color: early.color)
-            AccountLine("Connect by " + GameTimeText.deadline(cabin.dueAt), connect.label, color: connect.color)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("flight.passengers")
-    }
-
-}
-
-private extension TransferWarning {
-    var message: String {
-        switch self {
-        case .lowArrivalFuel: "Arrival reserve is below 20% of tank capacity."
-        case .poorAlignment: "Poor alignment increases fuel use."
-        case .longFlight: "Over \(ShipWear.longHaulDays) days in flight. Allow for extra hull wear."
-        }
-    }
-}
-
-/// What a Flight control was drawn from: the boarded hull and its plan.
-struct PlanShown: Equatable {
-    let ship: ShipID?
-    let draft: VoyageDraft?
-}
-
-/// A chart pick that leaves planned stops or signed freight behind.
-struct FlightDetour {
-    let port: StationID
-    let plan: VoyageDraft
-    /// The plan with the picked port flown first, every later stop and
-    /// each owed port kept. Nil when the plan cannot take the detour.
-    let detour: VoyageDraft?
-    /// The plan replaced by one blank stop at the picked port, at the
-    /// revision shown: same burn, reserve and spending cap, no work.
-    let only: VoyageDraft?
-    let notes: [String]
-    let dropped: [StationID]
-    /// Every job, party and purchase planning only the pick gives up.
-    let droppedWork: [String]
-    let signed: [(port: StationID, lots: [Consignment])]
-    let catalog: GameCatalog
-
-    /// Nil when the pick leaves nothing behind: no later stop and no
-    /// signed freight owed anywhere else. Works on a copy; saves nothing.
-    init?(to station: StationID, from plan: VoyageDraft, state: GameState, catalog: GameCatalog) {
-        guard plan.destination != station else { return nil }
-        let later = plan.ports.dropFirst().filter { $0 != station }
-        let signed = Self.owed(state, ship: plan.ship).filter { $0.port != station }
-        guard !signed.isEmpty || !later.isEmpty else { return nil }
-        var next = plan
-        var edit = RouteEdit()
-        var refusal: String?
-        do {
-            // A port already later on the route moves up; any other is
-            // inserted. Then every port still owed goes back on the end.
-            if let key = plan.stops.dropFirst().first(where: { $0.port == station })?.key {
-                edit = try next.moveStop(key, to: 0, state, catalog)
-            } else {
-                edit = try next.insertStop(station, before: 0, state, catalog)
-            }
-            for owed in signed where !next.ports.contains(owed.port) { try next.extend(owed.port) }
-        } catch {
-            refusal = (error as? CommandRejection)?.message ?? "The plan can’t take this detour."
-        }
-        port = station
-        self.plan = plan
-        detour = refusal == nil && next.ports.first == station ? next : nil
-        // Work the reroute can't keep is named first, then what moved.
-        let lost = edit.removed.isEmpty ? [] : ["Drops " + edit.removed.joined(separator: ", ") + "."]
-        self.notes = refusal.map { [$0] } ?? lost + edit.notes + Self.changes(from: plan, to: next, catalog: catalog)
-        dropped = plan.ports.filter { $0 != station }
-        var single = VoyageItinerary(origin: plan.origin)
-        var replacement: VoyageDraft?
-        if (try? single.append(station, burn: plan.burn)) != nil, let first = plan.first,
-           (try? single.update(at: 0, { stop in
-               stop.fuelReserve = first.fuelReserve
-               stop.maximumSpend = first.maximumSpend
-               // A flexible departure is timing, not work: it stays.
-               if case .flexible = first.response { stop.response = first.response }
-           })) != nil {
-            replacement = VoyageDraft(ship: plan.ship, itinerary: single, revision: plan.revision)
-        }
-        only = replacement
-        // Work by name, then what else a blank stop gives up: any backup
-        // load and the first leg's planned departure timing.
-        var given = plan.stops.flatMap { plan.workNames(on: $0.key, catalog) }
-        if let replacement { given += plan.backupsLost(in: replacement, catalog) }
-        if let first = plan.first, first.departure != nil || first.waitSeconds != 0 || plan.itinerary.readyAt != nil {
-            given.append("the first leg’s planned departure timing (it would leave now)")
-        }
-        droppedWork = given
-        self.signed = signed
-        self.catalog = catalog
-    }
-
-    /// Signed freight aboard a hull, by the port it is owed at.
-    static func owed(_ state: GameState, ship: ShipID) -> [(port: StationID, lots: [Consignment])] {
-        let held = state.consignments.filter { $0.ship == ship }
-        return Dictionary(grouping: held, by: \.destination).sorted { $0.key.rawValue < $1.key.rawValue }
-            .map { ($0.key, $0.value) }
-    }
-
-    /// Ports owed signed freight that the plan does not reach.
-    static func unreached(_ state: GameState, plan: VoyageDraft?) -> [StationID] {
-        guard let ship = plan?.ship ?? state.player.activeShip else { return [] }
-        let route = Set(plan?.ports ?? [])
-        return owed(state, ship: ship).map(\.port).filter { !route.contains($0) && $0 != state.player.currentStation }
-    }
-
-    /// What an edit costs that the captain didn't ask for: a backup load
-    /// the new last stop can't divert to, or another leg's timing.
-    static func changes(from plan: VoyageDraft, to next: VoyageDraft, catalog: GameCatalog) -> [String] {
-        var lines = plan.backupsLost(in: next, catalog).map { "Drops " + $0 + "." }
-        for stop in plan.stops {
-            guard let moved = next.stop(stop.key) else { continue }
-            if moved.departure != stop.departure || moved.waitSeconds != stop.waitSeconds {
-                lines.append("The leg to \(catalog.portName(stop.port)) changes its departure timing.")
-            }
-        }
-        return lines
-    }
-
-    /// Put each port still owed signed freight back at the end.
-    static func addOwed(to plan: inout VoyageDraft, state: GameState) throws {
-        for port in unreached(state, plan: plan) where !plan.ports.contains(port) { try plan.extend(port) }
-    }
-
-    private var name: String { catalog.portName(port) }
-
-    var keepLabel: String {
-        let rest = (detour?.ports.dropFirst()).map { $0.map { catalog.portName($0) }.joined(separator: " → ") } ?? ""
-        return detour == nil ? "Detour unavailable" : "\(name), then \(rest)"
-    }
-
-    var replaceLabel: String { "Plan only \(name)" }
-
-    var message: String {
-        var lines: [String] = []
-        for (port, lots) in signed {
-            lines.append("Signed for \(catalog.portName(port)) and still owed there: \(OwedText.lots(lots, catalog: catalog)).")
-        }
-        if !dropped.isEmpty {
-            lines.append("Planning only \(name) drops " + dropped.map { catalog.portName($0) }.joined(separator: ", ") + " from the plan"
-                         + (droppedWork.isEmpty ? "." : ", with " + droppedWork.joined(separator: ", ") + "."))
-        } else if !signed.isEmpty {
-            lines.append("Planning only \(name) leaves that freight with no stop to deliver it.")
-        }
-        lines.append(contentsOf: notes)
-        return lines.joined(separator: "\n")
     }
 }
