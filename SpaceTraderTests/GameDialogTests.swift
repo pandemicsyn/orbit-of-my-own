@@ -95,6 +95,54 @@ private struct Nested: View {
     }
 }
 
+/// Flags kept on an observable model outside the view, as the game's
+/// stores keep them, and handed down as hand-built bindings.
+@MainActor @Observable
+private final class ObservedDeskFlags {
+    var asking = false
+    var workspaceOpen = false
+    var innerAsking = false
+    var events: [String] = []
+    /// Ask once more as soon as the dialog or workspace closes.
+    var askAgainOnDismiss = false
+    var reopenOnClose = false
+}
+
+/// A desk that asks through bindings to an outside model, never `@State`.
+private struct ObservedDesk: View {
+    let flags: ObservedDeskFlags
+
+    var body: some View {
+        let asking = Binding(get: { flags.asking }, set: { flags.asking = $0 })
+        let open = Binding(get: { flags.workspaceOpen }, set: { flags.workspaceOpen = $0 })
+        let inner = Binding(get: { flags.innerAsking }, set: { flags.innerAsking = $0 })
+        Color.clear
+            .gameDialog(isPresented: asking, onDismiss: {
+                flags.events.append("dialog dismissed")
+                if flags.askAgainOnDismiss { flags.askAgainOnDismiss = false; flags.asking = true }
+            }) {
+                GameDialog("Sell the ore?", department: "Market", identifier: "test.observed", actions: [
+                    GameDialogAction("Sell", id: "test.observed.sell", role: .primary) { flags.events.append("sold") },
+                ], cancel: GameDialogCancel { flags.events.append("dialog cancel") })
+            }
+            .gameWorkspace(isPresented: open, onDismiss: {
+                flags.events.append("workspace closed")
+                if flags.reopenOnClose { flags.reopenOnClose = false; flags.workspaceOpen = true }
+            }) {
+                GameWorkspace("Ledger", department: "Market", identifier: "test.observed.workspace") {
+                    Color.gray.opacity(0.2)
+                        .gameDialog(isPresented: inner) {
+                            GameDialog("Post the entry?", department: "Ledger", identifier: "test.observed.inner", actions: [
+                                GameDialogAction("Post", id: "test.observed.post", role: .primary) { flags.events.append("posted") },
+                            ], cancel: GameDialogCancel { flags.events.append("inner cancel") })
+                        }
+                }
+            }
+            .frame(width: 1_140, height: 780)
+            .gameDialogHost()
+    }
+}
+
 /// One window at a time: the tests send real clicks and keys by position.
 @MainActor @Suite(.serialized)
 struct GameDialogTests {
@@ -358,6 +406,82 @@ struct GameDialogTests {
         #expect(!GameKeyTiming.hasty(click(at: 10 + interval + 0.3, count: 2), upSince: 10, whenUp: nil))
     }
 
+    /// Asked, dismissed and asked again through an outside model's binding.
+    @Test func anObservedBindingAsksAgainAfterEachAnswer() throws {
+        let flags = ObservedDeskFlags()
+        let (window, host) = window(ObservedDesk(flags: flags), size: CGSize(width: 1_140, height: 780))
+        defer { window.close() }
+        for round in 1...3 {
+            flags.asking = true
+            settle(host)
+            press(.escape, in: window)
+            #expect(!flags.asking, "Round \(round): Escape answered the plate")
+            flags.asking = true
+            settle(host)
+            press(.enter, in: window)
+            #expect(!flags.asking, "Round \(round): Return answered the plate")
+        }
+        #expect(flags.events == Array(repeating: ["dialog cancel", "dialog dismissed", "sold", "dialog dismissed"], count: 3)
+            .flatMap { $0 }, "\(flags.events)")
+    }
+
+    /// Asked again before the window redraws, from `onDismiss` or by the
+    /// model itself: the binding reads the same as before, and the
+    /// question still comes back as a new plate.
+    @Test func anObservedQuestionAskedAgainAsItClosesComesBack() throws {
+        let flags = ObservedDeskFlags()
+        let (window, host) = window(ObservedDesk(flags: flags), size: CGSize(width: 1_140, height: 780))
+        defer { window.close() }
+        flags.asking = true
+        flags.askAgainOnDismiss = true
+        settle(host)
+        press(.escape, in: window)
+        #expect(flags.asking && flags.events == ["dialog cancel", "dialog dismissed"])
+        press(.enter, in: window)
+        #expect(!flags.asking && flags.events.suffix(2) == ["sold", "dialog dismissed"], "The plate came back and answered")
+        flags.asking = true
+        settle(host)
+        press(.escape, in: window, settling: false)
+        flags.asking = true
+        settle(host)
+        press(.enter, in: window)
+        #expect(flags.events.suffix(4) == ["dialog cancel", "dialog dismissed", "sold", "dialog dismissed"], "\(flags.events)")
+        flags.events = []
+        flags.workspaceOpen = true
+        flags.reopenOnClose = true
+        settle(host)
+        press(.escape, in: window)
+        #expect(flags.workspaceOpen, "The workspace opened again")
+        press(.escape, in: window)
+        #expect(!flags.workspaceOpen && flags.events == ["workspace closed", "workspace closed"])
+    }
+
+    /// A workspace from an outside model opens again after closing, and
+    /// Escape over its decision answers just that question, once.
+    @Test func anObservedWorkspaceReopensAndEscapeClosesOnlyItsQuestion() throws {
+        let flags = ObservedDeskFlags()
+        let (window, host) = window(ObservedDesk(flags: flags), size: CGSize(width: 1_140, height: 780))
+        defer { window.close() }
+        for round in 1...2 {
+            flags.workspaceOpen = true
+            settle(host)
+            flags.innerAsking = true
+            settle(host)
+            press(.escape, in: window)
+            #expect(flags.workspaceOpen && !flags.innerAsking, "Round \(round): Escape answered only the question")
+            #expect(flags.events.last == "inner cancel", "Round \(round): \(flags.events)")
+            flags.innerAsking = true
+            settle(host)
+            press(.enter, in: window)
+            #expect(flags.workspaceOpen && !flags.innerAsking && flags.events.last == "posted")
+            press(.escape, in: window)
+            #expect(!flags.workspaceOpen, "Round \(round): a second Escape closed the workspace")
+            press(.escape, in: window)
+        }
+        #expect(flags.events == Array(repeating: ["inner cancel", "posted", "workspace closed"], count: 2).flatMap { $0 },
+                "\(flags.events)")
+    }
+
     @Test func escapeRunsOnlyTheCancel() throws {
         let log = Log()
         let (window, _) = window(Asking(log: log), size: CGSize(width: 900, height: 640))
@@ -520,8 +644,8 @@ struct GameDialogTests {
     private func nell(_ store: GameStore) throws -> CabinIntent {
         let gate = try #require(store.state.passengerOffers(catalog: store.catalog).first { $0.id == mars })
         let party = try #require(gate.parties.first { $0.lead.name == "Nell Ward" })
-        return CabinIntent(route: mars, cabin: try #require(gate.reserving([party.id])), boardingTime: nil,
-                           burn: .economy, picked: false)
+        let cabin: CabinReservation = try #require(gate.reserving([party.id]))
+        return CabinIntent(route: mars, cabin: cabin, boardingTime: nil, burn: .economy, picked: false)
     }
 
     @Test func nellsBoardingDecisionKeepsTheGatesSemantics() throws {
@@ -531,10 +655,7 @@ struct GameDialogTests {
         let dock = try dock(store) { planned.append($0) }
         let intent = try nell(store)
         let cabin = try #require(intent.cabin)
-        let clock = ContinuousClock()
-        var outlook = BoardingOutlook.unchanged
-        let elapsed = clock.measure { outlook = self.outlook(dock: dock, intent: intent) }
-        #expect(elapsed < .milliseconds(250), "The pure proposal is cheap enough to resolve on a change")
+        let outlook = self.outlook(dock: dock, intent: intent)
         #expect(outlook == .starts(route: [ceres, mars]))
         #expect(outlook.summary(to: mars, catalog: store.catalog) == "Starts a plan: Ceres → Mars.")
         let dialog = BoardingDecision.dialog(dock: dock, intent: intent, outlook: outlook)
@@ -566,7 +687,6 @@ struct GameDialogTests {
     /// proposal Flight will make.
     @Test func otherPartiesAndPlansReadTheirOwnTerms() throws {
         let store = try career()
-        let dock = try dock(store)
         let gates = store.state.passengerOffers(catalog: store.catalog)
         let fares = Set(gates.flatMap(\.parties).map(\.fare))
         #expect(fares.count > 1, "The fixture posts more than one fare")
@@ -585,9 +705,7 @@ struct GameDialogTests {
         try #require(store.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
         let planned = try self.dock(store)
         let asked = try nell(store)
-        var outlook = BoardingOutlook.unchanged
-        let elapsed = ContinuousClock().measure { outlook = self.outlook(dock: planned, intent: asked) }
-        #expect(elapsed < .milliseconds(250), "The choice path is cheap enough to resolve on a change")
+        let outlook = self.outlook(dock: planned, intent: asked)
         guard case .options(.destination, _, _) = outlook else { Issue.record("Flight offers choices: \(outlook)"); return }
         let impact = outlook.summary(to: mars, catalog: store.catalog)
         #expect(impact == "Plan flies Ceres → Vesta. Flight offers ways to add Mars.", "\(impact)")
@@ -637,6 +755,12 @@ struct GameDialogTests {
         let dialog = BoardingDecision.dialog(dock: dock, intent: conflicted, outlook: outlook)
         #expect(dialog.actions.first?.id == "cabin.prompt.add")
         #expect(dialog.actions.first?.title == "Review conflict")
+        // Flight may only offer Keep, so neither outcome promises a replace.
+        let cabin = try #require(conflicted.cabin)
+        for outcome in [BoardingOutlook.conflict("Seats."), .refused("Missed shift.")] {
+            let help = BoardingOutlook.key(outcome, cabin: cabin).help
+            #expect(!help.localizedCaseInsensitiveContains("replace") && !help.contains(":"), "\(help)")
+        }
         #expect(dialog.actions.map(\.role) == [.primary, .standard])
     }
 

@@ -196,7 +196,8 @@ struct GameDialogPlate: View {
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityLabel(Text(dialog.title))
-        .accessibilityAction(.escape, cancel)
+        // A covered plate is hidden as well; this keeps it inert even so.
+        .accessibilityAction(.escape) { if enabled { cancel() } }
         .accessibilityIdentifier(dialog.identifier ?? "game.dialog")
     }
 
@@ -362,6 +363,7 @@ private struct GameWorkspacePlate: View {
     let workspace: GameWorkspace
     let close: @MainActor () -> Void
     @State private var contentClaimsEscape = false
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         VStack(spacing: 0) {
@@ -390,7 +392,7 @@ private struct GameWorkspacePlate: View {
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityLabel(Text(workspace.title))
-        .accessibilityAction(.escape) { if workspace.closesOnEscape && !contentClaimsEscape { close() } }
+        .accessibilityAction(.escape) { if enabled && workspace.closesOnEscape && !contentClaimsEscape { close() } }
         .accessibilityIdentifier(workspace.identifier ?? "game.workspace")
     }
 }

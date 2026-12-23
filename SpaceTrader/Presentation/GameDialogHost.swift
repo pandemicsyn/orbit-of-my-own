@@ -176,7 +176,10 @@ extension EnvironmentValues {
 extension View {
     /// Present a decision while `item` is set. Every action, the cancel
     /// and Escape clear `item` before running, and act only on the item the
-    /// plate was built for. An action may set `item` again to ask a follow-up.
+    /// plate was built for. An action may set `item` again to ask a follow-up,
+    /// and `onDismiss` may ask again. A request from a covered surface is
+    /// withdrawn at once and dismissed, so don't ask again from `onDismiss`
+    /// while the asking view is covered.
     func gameDialog<Item: Equatable>(item: Binding<Item?>, onDismiss: (@MainActor () -> Void)? = nil,
                                      _ dialog: @escaping @MainActor (Item) -> GameDialog) -> some View {
         modifier(GamePresenter(item: item, onDismiss: onDismiss) { .dialog(dialog($0)) })
@@ -281,6 +284,14 @@ private struct GamePresenter<Item: Equatable>: ViewModifier {
         let since: UInt64
     }
 
+    /// What `sync` answers. An item asked again before the next render, from
+    /// `onDismiss` or by any code that sets the binding back at once, reads
+    /// the same as before; that it is no longer shown is the change.
+    private struct Asked: Equatable {
+        let item: Item?
+        let shown: Bool
+    }
+
     init(item: Binding<Item?>, onDismiss: (@MainActor () -> Void)?,
          build: @escaping @MainActor (Item) -> GamePresentationRequest.Surface) {
         _item = item
@@ -300,7 +311,7 @@ private struct GamePresenter<Item: Equatable>: ViewModifier {
         let asking = content
             .transformPreference(GamePresentationKey.self) { if let request { $0.append(request) } }
             .transformPreference(GamePresentingKey.self) { if request != nil { $0 = true } }
-            .onChange(of: item, initial: true) { sync() }
+            .onChange(of: Asked(item: item, shown: shown != nil), initial: true) { sync() }
             .onChange(of: active) { if !active { withdraw() } }
             // A screen, captain or window that goes away takes its question
             // with it, so it can't return when the view comes back.
