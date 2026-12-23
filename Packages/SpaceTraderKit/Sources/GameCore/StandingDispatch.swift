@@ -11,7 +11,7 @@ public struct StandingQuote: Sendable {
 }
 
 /// Why a standing line found nothing to fly from this dock.
-public enum StandingShortfall: Equatable, Sendable {
+public enum StandingShortfall: Codable, Equatable, Sendable {
     /// Funded departures exist, but the best nets `bestNet` after service,
     /// below the line's `floor`.
     case belowFloor(bestNet: Int, floor: Int)
@@ -178,11 +178,16 @@ extension CoreLoopCommandHandler {
         let end = run.issued.addingDays(TradeInstruction.maximumRouteDays)
         var trial = state
         let flight: ActiveJourney, candidate: StandingQuote, service: Int, spent: Int
+        // Set when the search itself found nothing to fly: the typed cause
+        // of a wait or stop, rather than its wording.
+        var shortfall: StandingShortfall?
         // Only the quote, dispatch and the run's accounting are tried here,
         // each refusal waiting or stopping as beta 23 did; the lifecycle
         // transition is outside, so a broken invariant fails the command.
         do {
-            let quote = try planner.nextStandingLoad(terms, from: state, catalog: catalog)
+            let search = try planner.standingDepartures(terms, from: state, catalog: catalog)
+            shortfall = search.shortfall
+            let quote = try search.best()
             let repair = try trial.serviceForDeparture(terms, ship: run.ship, catalog: catalog)
             try dispatch(quote.leg, ship: run.ship, in: &trial, catalog: catalog, enforceLimits: true)
             guard let flown = trial.activeJourney, flown.arrivesAt <= end else {
@@ -204,14 +209,15 @@ extension CoreLoopCommandHandler {
             let now = state.currentTime
             let start = run.waitingSince ?? now
             let cutoff = min(end, start.addingDays(terms.waitDays))
+            let why: OrderReason = shortfall.map { .noDeparture($0) } ?? .departureRefused(issue.reason)
             if now < cutoff && [.offerUnavailable, .staleQuote, .insufficientStock].contains(issue.reason) {
                 try state.orders.transitionActive { try $0.seekLoad(since: start, next: min(cutoff, now.addingDays(PassengerOffer.shiftDays))) }
                 if run.waitingSince == nil {
-                    state.orders.record(.waiting, at: now, "\(issue.message) Checking for up to \(terms.waitDays) days.")
+                    state.orders.record(.waiting, at: now, "\(issue.message) Checking for up to \(terms.waitDays) days.", reason: why)
                 }
                 return
             }
-            state.orders.stop(at: now, "\(issue.message) No departure charge.")
+            state.orders.stop(at: now, "\(issue.message) No departure charge.", reason: why)
             return
         }
         try trial.orders.transitionActive { try $0.depart(on: flight.id) }
@@ -223,7 +229,8 @@ extension CoreLoopCommandHandler {
         trial.checkWatches(catalog: catalog)
         trial.orders.record(.departed, at: state.currentTime,
                             "Run \(run.index + 1)/\(terms.trips) · \(cargo) to \(destination).\(repaired) Forecast \(candidate.net) cr.",
-                            credits: -spent)
+                            money: .departure(cash: -spent, service: service),
+                            flight: .departed(flight.id, destination: flight.destination, forecastNet: candidate.net))
         state = trial
     }
 
@@ -249,51 +256,89 @@ extension CoreLoopCommandHandler {
                 try sellExtras(leg, ship: run.ship, in: &settled, catalog: catalog, enforceLimits: true)
             } catch let issue as CommandRejection {
                 state.orders.stop(at: state.currentTime, "\(label) \(issue.message) Cargo kept aboard.",
-                                  realizedNet: receipt.realizedNet)
+                                  money: .arrival(receipt), reason: .saleRefused(issue.reason),
+                                  flight: .landed(flight.id), realizedNet: receipt.realizedNet)
                 return
             }
         }
         guard let actual = settled.ledger.latest else { throw CommandRejection.arithmetic }
-        let revenue = try checkedCredits(Int128(receipt.deliveryPayment) + Int128(settled.player.credits - state.player.credits))
+        let spot = settled.player.credits - state.player.credits
+        _ = try checkedCredits(Int128(receipt.deliveryPayment) + Int128(spot))
+        let money = OrderMoney.arrival(receipt, spot: spot)
         state = settled
         state.checkWatches(catalog: catalog)
-        guard state.player.boardedShip?.lots.isEmpty == true, Int128(actual.realizedNet) >= Int128(terms.minimumNet) + Int128(service) else {
+        let cleared = state.player.boardedShip?.lots.isEmpty == true
+        guard cleared, Int128(actual.realizedNet) >= Int128(terms.minimumNet) + Int128(service) else {
+            let net = Int(clamping: Int128(actual.realizedNet) - Int128(service))
             state.orders.stop(at: state.currentTime, "\(label) Settlement below the authorized floor. Review your hold.",
-                              credits: revenue, realizedNet: actual.realizedNet)
+                              money: money, reason: cleared ? .settledBelowFloor(net: net, floor: terms.minimumNet) : .holdNotCleared,
+                              flight: .landed(flight.id), realizedNet: actual.realizedNet)
             return
         }
         let funded = terms.stopAtCash.map { state.player.credits >= $0 } ?? false
         let finished = funded || run.index + 1 == terms.trips
         let result = funded ? "Cash target reached · \(state.player.credits) cr." : (finished ? "Standing orders complete." : "Docked.")
+        let ended: OrderReason? = funded ? terms.stopAtCash.map { .cashTarget(cash: state.player.credits, goal: $0) }
+            : (finished ? .flightsComplete(terms.trips) : nil)
         state.orders.record(.arrived, at: state.currentTime, "\(label) \(result) Net \(actual.realizedNet - service) cr.",
-                            credits: revenue, realizedNet: actual.realizedNet)
+                            money: money, reason: ended, flight: .landed(flight.id), realizedNet: actual.realizedNet)
         if finished {
             if funded {
                 let receipt = state.orders.latest
                 state.orders.standing?.end = receipt
             }
-            state.orders.active = nil
-            state.orders.paused = true
+            state.orders.finish()
         } else {
             try state.orders.transitionActive { try $0.advance() }
         }
     }
 }
 
-/// Scope the preview to the next run and a possible return. No choices,
+/// Scope the preview to the next run and what follows it. No choices,
 /// unpublished editions or forecasts of years of guaranteed profit.
 public extension GameTransferPlanner {
-    func standingPreview(_ line: StandingOrders, from state: GameState, catalog: GameCatalog) throws
-        -> (first: StandingQuote, returning: StandingQuote?) {
+    func standingPreview(_ line: StandingOrders, from state: GameState, catalog: GameCatalog) throws -> StandingPreview {
         if let goal = line.stopAtCash, state.player.credits >= goal {
             throw CommandRejection(.invalidQuantity, "Already at the cash target. Clear it to keep trading.")
         }
         let first = try nextStandingLoad(line, from: state, catalog: catalog)
-        guard line.otherPort != nil, line.trips > 1, let ship = state.player.activeShip else { return (first, nil) }
-        var start = state
-        _ = try start.serviceForDeparture(line, ship: ship, catalog: catalog)
-        let arrival = try project(first.leg, from: start, catalog: catalog).arrival
-        if let goal = line.stopAtCash, arrival.player.credits >= goal { return (first, nil) }
-        return (first, try? nextStandingLoad(line, from: arrival, catalog: catalog))
+        // A fixed line flies back after its first landing. One flight, or
+        // open routing, ends or chooses its next port there instead.
+        let returns = line.otherPort != nil && line.trips > 1
+        let ends: StandingNext = line.trips > 1 ? .openRouting : .singleFlight
+        guard returns || line.stopAtCash != nil else { return StandingPreview(first: first, next: ends) }
+        let arrival: GameState
+        if returns {
+            guard let ship = state.player.activeShip else {
+                throw CommandRejection(.wrongStation, "Dock and board a ship to start a line.")
+            }
+            var start = state
+            _ = try start.serviceForDeparture(line, ship: ship, catalog: catalog)
+            arrival = try project(first.leg, from: start, catalog: catalog).arrival
+        } else {
+            // Only to show whether the first landing reaches the target, as
+            // settlement checks it before the trip count: a projection it
+            // cannot make never blocks a line beta 23 previewed without one.
+            var start = state
+            guard let ship = state.player.activeShip,
+                  (try? start.serviceForDeparture(line, ship: ship, catalog: catalog)) != nil,
+                  let projected = try? project(first.leg, from: start, catalog: catalog).arrival else {
+                return StandingPreview(first: first, next: ends)
+            }
+            arrival = projected
+        }
+        // The landing that reaches the target pauses the line there, so a
+        // return is neither searched for nor missing.
+        if let goal = line.stopAtCash, arrival.player.credits >= goal {
+            return StandingPreview(first: first, next: .cashTarget(cash: arrival.player.credits, goal: goal))
+        }
+        guard returns else { return StandingPreview(first: first, next: ends) }
+        do {
+            let search = try standingDepartures(line, from: arrival, catalog: catalog)
+            if let shortfall = search.shortfall { return StandingPreview(first: first, next: .noReturn(shortfall)) }
+            return StandingPreview(first: first, next: .returning(try search.best()))
+        } catch {
+            return StandingPreview(first: first, next: .returnRefused((error as? CommandRejection) ?? .arithmetic))
+        }
     }
 }

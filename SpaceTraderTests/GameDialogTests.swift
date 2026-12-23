@@ -113,8 +113,10 @@ struct GameDialogTests {
         return (window, host)
     }
 
+    /// Long enough to draw, and for a plate to take its keys with time to
+    /// spare over `GameKeyTiming.reading`.
     private func settle(_ host: NSView) {
-        for _ in 0..<4 {
+        for _ in 0..<8 {
             host.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.06))
         }
@@ -128,16 +130,35 @@ struct GameDialogTests {
                                            timestamp: ProcessInfo.processInfo.systemUptime,
                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                                            clickCount: 1, pressure: 1)
-            if let event { window.sendEvent(event) }
+            if let event { window.sendEvent(current(event)) }
         }
         if settling, let view = window.contentView { settle(view) }
+    }
+
+    /// The event as the app's current one, as when it comes off the queue.
+    private func current(_ event: NSEvent) -> NSEvent {
+        NSApp.postEvent(event, atStart: true)
+        return NSApp.nextEvent(matching: NSEvent.EventTypeMask(type: event.type), until: Date(),
+                               inMode: .default, dequeue: true) ?? event
+    }
+
+    /// Lets a few frames draw without giving a new plate time to read.
+    private func glance(_ window: NSWindow) {
+        for _ in 0..<3 {
+            window.contentView?.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
     }
 
     private enum Key {
         case escape, enter, command(String)
     }
 
-    private func press(_ key: Key, in window: NSWindow, settling: Bool = true) {
+    /// `at` stamps the press at a given moment instead of now.
+    @discardableResult
+    private func press(_ key: Key, in window: NSWindow, settling: Bool = true, held: Bool = false,
+                       at stamp: TimeInterval? = nil) -> TimeInterval {
+        let time = stamp ?? ProcessInfo.processInfo.systemUptime
         let (characters, code, flags): (String, UInt16, NSEvent.ModifierFlags) = switch key {
         case .escape: ("\u{1b}", 53, [])
         case .enter: ("\r", 36, [])
@@ -145,13 +166,16 @@ struct GameDialogTests {
         }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,
-                                               timestamp: ProcessInfo.processInfo.systemUptime,
+                                               timestamp: time,
                                                windowNumber: window.windowNumber, context: nil, characters: characters,
-                                               charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+                                               charactersIgnoringModifiers: characters, isARepeat: held && type == .keyDown,
+                                               keyCode: code)
             else { continue }
-            if type == .keyUp || !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+            let now = current(event)
+            if type == .keyUp || !window.performKeyEquivalent(with: now) { window.sendEvent(now) }
         }
         if settling, let view = window.contentView { settle(view) }
+        return time
     }
 
     // MARK: Mechanics
@@ -196,6 +220,142 @@ struct GameDialogTests {
         press(.enter, in: window)
         #expect(log.events == ["act 7", "dismissed"])
         #expect(log.item == nil)
+    }
+
+    /// Two quick Returns: the first answers the question shown, the second
+    /// lands on the follow-up before it could be read and answers nothing.
+    /// The follow-up takes the next considered Return.
+    @Test func aQuickSecondReturnNeverAnswersTheFollowUp() throws {
+        let log = Log()
+        let (window, _) = window(Asking(log: log, followUp: true), size: CGSize(width: 900, height: 640))
+        defer { window.close() }
+        click(ask.x, ask.y, in: window)
+        let first = press(.enter, in: window, settling: false)
+        glance(window)
+        #expect(log.item == 8, "The follow-up is up")
+        // Pressed a tenth of a second after the first, handled once the
+        // follow-up is up, however long the redraw took.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        press(.enter, in: window, settling: false, at: first + 0.1)
+        glance(window)
+        #expect(log.events == ["act 7"], "The second Return didn't answer the follow-up")
+        settle(window.contentView!)
+        press(.enter, in: window)
+        #expect(log.events == ["act 7", "act 8"])
+        #expect(log.item == 9)
+    }
+
+    /// A held Return repeats; no repeat answers a plate, however long it
+    /// has been up. Escape is never held off.
+    @Test func aHeldReturnNeverAnswersAPlate() throws {
+        let log = Log()
+        let (window, _) = window(Asking(log: log, followUp: true), size: CGSize(width: 900, height: 640))
+        defer { window.close() }
+        click(ask.x, ask.y, in: window)
+        press(.enter, in: window, held: true)
+        press(.enter, in: window, held: true)
+        #expect(log.events.isEmpty && log.item == 7)
+        press(.enter, in: window)
+        #expect(log.events == ["act 7"] && log.item == 8)
+        press(.enter, in: window, held: true)
+        #expect(log.events == ["act 7"], "Holding Return after answering doesn't answer the follow-up")
+        press(.escape, in: window, settling: false)
+        #expect(log.events == ["act 7", "cancel 8", "dismissed"], "Escape answers at once")
+    }
+
+    /// The last plate fading out answers nothing, and an older plate that
+    /// comes back into view takes a moment before its keys answer.
+    @Test func aFadingOrUncoveredPlateTakesNoHastyReturn() throws {
+        let log = Log()
+        let (window, _) = window(Asking(log: log), size: CGSize(width: 900, height: 640))
+        defer { window.close() }
+        click(ask.x, ask.y, in: window)
+        log.second = 4
+        settle(window.contentView!)
+        let first = press(.enter, in: window, settling: false)
+        glance(window)
+        #expect(log.events == ["second 4"])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        press(.enter, in: window, settling: false, at: first + 0.1)
+        glance(window)
+        #expect(log.events == ["second 4"] && log.item == 7, "The uncovered plate held off the quick Return")
+        settle(window.contentView!)
+        press(.enter, in: window, settling: false)
+        glance(window)
+        #expect(log.events == ["second 4", "act 7", "dismissed"])
+        press(.enter, in: window)
+        #expect(log.events == ["second 4", "act 7", "dismissed"], "The fading plate answered nothing")
+    }
+
+    /// Return never answers a plate whose only choice is destructive.
+    @Test func returnNeverAnswersADestructiveOnlyPlate() throws {
+        let log = Log()
+        log.item = 2
+        let scene = Color.black
+            .gameDialog(item: log.binding) { count in
+                GameDialog("Drop \(count) stops?", department: "Flight", identifier: "test.drop", actions: [
+                    GameDialogAction("Drop \(count) stops", id: "test.drop.go", role: .destructive) { log.events.append("dropped") },
+                ], cancel: GameDialogCancel("Keep them") { log.events.append("kept") })
+            }
+            .frame(width: 900, height: 640)
+            .gameDialogHost()
+        let (window, _) = window(scene, size: CGSize(width: 900, height: 640))
+        defer { window.close() }
+        press(.enter, in: window)
+        press(.enter, in: window)
+        #expect(log.events.isEmpty && log.item == 2, "Return never answers a destructive key")
+        press(.escape, in: window)
+        #expect(log.events == ["kept"] && log.item == nil)
+    }
+
+    @Test func aHastyPressIsOnlyARepeatOrOneBeforeThePlateCouldBeRead() throws {
+        func key(at time: TimeInterval, repeating: Bool = false) -> NSEvent? {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: time, windowNumber: 0,
+                             context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: repeating,
+                             keyCode: 36)
+        }
+        func click(at time: TimeInterval, count: Int) -> NSEvent? {
+            NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: time, windowNumber: 0,
+                               context: nil, eventNumber: 0, clickCount: count, pressure: 1)
+        }
+        func release(at time: TimeInterval, code: UInt16 = 36) -> NSEvent? {
+            NSEvent.keyEvent(with: .keyUp, location: .zero, modifierFlags: [], timestamp: time, windowNumber: 0,
+                             context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false,
+                             keyCode: code)
+        }
+        // The plate came up at 10 on the Return pressed at 9.9.
+        let up = try #require(key(at: 9.9).map(GameKeyTiming.Moment.init))
+        #expect(!GameKeyTiming.hasty(nil, upSince: 10, whenUp: up))
+        #expect(GameKeyTiming.hasty(key(at: 10.1), upSince: 10, whenUp: up), "Too soon to read")
+        #expect(GameKeyTiming.hasty(key(at: 9.95), upSince: 10, whenUp: up),
+                "Typed before the plate was up and handled after it, however late")
+        #expect(!GameKeyTiming.hasty(key(at: 10.3), upSince: 10, whenUp: up))
+        #expect(GameKeyTiming.hasty(key(at: 30, repeating: true), upSince: 10, whenUp: up), "A held key")
+        #expect(!GameKeyTiming.hasty(key(at: 9.9), upSince: 10, whenUp: up),
+                "Nothing typed since: an accessibility action acts at once")
+        #expect(!GameKeyTiming.hasty(release(at: 10.05), upSince: 10, whenUp: up),
+                "Only the release of the Return that brought the plate: an accessibility action acts at once")
+        #expect(GameKeyTiming.hasty(release(at: 10.05, code: 49), upSince: 10, whenUp: up), "A quick Space")
+        #expect(!GameKeyTiming.hasty(click(at: 10.3, count: 2), upSince: 10, whenUp: up),
+                "A plate the keyboard brought: a run of clicks began on it")
+        // A plate a click brought at 9.9.
+        let clicked = try #require(click(at: 9.9, count: 1).map(GameKeyTiming.Moment.init))
+        let interval = NSEvent.doubleClickInterval
+        #expect(GameKeyTiming.hasty(click(at: 9.9 + interval + 0.1, count: 2), upSince: 10, whenUp: clicked),
+                "The second click of a double-click begun on the plate before, held briefly")
+        let doubled = try #require(click(at: 9.9, count: 2).map(GameKeyTiming.Moment.init))
+        #expect(GameKeyTiming.hasty(click(at: 9.9 + interval, count: 3), upSince: 10, whenUp: doubled),
+                "The next click after a double-click that brought the plate")
+        let released = try #require(release(at: 9.9, code: 49).map(GameKeyTiming.Moment.init))
+        #expect(GameKeyTiming.hasty(click(at: 10.3, count: 2), upSince: 10, whenUp: released),
+                "Brought by a release: a second click that could have begun before is held off")
+        #expect(!GameKeyTiming.hasty(click(at: 9.9 + interval + 0.4, count: 3), upSince: 10, whenUp: clicked),
+                "Clicking on and on is meant for this plate")
+        #expect(!GameKeyTiming.hasty(click(at: 9.9 + interval * 2 + 0.5, count: 2), upSince: 10, whenUp: clicked),
+                "A new run of clicks after the plate came up")
+        #expect(GameKeyTiming.hasty(click(at: 10.3, count: 2), upSince: 10, whenUp: nil),
+                "Brought by neither: a second click that could have begun before is held off")
+        #expect(!GameKeyTiming.hasty(click(at: 10 + interval + 0.3, count: 2), upSince: 10, whenUp: nil))
     }
 
     @Test func escapeRunsOnlyTheCancel() throws {
@@ -352,6 +512,11 @@ struct GameDialogTests {
                     trade: { _ in }, plan: plan, feedback: { _ in })
     }
 
+    /// The outlook the live prompt resolves.
+    private func outlook(dock: Dock, intent: CabinIntent) -> BoardingOutlook {
+        BoardingOutlook.resolve(BoardingOutlook.Inputs(dock: dock, intent: intent), dock: dock)
+    }
+
     private func nell(_ store: GameStore) throws -> CabinIntent {
         let gate = try #require(store.state.passengerOffers(catalog: store.catalog).first { $0.id == mars })
         let party = try #require(gate.parties.first { $0.lead.name == "Nell Ward" })
@@ -366,7 +531,13 @@ struct GameDialogTests {
         let dock = try dock(store) { planned.append($0) }
         let intent = try nell(store)
         let cabin = try #require(intent.cabin)
-        let dialog = BoardingDecision.dialog(dock: dock, intent: intent)
+        let clock = ContinuousClock()
+        var outlook = BoardingOutlook.unchanged
+        let elapsed = clock.measure { outlook = self.outlook(dock: dock, intent: intent) }
+        #expect(elapsed < .milliseconds(250), "The pure proposal is cheap enough to resolve on a change")
+        #expect(outlook == .starts(route: [ceres, mars]))
+        #expect(outlook.summary(to: mars, catalog: store.catalog) == "Starts a plan: Ceres → Mars.")
+        let dialog = BoardingDecision.dialog(dock: dock, intent: intent, outlook: outlook)
         #expect(cabin.fare == 595, "Seed 31 posts Nell at 595 cr")
         #expect(BoardingDecision.fare(cabin).base == "595 cr")
         #expect(BoardingDecision.fare(cabin).bonus == "+\(cabin.bonus.credits) if you land by \(GameTimeText.stamp(cabin.priorityBy))")
@@ -375,12 +546,12 @@ struct GameDialogTests {
         #expect(dialog.identifier == "cabin.prompt" && dialog.cancel.id == "cabin.prompt.cancel")
         #expect(dialog.actions.map(\.id) == ["cabin.prompt.add", "cabin.prompt.skip"])
         #expect(dialog.actions.map(\.role) == [.primary, .standard], "Nothing destructive answers Return")
-        #expect(dialog.actions[0].title == "Add 1 passenger and review")
-        let clock = ContinuousClock()
-        var impact = ""
-        let elapsed = clock.measure { impact = BoardingDecision.impact(dock: dock, intent: intent, conflict: nil) }
-        #expect(impact == "Starts a plan: Ceres → Mars.")
-        #expect(elapsed < .milliseconds(250), "The pure proposal is cheap enough to draw")
+        #expect(dialog.actions[0].title == "Add 1 passenger and review", "Add is promised only when adding is next")
+        #expect(BoardingDecision.parties(cabin) == "Postmistress · alone · carry-on", "The title already names her")
+        let terms = BoardingDecision.terms(cabin, boarding: nil)
+        #expect(terms == "Boards when you depart. Leave by \(GameTimeText.stamp(cabin.closesAt)). Paid on landing by \(GameTimeText.stamp(cabin.dueAt)); later, they ride free.")
+        // Before the outlook is resolved the key promises nothing.
+        #expect(BoardingDecision.dialog(dock: dock, intent: intent, outlook: nil).actions[0].title == "Review in Flight")
 
         dialog.actions[0].perform()
         dialog.actions[1].perform()
@@ -414,11 +585,31 @@ struct GameDialogTests {
         try #require(store.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
         let planned = try self.dock(store)
         let asked = try nell(store)
-        var impact = ""
-        let elapsed = ContinuousClock().measure { impact = BoardingDecision.impact(dock: planned, intent: asked, conflict: nil) }
-        #expect(elapsed < .milliseconds(250), "The choice path is cheap enough to draw")
-        #expect(impact.contains("Flight asks"), "\(impact)")
-        #expect(impact.contains("Vesta"), "\(impact)")
+        var outlook = BoardingOutlook.unchanged
+        let elapsed = ContinuousClock().measure { outlook = self.outlook(dock: planned, intent: asked) }
+        #expect(elapsed < .milliseconds(250), "The choice path is cheap enough to resolve on a change")
+        guard case .options(.destination, _, _) = outlook else { Issue.record("Flight offers choices: \(outlook)"); return }
+        let impact = outlook.summary(to: mars, catalog: store.catalog)
+        #expect(impact == "Plan flies Ceres → Vesta. Flight offers ways to add Mars.", "\(impact)")
+        // The real Ceres water to Vesta + Nell for Mars case: Add doesn't
+        // add yet, it opens Flight's choices, and the key says so.
+        let dialog = BoardingDecision.dialog(dock: planned, intent: asked, outlook: outlook)
+        #expect(dialog.actions.first?.id == "cabin.prompt.add")
+        #expect(dialog.actions.first?.title == "Review route options")
+        #expect(dialog.actions.first?.help?.contains("stays as it is") == true)
+        // The live prompt resolves the same outlook for its plate.
+        if let folder = ProcessInfo.processInfo.environment["GAME_DIALOG_SNAPSHOTS"] {
+            var asking: CabinIntent? = asked
+            let scene = Color.black.modifier(CabinSuggestionPrompt(dock: planned, asking: Binding(get: { asking }, set: { asking = $0 })))
+                .frame(width: 1_140, height: 780).gameDialogHost()
+            let (window, host) = window(scene, size: CGSize(width: 1_140, height: 780))
+            defer { window.close() }
+            let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: rep)
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(folder, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("boarding-options-1140x780.png"))
+        }
     }
 
     @Test func aConflictingPartyOffersFlightInsteadOfAdding() throws {
@@ -438,9 +629,14 @@ struct GameDialogTests {
         let conflicted = try #require(candidates.first { intent in
             intent.cabin.flatMap { dock.cabinConflict($0, boarding: intent.boardingTime) } != nil
         }, "Some party at the gate can't share the planned job's leg")
-        let dialog = BoardingDecision.dialog(dock: dock, intent: conflicted)
+        let outlook = self.outlook(dock: dock, intent: conflicted)
+        switch outlook {
+        case .conflict, .refused: break
+        default: Issue.record("A conflict or a missed shift: \(outlook)")
+        }
+        let dialog = BoardingDecision.dialog(dock: dock, intent: conflicted, outlook: outlook)
         #expect(dialog.actions.first?.id == "cabin.prompt.add")
-        #expect(dialog.actions.first?.title == "Review the conflict in Flight")
+        #expect(dialog.actions.first?.title == "Review conflict")
         #expect(dialog.actions.map(\.role) == [.primary, .standard])
     }
 
@@ -450,8 +646,9 @@ struct GameDialogTests {
         let vesta = StationID(rawValue: "station.vesta-quiet-works")
         #expect(store.proposeVoyage(PlannerIntent(destination: vesta)) == nil)
         #expect(store.voyageDraft?.ports == [vesta] && store.voyageDraft?.hasWork == false)
-        let impact = BoardingDecision.impact(dock: try dock(store), intent: try nell(store), conflict: nil)
-        #expect(impact == "Replaces your route to Vesta: Ceres → Mars.", "\(impact)")
+        let outlook = self.outlook(dock: try dock(store), intent: try nell(store))
+        #expect(outlook == .adds(route: [ceres, mars], replacing: .stops([vesta])))
+        #expect(outlook.summary(to: mars, catalog: store.catalog) == "Replaces the route to Vesta: Ceres → Mars.")
     }
 
     // MARK: Rendering
@@ -460,7 +657,8 @@ struct GameDialogTests {
     /// window and a large desktop, with the interface scale the game uses.
     /// Set GAME_DIALOG_SNAPSHOTS to keep the images in that folder of the
     /// test host's temporary directory.
-    @Test(arguments: [CGSize(width: 1_140, height: 780), CGSize(width: 2_560, height: 1_440), CGSize(width: 820, height: 600)])
+    @Test(arguments: [CGSize(width: 1_140, height: 780), CGSize(width: 2_560, height: 1_440), CGSize(width: 820, height: 600),
+                      CGSize(width: 600, height: 540)])
     func theBoardingPlateRendersAndEscapeChangesNothing(_ size: CGSize) throws {
         let store = try career()
         var planned: [PlannerIntent] = []
@@ -515,34 +713,45 @@ struct GameDialogTests {
 
     /// A dangerous choice with long copy: the red-orange key carries a mark
     /// and Return never answers it.
-    @Test func aDangerousChoiceNeverAnswersReturn() throws {
+    @Test(arguments: [CGSize(width: 1_140, height: 780), CGSize(width: 600, height: 540)])
+    func aDangerousChoiceNeverAnswersReturn(_ size: CGSize) throws {
         let log = Log()
         log.item = 3
         let scene = Color(red: 0.1, green: 0.12, blue: 0.14)
             .gameDialog(item: log.binding) { count in
                 GameDialog("Surrender \(count) Machinery?", department: "Cargo hold · Ceres", reading: "Hold 18/24",
-                           message: "Remove \(count) × Machinery from the hold for 0 cr. The dock takes it away and nothing comes back. This cannot be undone, and no buyer at this port will pay for it later.",
+                           message: "Remove \(count) × Machinery from the hold for 0 cr. The dock takes it away and nothing comes back, and no buyer at this port will pay for it later.",
                            identifier: "test.surrender", actions: [
-                               GameDialogAction("Surrender \(count) Machinery for nothing", id: "test.surrender.go", role: .destructive) {
+                               GameDialogAction("Surrender \(count) Machinery to the dock for nothing", id: "test.surrender.go",
+                                                role: .destructive, help: "The dock keeps it. You can’t buy it back.") {
                                    log.events.append("surrendered")
                                },
-                           ], cancel: GameDialogCancel("Keep the cargo aboard") { log.events.append("kept") })
+                               GameDialogAction("Sell what the exchange will take and surrender the rest", id: "test.surrender.sell",
+                                                role: .primary) {
+                                   log.events.append("sold")
+                               },
+                           ], cancel: GameDialogCancel("Keep the cargo aboard for now") { log.events.append("kept") })
             }
-            .frame(width: 1_140, height: 780)
+            .frame(width: size.width, height: size.height)
             .gameDialogHost()
-        let (window, host) = window(scene, size: CGSize(width: 1_140, height: 780))
+        let (window, host) = window(scene, size: size)
         defer { window.close() }
         if let folder = ProcessInfo.processInfo.environment["GAME_DIALOG_SNAPSHOTS"],
            let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
             host.cacheDisplay(in: host.bounds, to: rep)
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(folder, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("surrender-1140x780.png"))
+            try rep.representation(using: .png, properties: [:])?
+                .write(to: directory.appendingPathComponent("surrender-\(Int(size.width))x\(Int(size.height)).png"))
         }
-        press(.enter, in: window)
-        #expect(log.events.isEmpty && log.item == 3, "Return never spends")
+        press(.enter, in: window, held: true)
+        #expect(log.events.isEmpty && log.item == 3, "A held Return answers nothing")
         press(.escape, in: window)
         #expect(log.events == ["kept"] && log.item == nil)
+        log.item = 4
+        settle(host)
+        press(.enter, in: window)
+        #expect(log.events == ["kept", "sold"], "Return answers the primary key, never the destructive one")
     }
 }
 

@@ -200,6 +200,52 @@ public struct OrderEntry: Codable, Equatable, Sendable, Identifiable {
     /// Net at the intercept, before any subsequent manual sales.
     public let realizedNet: Int?
     public internal(set) var usedAlternate: Bool?
+    /// The cash this entry moved, by kind; its `cash` is `credits`. Nil
+    /// when nothing moved, and on entries written before beta 24.
+    public let money: OrderMoney?
+    /// Why the orders waited, stopped or ended here. Nil when the kind says
+    /// it all, on older entries, and for a reason a newer build wrote.
+    public let reason: OrderReason?
+    /// The departure or first arrival this entry records.
+    public let flight: OrderFlight?
+
+    enum CodingKeys: String, CodingKey {
+        case id, date, kind, message, credits, signal, realizedNet, usedAlternate, money, reason, flight
+    }
+
+    init(id: Int, date: GameTime, kind: Kind, message: String, credits: Int, signal: PriceWatch?,
+         realizedNet: Int?, usedAlternate: Bool?, money: OrderMoney? = nil, reason: OrderReason? = nil,
+         flight: OrderFlight? = nil) {
+        self.id = id
+        self.date = date
+        self.kind = kind
+        self.message = message
+        self.credits = credits
+        self.signal = signal
+        self.realizedNet = realizedNet
+        self.usedAlternate = usedAlternate
+        self.money = money
+        self.reason = reason
+        self.flight = flight
+    }
+
+    /// Every beta 23 field reads as it always has. The records are
+    /// explanations only: a reason or flight this build cannot read is
+    /// dropped rather than refusing the save.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        date = try c.decode(GameTime.self, forKey: .date)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        message = try c.decode(String.self, forKey: .message)
+        credits = try c.decode(Int.self, forKey: .credits)
+        signal = try c.decodeIfPresent(PriceWatch.self, forKey: .signal)
+        realizedNet = try c.decodeIfPresent(Int.self, forKey: .realizedNet)
+        usedAlternate = try c.decodeIfPresent(Bool.self, forKey: .usedAlternate)
+        money = try c.decodeIfPresent(OrderMoney.self, forKey: .money)
+        reason = (try? c.decodeIfPresent(OrderReason.self, forKey: .reason)) ?? nil
+        flight = (try? c.decodeIfPresent(OrderFlight.self, forKey: .flight)) ?? nil
+    }
 }
 
 public struct CaptainOrders: Codable, Equatable, Sendable {
@@ -218,11 +264,14 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
     public internal(set) var watches: [PriceWatch] = []
     public private(set) var entries: [OrderEntry] = []
     public internal(set) var readThrough = 0
+    /// Totals of the latest orders, counted entry by entry as they are
+    /// written, so they survive the rolling log. Absent before beta 24.
+    public private(set) var account: OrderAccount?
     public var unread: Int { entries.prefix { $0.id > readThrough }.count }
     public var latest: OrderEntry? { entries.first }
 
     enum CodingKeys: String, CodingKey {
-        case paused, active, standing, revision, unsoldArrival, watches, entries, readThrough
+        case paused, active, standing, revision, unsoldArrival, watches, entries, readThrough, account
     }
 
     /// Distinguish changes to the wallet from profit on goods actually
@@ -246,16 +295,65 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
         )
     }
 
+    /// Write one log entry. Its `credits` are `money.cash`, so the log and
+    /// the account always reconcile with the wallet.
     mutating func record(
         _ kind: OrderEntry.Kind, at date: GameTime, _ message: String,
-        credits: Int = 0, signal: PriceWatch? = nil, realizedNet: Int? = nil
+        money: OrderMoney = OrderMoney(), reason: OrderReason? = nil, flight: OrderFlight? = nil,
+        signal: PriceWatch? = nil, realizedNet: Int? = nil
     ) {
+        // Orders running from an older save start counting at this entry.
+        if kind != .price && kind != .approved { openAccountIfNeeded() }
         let id = (latest?.id ?? 0) + 1
-        entries.insert(OrderEntry(id: id, date: date, kind: kind, message: message,
-                                  credits: credits, signal: signal, realizedNet: realizedNet,
-                                  usedAlternate: kind == .departed ? active?.usedAlternate : nil), at: 0)
-        if let entry = entries.first { standing?.account(entry) }
+        let entry = OrderEntry(id: id, date: date, kind: kind, message: message,
+                               credits: money.cash, signal: signal, realizedNet: realizedNet,
+                               usedAlternate: kind == .departed ? active?.usedAlternate : nil,
+                               money: money.isZero ? nil : money, reason: reason, flight: flight)
+        entries.insert(entry, at: 0)
+        standing?.account(entry)
+        if kind == .approved, let run = active {
+            account = OrderAccount(ship: run.ship, opened: id, fromApproval: true)
+        }
+        // Price alerts belong to no orders; anything else after the orders
+        // ended, such as setting a held route aside, is not theirs either.
+        if kind != .price, var open = account, open.closed == nil {
+            open.totals.add(entry)
+            if active == nil { open.closed = id }
+            account = open
+        }
         if entries.count > Self.historyLimit { entries.removeLast() }
+    }
+
+    /// Orders approved before accounts existed start counting at the next
+    /// entry written, and say so. Called while they are still running,
+    /// before that entry is written.
+    private mutating func openAccountIfNeeded() {
+        guard let run = active, account == nil || account?.closed != nil else { return }
+        account = OrderAccount(ship: run.ship, opened: (latest?.id ?? 0) + 1, fromApproval: false)
+    }
+
+    /// The last approved leg or flight landed and settled: pause for the
+    /// captain and close the account on that entry.
+    mutating func finish() {
+        active = nil
+        paused = true
+        if account?.closed == nil, let last = entries.first(where: { $0.kind != .price })?.id { account?.closed = last }
+    }
+
+    /// The captain cancelled the running orders.
+    mutating func cancel(at date: GameTime, inFlight: Bool) {
+        openAccountIfNeeded()
+        active = nil
+        record(.cancelled, at: date, inFlight ? "Remaining orders cancelled. The signed flight continues." : "Pending orders cancelled.",
+               reason: .cancelled(inFlight: inFlight))
+    }
+
+    /// A limit buy filled: it ends and pauses for the captain. The fill
+    /// entry that follows closes the account.
+    mutating func endFilled() {
+        openAccountIfNeeded()
+        active = nil
+        paused = true
     }
 
     /// Move the running orders by one lifecycle transition. A refused
@@ -268,8 +366,10 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
         active = run
     }
 
-    mutating func stop(at date: GameTime, _ message: String, credits: Int = 0, realizedNet: Int? = nil) {
+    mutating func stop(at date: GameTime, _ message: String, money: OrderMoney = OrderMoney(),
+                       reason: OrderReason? = nil, flight: OrderFlight? = nil, realizedNet: Int? = nil) {
         unsoldArrival = nil
+        openAccountIfNeeded()
         // Only a docked route or buy is held. A leg in flight or awaiting
         // its sale has already spent; standing orders simply end.
         if let held = active?.heldForReview(message, at: date) { revision = held }
@@ -277,7 +377,7 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
         // interruption relinquishes the accelerated clock to the berth.
         if case .purchase = active?.instruction { paused = true }
         active = nil
-        record(.stopped, at: date, message, credits: credits, realizedNet: realizedNet)
+        record(.stopped, at: date, message, money: money, reason: reason, flight: flight, realizedNet: realizedNet)
     }
 }
 
@@ -302,6 +402,7 @@ extension CaptainOrders {
         watches = try c.decode([PriceWatch].self, forKey: .watches)
         entries = try c.decode([OrderEntry].self, forKey: .entries)
         readThrough = try c.decode(Int.self, forKey: .readThrough)
+        account = try c.decodeIfPresent(OrderAccount.self, forKey: .account)
     }
 }
 
@@ -563,8 +664,10 @@ public extension GameState {
               orders.entries.count <= CaptainOrders.historyLimit,
               orders.readThrough <= (orders.latest?.id ?? 0),
               orders.readThrough >= 0,
-              orders.entries.allSatisfy({ $0.date >= .zero && $0.date <= currentTime &&
-                  $0.id > 0 && $0.id < Int.max - 1_000 && $0.credits != Int.min }),
+              orders.entries.allSatisfy({ entry in entry.date >= .zero && entry.date <= currentTime &&
+                  entry.id > 0 && entry.id < Int.max - 1_000 && entry.credits != Int.min &&
+                  (entry.money.map { $0.isValid && $0.cash == entry.credits } ?? true) }),
+              orders.account?.check(orders) ?? true,
               zip(orders.entries, orders.entries.dropFirst()).allSatisfy({ $0.id > $1.id && $0.date >= $1.date }) else {
             throw CommandRejection(.invalidState, "The captain’s orders or market watches are inconsistent.")
         }

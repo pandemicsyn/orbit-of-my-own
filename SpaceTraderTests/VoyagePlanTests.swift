@@ -2222,6 +2222,12 @@ extension VoyagePlanTests {
         // hold isn't known: said so, never "only 0 free".
         #expect(!stale.known && review.quote.stops.first?.projection == nil)
         #expect(!staleLabel.contains("only 0 free") && staleLabel.contains("once this stop can be quoted"), "\(staleLabel)")
+        // The stepper's caption says the same, beside the chosen count.
+        #expect(StopSaleModel.detail(stale, chosen: stale.chosen) == "Free units show once this stop can be quoted")
+        #expect(StopSaleModel.detail(.init(item: item, free: 3, chosen: 5), chosen: 5) == "Only 3 free")
+        #expect(StopSaleModel.detail(.init(item: item, free: 3, chosen: 2), chosen: 2) == "3 free")
+        #expect([StopSale.Mode.keep, .chosen, .all].map(StopSaleModel.title) == ["Keep all", "Sell chosen", "Sell all free"])
+        #expect(Set([StopSale.Mode.keep, .chosen, .all].map(StopSaleModel.key)).count == 3)
         #expect(StopSaleModel.mode(review.draft.stops[0]) == .chosen, "A floor of 0 is still a sale")
         // Nothing chosen at all is Keep all, and the segment says so.
         try #require(store.editVoyage { try $0.update(key) { $0.sell(CargoDisposal(), floor: 0) } }.wasAccepted)
@@ -2609,5 +2615,400 @@ extension VoyagePlanTests {
         let other = try #require(gate.reserving([second]))
         #expect(one.acceptsEdit(one) && one.acceptsEdit(both) && both.acceptsEdit(one))
         #expect(!one.acceptsEdit(other), "A swap replaces the booking")
+    }
+}
+
+// MARK: Route rail (beta 24 route editor)
+
+extension VoyagePlanTests {
+    private func fits(_ view: some View, width: CGFloat) -> CGSize {
+        NSHostingController(rootView: view.environment(\.colorScheme, .dark))
+            .sizeThatFits(in: CGSize(width: width, height: 20_000))
+    }
+
+    /// Every SwiftUI-hosted native control under `view`, in its frame.
+    private func nativeControls(_ view: NSView, in root: NSView) -> [(NSControl, CGRect)] {
+        view.subviews.flatMap { child -> [(NSControl, CGRect)] in
+            let own = (child as? NSControl).map { [($0, $0.convert($0.bounds, to: root))] } ?? []
+            return own + nativeControls(child, in: root)
+        }
+    }
+
+    private func windowed(_ view: AnyView, size: CGSize, _ body: (NSView) throws -> Void) throws {
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        defer { window.contentView = nil }
+        try body(host)
+    }
+
+    /// Ceres → Mars with Nell, the Quiet Works water riding through to
+    /// Vesta: each leg reads as one rail with its planet, ETA and the
+    /// work it carries, from a narrow Cabin column to a wide desk, closed
+    /// and with each stop's settings open. Looking never edits the plan.
+    @Test(arguments: [CGFloat(300), 340, 400, 520, 760])
+    func theRouteRailFitsNarrowAndWideColumns(_ width: CGFloat) throws {
+        let store = try career()
+        _ = try gatePlan(store)
+        let planned = try #require(store.voyageDraft)
+        let review = try #require(store.voyageReview())
+        #expect(RouteLeg(0, review) == .next && RouteLeg(1, review) == .planned)
+        let panel = fits(VoyagePlanPanel(store: store, review: review, compact: width < 400), width: width)
+        #expect(panel.width <= width + 1, "panel at \(width): \(panel)")
+        // At the 1,140 × 780 Flight column the closed plan stays within a
+        // screen: no scrolling just to see both stops.
+        if width >= 400 { #expect(panel.height < 640, "panel at \(width): \(panel)") }
+        // Measured at its own width, not framed: a fixed dial or pull-down
+        // that cannot shrink would report wider than the column.
+        for index in planned.stops.indices {
+            let card = fits(ItineraryStopCard(store: store, review: review, index: index,
+                                              open: .constant(planned.stops[index].key), move: { _ in }, remove: {}), width: width)
+            #expect(card.width <= width + 1, "stop \(index + 1) open at \(width): \(card)")
+        }
+        #expect(store.voyageDraft == planned)
+    }
+
+    /// In flight to Mars the first stop is locked and shows no keys; the
+    /// rail marks it approved. Six stops still fit the narrow column.
+    @Test func aFlyingLegAndASixStopRouteKeepTheirColumns() throws {
+        let store = try career()
+        _ = try gatePlan(store)
+        try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
+        let flying = try #require(store.voyageReview())
+        #expect(flying.locked == 1 && RouteLeg(0, flying) == .approved && RouteLeg(1, flying) == .planned)
+        for width in [CGFloat(300), 400] {
+            #expect(fits(VoyagePlanPanel(store: store, review: flying), width: width).width <= width + 1)
+        }
+
+        let six = try career()
+        _ = try gatePlan(six)
+        for port in [ceres, vesta, ceres, vesta] { try #require(six.editVoyage { try $0.extend(port) }.wasAccepted) }
+        let review = try #require(six.voyageReview())
+        #expect(review.draft.stops.count == 6)
+        for width in [CGFloat(300), 400] {
+            let size = fits(VoyagePlanPanel(store: six, review: review, compact: width < 400), width: width)
+            #expect(size.width <= width + 1, "six stops at \(width): \(size)")
+        }
+    }
+
+    /// The Vesta water job with its buy still planned, a unit ceiling, a
+    /// spending cap, chosen units for sale with a floor and a retry: every
+    /// stepper, switch and selector the stop offers, open in a narrow and
+    /// a Flight column.
+    private func limitedStop(_ store: GameStore) throws -> VoyageReview {
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        try #require(store.editVoyage {
+            try $0.updateFirst { stop in
+                stop.maximumSpend = 400
+                stop.fuelReserve = 2
+                stop.response = .flexible(days: 3)
+                if !stop.purchases.isEmpty { stop.purchases[0].unitCeiling = 30 }
+            }
+        }.wasAccepted)
+        var review = try #require(store.voyageReview())
+        let rows = StopSaleModel.rows(review.draft.stops[0], review.quote.stops.first)
+        if case .success(let units) = StopSaleModel.start(review.draft.stops[0], rows, projected: review.quote.stops.first?.projection != nil) {
+            let key = review.draft.stops[0].key
+            let forecasts = store.forecasts
+            try #require(store.editVoyage { try $0.authorizeSale(key, units: units) { forecasts.itinerary($0) } }.wasAccepted)
+            review = try #require(store.voyageReview())
+        }
+        return review
+    }
+
+    @Test func aStopWithEveryLimitSetFitsItsColumn() throws {
+        let store = try career()
+        let review = try limitedStop(store)
+        let stop = review.draft.stops[0]
+        #expect(!stop.purchases.isEmpty && stop.maximumSpend == 400 && StopSaleModel.mode(stop) == .chosen, "\(stop)")
+        let planned = store.voyageDraft
+        for width in [CGFloat(300), 400, 560] {
+            let card = fits(ItineraryStopCard(store: store, review: review, index: 0, open: .constant(stop.key),
+                                              move: { _ in }, remove: {}), width: width)
+            #expect(card.width <= width + 1, "open at \(width): \(card)")
+            #expect(fits(VoyagePlanPanel(store: store, review: review), width: width).width <= width + 1)
+        }
+        #expect(store.voyageDraft == planned, "Laying out the controls never edits the plan")
+    }
+
+    /// A column narrow enough to drop the keys, the insert pull-down and
+    /// the response pull-down below their labels still holds one native
+    /// copy of each, hidden or not: nothing left behind to tab into or to
+    /// answer an identifier lookup.
+    @Test func narrowColumnsHoldOneCopyOfEachPullDown() throws {
+        let store = try career()
+        _ = try gatePlan(store)
+        let review = try #require(store.voyageReview())
+        func popups(_ view: some View, width: CGFloat) throws -> [String] {
+            var found: [String] = []
+            let content = view.frame(width: width).environment(\.colorScheme, .dark)
+            try windowed(AnyView(content), size: CGSize(width: width, height: 3_000)) { host in
+                found = nativeControls(host, in: host).compactMap { ($0.0 as? NSPopUpButton)?.title }
+            }
+            return found
+        }
+        for width in [CGFloat(760), 260] {
+            let panel = try popups(VoyagePlanPanel(store: store, review: review), width: width)
+            #expect(panel.count >= 3 && Set(panel).count == panel.count, "panel at \(width): \(panel)")
+            for (index, stop) in review.draft.stops.enumerated() {
+                let card = try popups(ItineraryStopCard(store: store, review: review, index: index, open: .constant(stop.key),
+                                                        move: { _ in }, remove: {}), width: width)
+                #expect(!card.isEmpty && Set(card).count == card.count, "stop \(index + 1) at \(width): \(card)")
+            }
+        }
+    }
+
+    /// Side by side while both parts fit at their natural widths, else the
+    /// second drops below, indented; an absent control takes no room.
+    @Test func besideOrBelowStacksOnlyWhenBothDoNotFit() {
+        let pair = BesideOrBelow(spacing: 8, rowSpacing: 4, indent: 30) {
+            Color.clear.frame(width: 150, height: 20)
+            Color.clear.frame(width: 100, height: 28)
+        }
+        #expect(fits(pair, width: 258).height == 28)
+        #expect(fits(pair, width: 257).height == 52)
+        let alone = BesideOrBelow { Color.clear.frame(width: 150, height: 20); if Bool(false) { Color.red } }
+        #expect(fits(alone, width: 100).height == 20)
+    }
+
+    /// The insert, extend, suggest, work, buy and response menus stay
+    /// borderless AppKit pull-downs. Their steel face hugs the native
+    /// button, so no part of the face is a dead target and nothing outside
+    /// it opens a menu.
+    @Test func aMenuFaceNeverDrawsBeyondItsNativeButton() throws {
+        let titles = ["Suggest", "Insert a stop before Mars", "Continue after Earth-Luna", "If terms fail under orders: Retry for 30 days"]
+        for title in titles {
+            let face = Menu { Button("Vesta") {} } label: { Label(title, systemImage: "plus.circle") }
+                .planMenuFace()
+                .fixedSize()
+                .environment(\.colorScheme, .dark)
+            try windowed(AnyView(face), size: CGSize(width: 600, height: 80)) { host in
+                let outer = CGRect(origin: .zero, size: host.fittingSize)
+                let buttons = nativeControls(host, in: host).filter { $0.0 is NSPopUpButton || String(describing: type(of: $0.0)).contains("Popup") }
+                let button = try #require(buttons.first?.1, "\(title) is a native pull-down")
+                // Native popups sit at the top-left of an unflipped host: compare sizes and the gap on each side.
+                let insetX = PlanMenuFace.inset.width, insetY = PlanMenuFace.inset.height
+                #expect(outer.width - button.width <= 2 * insetX + 1, "\(title): face \(outer) button \(button)")
+                #expect(outer.height - button.height <= 2 * insetY + 1, "\(title): face \(outer) button \(button)")
+                #expect(button.width <= outer.width + 1 && button.height <= outer.height + 1, "\(title): face \(outer) button \(button)")
+            }
+        }
+    }
+
+    /// An owed deadline reads late; a bonus window only reads missed, in a
+    /// quiet tone, with its signed days and hours. Cutoffs are inclusive,
+    /// so on the dot reads at cutoff, and no ETA reads nothing.
+    @Test func owedDeadlinesReadLateAndMissedBonusesReadMissed() {
+        let hours: Int64 = 3_600
+        #expect(StopCopy.reading(-13 * hours, .owed) == .init(text: DeliveryMargin(seconds: -13 * hours).label, tone: .late))
+        #expect(StopCopy.reading(0, .owed) == .init(text: "At cutoff", tone: .cutoff))
+        #expect(StopCopy.reading(5 * hours, .owed)?.tone == .good)
+        let missed = StopCopy.reading(-13 * hours - 1_200, .bonus)
+        #expect(missed == .init(text: "missed by " + GameTimeText.interval(13 * hours + 1_200), tone: .quiet))
+        #expect(missed?.text.contains("late") == false)
+        #expect(StopCopy.reading(0, .bonus) == .init(text: "At cutoff", tone: .cutoff))
+        #expect(StopCopy.reading(2 * hours, .bonus) == .init(text: DeliveryMargin(seconds: 2 * hours).label, tone: .good))
+        #expect(StopCopy.reading(2 * hours, .fallback)?.tone == .quiet)
+        #expect(StopCopy.reading(nil, .owed) == nil && StopCopy.reading(nil, .bonus) == nil)
+    }
+
+    /// Ceres → Mars with Nell, the Quiet Works water on to Vesta: Nell's
+    /// early bonus is missed, not late, and her connection is owed. At
+    /// Vesta the water pays base plus the early bonus only; the missed
+    /// priority bonus reads missed, never late, and never adds on.
+    @Test func theMixedRouteSaysWhichBonusPaysAndWhichWasMissed() throws {
+        let store = try career()
+        let (job, nell) = try gatePlan(store)
+        let review = try #require(store.voyageReview())
+        let arrival = try #require(review.quote.stops.first?.arrival)
+
+        // The playtest case: Nell lands inside her connection but after her bonus cutoff.
+        try #require(nell.bonus > 0 && arrival > nell.priorityBy && arrival <= nell.dueAt)
+        let passengers = StopCopy.passengerWindows(nell, at: arrival)
+        #expect(passengers.map(\.kind) == (nell.bonus > 0 ? [.owed, .bonus] : [.owed]))
+        #expect(StopCopy.reading(passengers[0].margin, .owed)?.tone == (arrival <= nell.dueAt ? .good : .late))
+        if nell.bonus > 0 {
+            #expect(passengers[1].label == "Early bonus \(nell.bonus.credits)")
+            if arrival > nell.priorityBy {
+                #expect(StopCopy.reading(passengers[1].margin, .bonus)?.tone == .quiet)
+                #expect(StopCopy.reading(passengers[1].margin, .bonus)?.text.hasPrefix("missed by ") == true)
+                #expect(StopCopy.passengerPays(nell, at: arrival, underParty: true) == "pays \(nell.fare.credits)")
+            }
+        }
+
+        let delivery = try #require(review.deliveries(at: 1).first { $0.offer.id == job.id })
+        let lane = delivery.offer.lane
+        let tier = StopCopy.tier(delivery.offer, at: delivery.eta)
+        #expect(tier == .early && lane.priorityBonus > 0, "the water lands after its priority cutoff, before its early one")
+        #expect(delivery.payment == delivery.offer.payout(at: try #require(delivery.eta)))
+        let windows = StopCopy.freightWindows(delivery)
+        #expect(windows.first == .init(label: "Freight due", margin: delivery.dueMargin, kind: .owed))
+        switch tier {
+        case .early:
+            #expect(StopCopy.freightPays(delivery) == "pays \(delivery.payment.credits) · base \(lane.payment.credits) + early \(lane.earlyBonus.credits)")
+            let priority = try #require(windows.first { $0.label.hasPrefix("Freight priority bonus") })
+            #expect(priority.kind == .bonus && StopCopy.reading(priority.margin, .bonus)?.tone == .quiet)
+            #expect(StopCopy.reading(priority.margin, .bonus)?.text.hasPrefix("missed by ") == true)
+            let early = try #require(windows.first { $0.label.hasPrefix("Freight early bonus") })
+            #expect(early.kind == .bonus && StopCopy.reading(early.margin, .bonus)?.tone != .quiet)
+        case .priority:
+            #expect(windows.contains { $0.kind == .fallback && $0.label.hasSuffix("if priority slips") })
+        default:
+            #expect(!StopCopy.freightPays(delivery).contains("+"))
+        }
+        // The engine's tiers, at each inclusive cutoff and past due.
+        let offer = delivery.offer
+        #expect(StopCopy.tier(offer, at: offer.priorityBy) == .priority)
+        #expect(StopCopy.tier(offer, at: offer.earlyBy) == (offer.earlyBy == offer.priorityBy ? .priority : .early))
+        #expect(StopCopy.tier(offer, at: offer.dueAt) == .base)
+        #expect(StopCopy.tier(offer, at: GameTime(elapsedSeconds: offer.dueAt.elapsedSeconds + 1)) == .unpaid)
+        #expect(StopCopy.tier(offer, at: nil) == .unpaid)
+    }
+
+    /// The water's own lane has separate cutoffs: landing by priority, the
+    /// early bonus is only a fallback. A customer lane sharing one cutoff
+    /// for both shows a single bonus, never one "if priority slips".
+    @Test func anEarlyBonusShowsOnlyAsItsOwnTier() throws {
+        let store = try career()
+        let water = try coolant(store).offer
+        try #require(water.earlyBy > water.priorityBy && water.lane.earlyBonus > 0)
+        let byPriority = StopCopy.freightWindows(water, eta: water.priorityBy)
+        #expect(byPriority.map(\.kind) == [.owed, .bonus, .fallback])
+        #expect(byPriority.last?.label == "Freight early bonus \(water.lane.earlyBonus.credits) if priority slips")
+        let byEarly = StopCopy.freightWindows(water, eta: water.earlyBy)
+        #expect(byEarly.map(\.kind) == [.owed, .bonus, .bonus])
+        #expect(StopCopy.reading(byEarly[1].margin, .bonus)?.tone == .quiet && StopCopy.reading(byEarly[2].margin, .bonus)?.tone == .cutoff)
+        #expect(StopCopy.freightWindows(water, eta: nil).allSatisfy { $0.margin == nil })
+
+        let shared = try #require(store.state.board.offers.first { $0.earlyBy == $0.priorityBy && $0.lane.earlyBonus > 0 },
+                                  "a customer lane on the board shares its cutoffs")
+        for eta in [shared.priorityBy, GameTime(elapsedSeconds: shared.priorityBy.elapsedSeconds + 3_600)] {
+            let windows = StopCopy.freightWindows(shared, eta: eta)
+            #expect(windows.map(\.kind) == [.owed, .bonus], "\(windows)")
+            #expect(!windows.contains { $0.label.hasPrefix("Freight early bonus") })
+        }
+    }
+
+    /// Nell on the dot: the bonus still pays and the price says where the
+    /// rest came from. Past her connection the fare is returned: late.
+    @Test func aPassengerBonusOnTheDotPaysAndAMissedConnectionIsLate() throws {
+        let store = try career()
+        let (_, nell) = try gatePlan(store)
+        try #require(nell.bonus > 0)
+        let onTheDot = StopCopy.passengerWindows(nell, at: nell.priorityBy)
+        #expect(StopCopy.reading(onTheDot[1].margin, .bonus) == .init(text: "At cutoff", tone: .cutoff))
+        #expect(StopCopy.passengerPays(nell, at: nell.priorityBy, underParty: false)
+                == "pays \((nell.fare + nell.bonus).credits) · fares \(nell.fare.credits) + early \(nell.bonus.credits)")
+        #expect(StopCopy.passengerPays(nell, at: nell.priorityBy, underParty: true)
+                == "pays \((nell.fare + nell.bonus).credits) · with early \(nell.bonus.credits)")
+        let due = StopCopy.passengerWindows(nell, at: nell.dueAt)
+        #expect(StopCopy.reading(due[0].margin, .owed) == .init(text: "At cutoff", tone: .cutoff))
+        let late = StopCopy.passengerWindows(nell, at: GameTime(elapsedSeconds: nell.dueAt.elapsedSeconds + 3_600))
+        #expect(StopCopy.reading(late[0].margin, .owed)?.tone == .late)
+        #expect(StopCopy.passengerPays(nell, at: GameTime(elapsedSeconds: nell.dueAt.elapsedSeconds + 3_600), underParty: true) == "pays \(0.credits) at this ETA")
+    }
+
+    /// In flight to Mars the water is signed and Nell is aboard, so the
+    /// stop no longer says they will sign or board; the leg says when it
+    /// left on what burn. A flight that doesn't carry them says so, and
+    /// goods bought for a job never make it signed.
+    @Test func theLegInFlightSaysWhatItCarriesNotWhatItWillDo() throws {
+        let store = try career()
+        let (job, nell) = try gatePlan(store)
+        let docked = try #require(store.voyageReview())
+        #expect(!StopCopy.unquotedInFlight(docked, index: 0, flight: store.state.activeJourney))
+        try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
+        let flight = try #require(store.state.activeJourney)
+        let catalog = store.catalog
+        let review = try #require(store.voyageReview())
+        let planned = try #require(review.jobs.first { $0.id == job.id }).planned
+        #expect(StopCopy.signed(planned, on: flight, store.state.consignments))
+        #expect(StopCopy.boarded(nell, on: flight))
+        #expect(StopCopy.jobDetail(planned, blocked: false, signed: true, catalog) == "\(planned.lane.name) · signed at Ceres")
+        #expect(StopCopy.partyDetail(nell, blocked: false, boarded: true, leavesHere: true, catalog) == "Boarded at Ceres · \(nell.baggageLabel)")
+        #expect(flight.burnProfile == .economy)
+        #expect(StopCopy.flown(flight, planned: mars, catalog) == ["Economy", "left Ceres " + GameTimeText.stamp(flight.departedAt)])
+        #expect(StopCopy.flown(flight, planned: vesta, catalog).last == "bound for Mars instead")
+        // In the air the quote has no berth: every stop reads a calm note,
+        // not a fault. Another ship's flight, or none, never quiets them.
+        #expect(review.quote.stops.first?.issue?.reason == .wrongStation && RouteLeg(0, review) == .approved)
+        #expect(review.draft.stops.indices.allSatisfy { StopCopy.unquotedInFlight(review, index: $0, flight: flight) })
+        var otherShip = flight
+        otherShip.ship = ShipID(rawValue: "ship.someone-else")
+        #expect(!StopCopy.unquotedInFlight(review, index: 1, flight: otherShip))
+        #expect(!StopCopy.unquotedInFlight(review, index: 0, flight: nil))
+
+        // The same leg flown without the contract or the party aboard.
+        var empty = flight
+        empty.manifest = FlightManifest(cargo: flight.manifest.cargo)
+        #expect(!StopCopy.signed(planned, on: empty, []))
+        #expect(!StopCopy.boarded(nell, on: empty))
+        #expect(StopCopy.jobDetail(planned, blocked: false, signed: false, catalog) == "\(planned.lane.name) · not signed on this flight")
+        #expect(StopCopy.partyDetail(nell, blocked: false, boarded: false, leavesHere: false, catalog)
+                == "Didn’t board at Ceres · leaves at Mars · \(nell.baggageLabel)")
+        // Before the leg leaves the old promises stand.
+        #expect(StopCopy.jobDetail(planned, blocked: false, signed: nil, catalog).hasSuffix("signs at Ceres when its leg departs"))
+        #expect(StopCopy.partyDetail(nell, blocked: false, boarded: nil, leavesHere: true, catalog).hasPrefix("Boards at Ceres by "))
+        #expect(!StopCopy.pastBuy(from: "Ceres").contains("unpaid") && !StopCopy.pastBuy(from: "Ceres").contains("signed"))
+    }
+
+    /// Set PLAN_SNAPSHOTS=1 (TEST_RUNNER_PLAN_SNAPSHOTS under xcodebuild)
+    /// to write PNGs of the plan in the sandboxed test host's temporary
+    /// folder: the mixed Mars and Vesta route closed and open, in flight
+    /// and with six stops, at Cabin, Flight and desk widths.
+    @Test func writePlanSnapshotsWhenRequested() throws {
+        guard ProcessInfo.processInfo.environment["PLAN_SNAPSHOTS"] != nil else { return }
+        let directory = FileManager.default.temporaryDirectory.appending(path: "PlanSnapshots", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let store = try career()
+        _ = try gatePlan(store)
+        let review = try #require(store.voyageReview())
+        for width in [CGFloat(300), 400, 560] {
+            try snapshot(VoyagePlanPanel(store: store, review: review, compact: width < 400), width: width,
+                         to: directory.appending(path: "plan-\(Int(width)).png"))
+            for index in review.draft.stops.indices {
+                try snapshot(ItineraryStopCard(store: store, review: review, index: index,
+                                               open: .constant(review.draft.stops[index].key), move: { _ in }, remove: {}),
+                             width: width, to: directory.appending(path: "stop\(index + 1)-open-\(Int(width)).png"))
+            }
+        }
+        let limited = try career()
+        let review2 = try limitedStop(limited)
+        for width in [CGFloat(300), 400] {
+            try snapshot(ItineraryStopCard(store: limited, review: review2, index: 0, open: .constant(review2.draft.stops[0].key),
+                                           move: { _ in }, remove: {}),
+                         width: width, to: directory.appending(path: "limits-open-\(Int(width)).png"))
+        }
+        try #require(limited.flyPlan(try authorize(limited, .fly)).wasAccepted)
+        try snapshot(VoyagePlanPanel(store: limited, review: try #require(limited.voyageReview())), width: 400,
+                     to: directory.appending(path: "limits-flying-400.png"))
+        try snapshot(VoyagePlanPanel(store: store, review: review).environment(\._colorSchemeContrast, .increased), width: 400,
+                     to: directory.appending(path: "plan-400-contrast.png"))
+        let six = try career()
+        _ = try gatePlan(six)
+        for port in [ceres, vesta, ceres, vesta] { try #require(six.editVoyage { try $0.extend(port) }.wasAccepted) }
+        try snapshot(VoyagePlanPanel(store: six, review: try #require(six.voyageReview())), width: 400,
+                     to: directory.appending(path: "plan-six-400.png"))
+        try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
+        try snapshot(VoyagePlanPanel(store: store, review: try #require(store.voyageReview())), width: 400,
+                     to: directory.appending(path: "plan-flying-400.png"))
+        print("Plan snapshots: \(directory.path)")
+    }
+
+    private func snapshot(_ view: some View, width: CGFloat, to url: URL) throws {
+        let height = min(4_000, fits(view.frame(width: width).padding(10), width: width + 20).height)
+        let size = CGSize(width: width + 20, height: height)
+        let content = view.frame(width: width).padding(10).frame(width: size.width, height: size.height, alignment: .top)
+            .foregroundStyle(PortPalette.ink).background(PortPalette.instrument).environment(\.colorScheme, .dark)
+        try windowed(AnyView(content), size: size) { host in
+            host.display()
+            let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try #require(rep.representation(using: .png, properties: [:])).write(to: url)
+        }
     }
 }

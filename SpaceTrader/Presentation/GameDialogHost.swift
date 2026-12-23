@@ -24,7 +24,8 @@ struct GameDialogAction: Identifiable {
         case primary
         case standard
         /// Spends, removes or replaces something. Never on Return and never
-        /// focused first.
+        /// focused first. Its help should say what it changes and, when it
+        /// can't be restored, that it can't: the plate doesn't assume either.
         case destructive
     }
 
@@ -33,7 +34,8 @@ struct GameDialogAction: Identifiable {
     var title: String
     var role: Role = .standard
     var isEnabled = true
-    /// Hover help and the accessibility hint. Say why a disabled key is off.
+    /// Hover help and the accessibility hint: the consequence, or why a
+    /// disabled key is off.
     var help: String?
     var perform: @MainActor () -> Void
 

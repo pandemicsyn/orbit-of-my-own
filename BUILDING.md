@@ -35,6 +35,20 @@ Run `swift test --package-path Packages/SpaceTraderKit --filter 'GameMasterTests
 3. On Mac, enable guest contributions and the appropriate session access. Submit the [sample](.agents/skills/orbit-game-master/references/reserve.json) twice with the same ID under an energy agreement. Verify one reservation. Disconnect and reload. Ending the agreement returns the unused balance while the accepted story keeps its slot. In a second copy, withdraw the sealed issue and verify the fee is returned once.
 4. Compare one long advance with advances interrupted by saves. No new guest work may start after closing access. The editor in local and shared modes can continue operating without the external client.
 
+## Replay and order checks
+
+Use disposable careers. A trace contains the starting save, its content and the captain’s exact commands. Keep these files out of public bug reports. The [replay guide](REPLAY.md) also explains how to record a short reproduction.
+
+```sh
+swift test --package-path Packages/OrbitReplay --jobs 4
+script/replay-compare.sh --baseline HEAD --candidate HEAD
+script/replay-compare.sh --baseline v0.1.0-beta.23 --states
+```
+
+The same revision must reproduce all five traces. A beta 23 comparison reports two differences because newer orders carry an account and structured entries. Check the [expected fields](REPLAY.md#quick-start) at the first difference and through the final step. A change to the destination, receipt, wallet, cargo, time or permissions requires investigation.
+
+For a focused check, run `swift test --package-path Packages/SpaceTraderKit --filter 'LoadDecisionTests|OrderLifecycleTests|OrderRecordsTests'`. The suites exercise the [choices a captain approved](CORE_LOOP_SPEC.md#choosing-and-executing-a-load), interrupted sales, restoration and the running totals. For a manual check, start a standing line that will reach its savings target at the first landing. Note the expected balance, leave the game, reopen it after the landing and check Orders. Confirm that the ship paused there, no return load was purchased and a second launch added no further receipt.
+
 ## Economy report
 
 Run the read-only [economy scenarios](ECONOMY_PLAN.md) from the repository root. The short report checks starter trades, timed bonuses, return options, immediate resale, idle markets and twelve sequential legs. The network run adds 1,098 visits, including waits, mixed loads and a replay of selected plans. Add `--ships` to fly all six signed starts, exercise the dealer catalog, replay every freight contract and run the [single-captain career](SHIPS_AND_STARLINERS.md) from the initial wallet. Add `--events` to sample 384 [System Wire](WORLD_EVENTS.md) announcements, replay funded work 15 days after issue, measure breakthrough bids, and check 6,480 ship, market and event combinations. The independent dealer survey starts with 10,000 cr after buying. The career uses ordinary trade proceeds and paid tickets.
@@ -354,6 +368,18 @@ The [ownership tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/Shi
 3. Compare the first flare’s reserve calls from Mercury through Callisto. Try a burn beyond the fitted tank range and a passenger arrival on foot. Verify that fares and pump prices stay fixed. Check the map with Reduce Motion both on and off.
 4. Open **Jobs** during a strike and verify that new heavy orders pause. Check a breakthrough’s price chart before and after relaunch, including delayed markets and full warehouses.
 5. Run the [integration tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/WorldEventsTests.swift) for seeded rotations, cargo-driven convoys, regional repairs, large jumps, offline payment and restored state.
+
+## In-game decisions
+
+Use the [disposable Mac build](#isolated-native-tests) and the [Ceres departure](#voyage-checks). Try a 600 × 540 window, a 1,140 × 780 window and a large desktop. Check the sizes in points. Repeat a decision with Increase Contrast and Reduce Motion.
+
+1. At Cabin, review a passenger for a port before your delivery. Check the portrait, party size, bags, base fare and bonus. Try Tab, Shift-Tab, a click outside the panel and a shortcut for a covered desk. The dock should stay put. Press Esc and check the saved plan, wallet and hold. Reopen the request and compare each proposed itinerary with its actual stops.
+2. Open a second window for the same captain. Leave a price or quantity under review in the first window and change its terms in the second. Return to the first and try the old action. Check that it cannot spend money, remove cargo or change the route on different terms. Test a second press immediately after the first.
+3. In a disposable paid career, open the Wire library and review an ongoing agreement. Esc should return to the same page. Try Return on the spending and cancellation prompts. Confirm each explicitly, then check the prepayment and the refund for unused issues. Close one panel at a time. Reopen the game to check the balance.
+4. In the hangar, inspect a room, back out to the cutaway, then open Refit. Check that declining a change leaves the fitted ship and wallet alone. In Market, open a supply chain, change the selected good and return to its ticket. Opening a ticket should never trade.
+5. At arrival, switch quickly between **Keep all** and **Select all**. [Next loads](PERFORMANCE.md#what-changed) must settle on the latest choice. Sell once, return through Jobs and reload. Check that the offered sale is gone, signed work remains aboard and no preview has bought a load.
+6. With Supply chain open, resize from 1,920 × 1,080 to 1,140 × 780 and back. Repeat with a passenger under review. The desk moves from beside the berth to below it. Keep the same commodity or passenger visible and check Esc once at each size.
+7. Use the [two-job example](#two-jobs-need-the-same-good). Sell one unit with six, nine and twelve water aboard on separate runs. Include the unpaid buy in each calculation. All three should leave a one-unit shortage. On a signed trip, stop at Mars with six water for Vesta. Sell the spare machinery, buy one water, then sell only that water. Check that the other six still belong to the Vesta delivery.
 
 ## Large Mac windows
 

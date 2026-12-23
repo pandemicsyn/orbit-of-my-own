@@ -356,25 +356,49 @@ extension GameCatalog {
     }
 }
 
+/// Which carrier season prices a posting.
+enum CarrierSeasonInput {
+    /// The season the world seed draws: every posting and reload check.
+    case drawn
+    /// The season of lowest pay among those these rules can draw at that
+    /// date, from the public calendar alone. Never reads the seed. For
+    /// developer estimates only.
+    case worstPossible
+}
+
 extension GameState {
     /// The posted adjustment for one public lane at this instant, or nil
     /// when the buyer pays the catalog rate.
     public func freightDemand(for lane: FreightLane, catalog: GameCatalog) -> FreightDemand? {
+        freightDemand(for: lane, catalog: catalog, season: .drawn)
+    }
+
+    /// The same posting rule with the season chosen by `input`.
+    func freightDemand(for lane: FreightLane, catalog: GameCatalog, season input: CarrierSeasonInput) -> FreightDemand? {
         guard let rules = catalog.freightDemand, let captain, catalog.takesMarketRate(lane) else { return nil }
         let history = freightHistory ?? FreightHistory()
         let supply = history.buyer(FreightHistory.buyer(lane.destination, lane.commodity), at: currentTime, rules: rules)
         let route = history.route(FreightHistory.route(lane.origin, lane.destination), at: currentTime, rules: rules)
-        return demand(supplyMilli: supply, routeMilli: route, lane: lane, issued: captain.issued, at: currentTime, rules: rules)
+        return demand(supplyMilli: supply, routeMilli: route, lane: lane, issued: captain.issued, at: currentTime,
+                      rules: rules, season: input)
     }
 
-    /// The one pricing rule, shared by posting and by the reload check.
+    /// The one pricing rule, shared by posting, the reload check and the
+    /// developer lookahead. Only `input` chooses how the season is found.
     private func demand(supplyMilli supply: Int, routeMilli route: Int, lane: FreightLane, issued: GameTime,
-                        at time: GameTime, rules: FreightDemandRules) -> FreightDemand? {
+                        at time: GameTime, rules: FreightDemandRules,
+                        season input: CarrierSeasonInput = .drawn) -> FreightDemand? {
         let specialist = lane.isSpecialist
         let supplyPercent = rules.pressure(supply, limit: rules.supplyLimit, percent: rules.supplyPercent, specialist: specialist)
         let routePercent = rules.pressure(route, limit: rules.routeLimit, percent: rules.routePercent, specialist: specialist)
-        var season = carrierSeason(station: lane.destination, commodity: lane.commodity, since: issued,
+        var season: (kind: FreightDemand.Season, ends: GameTime)?
+        switch input {
+        case .drawn:
+            season = carrierSeason(station: lane.destination, commodity: lane.commodity, since: issued,
                                    at: time, rules: rules, specialist: specialist)
+        case .worstPossible:
+            season = Self.worstSeason(since: issued, at: time, rules: rules, specialist: specialist)
+        }
         let seasonPercent = rules.change(for: season?.kind)
         if seasonPercent == 0 { season = nil }
         let percent = rules.clamped(supplyPercent + routePercent + seasonPercent)
@@ -435,23 +459,46 @@ extension GameState {
     private func carrierSeason(station: StationID, commodity: CommodityID, since issued: GameTime, at time: GameTime,
                                rules: FreightDemandRules, specialist: Bool)
         -> (kind: FreightDemand.Season, ends: GameTime)? {
+        guard let slot = Self.seasonSlot(since: issued, at: time, rules: rules) else { return nil }
+        let roll = Int(Self.seasonRoll(seed: worldSeed ?? 0, key: FreightHistory.buyer(station, commodity),
+                                       season: UInt64(slot.index)) % 1_000)
+        guard let kind = Self.season(roll: roll, rules: rules, specialist: specialist) else { return nil }
+        return (kind, slot.ends)
+    }
+
+    /// The public season calendar: the season under way at `time` and
+    /// when it ends. Nil before the license and in the opening season.
+    private static func seasonSlot(since issued: GameTime, at time: GameTime, rules: FreightDemandRules)
+        -> (index: Int64, ends: GameTime)? {
         let length = Int64(rules.seasonDays) * CoreLoopCommandHandler.gameDaySeconds
         guard time > issued else { return nil }
         let index = (time.elapsedSeconds - issued.elapsedSeconds) / length
         // The first season is calm so the opening work keeps its terms.
         guard index > 0 else { return nil }
-        let roll = Int(Self.seasonRoll(seed: worldSeed ?? 0, key: FreightHistory.buyer(station, commodity),
-                                       season: UInt64(index)) % 1_000)
-        let kind: FreightDemand.Season
+        guard let end = Int64(exactly: Int128(issued.elapsedSeconds) + Int128(length) * Int128(index + 1)) else { return nil }
+        return (index, GameTime(elapsedSeconds: end))
+    }
+
+    /// The draw: the season a roll in 0..<1000 gives a buyer.
+    private static func season(roll: Int, rules: FreightDemandRules, specialist: Bool) -> FreightDemand.Season? {
         if roll < rules.rivalPermille {
             // Rival convoys need the same equipment as the posting.
-            guard !specialist else { return nil }
-            kind = .rivalCarriers
-        } else if roll < rules.rivalPermille + rules.shortagePermille {
-            kind = .carrierShortage
-        } else { return nil }
-        guard let end = Int64(exactly: Int128(issued.elapsedSeconds) + Int128(length) * Int128(index + 1)) else { return nil }
-        return (kind, GameTime(elapsedSeconds: end))
+            return specialist ? nil : .rivalCarriers
+        }
+        return roll < rules.rivalPermille + rules.shortagePermille ? .carrierShortage : nil
+    }
+
+    /// The lowest-paying season the draw can give under these rules, on
+    /// the public calendar. The draw is constant on each of its three roll
+    /// ranges, and each non-empty range starts at one of these rolls, so
+    /// they reach every possible season and no other. Ties keep the first.
+    private static func worstSeason(since issued: GameTime, at time: GameTime, rules: FreightDemandRules,
+                                    specialist: Bool) -> (kind: FreightDemand.Season, ends: GameTime)? {
+        guard let slot = seasonSlot(since: issued, at: time, rules: rules) else { return nil }
+        let starts = [0, rules.rivalPermille, rules.rivalPermille + rules.shortagePermille].filter { $0 < 1_000 }
+        let possible = starts.map { season(roll: $0, rules: rules, specialist: specialist) }
+        guard let worst = possible.min(by: { rules.change(for: $0) < rules.change(for: $1) }), let kind = worst else { return nil }
+        return (kind, slot.ends)
     }
 
     /// SplitMix64 over a stable FNV-1a key. No Swift hash seeds, wall time

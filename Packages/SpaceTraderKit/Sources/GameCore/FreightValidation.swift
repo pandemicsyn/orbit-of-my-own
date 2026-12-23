@@ -176,6 +176,7 @@ extension GameState {
               let leg = run.leg,
               let offer = ([leg.offer].compactMap { $0 } + leg.through).first(where: { !$0.hasCurrentTerms(in: catalog) })
         else { return }
-        orders.stop(at: currentTime, "\(offer.lane.name) changed or closed. Review the new terms before departing. No charge.")
+        orders.stop(at: currentTime, "\(offer.lane.name) changed or closed. Review the new terms before departing. No charge.",
+                    reason: .termsChanged)
     }
 }

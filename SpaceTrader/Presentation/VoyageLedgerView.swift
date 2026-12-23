@@ -410,21 +410,12 @@ struct VoyageLedgerView: View {
     }
 
     /// Next loads start from the hold and wallet the selected sale leaves.
+    /// The selected sale is priced beside the hold as it is, so either view
+    /// can say how the other compares. With nothing selected, the whole bid
+    /// is the comparison. Neither preview sells anything. Priced off the
+    /// main actor; see `PricedAdvice.price`.
     private func nextLeg(_ report: ArrivalReport) -> some View {
-        // Price the selected sale beside the hold as it is, so either view
-        // can say how the other compares. With nothing selected, the whole
-        // bid is the comparison. Neither preview sells anything.
-        let quote = sale(report)
-        let command = quote?.command
-        let advice = if let quote, let command {
-            dock.desk.afterSelling(report.id, selection: quote.selection) { dock.store.preview(command) }
-        } else if !report.bids.isEmpty {
-            dock.desk.afterSelling(report.id) { dock.store.preview(report.sale) }
-        } else {
-            dock.desk.advice
-        }
-        return NextLoads(dock: dock, advice: advice, afterSale: command != nil,
-                         keeping: command == nil && report.aboard > 0)
+        NextLoads(dock: dock, basis: .arrival(report.id, chosen(report)))
     }
 
     private var cashFlow: some View {
@@ -475,15 +466,39 @@ extension TradePriority {
 
 struct NextLoads: View {
     let dock: Dock
-    let advice: OnwardAdvice
-    let afterSale: Bool
-    var keeping = false
+    /// The hold as it is, or a docked arrival with the chosen sale.
+    let basis: AdviceBasis
     @AppStorage("orbit.trade.priority") private var priority = TradePriority.balanced
     @AppStorage("orbit.trade.immediate") private var immediate = false
 
+    private struct Request: Equatable {
+        let store: ObjectIdentifier
+        let basis: AdviceBasis
+        let revision: UInt64
+        /// The revision shown, so a price that lapses asks again.
+        let shown: UInt64?
+    }
+
     var body: some View {
-        let options = advice.shortlist(priority, immediate: immediate, sell: afterSale)
-        VStack(alignment: .leading, spacing: 10) {
+        let store = dock.store
+        // Only fresh advice for the live decisions is shown. Each revision,
+        // and any lapse of what is shown, asks for a price from the newest
+        // state; closing the card cancels a pending one.
+        let live = store.adviceClock
+        let priced = store.advisor.advice(basis, at: live)
+        card(priced)
+            .task(id: Request(store: ObjectIdentifier(store), basis: basis, revision: live.revision,
+                              shown: priced?.revision)) {
+                await store.advisor.load(basis, from: store)
+            }
+    }
+
+    private func card(_ priced: PricedAdvice?) -> some View {
+        let advice = priced?.advice
+        let afterSale = priced?.afterSale ?? false
+        let keeping = priced?.keeping ?? false
+        let options = advice?.shortlist(priority, immediate: immediate, sell: afterSale) ?? []
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 SectionLabel("Next loads")
                 Toggle("Leave now", isOn: $immediate)
@@ -509,12 +524,14 @@ struct NextLoads: View {
             } else if keeping {
                 Text("Keeping cargo aboard").font(.caption.bold()).foregroundStyle(PortPalette.brass)
             }
-            if let note = holdComparison {
+            if let advice, let note = holdComparison(advice) {
                 Text(note).font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("trading.holdComparison")
             }
-            if options.isEmpty {
+            if advice == nil {
+                PricingNextLoads()
+            } else if let advice, options.isEmpty {
                 if immediate && !advice.shortlist(priority, sell: afterSale).isEmpty {
                     // Waiting could open a choice: say how long, from the
                     // departures already quoted. Nothing is scheduled here.
@@ -530,7 +547,7 @@ struct NextLoads: View {
                         .font(.callout).foregroundStyle(PortPalette.secondaryInk)
                     Button("Visit ship") { dock.service(.cargo) }.buttonStyle(StationKeyStyle())
                 }
-            } else if options.allSatisfy({ $0.plan.waitSeconds > 0 }) {
+            } else if let advice, options.allSatisfy({ $0.plan.waitSeconds > 0 }) {
                 Text(Self.waitNote(advice.ranked(priority, sell: afterSale).map(\.plan), leavingNow: false))
                     .font(.system(size: 13)).foregroundStyle(PortPalette.brass)
                     .fixedSize(horizontal: false, vertical: true)
@@ -544,10 +561,10 @@ struct NextLoads: View {
             ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                 DockRule()
                 if afterSale {
-                    summary(option)
+                    summary(option, afterSale: true)
                 } else {
                     Button { dock.plan(PlannerIntent(option.plan)) } label: {
-                        summary(option)
+                        summary(option, afterSale: false)
                     }
                     .buttonStyle(.console)
                     .accessibilityIdentifier("trading.load.\(index)")
@@ -576,7 +593,7 @@ struct NextLoads: View {
     }
 
     /// Selling now and keeping the hold, each with its own sale counted.
-    private var holdComparison: String? {
+    private func holdComparison(_ advice: OnwardAdvice) -> String? {
         guard advice.selling != nil, let difference = advice.keepAdvantage(priority, immediate: immediate),
               difference != 0 else { return nil }
         // Goods kept aboard count at what they cost. They are still unsold.
@@ -591,7 +608,7 @@ struct NextLoads: View {
             .map { "\($0.value) × \(dock.catalog.good($0.key))" }.joined(separator: ", ")
     }
 
-    private func summary(_ option: OnwardOption) -> some View {
+    private func summary(_ option: OnwardOption, afterSale: Bool) -> some View {
         let plan = option.plan
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
@@ -676,6 +693,32 @@ struct NextLoads: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+    }
+}
+
+/// Shown while the card prices for new decisions. It appears only if
+/// pricing takes longer than a few frames, so a quick price never flashes.
+private struct PricingNextLoads: View {
+    @State private var visible = false
+
+    var body: some View {
+        // The console's own status mark: a brass lamp and monospaced ink.
+        HStack(spacing: 8) {
+            Circle().fill(PortPalette.brass).frame(width: 6, height: 6)
+            Text("Pricing next loads…")
+        }
+        .font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(PortPalette.secondaryInk)
+        .opacity(visible ? 1 : 0)
+        // Hold roughly a short list's height so the card doesn't collapse
+        // and regrow around a quick price.
+        .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
+        .accessibilityElement(children: .combine)
+        .accessibilityHidden(!visible)
+        .accessibilityIdentifier("trading.pricing")
+        .task {
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            visible = true
+        }
     }
 }
 

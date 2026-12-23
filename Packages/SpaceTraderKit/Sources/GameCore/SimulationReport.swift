@@ -3,8 +3,10 @@
 /// how to present these facts and a rejected transaction publishes no changes.
 ///
 /// Arrivals are lossless and in journey order. Order notices are the new part
-/// of the captain's bounded log, newest first. Other signals coalesce within a
-/// catch-up so an interrupted or connecting flight never floods the UI.
+/// of the captain's bounded log, newest first. `orderTotals` counts what the
+/// orders did over the whole step, however many entries the log rotated out.
+/// Other signals coalesce within a catch-up so an interrupted or connecting
+/// flight never floods the UI.
 public struct SimulationReport: Equatable, Sendable {
     public enum Signal: Hashable, Sendable {
         case clockChanged, pauseChanged, shipChanged, ordersChanged
@@ -23,6 +25,10 @@ public struct SimulationReport: Equatable, Sendable {
     public private(set) var arrivals: [GameEvent]
     public private(set) var notices: [OrderEntry] = []
     public private(set) var settlements: [StationID] = []
+    /// Departures, landings, money by kind and net that running orders
+    /// recorded during this step. Nil when they recorded none. One catch-up
+    /// and the same span split across several reports add up the same.
+    public private(set) var orderTotals: OrderTotals?
 
     public init(arrivals: [GameEvent] = []) { self.arrivals = arrivals }
 
@@ -68,6 +74,7 @@ public struct SimulationReport: Equatable, Sendable {
             let previous = old.orders.latest?.id ?? 0
             notices = Array(next.orders.entries.prefix { $0.id > previous })
         }
+        orderTotals = OrderTotals.change(from: old.orders.account, to: next.orders.account)
         if let trip = next.activeJourney, trip.id != old.activeJourney?.id { signals.insert(.departed) }
         if old.passage?.ticket.id != next.passage?.ticket.id || old.passage?.legIndex != next.passage?.legIndex {
             signals.insert(.passageChanged)

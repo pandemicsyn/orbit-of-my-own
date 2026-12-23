@@ -148,10 +148,19 @@ extension Dock {
 struct CabinSuggestionPrompt: ViewModifier {
     let dock: Dock
     @Binding var asking: CabinIntent?
+    /// What Add leads to, resolved once per change of plan, hull, request
+    /// or game hour. The plan line and the primary key share it.
+    @State private var outlook: (inputs: BoardingOutlook.Inputs, value: BoardingOutlook)?
 
     func body(content: Content) -> some View {
+        let inputs = asking.map { BoardingOutlook.Inputs(dock: dock, intent: $0) }
+        // The same request keeps its outlook while a change is resolved.
+        let resolved = outlook.flatMap { $0.inputs.intent == inputs?.intent ? $0.value : nil }
         content.gameDialog(item: $asking) { intent in
-            BoardingDecision.dialog(dock: dock, intent: intent)
+            BoardingDecision.dialog(dock: dock, intent: intent, outlook: resolved)
+        }
+        .onChange(of: inputs, initial: true) {
+            outlook = inputs.map { ($0, BoardingOutlook.resolve($0, dock: dock)) }
         }
     }
 }
