@@ -795,6 +795,7 @@ enum SponsoredDecision {
               let ship = state.player.boardedShip else {
             return "You’re no longer docked with this ship."
         }
+        if state.orders.active != nil { return "Your current orders have the ship reserved." }
         guard let current, current.destination == ask.route.destination, current.waitUntil == ask.route.waitUntil else {
             return "The sponsored terms changed. Close this and review the new offer."
         }

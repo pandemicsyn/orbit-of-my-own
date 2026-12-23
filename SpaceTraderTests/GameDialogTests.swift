@@ -592,7 +592,7 @@ extension GameDialogTests {
         return (store, item)
     }
 
-    private func snapshot(_ host: NSView, _ name: String) throws {
+    private func marketSnapshot(_ host: NSView, _ name: String) throws {
         guard let folder = ProcessInfo.processInfo.environment["GAME_DIALOG_SNAPSHOTS"],
               let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)
@@ -622,7 +622,7 @@ extension GameDialogTests {
         let ship = try #require(store.state.player.boardedShip)
         let free = ship.freeCargo[item, default: 0]
         let dock = try recordingDock(store) { _ in }
-        let request = SurrenderRequest(item: item, count: 1, port: ceres, ship: ship.id)
+        let request = try #require(SurrenderRequest(item: item, count: 1, state: store.state))
         var done = 0
         let dialog = SurrenderDecision.dialog(dock: dock, request: request) { done += 1 }
         let good = store.catalog.good(item)
@@ -643,13 +643,13 @@ extension GameDialogTests {
         #expect(store.state.player.boardedShip?.freeCargo[item] == free && done == 0, "Cancel leaves the hold alone")
 
         // More than is free, or a warehouse with room again: refused, even if called.
-        let greedy = SurrenderRequest(item: item, count: free + 1, port: ceres, ship: ship.id)
+        let greedy = try #require(SurrenderRequest(item: item, count: free + 1, state: store.state))
         let over = SurrenderDecision.dialog(dock: dock, request: greedy) { done += 1 }
         #expect(!over.actions[0].isEnabled && over.actions[0].help == "Only \(free) free aboard now.")
         over.actions[0].perform()
         let roomy = try career()
         let open = SurrenderDecision.dialog(dock: try recordingDock(roomy) { _ in },
-                                            request: SurrenderRequest(item: item, count: 1, port: ceres, ship: ship.id)) { done += 1 }
+                                            request: try #require(SurrenderRequest(item: item, count: 1, state: store.state))) { done += 1 }
         #expect(!open.actions[0].isEnabled && open.actions[0].help == "The warehouse has room again. Sell it instead.")
         open.actions[0].perform()
         #expect(store.state.player.boardedShip?.freeCargo[item] == free && done == 0)
@@ -670,20 +670,20 @@ extension GameDialogTests {
         let credits = store.state.player.credits
         var done = 0
         let dock = try recordingDock(store) { _ in }
-        let asking = Asked<SurrenderRequest?>(SurrenderRequest(item: item, count: 1, port: ceres, ship: ship.id))
+        let asking = Asked<SurrenderRequest?>(try #require(SurrenderRequest(item: item, count: 1, state: store.state)))
         let scene = viewport(size) {
             Color.clear.gameDialog(item: asking.binding) { SurrenderDecision.dialog(dock: dock, request: $0) { done += 1 } }
         }
         let (window, host) = window(scene, size: size)
         defer { window.close() }
-        try snapshot(host, "surrender-\(Int(size.width))x\(Int(size.height))")
+        try marketSnapshot(host, "surrender-\(Int(size.width))x\(Int(size.height))")
         press(.enter, in: window)
         #expect(asking.value != nil && done == 0, "Return never surrenders")
         press(.escape, in: window)
         #expect(asking.value == nil && done == 0)
         #expect(store.state.player.boardedShip?.freeCargo[item] == free && store.state.player.credits == credits)
 
-        asking.value = SurrenderRequest(item: item, count: 1, port: ceres, ship: ship.id)
+        asking.value = try #require(SurrenderRequest(item: item, count: 1, state: store.state))
         settle(host)
         try pressTwice("exchange.surrender.confirm", in: host)
         #expect(asking.value == nil && done == 1)
@@ -774,7 +774,7 @@ extension GameDialogTests {
         }
         let (window, host) = window(scene, size: size)
         defer { window.close() }
-        try snapshot(host, "belt-wait-\(Int(size.width))x\(Int(size.height))")
+        try marketSnapshot(host, "belt-wait-\(Int(size.width))x\(Int(size.height))")
         press(.escape, in: window)
         #expect(asking.value == nil && sends == 0 && store.state.currentTime == start, "Escape leaves the clock")
         asking.value = ApprovedWait(until: until, port: ceres, ship: store.state.player.activeShip)
@@ -905,7 +905,7 @@ extension GameDialogTests {
         }
         let (window, host) = window(scene, size: size)
         defer { window.close() }
-        try snapshot(host, "sponsored-\(Int(size.width))x\(Int(size.height))")
+        try marketSnapshot(host, "sponsored-\(Int(size.width))x\(Int(size.height))")
         press(.escape, in: window)
         #expect(asking.value == nil && results.isEmpty && store.state == before, "Escape changes nothing")
 
@@ -926,7 +926,7 @@ extension GameDialogTests {
         }
         let (projectWindow, projectHost) = self.window(projectScene, size: size)
         defer { projectWindow.close() }
-        try snapshot(projectHost, "project-wait-\(Int(size.width))x\(Int(size.height))")
+        try marketSnapshot(projectHost, "project-wait-\(Int(size.width))x\(Int(size.height))")
         press(.escape, in: projectWindow)
         #expect(waiting.value == nil && results.isEmpty && docked.state == start, "Escape leaves the clock")
     }
@@ -950,13 +950,274 @@ extension GameDialogTests {
             .frame(width: size.width, height: size.height)
         let (window, host) = window(scene, size: size)
         defer { window.close() }
-        try snapshot(host, "supply-\(Int(size.width))x\(Int(size.height))")
+        try marketSnapshot(host, "supply-\(Int(size.width))x\(Int(size.height))")
         press(.escape, in: window)
         #expect(log.events == ["closed"], "Escape closes without a ticket")
         press(.command("o"), in: window)
         press(.enter, in: window, settling: false)
         press(.enter, in: window)
         #expect(log.events == ["closed", "trade commodity.water", "closed"], "One ticket, for the good shown")
+    }
+}
+
+// MARK: - Planned work and changed terms
+
+/// Selling or surrendering free cargo the boarded hull's plan needs for
+/// its first leg: the ticket and plate say how many units it leaves short
+/// and for which work, and a surrender reviewed on other terms is refused.
+extension GameDialogTests {
+    private var water: CommodityID { CommodityID(rawValue: "commodity.water") }
+    private var vesta: StationID { StationID(rawValue: "station.vesta-quiet-works") }
+
+    /// A career docked at Ceres with its water warehouse full, the Vesta
+    /// coolant job (and optionally a twin posting of it) open, and the
+    /// water for one job aboard.
+    private func plannedWater(twin: Bool = false) throws -> (GameStore, FreightOffer, FreightOffer?) {
+        let probe = try career()
+        let job = try #require(probe.state.board.offers.first {
+            $0.origin == ceres && $0.destination == vesta && $0.commodity == water && $0.isOpen(at: probe.state.currentTime)
+        }, "Ceres posts water for Vesta")
+        var copy: FreightOffer?
+        if twin {
+            var posting = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(job)) as? [String: Any])
+            // The same terms posted a second earlier: every date moves with it.
+            for (key, time) in [("postedAt", job.postedAt), ("acceptUntil", job.acceptUntil), ("dueAt", job.dueAt),
+                                ("earlyBy", job.earlyBy), ("priorityBy", job.priorityBy)] {
+                posting[key] = ["elapsedSeconds": time.elapsedSeconds - 1]
+            }
+            copy = try JSONDecoder().decode(FreightOffer.self, from: JSONSerialization.data(withJSONObject: posting))
+        }
+        // Buy the water first: filling the warehouse after leaves it no room.
+        let ship = try #require(probe.state.player.activeShip)
+        let aboard = probe.state.player.boardedShip?.freeCargo[water] ?? 0
+        if aboard < job.quantity {
+            try #require(probe.send(.buy(commodity: water, quantity: job.quantity - aboard, station: ceres, ship: ship)).wasAccepted)
+        }
+        let store = try career { state, catalog in
+            state = probe.state
+            if let copy {
+                var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+                var board = try #require(json["board"] as? [String: Any])
+                var offers = try #require(board["offers"] as? [Any])
+                offers.append(try JSONSerialization.jsonObject(with: JSONEncoder().encode(copy)))
+                board["offers"] = offers
+                json["board"] = board
+                state = try JSONDecoder().decode(GameState.self, from: JSONSerialization.data(withJSONObject: json))
+            }
+            let book = try state.pricing(at: ceres, for: water, catalog: catalog)
+            state.markets[ceres]?.listings[water]?.stockMilli = book.rule.storageCapacity * 1_000
+        }
+        try #require(store.state.player.boardedShip?.freeCargo[water] == job.quantity)
+        #expect(try store.state.pricing(at: ceres, for: water, catalog: store.catalog).warehouseRoom == 0)
+        return (store, job, copy)
+    }
+
+    /// Save `stops` as the boarded hull's plan from Ceres.
+    private func plan(_ store: GameStore, _ stops: [ItineraryStop]) throws {
+        let ship = try #require(store.state.player.activeShip)
+        let revision = store.state.voyagePlan(for: ship)?.revision ?? 0
+        let result = store.send(.editVoyagePlan(VoyageItinerary(origin: ceres, stops: stops), ship: ship, revision: revision))
+        try #require(result.wasAccepted, "\(result)")
+    }
+
+    /// The reported case: the water for the Vesta job aboard, riding
+    /// through Mars first. One unit surrendered or sold leaves it one short,
+    /// named on the plate and the ticket; the plan's own buy covers it.
+    @Test func givingUpPlannedWaterNamesTheShortLeg() throws {
+        let (store, job, _) = try plannedWater()
+        try plan(store, [ItineraryStop(port: mars, through: [job]), ItineraryStop(port: vesta)])
+        let request = try #require(SurrenderRequest(item: water, count: 1, state: store.state))
+        let short = try #require(request.reviewed.plan, "One unit short for the planned job")
+        #expect(short.leg == mars && short.units == 1 && short.added == 1 && short.buying == 0)
+        #expect(short.jobs.map(\.id) == [job.id] && short.jobs.first?.covered == job.quantity - 1)
+        #expect(short.jobs.first?.destination == vesta)
+        let dock = try recordingDock(store) { _ in }
+        let rows = SurrenderDecision.terms(dock: dock, request: request)
+        let row = try #require(rows.first { $0.key == "plan" })
+        #expect(row.tone == .warning && row.value == "1 × Water short")
+        #expect(row.detail?.contains("\(job.lane.name) for Vesta") == true && row.detail?.contains("Mars") == true)
+        #expect(!(row.value + (row.detail ?? "")).contains("signed"), "Never says the work is signed")
+        #expect(row.detail?.contains("more than now") == false, "All of the shortage is this surrender’s")
+        #expect(rows.first { $0.key == "kept" }?.detail == "Not signed · still for the planned work")
+        #expect(SurrenderDecision.dialog(dock: dock, request: request) {}.actions[0].role == .destructive)
+
+        // Selling the same water normally says so too; giving up nothing doesn't.
+        #expect(PlannedLoadShortfall(giving: 2, of: water, state: store.state)?.units == 2)
+        #expect(PlannedLoadShortfall(giving: 0, of: water, state: store.state) == nil)
+
+        // The plan's own unpaid buy here covers a unit: no shortage is
+        // claimed until the sale outruns it, and then it says it counted it.
+        try plan(store, [ItineraryStop(port: mars, through: [job], purchases: [PurchaseLimit(item: water, quantity: 1, unitCeiling: 999)]),
+                         ItineraryStop(port: vesta)])
+        #expect(PlannedLoadShortfall(giving: 1, of: water, state: store.state) == nil)
+        let covered = try #require(PlannedLoadShortfall(giving: 3, of: water, state: store.state))
+        #expect(covered.units == 2 && covered.added == 2 && covered.buying == 1 && covered.jobs.first?.covered == job.quantity - 2)
+        #expect(covered.detail(store.catalog).contains("Counts \(job.quantity - 3) free aboard and 1 to buy here."))
+        #expect(try #require(SurrenderRequest(item: water, count: 1, state: store.state)).reviewed.plan == nil)
+    }
+
+    /// Two postings of one good on the first leg: the free units and the
+    /// plan's buy cover them once, in signing order, and only the work a
+    /// sale actually uncovers is named.
+    @Test func twoJobsSharingWaterAreCountedOnce() throws {
+        let (store, job, twin) = try plannedWater(twin: true)
+        let other = try #require(twin)
+        #expect(other.id != job.id && other.isOpen(at: store.state.currentTime))
+        // Six aboard, six to buy: both covered until one unit goes.
+        try plan(store, [ItineraryStop(port: mars, through: [job, other],
+                                       purchases: [PurchaseLimit(item: water, quantity: job.quantity, unitCeiling: 999)]),
+                         ItineraryStop(port: vesta)])
+        let one = try #require(PlannedLoadShortfall(giving: 1, of: water, state: store.state))
+        #expect(one.jobs.map(\.id) == [other.id], "The first to sign keeps its six")
+        #expect(one.units == 1 && one.jobs.first?.covered == other.quantity - 1)
+        // With no buy the second job is short already: the leg's whole
+        // shortage is named, and the part the sale adds.
+        try plan(store, [ItineraryStop(port: mars, through: [job, other]), ItineraryStop(port: vesta)])
+        let none = try #require(PlannedLoadShortfall(giving: 2, of: water, state: store.state))
+        #expect(none.jobs.map(\.id) == [job.id, other.id] && none.units == other.quantity + 2 && none.added == 2)
+        #expect(none.headline(store.catalog) == "\(other.quantity + 2) × Water short for the planned leg to Mars, 2 more than now")
+        // The surrender plate says the same: the whole shortage, and the part it adds.
+        let request = try #require(SurrenderRequest(item: water, count: 2, port: ceres, ship: try #require(store.state.player.activeShip),
+                                                    state: store.state))
+        let row = try #require(SurrenderDecision.terms(dock: try recordingDock(store) { _ in }, request: request).first { $0.key == "plan" })
+        #expect(row.value == "\(other.quantity + 2) × Water short" && row.detail?.hasPrefix("2 more than now · Leg to Mars") == true)
+        #expect(SurrenderRequest(item: water, count: 2, port: mars, state: store.state) == nil, "Not the dock that asked")
+    }
+
+    /// A surrender reviewed on one set of terms is refused once they
+    /// change, even with enough still free and the same key pressed. A
+    /// quiet clock or an unrelated plan edit leaves it open.
+    @Test func aSurrenderReviewedOnOtherTermsIsRefused() throws {
+        let (store, job, _) = try plannedWater()
+        try plan(store, [ItineraryStop(port: mars, through: [job]), ItineraryStop(port: vesta)])
+        let ship = try #require(store.state.player.activeShip)
+        var results: [GameFeedback] = []
+        let dock = try recordingDock(store) { results.append($0) }
+        let request = try #require(SurrenderRequest(item: water, count: 1, state: store.state))
+        var done = 0
+
+        // The clock runs and the plan gains a burn change: the same decision.
+        try #require(store.send(.advanceTime(to: GameTime(elapsedSeconds: store.state.currentTime.elapsedSeconds + 60))).wasAccepted)
+        try plan(store, [ItineraryStop(port: mars, burn: .express, through: [job]), ItineraryStop(port: vesta)])
+        let quiet = SurrenderDecision.dialog(dock: dock, request: request) { done += 1 }
+        #expect(quiet.actions[0].isEnabled, "\(String(describing: quiet.actions[0].help))")
+
+        // Another window gives up a unit of the same lot: five still free,
+        // but the hold and the shortfall differ from what was reviewed.
+        let free = try #require(store.state.player.boardedShip?.freeCargo[water])
+        try #require(store.send(.surrender(commodity: water, quantity: 1, station: ceres, ship: ship)).wasAccepted)
+        results.removeAll()
+        let stale = SurrenderDecision.dialog(dock: dock, request: request) { done += 1 }
+        #expect(!stale.actions[0].isEnabled)
+        #expect(stale.actions[0].help == "The hold, the plan or its postings changed since you opened this. Close it and review again.")
+        stale.actions[0].perform()
+        quiet.actions[0].perform()
+        #expect(results.isEmpty && done == 0 && store.state.player.boardedShip?.freeCargo[water] == free - 1,
+                "The old approval gives up nothing more")
+
+        // Taking the job off the plan changes what a surrender leaves short.
+        let fresh = try #require(SurrenderRequest(item: water, count: 1, state: store.state))
+        try plan(store, [ItineraryStop(port: mars), ItineraryStop(port: vesta)])
+        let replanned = SurrenderDecision.dialog(dock: dock, request: fresh) { done += 1 }
+        #expect(!replanned.actions[0].isEnabled)
+        replanned.actions[0].perform()
+        #expect(results.isEmpty && done == 0)
+
+        // Reviewed again, it goes ahead once.
+        let again = try #require(SurrenderRequest(item: water, count: 1, state: store.state))
+        let final = SurrenderDecision.dialog(dock: dock, request: again) { done += 1 }
+        final.actions[0].perform()
+        final.actions[0].perform()
+        #expect(done == 1 && store.state.player.boardedShip?.freeCargo[water] == free - 2)
+    }
+
+    /// World 31, two jobs for six water each from Ceres: through work for
+    /// Vesta signs first, the Mars charter after. The quote's projected
+    /// signing makes the second job read "6 aboard are already signed",
+    /// though nothing is. The stop and the flight key instead name the
+    /// units short, the work and where it goes, counting free water and
+    /// the plan's unpaid buy once.
+    @Test func twoJobsForOneGoodNameTheShortNotASigning() throws {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let now = store.state.currentTime
+        let open = store.state.board.offers.filter { $0.origin == ceres && $0.commodity == water && $0.isOpen(at: now) }
+        let vestaJob = try #require(open.first { $0.destination == vesta })
+        let marsJob = try #require(open.first { $0.destination == mars })
+        let aboard = store.state.player.boardedShip?.freeCargo[water] ?? 0
+        if aboard < vestaJob.quantity {
+            try #require(store.send(.buy(commodity: water, quantity: vestaJob.quantity - aboard, station: ceres, ship: ship)).wasAccepted)
+        }
+        try plan(store, [ItineraryStop(port: mars, offer: marsJob, through: [vestaJob]), ItineraryStop(port: vesta)])
+        func messages() throws -> (stop: String?, fly: String?, review: VoyageReview) {
+            let review = try #require(store.voyageReview())
+            let fly: String? = switch store.planAuthorization(.fly) {
+            case .failure(let rejection): rejection.message
+            case .success: nil
+            }
+            return (review.stopIssue(0, store.catalog), fly, review)
+        }
+
+        // Six aboard, nothing to buy: the Mars job is six short.
+        var (stop, fly, review) = try messages()
+        #expect(review.quote.stops.first?.issue?.reason == .insufficientCargo)
+        let six = try #require(review.shortfall)
+        #expect(six.units == marsJob.quantity && six.free == vestaJob.quantity && six.buying == 0 && six.signed == 0)
+        #expect(six.jobs.map(\.id) == [marsJob.id], "Through work signs first and is covered")
+        let expected = "Stop 1, Mars: " + six.issue(store.catalog)
+        #expect(stop == expected && fly == expected, "\(String(describing: stop)) | \(String(describing: fly))")
+        #expect(stop?.contains("signed") == false, "Nothing is signed yet")
+        #expect(stop?.contains("\(marsJob.quantity) × Water short for \(marsJob.lane.name) for Mars") == true)
+        #expect(stop?.contains("Covered \(vestaJob.quantity) of \(vestaJob.quantity + marsJob.quantity): \(vestaJob.quantity) free aboard.") == true)
+        #expect(six.added == 0)
+        // Only this hull's plan from this berth: another origin or hull reads nothing.
+        let away = VoyageDraft(ship: ship, itinerary: VoyageItinerary(origin: mars, stops: [ItineraryStop(port: vesta, offer: vestaJob)]),
+                               revision: 0)
+        #expect(PlannedLoadShortfall(draft: away, state: store.state) == nil)
+        let other = VoyageDraft(ship: ShipID(rawValue: "ship.elsewhere"), itinerary: review.draft.itinerary, revision: 0)
+        #expect(PlannedLoadShortfall(draft: other, state: store.state) == nil)
+
+        // Sell one: the Vesta job is short one as well, and both are named.
+        try #require(store.send(.sell(commodity: water, quantity: 1, station: ceres, ship: ship)).wasAccepted)
+        (stop, fly, review) = try messages()
+        let both = try #require(review.shortfall)
+        #expect(both.jobs.map(\.id) == [vestaJob.id, marsJob.id] && both.units == marsJob.quantity + 1)
+        #expect(stop == "Stop 1, Mars: " + both.issue(store.catalog) && fly == stop)
+        #expect(stop?.contains("for \(vestaJob.lane.name) for Vesta and \(marsJob.lane.name) for Mars") == true)
+
+        // The plan's unpaid buy counts once, toward the work that signs first.
+        try plan(store, [ItineraryStop(port: mars, offer: marsJob, through: [vestaJob],
+                                       purchases: [PurchaseLimit(item: water, quantity: 1, unitCeiling: 999)]),
+                         ItineraryStop(port: vesta)])
+        (stop, fly, review) = try messages()
+        let bought = try #require(review.shortfall)
+        #expect(bought.jobs.map(\.id) == [marsJob.id] && bought.buying == 1 && bought.free == vestaJob.quantity - 1)
+        #expect(stop?.contains("Covered \(vestaJob.quantity) of \(vestaJob.quantity + marsJob.quantity): \(vestaJob.quantity - 1) free aboard and 1 to buy here.") == true)
+        #expect(fly == stop)
+    }
+
+    /// With orders running the ship is reserved: the sponsored key is off
+    /// and pressing it anyway sends nothing.
+    @Test func theSponsoredFlightWaitsForActiveOrders() throws {
+        let probe = try career()
+        let ship = try #require(probe.state.player.activeShip)
+        let limit = LimitOrder(station: ceres, buy: .init(item: water, quantity: 1, unitCeiling: 1),
+                               maximumSpend: 1, through: probe.state.currentTime.addingDays(5))
+        try #require(probe.send(.schedule(.purchase(limit), ship: ship)).wasAccepted)
+        let store = try career { state, _ in
+            state = probe.state
+            state.player.credits = 0
+            state.player.ownedShips[ship]?.fuel = 0
+            state.player.ownedShips[ship]?.lots = []
+        }
+        #expect(store.state.orders.active != nil)
+        let route = try #require(store.transferPlanner.sponsorship(for: store.state, catalog: store.catalog))
+        var results: [GameFeedback] = []
+        let dock = try recordingDock(store) { results.append($0) }
+        let dialog = SponsoredDecision.dialog(dock: dock, current: route, ask: SponsoredAsk(route: route, port: ceres, ship: ship))
+        #expect(!dialog.actions[0].isEnabled && dialog.actions[0].help == "Your current orders have the ship reserved.")
+        dialog.actions[0].perform()
+        #expect(results.isEmpty && !store.state.isTravelling)
     }
 }
 
