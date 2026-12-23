@@ -78,7 +78,7 @@ struct StopSale: View {
                     get: { floor }, set: { value in edit { $0.minimumSpotProceeds = max(0, value) } }), in: 0...10_000_000, step: 50) { $0.credits }
                     .accessibilityIdentifier("\(id).saleFloor")
                 if let limits = quoted?.limits {
-                    Text("Quoted \(limits.spotProceeds.credits) for these units now")
+                    Text("Estimated \(limits.spotProceeds.credits) for these units at arrival")
                         .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk)
                         .accessibilityIdentifier("\(id).saleQuote")
                 }

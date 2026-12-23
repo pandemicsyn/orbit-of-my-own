@@ -81,11 +81,11 @@ struct PlanLegDetails: View {
         let money = StopCopy.arrivalMoney(leg)
         InstrumentLabel(title, tone: PortPalette.keyLight)
         if leg.floorShort {
-            FlightCaution("The sale forecast at arrival, after any delivery, misses this stop’s floor. Flown by hand, nothing is sold and the cargo stays aboard. Orders with a retry wait for better bids, then stop for your repair. Without a retry, they can’t be approved.")
+            FlightCaution("The sale forecast at arrival, after any delivery, misses this stop’s floor. Flown by hand, nothing is sold and the cargo stays aboard. Orders with a retry wait for better bids, then stop for your review. Without a retry, they can’t be approved.")
         } else if let issue = leg.issue {
             FlightCaution(issue)
         } else if leg.waitsOnLimits {
-            FlightCaution("Today’s prices miss this leg’s limits. Approved orders would wait for better prices.")
+            FlightCaution("This leg’s quoted prices miss its limits. Approved orders would wait for better prices.")
         }
         if leg.fuelCost > 0 { FlightDetailRow("Fuel bought before leaving", leg.fuelCost.credits) }
         ForEach(leg.purchases, id: \.item) { price in

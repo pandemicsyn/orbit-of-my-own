@@ -2321,11 +2321,12 @@ extension VoyagePlanTests {
         #expect(orders.legs[0].holds?.contains("250 cr floor") == true && orders.legs[0].floorShort)
         let warned = PlanTerms(orders, review: review, catalog: store.catalog).lines[0]
         #expect(warned.contains("MAY NOT FLY") && warned.contains("for up to 1 day") && warned.contains("orders stop at"))
-        #expect(warned.contains("nothing is bought, signed, boarded or sold"))
+        #expect(warned.contains("nothing is bought, signed, boarded or sold") && warned.contains("for your review") && !warned.contains("repair"))
         let fly = try authorize(store, .fly)
         #expect(fly.legs[0].holds == nil && fly.legs[0].floorShort)
         let manual = PlanTerms(fly, review: review, catalog: store.catalog).lines[0]
-        #expect(manual.contains("flown by hand nothing is sold") && !manual.contains("MAY NOT FLY"))
+        #expect(manual.contains("you decide what to sell at") && manual.contains("forecast bids at") && manual.contains("miss your sale floor")
+                && !manual.contains("today") && !manual.contains("MAY NOT FLY"), "\(manual)")
 
         // No retry: a strict order is refused on its stop; by hand it flies.
         try #require(store.editVoyage { try $0.updateFirst { $0.response = nil } }.wasAccepted)
