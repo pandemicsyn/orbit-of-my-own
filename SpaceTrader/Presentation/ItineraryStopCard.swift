@@ -1166,14 +1166,30 @@ enum StopCopy {
             }
         }
 
+        /// The net's own label, without its rate.
+        var title: String {
+            switch self {
+            case .scheduled, .belowFloor: "Leg net"
+            case .ifSold: "Est. leg net if sold"
+            }
+        }
+
+        /// The per-day rate, only beside a net the leg may claim.
+        var rate: Double? {
+            switch self {
+            case .scheduled(_, let rate), .ifSold(_, let rate, _): rate
+            case .belowFloor: nil
+            }
+        }
+
         var line: Line {
             switch self {
-            case .scheduled(let net, let rate):
-                Line(label: "Leg net" + (rate.map { " · " + $0.rateText } ?? ""), value: net.netText, tone: net > 0 ? .good : net < 0 ? .late : .plain)
-            case .ifSold(let net, let rate, _):
-                Line(label: "Est. leg net if sold" + (rate.map { " · " + $0.rateText } ?? ""), value: net.netText, tone: net < 0 ? .late : .quiet)
+            case .scheduled(let net, _):
+                Line(label: title + (rate.map { " · " + $0.rateText } ?? ""), value: net.netText, tone: net > 0 ? .good : net < 0 ? .late : .plain)
+            case .ifSold(let net, _, _):
+                Line(label: title + (rate.map { " · " + $0.rateText } ?? ""), value: net.netText, tone: net < 0 ? .late : .quiet)
             case .belowFloor:
-                Line(label: "Leg net", value: "needs review", tone: .late)
+                Line(label: title, value: "needs review", tone: .late)
             }
         }
 
@@ -1186,14 +1202,67 @@ enum StopCopy {
             }
         }
 
+        /// A narrow burn card's two lines: the figure, and under it what
+        /// it is. Only scheduled pay reads as a plain net with its rate.
+        var card: Line {
+            switch self {
+            case .scheduled: Line(label: rate?.rateText ?? "leg net", value: line.value, tone: line.tone)
+            case .ifSold: Line(label: "est. if sold", value: line.value, tone: line.tone)
+            case .belowFloor: Line(label: "Sale below floor", value: line.value, tone: .late)
+            }
+        }
+
         var note: String? {
             switch self {
             case .scheduled: nil
             case .ifSold(_, _, let spot):
-                "Counts \(spot.credits) of cargo sold at today’s bids. Flown by hand nothing sells unless you sell it."
+                "Counts \(spot.credits) of spare cargo sold at today’s bids. Approved orders sell on arrival if the bids then allow; flown by hand nothing sells unless you sell it."
             case .belowFloor:
                 "The projected sale is below this stop’s minimum, so the leg’s net isn’t shown. Flown by hand nothing is sold; review the stop’s floor."
             }
+        }
+    }
+
+    /// The Flight readout's money on arrival, read through the leg's
+    /// LegNet so it claims what the Cabin and job cards claim. Job, signed
+    /// freight and fares count only on a leg that flies as quoted. The
+    /// engine's cash on arrival includes its projected sale, so the wallet
+    /// reads with nothing sold, and the sale only beside it as an estimate;
+    /// under the floor the sale adds nothing at all. Read for a plan's
+    /// first leg: a later stop's cash also holds earlier stops' sales.
+    struct ArrivalMoney: Equatable {
+        let net: LegNet?
+        /// The projected spot sale, labelled for what it is.
+        let sale: Line?
+        let wallet: [Line]
+        /// The engine projected this leg, but it can't fly as quoted, so
+        /// none of its pay is counted.
+        let unquoted: Bool
+
+        /// Job, signed freight and fares are paid as quoted.
+        var paysScheduled: Bool { net != nil }
+
+        static let unquotedNote = "This leg can’t fly as quoted, so its arrival pay and net aren’t counted."
+    }
+
+    static func arrivalMoney(_ leg: PlanLeg) -> ArrivalMoney {
+        guard let net = legNet(leg) else {
+            return ArrivalMoney(net: nil, sale: nil, wallet: [], unquoted: leg.net != nil)
+        }
+        // The engine's wallet less its own projected sale: nothing repriced.
+        func unsold(_ label: String) -> [Line] {
+            leg.cash.map { [Line(label: label, value: ($0 - leg.spot).credits, tone: .plain)] } ?? []
+        }
+        switch net {
+        case .scheduled:
+            return ArrivalMoney(net: net, sale: nil, wallet: unsold("Cash on arrival"), unquoted: false)
+        case .ifSold(_, _, let spot):
+            let sold = leg.cash.map { [Line(label: "Est. cash if sold", value: $0.credits, tone: .quiet)] } ?? []
+            return ArrivalMoney(net: net, sale: Line(label: "Est. sale at today’s bids", value: spot.credits, tone: .quiet),
+                                wallet: unsold("Cash on arrival · nothing sold") + sold, unquoted: false)
+        case .belowFloor:
+            return ArrivalMoney(net: net, sale: Line(label: "Today’s bids · below floor", value: leg.spot.credits, tone: .late),
+                                wallet: unsold("Cash on arrival · nothing sold"), unquoted: false)
         }
     }
 

@@ -2118,6 +2118,178 @@ extension VoyagePlanTests {
         #expect(StopCopy.legNet(nil) == nil)
     }
 
+    /// The Flight readout's leg details and the burn cards read the same
+    /// leg as the Cabin and job cards: a floor-short sale claims no net,
+    /// rate or cash; a sale, whole or partial, reads only as an estimate
+    /// beside the wallet with nothing sold; keeping the cargo is scheduled
+    /// pay with its rate; a leg that can't fly as quoted counts no pay.
+    /// The wallet with nothing sold is the engine's own: the same figure
+    /// the plan quotes when it keeps the cargo, never repriced. A partial
+    /// sale reads the same way, on a bare plan with spare water aboard.
+    @Test func theFlightReadoutAndBurnCardsClaimNoSaleTheLegCantMake() throws {
+        var store = try career()
+        let job = try coolant(store)
+        #expect(store.proposeVoyage(PlannerIntent(job.plan)) == nil)
+        let rafi = try party(store, to: vesta, named: "Rafi Haddad")
+        func edit(_ change: @escaping (inout ItineraryStop) -> Void) throws {
+            try #require(store.editVoyage { try $0.updateFirst(change) }.wasAccepted)
+        }
+        func leg() throws -> PlanLeg { PlanLeg(try #require(store.voyageReview()?.quote.stops.first)) }
+        func line(_ label: String, _ value: Int, _ tone: StopCopy.Tone) -> StopCopy.Line {
+            StopCopy.Line(label: label, value: value.credits, tone: tone)
+        }
+        // With PLAN_SNAPSHOTS set, the readout and burn cards as drawn, at
+        // the Flight column's width and a narrower laptop column.
+        func shoot(_ name: String) throws {
+            guard ProcessInfo.processInfo.environment["PLAN_SNAPSHOTS"] != nil else { return }
+            let directory = FileManager.default.temporaryDirectory.appending(path: "PlanSnapshots", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let draft = try #require(store.voyageDraft)
+            let quoted = store.forecasts.firstLeg(of: draft.itinerary)
+            let plans = store.transferPlanner.routes(from: store.state, to: vesta, catalog: store.catalog, windows: false)
+            let plan = try #require(plans.first { $0.burnProfile == draft.first?.burn })
+            let ship = store.state.player.boardedShip
+            for width: CGFloat in [400, 320] {
+                try snapshot(FlightBurnCards(plans: plans, burn: plan.burnProfile,
+                                             leg: { burn in store.forecasts.firstLeg(of: draft.itinerary) { $0.burn = burn } },
+                                             offer: draft.first?.offer, ship: ship, here: true, disabled: false, choose: { _ in }),
+                             width: width, to: directory.appending(path: "burns-\(name)-\(Int(width)).png"))
+                try snapshot(FlightReadout(store: store, plan: plan, quoted: quoted, previewing: false, ship: ship,
+                                           fuelPrice: 10, offer: draft.first?.offer),
+                             width: width, to: directory.appending(path: "readout-\(name)-\(Int(width)).png"))
+            }
+            print("Flight readout snapshots: \(directory.path)")
+        }
+
+        // A 250 cr floor with a day's retry: today's bid misses it. The leg
+        // flies; orders hold on the sale, then stop; by hand nothing sells.
+        try edit {
+            $0.cabin = rafi
+            $0.burn = .express
+            $0.minimumSpotProceeds = 250
+            $0.response = .flexible(days: 1)
+        }
+        let floor = try leg()
+        try #require(floor.flies && floor.floorShort && floor.waitsOnLimits && floor.issue == nil && floor.spot > 0 && floor.spot < 250)
+        try shoot("floor-retry")
+        let floorCash = try #require(floor.cash)
+        let short = StopCopy.arrivalMoney(floor)
+        #expect(short.net == .belowFloor && short.net?.rate == nil && short.net?.title == "Leg net")
+        #expect(short.net?.line.value == "needs review" && short.paysScheduled && !short.unquoted)
+        #expect(short.sale == line("Today’s bids · below floor", floor.spot, .late))
+        #expect(short.wallet == [line("Cash on arrival · nothing sold", floorCash - floor.spot, .plain)])
+        #expect(!short.wallet.contains { $0.value == floorCash.credits }, "The engine's wallet counts the sale: never shown")
+        #expect(StopCopy.legNet(floor)?.card == StopCopy.Line(label: "Sale below floor", value: "needs review", tone: .late))
+        #expect(try authorize(store, .approve(legs: 1)).legs[0].floorShort, "With a retry, orders may be approved and hold on the sale")
+        #expect(try authorize(store, .fly).legs[0].holds == nil, "By hand the floor never holds the leg")
+
+        // The same floor with no retry: orders are refused; by hand it flies.
+        try edit { $0.response = nil }
+        let strict = try leg()
+        try #require(strict.flies && strict.floorShort && strict.issue != nil)
+        try shoot("floor-strict")
+        let refused = StopCopy.arrivalMoney(strict)
+        #expect(refused.net == .belowFloor && refused.net?.rate == nil && refused.sale?.tone == .late)
+        // Flagged, the quote leaves out its cash; the readout still shows
+        // the same wallet with nothing sold as the retried stop.
+        #expect(strict.cash == floorCash && refused.wallet == short.wallet, "\(refused.wallet)")
+        #expect(StopCopy.legNet(strict)?.card.label == "Sale below floor")
+        #expect(refusal(store, .approve(legs: 1))?.contains("250 cr floor") == true)
+        _ = try authorize(store, .fly)
+
+        // A 0 cr floor on every spare unit: the sale is an estimate.
+        try edit { $0.sell(nil, floor: 0); $0.response = .flexible(days: 1) }
+        let sold = try leg()
+        let soldNet = try #require(sold.net)
+        let soldCash = try #require(sold.cash)
+        try #require(sold.flies && !sold.floorShort && sold.spot > 0)
+        try shoot("sale")
+        let estimate = StopCopy.arrivalMoney(sold)
+        #expect(estimate.net == .ifSold(net: soldNet, rate: sold.ratePerDay, spot: sold.spot))
+        #expect(estimate.paysScheduled && !estimate.unquoted)
+        #expect(estimate.net?.title == "Est. leg net if sold" && estimate.net?.rate == sold.ratePerDay && estimate.net?.line.tone != .good)
+        #expect(estimate.sale == line("Est. sale at today’s bids", sold.spot, .quiet))
+        #expect(estimate.wallet == [line("Cash on arrival · nothing sold", soldCash - sold.spot, .plain),
+                                    line("Est. cash if sold", soldCash, .quiet)])
+        let soldCard = try #require(StopCopy.legNet(sold)?.card)
+        #expect(soldCard.label == "est. if sold" && soldCard.value == soldNet.netText && soldCard.tone != .good)
+        let note = try #require(estimate.net?.note)
+        #expect(note.contains(sold.spot.credits) && note.contains("Approved orders sell on arrival if the bids then allow")
+                && note.contains("flown by hand nothing sells unless you sell it"), "\(note)")
+        _ = try authorize(store, .approve(legs: 1))
+
+        // Keep everything: scheduled pay alone, with its rate.
+        try edit { $0.keepCargo() }
+        let kept = try leg()
+        let keptNet = try #require(kept.net)
+        let keptCash = try #require(kept.cash)
+        try #require(kept.flies && kept.spot == 0)
+        try shoot("kept")
+        let scheduled = StopCopy.arrivalMoney(kept)
+        #expect(scheduled.net == .scheduled(net: keptNet, rate: kept.ratePerDay) && scheduled.net?.rate == kept.ratePerDay)
+        #expect(scheduled.net?.title == "Leg net" && scheduled.net?.note == nil && scheduled.sale == nil)
+        #expect(scheduled.paysScheduled && !scheduled.unquoted)
+        #expect(scheduled.wallet == [line("Cash on arrival", keptCash, .plain)])
+        #expect(StopCopy.legNet(kept)?.card == StopCopy.Line(label: try #require(kept.ratePerDay).rateText, value: keptNet.netText,
+                                                             tone: keptNet > 0 ? .good : keptNet < 0 ? .late : .plain))
+        // Nothing sold is one wallet, whatever sale the plan authorized.
+        #expect(keptCash == floorCash - floor.spot && keptCash == soldCash - sold.spot, "The wallet with nothing sold is the engine's own")
+
+        // Blocked: a cap the leg breaks. Held on a retry, it is projected
+        // but can't fly as quoted: no pay, sale, wallet, net or rate.
+        try edit { $0.maximumSpend = kept.spend - 25 }
+        let held = try leg()
+        try #require(!held.flies && held.waitsOnLimits && held.net != nil)
+        try shoot("blocked")
+        let unpaid = StopCopy.arrivalMoney(held)
+        #expect(unpaid == StopCopy.ArrivalMoney(net: nil, sale: nil, wallet: [], unquoted: true) && !unpaid.paysScheduled)
+        #expect(StopCopy.legNet(held) == nil, "The burn card reads Can’t fly")
+        // Strict, the stop is flagged and nothing after it is quoted.
+        try edit { $0.response = nil }
+        let flagged = try leg()
+        try #require(!flagged.flies && flagged.issue != nil)
+        #expect(flagged.net != nil && flagged.cash == nil)
+        #expect(StopCopy.arrivalMoney(flagged) == StopCopy.ArrivalMoney(net: nil, sale: nil, wallet: [], unquoted: true))
+
+        // A partial sale on a fresh career's bare Vesta plan: one unit of
+        // one spare good, for less than every spare unit aboard.
+        store = try career()
+        #expect(store.proposeVoyage(PlannerIntent(destination: vesta)) == nil)
+        try edit { $0.response = .flexible(days: 1); $0.sell(nil, floor: 0) }
+        let whole = try leg()
+        try #require(whole.flies && whole.spot > 0, "\(whole.issue ?? "no issue")")
+        var partial: (units: CargoDisposal, leg: PlanLeg)?
+        for item in [water, machinery] where partial == nil {
+            let units = CargoDisposal(selling: [item: 1])
+            try edit { $0.sell(units, floor: 0) }
+            let quoted = try leg()
+            if quoted.flies, quoted.spot > 0, quoted.spot < whole.spot { partial = (units, quoted) }
+        }
+        let some = try #require(partial, "One spare unit sells for less than every spare unit")
+        try edit { $0.sell(some.units, floor: 0) }
+        try shoot("partial")
+        let someCash = try #require(some.leg.cash)
+        let part = StopCopy.arrivalMoney(some.leg)
+        #expect(part.net == .ifSold(net: try #require(some.leg.net), rate: some.leg.ratePerDay, spot: some.leg.spot))
+        #expect(part.net?.title == "Est. leg net if sold" && part.net?.note?.contains(some.leg.spot.credits) == true)
+        #expect(part.sale == line("Est. sale at today’s bids", some.leg.spot, .quiet))
+        #expect(part.wallet == [line("Cash on arrival · nothing sold", someCash - some.leg.spot, .plain),
+                                line("Est. cash if sold", someCash, .quiet)])
+        let wholeCash = try #require(whole.cash)
+        #expect(someCash - some.leg.spot == wholeCash - whole.spot, "Selling part or all, nothing sold is one wallet")
+        // The same units under a floor they miss, with a retry.
+        try edit { $0.sell(some.units, floor: some.leg.spot + 1) }
+        let partShort = try leg()
+        try #require(partShort.flies && partShort.floorShort && partShort.spot == some.leg.spot)
+        try shoot("partial-floor")
+        let partHeld = StopCopy.arrivalMoney(partShort)
+        #expect(partHeld.net == .belowFloor && partHeld.net?.rate == nil)
+        #expect(partHeld.sale == line("Today’s bids · below floor", partShort.spot, .late))
+        #expect(partHeld.wallet == [line("Cash on arrival · nothing sold", someCash - some.leg.spot, .plain)])
+        #expect(try authorize(store, .approve(legs: 1)).legs[0].floorShort, "A partial sale's floor holds orders on the retry")
+        #expect(try authorize(store, .fly).legs[0].holds == nil, "By hand nothing is sold, so the floor never holds the leg")
+    }
+
     /// Ceres, world 31, Own Name: the Quiet coolant water and Rafi on
     /// Express, the machinery kept as spare. Sell spare on arrival for at
     /// least 250 cr and retry for 1 day, against today's lower bid. Orders
