@@ -144,28 +144,14 @@ extension Dock {
 }
 
 /// The one question for an untouched suggestion, asked the same way by
-/// Review flight and the Flight key.
+/// Review flight and the Flight key: a boarding decision over the dock.
 struct CabinSuggestionPrompt: ViewModifier {
     let dock: Dock
     @Binding var asking: CabinIntent?
 
     func body(content: Content) -> some View {
-        content.confirmationDialog("Add the suggested passengers?", isPresented: Binding(
-            get: { asking != nil }, set: { if !$0 { asking = nil } }
-        ), titleVisibility: .visible, presenting: asking) { intent in
-            if let cabin = intent.cabin {
-                let conflict = dock.cabinConflict(cabin, boarding: intent.boardingTime)
-                Button(conflict == nil ? "Add \(cabin.seatLabel) and review" : "Review the conflict in Flight") { dock.plan(intent.request) }
-                    .accessibilityIdentifier("cabin.prompt.add")
-            }
-            Button("Review plan without them") { dock.plan(PlannerIntent()) }
-                .accessibilityIdentifier("cabin.prompt.skip")
-            Button("Cancel", role: .cancel) {}
-        } message: { intent in
-            let names = intent.cabin.map { $0.parties.map(\.lead.name).joined(separator: ", ") } ?? ""
-            let conflict = intent.cabin.flatMap { dock.cabinConflict($0, boarding: intent.boardingTime) }
-            Text("The gate suggests \(names) for \(dock.catalog.portName(intent.route)), \(intent.cabin?.fare.credits ?? "") in base fares. They aren’t in your plan yet. Nobody boards until you depart."
-                 + (conflict.map { "\n\($0) Nothing is added: Flight asks whether to keep the plan or replace its work." } ?? ""))
+        content.gameDialog(item: $asking) { intent in
+            BoardingDecision.dialog(dock: dock, intent: intent)
         }
     }
 }

@@ -90,6 +90,7 @@ struct ContentView: View {
         })
         .disabled(orders != nil)
         .accessibilityHidden(orders != nil)
+        .gameSurface(active: orders == nil)
         .overlay {
             if let orders {
                 OrderDesk(store: store, request: orders.request, close: closeOrders, openArrival: {
@@ -102,6 +103,7 @@ struct ContentView: View {
         }
         .disabled(showingSound)
         .accessibilityHidden(showingSound)
+        .gameSurface(active: !showingSound)
         .overlay {
             if showingSound {
                 SoundPanel(sound: .shared, window: windowID) {
@@ -121,6 +123,7 @@ struct ContentView: View {
         consoleDeck
             .disabled(showingCaptains)
             .accessibilityHidden(showingCaptains)
+            .gameSurface(active: !showingCaptains)
             .overlay {
                 if showingCaptains, let captains {
                     CaptainsPanel(library: captains) {
@@ -129,11 +132,14 @@ struct ContentView: View {
                     }
                 }
             }
-            .environment(\.consoleSound, console)
-            .environment(\.portGuide, store.guide)
             .overlay(alignment: .bottom) {
                 if !showingCaptains && !showingSound { RadioSubtitle(window: windowID) }
             }
+            // In-game decisions and workspaces for this window: centered on
+            // the scaled viewport, under the same sound and guide.
+            .gameDialogHost()
+            .environment(\.consoleSound, console)
+            .environment(\.portGuide, store.guide)
             .modifier(GameViewport())
             .preferredColorScheme(.dark)
             .background {
@@ -262,6 +268,7 @@ struct ContentView: View {
                      panel != nil || orders != nil || showingSound || showingCaptains || store.state.isPaused)
         .disabled(panel != nil)
         .accessibilityHidden(panel != nil)
+        .gameSurface(active: panel == nil)
         .overlay {
             switch panel {
             case .captain(let dock):
@@ -325,6 +332,7 @@ private extension View {
             .disabled(covered)
             .allowsHitTesting(!covered)
             .accessibilityHidden(covered)
+            .gameSurface(active: !covered)
     }
 }
 
