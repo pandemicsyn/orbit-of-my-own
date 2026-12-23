@@ -29,7 +29,7 @@ Build a fortune, acquire every ship and keep a reason to take the next trip. Tra
 
 Use a signed Mac prerelease for each milestone. Verify existing careers across the upgrade, including pauses, scheduled trips and installed packs. Leave one captain in charge of every voyage.
 
-## Beta 24 · Trading and simulation architecture
+## Beta 24 · Trading systems and the ship’s console
 
 **December 23, 2026.** Keep the prices, routes, ship progression and permissions of beta 23. A captain who approved a line before the update should wake up to the same decisions. Fix misleading explanations where we can show the cause. Use this release to make future changes to those decisions measurable.
 
@@ -39,6 +39,9 @@ Use a signed Mac prerelease for each milestone. Verify existing careers across t
 4. **Test the next leg.** Compare a small set of departures with the work they would leave at the next port. Use public information, bound the search and expose the comparison to developers. Keep the live captain on the existing ranking until the strategy pass.
 5. **Replay and performance checks.** Capture a disposable starting career, its content and a sequence of commands. Replay it offline, compare outcomes and report the first divergence. Measure planning and catch-up on an Apple silicon Mac. Keep expensive previews off the UI thread where measurements justify it. An obsolete result cannot commit a trade or replace a newer quote.
 6. **Voyage planning.** Separate editing, validation, projection and display in the largest files. A manual flight and an approved route continue to use the same launch and settlement rules.
+7. **In-game dialogs and panels.** A passenger request should look like a boarding decision. A change of itinerary should show the affected ports and the work at risk. Bring the same visual language to Orders, trade, refits and the Wire. Use the game's portraits, ships and goods where they identify the subject. Make the consequence, the primary action and a safe way back legible at a glance. Keep Mac system services in their native windows.
+
+**Design checks.** Inspect the real panels at laptop and large desktop sizes. Keep underlying instruments visible but inactive during a decision. Verify hover, focus, keyboard navigation, Escape, reduced motion, long labels and increased contrast. Cancel must leave the underlying draft, cargo and wallet untouched. A stale or repeated click must never authorize a different transaction. Exercise nested panels, separate windows and captain changes.
 
 **Release checks.** Compare the [beta 23 economy trials](ECONOMY_PLAN.md#competing-for-public-freight), signed freight, mixed voyages and interrupted orders on identical starting saves. Check foreground play against one long absence, a pause and a reload. Verify cash, inventory, reservations, timing, order authority, receipts and progress. Exercise the Mac app, the menu bar and MCP. Explain any difference before shipping.
 
