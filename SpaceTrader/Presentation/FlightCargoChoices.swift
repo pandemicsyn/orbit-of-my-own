@@ -46,9 +46,11 @@ struct FlightCargoChoices: View {
                             CampaignTerms(offer: offer, state: store.state, catalog: store.catalog)
                             FreightPostingLine(offer: offer)
                             AccountLine("Deliver by", GameTimeText.deadline(offer.dueAt))
+                            // The engine's tiers at the quoted landing; a posting closed at
+                            // launch, or a leg with no quoted landing, shows terms only.
                             let timing = MissionTiming(offer, leg: planLeg)
-                            bonusLine("Priority", bonus: offer.lane.priorityBonus, by: offer.priorityBy, timing: timing)
-                            bonusLine("Early", bonus: offer.lane.earlyBonus, by: offer.earlyBy, timing: timing)
+                            ForEach(StopCopy.bonusWindows(offer, eta: timing?.openAtDeparture == true ? timing?.arrival : nil),
+                                    id: \.label) { bonusLine($0) }
                         }
                     }
                 }
@@ -81,23 +83,22 @@ struct FlightCargoChoices: View {
         }
     }
 
-    @ViewBuilder private func bonusLine(_ name: String, bonus: Int, by cutoff: GameTime, timing: MissionTiming?) -> some View {
-        if bonus > 0 {
+    /// One bonus tier: its amount and exact cutoff, and at a quoted landing
+    /// whether it is earned, a fallback, or missed. Never "late".
+    private func bonusLine(_ window: StopCopy.Window) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text("\(name) +\(bonus.credits)")
-                Spacer(minLength: 1)
-                Text(GameTimeText.deadline(cutoff))
-                if let timing, timing.openAtDeparture {
-                    let margin = DeliveryMargin(arriving: timing.arrival, by: cutoff)
-                    Text(margin.interval).fontWeight(.bold)
-                        .frame(minWidth: 65, alignment: .trailing)
-                        .foregroundStyle(margin.seconds < 0 ? PortPalette.secondaryInk : margin.color)
-                        .accessibilityLabel(margin.label)
+                // The terms wrap; the reading never truncates.
+                Text(window.label).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                if let reading = StopCopy.reading(window.margin, window.kind) {
+                    Text(reading.text).fontWeight(.bold).foregroundStyle(reading.tone.color).fixedSize()
                 }
             }
-            .font(.system(.caption, design: .monospaced)).foregroundStyle(PortPalette.secondaryInk)
-            .lineLimit(1).minimumScaleFactor(0.7).accessibilityElement(children: .combine)
+            if let cutoff = window.cutoff { Text("by " + GameTimeText.deadline(cutoff)).lineLimit(1).minimumScaleFactor(0.8) }
         }
+        .font(.system(.caption, design: .monospaced)).foregroundStyle(PortPalette.secondaryInk)
+        .accessibilityElement(children: .combine)
     }
 
     private func saleChoice(_ job: FreightOffer?, draft: VoyageDraft) -> some View {
@@ -148,19 +149,25 @@ struct FlightPartySummary: View {
     let planLeg: PlanLeg?
     /// A job flies on the same crossing.
     let withJob: Bool
-    /// The dock clock, for an arrival the plan can't quote.
+    /// The dock clock. Never stands in for an arrival the plan can't quote.
     let now: GameTime
 
     var body: some View {
-        let arrival = planLeg?.arrival ?? now
-        let connect = DeliveryMargin(arriving: arrival, by: cabin.dueAt)
-        let early = DeliveryMargin(arriving: arrival, by: cabin.priorityBy)
+        // Only a quoted landing at the party's own port prices or times them.
+        let landing = StopCopy.landing(planLeg, preview: nil, for: cabin)
+        let lines = StopCopy.passengerLines(cabin, landing: landing)
         VStack(alignment: .leading, spacing: 6) {
             InstrumentLabel(withJob ? "Passengers · same crossing" : "Passengers", tone: PortPalette.keyLight)
             CabinList(booking: cabin)
-            AccountLine("Fares at arrival", (planLeg?.fares ?? cabin.fare).credits, color: PortPalette.good)
-            AccountLine("Bonus by " + GameTimeText.day(cabin.priorityBy), early.label, color: early.color)
-            AccountLine("Connect by " + GameTimeText.deadline(cabin.dueAt), connect.label, color: connect.color)
+            // Fares only where the engine priced this landing; a flagged stop has none.
+            if let fares = StopCopy.quotedFares(planLeg, landing: landing) {
+                AccountLine("Fares at arrival", fares.credits, color: fares > 0 ? PortPalette.good : PortPalette.warning)
+            } else {
+                AccountLine("Base fares", cabin.fare.credits)
+            }
+            if let bonus = lines.bonus { AccountLine(bonus.label, bonus.value, color: bonus.tone.color) }
+            AccountLine(lines.connection.label, lines.connection.value, color: lines.connection.tone.color)
+            if landing != nil { AccountLine("Connect by", GameTimeText.deadline(cabin.dueAt)) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("flight.passengers")

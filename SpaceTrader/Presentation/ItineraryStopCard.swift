@@ -338,13 +338,20 @@ struct ItineraryStopCard: View {
     /// quoted arrival prices it, as before; the flight's own time only labels.
     /// With the party's own line above it, its base fare is already shown.
     @ViewBuilder private func disembark(_ cabin: CabinReservation, under line: Bool = false) -> some View {
-        if let arrival = quote?.arrival {
+        // Never shown leaving on a departure the party can't board.
+        if let arrival = quote?.arrival, quote?.departure.map({ StopCopy.boards(cabin, at: $0) }) == true {
             VStack(alignment: .leading, spacing: 2) {
                 ManifestHeadline {
                     Label("Leaves the ship here", systemImage: "figure.walk.departure")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(PortPalette.ink)
                 } figure: {
-                    Money(StopCopy.passengerPays(cabin, at: arrival, underParty: line), tone: PortPalette.good)
+                    // A stop whose landing the engine didn't price, or whose own
+                    // terms void it, shows the terms, never a payment.
+                    if StopCopy.priced(quote) {
+                        Money(StopCopy.passengerPays(cabin, at: arrival, underParty: line), tone: PortPalette.good)
+                    } else if !line {
+                        Money("base \(cabin.fare.credits)", tone: PortPalette.secondaryInk)
+                    }
                 }
                 ForEach(StopCopy.passengerWindows(cabin, at: arrival), id: \.label) { MarginRow(window: $0) }
             }
@@ -975,12 +982,15 @@ enum StopCopy {
         let label: String
         let margin: Int64?
         let kind: Kind
+        /// The cutoff the margin is measured to, for an exact date beside it.
+        var cutoff: GameTime? = nil
     }
 
     enum Tone: Equatable {
-        case good, cutoff, late, quiet
+        case good, cutoff, late, quiet, plain
         var color: Color {
             switch self {
+            case .plain: PortPalette.ink
             case .good: PortPalette.good
             case .cutoff: PortPalette.brass
             case .late: PortPalette.warning
@@ -1045,14 +1055,16 @@ enum StopCopy {
     /// share the priority cutoff, so their early bonus never pays apart.
     private static func freightWindows(_ offer: FreightOffer, eta: GameTime?, due: Int64?, early: Int64?, priority: Int64?) -> [Window] {
         let lane = offer.lane
-        var windows = [Window(label: "Freight due", margin: due, kind: .owed)]
+        var windows = [Window(label: "Freight due", margin: due, kind: .owed, cutoff: offer.dueAt)]
         if lane.priorityBonus > 0 {
-            windows.append(Window(label: "Freight priority bonus \(lane.priorityBonus.credits)", margin: priority, kind: .bonus))
+            windows.append(Window(label: "Freight priority bonus \(lane.priorityBonus.credits)", margin: priority, kind: .bonus,
+                                  cutoff: offer.priorityBy))
         }
         if lane.earlyBonus > 0, offer.earlyBy > offer.priorityBy {
             windows.append(tier(offer, at: eta) == .priority
-                ? Window(label: "Freight early bonus \(lane.earlyBonus.credits) if priority slips", margin: early, kind: .fallback)
-                : Window(label: "Freight early bonus \(lane.earlyBonus.credits)", margin: early, kind: .bonus))
+                ? Window(label: "Freight early bonus \(lane.earlyBonus.credits) if priority slips", margin: early, kind: .fallback,
+                         cutoff: offer.earlyBy)
+                : Window(label: "Freight early bonus \(lane.earlyBonus.credits)", margin: early, kind: .bonus, cutoff: offer.earlyBy))
         }
         return windows
     }
@@ -1070,12 +1082,99 @@ enum StopCopy {
     }
 
     static func passengerWindows(_ cabin: CabinReservation, at arrival: GameTime) -> [Window] {
-        var windows = [Window(label: "Passenger connection", margin: cabin.dueAt.elapsedSeconds - arrival.elapsedSeconds, kind: .owed)]
+        var windows = [Window(label: "Passenger connection", margin: cabin.dueAt.elapsedSeconds - arrival.elapsedSeconds, kind: .owed,
+                              cutoff: cabin.dueAt)]
         if cabin.bonus > 0 {
             windows.append(Window(label: "Early bonus \(cabin.bonus.credits)",
-                                  margin: cabin.priorityBy.elapsedSeconds - arrival.elapsedSeconds, kind: .bonus))
+                                  margin: cabin.priorityBy.elapsedSeconds - arrival.elapsedSeconds, kind: .bonus, cutoff: cabin.priorityBy))
         }
         return windows
+    }
+
+    // MARK: Flight details beside the rail
+
+    /// A landing to measure cutoffs against: the engine's quote of the
+    /// plan's leg to this port, or, failing that, a fuel-and-time preview
+    /// of the same route, which is only conditional and says so. Never the
+    /// dock clock.
+    struct Landing: Equatable {
+        let at: GameTime
+        let quoted: Bool
+        var label: String { (quoted ? "ETA " : "preview ETA ") + GameTimeText.day(at) }
+    }
+
+    /// A party's landing. A quoted leg or a preview counts only if it
+    /// leaves while the whole party can still board, as the booking
+    /// itself requires.
+    static func landing(_ leg: PlanLeg?, preview: TransferQuote?, for cabin: CabinReservation) -> Landing? {
+        landing(leg, preview: preview, from: cabin.origin, to: cabin.destination) { boards(cabin, at: $0) }
+    }
+
+    /// The booking's own boarding window: open, and every party ready and
+    /// not yet past boarding.
+    static func boards(_ cabin: CabinReservation, at departure: GameTime) -> Bool {
+        cabin.postedAt <= departure && departure <= cabin.closesAt && cabin.parties.allSatisfy { $0.canBoard(at: departure) }
+    }
+
+    /// The engine projected this stop's landing and the leg flies as
+    /// quoted, the same rule as PlanLeg.flies: a sale floor alone doesn't
+    /// ground it, since by hand nothing is sold; a flag or a hold on
+    /// limits does.
+    static func priced(_ stop: ItineraryQuote.Stop?) -> Bool {
+        guard let stop, stop.projection != nil else { return false }
+        return stop.onlySaleFloorFails || (stop.issue == nil && !stop.waitsOnLimits)
+    }
+
+    static func landing(_ leg: PlanLeg?, preview: TransferQuote?, from origin: StationID, to port: StationID,
+                        boards: (GameTime) -> Bool) -> Landing? {
+        if let leg, leg.port == port, let at = leg.arrival {
+            // The plan's own leg decides: one the party can't board times
+            // nothing, and no preview stands in for it.
+            return leg.departure.map(boards) == true ? Landing(at: at, quoted: true) : nil
+        }
+        guard let preview, preview.withinTank, preview.origin.rawValue == origin.rawValue,
+              preview.destination.rawValue == port.rawValue,
+              boards(GameTime(elapsedSeconds: preview.departureElapsedSeconds)) else { return nil }
+        return Landing(at: GameTime(elapsedSeconds: preview.arrivalElapsedSeconds), quoted: false)
+    }
+
+    /// Fares the engine priced for this party's landing: only a quoted leg
+    /// to their own port that flies as quoted. A flagged or held stop keeps
+    /// its planned landing but is paid nothing as authored, so it shows none.
+    static func quotedFares(_ leg: PlanLeg?, landing: Landing?) -> Int? {
+        guard let leg, landing?.quoted == true, leg.flies else { return nil }
+        return leg.fares
+    }
+
+    struct Line: Equatable {
+        let label: String
+        let value: String
+        let tone: Tone
+    }
+
+    /// The party's bonus window and connection at a landing, from the same
+    /// windows the rail shows; with no landing, only their exact deadlines.
+    static func passengerLines(_ cabin: CabinReservation, landing: Landing?) -> (bonus: Line?, connection: Line) {
+        guard let landing else {
+            return (cabin.bonus > 0 ? Line(label: "Early bonus \(cabin.bonus.credits)", value: "by " + GameTimeText.deadline(cabin.priorityBy),
+                                           tone: .plain) : nil,
+                    Line(label: "Passenger connection", value: "by " + GameTimeText.deadline(cabin.dueAt), tone: .plain))
+        }
+        let windows = passengerWindows(cabin, at: landing.at)
+        func line(_ window: Window, _ label: String) -> Line {
+            let read = reading(window.margin, window.kind)
+            return Line(label: label, value: read?.text ?? "—", tone: read?.tone ?? .quiet)
+        }
+        let bonus = windows.dropFirst().first.map {
+            line($0, $0.label + " · " + GameTimeText.day(cabin.priorityBy) + (landing.quoted ? "" : " · preview"))
+        }
+        return (bonus, line(windows[0], "Passenger connection · " + landing.label))
+    }
+
+    /// A job's bonus windows at a landing, or with none their terms alone.
+    /// Its due date is shown on its own line by the caller.
+    static func bonusWindows(_ offer: FreightOffer, eta: GameTime?) -> [Window] {
+        Array(freightWindows(offer, eta: eta).dropFirst())
     }
 
     // MARK: The leg in flight
