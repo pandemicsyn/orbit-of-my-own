@@ -357,7 +357,7 @@ struct StopWorkMenu: View {
             let departs = review.quote.stops[safe: index]?.leg?.departure
             let names = try next.assign(plan, to: key, catalog, docked: docked, departs: departs, asOf: found?.asOf,
                                         held: found?.held, hull: found?.hull)
-            // The stop's own job and party are named by `assign` ("Replaces …").
+            // The stop’s own jobs and party are named by `assign` ("Replaces …").
             let lost = VoyageChoiceText.losses(draft, to: next.itinerary, catalog, sparing: draft.stops[safe: index]).all
             // A longer wait can move a window or latest-departure rule:
             // the edited plan's own quote says when the party's leg leaves.
