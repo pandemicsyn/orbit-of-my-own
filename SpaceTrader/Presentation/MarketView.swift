@@ -155,8 +155,9 @@ struct MarketView: View {
     }
 
     /// Everything aboard, level with the other prices, with a lock line for
-    /// the signed part hung just below it when there is one.
-    private func heldCell(_ goods: HeldGoods) -> some View {
+    /// the signed part hung just below it when there is one. The shortest
+    /// rows lift the pair a few points so the lock clears the row rule.
+    private func heldCell(_ goods: HeldGoods, height: CGFloat) -> some View {
         number(goods.total, tone: goods.free > 0 ? PortPalette.good : PortPalette.secondaryInk)
             .overlay(alignment: .bottomTrailing) {
                 if goods.signed > 0 {
@@ -171,6 +172,7 @@ struct MarketView: View {
                     .alignmentGuide(.bottom) { $0[.top] - 1 }
                 }
             }
+            .offset(y: goods.signed > 0 ? min(0, height / 2 - 26.5) : 0)
     }
 
     private func row(_ good: CommodityDefinition, _ book: MarketPricing, height: CGFloat) -> some View {
@@ -215,7 +217,7 @@ struct MarketView: View {
                 number(book.listing.stock, tone: PortPalette.secondaryInk)
                 number(book.ask)
                 number(book.bid)
-                heldCell(goods)
+                heldCell(goods, height: height)
             }
             .padding(.leading, dock.compact ? 9 : 16)
             .padding(.trailing, dock.compact ? 13 : 22)

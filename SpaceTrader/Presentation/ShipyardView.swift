@@ -117,9 +117,14 @@ struct HeldGoods: Equatable {
             .map { catalog.portName($0) }.sorted()
     }
 
-    /// "Vesta" or "Ceres and Vesta". Signed terms always name a port; the
-    /// fallback only keeps the sentence whole.
-    var owedAt: String { destinations.isEmpty ? "another port" : destinations.formatted(.list(type: .and)) }
+    /// "Vesta", "Ceres and Vesta" or "Ceres, Mars and Vesta", in the game's
+    /// English whatever the Mac's language. Signed terms always name a port;
+    /// the fallback only keeps the sentence whole.
+    var owedAt: String {
+        guard let last = destinations.last else { return "another port" }
+        let rest = destinations.dropLast()
+        return rest.isEmpty ? last : rest.joined(separator: ", ") + " and " + last
+    }
 
     /// "6 signed for Vesta", or nil when nothing is signed.
     var signedNote: String? { signed > 0 ? "\(signed) signed for \(owedAt)" : nil }
