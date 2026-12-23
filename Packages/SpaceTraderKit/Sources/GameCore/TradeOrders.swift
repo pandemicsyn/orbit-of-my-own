@@ -666,7 +666,7 @@ public extension GameState {
               orders.readThrough >= 0,
               orders.entries.allSatisfy({ entry in entry.date >= .zero && entry.date <= currentTime &&
                   entry.id > 0 && entry.id < Int.max - 1_000 && entry.credits != Int.min &&
-                  (entry.money.map { $0.cash == entry.credits } ?? true) }),
+                  (entry.money.map { $0.isValid && $0.cash == entry.credits } ?? true) }),
               orders.account?.check(orders) ?? true,
               zip(orders.entries, orders.entries.dropFirst()).allSatisfy({ $0.id > $1.id && $0.date >= $1.date }) else {
             throw CommandRejection(.invalidState, "The captain’s orders or market watches are inconsistent.")
