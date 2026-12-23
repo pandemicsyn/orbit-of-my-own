@@ -20,7 +20,23 @@ final class GameStore {
     private(set) var state: GameState {
         didSet {
             cachedForecasts = nil
+            revision &+= 1
+            if !clockOnlyWrite { decisions &+= 1 }
         }
+    }
+    /// Counts every write to the state or library: one simulation revision.
+    private(set) var revision: UInt64 = 0
+    /// Counts every write except an uneventful clock tick: a command, an
+    /// arrival or other report, a board, Wire or roster change, a restore, a
+    /// library change. Advice priced for older decisions is never shown.
+    private(set) var decisions: UInt64 = 0
+    @ObservationIgnored private var clockOnlyWrite = false
+    /// Next loads, priced off the main actor for this captain only.
+    let advisor = OnwardAdvisor()
+    /// One revision's inputs for the advisor, copied on the main actor.
+    var adviceInputs: AdviceInputs {
+        AdviceInputs(state: state, catalog: catalog, planner: transferPlanner, handler: commandHandler,
+                     revision: revision, decisions: decisions)
     }
     /// Which loaded jobs a desk couldn't add to the shared plan.
     let voyage = VoyageDrafts()
@@ -35,7 +51,11 @@ final class GameStore {
     }
 
     private(set) var catalog: GameCatalog {
-        didSet { cachedForecasts = nil }
+        didSet {
+            cachedForecasts = nil
+            revision &+= 1
+            decisions &+= 1
+        }
     }
     let transferPlanner: GameTransferPlanner
     let guide: PortGuide
@@ -192,13 +212,45 @@ final class GameStore {
             if transition.state.isTravelling || transition.state.orders.active != nil { arrivalSummary = nil }
             let shouldSave = checkpoint == .decision ||
                 (checkpoint == .clock && lastReport.needsCheckpoint)
+            // A wait the captain asked for is a decision, however quiet.
+            clockOnlyWrite = checkpoint != .decision && Self.onlyClockMoved(command, transition, from: state)
             state = transition.state
+            clockOnlyWrite = false
             captureArrival(from: transition.events)
             if shouldSave && !signed { saveCurrentState() }
             if checkpoint == .decision && lastReport.resetsClock { resetClock(at: timeline.uptime()) }
         }
 
         return transition.result
+    }
+
+    /// A clock tick that changed nothing a captain decides on: no arrival,
+    /// notice, settlement or signal beyond the clock, and the same wallet,
+    /// ships, holds, board and open postings, orders, flights, plans, Wire,
+    /// passenger shift and the phase of each live event at every port it
+    /// touches. Prices still drift each second, and a posting's last
+    /// feasible flight can lapse with time, so advice from the previous
+    /// tick may stay up until the new one lands.
+    static func onlyClockMoved(_ command: GameCommand, _ transition: CommandTransition, from old: GameState) -> Bool {
+        guard case .advanceTime = command, transition.result.wasAccepted else { return false }
+        let report = transition.report, new = transition.state
+        guard report.arrivals.isEmpty, report.notices.isEmpty, report.settlements.isEmpty,
+              report.qualifications.isEmpty, report.signals.isSubset(of: [.clockChanged]) else { return false }
+        let shift = Int64(PassengerOffer.shiftDays) * CoreLoopCommandHandler.gameDaySeconds
+        guard old.currentTime.elapsedSeconds / shift == new.currentTime.elapsedSeconds / shift,
+              new.player == old.player, new.board == old.board, new.orders == old.orders,
+              new.activeJourney == old.activeJourney, new.passage == old.passage, new.beltFlight == old.beltFlight,
+              new.voyagePlans == old.voyagePlans, new.world == old.world,
+              old.board.offers.filter({ $0.isOpen(at: old.currentTime) }).map(\.id)
+                == new.board.offers.filter({ $0.isOpen(at: new.currentTime) }).map(\.id) else { return false }
+        // Every port an event touches: local prices here, and passenger
+        // rushes and quiet routes at each destination.
+        func phases(_ state: GameState) -> [EventPhase] {
+            state.liveEvents.flatMap { event in
+                [event.phase(at: state.currentTime)] + event.impacts.map { event.phase(at: state.currentTime, port: $0.station) }
+            }
+        }
+        return phases(old) == phases(new)
     }
 
     /// Explicit integer stepping for deterministic playthroughs.
@@ -424,6 +476,7 @@ final class GameStore {
     /// Old windows can disappear after a new window has already mounted.
     /// Their final callbacks must never write another checkpoint.
     func retire() {
+        advisor.retire()
         agentLink.revoke()
         guide.retire()
         retired = true
