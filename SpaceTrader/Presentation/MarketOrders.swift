@@ -21,7 +21,7 @@ private struct CargoChoice: View {
     var body: some View {
         HStack(spacing: 12) {
             CommodityIcon(id: item, size: 52)
-            OrderMenu(text: catalog.good(item), key: "orders.commodity") {
+            OrderMenu("Cargo", text: catalog.good(item), key: "orders.commodity") {
                 ForEach(catalog.orderGoods, id: \.self) { id in
                     Button(catalog.good(id)) { select(id) }
                         .disabled(ship.map { !catalog.hasStorage(for: id, in: $0.configuration.bay) } ?? false)

@@ -50,8 +50,7 @@ struct OrderNumber: View {
             .font(.system(size: 16, weight: .bold, design: .monospaced))
             .multilineTextAlignment(.center)
             .frame(width: 75, height: 40)
-            .background(PortPalette.deepSteel)
-            .overlay { Rectangle().stroke(focused ? PortPalette.keyLight : PortPalette.seam) }
+            .instrumentWell(focused: focused)
             .accessibilityIdentifier(key)
             .onChange(of: focused) { _, editing in
                 if editing { entry = String(value) }
@@ -81,28 +80,27 @@ struct OrderNumber: View {
     }
 }
 
+/// A native pop-up menu behind the console's steel face. Opening, choosing
+/// and the menu's keyboard handling stay native.
 struct OrderMenu<Content: View>: View {
+    /// What the menu chooses, for VoiceOver: "Cargo", "Route".
+    let title: String
     let text: String
     var icon = "chevron.up.chevron.down"
     let key: String
     @ViewBuilder let contents: () -> Content
 
+    init(_ title: String, text: String, icon: String = "chevron.up.chevron.down", key: String,
+         @ViewBuilder contents: @escaping () -> Content) {
+        self.title = title
+        self.text = text
+        self.icon = icon
+        self.key = key
+        self.contents = contents
+    }
+
     var body: some View {
-        Menu {
-            contents()
-        } label: {
-            HStack(spacing: 6) {
-                Text(text).font(.system(size: 15, weight: .semibold)).foregroundStyle(PortPalette.ink)
-                    .lineLimit(2).multilineTextAlignment(.leading)
-                Spacer(minLength: 4)
-                Image(systemName: icon).font(.caption.bold()).foregroundStyle(PortPalette.keyLight)
-            }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(PortPalette.selected.opacity(0.6), in: ClippedPlate())
-            .overlay { ClippedPlate().stroke(PortPalette.seam) }.contentShape(Rectangle())
-        }
-        .menuStyle(.button).buttonStyle(.console).menuIndicator(.hidden)
-        .accessibilityIdentifier(key)
+        ConsoleMenu(title, value: text, icon: icon) { contents() }
+            .accessibilityIdentifier(key)
     }
 }

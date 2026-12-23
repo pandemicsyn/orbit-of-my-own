@@ -495,19 +495,16 @@ struct NextLoads: View {
             HStack {
                 SectionLabel("Next loads")
                 Toggle("Leave now", isOn: $immediate)
-                    .font(.callout).fixedSize().tint(PortPalette.brass)
-                    .accessibilityHint("Only show departures without a wait")
+                    // Silent, as the switch it replaces.
+                    .font(.callout.weight(.semibold)).toggleStyle(.console).fixedSize()
                     .accessibilityIdentifier("trading.immediate")
-                    .consoleHelp("Show only departures you can make now.")
+                    .consoleHelp("Show only departures you can make now, without a wait.")
             }
-            Picker("Rank loads by", selection: $priority) {
-                ForEach(TradePriority.allCases, id: \.self) { option in
-                    Text(option.label).tag(option)
-                }
-            }
-            .pickerStyle(.segmented).labelsHidden().selectionSound(priority)
-            .accessibilityIdentifier("trading.priority")
-            .consoleHelp("Rank suggested loads by earnings, time or spot trade.")
+            // Selector sounds once for each change it makes.
+            Selector("Rank loads by", choices: TradePriority.allCases, selection: $priority,
+                     key: { "trading.priority.\($0.rawValue)" }) { $0.label }
+                .accessibilityIdentifier("trading.priority")
+                .consoleHelp("Rank suggested loads by earnings, time or spot trade.")
             Text(priority.explanation)
                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)

@@ -44,8 +44,8 @@ extension StandingOrders {
 
 struct StandingStatus: View {
     let summary: StandingReport
-    /// The same run's totals by kind, when it was approved on this build.
-    var totals: OrderTotals?
+    /// The same run's totals by kind, counted by the engine.
+    var figures: OrderFigures?
     let catalog: GameCatalog
 
     var body: some View {
@@ -53,16 +53,19 @@ struct StandingStatus: View {
         VStack(alignment: .leading, spacing: 11) {
             Label(line.route(in: catalog), systemImage: "repeat").font(.headline)
             Text(line.work.title + " · " + line.priority.label).orderHint()
-            ProgressView(value: Double(summary.arrived), total: Double(line.trips)).tint(PortPalette.good)
-                .accessibilityLabel("Standing trips complete")
+            ResourceGauge(value: summary.arrived, capacity: line.trips, color: PortPalette.good)
             AccountLine("Flights landed", "\(summary.arrived) / \(line.trips)")
-            AccountLine("Net after service", summary.net.netText, color: summary.net.netColor)
-            if let totals {
-                AccountLine("Received", totals.received.credits)
-                AccountLine("Loads and fuel", totals.spent.credits)
+                .accessibilityIdentifier("standing.status.landed")
+            if let figures, figures.fromApproval {
+                // Service is a line of its own and already out of net.
+                OrderTotalsPanel(figures: figures, running: true)
+            } else {
+                // Approved before the engine kept totals: the line's own
+                // summary, which has always counted service once.
+                AccountLine("Net after service", summary.net.netText, color: summary.net.netColor)
+                AccountLine("Service paid", summary.serviceCost.credits)
+                AccountLine("Cash change", summary.cashChange.netText, color: summary.cashChange.netColor)
             }
-            AccountLine("Service paid", summary.serviceCost.credits)
-            AccountLine("Cash change", summary.cashChange.netText, color: summary.cashChange.netColor)
             AccountLine("Base pace", line.pace.detail)
             if let cash = line.stopAtCash { AccountLine("Pause at", cash.credits) }
             AccountLine("Stop after", "\(line.waitDays) days without work")
@@ -80,6 +83,9 @@ struct StandingTradeDesk: View {
 
     private struct Preview: Sendable {
         let terms: StandingOrders
+        /// The store's decisions it was priced for. A command, arrival,
+        /// board change or restore since makes it stale; a quiet tick does not.
+        let decisions: UInt64
         var quote: StandingQuote?
         var next: StandingNext?
         var issue: String?
@@ -124,13 +130,13 @@ struct StandingTradeDesk: View {
                         }
                     }
                 }
-                OrderMenu(text: line.route(in: catalog), key: "standing.route") {
+                OrderMenu("Route", text: line.route(in: catalog), key: "standing.route") {
                     Button("Any profitable destination") { line.otherPort = nil }
                     ForEach(catalog.orderPorts.filter { $0 != port }, id: \.self) { target in
                         Button(catalog.portName(port) + " ⇄ " + catalog.portName(target)) { line.otherPort = target }
                     }
                 }
-                OrderMenu(text: line.work.title, key: "standing.work") {
+                OrderMenu("Work", text: line.work.title, key: "standing.work") {
                     ForEach([StandingOrders.Work.mixed, .freight, .market, .passengers], id: \.self) { work in
                         Button(work.title) { line.work = work }
                     }
@@ -143,16 +149,19 @@ struct StandingTradeDesk: View {
                 Selector(choices: StandingOrders.Pace.allCases, selection: $line.pace) { $0.title }
                 Text("\(line.pace.detail), including while away. The clock pauses at completion. An interruption returns to dock time.").orderHint()
                 Toggle("Service below \(ShipWear.reserve)%", isOn: $line.service)
-                    .font(.body.weight(.medium)).toggleStyle(.switch).accessibilityIdentifier("standing.service")
+                    .font(.body.weight(.medium)).toggleStyle(.console).accessibilityIdentifier("standing.service")
                     .consoleHelp("Allow the route to pay for servicing within its limits.")
                 Text("Service counts toward both the spending cap and your minimum net.").orderHint()
                 if let target = state.savings(in: catalog), !target.funded {
                     Toggle("Pause at \((line.stopAtCash ?? target.goal).credits)", isOn: Binding(
                         get: { line.stopAtCash != nil }, set: { line.stopAtCash = $0 ? target.goal : nil }
-                    )).font(.body.weight(.medium)).toggleStyle(.switch).accessibilityIdentifier("standing.savings")
+                    )).font(.body.weight(.medium)).toggleStyle(.console).accessibilityIdentifier("standing.savings")
+                        .consoleHelp("Pause the line once a sale or delivery brings cash to the target. Nothing is bought for you.")
                     Text("\(target.model.displayName) plus working cash. Checked after each sale or delivery. No automatic purchase.").orderHint()
                 } else if let goal = line.stopAtCash {
                     Button("Clear \(goal.credits) stop") { line.stopAtCash = nil }
+                        .buttonStyle(StationKeyStyle()).accessibilityIdentifier("standing.savings.clear")
+                        .consoleHelp("Your savings target is met or no longer set. Clear the pause to approve these orders.")
                 }
             }
         } right: {
@@ -162,15 +171,39 @@ struct StandingTradeDesk: View {
                 DockRule()
                 preview
                 Text("Check fresh quotes at each stop. Skip story choices and private contracts. Authority ends after \(line.trips) flights or 50 game years, whichever comes first. Cancel anytime.").orderHint()
-                Button(state.isPaused ? "Queue standing orders" : "Start standing orders") { approve(.standing(line)) }
+                let ready = current.map { $0.quote != nil || $0.canWait } ?? false
+                Button(state.isPaused ? "Queue standing orders" : "Start standing orders") {
+                    // Only terms forecast for today's decisions; the engine
+                    // checks them again when it approves.
+                    guard let current, current.terms == line, current.quote != nil || current.canWait else { return }
+                    approve(.standing(line))
+                }
                     .buttonStyle(StationKeyStyle(primary: true, height: 49))
-                    .disabled(result?.terms != line || (result?.quote == nil && result?.canWait != true))
+                    .disabled(!ready)
                     .accessibilityIdentifier("standing.start")
-                    .consoleHelp(result?.terms != line ? "Checking available work against your limits." :
-                                    result?.quote == nil && result?.canWait != true ? "No qualifying departure. Check the forecast and adjust the limits." :
+                    .consoleHelp(current == nil ? "Checking available work against your limits." :
+                                    !ready ? "No qualifying departure. Check the forecast and adjust the limits." :
                                     "Approve recurring trade within these budget and stop conditions.")
             }
-        }.task(id: line) { await forecast(line) }
+        }.task(id: ForecastKey(terms: line, decisions: store.decisions, hour: state.currentTime.elapsedSeconds / 3_600)) {
+            await forecast(line)
+        }
+    }
+
+    /// Re-forecast for new terms or new decisions, and hourly as the
+    /// board's clock moves. A quiet tick inside the hour asks nothing.
+    private struct ForecastKey: Equatable {
+        let terms: StandingOrders
+        let decisions: UInt64
+        let hour: Int64
+    }
+
+    /// The forecast for these terms and today's decisions. A result for
+    /// older decisions is never shown or approved; one from earlier in the
+    /// same decisions stays while the hourly refresh runs.
+    private var current: Preview? {
+        guard let result, result.terms == line, result.decisions == store.decisions else { return nil }
+        return result
     }
 
     @ViewBuilder private var fields: some View {
@@ -190,7 +223,7 @@ struct StandingTradeDesk: View {
     }
 
     @ViewBuilder private var preview: some View {
-        if let result, result.terms == line {
+        if let result = current {
             if let first = result.quote {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack {
@@ -216,8 +249,10 @@ struct StandingTradeDesk: View {
                 if result.canWait { Text("Start to wait for up to \(line.waitDays) days. No charge until departure.").orderHint() }
             }
         } else {
-            HStack { ProgressView().controlSize(.small); Text("Checking the live board…").orderHint() }
-                .frame(minHeight: 68)
+            Label("Checking the live board…", systemImage: "antenna.radiowaves.left.and.right")
+                .orderHint()
+                .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+                .accessibilityIdentifier("standing.checking")
         }
     }
 
@@ -262,20 +297,23 @@ struct StandingTradeDesk: View {
     }
 
     private func forecast(_ draft: StandingOrders) async {
-        let planner = store.transferPlanner, sample = state, network = catalog
         // Changing several limits in sequence should not queue a route search
         // for each digit. The command handler checks the final values again.
         do { try await Task.sleep(for: .milliseconds(90)) } catch { return }
+        // One copy of the state, read with the decisions it belongs to.
+        let planner = store.transferPlanner, sample = state, network = catalog, decisions = store.decisions
         let calculated = await Task.detached(priority: .userInitiated) {
             do {
                 let preview = try planner.standingPreview(draft, from: sample, catalog: network)
-                return Preview(terms: draft, quote: preview.first, next: preview.next)
+                return Preview(terms: draft, decisions: decisions, quote: preview.first, next: preview.next)
             } catch {
                 let reason = error as? CommandRejection
                 let wait = draft.waitDays > 0 && (reason?.reason == .staleQuote || reason?.reason == .offerUnavailable)
-                return Preview(terms: draft, issue: reason?.message ?? "Unable to check the next departure.", canWait: wait)
+                return Preview(terms: draft, decisions: decisions, issue: reason?.message ?? "Unable to check the next departure.", canWait: wait)
             }
         }.value
-        if !Task.isCancelled && draft == line { result = calculated }
+        // Priced from a state that is no longer current: drop it. The
+        // task for the newer decisions is already on its way.
+        if !Task.isCancelled && draft == line && decisions == store.decisions { result = calculated }
     }
 }

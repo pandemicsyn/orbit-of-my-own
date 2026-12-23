@@ -16,8 +16,8 @@ struct OrderDesk: View {
     @State private var page: Page
     @State private var ticket: MarketTicket
     @State private var error: String?
-    @State private var confirmCancel = false
-    @State private var confirmSetAside = false
+    /// The running orders as the captain saw them when asking to cancel.
+    @State private var cancelling: CancelOrdersRequest?
     /// The held run as the captain reviewed it when asking to set it aside.
     @State private var setAsideRun: OrderRun?
     @State private var editingWatch: PriceWatch?
@@ -91,24 +91,21 @@ struct OrderDesk: View {
             if state.orders.active != nil || state.isTravelling { page = .log }
             error = "Time advanced while away. Check the updated dates and prices."
         }
-        .confirmationDialog("Cancel pending orders?", isPresented: $confirmCancel, titleVisibility: .visible) {
-            Button("Cancel orders", role: .destructive) {
-                if send(.cancelOrders) { close() }
-            }
-            Button("Keep orders", role: .cancel) {}
-        } message: {
-            Text(Self.cancelMessage(state, catalog))
+        .gameDialog(item: $cancelling) { request in
+            OrderDecisions.cancel(request, state: state, catalog: catalog) { cancel(request) }
         }
-        .confirmationDialog("Set the held route aside?", isPresented: $confirmSetAside, titleVisibility: .visible) {
-            Button("Set aside", role: .destructive) {
-                if let run = setAsideRun { send(.setAsideHeldRoute(run)) }
-                setAsideRun = nil
-            }
-                .accessibilityIdentifier("orders.setAside.confirm")
-            Button("Keep it for review", role: .cancel) { setAsideRun = nil }
-        } message: {
-            Text("Nothing is flown, bought, signed or sold. The saved plan stays as it is, and signed freight aboard is still owed at its buyer.")
+        .gameDialog(item: $setAsideRun) { run in
+            // The engine sets aside only the held route as reviewed.
+            OrderDecisions.setAside(run, state: state, catalog: catalog) { send(.setAsideHeldRoute(run)) }
         }
+    }
+
+    /// Cancel only the orders the captain reviewed. Orders that moved on
+    /// since (another window, a catch-up, a new approval) are left running
+    /// and the captain is asked to look again.
+    private func cancel(_ request: CancelOrdersRequest) {
+        error = OrderDecisions.cancel(request, in: store)
+        if error == nil { close() }
     }
 
     /// What an approved wait holds, until when, and the way out: cancel
@@ -125,30 +122,7 @@ struct OrderDesk: View {
     /// lands and settles what is owed at that port; signed freight for a
     /// later port rides on, stays owed there, and no order will carry it.
     static func cancelMessage(_ state: GameState, _ catalog: GameCatalog) -> String {
-        guard let flight = state.activeJourney else {
-            var lines = ["The ship stays here. No more purchases or flights will be made."]
-            let ship = state.orders.active?.ship ?? state.player.activeShip
-            let held = state.consignments.filter { $0.ship == ship }
-            for (destination, lots) in Dictionary(grouping: held, by: \.destination).sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-                lines.append("Still owed at \(catalog.portName(destination)) and staying aboard: \(OwedText.lots(lots, catalog: catalog)). Cancelled orders won’t deliver it: plan that leg yourself.")
-            }
-            return lines.joined(separator: " ")
-        }
-        let port = catalog.portName(flight.destination)
-        let held = state.consignments.filter { $0.ship == flight.ship }
-        var lines: [String] = []
-        let landing = held.filter { $0.destination == flight.destination }
-        if flight.manifest.contract != nil || !landing.isEmpty {
-            lines.append("This flight still lands at \(port) and delivers the work signed for \(port).")
-        } else {
-            lines.append("This flight still lands at \(port).")
-        }
-        let later = Dictionary(grouping: held.filter { $0.destination != flight.destination }, by: \.destination)
-        for (destination, lots) in later.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-            lines.append("Still owed at \(catalog.portName(destination)) and riding on to \(port): \(OwedText.lots(lots, catalog: catalog)). Cancelled orders won’t deliver it: plan that leg yourself.")
-        }
-        lines.append("Spot sales and later departures will be cancelled.")
-        return lines.joined(separator: " ")
+        CancelOutcome(state, catalog).message
     }
 
     private func header(width: CGFloat) -> some View {
@@ -206,14 +180,23 @@ struct OrderDesk: View {
                 Button("Set price alert") { page = .alerts }.buttonStyle(StationKeyStyle()).frame(maxWidth: 235)
             }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if page == .standing, let port = state.player.currentStation {
+            // A new berth or hull starts a new draft. The clock does not:
+            // typing and a forecast for the same decisions survive a tick.
             StandingTradeDesk(store: store, port: port, narrow: narrow, approve: approve)
-                .id(state.currentTime)
+                .id(StandingDeskKey(port: port, ship: state.player.activeShip))
         } else if page == .buy {
             LimitPurchaseDesk(store: store, ticket: ticket, narrow: narrow, revision: revisedBuy, approve: approve)
         } else if page == .route {
             routePage(narrow: narrow)
         } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 12) {
+                Image(systemName: "dock.arrow.down.rectangle").font(.largeTitle).foregroundStyle(PortPalette.brass)
+                    .accessibilityHidden(true)
+                Text("Dock to give standing orders.").font(.headline)
+                Button("Open the order log") { page = .log }.buttonStyle(StationKeyStyle()).frame(maxWidth: 235)
+            }
+            .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier("orders.undocked")
         }
     }
 
@@ -270,7 +253,10 @@ struct OrderDesk: View {
     }
 
     private func approve(_ instruction: TradeInstruction) {
-        guard let ship = state.player.activeShip, send(.schedule(instruction, ship: ship)) else { return }
+        // A repeated press after approval finds orders running and does
+        // nothing; the first press already closed the desk.
+        guard state.orders.active == nil, let ship = state.player.activeShip,
+              send(.schedule(instruction, ship: ship)) else { return }
         close()
     }
 
@@ -283,8 +269,11 @@ struct OrderDesk: View {
                 }
                 switch active.instruction {
                 case .standing(let line):
-                    if let report = state.orders.standing {
-                        StandingStatus(summary: report, totals: state.orders.lastRun?.totals, catalog: catalog)
+                    // Only this run's summary, never one an earlier line left.
+                    if let report = state.orders.standing, report.end == nil, report.ship == active.ship, report.terms == line {
+                        StandingStatus(summary: report, figures: OrderFigures.current(state.orders), catalog: catalog)
+                    } else if let figures = OrderFigures.current(state.orders) {
+                        OrderTotalsPanel(figures: figures, running: true)
                     }
                     if let date = active.retryDeparture {
                         AccountLine("Recheck", GameTimeText.stamp(date))
@@ -304,6 +293,7 @@ struct OrderDesk: View {
                     AccountLine("Unit limit", OrderLimitText.ceiling(order.buy.unitCeiling))
                     AccountLine("Maximum spend", OrderLimitText.cap(order.maximumSpend))
                     AccountLine("Expires", GameTimeText.stamp(order.through))
+                    AccountLine("Available cash", state.player.credits.credits)
                     Text("Buy the full quantity as soon as both limits are met, then pause.").orderHint()
                 case .route(let legs):
                     let work = state.routeWork(active)
@@ -347,19 +337,24 @@ struct OrderDesk: View {
                         }.opacity(index < active.index ? 0.65 : 1)
                         DockRule()
                     }
+                    if let figures = OrderFigures.current(state.orders) {
+                        OrderTotalsPanel(figures: figures, running: true)
+                        DockRule()
+                    }
                 }
                 Text(state.isPaused ? "Close Orders and press Resume to continue." : "The clock resumes when you close Orders.")
                     .orderHint()
-                Button("Cancel pending orders") { confirmCancel = true }
+                Button("Cancel pending orders") { cancelling = CancelOrdersRequest(state, catalog) }
                     .buttonStyle(StationKeyStyle()).accessibilityIdentifier("orders.cancel")
-                    .consoleHelp("Review cancellation of pending work. A flight already underway keeps its terms.")
+                    .consoleHelp("Review what cancelling ends and what stays owed. A flight already underway keeps its terms.")
             } else {
                 let last = state.orders.entries.first { $0.kind != .price }
                 if let last {
                     InstrumentLabel(GameTimeText.stamp(last.date), tone: PortPalette.keyLight)
-                    Text(last.kind == .stopped ? "Orders stopped" : last.kind == .arrived ? "Route complete" : "Last order")
+                    Text(OrderHeadline.title(last))
                         .font(.system(size: 26, weight: .heavy).width(.condensed))
                         .foregroundStyle(last.kind == .stopped ? PortPalette.warning : PortPalette.ink)
+                        .accessibilityIdentifier("orders.last.title")
                     if last.kind == .stopped {
                         Text(last.message).font(.callout)
                         if !state.isPaused { Text("Ship held at the berth. Dock time continues outside Orders.").orderHint() }
@@ -370,15 +365,30 @@ struct OrderDesk: View {
                             BerthSaleAction(aboard: arrival.aboard, open: openArrival ?? close)
                         }
                     }
-                    if let report = state.orders.lastReport {
+                    let report = state.orders.lastReport
+                    // Counted from approval: the engine's totals, which
+                    // outlive the log. An older run falls back to what the
+                    // log and its summary still hold.
+                    if let figures = OrderFigures.last(state.orders), figures.fromApproval {
+                        let totals = figures.totals
+                        if totals.departures > 0 || totals.landings > 0 {
+                            AccountLine("Legs flown", "\(totals.landings)" + (report.map { " · " + GameTimeText.interval($0.duration) } ?? ""))
+                        }
+                        OrderTotalsPanel(figures: figures)
+                    } else if let report {
                         if let net = report.net {
                             AccountLine("Legs flown", "\(report.legs) · \(GameTimeText.interval(report.duration))")
                             AccountLine("Realized net", net.netText, color: net.netColor)
                         }
                         AccountLine("Cash change", report.cashChange.netText, color: report.cashChange.netColor)
-                        if report.net != nil && state.orders.standing?.end?.id != last.id {
+                        if let record = state.orders.standing, record.end?.id == last.id {
+                            AccountLine("Service included", record.serviceCost.credits)
+                            Text("Net includes authorized service and settled cargo. Unsold cargo stays in the hold.").orderHint()
+                        } else if report.net != nil {
                             Text("Net deducts the cost of delivered goods and fuel burned. Cash counts payments and purchases.").orderHint()
                         }
+                    } else if let figures = OrderFigures.last(state.orders) {
+                        OrderTotalsPanel(figures: figures)
                     }
                     DockRule()
                 } else {
@@ -399,7 +409,7 @@ struct OrderDesk: View {
                                          headline: last?.kind == .stopped ? last?.message : nil,
                                          openArrival: openArrival ?? close,
                                          openPlan: { page = .route },
-                                         setAside: { setAsideRun = held.run; confirmSetAside = true })
+                                         setAside: { setAsideRun = held.run })
                     } else if let stopped = state.orders.revision {
                         if case .route(let legs) = stopped.instruction, legs.indices.contains(stopped.index) {
                             // Held for another hull or berth: reviewed there, on
@@ -407,7 +417,7 @@ struct OrderDesk: View {
                             let leg = legs[stopped.index]
                             Text("A route is held for review at \(catalog.portName(leg.origin)) for \(state.player.ownedShips[stopped.ship]?.displayName ?? "another ship"). Board it there to review it, or set it aside.")
                                 .orderHint().accessibilityIdentifier("orders.stopped.elsewhere")
-                            Button("Set held route aside") { setAsideRun = stopped; confirmSetAside = true }
+                            Button("Set held route aside") { setAsideRun = stopped }
                                 .buttonStyle(StationKeyStyle()).accessibilityIdentifier("orders.setAside")
                         } else if case .purchase(let buy) = stopped.instruction {
                             Button("Review limit buy") {
@@ -419,8 +429,6 @@ struct OrderDesk: View {
                         }
                     }
                     if let record = state.orders.standing, record.end?.id == last?.id {
-                        AccountLine("Service included", record.serviceCost.credits)
-                        Text("Net includes authorized service and settled cargo. Unsold cargo stays in the hold.").orderHint()
                         Button("Review standing orders") { page = .standing }
                             .buttonStyle(StationKeyStyle(primary: true)).accessibilityIdentifier("standing.again")
                     }
@@ -454,6 +462,12 @@ struct OrderDesk: View {
                             }
                         }
                         Text(entry.message).font(.system(size: 15, weight: .medium)).fixedSize(horizontal: false, vertical: true)
+                        // This entry's cash by kind, from its own record.
+                        if let money = entry.money, let parts = OrderTotalsText.money(money) {
+                            Text(parts).font(.system(size: 13, weight: .medium, design: .monospaced))
+                                .foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("orders.log.money.\(entry.id)")
+                        }
                         if let signal = entry.signal {
                             Button("Review price target") { editingWatch = signal; page = .alerts }
                                 .buttonStyle(.console).font(.callout.bold()).foregroundStyle(PortPalette.keyLight)
@@ -480,6 +494,11 @@ private extension OrderEntry.Kind {
         case .cancelled: "xmark.circle"
         }
     }
+}
+
+private struct StandingDeskKey: Hashable {
+    let port: StationID
+    let ship: ShipID?
 }
 
 struct OrderColumns<Left: View, Right: View>: View {
@@ -787,10 +806,14 @@ struct RequoteRow: View {
     @State private var pending: Pending?
     @State private var error: String?
 
-    struct Pending {
+    struct Pending: Equatable {
         let held: StoppedPlan
         let requote: StoppedPlan.Requote
         let new: FreightOffer
+        /// A fresh question each time the captain asks.
+        let serial = UUID()
+
+        static func == (a: Pending, b: Pending) -> Bool { a.serial == b.serial }
     }
 
     private var catalog: GameCatalog { store.catalog }
@@ -809,20 +832,7 @@ struct RequoteRow: View {
                     pending = Pending(held: held, requote: requote, new: new)
                 }
                 .buttonStyle(StationKeyStyle()).accessibilityIdentifier(id)
-                .confirmationDialog(pending.map { "Use the new terms for \($0.new.lane.name)?" } ?? "",
-                                    isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
-                                    titleVisibility: .visible, presenting: pending) { shown in
-                    Button("Use the new terms") {
-                        let result = store.takeRequote(shown.requote, in: shown.held)
-                        if case .rejected(let refusal) = result { error = refusal.message } else { error = nil }
-                        pending = nil
-                    }
-                    Button("Keep reviewing", role: .cancel) { pending = nil }
-                } message: { shown in
-                    Text((Self.terms(shown.requote.old, shown.new, catalog)
-                          + ["Nothing is signed now. The stop’s other jobs, passengers, purchases, limits and sale stay as they are, and you approve the route again."])
-                        .joined(separator: "\n"))
-                }
+                .consoleHelp("Compare the re-posted terms before putting them on the plan. Nothing is signed.")
             } else {
                 Text("Stop \(requote.stop + 1) · \(requote.old.lane.name) is no longer posted. Remove it from the stop in the plan.")
                     .font(.caption).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
@@ -831,6 +841,14 @@ struct RequoteRow: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(id + ".row")
+        // The plate shows and takes exactly the terms the row showed; the
+        // store refuses them if the held route or the plan moved since.
+        .gameDialog(item: $pending) { shown in
+            OrderDecisions.requote(shown, id: id, catalog: catalog) {
+                let result = store.takeRequote(shown.requote, in: shown.held)
+                if case .rejected(let refusal) = result { error = refusal.message } else { error = nil }
+            }
+        }
     }
 
     /// The terms that actually differ, old → new.
