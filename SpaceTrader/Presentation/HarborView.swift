@@ -129,9 +129,12 @@ struct HarborView: View {
         .selectionSound(desk)
         .selectionSound(navigation.linerDestination)
         .sensoryFeedback(.selection, trigger: desk)
-        .alert("Unable to confirm", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-            Button("Review", role: .cancel) {}
-        } message: { Text(problem ?? "") }
+        // A refused purchase, refit or booking: nothing was charged, and the
+        // desk beneath shows the current terms once this is acknowledged.
+        .gameDialog(item: $problem) { reason in
+            .notice("Unable to confirm", department: "Harbor · \(store.catalog.portName(station.id))",
+                    message: reason, refusal: true, acknowledge: "Review", id: "harbor.problem")
+        }
     }
 
     private func changeDesk(_ next: HarborDesk) {
@@ -711,5 +714,149 @@ private struct HarborReports: View {
                 }
             }
         }
+    }
+}
+
+// MARK: Hangar decisions
+
+/// Label and value rows for a hangar, dealer or ticket decision: what
+/// changes, what it costs and the wallet after. Figures are monospaced; a
+/// warning row carries a mark as well as color.
+struct DecisionLedger: View {
+    struct Row: Equatable {
+        enum Tone: Equatable {
+            case plain, gain, total, warning
+        }
+
+        let label: String
+        let value: String
+        var detail: String?
+        var tone: Tone = .plain
+        /// Accessibility identifier of the value.
+        var id: String?
+    }
+
+    let rows: [Row]
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let soft = contrast == .increased ? PortPalette.ink : PortPalette.secondaryInk
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 9) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                GridRow {
+                    InstrumentLabel(row.label, tone: soft)
+                        .gridColumnAlignment(.leading)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            if row.tone == .warning {
+                                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12, weight: .bold))
+                            }
+                            Text(row.value)
+                                .font(row.tone == .total ? .system(size: 17, weight: .bold, design: .monospaced)
+                                        : .system(size: 14, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(color(row.tone))
+                        }
+                        if let detail = row.detail {
+                            Text(detail).font(.system(size: 13)).foregroundStyle(soft)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(row.label)
+                    .accessibilityValue([row.tone == .warning ? "Warning" : nil, row.value, row.detail]
+                        .compactMap { $0 }.joined(separator: ", "))
+                    .modifier(DecisionIdentifier(id: row.id))
+                }
+            }
+        }
+    }
+
+    private func color(_ tone: Row.Tone) -> Color {
+        switch tone {
+        case .plain: PortPalette.ink
+        case .gain: PortPalette.good
+        case .total: PortPalette.keyLight
+        case .warning: PortPalette.warning
+        }
+    }
+
+    /// The wallet before and after, or the shortfall.
+    static func wallet(_ now: Int, after: Int) -> Row {
+        after < 0 ? Row(label: "Wallet", value: "Short by \((-after).credits)", detail: "You have \(now.credits).", tone: .warning)
+            : Row(label: "Wallet", value: "\(now.credits) → \(after.credits)", id: "decision.wallet")
+    }
+}
+
+private struct DecisionIdentifier: ViewModifier {
+    let id: String?
+    func body(content: Content) -> some View {
+        if let id { content.accessibilityIdentifier(id) } else { content }
+    }
+}
+
+/// Why a decision's key is off: the terms behind it changed while the
+/// plate was open. Nothing was charged; Cancel shows the current terms.
+struct DecisionWarning: View {
+    let text: String
+    var id = "decision.changed"
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(PortPalette.warning)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay { ClippedPlate(cut: 5).stroke(PortPalette.warning.opacity(0.6), lineWidth: 1) }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// The port through its hangar window with the subject ship across it.
+/// Still art: a plate never starts a second live berth.
+struct BerthDecisionHero: View {
+    let station: StationDefinition?
+    let finish: ShipFinish?
+    let caption: String
+    var height: CGFloat = 132
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            if let art = station?.visualIdentity.backgroundAssetName {
+                // The backdrops frame their view of the body in the upper
+                // middle. Show that band, not the hangar floor.
+                Image(art).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                    .frame(height: 300, alignment: .top)
+                    .offset(y: -38)
+                    .frame(height: height, alignment: .top)
+                    .clipped()
+            } else {
+                PortPalette.deepSteel.frame(height: height)
+            }
+            LinearGradient(colors: [.clear, PortPalette.deepSteel.opacity(contrast == .increased ? 0.96 : 0.84)],
+                           startPoint: .center, endPoint: .bottom)
+            if let finish {
+                ShipPortrait(finish: finish, maxWidth: 900)
+                    .shadow(color: .black.opacity(0.7), radius: 10, y: 8)
+                    .padding(.vertical, 12).padding(.horizontal, 22)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            }
+            Text(caption.uppercased())
+                .font(.system(size: 13, weight: .bold, design: .monospaced)).tracking(1)
+                .foregroundStyle(PortPalette.ink)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .shadow(color: .black.opacity(0.85), radius: 2, y: 1)
+                .padding(.horizontal, 20).padding(.bottom, 10)
+        }
+        .frame(height: height)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(caption)
     }
 }

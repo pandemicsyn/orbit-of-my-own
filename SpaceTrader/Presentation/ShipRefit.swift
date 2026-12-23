@@ -23,11 +23,20 @@ struct ShipRefit: View {
     private enum Rack: String, CaseIterable {
         case builder = "Builder", utility = "Utility", service = "Service"
     }
-    private struct Review {
+
+    /// The work as reviewed, pinned to the ship and quote it was asked
+    /// about. The workshop checks the quote again before it charges.
+    struct Review: Equatable {
         let command: GameCommand
         let action: String
         let price: Int
-        let detail: String
+        /// The ship before and after the work.
+        let ship: ShipState
+        let after: ShipState
+        let message: String?
+        let rows: [DecisionLedger.Row]
+
+        var service: Bool { if case .service = command { true } else { false } }
     }
 
     @State private var rack: Rack
@@ -95,19 +104,61 @@ struct ShipRefit: View {
         .selectionSound(showTrial)
         .selectionSound(part)
         .selectionSound(utility)
-        .alert((review?.action ?? "Review refit") + "?", isPresented: Binding(
-            get: { review != nil }, set: { if !$0 { review = nil } }
-        ), presenting: review) { offer in
-            Button(offer.price > 0 ? "Pay \(offer.price.credits)" : "Confirm") {
+        .gameDialog(item: $review) { offer in
+            // A ship committed to orders while the plate was open has no
+            // terms to pay, as at the dealer.
+            Self.dialog(offer, harbor: harbor, hull: hull, current: locked ? nil : try? terms(), committed: locked) {
+                // The captured quote, never the one on screen now: the
+                // workshop refuses it if the terms have moved.
                 if harbor.send(offer.command), case .install(let applied) = offer.command {
                     completed = applied.fit
-                    harbor.navigation.propose(ShipPlanFit(ship), on: ship)
+                    harbor.navigation.propose(ShipPlanFit(offer.ship), on: offer.ship)
                 }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: { offer in
-            Text("\(ship.displayName) · \(ship.registration)\n\(offer.detail)\nBalance after work · \((harbor.player.credits - offer.price).credits)")
         }
+    }
+
+    /// The workshop's confirmation: the ship as it will leave the bay, each
+    /// change and its charge, and the wallet after. Paying is never the
+    /// Return key. `current` is the quote the workshop would give now; when
+    /// it no longer matches, the key is off and Cancel shows the new terms.
+    static func dialog(_ offer: Review, harbor: Harbor, hull: ShipHullDefinition, current: Review?,
+                       committed: Bool = false, perform: @escaping @MainActor () -> Void) -> GameDialog {
+        // The quote names the ship, its berth and the balance, so any of
+        // them moving changes it. A parked ship at this port refits too.
+        let changed = current?.command != offer.command
+        let short = harbor.player.credits < offer.price
+        let pay = offer.price > 0 ? "Pay \(offer.price.credits)" : "Confirm"
+        let help = committed ? "This ship is committed to an order. Review its orders before paying for work."
+            : changed ? "The workshop’s terms changed. Cancel to review the new quote."
+            : short ? "You need \((offer.price - harbor.player.credits).credits) more for this work."
+            : offer.price > 0 ? "Charge \(offer.price.credits) and \(offer.service ? "overhaul the ship" : "fit the parts") now."
+            : "Fit the parts from your locker now."
+        var rows = [DecisionLedger.Row(label: "Ship", value: offer.ship.displayName, id: "refit.ship")]
+        rows += offer.rows
+        rows.append(DecisionLedger.wallet(harbor.player.credits, after: harbor.player.credits - offer.price))
+        return GameDialog(offer.action + "?", department: (offer.service ? "Service bay · " : "Workshop · ") + harbor.location,
+                          reading: offer.ship.registration, message: offer.message, width: 600,
+                          identifier: "refit.confirmation",
+                          actions: [GameDialogAction(pay, id: "refit.confirm", role: offer.price > 0 ? .destructive : .standard,
+                                                     isEnabled: !changed && !short, help: help, perform: perform)],
+                          cancel: GameDialogCancel("Cancel", id: "refit.cancel"))
+            .emblem {
+                // The ship as it leaves the bay; the ledger names it.
+                ShipPortrait(finish: ShipFinish(hull, ship: offer.after), maxWidth: 600)
+                    .frame(width: 150, height: 78)
+                    .accessibilityHidden(true)
+            }
+            .details {
+                VStack(alignment: .leading, spacing: 12) {
+                    if committed {
+                        DecisionWarning(text: "This ship is now committed to an order. Nothing was charged. Review its orders before paying for work.")
+                    } else if changed {
+                        DecisionWarning(text: "The workshop’s terms changed while you were reviewing. Nothing was charged. Cancel to see the new quote.")
+                    }
+                    DecisionLedger(rows: rows)
+                }
+            }
     }
 
     private var wide: Bool { !harbor.narrow && harbor.width - harbor.listWidth >= 628 }
@@ -345,33 +396,43 @@ struct ShipRefit: View {
     }
 
     private func terms() throws -> Review {
+        typealias Row = DecisionLedger.Row
         if rack == .service {
             let quote = try state.serviceQuote(for: ship.id, catalog: catalog)
-            return Review(command: .service(quote), action: "Overhaul ship", price: quote.cost,
-                          detail: "Restore condition to 100%. \(serviceBenefit)")
+            var rows = [Row(label: "Condition", value: "\(ship.condition)% → 100%", tone: .gain)]
+            if ship.fuelPenalty > 0 {
+                rows.append(Row(label: "Fuel penalty", value: "+\(ship.fuelPenalty)% → 0%", tone: .gain))
+                rows.append(Row(label: "Trade value", value: "\(hull.tradeValue(at: ship.condition, on: state.currentTime).credits) → \(hull.tradeValue(at: 100, on: state.currentTime).credits)"))
+            }
+            rows.append(Row(label: "Cost", value: quote.cost > 0 ? quote.cost.credits : "Free", tone: .total, id: "refit.cost"))
+            return Review(command: .service(quote), action: "Overhaul ship", price: quote.cost, ship: ship, after: preview,
+                          message: "Restore condition to 100%. \(serviceBenefit)", rows: rows)
         }
         let quote = try state.outfitQuote(fit, for: ship.id, catalog: catalog)
-        var lines: [String] = []
+        var rows: [Row] = []
         var removed: [String] = []
         if quote.changesSystem {
-            if let part { lines.append(line(part.spec.name, quote.builder)) }
+            if let part { rows.append(Row(label: "Builder", value: part.spec.name, detail: source(quote.builder))) }
             if let old = ship.system { removed.append(old.spec.name) }
         }
         if quote.changesUtility {
-            if let utility { lines.append(line(utility.title, quote.utility)) }
+            if let utility { rows.append(Row(label: "Utility", value: utility.title, detail: source(quote.utility))) }
             if let old = ship.fitting { removed.append(old.title) }
         }
-        if quote.rigging > 0 { lines.append("One-time rigging · \(quote.rigging.credits)") }
-        if !removed.isEmpty {
-            lines.append("To your locker at \(harbor.location) · \(removed.joined(separator: ", "))")
+        if quote.rigging > 0 {
+            rows.append(Row(label: "Rigging", value: quote.rigging.credits, detail: "One-time"))
         }
-        lines.append("Hold \(ship.cargoCapacity) → \(preview.cargoCapacity)  ·  Tank \(ship.fuelCapacity) → \(preview.fuelCapacity)")
-        return Review(command: .install(quote), action: "Confirm refit", price: quote.cost,
-                      detail: lines.joined(separator: "\n"))
+        if !removed.isEmpty {
+            rows.append(Row(label: "To locker", value: removed.joined(separator: ", "), detail: "Stored at \(harbor.location)."))
+        }
+        rows.append(Row(label: "Hold · Tank", value: "\(ship.cargoCapacity) → \(preview.cargoCapacity)  ·  \(ship.fuelCapacity) → \(preview.fuelCapacity)"))
+        rows.append(Row(label: "Cost", value: quote.cost > 0 ? quote.cost.credits : "Free", tone: .total, id: "refit.cost"))
+        return Review(command: .install(quote), action: "Confirm refit", price: quote.cost, ship: ship, after: preview,
+                      message: nil, rows: rows)
     }
 
-    private func line(_ name: String, _ price: InstallationCost) -> String {
-        name + " · " + (price.parts == 0 ? "From locker" : price.parts.credits)
+    private func source(_ price: InstallationCost) -> String {
+        price.parts == 0 ? "From locker" : "\(price.parts.credits) parts"
     }
 
     private func priceLabel(_ mount: String, _ charge: InstallationCost, removed: Bool) -> some View {

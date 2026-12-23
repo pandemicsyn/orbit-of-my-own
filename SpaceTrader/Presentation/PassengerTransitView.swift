@@ -33,9 +33,11 @@ struct PassengerTransitView: View {
         .foregroundStyle(PortPalette.ink)
         .tint(PortPalette.brass)
         .background(PortPalette.deepSteel.ignoresSafeArea())
-        .alert("Refund unavailable", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(problem ?? "") }
+        // Nothing was refunded or changed; the ticket stands.
+        .gameDialog(item: $problem) { reason in
+            .notice("Refund unavailable", department: "Starliner · \(phase)", message: reason, refusal: true,
+                    id: "starliner.refund.problem")
+        }
     }
 
     private var chart: some View {
@@ -87,6 +89,9 @@ struct PassengerTransitView: View {
                 TravelSpeed(store: store)
                 if boarding {
                     Button(ticket.charge > 0 ? "Cancel for \(ticket.charge.credits) refund" : "Cancel standby seat") {
+                        // A second click before the gate redraws must not
+                        // ask for a ticket that has already been returned.
+                        guard store.state.passage?.ticket.id == ticket.id else { return }
                         if case .rejected(let error) = store.send(.cancelPassage(ticket: ticket.id)) {
                             problem = error.message
                         }
@@ -118,8 +123,10 @@ struct PassengerTransitView: View {
             let remaining = min(duration, max(0, Double(departure) - store.mapClock.current))
             VStack(spacing: 9) {
                 AccountLine("Departure", GameTimeText.stamp(leg.departure), color: PortPalette.brass)
-                ProgressView(value: 1 - remaining / duration).tint(PortPalette.brass)
-                    .accessibilityLabel("Wait for departure")
+                ResourceGauge(value: Int((1 - remaining / duration) * 1_000), capacity: 1_000, color: PortPalette.brass)
+                    .accessibilityRepresentation {
+                        ProgressView(value: 1 - remaining / duration).accessibilityLabel("Wait for departure")
+                    }
                 HStack {
                     Text("Boards in \(GameTimeText.interval(Int64(remaining)))")
                     Spacer()

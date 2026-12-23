@@ -59,6 +59,7 @@ struct ShipPlanDrawing: View {
                     Button { console(); room = nil } label: {
                         Color.clear.contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel("Return to full deck")
+                    .accessibilityIdentifier("plans.deck.return")
                     .help("Return to the full deck. · Esc")
                     .keyboardShortcut(.cancelAction)
                 } else {

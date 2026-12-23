@@ -82,7 +82,7 @@ private struct TicketDesk: View {
     let harbor: Harbor
     let options: PassengerOptions
     @State private var fastest = false
-    @State private var confirmation: TicketQuote?
+    @State private var confirmation: PassageDecision.Review?
     private var ticket: TicketQuote { fastest ? options.earliest : options.cheapest }
     private var catalog: GameCatalog { harbor.catalog }
     private var destination: String { catalog.portName(ticket.destination) }
@@ -122,12 +122,12 @@ private struct TicketDesk: View {
                                         available.map(\.displayName).joined(separator: ", "))
                         WireAdvisory(state: harbor.state, catalog: harbor.catalog, destination: ticket.destination, arrival: ticket.arrival, passenger: true)
                         if ticket.affordable && !available.isEmpty {
-                            DisclosureGroup("Forecast work at arrival") {
+                            ConsoleDisclosure(title: "Forecast work at arrival", id: "starliner.forecast") {
                                 ForEach(available, id: \.id) { ship in
                                     BerthWorkView(harbor: harbor, ship: ship, ticket: ticket, showShip: true)
                                         .padding(.top, 6)
                                 }
-                            }.font(.callout.bold())
+                            }
                         }
                         if ticket.standby {
                             Label("Standby returns you to your ship. The port covers \((ticket.regularFare - ticket.charge).credits) of the \(ticket.regularFare.credits) fare.",
@@ -139,11 +139,11 @@ private struct TicketDesk: View {
                                   systemImage: "clock.badge.exclamationmark.fill")
                                 .font(.callout).foregroundStyle(PortPalette.warning)
                             if closing.count > 1 {
-                                DisclosureGroup("View all closing orders") {
+                                ConsoleDisclosure(title: "View all closing orders", id: "starliner.closing") {
                                     ForEach(closing) { job in
                                         AccountLine(job.lane.name, GameTimeText.day(job.acceptUntil)).padding(.top, 5)
                                     }
-                                }.font(.callout)
+                                }
                             }
                         }
                         Text("Refundable until first departure. Connections are paid in full and require at least one day to transfer.")
@@ -155,7 +155,7 @@ private struct TicketDesk: View {
             HarborAction(harbor: harbor) {
                 AccountLine(ticket.affordable ? "Balance after fare" : "Additional credits needed",
                             abs(ticket.balance).credits, color: ticket.affordable ? PortPalette.good : PortPalette.warning)
-                Button { confirmation = ticket } label: {
+                Button { confirmation = PassageDecision.review(ticket, harbor: harbor) } label: {
                     HStack {
                         Image(systemName: "ticket.fill")
                         Text(ticket.standby ? "Standby to \(destination)" : "Book to \(destination)")
@@ -168,36 +168,143 @@ private struct TicketDesk: View {
                 .consoleHelp(ticket.affordable ? "Review passage for your captain. Your ship stays where it is." : "You need more credits for this fare.")
             }
         }
-        .alert("Confirm passage?", isPresented: Binding(
-            get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
-        ), presenting: confirmation) { quote in
-            Button(quote.charge == 0 ? "Take standby seat" : "Pay \(quote.charge.credits)") { _ = harbor.send(.book(quote)) }
-            Button("Cancel", role: .cancel) {}
-        } message: { quote in
-            Text(confirmationText(quote))
+        .gameDialog(item: $confirmation) { review in
+            PassageDecision.dialog(review, harbor: harbor, current: options) {
+                // The sailing the captain read: the desk refuses it if the
+                // fare or timetable has moved.
+                _ = harbor.send(.book(review.quote))
+            }
         }
     }
+}
 
-    private func confirmationText(_ quote: TicketQuote) -> String {
+/// Booking a seat: the route, when you leave and land, what stays behind,
+/// what waits at the far end, the fare and the wallet after. Paying is
+/// never the Return key; the desk checks the captured ticket again.
+@MainActor
+enum PassageDecision {
+    struct Review: Equatable {
+        let quote: TicketQuote
+        let rows: [DecisionLedger.Row]
+    }
+
+    static func review(_ quote: TicketQuote, harbor: Harbor) -> Review {
+        typealias Row = DecisionLedger.Row
+        let catalog = harbor.catalog
+        let state = harbor.state
         let from = catalog.portName(quote.origin)
         let to = catalog.portName(quote.destination)
-        var lines = ["\(from) → \(to) · \(quote.legs.count) leg\(quote.legs.count == 1 ? "" : "s")",
-                     "Depart \(GameTimeText.stamp(quote.departure)). Arrive \(GameTimeText.stamp(quote.arrival))."]
+        let waiting = quote.departure.elapsedSeconds - state.currentTime.elapsedSeconds
+        let away = quote.arrival.elapsedSeconds - state.currentTime.elapsedSeconds
+        let ships = harbor.player.hangar.filter { $0.berth == quote.destination }
+        var rows = [
+            Row(label: "Depart", value: GameTimeText.stamp(quote.departure),
+                detail: waiting > 0 ? "\(GameTimeText.interval(waiting)) at \(from)" : nil),
+            Row(label: "Arrive", value: GameTimeText.stamp(quote.arrival), detail: "\(GameTimeText.interval(away)) away"),
+            Row(label: "Route", value: "\(from) → \(to) · \(quote.legs.count == 1 ? "Direct" : "\(quote.legs.count) legs")",
+                detail: quote.legs.count > 1 ? "Connections need at least one day to transfer." : nil),
+        ]
         if let id = quote.parkedShip, let ship = harbor.player.ownedShips[id] {
-            lines.append("\(ship.displayName) and its cargo stay at \(from).")
+            rows.append(Row(label: "Your ship", value: ship.displayName, detail: "Stays at \(from) with its cargo and fuel."))
         }
-        if available.isEmpty { lines.append("You have no ship at \(to).") }
-        for event in harbor.state.news(at: quote.destination).prefix(2) {
+        rows.append(Row(label: "At \(to)", value: ships.isEmpty ? "No ship · Arrive on foot" : ships.map(\.displayName).joined(separator: ", "),
+                        detail: ships.isEmpty ? "You have no ship at \(to)." : nil))
+        for event in state.news(at: quote.destination).prefix(2) {
             let timing: String
-            if available.isEmpty, let job = event.openOrders.first(where: { $0.origin == quote.destination && $0.dueAt >= quote.arrival }) {
+            if ships.isEmpty, let job = event.openOrders.first(where: { $0.origin == quote.destination && $0.dueAt >= quote.arrival }) {
                 timing = "\(job.lane.name) due \(GameTimeText.day(job.dueAt))."
             } else {
                 timing = WireAdvisory.comparison(event, port: quote.destination, arrival: quote.arrival)
             }
-            lines.append("\(event.title(at: harbor.state.currentTime)) · \(timing)")
+            rows.append(Row(label: "Wire", value: event.title(at: state.currentTime), detail: timing))
         }
-        lines.append("Balance after fare · \(quote.balance.credits).")
-        return lines.joined(separator: "\n")
+        rows.append(Row(label: quote.standby ? "Standby" : "Fare", value: quote.charge.credits,
+                        detail: quote.standby ? "The port covers \((quote.regularFare - quote.charge).credits) of the \(quote.regularFare.credits) fare." : nil,
+                        tone: .total, id: "starliner.fare"))
+        return Review(quote: quote, rows: rows)
+    }
+
+    /// `current` is what the desk sells now; a ticket it no longer offers
+    /// can't be paid for here.
+    static func dialog(_ review: Review, harbor: Harbor, current: PassengerOptions?,
+                       perform: @escaping @MainActor () -> Void) -> GameDialog {
+        let quote = review.quote
+        let catalog = harbor.catalog
+        let to = catalog.portName(quote.destination)
+        let changed = harbor.port != quote.origin || !(current?.choices.contains(quote) ?? false)
+        var rows = review.rows
+        rows.append(DecisionLedger.wallet(harbor.player.credits, after: harbor.player.credits - quote.charge))
+        let pay = quote.charge == 0 ? "Take standby seat" : "Pay \(quote.charge.credits)"
+        let help = changed ? "The sailing or fare changed. Cancel to review the new ticket."
+            : !quote.affordable ? "You need more credits for this fare."
+            : "Book this seat. Refundable at the gate until the first departure."
+        return GameDialog(quote.standby ? "Take standby to \(to)?" : "Book passage to \(to)?",
+                          department: "Starliner · \(catalog.portName(quote.origin))",
+                          reading: quote.legs.count == 1 ? "Direct" : "\(quote.legs.count) legs",
+                          message: "You travel as a passenger. Refundable until first departure.",
+                          width: 620, identifier: "starliner.confirmation",
+                          actions: [GameDialogAction(pay, id: "starliner.confirm", isEnabled: !changed && quote.affordable,
+                                                     help: help, perform: perform)],
+                          cancel: GameDialogCancel("Cancel", id: "starliner.confirmation.cancel"))
+            .hero {
+                BerthDecisionHero(station: catalog.stations[quote.destination],
+                                  finish: ShipFinish(asset: AssetManifest.starlinerDocked.rawValue, design: .init(), ship: nil),
+                                  caption: "\(catalog.portName(quote.origin))  →  \(to)")
+            }
+            .details {
+                VStack(alignment: .leading, spacing: 12) {
+                    if changed {
+                        DecisionWarning(text: "The sailing or fare changed while you were reviewing. Nothing was charged. Cancel to see the new ticket.")
+                    }
+                    DecisionLedger(rows: rows)
+                    if quote.legs.count > 1 {
+                        ItineraryStrip(ticket: quote, catalog: catalog)
+                    }
+                }
+            }
+    }
+}
+
+/// A console fold for secondary detail, in place of the stock disclosure
+/// triangle. The whole row is the key; the state is spoken and drawn.
+private struct ConsoleDisclosure<Content: View>: View {
+    let title: String
+    let id: String
+    @ViewBuilder let content: () -> Content
+    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.consoleSound) private var console
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                console()
+                expanded.toggle()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .foregroundStyle(PortPalette.keyLight)
+                        .accessibilityHidden(true)
+                    Text(title).font(.callout.bold()).foregroundStyle(PortPalette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 4)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.console)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityIdentifier(id)
+            .help(expanded ? "Hide \(title.lowercased())" : "Show \(title.lowercased())")
+            if expanded {
+                VStack(alignment: .leading, spacing: 0) { content() }
+                    .font(.callout)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduced ? nil : .easeOut(duration: 0.14), value: expanded)
     }
 }
 

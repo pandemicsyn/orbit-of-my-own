@@ -16,9 +16,12 @@ struct ShipPlansButton: View {
     var dock: ShipPlanDock?
     var compact = false
     @State private var presented = false
-    @State private var proposal: ShipPlanFit?
+    /// The fit chosen in the plans and the ship it was chosen for, handed to
+    /// the workshop once the plans have closed.
+    @State private var proposal: (ship: ShipID, fit: ShipPlanFit)?
     @Environment(\.openRefit) private var openRefit
     @Environment(\.consoleSound) private var console
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if hull.design.plan != nil {
@@ -42,24 +45,33 @@ struct ShipPlansButton: View {
             .accessibilityLabel("Inspect \(hull.displayName) ship plans")
             .accessibilityIdentifier("plans.open")
             .help("Compare builds and explore the \(hull.displayName) cutaway")
-            .sheet(isPresented: $presented, onDismiss: handOff) {
-                let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1200, height: 860)
-                plans.frame(width: min(1080, screen.width * 0.91), height: min(760, screen.height * 0.86))
+            // Over the dimmed game, sized by this window. The plans bring
+            // their own header and close key.
+            .gameWorkspace(isPresented: $presented, onDismiss: handOff) {
+                GameWorkspace("\(hull.displayName) ship plans", department: "Ship plans", showsHeader: false,
+                              identifier: "plans.workspace") {
+                    plans
+                        // The host draws this with the window's environment.
+                        .environment(\.consoleSound, console)
+                        .environment(\.dynamicTypeSize, typeSize)
+                }
             }
         }
     }
 
     private var plans: some View {
-        ShipPlans(hull: hull, ship: ship, paint: paint, catalog: catalog, dock: dock, review: { fit in
-            proposal = fit
+        ShipPlans(hull: hull, ship: ship, paint: paint, catalog: catalog, dock: dock, review: { id, fit in
+            // A repeated click asks for the same fit on the same ship.
+            proposal = (id, fit)
             presented = false
         })
     }
 
-    // Let the sheet finish dismissing before replacing its presenting view.
+    // Runs once the plans have closed, for whatever closed them. Only a
+    // fit the captain sent to the workshop opens it.
     private func handOff() {
         defer { proposal = nil }
-        if let ship, let proposal { openRefit?.open(ship.id, proposal) }
+        if let proposal, proposal.ship == ship?.id { openRefit?.open(proposal.ship, proposal.fit) }
     }
 }
 
@@ -92,14 +104,15 @@ struct ShipPlans: View {
     var paint: ShipLivery?
     let catalog: GameCatalog
     var dock: ShipPlanDock?
-    var review: ((ShipPlanFit) -> Void)?
+    /// Open the workshop on this fit for the ship it was drawn for.
+    var review: ((ShipID, ShipPlanFit) -> Void)?
     @State var page: Page = .exterior
     @State var room: ShipDesign.Room?
     @State private var viewing: ShipHullID?
     @State private var drafts: [ShipHullID: ShipPlanFit] = [:]
     @State private var atDock = false
     @State private var comparing = false
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.gameDismiss) private var dismiss
     @Environment(\.consoleSound) private var console
     @Environment(\.dynamicTypeSize) private var type
 
@@ -141,8 +154,12 @@ struct ShipPlans: View {
             .onChange(of: page) { _, _ in room = nil; comparing = false }
         }
         .foregroundStyle(PortPalette.ink)
-        .background(PortPalette.instrument.ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        // The first Escape leaves a room; the next closes the plans.
+        .gameWorkspaceClaimsEscape(room != nil)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape) {
+            if room != nil { console(); room = nil } else { dismiss() }
+        }
     }
 
     private func selectModel(_ id: ShipHullID) {
@@ -188,7 +205,7 @@ struct ShipPlans: View {
                 Spacer(minLength: 2)
                 if compact { close }
             }
-            Selector(choices: Page.allCases, selection: $page) { $0.rawValue }
+            Selector(choices: Page.allCases, selection: $page, key: { "plans.page.\($0)" }) { $0.rawValue }
                 .frame(maxWidth: compact ? .infinity : 486)
             if !compact { close }
         }
@@ -373,7 +390,7 @@ struct ShipPlans: View {
                         Spacer(minLength: 0)
                         if selection != initial { reset }
                     }
-                    Button { console(); review(fit) } label: {
+                    Button { console(); review(owned.id, fit) } label: {
                         Label("Open in refit", systemImage: "wrench.and.screwdriver")
                     }
                     .buttonStyle(StationKeyStyle(primary: true))
