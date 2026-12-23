@@ -118,7 +118,7 @@ final class TradingForecasts {
 
     /// Work to start a plan from this berth. Computed once per revision.
     private(set) lazy var suggestions = PlanSuggestions(
-        loads: FreightDesk(state: state, catalog: catalog, planner: planner, windows: false).singleLoads(),
+        loads: FreightDesk(state: state, catalog: catalog, planner: planner, windows: false).loads(.desk),
         departures: departures, lead: state.firstDispatch(in: catalog))
 
     private var lastBackups: (itinerary: VoyageItinerary, loads: [BackupLoad])?

@@ -215,19 +215,30 @@ public struct FreightDesk: Sendable {
         return Self.distinctBuyers(plans)
     }
 
+    /// The dock's own desk: see `LoadScope.desk`.
+    public func singleLoads() -> [LoadPlan] { loads(.desk) }
+
     /// Leave room in the wallet for the pump first. Smaller holds, more
     /// expensive fuel, and newly acquired lots change the recommendation.
-    public func singleLoads() -> [LoadPlan] { singleLoads(using: jobs) }
-
+    /// The generator behind every `LoadScope`: the Ledger, the planner and
+    /// standing orders ask through `loads(_:using:)`, which names their
+    /// permissions.
     func singleLoads(using jobs: [JobPreview], spot: Bool = true, cabins: Bool = true,
                      includeSingleSeat: Bool = false, reserve: Int = 0) -> [LoadPlan] {
-        guard let origin = state.player.currentStation, let ship = state.player.boardedShip else { return [] }
+        // A negative reserve is no line's terms; refuse it before any sum.
+        guard reserve >= 0, let origin = state.player.currentStation, let ship = state.player.boardedShip else { return [] }
         let goods = catalog.commodities.keys.sorted { $0.rawValue < $1.rawValue }
         var plans: [LoadPlan] = []
         var arrivals: [SpotArrival: MarketState]? = [:]
         var limitsByFuel: [Int: [Int]] = [:]
-        for flight in flights where spot {
-            guard flight.fuelRequired <= ship.fuelCapacity - reserve else { continue }
+        let propellant = catalog.stations[origin]?.services.propellantUnitPrice ?? 0
+        // Spot loads buy propellant. Defensively, only for a reserve and fuel
+        // aboard inside the tank and a burn that needs no less than none, so
+        // the sums below cannot overflow; real quotes always pass the sign
+        // check.
+        let tank = reserve <= ship.fuelCapacity && ship.fuel >= 0 && ship.fuel <= ship.fuelCapacity
+        for flight in flights where spot && tank {
+            guard flight.fuelRequired >= 0, flight.fuelRequired <= ship.fuelCapacity - reserve else { continue }
             let units = max(0, flight.fuelRequired + reserve - ship.fuel)
             // At the same fuel purchase, the wallet and free hold are identical
             // across routes. Each actual load still gets its own flight quote.
@@ -243,15 +254,13 @@ public struct FreightDesk: Sendable {
             for (good, limit) in zip(goods, limits) {
                 var count = limit
                 guard count > 0 else { continue }
+                // The burn keeps the reserve. With a reserve, the wallet must
+                // also cover the goods and the propellant that keeps it.
                 func priced(_ quantity: Int) -> LoadPlan? {
                     guard let plan = try? state.loadPlan(for: flight, buying: [good: quantity], catalog: catalog,
                                                          planner: planner, selling: [good], spotArrivals: &arrivals),
-                          plan.forecast.quote.fuelRequired <= ship.fuelCapacity - reserve else { return nil }
-                    if reserve > 0 {
-                        let fuel = max(0, plan.forecast.quote.fuelRequired + reserve - ship.fuel)
-                        let price = catalog.stations[origin]?.services.propellantUnitPrice ?? 0
-                        guard Int128(fuel) * Int128(price) <= Int128(state.player.credits - plan.cost) else { return nil }
-                    }
+                          let spend = plan.departureSpend(ship: ship, reserve: reserve, propellantPrice: propellant),
+                          reserve == 0 || spend <= Int128(state.player.credits) else { return nil }
                     return plan
                 }
                 var plan = priced(count)
@@ -340,7 +349,7 @@ public struct FreightDesk: Sendable {
     public var recommendations: [LoadPlan] { advice(using: jobs).shortlist() }
 
     public func advice(using jobs: [JobPreview]) -> TradeAdvice {
-        TradeAdvice(singleLoads(using: jobs), ledger: state.ledger)
+        TradeAdvice(loads(.desk, using: jobs), ledger: state.ledger)
     }
 
     private static func distinctBuyers(_ plans: [LoadPlan]) -> [LoadPlan] {
