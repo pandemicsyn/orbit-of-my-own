@@ -485,7 +485,7 @@ struct AgentLinkTests {
         try other.agentLink.change(to: .observer, store: other, path: address)
     }
 
-    @Test func libraryControlsFitTheNativeSheet() async throws {
+    @Test func libraryControlsFitTheLibraryColumn() async throws {
         let store = try open()
         func render(_ body: some View, maximum: CGFloat = 380) {
             let content = body.padding(20).frame(width: 500)

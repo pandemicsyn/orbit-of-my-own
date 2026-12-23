@@ -212,23 +212,24 @@ struct WireView: View {
         .foregroundStyle(PortPalette.ink)
         .tint(PortPalette.brass)
         .accessibilityAction(.escape, close)
-        .sheet(isPresented: $showingLibrary) {
-            WireLibrary(store: store, readCampaign: { id in
-                selected = id
-                channel = .inbox
-                showingLibrary = false
-            }, readProduction: { id in
-                selected = id
-                channel = .yards
-                showingLibrary = false
-            }, readWorks: { id in
-                selected = id
-                channel = .works
-                showingLibrary = false
-            })
+        // The library opens over the dimmed game, not in a Mac sheet, so
+        // its own decisions stack above it and Escape steps back one level.
+        .gameWorkspace(isPresented: $showingLibrary) {
+            GameWorkspace("Wire library", department: "System Wire", showsHeader: false,
+                          identifier: "wire.library.workspace") {
+                WireLibrary(store: store, readCampaign: { read($0, in: .inbox) },
+                            readProduction: { read($0, in: .yards) }, readWorks: { read($0, in: .works) })
+            }
         }
         .selectionSound(selected)
         .sensoryFeedback(.selection, trigger: selected)
+    }
+
+    /// Leave the library for the filing an install just added.
+    private func read(_ id: String, in next: WireChannel) {
+        selected = id
+        channel = next
+        showingLibrary = false
     }
 
     private func masthead(wide: Bool, short: Bool) -> some View {
@@ -549,5 +550,149 @@ private struct WireTicker: View {
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 19)
+    }
+}
+
+// MARK: Wire decisions
+
+/// One line of terms on a Wire decision plate: a label and its value.
+struct WireTerm {
+    let label: String
+    let value: String
+    var tone: Color = PortPalette.ink
+    /// Accessibility identifier of the value.
+    var identifier: String?
+}
+
+/// The terms of a Wire decision, its fine print and any warning, in the
+/// order the captain needs them. Read-only: the plate's keys act.
+struct WireTerms: View {
+    let terms: [WireTerm]
+    var note: String?
+    var warning: String?
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !terms.isEmpty {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 9) {
+                    ForEach(terms.indices, id: \.self) { index in
+                        let term = terms[index]
+                        GridRow {
+                            // Read once, with its value.
+                            InstrumentLabel(term.label).gridColumnAlignment(.leading).accessibilityHidden(true)
+                            Text(term.value)
+                                .foregroundStyle(term.tone)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityLabel("\(term.label): \(term.value)")
+                                .modifier(TermIdentifier(identifier: term.identifier))
+                        }
+                    }
+                }
+                .font(.system(size: 13))
+            }
+            if let note {
+                Text(note)
+                    .font(.system(size: 12))
+                    .foregroundStyle(contrast == .increased ? PortPalette.ink : PortPalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let warning {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true)
+                    Text(warning).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(PortPalette.warning)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay {
+                    ClippedPlate(cut: 5).stroke(PortPalette.warning.opacity(contrast == .increased ? 1 : 0.6), lineWidth: 1)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Warning: \(warning)")
+            }
+        }
+    }
+}
+
+private struct TermIdentifier: ViewModifier {
+    let identifier: String?
+    func body(content: Content) -> some View {
+        if let identifier { content.accessibilityIdentifier(identifier) } else { content }
+    }
+}
+
+/// A band of Wire art across the top of a plate, with the dateline over
+/// its foot. Only art the captain has already seen on the Wire.
+struct WirePlateArt: View {
+    let image: Image
+    let caption: String
+    var height: CGFloat = 112
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Color.clear
+            .frame(height: height)
+            .frame(maxWidth: .infinity)
+            .background {
+                image.resizable().interpolation(.none).scaledToFill()
+                    .frame(height: height).clipped()
+            }
+            .overlay {
+                LinearGradient(colors: [.clear, PortPalette.deepSteel.opacity(contrast == .increased ? 0.97 : 0.88)],
+                               startPoint: .center, endPoint: .bottom)
+            }
+            .overlay(alignment: .bottomLeading) {
+                Text(caption.uppercased())
+                    .font(.system(size: 12, weight: .bold, design: .monospaced)).tracking(1)
+                    .foregroundStyle(PortPalette.keyLight)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .shadow(color: .black.opacity(0.8), radius: 2, y: 1)
+                    .padding(.horizontal, 20).padding(.bottom, 10)
+            }
+            .clipped()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(caption)
+    }
+}
+
+/// The subject of a Wire decision when it has no face: a correspondent's
+/// initials stamped like a letterhead, or the desk's own mark.
+struct WireSeal: View {
+    enum Mark {
+        case initials(String)
+        case symbol(String)
+    }
+
+    let mark: Mark
+    var tone: Color = PortPalette.brass
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Group {
+            switch mark {
+            case .initials(let name):
+                Text(Self.initials(name))
+                    .font(.system(size: 24, weight: .heavy).width(.condensed))
+            case .symbol(let name):
+                Image(systemName: name).font(.system(size: 25, weight: .semibold))
+            }
+        }
+        .foregroundStyle(tone)
+        .frame(width: 66, height: 66)
+        .background {
+            ClippedPlate(cut: 7).fill(LinearGradient(colors: [PortPalette.keyTop, PortPalette.keyBase],
+                                                     startPoint: .top, endPoint: .bottom))
+        }
+        .overlay { ClippedPlate(cut: 7).stroke(tone.opacity(contrast == .increased ? 1 : 0.55), lineWidth: 1) }
+        .overlay { ClippedPlate(cut: 5).stroke(tone.opacity(0.22), lineWidth: 1).padding(4) }
+        .accessibilityHidden(true)
+    }
+
+    static func initials(_ name: String) -> String {
+        let words = name.split(whereSeparator: { $0 == " " || $0 == "-" }).filter { $0.first?.isLetter == true }
+        return String(words.prefix(2).compactMap(\.first)).uppercased()
     }
 }

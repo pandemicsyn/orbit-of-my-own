@@ -95,6 +95,45 @@ private struct Nested: View {
     }
 }
 
+/// A career that can save, so the Wire desk can commit.
+private final class WireLedger: GameSaveRepository, @unchecked Sendable {
+    var checkpoint: SaveEnvelope?
+    func load() throws -> SaveLoadResult { checkpoint.map { .loaded($0) } ?? .missing }
+    func archiveRejectedSave() throws {}
+    func save(_ envelope: SaveEnvelope) throws { checkpoint = envelope }
+}
+
+/// What the Wire test scenes record.
+@MainActor @Observable
+private final class WireDesk {
+    var events: [String] = []
+    var question: WireDeskQuestion?
+    var decline: CampaignDeclineRequest?
+    var pass: String?
+}
+
+/// The Wire library as the game opens it: a workspace with its own
+/// masthead, and a desk decision that may stack above it.
+private struct LibraryScene: View {
+    let store: GameStore
+    let desk: WireDesk
+    var page = WireLibrary.Page.commissions
+    @State private var open = true
+
+    var body: some View {
+        Color(red: 0.03, green: 0.05, blue: 0.07)
+            .gameWorkspace(isPresented: $open, onDismiss: { desk.events.append("library closed") }) {
+                GameWorkspace("Wire library", department: "System Wire", showsHeader: false,
+                              identifier: "wire.library.workspace") {
+                    WireLibrary(store: store, page: page)
+                        .gameDialog(item: Binding(get: { desk.question }, set: { desk.question = $0 })) { question in
+                            WireDeskDecision.dialog(question, store: store) { desk.events.append("answer \($0 ?? "saved")") }
+                        }
+                }
+            }
+    }
+}
+
 /// One window at a time: the tests send real clicks and keys by position.
 @MainActor @Suite(.serialized)
 struct GameDialogTests {
@@ -543,5 +582,264 @@ struct GameDialogTests {
         #expect(log.events.isEmpty && log.item == 3, "Return never spends")
         press(.escape, in: window)
         #expect(log.events == ["kept"] && log.item == nil)
+    }
+    // MARK: System Wire
+
+    private func wireCareer(_ source: GameScenario = GameContent.newCareer) throws -> GameStore {
+        var scenario = source
+        scenario.initialState = try SpaceTraderTests().firstWire(in: scenario).state
+        let store = GameStore(scenario: scenario, repository: WireLedger(), clock: StillClock(),
+                              gameSecondsPerRealSecond: 0, uptime: { 1_000 })
+        try #require(store.canSave && store.state.world != nil)
+        return store
+    }
+
+    /// A window over the game at the interface scale it would use.
+    private func scaled(_ content: some View, size: CGSize) -> some View {
+        let factor = InterfaceScale.automatic.factor(in: size)
+        return content
+            .frame(width: size.width / factor, height: size.height / factor)
+            .gameDialogHost()
+            .scaleEffect(factor)
+            .frame(width: size.width, height: size.height)
+    }
+
+    private func snapshot(_ host: NSView, _ name: String) throws {
+        guard let folder = ProcessInfo.processInfo.environment["GAME_DIALOG_SNAPSHOTS"],
+              let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(folder, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent(name + ".png"))
+    }
+
+    nonisolated private static let sizes = [CGSize(width: 1_140, height: 780), CGSize(width: 2_560, height: 1_440),
+                                CGSize(width: 820, height: 600), CGSize(width: 1_440, height: 560)]
+
+    /// The library is a workspace: its decisions stack above it, Escape
+    /// leaves the decision for the same page first, and Return never
+    /// prepays. Only the second Escape closes the library.
+    @Test(arguments: sizes)
+    func theLibraryKeepsItsPageUnderADeskDecision(_ size: CGSize) throws {
+        let store = try wireCareer()
+        let desk = WireDesk()
+        let credits = store.state.player.credits
+        let (window, host) = window(scaled(LibraryScene(store: store, desk: desk), size: size), size: size)
+        defer { window.close() }
+        try snapshot(host, "library-\(Int(size.width))x\(Int(size.height))")
+        desk.question = .startSeries(WireMandate())
+        settle(host)
+        try snapshot(host, "library-start-\(Int(size.width))x\(Int(size.height))")
+        press(.enter, in: window)
+        #expect(desk.question != nil && desk.events.isEmpty, "Return never prepays")
+        #expect(store.state.player.credits == credits && store.state.ongoingMaster == nil)
+        press(.escape, in: window)
+        #expect(desk.question == nil)
+        #expect(desk.events.isEmpty, "Escape left the decision, not the library")
+        #expect(store.state.player.credits == credits && store.state.ongoingMaster == nil)
+        press(.escape, in: window)
+        #expect(desk.events == ["library closed"])
+        press(.escape, in: window)
+        #expect(desk.events == ["library closed"], "A closed library answers nothing")
+    }
+
+    /// Every page renders from a saved career; before the first delivery
+    /// the desk is locked and preview-only, and Escape still closes the
+    /// library without committing anything.
+    @Test func theLibraryRendersEachPageAndClosesFromTheLockedDesk() throws {
+        let store = try wireCareer()
+        let size = CGSize(width: 1_440, height: 900)
+        for page in WireLibrary.Page.allCases {
+            let (window, host) = window(scaled(LibraryScene(store: store, desk: WireDesk(), page: page), size: size), size: size)
+            defer { window.close() }
+            try snapshot(host, "library-\(page.rawValue)")
+            #expect(store.canSave, "A saved career isn't preview-only")
+        }
+        // Before the first delivery the desk is locked, in words.
+        let fresh = try career()
+        #expect(fresh.state.world == nil && !fresh.canSave)
+        let locked = WireDesk()
+        let before = fresh.state
+        let (window, host) = window(scaled(LibraryScene(store: fresh, desk: locked), size: CGSize(width: 1_140, height: 780)),
+                                    size: CGSize(width: 1_140, height: 780))
+        defer { window.close() }
+        try snapshot(host, "library-locked")
+        press(.enter, in: window)
+        #expect(locked.events.isEmpty && fresh.state == before, "Return on the locked desk does nothing")
+        press(.escape, in: window)
+        #expect(locked.events == ["library closed"] && fresh.state == before)
+    }
+
+    /// The real keys: Ongoing Game Master, then Start series. The desk's own
+    /// plate opens above the library; Return never prepays; Escape returns
+    /// to the same page with the series still selected, so the same key
+    /// asks again and the plate's own Prepay key charges exactly once.
+    @Test func theDesksOwnKeyAsksAboveTheLibraryAndEscapeStepsBack() throws {
+        let store = try wireCareer()
+        let desk = WireDesk()
+        let credits = store.state.player.credits
+        let size = CGSize(width: 1_440, height: 900)
+        let (window, host) = window(scaled(LibraryScene(store: store, desk: desk), size: size), size: size)
+        defer { window.close() }
+        // The real keys, by position in this 1,440 × 900 window, measured from
+        // its GAME_DIALOG_SNAPSHOTS renders; remeasure if the desk layout moves.
+        click(758, 228, in: window)               // Ongoing Game Master
+        try snapshot(host, "library-series")
+        click(569, 570, in: window)               // Start series · 36 cr…
+        try snapshot(host, "library-desk-start")
+        press(.enter, in: window)
+        #expect(store.state.player.credits == credits && store.state.ongoingMaster == nil, "Return never prepays")
+        press(.escape, in: window)
+        #expect(desk.events.isEmpty, "The first Escape answered the desk's own plate, not the library")
+        #expect(store.state.player.credits == credits && store.state.ongoingMaster == nil)
+        try snapshot(host, "library-series-after")
+        // Same page, series still chosen: the same key asks again, and
+        // the plate's Prepay key is what charges.
+        click(569, 570, in: window)               // Start series · 36 cr…
+        click(956, 604, in: window)               // Prepay 36 cr, on the plate
+        #expect(store.state.player.credits == credits - 36, "Prepaid once, from the plate")
+        #expect(store.state.ongoingMaster?.remaining == 6)
+        #expect(desk.events.isEmpty, "The library stayed open")
+        try snapshot(host, "library-series-started")
+        press(.escape, in: window)
+        #expect(desk.events == ["library closed"])
+        #expect(store.state.player.credits == credits - 36)
+    }
+
+    /// Prepaying uses the terms on the plate. A repeated key can't open a
+    /// second agreement or charge twice; stopping refunds once.
+    @Test func gameMasterDecisionsActOnlyOnWhatWasShown() throws {
+        let store = try wireCareer()
+        var terms = WireMandate()
+        terms.count = 4
+        terms.intensity = .light
+        let credits = store.state.player.credits
+        let start = WireDeskDecision.dialog(.startSeries(terms), store: store) { _ in }
+        #expect(start.identifier == "master.start.plate" && start.title == "Start a standing agreement?")
+        #expect(start.actions.map(\.id) == ["master.start.confirm"] && start.actions.map(\.role) == [.standard],
+                "Prepaying never answers Return")
+        #expect(start.actions.first?.title == "Prepay 12 cr")
+        #expect(start.cancel.id == "master.start.cancel")
+        #expect(WireDeskDecision.answer(.startSeries(terms), store: store) == nil)
+        #expect(store.state.player.credits == credits - 12)
+        let grant = try #require(store.state.ongoingMaster)
+        #expect(grant.terms == terms)
+        #expect(WireDeskDecision.answer(.startSeries(terms), store: store) == "The Wire already has a booking. Nothing was charged.")
+        #expect(store.state.player.credits == credits - 12 && store.state.wireAgreements.count == 1)
+
+        let stop = WireDeskDecision.dialog(.stopSeries(grant.id), store: store) { _ in }
+        #expect(stop.actions.map(\.role) == [.destructive] && stop.cancel.title == "Keep running")
+        #expect(WireDeskDecision.answer(.stopSeries(grant.id + 1), store: store) == "This agreement has already ended. Nothing changed.")
+        #expect(store.state.ongoingMaster != nil, "A different agreement number stops nothing")
+        #expect(WireDeskDecision.answer(.stopSeries(grant.id), store: store) == nil)
+        #expect(store.state.player.credits == credits && store.agentLink.access == .off)
+        #expect(WireDeskDecision.answer(.stopSeries(grant.id), store: store) == "This agreement has already ended. Nothing changed.")
+        #expect(store.state.player.credits == credits, "No second refund")
+        #expect(WireDeskDecision.answer(.withdrawIssue("missing"), store: store) != nil)
+        #expect(WireDeskDecision.answer(.cancelCommission("missing"), store: store) != nil)
+        for gone in [WireDeskQuestion.cancelCommission("missing"), .stopSeries(grant.id), .withdrawIssue("missing")] {
+            let stale = WireDeskDecision.dialog(gone, store: store) { _ in }
+            #expect(stale.identifier == "wire.desk.stale" && stale.tone == .refusal && stale.actions.isEmpty,
+                    "A plate for something already gone offers only the way back")
+        }
+    }
+
+    private func supplierCareer() throws -> GameStore {
+        let store = try wireCareer(GameContent.coreLoop)
+        try store.installContent(Data("""
+            {"namespace":"pilot.hatches","schemaVersion":1,"revision":1,"title":"Inspection","stories":[{
+              "id":"hatches","slot":"scrap","scope":"System","headline":"Ports adopt a shared airlock standard",
+              "report":"Ports are buying test rigs.","update":"The inspections have begun.","resolution":"The locks passed.",
+              "supplyProgram":"ceres.airlocks","leadDays":120,"durationDays":450,"recoveryDays":120,"impacts":[
+                {"station":"station.ceres-mining-one","commodity":"commodity.machinery","demandMilliPerDay":95,"delayDays":25},
+                {"station":"station.ceres-mining-one","commodity":"commodity.water","supplyMilliPerDay":50},
+                {"station":"station.earth-luna-gateway","commodity":"commodity.machinery","demandMilliPerDay":80}
+              ]}]}
+            """.utf8))
+        for _ in 0..<20 where !store.state.needsSupplyReview {
+            let next = try #require(store.state.world?.nextAnnouncement)
+            try #require(store.send(.advanceTime(to: next)).wasAccepted)
+        }
+        try #require(store.send(.reviewSupply).wasAccepted)
+        return store
+    }
+
+    @Test(arguments: sizes)
+    func passingOnASupplierShowsBothRoutesAndEscapeChangesNothing(_ size: CGSize) throws {
+        let store = try supplierCareer()
+        let entry = try #require(store.state.supplyDecisions.first)
+        let desk = WireDesk()
+        desk.pass = entry.id
+        let scene = scaled(Color.black.gameDialog(item: Binding(get: { desk.pass }, set: { desk.pass = $0 })) { id in
+            SupplierPass.dialog(store: store, id: id) { desk.events.append("answer \($0 ?? "saved")") }
+        }, size: size)
+        let (window, host) = window(scene, size: size)
+        defer { window.close() }
+        try snapshot(host, "supplier-\(Int(size.width))x\(Int(size.height))")
+        press(.enter, in: window)
+        #expect(desk.pass == entry.id && desk.events.isEmpty, "Return never awards the license")
+        press(.escape, in: window)
+        #expect(desk.pass == nil && desk.events.isEmpty)
+        #expect(store.state.supplyDecisions.first == entry, "Escape left the tender open")
+    }
+
+    @Test func passingAwardsOnceAndOnlyTheOpenTender() throws {
+        let store = try supplierCareer()
+        let entry = try #require(store.state.supplyDecisions.first)
+        var reports: [String?] = []
+        let dialog = SupplierPass.dialog(store: store, id: entry.id) { reports.append($0) }
+        let rival = store.catalog.portName(entry.program.alternate.origin)
+        #expect(dialog.title == "Award the contract to \(rival)?")
+        #expect(dialog.message == "This closes the qualification job. Only \(entry.program.alternate.name) will become a standing route.")
+        #expect(dialog.identifier == "wire.supplier.pass.plate" && dialog.cancel.id == "wire.supplier.pass.keep")
+        #expect(dialog.actions.map(\.id) == ["wire.supplier.pass.confirm"] && dialog.actions.map(\.role) == [.destructive])
+        #expect(SupplierPass.answer(store: store, id: "ceres.other") != nil)
+        #expect(store.state.supplyDecisions.first?.award == nil, "A different license awards nothing")
+        dialog.actions[0].perform()
+        #expect(reports == [nil])
+        #expect(store.state.supplyDecisions.first?.award?.reason == .declined)
+        let awarded = store.state
+        dialog.actions[0].perform()
+        #expect(reports.last == "This license was already awarded. Nothing changed.")
+        #expect(store.state == awarded, "A repeated key changes nothing")
+        let stale = SupplierPass.dialog(store: store, id: entry.id) { _ in }
+        #expect(stale.identifier == "wire.supplier.pass.stale" && stale.tone == .refusal && stale.actions.isEmpty)
+    }
+
+    @Test(arguments: [CGSize(width: 1_140, height: 780), CGSize(width: 2_560, height: 1_440), CGSize(width: 820, height: 600)])
+    func decliningADispatchClosesOnlyThatLetter(_ size: CGSize) throws {
+        let store = try wireCareer(GameContent.coreLoop)
+        try store.installContent(GameContent.familyBusiness())
+        let run = try #require(store.state.correspondence.first)
+        let visit = try #require(run.active)
+        let ask = CampaignDeclineRequest(run: run.id, step: visit.id)
+        let desk = WireDesk()
+        desk.decline = ask
+        let before = store.state
+        let scene = scaled(Color.black.gameDialog(item: Binding(get: { desk.decline }, set: { desk.decline = $0 })) { ask in
+            CampaignDecline.dialog(store: store, ask: ask) { desk.events.append("answer \($0 ?? "saved")") }
+        }, size: size)
+        let (window, host) = window(scene, size: size)
+        defer { window.close() }
+        try snapshot(host, "decline-\(Int(size.width))x\(Int(size.height))")
+        press(.enter, in: window)
+        #expect(desk.decline == ask && desk.events.isEmpty, "Return never declines")
+        press(.escape, in: window)
+        #expect(desk.decline == nil && store.state == before, "Escape kept the dispatch")
+
+        var reports: [String?] = []
+        let dialog = CampaignDecline.dialog(store: store, ask: ask) { reports.append($0) }
+        #expect(dialog.title == "Decline this dispatch?" && dialog.identifier == "wire.campaign.decline.plate")
+        #expect(dialog.actions.map(\.role) == [.destructive] && dialog.cancel.title == "Keep the dispatch")
+        #expect(CampaignDecline.answer(store: store, ask: CampaignDeclineRequest(run: run.id, step: "elsewhere")) != nil)
+        #expect(store.state == before, "Another letter's step declines nothing")
+        dialog.actions[0].perform()
+        #expect(reports == [nil])
+        #expect(store.state.correspondence.first?.active == nil)
+        let answered = store.state
+        dialog.actions[0].perform()
+        #expect(reports.last == "This dispatch is no longer open. Nothing was declined.")
+        #expect(store.state == answered)
+        #expect(CampaignDecline.dialog(store: store, ask: ask) { _ in }.identifier == "wire.campaign.decline.stale")
     }
 }
