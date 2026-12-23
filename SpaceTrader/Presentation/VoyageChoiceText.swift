@@ -34,22 +34,23 @@ enum VoyageChoiceText {
         case .useNewTerms:
             return "Use the new terms"
         case .adoptSuggestion:
+            // Only the plan changes: the burn and a planned sale, never a
+            // departure or a sale now.
             let sale: String = switch choice.request.sale {
             case nil: ""
-            case .keep?: " and keep the cargo"
-            case .sell?: " and sell all free cargo"
+            case .keep?: " · keep the cargo"
+            case .sell?: " · sale of all free cargo"
             case .sellUnits(let units)?:
-                " and sell " + units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
+                " · sale of " + units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
             }
-            let moves = choice.current.destination.map { $0 != choice.target } ?? false
-            return (moves ? "Fly to \(target) on " : "Fly ") + "\(choice.request.burn.rawValue.capitalized)\(sale)"
+            return "Plan \(target) on \(choice.request.burn.rawValue.capitalized)\(sale)"
         case .adoptBurn:
-            return "Add it and fly \(choice.request.burn.rawValue.capitalized) instead of \(choice.current.burn.rawValue.capitalized)"
+            return "Add it on \(choice.request.burn.rawValue.capitalized), not \(choice.current.burn.rawValue.capitalized)"
         case .stopFirst:
             let carried = choice.current.firstLegJobs.contains { $0.destination != choice.target }
             return "Stop at \(target) first, then \(next)" + (carried ? " · freight still signs here" : "")
         case .stopAfter: return "Continue to \(target) after \(choice.current.ports.last.map { catalog.portName($0) } ?? next)"
-        case .flyFirst: return "Fly to \(target) first"
+        case .flyFirst: return "Plan \(target) as the next stop"
         case .continueHere: return "Keep the later stops from here"
         }
     }
@@ -384,7 +385,8 @@ struct VoyageChoiceBrief: Equatable {
     let unoffered: [String]
     let keep: String
     let keepID: String
-    /// What stays whichever key is pressed.
+    /// What stays whichever key is pressed, that no key departs, and when
+    /// a planned sale really sells.
     let closing: String
     let refusal: Bool
 }
@@ -410,8 +412,17 @@ extension VoyageChoiceText {
         }
     }
 
-    /// The header reading: a plan question only proposes.
-    static let planReading = "Plan · signs at departure"
+    /// The header reading: a plan question only edits the plan.
+    static let planReading = "Plan edit · signs at departure"
+
+    /// Said on every plan question: no key departs.
+    static let editsOnly = "Only the plan changes; the ship stays docked."
+
+    /// Said when a route on the plate plans a sale: when it really sells.
+    static let saleRuns = "A planned sale runs only on approved orders, at its minimum or better; flown by hand, you sell."
+
+    /// A route that sells at any stop.
+    static func plansSale(_ route: RouteSketch) -> Bool { route.stops.contains { $0.stop.minimumSpotProceeds != nil } }
 
     /// The request in one line, from its typed parts.
     static func request(_ choice: VoyageChoice, _ catalog: GameCatalog) -> String? {
@@ -427,13 +438,13 @@ extension VoyageChoiceText {
             parts.append("Buy \(buy.quantity) × \(catalog.good(buy.commodity).lowercased()) at \(catalog.portName(choice.port))")
         }
         switch request.sale {
-        case .sell?: parts.append("Sell all free cargo at \(catalog.portName(choice.target))")
+        case .sell?: parts.append("Sale of all free cargo at \(catalog.portName(choice.target))")
         case .sellUnits(let units)?:
-            parts.append("Sell " + units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
+            parts.append("Sale of " + units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
                          + " at \(catalog.portName(choice.target))")
         case .keep?, nil: break
         }
-        if parts.isEmpty { parts.append("Fly to \(catalog.portName(choice.target)) on \(request.burn.rawValue.capitalized)") }
+        if parts.isEmpty { parts.append("\(catalog.portName(choice.target)) on \(request.burn.rawValue.capitalized)") }
         guard choice.kind != .refused else { return parts.joined(separator: "\n") }
         return parts.joined(separator: "\n") + (request.cabin != nil || request.job != nil ? " · not signed until departure" : "")
     }
@@ -457,7 +468,8 @@ extension VoyageChoiceText {
         // Lines the sale-only cases put on one option or another.
         var extra: [VoyageChoice.Option: (drops: [String], changes: [String])] = [:]
         var unoffered: [String] = []
-        var closing: String?
+        // A swap only moves a sale: its closing is when a planned sale runs.
+        var swap = false
         let sale = saleOnly(choice)
         if let sale, let stop = plan.first, let floor = stop.minimumSpotProceeds {
             let old = catalog.portName(stop.port), new = catalog.portName(choice.target)
@@ -495,7 +507,7 @@ extension VoyageChoiceText {
                 let sets = newFloor.map { $0 > 0 ? "Sets the \(new) minimum to \($0.credits)." : "Plans a sale at \(new) with no minimum." }
                     ?? "Plans no sale at \(new)."
                 extra[.replace] = ([saleName] + others, [sets])
-                closing = "Nothing is sold now."
+                swap = true
             case .addFirst:
                 let afterOffered: Bool = if case .plan? = choice.outcome(.stopAfter) { true } else { false }
                 if let cabin = choice.request.cabin {
@@ -563,9 +575,11 @@ extension VoyageChoiceText {
                 unoffered.append(unavailableName(option, choice, catalog) + " isn’t offered. " + why)
             }
         }
-        let close = closing ?? (signedLate
+        let sells = plansSale(now) || options.contains { plansSale($0.route) }
+        let base: String? = swap && sells ? nil : signedLate
             ? "Signed freight stays signed aboard whichever you choose; only a late arrival forfeits its pay."
-            : "Cargo aboard and signed freight stay as they are.")
+            : "Cargo aboard and signed freight stay as they are."
+        let close = ([base, editsOnly].compactMap { $0 } + (sells ? [saleRuns] : [])).joined(separator: " ")
         return VoyageChoiceBrief(title: title(choice, catalog), department: department, lead: lead,
                                  request: request(choice, catalog), now: now, options: options, unoffered: unoffered,
                                  keep: keep, keepID: "plan.choice.keep", closing: close, refusal: false)
@@ -654,7 +668,9 @@ extension VoyageChoiceText {
         case .buys(let buy, let port):
             return "Buys \(buy.quantity) × \(catalog.good(buy.item).lowercased()) at \(catalog.portName(port))"
         case .sells(let stop):
-            return "Sells \(stop.saleGoods(catalog)) on arrival"
+            // Planned, not sold: the floor it must clear, if any.
+            let floor = stop.minimumSpotProceeds ?? 0
+            return "Planned sale · \(stop.saleGoods(catalog)) · " + (floor > 0 ? "at least \(floor.credits)" : "no minimum")
         }
     }
 
@@ -667,6 +683,7 @@ extension VoyageChoiceText {
     static func help(_ option: VoyageChoiceBrief.Option, _ catalog: GameCatalog) -> String {
         let route = option.route.stops.isEmpty ? "Clears the route." : "Plans " + Self.route(option.route, catalog) + "."
         let loss = option.drops.isEmpty ? "" : " Drops \(option.drops.count == 1 ? "1 item" : "\(option.drops.count) items")."
-        return route + loss + " Nothing signs, boards or is bought until each leg departs."
+        let sale = plansSale(option.route) ? " " + saleRuns : ""
+        return route + loss + " Nothing signs, boards or is bought until each leg departs." + sale
     }
 }
