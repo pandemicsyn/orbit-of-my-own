@@ -1962,7 +1962,8 @@ struct FlightResizeTests {
         let gate = try #require(store.state.passengerOffers(catalog: store.catalog).first { $0.id == mars })
         let nell = try #require(gate.parties.first { $0.lead.name == "Nell Ward" })
         var request = PlannerIntent(destination: mars)
-        request.cabin = try #require(gate.reserving([nell.id]))
+        let cabin: CabinReservation = try #require(gate.reserving([nell.id]))
+        request.cabin = cabin
         let choice = try #require(store.proposeVoyage(request))
         #expect(store.resolveVoyage(choice, .stopFirst) == .done)
         try #require(store.voyageDraft?.ports == [mars, vesta])
