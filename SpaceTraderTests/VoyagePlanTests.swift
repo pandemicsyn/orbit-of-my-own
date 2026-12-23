@@ -2989,6 +2989,24 @@ extension VoyagePlanTests {
         #expect(StopCopy.bonusWindows(shared, eta: nil).count == 1)
     }
 
+    /// A stop held or flagged on its own limits keeps a projection, but it
+    /// won't fly as quoted, so nothing reads as paid there: the rail, the
+    /// Cabin and the Flight details follow the engine's own flies rule.
+    @Test func aStopHeldOnItsLimitsShowsNoPay() throws {
+        let store = try career()
+        let review = try limitedStop(store)
+        let key = review.draft.stops[0].key
+        _ = store.editVoyage(from: review.draft) { try $0.update(key) { $0.maximumSpend = 1 } }
+        let held = try #require(store.voyageReview())
+        let stop = try #require(held.quote.stops.first)
+        let leg = try #require(store.forecasts.firstLeg(of: held.draft.itinerary))
+        try #require(!stop.onlySaleFloorFails && (stop.issue != nil || stop.waitsOnLimits || stop.projection == nil),
+                     "a 1 cr cap holds or flags the stop: \(String(describing: stop.issue)) waits \(stop.waitsOnLimits)")
+        #expect(!StopCopy.priced(stop) && !leg.flies)
+        let landing = StopCopy.Landing(at: try #require(leg.arrival ?? stop.arrival), quoted: true)
+        #expect(StopCopy.quotedFares(leg, landing: landing) == nil)
+    }
+
     /// Nell on the dot: the bonus still pays and the price says where the
     /// rest came from. Past her connection the fare is returned: late.
     @Test func aPassengerBonusOnTheDotPaysAndAMissedConnectionIsLate() throws {
