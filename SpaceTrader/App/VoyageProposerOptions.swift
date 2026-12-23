@@ -102,9 +102,8 @@ extension VoyageProposer {
     /// The new port is added after the last stop. A party or direct-only
     /// job for it can't board or sign here for a later leg.
     private func stopAfter(_ request: PlannerIntent, _ target: StationID, _ plan: VoyageDraft) -> VoyageChoice.Outcome {
-        let last = plan.ports.last.map { catalog.portName($0) } ?? catalog.portName(port)
         if let cabin = request.cabin {
-            return .unavailable("\(cabin.partyLabel) boards at \(catalog.portName(cabin.origin)). After \(last) the ship leaves from \(last), so the party couldn’t board.")
+            return .unavailable("\(cabin.partyLabel) must fly directly from \(catalog.portName(cabin.origin)) to \(catalog.portName(cabin.destination)).")
         }
         if let job = request.job, let issue = state.throughFreightIssue(job, catalog: catalog) {
             return .unavailable("\(job.lane.name) can’t wait for a later leg. \(issue.message)")

@@ -638,7 +638,7 @@ struct AddOwedBack: Equatable {
             .emblem { WorldBadge(port: owed.first ?? from.origin, catalog: catalog, size: 56).frame(width: 64, height: 64) }
             .details {
                 VStack(alignment: .leading, spacing: 10) {
-                    RouteCard(title: "Now · keep the plan", subtitle: "Planned, not signed or bought", route: now, against: nil,
+                    RouteCard(title: "Now · keep the plan", subtitle: "Current itinerary", route: now, against: nil,
                               role: nil, catalog: catalog)
                     RouteCard(title: "Add them back", subtitle: nil, route: after, against: now,
                               role: drops.isEmpty ? .standard : .destructive, catalog: catalog, drops: drops, changes: retimed,
@@ -687,7 +687,7 @@ struct DetourQuestion: Equatable {
                     ForEach(Array(detour.signed.enumerated()), id: \.offset) { _, owed in
                         PlateLine(.signed, "Signed for \(catalog.portName(owed.port)) and still owed there: \(OwedText.lots(owed.lots, catalog: catalog)).")
                     }
-                    RouteCard(title: "Now · keep the plan", subtitle: "Planned, not signed or bought", route: now, against: nil,
+                    RouteCard(title: "Now · keep the plan", subtitle: "Current itinerary", route: now, against: nil,
                               role: nil, catalog: catalog)
                     if let next = detour.detour {
                         RouteCard(title: detour.keepLabel, subtitle: nil,

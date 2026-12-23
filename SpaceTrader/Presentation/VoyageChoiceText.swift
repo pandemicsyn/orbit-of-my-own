@@ -648,7 +648,7 @@ extension VoyageChoiceText {
         case .leaves(let cabin):
             return "\(cabin.partyLabel) leaves · \(cabin.fare.credits) fare"
         case .delivers(let job):
-            return "\(job.quantity) × \(catalog.good(job.commodity).lowercased()) delivered · \(job.lane.name)"
+            return "Deliver \(job.quantity) × \(catalog.good(job.commodity).lowercased()) · \(job.lane.name)"
         case .rides(let job):
             return "\(job.quantity) × \(catalog.good(job.commodity).lowercased()) rides through to \(catalog.portName(job.destination))"
         case .buys(let buy, let port):

@@ -17,7 +17,7 @@ extension View {
 /// the boarded hull, where it is and the signed freight aboard. Captured
 /// when the question is asked and checked again just before an answer is
 /// applied, so an answer never lands on another captain's, hull's or
-/// berth's state. The plan itself is checked by its revision when saved.
+/// berth's state. The plan itself, and its revision, are checked when saved.
 struct PlanWitness: Equatable {
     /// The career: its captain's license, when it was issued, its world.
     let captain: CaptainLicense?
@@ -54,7 +54,7 @@ struct PlanWitness: Equatable {
 }
 
 /// Answering a plan question: the witness first, then the store's own
-/// checks of ship, port, orders, board and plan revision. Nothing is
+/// checks of ship, port, orders, board, plan and revision. Nothing is
 /// saved unless every check holds.
 enum PlanAnswer {
     @MainActor static func apply(_ asked: VoyageChoice, _ option: VoyageChoice.Option, witness: PlanWitness?,
@@ -137,7 +137,10 @@ enum VoyageChoicePlate {
                               cancel: GameDialogCancel(brief.keep, id: brief.keepID))
         }
         let actions = brief.options.map { option in
-            GameDialogAction(option.label, id: option.id, role: option.role, help: VoyageChoiceText.help(option, catalog)) {
+            // A stale plate's keys never plan what they name: say what they do.
+            GameDialogAction(option.label, id: option.id, role: option.role,
+                             help: moved ? "The plan, hold or berth changed since this was asked. This asks again, or changes nothing."
+                                : VoyageChoiceText.help(option, catalog)) {
                 answer(option.option)
             }
         }
@@ -162,6 +165,8 @@ extension VoyageChoicePlate {
     static func moved(_ choice: VoyageChoice, store: GameStore, witness: PlanWitness?) -> Bool {
         store.state.player.activeShip != choice.ship
             || (store.state.voyagePlan(for: choice.ship)?.revision ?? 0) != choice.current.revision
+            || (store.state.voyagePlan(for: choice.ship)?.itinerary ?? VoyageItinerary(origin: choice.current.origin))
+                != choice.current.itinerary
             || (store.state.player.ownedShips[choice.ship]?.freeCargo ?? [:]) != choice.held
             || (witness.map { $0 != PlanWitness(store) } ?? false)
     }
@@ -180,7 +185,7 @@ private struct VoyageChoiceDetails: View {
         VStack(alignment: .leading, spacing: 9) {
             if moved { PlanMovedBanner() }
             AboardReadout(held: held, signed: signed, catalog: catalog)
-            RouteCard(title: "Now · " + brief.keep, subtitle: "Planned, not signed or bought", route: brief.now,
+            RouteCard(title: "Now · " + brief.keep, subtitle: "Current itinerary", route: brief.now,
                       against: nil, role: nil, catalog: catalog)
                 .accessibilityIdentifier("plan.choice.now")
             ForEach(brief.options) { option in
@@ -199,7 +204,7 @@ private struct VoyageChoiceDetails: View {
 
 /// The live plan or hull changed while the plate was open.
 struct PlanMovedBanner: View {
-    var text = "The plan, hold or berth changed since this was asked, here or in another window. Any choice checks again first; nothing is applied to the newer state."
+    var text = "The plan, hold or berth changed since this was asked, here or in another window. No answer here applies to it: a key asks again or changes nothing."
 
     var body: some View {
         PlateLine(.signed, text)

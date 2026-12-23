@@ -436,7 +436,7 @@ struct StopWorkChange: Equatable {
             .details {
                 VStack(alignment: .leading, spacing: 10) {
                     PlateField("Work") { Text(Self.subject(plan, catalog)).foregroundStyle(PortPalette.ink) }
-                    RouteCard(title: "Now · keep the plan as it is", subtitle: "Planned, not signed or bought", route: now,
+                    RouteCard(title: "Now · keep the plan as it is", subtitle: "Current itinerary", route: now,
                               against: nil, role: nil, catalog: catalog)
                     RouteCard(title: "Add it and make these changes", subtitle: nil, route: after, against: now, role: .destructive,
                               catalog: catalog, drops: drops, changes: names)

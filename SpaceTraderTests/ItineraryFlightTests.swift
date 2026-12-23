@@ -793,7 +793,7 @@ struct PlanDialogTests {
         // The plan now: Ceres → Vesta with the water job, nothing signed.
         #expect(VoyageChoiceText.route(brief.now, catalog) == "Ceres → Vesta")
         #expect(brief.now.facts(at: 0) == [.delivers(job)])
-        #expect(VoyageChoiceText.fact(.delivers(job), catalog) == "6 × water delivered · Gauge House · Cooling loop")
+        #expect(VoyageChoiceText.fact(.delivers(job), catalog) == "Deliver 6 × water · Gauge House · Cooling loop")
         #expect(choice.held[water] == 6 && store.state.consignments.isEmpty, "Two held and four loaded; none signed")
 
         #expect(brief.options.map(\.id) == ["plan.choice.stopFirst", "plan.choice.replace"])
@@ -817,7 +817,7 @@ struct PlanDialogTests {
         #expect(replace.drops == ["Gauge House · Cooling loop (6 × water, signs at Ceres for Vesta)"])
         #expect(replace.keeps.isEmpty && replace.route.facts(at: 0) == [.leaves(nell)])
         // After isn't offered, and why.
-        #expect(brief.unoffered == ["Continuing to Mars afterwards isn’t offered. Nell Ward boards at Ceres. After Vesta the ship leaves from Vesta, so the party couldn’t board."])
+        #expect(brief.unoffered == ["Continuing to Mars afterwards isn’t offered. Nell Ward must fly directly from Ceres to Mars."])
         #expect(brief.closing == "Cargo aboard and signed freight stay as they are.")
         #expect(brief.keep == "Keep the plan as it is" && brief.keepID == "plan.choice.keep")
         expectEveryFact(choice, catalog)
@@ -1083,6 +1083,102 @@ struct PlanDialogTests {
         #expect(store.voyageDraft?.ports == [mars, vesta])
         // Keep is never applied: it is the cancel.
         #expect(PlanAnswer.apply(next, .keep, witness: nil, store: store) == .done && store.voyageDraft?.ports == [mars, vesta])
+    }
+
+    /// An answer to a question about a plan that has since been cleared or
+    /// replaced in another window never saves anything, even where the
+    /// request would now merge on its own: it refuses, and both plans stay
+    /// as they were. The same revision with another plan is still another
+    /// plan.
+    @Test func aStaleAnswerNeverLandsOnAClearedOrNewerPlan() throws {
+        let store = try career()
+        let (_, _, choice) = try nellAsks(store)
+        let ship = try #require(store.state.player.activeShip)
+        let shown = try #require(store.voyageDraft)
+        // Another window clears the plan.
+        try #require(store.editVoyage(from: shown) { $0.itinerary = VoyageItinerary(origin: ceres) }.wasAccepted)
+        #expect(store.voyageDraft == nil)
+        for option in [VoyageChoice.Option.stopFirst, .replace] {
+            guard case .refused(let why) = PlanAnswer.apply(choice, option, witness: PlanWitness(store), store: store) else {
+                Issue.record("\(option) on a cleared plan refuses"); continue
+            }
+            #expect(why.contains("Nothing changed"), "\(why)")
+            #expect(store.voyageDraft == nil && store.state.voyagePlan(for: ship) == nil, "Nell never lands on the cleared plan")
+        }
+        // Another window plans a plain course to Mars: Nell would merge onto
+        // it on her own, but this answer was about the Vesta plan.
+        var direct = VoyageDraft(ship: ship, itinerary: VoyageItinerary(origin: ceres), revision: store.state.voyagePlan(for: ship)?.revision ?? 0)
+        try direct.extend(mars)
+        try #require(store.saveVoyage(direct).wasAccepted)
+        let theirs = try #require(store.state.voyagePlan(for: ship))
+        for option in [VoyageChoice.Option.stopFirst, .replace] {
+            guard case .refused(let why) = store.resolveVoyage(choice, option) else {
+                Issue.record("\(option) never applies to a newer plan"); continue
+            }
+            #expect(why.contains("Nothing changed. Make the request again"), "\(why)")
+            #expect(store.state.voyagePlan(for: ship) == theirs, "Their plan is untouched")
+            #expect(store.voyageDraft?.first?.cabin == nil)
+        }
+        // The question's plan with the live revision is still not the live
+        // plan: its answer refuses or asks again, and saves nothing.
+        let forged = VoyageChoice(id: UUID(), kind: choice.kind, ship: choice.ship, port: choice.port, request: choice.request,
+                                  target: choice.target,
+                                  current: VoyageDraft(ship: ship, itinerary: shown.itinerary, revision: theirs.revision),
+                                  held: choice.held, outcomes: choice.outcomes, reason: choice.reason)
+        guard case .refused = store.resolveVoyage(forged, .stopFirst) else {
+            Issue.record("A reused revision never authorizes another plan"); return
+        }
+        #expect(store.state.voyagePlan(for: ship) == theirs)
+        #expect(VoyageChoicePlate.moved(forged, store: store, witness: PlanWitness(store)), "The plate says the plan moved")
+        let stale = VoyageChoicePlate.dialog(forged, store: store, witness: PlanWitness(store)) { _ in }
+        #expect(stale.actions.count == 2
+                && stale.actions.allSatisfy { $0.help == "The plan, hold or berth changed since this was asked. This asks again, or changes nothing." })
+        // Keep is still the cancel, and the request made again against the
+        // live plan still merges on its own, as it always did.
+        #expect(store.resolveVoyage(choice, .keep) == .done && store.state.voyagePlan(for: ship) == theirs)
+        #expect(store.proposeVoyage(choice.request) == nil)
+        #expect(store.voyageDraft?.ports == [mars] && store.voyageDraft?.first?.cabin == choice.request.cabin)
+        // An old answer for what the live plan already carries says so.
+        guard case .refused(let already) = store.resolveVoyage(choice, .replace) else {
+            Issue.record("Still never applied"); return
+        }
+        #expect(already.hasSuffix("The plan as it is now already has this request."), "\(already)")
+    }
+
+    /// A cabin taking the stop Jo Ibarra's charter flies to displaces the
+    /// charter, which the stop editor names; the stop plate's losses spare
+    /// it, though it is a real loss for any other caller. A charter can
+    /// never ride through a stop (through freight carries no passenger).
+    @Test func aDisplacedCharterIsNotDroppedTwiceAndNeverRidesThrough() throws {
+        let store = try career()
+        let jo = try #require(store.forecasts.jobs.first { $0.offer.id.hasPrefix("board:cabin.relief-engineer") })
+        #expect(store.proposeVoyage(PlannerIntent(try #require(jo.best))) == nil)
+        let plan = try #require(store.voyageDraft)
+        try #require(plan.ports == [mars] && plan.stops[0].offer?.id == jo.offer.id)
+        var through = plan
+        _ = try through.insertStop(vesta, before: 0, store.state, store.catalog)
+        try through.update(through.stops[1].key) { $0.offer = nil }
+        try through.update(through.stops[0].key) { $0.through = [jo.offer] }
+        #expect(jo.offer.lane.passenger != nil, "Through freight carries no passenger, and a charter has one")
+        let refused = store.saveVoyage(through)
+        #expect(refused.refusal == "A saved itinerary is malformed.", "A charter never rides through: \(String(describing: refused))")
+        #expect(store.voyageDraft == plan)
+        // The same two stops with the charter as Mars's own job are not
+        // malformed: only riding through is.
+        var plain = through
+        try plain.update(plain.stops[0].key) { $0.through = [] }
+        try plain.update(plain.stops[1].key) { $0.offer = jo.offer }
+        #expect(store.saveVoyage(plain).refusal != "A saved itinerary is malformed.")
+
+        // Nell's cabin takes the charter's stop, as the stop editor's
+        // "Replaces … charters the whole cabin" change does.
+        var next = plan
+        let nell = try party(store, to: mars, named: "Nell Ward")
+        try next.update(plan.stops[0].key) { $0.offer = nil; $0.cabin = nell }
+        let charter = VoyageDraft.jobName(jo.offer, store.catalog)
+        #expect(VoyageChoiceText.losses(plan, to: next.itinerary, store.catalog, sparing: plan.stops[0]).all.isEmpty,
+                "Not named again as a drop")
+        #expect(VoyageChoiceText.losses(plan, to: next.itinerary, store.catalog).all == [charter], "A real loss all the same")
     }
 
     // MARK: Plan edits, releases and Flight's own questions

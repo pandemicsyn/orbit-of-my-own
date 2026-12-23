@@ -86,7 +86,7 @@ struct PlanEditConfirmation: Identifiable, Equatable {
             .emblem { WorldBadge(port: shown.ports.first ?? shown.origin, catalog: catalog, size: 56).frame(width: 64, height: 64) }
             .details {
                 VStack(alignment: .leading, spacing: 10) {
-                    RouteCard(title: "Now", subtitle: "Planned, not signed or bought",
+                    RouteCard(title: "Now", subtitle: "Current itinerary",
                               route: RouteSketch(shown.itinerary, from: shown.origin), against: nil, role: nil, catalog: catalog)
                     RouteCard(title: action, subtitle: nil, route: after, against: RouteSketch(shown.itinerary, from: shown.origin),
                               role: role, catalog: catalog, drops: removed, changes: notes, signed: breaks.map { "Needs repair after: " + $0 })

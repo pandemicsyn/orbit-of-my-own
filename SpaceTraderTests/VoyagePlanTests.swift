@@ -191,7 +191,7 @@ struct VoyagePlanTests {
         #expect(choice.kind == .destination && choice.target == mars)
         #expect(choice.options == [.keep, .stopFirst, .replace])
         let after = try #require(choice.unavailable.first { $0.0 == .stopAfter }?.1)
-        #expect(after.contains("Nell Ward") && after.contains("couldn’t board"))
+        #expect(after == "Nell Ward must fly directly from Ceres to Mars.", "\(after)")
         let stopFirst = VoyageChoiceText.label(.stopFirst, choice, store.catalog)
         #expect(stopFirst.hasPrefix("Stop at ") && stopFirst.hasSuffix("first, then Quiet Works · freight still signs here")
                 || stopFirst.hasSuffix("freight still signs here"))
