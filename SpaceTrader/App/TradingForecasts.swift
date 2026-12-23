@@ -184,6 +184,14 @@ enum AdviceBasis: Equatable, Sendable {
     case arrival(JourneyID, CargoDisposal)
 }
 
+/// Where the store stands: which revision, which decisions and the game
+/// time. A price is judged fresh against this.
+struct AdviceClock: Equatable, Sendable {
+    let revision: UInt64
+    let decisions: UInt64
+    let time: GameTime
+}
+
 /// Everything one pricing reads, copied from one store revision.
 struct AdviceInputs: Sendable {
     let state: GameState
@@ -192,16 +200,17 @@ struct AdviceInputs: Sendable {
     let handler: any GameCommandHandling
     let revision: UInt64
     let decisions: UInt64
+    var clock: AdviceClock { AdviceClock(revision: revision, decisions: decisions, time: state.currentTime) }
 }
 
 /// A card's advice and its labels, priced for exactly one revision.
 struct PricedAdvice: Sendable {
     let basis: AdviceBasis
+    /// The revision and game time this was priced from. Its age is always
+    /// counted from here, never from when the pricing finished.
     let revision: UInt64
     let decisions: UInt64
-    /// The live revision when the advisor kept this result. The carry
-    /// limit counts from here, so a slow pricing still shows once it lands.
-    var installedAt: UInt64 = 0
+    let time: GameTime
     let advice: OnwardAdvice
     /// A selected sale was previewed: the card lists loads after it.
     let afterSale: Bool
@@ -225,8 +234,8 @@ struct PricedAdvice: Sendable {
         let jobs = desk.jobs
         let hold = kept ?? TradingForecasts.holdAdvice(desk, jobs: jobs)
         func priced(_ advice: OnwardAdvice, afterSale: Bool = false, keeping: Bool = false) -> PricedAdvice {
-            PricedAdvice(basis: basis, revision: inputs.revision, decisions: inputs.decisions, advice: advice,
-                         afterSale: afterSale, keeping: keeping)
+            PricedAdvice(basis: basis, revision: inputs.revision, decisions: inputs.decisions, time: state.currentTime,
+                         advice: advice, afterSale: afterSale, keeping: keeping)
         }
         guard case .arrival(_, let chosen) = basis, let report else { return priced(hold) }
         let command = ArrivalSale(state: state, selecting: chosen, catalog: catalog)?.command
@@ -249,20 +258,26 @@ struct PricedAdvice: Sendable {
 /// is kept only while the store's decision count is unchanged: a purchase,
 /// sale, order, arrival, board refresh, restore, library change or captain
 /// switch discards every earlier result at once, so the card shows that it
-/// is pricing rather than old advice. Between those, an uneventful clock
-/// tick may show the previous second's advice until its replacement lands,
-/// as a synchronous redraw already did while it priced. Advice never
+/// is pricing rather than old advice. Between those, uneventful clock ticks
+/// may keep advice up until its replacement lands, as a synchronous redraw
+/// already did while it priced, but only while its source is at most
+/// `carryLimit` revisions and `carrySeconds` of game time behind. A price
+/// older than that when it finishes is dropped, never shown. Advice never
 /// commits: every action from a card is checked again against live state.
 @MainActor @Observable
 final class OnwardAdvisor {
     typealias Pricer = @Sendable (AdviceBasis, AdviceInputs, OnwardAdvice?) async -> PricedAdvice?
-    /// Results kept, newest last: a Ledger and a Jobs desk, with room for
-    /// a changed selection.
-    static let capacity = 4
-    /// After uneventful ticks, advice stays up for this many revisions past
-    /// the one it was kept at. Past it, for instance when a card reappears
-    /// after a while, the card waits for a fresh price.
+    /// Results kept, newest last: a Ledger and a Jobs desk in each of a
+    /// few windows, with room for changed selections. More cards than this
+    /// at once, each on a different basis, would evict each other's price
+    /// and keep repricing.
+    static let capacity = 8
+    /// Advice is shown at most this many revisions after the one it was
+    /// priced from (about eight seconds of docked ticks)...
     static let carryLimit: UInt64 = 8
+    /// ...and at most this much game time after it, so a single large
+    /// jump (a compressed wait, a catch-up) never carries old advice.
+    static let carrySeconds: Int64 = 3_600
 
     private(set) var results: [PricedAdvice] = []
     @ObservationIgnored private var tail: Task<Void, Never>?
@@ -282,11 +297,17 @@ final class OnwardAdvisor {
     }
 
     /// The card's advice for the live decisions, if one is priced. It may
-    /// trail the live revision by uneventful clock ticks only.
-    func advice(_ basis: AdviceBasis, decisions: UInt64, revision: UInt64) -> PricedAdvice? {
-        results.last {
-            $0.basis == basis && $0.decisions == decisions && revision &- $0.installedAt <= Self.carryLimit
-        }
+    /// trail the live state by a few uneventful clock ticks only.
+    func advice(_ basis: AdviceBasis, at live: AdviceClock) -> PricedAdvice? {
+        results.last { $0.basis == basis && Self.fresh($0, at: live) }
+    }
+
+    /// Priced for the live decisions, from a source no newer than the live
+    /// state and within both carry bounds of it.
+    static func fresh(_ priced: PricedAdvice, at live: AdviceClock) -> Bool {
+        priced.decisions == live.decisions && priced.revision <= live.revision &&
+            live.revision - priced.revision <= carryLimit && priced.time <= live.time &&
+            live.time.elapsedSeconds - priced.time.elapsedSeconds <= carrySeconds
     }
 
     /// Price `basis` from the store's newest revision unless that is
@@ -299,30 +320,32 @@ final class OnwardAdvisor {
             await previous?.value
             guard let self, let store, !Task.isCancelled, !self.retired else { return }
             let inputs = store.adviceInputs
-            if let current = self.advice(basis, decisions: inputs.decisions, revision: inputs.revision),
-               current.revision == inputs.revision { return }
+            if let current = self.advice(basis, at: inputs.clock), current.revision == inputs.revision { return }
             // An arrival compares against the kept hold already priced here.
             let kept = basis == .hold ? nil : self.results.last {
                 $0.basis == .hold && $0.revision == inputs.revision && $0.decisions == inputs.decisions
             }?.advice
             self.pricings += 1
             guard let priced = await self.pricer(basis, inputs, kept) else { return }
-            self.install(priced, decisions: store.decisions, revision: store.revision)
+            // Judged against the store as it is now. A price that has gone
+            // stale is dropped; the card's newer request prices again.
+            self.install(priced, at: store.adviceClock)
         }
         tail = job
         await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
     }
 
-    /// Keep `priced` only for the live decisions, and never in place of a
-    /// newer revision of the same card.
-    func install(_ priced: PricedAdvice, decisions: UInt64, revision: UInt64) {
-        guard !retired, priced.decisions == decisions else { return }
-        var priced = priced
-        priced.installedAt = max(priced.revision, revision)
-        if let existing = results.last(where: { $0.basis == priced.basis && $0.decisions == decisions }),
+    /// Keep `priced` only if it is fresh for the live state, and never in
+    /// place of a newer revision of the same card. A stale result is not
+    /// kept at all, so it can't push out a newer card's price either. When
+    /// full, the oldest source revision goes first.
+    func install(_ priced: PricedAdvice, at live: AdviceClock) {
+        guard !retired, Self.fresh(priced, at: live) else { return }
+        if let existing = results.last(where: { $0.basis == priced.basis && $0.decisions == live.decisions }),
            existing.revision >= priced.revision { return }
-        results.removeAll { $0.decisions != decisions || $0.basis == priced.basis }
+        results.removeAll { !Self.fresh($0, at: live) || $0.basis == priced.basis }
         results.append(priced)
+        results.sort { $0.revision < $1.revision }
         if results.count > Self.capacity { results.removeFirst(results.count - Self.capacity) }
     }
 

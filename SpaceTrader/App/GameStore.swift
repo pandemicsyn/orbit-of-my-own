@@ -38,6 +38,8 @@ final class GameStore {
         AdviceInputs(state: state, catalog: catalog, planner: transferPlanner, handler: commandHandler,
                      revision: revision, decisions: decisions)
     }
+    /// Where the store stands now, for judging whether advice is fresh.
+    var adviceClock: AdviceClock { AdviceClock(revision: revision, decisions: decisions, time: state.currentTime) }
     /// Which loaded jobs a desk couldn't add to the shared plan.
     let voyage = VoyageDrafts()
     @ObservationIgnored private var cachedForecasts: TradingForecasts?
@@ -230,7 +232,9 @@ final class GameStore {
     /// passenger shift and the phase of each live event at every port it
     /// touches. Prices still drift each second, and a posting's last
     /// feasible flight can lapse with time, so advice from the previous
-    /// tick may stay up until the new one lands.
+    /// tick may stay up until the new one lands. Keep the event fixture in
+    /// `OnwardAdvisorTests.aLocalEventStartAtAnotherPortIsADecision` in step
+    /// with what this reads.
     static func onlyClockMoved(_ command: GameCommand, _ transition: CommandTransition, from old: GameState) -> Bool {
         guard case .advanceTime = command, transition.result.wasAccepted else { return false }
         let report = transition.report, new = transition.state

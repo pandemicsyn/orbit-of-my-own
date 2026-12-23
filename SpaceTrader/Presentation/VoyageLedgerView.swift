@@ -472,16 +472,23 @@ struct NextLoads: View {
     @AppStorage("orbit.trade.immediate") private var immediate = false
 
     private struct Request: Equatable {
+        let store: ObjectIdentifier
         let basis: AdviceBasis
         let revision: UInt64
+        /// The revision shown, so a price that lapses asks again.
+        let shown: UInt64?
     }
 
     var body: some View {
         let store = dock.store
-        // Only advice for the live decisions is shown. Each revision asks
-        // for a fresh price; closing the card cancels a pending one.
-        card(store.advisor.advice(basis, decisions: store.decisions, revision: store.revision))
-            .task(id: Request(basis: basis, revision: store.revision)) {
+        // Only fresh advice for the live decisions is shown. Each revision,
+        // and any lapse of what is shown, asks for a price from the newest
+        // state; closing the card cancels a pending one.
+        let live = store.adviceClock
+        let priced = store.advisor.advice(basis, at: live)
+        card(priced)
+            .task(id: Request(store: ObjectIdentifier(store), basis: basis, revision: live.revision,
+                              shown: priced?.revision)) {
                 await store.advisor.load(basis, from: store)
             }
     }
@@ -689,17 +696,18 @@ struct NextLoads: View {
     }
 }
 
-/// Shown while the card prices for new decisions. It fades in only if
+/// Shown while the card prices for new decisions. It appears only if
 /// pricing takes longer than a few frames, so a quick price never flashes.
 private struct PricingNextLoads: View {
     @State private var visible = false
 
     var body: some View {
+        // The console's own status mark: a brass lamp and monospaced ink.
         HStack(spacing: 8) {
-            ProgressView().controlSize(.small)
+            Circle().fill(PortPalette.brass).frame(width: 6, height: 6)
             Text("Pricing next loads…")
         }
-        .font(.callout).foregroundStyle(PortPalette.secondaryInk)
+        .font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(PortPalette.secondaryInk)
         .opacity(visible ? 1 : 0)
         // Hold roughly a short list's height so the card doesn't collapse
         // and regrow around a quick price.

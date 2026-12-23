@@ -194,7 +194,7 @@ struct PerformanceMeasurements {
         // This is the only new main-actor work per tick.
         let ticked = engine.transition(for: .advanceTime(to: GameTime(elapsedSeconds: docked.now.elapsedSeconds + 1)),
                                        from: docked.state, catalog: docked.catalog)
-        measure("tick classification x600", runs: 3) {
+        let classified = measure("tick classification x600", runs: 3) {
             let old = docked.state, new = ticked.state
             var quiet = 0
             for _ in 0..<600 {
@@ -212,6 +212,8 @@ struct PerformanceMeasurements {
             }
             return quiet
         }
+        // Every comparison ran in full: the fixture tick is uneventful.
+        #expect(classified == 600)
         var flying = docked
         let leg = try flying.first()
         try flying.send(.schedule(.route([leg]), ship: flying.ship))

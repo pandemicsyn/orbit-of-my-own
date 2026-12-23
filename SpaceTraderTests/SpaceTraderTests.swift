@@ -2608,33 +2608,79 @@ extension SpaceTraderTests {
     }
 }
 
-/// Pauses a test pricer until released, and counts pricings running at once.
+/// Records whether each arrival pricing was handed the kept hold.
+private actor ReuseLog {
+    private(set) var notes: [Bool] = []
+    func note(_ reused: Bool) { notes.append(reused) }
+    func clear() { notes.removeAll() }
+}
+
+/// Holds each pricing until released. Both waits are bounded (two minutes,
+/// a hang guard only, never a timing check) so a broken advisor fails a
+/// test instead of hanging it: waiting for a pricing that never starts
+/// returns false, and a pricing nobody releases (an extra one) is let
+/// through after the limit and marked `overheld`.
 private actor PricingGate {
-    private var started: [CheckedContinuation<Void, Never>] = []
-    private var held: CheckedContinuation<Void, Never>?
+    private var started: [Int: (waiter: CheckedContinuation<Bool, Never>, timeout: Task<Void, Never>)] = [:]
+    private var held: [Int: (pricing: CheckedContinuation<Void, Never>, timeout: Task<Void, Never>)] = [:]
+    private var next = 0
     private var entered = false
     private(set) var running = 0
     private(set) var mostAtOnce = 0
+    private(set) var overheld = false
+    private let limit: Duration = .seconds(120)
 
     func enter() async {
         running += 1
         mostAtOnce = max(mostAtOnce, running)
         entered = true
-        started.forEach { $0.resume() }
+        for (waiter, timeout) in started.values {
+            timeout.cancel()
+            waiter.resume(returning: true)
+        }
         started.removeAll()
-        await withCheckedContinuation { held = $0 }
+        next += 1
+        let id = next
+        await withCheckedContinuation { pricing in
+            let timeout = Task {
+                guard (try? await Task.sleep(for: limit)) != nil else { return }
+                self.letThrough(id)
+            }
+            held[id] = (pricing, timeout)
+        }
         running -= 1
     }
 
-    func waitUntilEntered() async {
-        if entered { return }
-        await withCheckedContinuation { started.append($0) }
+    func waitUntilEntered() async -> Bool {
+        if entered { return true }
+        next += 1
+        let id = next
+        return await withCheckedContinuation { waiter in
+            let timeout = Task {
+                guard (try? await Task.sleep(for: limit)) != nil else { return }
+                self.expire(id)
+            }
+            started[id] = (waiter, timeout)
+        }
+    }
+
+    private func expire(_ id: Int) {
+        started.removeValue(forKey: id)?.waiter.resume(returning: false)
+    }
+
+    private func letThrough(_ id: Int) {
+        guard let entry = held.removeValue(forKey: id) else { return }
+        overheld = true
+        entry.pricing.resume()
     }
 
     func release() {
         entered = false
-        held?.resume()
-        held = nil
+        for (pricing, timeout) in held.values {
+            timeout.cancel()
+            pricing.resume()
+        }
+        held.removeAll()
     }
 }
 
@@ -2689,7 +2735,7 @@ struct OnwardAdvisorTests {
     @Test func theHoldIsPricedOffTheMainActorExactlyAsTheLedgerPricesIt() async throws {
         let store = try signed()
         await store.advisor.load(.hold, from: store)
-        let priced = try #require(store.advisor.advice(.hold, decisions: store.decisions, revision: store.revision))
+        let priced = try #require(store.advisor.advice(.hold, at: store.adviceClock))
         #expect(priced.revision == store.revision && !priced.afterSale && !priced.keeping)
         #expect(!priced.advice.shortlist().isEmpty)
         same(priced.advice, store.forecasts.advice)
@@ -2715,7 +2761,16 @@ struct OnwardAdvisorTests {
         let report = try #require(game.forecasts.arrival)
         #expect(!report.bids.isEmpty)
         // Fresh, then reusing the kept hold already priced this revision.
-        for (advisor, reuse) in [(OnwardAdvisor(), false), (OnwardAdvisor(), true)] {
+        // The pricer records whether it was handed that hold.
+        let reused = ReuseLog()
+        func recording() -> OnwardAdvisor {
+            OnwardAdvisor { basis, inputs, kept in
+                if basis != .hold { await reused.note(kept != nil) }
+                return await OnwardAdvisor.standard(basis, inputs, kept)
+            }
+        }
+        for (advisor, reuse) in [(recording(), false), (recording(), true)] {
+            await reused.clear()
             if reuse { await advisor.load(.hold, from: game) }
             var asked: [CargoDisposal] = []
             for choice in [report.defaultSelection, .keepAll, .everything(in: report.offerable)] {
@@ -2723,7 +2778,7 @@ struct OnwardAdvisorTests {
                 if !asked.contains(chosen) { asked.append(chosen) }
                 let basis = AdviceBasis.arrival(report.id, chosen)
                 await advisor.load(basis, from: game)
-                let priced = try #require(advisor.advice(basis, decisions: game.decisions, revision: game.revision))
+                let priced = try #require(advisor.advice(basis, at: game.adviceClock))
                 // The Ledger's former inline choice, on the synchronous desk.
                 let quote = game.forecasts.arrivalSale(chosen)
                 let command = quote?.command
@@ -2739,13 +2794,24 @@ struct OnwardAdvisorTests {
             #expect(advisor.results.count <= OnwardAdvisor.capacity)
             // Each distinct choice is priced once; a repeated one is cached.
             #expect(advisor.pricings == asked.count + (reuse ? 1 : 0))
+            #expect(await reused.notes == Array(repeating: reuse, count: asked.count))
         }
         // Pricing a sale never sells.
         #expect(game.state == before)
+        // Once the bid is sold there is nothing left to bid on: the card
+        // falls back to the hold, as the Ledger did.
+        try #require(game.send(report.sale).wasAccepted)
+        let sold = try #require(game.forecasts.arrival)
+        #expect(sold.bids.isEmpty)
+        let empty = AdviceBasis.arrival(sold.id, sold.defaultSelection.limited(to: sold.offerable))
+        await game.advisor.load(empty, from: game)
+        let fallback = try #require(game.advisor.advice(empty, at: game.adviceClock))
+        #expect(!fallback.afterSale && fallback.keeping == (sold.aboard > 0))
+        same(fallback.advice, game.forecasts.advice)
         // A departed arrival is no longer priced.
         let gone = AdviceBasis.arrival(JourneyID(rawValue: "journey.elsewhere"), .keepAll)
         await game.advisor.load(gone, from: game)
-        #expect(game.advisor.advice(gone, decisions: game.decisions, revision: game.revision) == nil)
+        #expect(game.advisor.advice(gone, at: game.adviceClock) == nil)
     }
 
     @Test func aDecisionDuringPricingDiscardsTheOldResult() async throws {
@@ -2753,7 +2819,7 @@ struct OnwardAdvisorTests {
         let gate = PricingGate()
         let advisor = gated(gate)
         let load = Task { await advisor.load(.hold, from: store) }
-        await gate.waitUntilEntered()
+        try #require(await gate.waitUntilEntered())
         let decided = store.decisions
         let ship = try #require(store.state.player.activeShip)
         #expect(store.send(.buy(commodity: water, quantity: 1, station: ceres, ship: ship)).wasAccepted)
@@ -2762,14 +2828,16 @@ struct OnwardAdvisorTests {
         await load.value
         #expect(advisor.pricings == 1)
         #expect(advisor.results.isEmpty)
-        #expect(advisor.advice(.hold, decisions: store.decisions, revision: store.revision) == nil)
+        #expect(advisor.advice(.hold, at: store.adviceClock) == nil)
         // The next price comes from the new hold and matches it.
         let next = Task { await advisor.load(.hold, from: store) }
-        await gate.waitUntilEntered()
+        try #require(await gate.waitUntilEntered())
         await gate.release()
         await next.value
-        let priced = try #require(advisor.advice(.hold, decisions: store.decisions, revision: store.revision))
+        let priced = try #require(advisor.advice(.hold, at: store.adviceClock))
         same(priced.advice, store.forecasts.advice)
+        // No pricing was let through by the hang guard instead of the test.
+        #expect(await gate.overheld == false)
     }
 
     @Test func uneventfulTicksKeepTheCardWhileCommandsClearIt() async throws {
@@ -2778,11 +2846,11 @@ struct OnwardAdvisorTests {
         var carried: PricedAdvice?
         for _ in 0..<20 where carried == nil {
             await store.advisor.load(.hold, from: store)
-            let priced = try #require(store.advisor.advice(.hold, decisions: store.decisions, revision: store.revision))
+            let priced = try #require(store.advisor.advice(.hold, at: store.adviceClock))
             #expect(priced.revision == store.revision)
             let decided = store.decisions
             try #require(store.tick()?.wasAccepted == true)
-            let shown = store.advisor.advice(.hold, decisions: store.decisions, revision: store.revision)
+            let shown = store.advisor.advice(.hold, at: store.adviceClock)
             if store.decisions == decided {
                 // The previous second's advice may stay up until the new one lands.
                 #expect(shown?.revision == priced.revision && store.revision == priced.revision + 1)
@@ -2792,16 +2860,17 @@ struct OnwardAdvisorTests {
             }
         }
         let priced = try #require(carried)
-        #expect(store.advisor.advice(.hold, decisions: store.decisions,
-                                     revision: priced.revision + OnwardAdvisor.carryLimit + 1) == nil)
+        let aged = AdviceClock(revision: priced.revision + OnwardAdvisor.carryLimit + 1, decisions: store.decisions,
+                               time: store.state.currentTime)
+        #expect(store.advisor.advice(.hold, at: aged) == nil)
         await store.advisor.load(.hold, from: store)
-        #expect(store.advisor.advice(.hold, decisions: store.decisions, revision: store.revision)?.revision == store.revision)
-        // A purchase, a pause or a library change is a new decision.
+        #expect(store.advisor.advice(.hold, at: store.adviceClock)?.revision == store.revision)
+        // A purchase, an explicit wait or a pause is a new decision.
         let decided = store.decisions
         let ship = try #require(store.state.player.activeShip)
         #expect(store.send(.buy(commodity: water, quantity: 1, station: ceres, ship: ship)).wasAccepted)
         #expect(store.decisions != decided)
-        #expect(store.advisor.advice(.hold, decisions: store.decisions, revision: store.revision) == nil)
+        #expect(store.advisor.advice(.hold, at: store.adviceClock) == nil)
         // Waiting on purpose is a decision too, even when nothing else moves.
         let bought = store.decisions
         let later = GameTime(elapsedSeconds: store.state.currentTime.elapsedSeconds + 60)
@@ -2840,6 +2909,97 @@ struct OnwardAdvisorTests {
         #expect(quiet > 0 && decided > 0)
     }
 
+    /// A real Wire story from the seeded calendar: its impact at another
+    /// port begins at least a day after the story starts. The second that local
+    /// clock starts is a decision, though the story's own phase and
+    /// everything else are unchanged; the second before it is not.
+    @Test func aLocalEventStartAtAnotherPortIsADecision() throws {
+        let handler = CoreLoopCommandHandler(transferQuoting: DeterministicTransferCalculator())
+        let catalog = GameContent.coreLoop.catalog
+        var state = GameContent.coreLoop.initialState
+        state.worldSeed = 31
+        func apply(_ command: GameCommand) throws {
+            let step = handler.transition(for: command, from: state, catalog: catalog)
+            try #require(step.result.wasAccepted)
+            state = step.state
+        }
+        // The first paid delivery opens the Wire.
+        let ship = try #require(state.player.activeShip)
+        let mars = StationID(rawValue: "station.mars-arcadia-exchange")
+        let first = try #require(state.board.offers.first { $0.destination == mars && $0.commodity == water })
+        try apply(.sell(commodity: CommodityID(rawValue: "commodity.machinery"), quantity: 1, station: ceres, ship: ship))
+        try apply(.buy(commodity: water, quantity: 8, station: ceres, ship: ship))
+        try apply(.signAndDepart(offer: first.id, burnProfile: .economy, ship: ship))
+        try apply(.advanceTime(to: #require(state.activeJourney).arrivesAt))
+        // Every phase but the one under test, and the open postings.
+        func others(_ state: GameState, except event: String, _ port: StationID) -> [String] {
+            state.liveEvents.flatMap { live in
+                ["\(live.id) \(live.phase(at: state.currentTime))"] + live.impacts
+                    .filter { live.id != event || $0.station != port }
+                    .map { "\(live.id) \($0.station.rawValue) \(live.phase(at: state.currentTime, port: $0.station))" }
+            }
+        }
+        func open(_ state: GameState) -> [String] {
+            state.board.offers.filter { $0.isOpen(at: state.currentTime) }.map(\.id)
+        }
+        let shift = Int64(PassengerOffer.shiftDays) * CoreLoopCommandHandler.gameDaySeconds
+        struct Crossing {
+            let event: WorldEvent, port: StationID, begins: GameTime
+            let start: GameState, quiet: CommandTransition, crossing: CommandTransition
+        }
+        func step(to time: GameTime, from start: GameState) -> CommandTransition? {
+            let moved = handler.transition(for: .advanceTime(to: time), from: start, catalog: catalog)
+            return moved.result.wasAccepted ? moved : nil
+        }
+        // Everything `onlyClockMoved` reads, except the phase under test.
+        func isolated(_ quiet: CommandTransition, _ crossing: CommandTransition, _ event: String, _ port: StationID) -> Bool {
+            let report = crossing.report, (was, now) = (quiet.state, crossing.state)
+            return report.signals.isSubset(of: [.clockChanged]) && crossing.events.isEmpty &&
+                report.notices.isEmpty && report.settlements.isEmpty && report.qualifications.isEmpty &&
+                now.player == was.player && now.board == was.board && now.world == was.world &&
+                now.orders == was.orders && now.activeJourney == was.activeJourney && now.passage == was.passage &&
+                now.beltFlight == was.beltFlight && now.voyagePlans == was.voyagePlans &&
+                was.liveEvents.map(\.id) == now.liveEvents.map(\.id) &&
+                others(was, except: event, port) == others(now, except: event, port) &&
+                open(was) == open(now) &&
+                was.currentTime.elapsedSeconds / shift == now.currentTime.elapsedSeconds / shift
+        }
+        // Wire boundaries share a time of day, so another story may change
+        // in the same second. Candidates are taken in the Wire's own order
+        // (newest story first) and port order. The fixture is the first
+        // whose crossing second changes nothing else `onlyClockMoved` reads,
+        // after a quiet second that the classifier accepts.
+        var found: Crossing?
+        for _ in 0..<100 where found == nil {
+            for event in state.liveEvents where found == nil {
+                let ports = Set(event.impacts.map(\.station)).sorted { $0.rawValue < $1.rawValue }
+                for port in ports where found == nil && port != state.player.currentStation {
+                    guard let begins = event.impacts.filter({ $0.station == port }).map(event.begins).min(),
+                          begins > event.startsAt, begins < event.recoversAt,
+                          begins.elapsedSeconds - 2 > state.currentTime.elapsedSeconds else { continue }
+                    guard let start = step(to: GameTime(elapsedSeconds: begins.elapsedSeconds - 2), from: state)?.state,
+                          let quiet = step(to: GameTime(elapsedSeconds: begins.elapsedSeconds - 1), from: start),
+                          let crossing = step(to: begins, from: quiet.state),
+                          GameStore.onlyClockMoved(.advanceTime(to: quiet.state.currentTime), quiet, from: start),
+                          isolated(quiet, crossing, event.id, port) else { continue }
+                    found = Crossing(event: event, port: port, begins: begins, start: start, quiet: quiet, crossing: crossing)
+                }
+            }
+            if found == nil { try apply(.advanceTime(to: #require(state.world?.nextAnnouncement))) }
+        }
+        let fixture = try #require(found)
+        let (port, begins, quiet, crossing) = (fixture.port, fixture.begins, fixture.quiet, fixture.crossing)
+        let before = quiet.state.currentTime
+        // The story as it stands in that second.
+        let event = try #require(crossing.state.liveEvents.first { $0.id == fixture.event.id })
+        #expect(event.phase(at: before) == .active && event.phase(at: begins) == .active)
+        #expect(event.phase(at: before, port: port) == .forecast && event.phase(at: begins, port: port) == .active)
+        // Only that port's local start remains, and it is a decision. (The
+        // quiet second's classification is also a selection condition.)
+        #expect(GameStore.onlyClockMoved(.advanceTime(to: before), quiet, from: fixture.start))
+        #expect(!GameStore.onlyClockMoved(.advanceTime(to: begins), crossing, from: quiet.state))
+    }
+
     @Test func pricingIsSerializedAndSkipsWorkNobodyWaitsFor() async throws {
         let store = try signed()
         let gate = PricingGate()
@@ -2851,44 +3011,119 @@ struct OnwardAdvisorTests {
         #expect(advisor.pricings == 0)
         // Five redraws of one revision price it once, one at a time.
         let loads = (0..<5).map { _ in Task { await advisor.load(.hold, from: store) } }
-        await gate.waitUntilEntered()
+        try #require(await gate.waitUntilEntered())
         await gate.release()
         for load in loads { await load.value }
         #expect(advisor.pricings == 1)
+        // A newer revision asked while one is pricing waits its turn.
+        func quietTick() throws {
+            let decided = store.decisions
+            try #require(store.tick()?.wasAccepted == true)
+            try #require(store.decisions == decided)
+        }
+        try quietTick()
+        let held = Task { await advisor.load(.hold, from: store) }
+        try #require(await gate.waitUntilEntered())
+        try quietTick()
+        let queued = Task { await advisor.load(.hold, from: store) }
+        for _ in 0..<50 { await Task.yield() }
+        // Counted on the main actor before a pricing starts: the queued
+        // load has not started while the first is held.
+        #expect(advisor.pricings == 2)
+        #expect(await gate.running == 1)
+        await gate.release()
+        await held.value
+        try #require(await gate.waitUntilEntered())
+        await gate.release()
+        await queued.value
+        #expect(advisor.pricings == 3)
         #expect(await gate.mostAtOnce == 1)
+        #expect(await gate.overheld == false)
         // An older revision never replaces a newer one.
-        let newest = try #require(advisor.advice(.hold, decisions: store.decisions, revision: store.revision))
+        let newest = try #require(advisor.advice(.hold, at: store.adviceClock))
         let older = PricedAdvice(basis: .hold, revision: newest.revision - 1, decisions: newest.decisions,
-                                 advice: OnwardAdvice(keeping: [], state: store.state, catalog: store.catalog),
+                                 time: newest.time, advice: OnwardAdvice(keeping: [], state: store.state, catalog: store.catalog),
                                  afterSale: false, keeping: false)
-        advisor.install(older, decisions: store.decisions, revision: store.revision)
-        #expect(advisor.advice(.hold, decisions: store.decisions, revision: store.revision)?.revision == newest.revision)
+        advisor.install(older, at: store.adviceClock)
+        #expect(advisor.advice(.hold, at: store.adviceClock)?.revision == newest.revision)
         #expect(!(advisor.results.last?.advice.shortlist().isEmpty ?? true))
     }
 
-    /// A pricing that lands many ticks late is still shown: the carry
-    /// limit counts from when it is kept, not from the revision it priced.
-    @Test func aSlowPricingStillShowsWhenItLands() async throws {
+    /// A price that finishes after more than `carryLimit` ticks is too old
+    /// to show and is dropped. The card's newer request then prices the
+    /// newest state, and only that is shown.
+    @Test func aStalledPriceIsDroppedAndALaterRequestCatchesUp() async throws {
+        let store = try signed()
+        let gate = PricingGate()
+        let advisor = gated(gate)
+        let first = Task { await advisor.load(.hold, from: store) }
+        try #require(await gate.waitUntilEntered())
+        let stale = store.revision
+        for _ in 0...Int(OnwardAdvisor.carryLimit) {
+            let decided = store.decisions
+            try #require(store.tick()?.wasAccepted == true)
+            // Only uneventful ticks; a decision would discard it anyway.
+            try #require(store.decisions == decided)
+        }
+        // The visible card asks again on its newest revision.
+        let latest = Task { await advisor.load(.hold, from: store) }
+        await gate.release()
+        await first.value
+        #expect(advisor.results.isEmpty)
+        #expect(advisor.advice(.hold, at: store.adviceClock) == nil)
+        try #require(await gate.waitUntilEntered())
+        await gate.release()
+        await latest.value
+        let shown = try #require(advisor.advice(.hold, at: store.adviceClock))
+        #expect(shown.revision == store.revision && shown.revision > stale)
+        #expect(advisor.pricings == 2)
+        same(shown.advice, store.forecasts.advice)
+        // No pricing was let through by the hang guard instead of the test.
+        #expect(await gate.overheld == false)
+    }
+
+    /// A price that lands a couple of uneventful ticks late is still within
+    /// the bound: it is shown, aged from its own source revision.
+    @Test func aSlightlyLatePriceIsShownAgedFromItsSource() async throws {
         let store = try signed()
         let gate = PricingGate()
         let advisor = gated(gate)
         let load = Task { await advisor.load(.hold, from: store) }
-        await gate.waitUntilEntered()
-        let priced = store.revision
-        var ticks = 0
-        while ticks <= Int(OnwardAdvisor.carryLimit) + 2 {
+        try #require(await gate.waitUntilEntered())
+        let source = store.revision
+        for _ in 0..<2 {
             let decided = store.decisions
             try #require(store.tick()?.wasAccepted == true)
-            // Only uneventful ticks; a decision would rightly discard it.
             try #require(store.decisions == decided)
-            ticks += 1
         }
         await gate.release()
         await load.value
-        let shown = try #require(advisor.advice(.hold, decisions: store.decisions, revision: store.revision))
-        #expect(shown.revision == priced && shown.installedAt == store.revision)
-        #expect(advisor.advice(.hold, decisions: store.decisions,
-                               revision: shown.installedAt + OnwardAdvisor.carryLimit + 1) == nil)
+        let shown = try #require(advisor.advice(.hold, at: store.adviceClock))
+        #expect(shown.revision == source && store.revision == source + 2)
+        // It lapses after `carryLimit` revisions from its source, not from
+        // when it landed.
+        let last = AdviceClock(revision: source + OnwardAdvisor.carryLimit, decisions: store.decisions,
+                               time: store.state.currentTime)
+        #expect(advisor.advice(.hold, at: last)?.revision == source)
+        let lapsed = AdviceClock(revision: source + OnwardAdvisor.carryLimit + 1, decisions: store.decisions,
+                                 time: store.state.currentTime)
+        #expect(advisor.advice(.hold, at: lapsed) == nil)
+        // No pricing was let through by the hang guard instead of the test.
+        #expect(await gate.overheld == false)
+    }
+
+    /// One large clock jump ages advice by game time, even though it is a
+    /// single revision. A short tick keeps it.
+    @Test func aLargeClockJumpNeverCarriesAdvice() async throws {
+        for (rate, carries) in [(Int64(600), true), (OnwardAdvisor.carrySeconds + 1, false)] {
+            let store = try signed(rate: rate)
+            await store.advisor.load(.hold, from: store)
+            let priced = try #require(store.advisor.advice(.hold, at: store.adviceClock))
+            let decided = store.decisions
+            try #require(store.tick()?.wasAccepted == true)
+            try #require(store.decisions == decided && store.revision == priced.revision + 1)
+            #expect((store.advisor.advice(.hold, at: store.adviceClock) != nil) == carries)
+        }
     }
 
     @Test func aRetiredCaptainKeepsAndStartsNoPricing() async throws {
@@ -2896,7 +3131,7 @@ struct OnwardAdvisorTests {
         let gate = PricingGate()
         let advisor = gated(gate)
         let load = Task { await advisor.load(.hold, from: store) }
-        await gate.waitUntilEntered()
+        try #require(await gate.waitUntilEntered())
         advisor.retire()
         await gate.release()
         await load.value
@@ -2911,5 +3146,7 @@ struct OnwardAdvisorTests {
         let pricings = store.advisor.pricings
         await store.advisor.load(.hold, from: store)
         #expect(store.advisor.pricings == pricings && store.advisor.results.isEmpty)
+        // No pricing was let through by the hang guard instead of the test.
+        #expect(await gate.overheld == false)
     }
 }
