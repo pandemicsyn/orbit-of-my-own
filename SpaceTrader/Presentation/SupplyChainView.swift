@@ -5,6 +5,10 @@ import SwiftUI
 /// local to the workspace until the captain asks to open a particular ticket.
 /// Shown by the window's host as a `GameWorkspace`: close with `gameDismiss`.
 struct SupplyChainView: View {
+    /// Room for a good's production lines beside the nine ports, with the
+    /// ticket key close beneath them. A longer recipe list scrolls.
+    static let largest = CGSize(width: 1_360, height: 800)
+
     let dock: Dock
     @State private var item: CommodityID
     /// Set once the ticket is handed off, so a repeated click can't open

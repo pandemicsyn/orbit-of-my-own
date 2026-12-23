@@ -139,16 +139,24 @@ struct GameWorkspace {
     /// stays visible either way.
     var closesOnEscape: Bool
     var identifier: String?
+    /// The largest plate in game points. Smaller windows get less. A panel
+    /// with little to show caps itself lower so its keys stay near it.
+    var maxSize: CGSize
     var content: AnyView
 
+    /// The cap for ship plans, libraries and other full-size panels.
+    static let standardMaxSize = CGSize(width: 1_680, height: 1_120)
+
     init(_ title: String, department: String, reading: String? = nil, showsHeader: Bool = true,
-         closesOnEscape: Bool = true, identifier: String? = nil, @ViewBuilder content: () -> some View) {
+         closesOnEscape: Bool = true, identifier: String? = nil, maxSize: CGSize = standardMaxSize,
+         @ViewBuilder content: () -> some View) {
         self.title = title
         self.department = department
         self.reading = reading
         self.showsHeader = showsHeader
         self.closesOnEscape = closesOnEscape
         self.identifier = identifier
+        self.maxSize = maxSize
         self.content = AnyView(content())
     }
 }

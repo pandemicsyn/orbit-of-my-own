@@ -1,6 +1,8 @@
 import GameContent
 import GameCore
+import GamePersistence
 import SpriteKit
+import SwiftUI
 import Testing
 @testable import SpaceTrader
 
@@ -478,3 +480,425 @@ extension SpaceTraderTests {
     }
 }
 #endif
+
+// MARK: Live resizing
+
+private struct StillDockClock: UnixWallClock {
+    func nowUnixSeconds() -> Int64 { 0 }
+}
+
+/// The game viewport as a window draws it: laid out at the automatic
+/// interface scale and drawn at the window's size.
+private struct ResizableDock<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        GeometryReader { window in
+            let factor = InterfaceScale.automatic.factor(in: window.size)
+            content
+                .frame(width: window.size.width / factor, height: window.size.height / factor)
+                .scaleEffect(factor)
+                .frame(width: window.size.width, height: window.size.height)
+        }
+    }
+}
+
+/// A window AppKit doesn't shrink to the test Mac's screen, so a 4K
+/// viewport is laid out at its full size.
+private final class UnconstrainedWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+@MainActor @Observable
+private final class SurfaceSwitch {
+    var active = true
+}
+
+/// Where each probe landed, by name, in window points.
+@MainActor @Observable
+private final class Frames {
+    var named: [String: CGRect] = [:]
+}
+
+/// A captain drags a real window between laptop and desktop sizes while the
+/// desk has something open. The desk moves between the berth's row and the
+/// space below the gauges, but stays one view, so what it opened stays open.
+@MainActor @Suite(.serialized)
+struct StationResizeTests {
+    private let chips = CommodityID(rawValue: "commodity.chips")
+    private let mars = StationID(rawValue: "station.mars-arcadia-exchange")
+
+    private func career() throws -> GameStore {
+        var scenario = GameContent.newCareer
+        scenario.initialState.worldSeed = 31
+        let store = GameStore(scenario: scenario, repository: nil, clock: StillDockClock(),
+                              gameSecondsPerRealSecond: 0, uptime: { 1_000 })
+        if store.needsLicense {
+            var license = try #require(store.catalog.registry?.draft())
+            license.origin = .ownName
+            try #require(store.send(.signLicense(license)).wasAccepted)
+        }
+        return store
+    }
+
+    private func layout(_ size: CGSize, expand: Bool = false, folded: Bool = false) -> StationLayout {
+        StationLayout(size: size, sizeClass: .regular, folded: folded, largeText: false, expand: expand)
+    }
+
+    // MARK: Window, accessibility and settling
+
+    private func window(_ view: some View, size: CGSize) -> (NSWindow, NSView) {
+        let host = NSHostingView(rootView: AnyView(view.environment(\.colorScheme, .dark)))
+        let window = UnconstrainedWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .resizable],
+                                         backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        resize(window, to: size)
+        return (window, host)
+    }
+
+    private func settle() {
+        for _ in 0..<4 { RunLoop.main.run(until: Date().addingTimeInterval(0.06)) }
+    }
+
+    private func resize(_ window: NSWindow, to size: CGSize) {
+        window.setContentSize(size)
+        window.contentView?.layoutSubtreeIfNeeded()
+        settle()
+        #expect(window.contentView?.bounds.size == size)
+    }
+
+    /// Builds SwiftUI's accessibility tree, as an assistive client does,
+    /// for the length of `body`.
+    private func assisted(_ body: () throws -> Void) rethrows {
+        let enhanced = "AXEnhancedUserInterface" as NSString
+        let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?
+            .takeUnretainedValue() ?? NSNumber(false)
+        let assign = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        NSApp.perform(assign, with: NSNumber(true), with: enhanced)
+        defer { NSApp.perform(assign, with: previous, with: enhanced) }
+        try body()
+    }
+
+    private func read(_ element: NSObject, _ getter: String) -> Any? {
+        element.responds(to: NSSelectorFromString(getter)) ? element.value(forKey: getter) : nil
+    }
+
+    private func find(_ id: String, in node: Any) -> NSObject? {
+        guard let object = node as? NSObject else { return nil }
+        if read(object, "accessibilityIdentifier") as? String == id { return object }
+        for child in (read(object, "accessibilityChildren") as? [Any]) ?? [] {
+            if let found = find(id, in: child) { return found }
+        }
+        return nil
+    }
+
+    /// Waits up to two seconds for SwiftUI to build the element.
+    private func element(_ id: String, in host: NSView) -> NSObject? {
+        var found = find(id, in: host)
+        for _ in 0..<20 where found == nil {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            found = find(id, in: host)
+        }
+        return found
+    }
+
+    private func press(_ id: String, in host: NSView) throws {
+        let target = try #require(element(id, in: host), "No \(id) on screen")
+        let selector = NSSelectorFromString("accessibilityPerformPress")
+        try #require(target.responds(to: selector))
+        typealias Action = @convention(c) (AnyObject, ObjectiveC.Selector) -> Bool
+        _ = unsafeBitCast(target.method(for: selector), to: Action.self)(target, selector)
+        settle()
+    }
+
+    private func frame(_ id: String, in host: NSView) -> CGRect? {
+        find(id, in: host).flatMap { read($0, "accessibilityFrame") as? CGRect }
+    }
+
+    /// The dock's one SpriteKit view, wherever the window placed it.
+    private func scenes(in view: NSView) -> [SKView] {
+        (view as? SKView).map { [$0] } ?? view.subviews.flatMap(scenes)
+    }
+
+    // MARK: The supply chain over the Exchange
+
+    @Test func theSupplyChainStaysOpenAsAWideWindowNarrowsToALaptop() throws {
+        #expect(layout(CGSize(width: 1_920, height: 1_080)).sideBySide)
+        #expect(layout(CGSize(width: 1_770, height: 964)).sideBySide)
+        #expect(!layout(CGSize(width: 1_140, height: 780)).sideBySide, "The resize moves the desk below the berth")
+
+        let store = try career()
+        let navigation = GameNavigation()
+        let surface = SurfaceSwitch()
+        let dock = ResizableDock { CoverableDock(store: store, navigation: navigation, surface: surface) }
+        try assisted {
+            let (window, host) = window(dock, size: CGSize(width: 1_920, height: 1_080))
+            defer { window.close() }
+            let scene = try #require(scenes(in: host).first, "The berth is live")
+            try press("exchange." + chips.rawValue, in: host)
+            #expect(navigation.ticket.item == chips)
+            try press("exchange.supply", in: host)
+            let plate = try #require(frame("supply.workspace", in: host), "Supply chain opened")
+            #expect(plate.width <= SupplyChainView.largest.width + 1.5 && plate.height <= SupplyChainView.largest.height + 1.5,
+                    "A wide window gets the supply chain's own cap, not the full-size panel's: \(plate)")
+
+            for size in [CGSize(width: 1_770, height: 964), CGSize(width: 1_140, height: 780), CGSize(width: 1_920, height: 1_080)] {
+                resize(window, to: size)
+                #expect(element("supply.workspace", in: host) != nil, "Still open at \(size)")
+                #expect(scenes(in: host).count == 1 && scenes(in: host).first === scene, "One live berth at \(size)")
+            }
+
+            // The kept workspace still acts on its own item, once.
+            resize(window, to: CGSize(width: 1_140, height: 780))
+            navigation.ticket.editing = false
+            try press("supply.ticket", in: host)
+            #expect(element("supply.workspace", in: host) == nil)
+            #expect(navigation.ticket.item == chips && navigation.ticket.editing, "The handoff opened the ticket for microchips")
+
+            // Leaving the desk takes the workspace with it, and coming back
+            // never brings it back.
+            try press("exchange.supply", in: host)
+            try #require(element("supply.workspace", in: host) != nil)
+            navigation.tab = .jobs
+            settle()
+            #expect(find("supply.workspace", in: host) == nil, "A tab change withdraws the workspace")
+            navigation.tab = .market
+            settle()
+            #expect(find("supply.workspace", in: host) == nil)
+
+            // Covering the dock withdraws it at either size.
+            try press("exchange.supply", in: host)
+            try #require(element("supply.workspace", in: host) != nil)
+            resize(window, to: CGSize(width: 1_920, height: 1_080))
+            #expect(element("supply.workspace", in: host) != nil)
+            surface.active = false
+            settle()
+            #expect(find("supply.workspace", in: host) == nil, "A covered dock withdraws the workspace")
+            surface.active = true
+            settle()
+            #expect(find("supply.workspace", in: host) == nil)
+        }
+    }
+
+    /// On a 4K display the automatic scale lays the dock out at 1,920 ×
+    /// 1,080: the supply chain keeps its cap there, and a good with two or
+    /// three production lines shows them, every port and the key unscrolled.
+    @Test(arguments: [CGSize(width: 1_920, height: 1_080), CGSize(width: 3_840, height: 2_160)],
+          ["commodity.chips", "commodity.metals"])
+    func theSupplyChainKeepsItsTicketNearTheTable(_ size: CGSize, _ good: String) throws {
+        let item = CommodityID(rawValue: good)
+        let store = try career()
+        let navigation = GameNavigation()
+        try assisted {
+            let (window, host) = window(ResizableDock {
+                StationView(store: store, navigation: navigation, openPlanner: { _ in }).gameDialogHost()
+            }, size: size)
+            defer { window.close() }
+            try press("exchange." + item.rawValue, in: host)
+            try #require(navigation.ticket.item == item)
+            try press("exchange.supply", in: host)
+            #expect(host.bounds.size == size)
+            let factor = InterfaceScale.automatic.factor(in: host.bounds.size)
+            let plate = try #require(frame("supply.workspace", in: host))
+            let key = try #require(frame("supply.ticket", in: host))
+            #expect(plate.width <= SupplyChainView.largest.width * factor + 2 * factor)
+            #expect(plate.height <= SupplyChainView.largest.height * factor + 2 * factor)
+            #expect(plate.contains(key), "The ticket key is on the plate")
+            // Every port's row sits on the plate above the key, unscrolled.
+            let rows = portRows(in: host)
+            #expect(rows.count == store.catalog.stations.count, "The table lists every port")
+            #expect(rows.allSatisfy { plate.contains($0) && $0.minY > key.maxY })
+            if let snapshots = ProcessInfo.processInfo.environment["STATION_RESIZE_SNAPSHOTS"],
+               let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent(snapshots, isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try rep.representation(using: .png, properties: [:])?
+                    .write(to: folder.appendingPathComponent("supply-\(good)-\(Int(size.width))x\(Int(size.height)).png"))
+            }
+        }
+    }
+
+    /// The supply chain's port rows, in screen coordinates (y up).
+    private func portRows(in host: NSView) -> [CGRect] {
+        func search(_ node: Any) -> [CGRect] {
+            guard let object = node as? NSObject else { return [] }
+            if let label = read(object, "accessibilityLabel") as? String, label.contains(" a day, "), label.contains(" in stock, buy "),
+               let frame = read(object, "accessibilityFrame") as? CGRect { return [frame] }
+            return ((read(object, "accessibilityChildren") as? [Any]) ?? []).flatMap(search)
+        }
+        return search(host)
+    }
+
+    // MARK: The boarding decision over Cabin
+
+    @Test func theBoardingDecisionStaysOpenAsALaptopWindowWidens() throws {
+        #expect(!layout(CGSize(width: 1_140, height: 780)).sideBySide)
+        #expect(layout(CGSize(width: 1_920, height: 1_080)).sideBySide, "The resize moves the desk beside the berth")
+        let store = try career()
+        let navigation = GameNavigation()
+        navigation.tab = .cabin
+        var planned: [PlannerIntent] = []
+        let before = store.state
+        try assisted {
+            let (window, host) = window(ResizableDock {
+                StationView(store: store, navigation: navigation, openPlanner: { planned.append($0) }).gameDialogHost()
+            }, size: CGSize(width: 1_140, height: 780))
+            defer { window.close() }
+            try #require(navigation.tab == .cabin, "This ship carries passengers")
+            try press("cabin.route." + mars.rawValue, in: host)
+            try press("cabin.review", in: host)
+            try #require(element("cabin.prompt", in: host) != nil, "The gate's suggestion asks first")
+            let scene = try #require(scenes(in: host).first)
+
+            resize(window, to: CGSize(width: 1_920, height: 1_080))
+            #expect(element("cabin.prompt", in: host) != nil, "The decision is still open")
+            #expect(scenes(in: host).first === scene)
+            resize(window, to: CGSize(width: 1_140, height: 780))
+            #expect(element("cabin.prompt", in: host) != nil)
+
+            // It still answers for the parties it showed, once.
+            try press("cabin.prompt.add", in: host)
+            #expect(find("cabin.prompt", in: host) == nil)
+            #expect(planned.count == 1 && planned.first?.destination == mars && planned.first?.cabin != nil)
+            #expect(store.state == before, "Answering only asked for a plan")
+        }
+    }
+
+    /// Assistive clients read the parts in the stacks' order: beside the
+    /// berth the desk comes before the gauge strip, below it after.
+    @Test func theDockReadsInTheStacksOrderAtEitherSize() throws {
+        let store = try career()
+        let navigation = GameNavigation()
+        try assisted {
+            let (window, host) = window(ResizableDock {
+                StationView(store: store, navigation: navigation, openPlanner: { _ in }).gameDialogHost()
+            }, size: CGSize(width: 1_920, height: 1_080))
+            defer { window.close() }
+            for size in [CGSize(width: 1_920, height: 1_080), CGSize(width: 1_140, height: 780)] {
+                resize(window, to: size)
+                try #require(element("exchange.supply", in: host) != nil)
+                let order = identifiers(in: host)
+                let desk = try #require(order.firstIndex(of: "exchange.supply"))
+                let gauges = try #require(order.firstIndex(of: "balance.open"))
+                let keys = try #require(order.firstIndex(of: "dock.plan"))
+                if layout(size).sideBySide {
+                    #expect(desk < gauges && gauges < keys, "Beside the berth: desk, gauges, keys")
+                } else {
+                    #expect(gauges < desk && desk < keys, "Below the berth: gauges, desk, keys")
+                }
+            }
+        }
+    }
+
+    /// Every identifier in the accessibility tree, depth first.
+    private func identifiers(in node: Any) -> [String] {
+        guard let object = node as? NSObject else { return [] }
+        let own = (read(object, "accessibilityIdentifier") as? String).map { [$0] } ?? []
+        return own + ((read(object, "accessibilityChildren") as? [Any]) ?? []).flatMap(identifiers)
+    }
+
+    // MARK: Geometry
+
+    /// The arrangement puts every part exactly where the two stacks did, at
+    /// laptop, desktop, portrait, compact, folded and Dock view sizes.
+    @Test(arguments: [
+        (CGSize(width: 1_140, height: 780), false, false), (CGSize(width: 1_920, height: 1_080), false, false),
+        (CGSize(width: 1_770, height: 964), false, false), (CGSize(width: 1_460, height: 615), false, false),
+        (CGSize(width: 2_560, height: 1_440), false, false), (CGSize(width: 900, height: 1_200), false, false),
+        (CGSize(width: 600, height: 540), false, false), (CGSize(width: 600, height: 540), false, true),
+        (CGSize(width: 700, height: 480), false, false), (CGSize(width: 1_140, height: 780), true, false),
+        (CGSize(width: 900, height: 1_200), true, false), (CGSize(width: 1_920, height: 1_080), true, false),
+    ])
+    func theArrangementMatchesTheStacks(_ size: CGSize, _ expand: Bool, _ folded: Bool) {
+        let layout = StationLayout(size: size, sizeClass: .regular, folded: folded, largeText: false, expand: expand)
+        let stacked = Frames(), arranged = Frames()
+        func measure(_ view: some View) {
+            let host = NSHostingView(rootView: view)
+            host.frame = CGRect(origin: .zero, size: size)
+            host.layoutSubtreeIfNeeded()
+            settle()
+        }
+        measure(StackedProbe(layout: layout, frames: stacked))
+        measure(ArrangedProbe(layout: layout, frames: arranged))
+        #expect(stacked.named.count == (layout.counter ? 3 : 4))
+        #expect(arranged.named == stacked.named, "At \(size), expanded \(expand), folded \(folded)")
+    }
+}
+
+/// The dock under a cover the test can draw over it, as the Wire or Orders do.
+private struct CoverableDock: View {
+    let store: GameStore
+    let navigation: GameNavigation
+    let surface: SurfaceSwitch
+
+    var body: some View {
+        StationView(store: store, navigation: navigation, openPlanner: { _ in })
+            .gameSurface(active: surface.active)
+            .gameDialogHost()
+    }
+}
+
+private func probe(_ name: String, _ frames: Frames) -> some View {
+    Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.named[name] = $0 }
+}
+
+/// The parts as the two stacks placed them before the arrangement.
+private struct StackedProbe: View {
+    let layout: StationLayout
+    let frames: Frames
+
+    var body: some View {
+        GeometryReader { _ in
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    probe("berth", frames).frame(height: layout.berthHeight).frame(width: layout.berthWidth)
+                    if layout.sideBySide { desk }
+                }
+                .frame(height: layout.berthHeight)
+                instruments
+                if !layout.sideBySide {
+                    if layout.counter { probe("desk", frames).frame(height: layout.workHeight) } else { desk }
+                }
+                if !layout.counter { keys }
+            }
+        }
+    }
+
+    private var desk: some View { probe("desk", frames).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
+    private var instruments: some View {
+        probe("instruments", frames).frame(maxWidth: .infinity, minHeight: layout.instrumentHeight, maxHeight: layout.instrumentHeight)
+    }
+    private var keys: some View {
+        probe("keys", frames).frame(maxWidth: .infinity, minHeight: layout.keyHeight, maxHeight: layout.keyHeight)
+    }
+}
+
+/// The same parts in the arrangement StationView uses.
+private struct ArrangedProbe: View {
+    let layout: StationLayout
+    let frames: Frames
+
+    var body: some View {
+        GeometryReader { _ in
+            StationArrangement(layout: layout) {
+                probe("berth", frames).frame(height: layout.berthHeight).frame(width: layout.berthWidth)
+                    .stationPart(.berth, layout: layout)
+                probe("instruments", frames)
+                    .frame(maxWidth: .infinity, minHeight: layout.instrumentHeight, maxHeight: layout.instrumentHeight)
+                    .stationPart(.instruments, layout: layout)
+                Group {
+                    if layout.counter { probe("desk", frames).frame(height: layout.workHeight) }
+                    else { probe("desk", frames).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
+                }
+                .stationPart(.desk, layout: layout)
+                if !layout.counter {
+                    probe("keys", frames).frame(maxWidth: .infinity, minHeight: layout.keyHeight, maxHeight: layout.keyHeight)
+                        .stationPart(.keys, layout: layout)
+                }
+            }
+        }
+    }
+}
