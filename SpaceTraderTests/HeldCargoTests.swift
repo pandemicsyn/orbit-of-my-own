@@ -181,10 +181,14 @@ struct HeldCargoTests {
         let ticket = full.ticket(for: water, held: goods)
         #expect(ticket.side == .sell && ticket.count == 1, "Only the free unit, never the whole lot of 7")
         #expect(full.help(held: goods, good: "Water") == "Review surrendering the 1 free Water. The warehouse is full. The 6 signed for Vesta stay aboard.")
-        #expect(SurrenderDecision.blocked(SurrenderRequest(item: water, count: 1, port: mars, ship: ship.id),
-                                          state: state, catalog: store.catalog) == nil)
-        #expect(SurrenderDecision.blocked(SurrenderRequest(item: water, count: 7, port: mars, ship: ship.id),
-                                          state: state, catalog: store.catalog) == "Only 1 free aboard now.")
+        // Each request is reviewed against the same full-warehouse state it is checked in.
+        let one = try #require(SurrenderRequest(item: water, count: 1, port: mars, ship: ship.id, state: state))
+        #expect(one.reviewed.free == 1 && one.reviewed.signed == 6, "The plate sees 1 free and 6 signed")
+        #expect(SurrenderDecision.blocked(one, state: state, catalog: store.catalog) == nil)
+        let whole = try #require(SurrenderRequest(item: water, count: 7, port: mars, ship: ship.id, state: state))
+        #expect(whole.reviewed.free == 1 && whole.reviewed.signed == 6)
+        #expect(SurrenderDecision.blocked(whole, state: state, catalog: store.catalog) == "Only 1 free aboard now.",
+                "The signed six are never surrendered with the free unit")
     }
 
     @Test func aFullWarehouseOfUnsignedCargoStillOffersEveryUnit() throws {
