@@ -446,6 +446,66 @@ struct LoadDecisionTests {
         #expect(all.rejection(of: plan, ship: ship, propellantPrice: unit) == .workNotApproved)
     }
 
+    @Test func impossibleReservesAndPricesAreRefusedBeforeAnySum() throws {
+        let game = try cleared(.dockworker, seed: 31)
+        let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner, windows: false)
+        let ship = try #require(game.state.player.boardedShip)
+        let unit = price(game)
+        #expect(unit > 0)
+        let plans = desk.loads(.review(mixed: true))
+        #expect(plans.contains { $0.isSpot } && plans.contains { $0.offer != nil })
+        for plan in plans {
+            let required = plan.forecast.quote.fuelRequired
+            // Negative reserves and prices, and reserves past the tank, are
+            // refused without trapping, on every real quote.
+            for reserve in [Int.min, Int.min + 1, -1, ship.fuelCapacity + 1, Int.max - 1, Int.max] {
+                #expect(plan.departureSpend(ship: ship, reserve: reserve, propellantPrice: unit) == nil)
+                for limit in [Int.min, 0, Int.max] {
+                    let criteria = LoadCriteria(spendLimit: limit, fuelReserve: reserve)
+                    let reason = criteria.rejection(of: plan, ship: ship, propellantPrice: unit)
+                    #expect(reason == (plan.affordable ? .fuelReserve : .unaffordable))
+                }
+            }
+            for price in [Int.min, -1] {
+                #expect(plan.departureSpend(ship: ship, reserve: 0, propellantPrice: price) == nil)
+                let criteria = LoadCriteria(spendLimit: .max)
+                #expect(criteria.rejection(of: plan, ship: ship, propellantPrice: price) == (plan.affordable ? .fuelReserve : .unaffordable))
+            }
+            // Valid edges still price: no reserve at a free pump, and the
+            // whole tank kept when the burn needs nothing.
+            #expect(plan.departureSpend(ship: ship, reserve: 0, propellantPrice: 0) == (required <= ship.fuelCapacity ? Int128(plan.cost) : nil))
+            let full = plan.departureSpend(ship: ship, reserve: ship.fuelCapacity, propellantPrice: unit)
+            #expect((full != nil) == (required <= 0))
+            #expect(plan.departureSpend(ship: ship, reserve: 0, propellantPrice: Int.max) != nil || required > ship.fuelCapacity)
+        }
+        // Scopes with an impossible reserve offer nothing, whichever work
+        // they name; the internal generator refuses it the same way.
+        let kinds: [LoadScope] = [.desk, .review(mixed: true), .review(mixed: false),
+                                  LoadScope(jobs: .none, spot: true, cabins: .none)]
+        for var scope in kinds {
+            for reserve in [Int.min, -1] {
+                scope.fuelReserve = reserve
+                #expect(desk.loads(scope).isEmpty)
+            }
+            // A reserve past the tank leaves no spot load, but other work and
+            // sales of goods aboard are not held to it, as before.
+            scope.fuelReserve = Int.max
+            let huge = desk.loads(scope)
+            #expect(!huge.contains { $0.isSpot && !$0.purchases.isEmpty })
+            scope.fuelReserve = 0
+            #expect(huge.allSatisfy { plan in desk.loads(scope).contains(plan) })
+        }
+        for reserve in [Int.min, -1] {
+            #expect(desk.singleLoads(using: desk.jobs, reserve: reserve).isEmpty)
+            #expect(desk.singleLoads(using: [], cabins: false, includeSingleSeat: true, reserve: reserve).isEmpty)
+        }
+        #expect(!desk.singleLoads(using: [], cabins: false, reserve: 0).isEmpty)
+        #expect(desk.singleLoads(using: [], cabins: false, reserve: 0) == desk.loads(LoadScope(jobs: .none, spot: true, cabins: .none)))
+        // Standing lines still refuse a negative reserve up front.
+        let line = StandingOrders(home: ceres, maximumSpend: 1_000, cashReserve: 0, fuelReserve: -1)
+        #expect(throws: CommandRejection.self) { try planner.standingDepartures(line, from: game.state, catalog: game.catalog) }
+    }
+
     @Test func rankingFiltersAreTheSharedCriteria() throws {
         let game = try OrderTestRun(origin: .ownName, seed: 31)
         let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner)

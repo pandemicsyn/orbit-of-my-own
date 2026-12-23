@@ -225,7 +225,8 @@ public struct FreightDesk: Sendable {
     /// permissions.
     func singleLoads(using jobs: [JobPreview], spot: Bool = true, cabins: Bool = true,
                      includeSingleSeat: Bool = false, reserve: Int = 0) -> [LoadPlan] {
-        guard let origin = state.player.currentStation, let ship = state.player.boardedShip else { return [] }
+        // A negative reserve is no line's terms; refuse it before any sum.
+        guard reserve >= 0, let origin = state.player.currentStation, let ship = state.player.boardedShip else { return [] }
         let goods = catalog.commodities.keys.sorted { $0.rawValue < $1.rawValue }
         var plans: [LoadPlan] = []
         var arrivals: [SpotArrival: MarketState]? = [:]
@@ -249,11 +250,13 @@ public struct FreightDesk: Sendable {
                 var count = limit
                 guard count > 0 else { continue }
                 // The burn keeps the reserve. With a reserve, the wallet must
-                // also cover the goods and the propellant that keeps it.
+                // also cover the goods and the propellant that keeps it; with
+                // none, the price plays no part, as before.
                 func priced(_ quantity: Int) -> LoadPlan? {
                     guard let plan = try? state.loadPlan(for: flight, buying: [good: quantity], catalog: catalog,
                                                          planner: planner, selling: [good], spotArrivals: &arrivals),
-                          let spend = plan.departureSpend(ship: ship, reserve: reserve, propellantPrice: propellant),
+                          let spend = plan.departureSpend(ship: ship, reserve: reserve,
+                                                          propellantPrice: reserve == 0 ? 0 : propellant),
                           reserve == 0 || spend <= Int128(state.player.credits) else { return nil }
                     return plan
                 }

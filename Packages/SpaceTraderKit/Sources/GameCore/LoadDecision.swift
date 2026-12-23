@@ -93,8 +93,8 @@ public enum LoadRejection: Equatable, Sendable {
     case unsold
     /// The work is not a kind the consumer approved.
     case workNotApproved
-    /// The burn would use propellant the arrival reserve protects, or no
-    /// ship is boarded to check it against.
+    /// The burn would use propellant the arrival reserve protects, no ship
+    /// is boarded to check it against, or the reserve or price is negative.
     case fuelReserve
     /// Goods and propellant bought here exceed the spending limit.
     case overBudget(spend: Int128)
@@ -182,8 +182,12 @@ public struct LoadCriteria: Equatable, Sendable {
 
 public extension LoadPlan {
     /// Goods plus the propellant bought at this dock so `reserve` units
-    /// remain at arrival. Nil when the burn needs fuel the reserve protects.
+    /// remain at arrival. Nil when the burn needs fuel the reserve protects,
+    /// or for a negative reserve or price, which no dock or line can have.
     func departureSpend(ship: ShipState, reserve: Int, propellantPrice: Int) -> Int128? {
+        // Refuse impossible inputs before any arithmetic: with the reserve
+        // inside the tank, nothing below can overflow.
+        guard reserve >= 0, propellantPrice >= 0, reserve <= ship.fuelCapacity else { return nil }
         let required = forecast.quote.fuelRequired
         guard required <= ship.fuelCapacity - reserve else { return nil }
         let units = max(0, required + reserve - ship.fuel)
@@ -210,8 +214,10 @@ public struct LoadDecision: Sendable {
 
 extension FreightDesk {
     /// Every departure `scope` may offer from this dock, in the desk's fixed
-    /// order. `jobs` reuses previews already priced for this desk.
+    /// order. `jobs` reuses previews already priced for this desk. A
+    /// negative reserve offers nothing.
     public func loads(_ scope: LoadScope, using jobs: [JobPreview]? = nil) -> [LoadPlan] {
+        guard scope.fuelReserve >= 0 else { return [] }
         let work = scope.jobs == .none ? [] : (jobs ?? self.jobs).filter { scope.admits($0.offer, catalog: catalog) }
         let single = singleLoads(using: work, spot: scope.spot, cabins: scope.cabins != .none,
                                  includeSingleSeat: scope.cabins == .anyBerth, reserve: scope.fuelReserve)
