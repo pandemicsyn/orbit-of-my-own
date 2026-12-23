@@ -423,7 +423,9 @@ extension GameStore {
         if let flagged = gate.stops.prefix(kind.legs).first(where: { $0.issue != nil }), let issue = flagged.issue {
             return .failure(CommandRejection(reason: issue.reason, message: review.stopIssue(flagged.index, catalog) ?? issue.message))
         }
-        if let issue = gate.authorizationIssue(forFirst: kind.legs) { return .failure(issue) }
+        // Lost work, or work with no buyer stop on the route, refuses the
+        // prefix. Work whose buyer is a flagged stop names the stop to fix.
+        if let issue = gate.authorizationIssue(forFirst: kind.legs, catalog) { return .failure(issue) }
         let stops = Array(quote.stops.prefix(kind.legs))
         // A strict limit refuses. An explicit, bounded retry on the stop is
         // the captain's authorization to wait for prices within it: orders

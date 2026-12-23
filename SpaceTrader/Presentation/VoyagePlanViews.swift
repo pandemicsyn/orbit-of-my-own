@@ -449,16 +449,13 @@ private struct SignedCargoList: View {
 }
 
 /// Route-wide problems the stop cards don't show: signed work with no
-/// buyer stop, or a commitment missed on this plan.
+/// buyer stop, or a commitment missed on this plan (``VoyageReview/routeIssues``).
 private struct PlanIssues: View {
     let store: GameStore
     let review: VoyageReview
 
     var body: some View {
-        let shown = Set(review.quote.stops.compactMap { $0.issue?.message })
-        let lines = review.quote.commitments.compactMap { $0.signedAtStop != nil ? $0.issue?.message : nil }
-            .filter { !shown.contains($0) }
-        ForEach(Array(Set(lines)).sorted(), id: \.self) { line in
+        ForEach(review.routeIssues, id: \.self) { line in
             Label(line, systemImage: "exclamationmark.triangle.fill")
                 .font(.system(size: 12)).foregroundStyle(PortPalette.warning)
                 .fixedSize(horizontal: false, vertical: true)
