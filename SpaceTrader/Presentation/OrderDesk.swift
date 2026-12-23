@@ -351,6 +351,7 @@ struct OrderDesk: View {
                     .consoleHelp("Review what cancelling ends and what stays owed. A flight already underway keeps its terms.")
             } else {
                 let last = state.orders.entries.first { $0.kind != .price }
+                let figures = LastOrderFigures.resolve(state.orders)
                 if let last {
                     InstrumentLabel(GameTimeText.stamp(last.date), tone: PortPalette.keyLight)
                     Text(OrderHeadline.title(last))
@@ -367,35 +368,19 @@ struct OrderDesk: View {
                             BerthSaleAction(aboard: arrival.aboard, open: openArrival ?? close)
                         }
                     }
-                    // Counted from approval: the engine's totals, which
-                    // outlive the log. An older run shows its whole summary
-                    // or the log's report; only without either does a count
-                    // since the update appear, labelled as partial.
-                    switch LastOrderFigures.resolve(state.orders) {
-                    case .totals(let figures):
-                        let totals = figures.totals
-                        if totals.departures > 0 || totals.landings > 0 {
-                            let duration = OrderFigures.lastSpan(state.orders).map { " · " + GameTimeText.interval($0) } ?? ""
-                            AccountLine("Legs flown", "\(totals.landings)" + duration)
-                        }
-                        OrderTotalsPanel(figures: figures)
-                    case .report(let report, let standing):
-                        if let net = report.net {
-                            AccountLine("Legs flown", "\(report.legs) · \(GameTimeText.interval(report.duration))")
-                            AccountLine(standing == nil ? "Realized net" : "Net after service", net.netText, color: net.netColor)
-                        }
-                        AccountLine("Cash change", report.cashChange.netText, color: report.cashChange.netColor)
-                        if let standing {
-                            AccountLine("Service included", standing.serviceCost.credits)
-                            Text("Whole run. Net already deducts authorized service and counts settled cargo. Unsold cargo stays in the hold.").orderHint()
-                        } else if report.net != nil {
-                            Text("Net deducts the cost of delivered goods and fuel burned. Cash counts payments and purchases.").orderHint()
-                        }
-                    case .partial(let figures):
-                        OrderTotalsPanel(figures: figures)
-                    case .none:
-                        EmptyView()
-                    }
+                    lastFigures(figures)
+                    DockRule()
+                } else if figures != .none {
+                    // Price alerts rotated every order entry out of the log.
+                    // The figures were kept, not the news that ended them:
+                    // no date, no outcome, and nothing running or new.
+                    InstrumentLabel("Captain’s desk", tone: PortPalette.brass)
+                    Text("Last order")
+                        .font(.system(size: 26, weight: .heavy).width(.condensed))
+                        .accessibilityIdentifier("orders.last.rotated")
+                    Text("No orders are running. Price alerts have since filled the order log; these figures were kept.")
+                        .orderHint()
+                    lastFigures(figures)
                     DockRule()
                 } else {
                     InstrumentLabel("Captain’s desk", tone: PortPalette.brass)
@@ -444,6 +429,39 @@ struct OrderDesk: View {
                 }
                 Button("Manage price alerts") { page = .alerts }.buttonStyle(StationKeyStyle())
             }
+        }
+    }
+
+    /// The last orders' figures, by source: see `LastOrderFigures`.
+    @ViewBuilder private func lastFigures(_ figures: LastOrderFigures) -> some View {
+        // Counted from approval: the engine's totals, which outlive the
+        // log. An older run shows its whole summary or the log's report;
+        // only without either does a count since the update appear,
+        // labelled as partial.
+        switch figures {
+        case .totals(let figures):
+            let totals = figures.totals
+            if totals.departures > 0 || totals.landings > 0 {
+                let duration = OrderFigures.lastSpan(state.orders).map { " · " + GameTimeText.interval($0) } ?? ""
+                AccountLine("Legs flown", "\(totals.landings)" + duration)
+            }
+            OrderTotalsPanel(figures: figures)
+        case .report(let report, let standing):
+            if let net = report.net {
+                AccountLine("Legs flown", "\(report.legs) · \(GameTimeText.interval(report.duration))")
+                AccountLine(standing == nil ? "Realized net" : "Net after service", net.netText, color: net.netColor)
+            }
+            AccountLine("Cash change", report.cashChange.netText, color: report.cashChange.netColor)
+            if let standing {
+                AccountLine("Service included", standing.serviceCost.credits)
+                Text("Whole run. Net already deducts authorized service and counts settled cargo. Unsold cargo stays in the hold.").orderHint()
+            } else if report.net != nil {
+                Text("Net deducts the cost of delivered goods and fuel burned. Cash counts payments and purchases.").orderHint()
+            }
+        case .partial(let figures):
+            OrderTotalsPanel(figures: figures)
+        case .none:
+            EmptyView()
         }
     }
 

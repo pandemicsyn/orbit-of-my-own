@@ -593,6 +593,28 @@ struct StoppedPlanTests {
         #expect(game.state.player == wallet && game.state.voyagePlan(for: game.ship) == saved)
         game.reject(.cancelOrders)
     }
+
+    /// Price alerts rotate the stop and then the set-aside out of the log.
+    /// The held route's totals stand as they were: setting it aside moved
+    /// nothing, and no later orders replaced its account.
+    @Test func aSetAsideRouteKeepsItsTotalsOnceAlertsRotateTheLog() throws {
+        var game = try OrderTestRun.world31()
+        let plan = try game.vestaPlan(floor: 250, response: .flexible(days: 1))
+        try game.save(plan)
+        try game.send(.approveVoyagePlan(ship: game.ship, legs: 1, revision: game.revision))
+        try game.send(.advanceTime(to: game.now.addingDays(3)))
+        let held = try #require(game.stopped())
+        let account = try #require(game.state.orders.lastRun)
+        try game.send(.setAsideHeldRoute(held.run))
+        #expect(game.state.orders.lastRun == nil, "The set-aside is the latest news, not these orders")
+        #expect(game.state.orders.account == account)
+        let alert = PriceWatch(station: ceres, item: water, side: .buy, target: 1_000_000)
+        for _ in 0..<(CaptainOrders.historyLimit - 1) { try game.send(.watch(alert)) }
+        #expect(game.state.orders.entries.last?.reason == .setAside && game.state.orders.lastRun == nil)
+        try game.send(.watch(alert))
+        #expect(game.state.orders.entries.allSatisfy { $0.kind == .price })
+        #expect(game.state.orders.lastRun == account && game.state.orders.revision == nil)
+    }
 }
 
 private enum CoreLoopTestsRequote {

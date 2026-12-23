@@ -279,9 +279,29 @@ extension CaptainOrders {
 
     /// The account of the orders now running, or of the last ones, if the
     /// latest order news ended them. Nil when they predate accounts.
+    ///
+    /// Price alerts can rotate every order entry out of the log. The closed
+    /// account is then still the last orders': any later orders open their
+    /// own, and only setting their held route aside, which moves nothing and
+    /// is not counted, can follow them.
     public var lastRun: OrderAccount? {
         guard let account, account.fromApproval else { return nil }
         if active != nil { return account }
-        return entries.first(where: { $0.kind != .price })?.id == account.closed ? account : nil
+        guard let news = entries.first(where: { $0.kind != .price }) else {
+            return account.closed == nil ? nil : account
+        }
+        return news.id == account.closed ? account : nil
+    }
+}
+
+extension StandingReport {
+    /// The ended line's whole report, from its own summary: what the log's
+    /// report reads while that end is the latest order news. The summary
+    /// keeps its end entry, so this outlives the 48-entry log. Read only to
+    /// explain; nil while the line runs.
+    public var endReport: OrderReport? {
+        guard let end else { return nil }
+        return OrderReport(last: end, duration: end.date.elapsedSeconds - started.elapsedSeconds,
+                           cashChange: cashChange, legs: arrived, net: arrived == 0 ? nil : net)
     }
 }
