@@ -138,7 +138,7 @@ extension OrderRun {
         let end = issued.addingDays(TradeInstruction.maximumRouteDays)
         let issue = CommandRejection(.invalidState, "The captain’s standing orders do not match this ship or port.")
         guard (0..<line.trips).contains(index), state.currentTime <= end,
-              line.fuelReserve < vessel.fuelCapacity, usedAlternate == nil, retrySale == nil,
+              line.fuelReserve < vessel.fuelCapacity,
               line.work != .passengers || (catalog.hulls[vessel.hull]?.passengerSeats ?? 0) > 0 else { throw issue }
         if approving, let goal = line.stopAtCash, state.player.credits >= goal {
             throw CommandRejection(.invalidQuantity, "Already at the cash target. Clear it to keep trading.")
@@ -149,25 +149,28 @@ extension OrderRun {
         let expected = index.isMultiple(of: 2) ? line.home : line.otherPort
         let origin = state.activeJourney?.origin ?? state.player.currentStation
         guard let origin, (index > 0 && line.otherPort == nil) || origin == expected else { throw issue }
-        if let journey {
-            guard !approving, retryDeparture == nil, waitingSince == nil,
-                  let flight = state.activeJourney, flight.id == journey, flight.ship == ship,
+        // `checkPhase` admits only ready, seeking a load, or flying as scheduled.
+        switch phase {
+        case .flying(let journey, _):
+            guard !approving, let flight = state.activeJourney, flight.id == journey, flight.ship == ship,
                   flight.departedAt >= issued, flight.departedAt <= state.currentTime,
                   state.currentTime < flight.arrivesAt, flight.arrivesAt <= end,
                   line.destinations(from: origin)?.contains(flight.destination) ?? true,
                   flight.projectedArrivalFuel >= line.fuelReserve, line.work.accepts(flight.manifest),
                   Int128(flight.manifest.forecastNet) >= Int128(line.minimumNet) + Int128(state.orders.standing?.currentService ?? 0),
                   flight.manifest.forecastQuantity == flight.manifest.quantity else { throw issue }
-        } else {
+        case .ready, .seekingLoad:
             guard !state.isTravelling else { throw issue }
             guard vessel.lots.isEmpty else {
                 throw CommandRejection(.cargoFull, "Clear the hold first. Standing orders never sell cargo you loaded yourself.")
             }
-            if let waitingSince {
-                guard let retryDeparture, issued <= waitingSince, waitingSince <= state.currentTime,
+            if case .seekingLoad(let waitingSince, let retryDeparture) = phase {
+                guard issued <= waitingSince, waitingSince <= state.currentTime,
                       state.currentTime < retryDeparture, retryDeparture <= min(end, waitingSince.addingDays(line.waitDays))
                 else { throw issue }
-            } else if retryDeparture != nil || (state.currentTime != issued && index == 0) { throw issue }
+            } else if state.currentTime != issued && index == 0 { throw issue }
+        case .holdingDeparture, .holdingSale, .review:
+            throw issue
         }
     }
 }

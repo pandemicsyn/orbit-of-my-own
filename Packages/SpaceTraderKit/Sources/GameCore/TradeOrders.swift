@@ -184,63 +184,6 @@ public enum TradeInstruction: Codable, Equatable, Sendable {
     public static let maximumRouteDays = 50 * 365
 }
 
-public struct OrderRun: Codable, Equatable, Sendable {
-    public let ship: ShipID
-    public let issued: GameTime
-    public let instruction: TradeInstruction
-    public internal(set) var index = 0
-    public internal(set) var journey: JourneyID?
-
-    public internal(set) var waitingSince: GameTime?
-    public internal(set) var retryDeparture: GameTime?
-    public internal(set) var usedAlternate: Bool?
-    public internal(set) var retrySale: GameTime?
-    /// Signed work that had already closed in the second these orders were
-    /// approved. Its outcome is known to the captain and never stops them.
-    public internal(set) var closedAtIssue: [ConsignmentID]?
-    /// The legs are the approved start of the hull's reviewed itinerary.
-    /// Its later stops are a continuation orders never fly; each launch
-    /// rechecks that signed work still reaches its buyer on it.
-    public internal(set) var followsPlan: Bool?
-    /// Held for review after this flight landed and settled, when only its
-    /// authorized sale fell short. Set only on a held revision.
-    public internal(set) var heldAfterLanding: JourneyID?
-    /// Why the route stopped, as the order log first said it. Kept on a
-    /// held revision so the reason outlives the log's rolling history.
-    public internal(set) var stopReason: String?
-    /// When it stopped, kept with the reason.
-    public internal(set) var stoppedAt: GameTime?
-
-    public var original: ScheduledLeg? {
-        guard case .route(let legs) = instruction, legs.indices.contains(index) else { return nil }
-        return legs[index]
-    }
-
-    public var leg: ScheduledLeg? {
-        guard var leg = original else { return nil }
-        if usedAlternate == true { return leg.alternative }
-        if let retryDeparture { leg.departure = retryDeparture }
-        return leg
-    }
-
-    mutating func moveToNextLeg() {
-        index += 1
-        journey = nil
-        waitingSince = nil
-        retryDeparture = nil
-        usedAlternate = nil
-        retrySale = nil
-    }
-
-    public var nextCheck: GameTime? {
-        switch instruction {
-        case .standing: journey == nil ? retryDeparture ?? issued : nil
-        case .purchase(let limit): limit.through
-        case .route: journey == nil ? (retrySale ?? leg?.departure) : nil
-        }
-    }
-}
-
 public struct OrderEntry: Codable, Equatable, Sendable, Identifiable {
     public enum Kind: String, Codable, Sendable {
         case approved, departed, arrived, filled, stopped, cancelled, price, waiting
@@ -278,6 +221,10 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
     public var unread: Int { entries.prefix { $0.id > readThrough }.count }
     public var latest: OrderEntry? { entries.first }
 
+    enum CodingKeys: String, CodingKey {
+        case paused, active, standing, revision, unsoldArrival, watches, entries, readThrough
+    }
+
     /// Distinguish changes to the wallet from profit on goods actually
     /// delivered. The summary is immutable even if the hold is sold later.
     public var lastReport: OrderReport? {
@@ -311,18 +258,50 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
         if entries.count > Self.historyLimit { entries.removeLast() }
     }
 
+    /// Move the running orders by one lifecycle transition. A refused
+    /// transition leaves them exactly as they were and fails the whole
+    /// command: a broken invariant stops the clock on the last good
+    /// checkpoint rather than being repaired in place.
+    mutating func transitionActive(_ step: (inout OrderRun) throws -> Void) throws {
+        guard var run = active else { throw CommandRejection(.invalidState, "There are no running orders.") }
+        try step(&run)
+        active = run
+    }
+
     mutating func stop(at date: GameTime, _ message: String, credits: Int = 0, realizedNet: Int? = nil) {
         unsoldArrival = nil
-        if var held = active, held.standing == nil, held.journey == nil, held.retrySale == nil {
-            held.stopReason = String(message.prefix(2_000))
-            held.stoppedAt = date
-            revision = held
-        }
+        // Only a docked route or buy is held. A leg in flight or awaiting
+        // its sale has already spent; standing orders simply end.
+        if let held = active?.heldForReview(message, at: date) { revision = held }
         // A local limit buy ends at an explicit decision point. A route
         // interruption relinquishes the accelerated clock to the berth.
         if case .purchase = active?.instruction { paused = true }
         active = nil
         record(.stopped, at: date, message, credits: credits, realizedNet: realizedNet)
+    }
+}
+
+extension CaptainOrders {
+    /// Running orders never decode as held, and a held order always does:
+    /// one saved before review was its own phase is held as it stopped.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        paused = try c.decode(Bool.self, forKey: .paused)
+        let active = try c.decodeIfPresent(OrderRun.self, forKey: .active)
+        if active?.isHeldForReview == true {
+            throw DecodingError.dataCorruptedError(forKey: .active, in: c, debugDescription: "Running orders cannot be held for review.")
+        }
+        _active = OptionalSnapshot(wrappedValue: active)
+        _standing = OptionalSnapshot(wrappedValue: try c.decodeIfPresent(StandingReport.self, forKey: .standing))
+        do {
+            _revision = OptionalSnapshot(wrappedValue: try c.decodeIfPresent(OrderRun.self, forKey: .revision)?.promotedToReview())
+        } catch let issue as CommandRejection {
+            throw DecodingError.dataCorruptedError(forKey: .revision, in: c, debugDescription: issue.message)
+        }
+        unsoldArrival = try c.decodeIfPresent(UnsoldArrival.self, forKey: .unsoldArrival)
+        watches = try c.decode([PriceWatch].self, forKey: .watches)
+        entries = try c.decode([OrderEntry].self, forKey: .entries)
+        readThrough = try c.decode(Int.self, forKey: .readThrough)
     }
 }
 
@@ -459,103 +438,109 @@ extension ScheduledLeg {
 }
 
 extension OrderRun {
+    /// A held route or buy is checked with `revision`; running orders
+    /// without. The phase must be one this instruction reaches, and its
+    /// facts must match the berth, flight or receipt it names.
     func check(in state: GameState, catalog: GameCatalog, revision: Bool = false, approving: Bool = false) throws {
         guard let vessel = state.player.boardedShip, vessel.id == ship, state.passage == nil,
               issued >= .zero, issued <= state.currentTime else {
             throw CommandRejection(.unknownShip, "The captain must be aboard the assigned ship.")
         }
-        guard standing != nil || waitingSince == nil else { throw CommandRejection.arithmetic }
+        try checkPhase(held: revision)
+        guard !approving || phase == .ready else { throw CommandRejection(.invalidState, "New orders start at the berth.") }
         switch instruction {
         case .standing(let terms):
-            guard !revision else { throw CommandRejection.arithmetic }
             try checkStanding(terms, in: state, catalog: catalog, vessel: vessel, approving: approving)
         case .purchase(let order):
             try order.buy.check(at: order.station, for: vessel, catalog: catalog)
-            guard index == 0, journey == nil, retrySale == nil, retryDeparture == nil, usedAlternate == nil, !state.isTravelling, order.station == state.player.currentStation,
+            guard index == 0, !state.isTravelling, order.station == state.player.currentStation,
                   order.maximumSpend > 0, order.through > issued, order.through >= state.currentTime,
                   order.through <= issued.addingDays(TradeInstruction.maximumBuyDays) else {
                 throw CommandRejection(.invalidState, "Set a local spending limit and an expiry within one year.")
             }
         case .route(let legs):
-            // Outcomes the captain already saw at approval. Each one closed in
-            // that second on this hull; none is work these orders could carry.
-            if let known = closedAtIssue {
-                let carried = Set(legs.flatMap(\.through).map { Consignment.id(for: $0) })
-                    .union((state.player.ownedShips[ship]?.consignments ?? []).map(\.id))
-                guard !known.isEmpty, known.count <= ConsignmentOutcome.retained, Set(known).count == known.count,
-                      known.allSatisfy({ id in
-                          !carried.contains(id)
-                              && state.outcome(of: id).map { $0.at == issued && $0.ship == ship } ?? (issued < state.currentTime)
-                      }) else {
-                    throw CommandRejection(.invalidState, "The orders list signed freight that did not close at approval.")
-                }
+            try checkRoute(legs, in: state, catalog: catalog, vessel: vessel, revision: revision)
+        }
+    }
+
+    private func checkRoute(_ legs: [ScheduledLeg], in state: GameState, catalog: GameCatalog,
+                            vessel: ShipState, revision: Bool) throws {
+        // Outcomes the captain already saw at approval. Each one closed in
+        // that second on this hull; none is work these orders could carry.
+        if let known = closedAtIssue {
+            let carried = Set(legs.flatMap(\.through).map { Consignment.id(for: $0) })
+                .union((state.player.ownedShips[ship]?.consignments ?? []).map(\.id))
+            guard !known.isEmpty, known.count <= ConsignmentOutcome.retained, Set(known).count == known.count,
+                  known.allSatisfy({ id in
+                      !carried.contains(id)
+                          && state.outcome(of: id).map { $0.at == issued && $0.ship == ship } ?? (issued < state.currentTime)
+                  }) else {
+                throw CommandRejection(.invalidState, "The orders list signed freight that did not close at approval.")
             }
-            // Without a matching saved plan the continuation is empty, so a
-            // launch can only become stricter. Only the flag's form is checked.
-            guard followsPlan != false else { throw CommandRejection(.invalidState, "Unexpected itinerary flag.") }
-            guard heldAfterLanding == nil || (revision && index > 0) else {
-                throw CommandRejection(.invalidState, "Only a held route records the landing it stopped after.")
+        }
+        // Without a matching saved plan the continuation is empty, so a
+        // launch can only become stricter. `checkPhase` checks the flag's form.
+        let end = issued.addingDays(TradeInstruction.maximumRouteDays)
+        guard (1...TradeInstruction.maximumLegs).contains(legs.count), let leg, revision || state.currentTime <= end else {
+            throw CommandRejection(.invalidState, "Approve one to \(TradeInstruction.maximumLegs) flights at a time.")
+        }
+        for (i, step) in legs.enumerated() {
+            try step.check(for: vessel, catalog: catalog)
+            if let backup = step.alternative, i + 1 < legs.count, backup.destination != step.destination {
+                throw CommandRejection(.invalidState, "Only the last leg can divert to another port.")
             }
-            guard stopReason.map({ revision && $0.count <= 2_000 }) ?? true, stoppedAt == nil || revision else {
-                throw CommandRejection(.invalidState, "Only a held route records why it stopped.")
+            guard step.departure >= issued, step.latestDeparture <= end,
+                  i == 0 || (legs[i - 1].destination == step.origin && legs[i - 1].departure < step.departure) else {
+                throw CommandRejection(.deadlineMissed, "Check the order of your ports and departure dates.")
             }
-            let end = issued.addingDays(TradeInstruction.maximumRouteDays)
-            guard (1...TradeInstruction.maximumLegs).contains(legs.count), let leg, revision || state.currentTime <= end else {
-                throw CommandRejection(.invalidState, "Approve one to \(TradeInstruction.maximumLegs) flights at a time.")
+        }
+        // A retried departure, wherever the leg is now, stays inside the
+        // approved flexible window.
+        if let retryDeparture {
+            guard case .flexible(let days) = legs[index].response, retryDeparture > legs[index].departure,
+                  retryDeparture <= min(legs[index].latestDeparture, legs[index].departure.addingDays(days)) else {
+                throw CommandRejection(.invalidState, "The retry is outside the approved window.")
             }
-            for (i, step) in legs.enumerated() {
-                try step.check(for: vessel, catalog: catalog)
-                if let backup = step.alternative, i + 1 < legs.count, backup.destination != step.destination {
-                    throw CommandRejection(.invalidState, "Only the last leg can divert to another port.")
-                }
-                guard step.departure >= issued, step.latestDeparture <= end,
-                      i == 0 || (legs[i - 1].destination == step.origin && legs[i - 1].departure < step.departure) else {
-                    throw CommandRejection(.deadlineMissed, "Check the order of your ports and departure dates.")
-                }
+        }
+        switch phase {
+        case .holdingSale(let next, _):
+            guard case .flexible(let days) = leg.response, leg.minimumSpotProceeds != nil,
+                  !state.isTravelling, state.player.currentStation == leg.destination,
+                  let receipt = state.ledger.latest, receipt.journey.ship == ship,
+                  receipt.journey.departedAt == leg.departure, receipt.journey.destination == leg.destination,
+                  receipt.manifest.contract == leg.offer, receipt.journey.origin == leg.origin,
+                  receipt.journey.arrivesAt <= state.currentTime, state.currentTime < next,
+                  next <= receipt.journey.arrivesAt.addingDays(days) else {
+                throw CommandRejection(.invalidState, "The pending sale has no matching arrival.")
             }
-            if let retryDeparture {
-                guard case .flexible(let days) = legs[index].response, retryDeparture > legs[index].departure,
-                      retryDeparture <= min(legs[index].latestDeparture, legs[index].departure.addingDays(days)) else {
-                    throw CommandRejection(.invalidState, "The retry is outside the approved window.")
-                }
-            }
-            if let usedAlternate {
-                guard usedAlternate, journey != nil, let backup = original?.alternative, backup == leg else {
+        case .flying(let journey, let departure):
+            if departure == .alternate {
+                guard let backup = original?.alternative, backup == leg else {
                     throw CommandRejection(.invalidState, "The diversion was not authorized.")
                 }
             }
-            if let retrySale {
-                guard !revision, journey == nil, case .flexible(let days) = leg.response, leg.minimumSpotProceeds != nil,
-                      !state.isTravelling, state.player.currentStation == leg.destination,
-                      let receipt = state.ledger.latest, receipt.journey.ship == ship,
-                      receipt.journey.departedAt == leg.departure, receipt.journey.destination == leg.destination,
-                      receipt.manifest.contract == leg.offer, receipt.journey.origin == leg.origin,
-                      receipt.journey.arrivesAt <= state.currentTime, state.currentTime < retrySale,
-                      retrySale <= receipt.journey.arrivesAt.addingDays(days) else {
-                    throw CommandRejection(.invalidState, "The pending sale has no matching arrival.")
-                }
-            } else if let journey {
-                guard let flight = state.activeJourney, flight.id == journey, flight.ship == ship,
-                      flight.origin == leg.origin, flight.destination == leg.destination,
-                      flight.burnProfile == leg.burn, flight.departedAt == leg.departure,
-                      flight.manifest.contract == leg.offer, flight.manifest.passengers?.booking == leg.cabin,
-                      leg.through.allSatisfy({ job in
-                          let id = Consignment.id(for: job)
-                          return state.player.ownedShips[ship]?.consignments.contains { $0.id == id } == true
-                              || state.outcome(of: id)?.ship == ship
-                      }),
-                      flight.projectedArrivalFuel >= leg.fuelReserve,
-                      flight.departedAt <= state.currentTime, state.currentTime < flight.arrivesAt,
-                      flight.arrivesAt <= end else {
-                    throw CommandRejection(.invalidState, "The approved leg does not match the flight in progress.")
-                }
-            } else {
-                let atOrigin = !state.isTravelling && state.player.currentStation == leg.origin
-                let backInTime = state.beltFlight.map { $0.hub == leg.origin && $0.arrival <= leg.departure } ?? false
-                guard atOrigin || backInTime, revision || state.currentTime <= leg.departure else {
-                    throw CommandRejection(.staleQuote, "That departure has passed. Review the route from your current port.")
-                }
+            guard let flight = state.activeJourney, flight.id == journey, flight.ship == ship,
+                  flight.origin == leg.origin, flight.destination == leg.destination,
+                  flight.burnProfile == leg.burn, flight.departedAt == leg.departure,
+                  flight.manifest.contract == leg.offer, flight.manifest.passengers?.booking == leg.cabin,
+                  leg.through.allSatisfy({ job in
+                      let id = Consignment.id(for: job)
+                      return state.player.ownedShips[ship]?.consignments.contains { $0.id == id } == true
+                          || state.outcome(of: id)?.ship == ship
+                  }),
+                  flight.projectedArrivalFuel >= leg.fuelReserve,
+                  flight.departedAt <= state.currentTime, state.currentTime < flight.arrivesAt,
+                  flight.arrivesAt <= end else {
+                throw CommandRejection(.invalidState, "The approved leg does not match the flight in progress.")
             }
+        case .ready, .holdingDeparture, .review:
+            let atOrigin = !state.isTravelling && state.player.currentStation == leg.origin
+            let backInTime = state.beltFlight.map { $0.hub == leg.origin && $0.arrival <= leg.departure } ?? false
+            guard atOrigin || backInTime, revision || state.currentTime <= leg.departure else {
+                throw CommandRejection(.staleQuote, "That departure has passed. Review the route from your current port.")
+            }
+        case .seekingLoad:
+            throw CommandRejection(.invalidState, "Only standing orders look for a load.")
         }
     }
 }
@@ -567,7 +552,7 @@ public extension GameState {
         try orders.active?.check(in: self, catalog: catalog)
         try orders.standing?.check(in: self, catalog: catalog)
         if let revision = orders.revision {
-            guard orders.active == nil, !isTravelling, revision.journey == nil else {
+            guard orders.active == nil, !isTravelling else {
                 throw CommandRejection(.invalidState, "The stopped order does not belong to this berth.")
             }
             try revision.check(in: self, catalog: catalog, revision: true)

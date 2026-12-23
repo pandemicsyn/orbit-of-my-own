@@ -93,61 +93,71 @@ private extension GameState {
 extension CoreLoopCommandHandler {
     func processStanding(_ run: OrderRun, terms: StandingOrders, after flight: ActiveJourney?,
                          in state: inout GameState, catalog: GameCatalog) throws {
-        if let journey = run.journey {
+        switch run.phase {
+        case .flying(let journey, _):
+            // The landing settled in this very step; its receipt is the latest.
             guard let flight, flight.id == journey, flight.ship == run.ship, state.currentTime == flight.arrivesAt,
                   let receipt = state.ledger.latest, receipt.id == journey else {
                 throw CommandRejection(.invalidState, "No receipt for the last standing departure.")
             }
             return try settleStanding(run, terms: terms, receipt: receipt, in: &state, catalog: catalog)
+        case .seekingLoad(_, let next):
+            if next > state.currentTime { return }
+        case .ready:
+            break
+        case .holdingDeparture, .holdingSale, .review:
+            throw CommandRejection(.invalidState, "Standing orders cannot run from this phase.")
         }
-        if let date = run.retryDeparture, date > state.currentTime { return }
         let end = run.issued.addingDays(TradeInstruction.maximumRouteDays)
         var trial = state
+        let flight: ActiveJourney, candidate: StandingQuote, service: Int, spent: Int
+        // Only the quote, dispatch and the run's accounting are tried here,
+        // each refusal waiting or stopping as beta 23 did; the lifecycle
+        // transition is outside, so a broken invariant fails the command.
         do {
-            let candidate = try planner.nextStandingLoad(terms, from: state, catalog: catalog)
-            let service = try trial.serviceForDeparture(terms, ship: run.ship, catalog: catalog)
-            try dispatch(candidate.leg, ship: run.ship, in: &trial, catalog: catalog, enforceLimits: true)
-            guard let flight = trial.activeJourney, flight.arrivesAt <= end else {
+            let quote = try planner.nextStandingLoad(terms, from: state, catalog: catalog)
+            let repair = try trial.serviceForDeparture(terms, ship: run.ship, catalog: catalog)
+            try dispatch(quote.leg, ship: run.ship, in: &trial, catalog: catalog, enforceLimits: true)
+            guard let flown = trial.activeJourney, flown.arrivesAt <= end else {
                 throw CommandRejection(.deadlineMissed, "The next arrival falls outside the 50-year authorization.")
             }
-            let spent = state.player.credits - trial.player.credits
-            guard spent == candidate.spent, spent <= terms.maximumSpend, trial.player.credits >= terms.cashReserve,
-                  service == candidate.serviceCost, terms.work.accepts(flight.manifest),
-                  flight.manifest.forecastNet == candidate.plan.forecast.net, candidate.net >= terms.minimumNet else {
+            let cost = state.player.credits - trial.player.credits
+            guard cost == quote.spent, cost <= terms.maximumSpend, trial.player.credits >= terms.cashReserve,
+                  repair == quote.serviceCost, terms.work.accepts(flown.manifest),
+                  flown.manifest.forecastNet == quote.plan.forecast.net, quote.net >= terms.minimumNet else {
                 throw CommandRejection(.staleQuote, "The departure no longer meets your spending or profit limits.")
             }
-            trial.orders.active?.journey = flight.id
-            trial.orders.active?.retryDeparture = nil
-            trial.orders.active?.waitingSince = nil
             guard var summary = trial.orders.standing else { throw CommandRejection.arithmetic }
-            summary.serviceCost = try checkedCredits(Int128(summary.serviceCost) + Int128(service))
-            summary.currentService = service
-            summary.net = Int(clamping: Int128(summary.net) - Int128(service))
+            summary.serviceCost = try checkedCredits(Int128(summary.serviceCost) + Int128(repair))
+            summary.currentService = repair
+            summary.net = Int(clamping: Int128(summary.net) - Int128(repair))
             trial.orders.standing = summary
-            let destination = catalog.stations[flight.destination]?.displayName ?? flight.destination.rawValue
-            let cargo = candidate.plan.purchases.map {
-                "\($0.quantity) × " + (catalog.commodities[$0.commodity]?.displayName ?? "cargo")
-            }.first ?? "\(flight.manifest.passengerCount) passengers"
-            let repaired = service > 0 ? " Service \(service) cr." : ""
-            trial.checkWatches(catalog: catalog)
-            trial.orders.record(.departed, at: state.currentTime,
-                                "Run \(run.index + 1)/\(terms.trips) · \(cargo) to \(destination).\(repaired) Forecast \(candidate.net) cr.",
-                                credits: -spent)
-            state = trial
+            (flight, candidate, service, spent) = (flown, quote, repair, cost)
         } catch let issue as CommandRejection {
             let now = state.currentTime
             let start = run.waitingSince ?? now
             let cutoff = min(end, start.addingDays(terms.waitDays))
             if now < cutoff && [.offerUnavailable, .staleQuote, .insufficientStock].contains(issue.reason) {
-                state.orders.active?.waitingSince = start
-                state.orders.active?.retryDeparture = min(cutoff, now.addingDays(PassengerOffer.shiftDays))
+                try state.orders.transitionActive { try $0.seekLoad(since: start, next: min(cutoff, now.addingDays(PassengerOffer.shiftDays))) }
                 if run.waitingSince == nil {
                     state.orders.record(.waiting, at: now, "\(issue.message) Checking for up to \(terms.waitDays) days.")
                 }
                 return
             }
             state.orders.stop(at: now, "\(issue.message) No departure charge.")
+            return
         }
+        try trial.orders.transitionActive { try $0.depart(on: flight.id) }
+        let destination = catalog.stations[flight.destination]?.displayName ?? flight.destination.rawValue
+        let cargo = candidate.plan.purchases.map {
+            "\($0.quantity) × " + (catalog.commodities[$0.commodity]?.displayName ?? "cargo")
+        }.first ?? "\(flight.manifest.passengerCount) passengers"
+        let repaired = service > 0 ? " Service \(service) cr." : ""
+        trial.checkWatches(catalog: catalog)
+        trial.orders.record(.departed, at: state.currentTime,
+                            "Run \(run.index + 1)/\(terms.trips) · \(cargo) to \(destination).\(repaired) Forecast \(candidate.net) cr.",
+                            credits: -spent)
+        state = trial
     }
 
     private func settleStanding(_ run: OrderRun, terms: StandingOrders, receipt: VoyageReceipt,
@@ -198,7 +208,7 @@ extension CoreLoopCommandHandler {
             state.orders.active = nil
             state.orders.paused = true
         } else {
-            state.orders.active?.moveToNextLeg()
+            try state.orders.transitionActive { try $0.advance() }
         }
     }
 }

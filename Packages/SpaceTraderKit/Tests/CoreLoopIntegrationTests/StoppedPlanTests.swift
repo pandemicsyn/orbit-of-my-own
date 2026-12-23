@@ -295,7 +295,7 @@ struct StoppedPlanTests {
         // closed, never as queued work not yet signed.
         game.state.consignmentOutcomes = []
         var flown = run
-        flown.index = 1
+        try flown.advance()
         #expect(game.state.routeWork(flown).map(\.state) == [.closed, .closed])
     }
 
@@ -582,8 +582,10 @@ struct StoppedPlanTests {
         let wallet = game.state.player, saved = game.state.voyagePlan(for: game.ship)
         // Another window's change (here a fresh retry record) makes the
         // reviewed route stale: setting aside what was not seen is refused.
-        var other = held.run
-        other.stopReason = "Another stop"
+        var fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(held.run)) as? [String: Any])
+        fields["stopReason"] = "Another stop"
+        let other = try JSONDecoder().decode(OrderRun.self, from: JSONSerialization.data(withJSONObject: fields))
+        #expect(other != held.run && other.stopReason == "Another stop")
         game.reject(.setAsideHeldRoute(other))
         game.reject(.cancelOrders)
         try game.send(.setAsideHeldRoute(held.run))
