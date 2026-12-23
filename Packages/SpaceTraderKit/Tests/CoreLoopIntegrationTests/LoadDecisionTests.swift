@@ -9,6 +9,22 @@ private let ceres = StationID(rawValue: "station.ceres-mining-one")
 private let vesta = StationID(rawValue: "station.vesta-quiet-works")
 private let mars = StationID(rawValue: "station.mars-arcadia-exchange")
 
+/// A quoter that claims a feasible burn needing `fuel` units, however
+/// impossible, to show the spot generator refuses it instead of trapping.
+private struct ImpossibleFuelQuoter: TransferQuoting {
+    let fuel: Int
+    func quote(for request: TransferRequest) -> TransferQuote {
+        let arrival = request.departureElapsedSeconds + 86_400 * 30
+        return TransferQuote(
+            origin: request.origin.id, destination: request.destination.id,
+            departureElapsedSeconds: request.departureElapsedSeconds, arrivalElapsedSeconds: arrival,
+            flightDurationSeconds: arrival - request.departureElapsedSeconds, fuelRequired: fuel,
+            projectedArrivalFuel: request.currentFuel, phaseErrorRadians: 0,
+            alignment: .ideal, burnProfile: request.burnProfile, feasibility: .feasible
+        )
+    }
+}
+
 /// A signed captain at Ceres with the opening cargo sold, so a standing
 /// line may start. `worn` leaves the hull below the service threshold.
 private func cleared(_ origin: CaptainOrigin, seed: UInt64, worn: Bool = false) throws -> OrderTestRun {
@@ -538,12 +554,25 @@ struct LoadDecisionTests {
         // (VoyageForecast), so no spot load reaches the reserve check.
         var full = game.state
         full.player.ownedShips[game.ship]?.fuel = ship.fuelCapacity
+        // The same state with the real pump does offer spot loads.
+        #expect(FreightDesk(state: full, catalog: game.catalog, planner: planner, windows: false)
+            .singleLoads(using: [], cabins: false, reserve: 1).contains { $0.isSpot && !$0.purchases.isEmpty })
         for bad in [Int.min, -5] {
             var negative = game.catalog
             negative.stations[ceres]?.services.propellantUnitPrice = bad
             let badDesk = FreightDesk(state: full, catalog: negative, planner: planner, windows: false)
             for reserve in [0, 1] {
                 #expect(badDesk.singleLoads(using: [], cabins: false, reserve: reserve).isEmpty)
+            }
+        }
+        // A quoter claiming a burn needs less than no fuel gets no spot load,
+        // and the propellant sum is never reached.
+        for fuel in [Int.min, Int.min + 1, -1] {
+            let odd = GameTransferPlanner(transferQuoting: ImpossibleFuelQuoter(fuel: fuel))
+            let oddDesk = FreightDesk(state: game.state, catalog: game.catalog, planner: odd, windows: false)
+            #expect(oddDesk.flights.contains { $0.fuelRequired == fuel })
+            for reserve in [0, 2] {
+                #expect(oddDesk.loads(LoadScope(jobs: .none, spot: true, cabins: .none, fuelReserve: reserve)).isEmpty)
             }
         }
         // Standing lines still refuse a negative reserve up front.

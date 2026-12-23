@@ -234,7 +234,8 @@ public struct FreightDesk: Sendable {
         let propellant = catalog.stations[origin]?.services.propellantUnitPrice ?? 0
         // Spot loads buy propellant. Defensively, only for a reserve and fuel
         // aboard inside the tank and a burn that needs no less than none, so
-        // the sums below cannot overflow; real quotes always pass.
+        // the sums below cannot overflow; real quotes always pass the sign
+        // check.
         let tank = reserve <= ship.fuelCapacity && ship.fuel >= 0 && ship.fuel <= ship.fuelCapacity
         for flight in flights where spot && tank {
             guard flight.fuelRequired >= 0, flight.fuelRequired <= ship.fuelCapacity - reserve else { continue }
