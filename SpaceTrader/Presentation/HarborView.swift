@@ -214,39 +214,81 @@ struct HarborDepth: PreferenceKey {
     static func reduce(value: inout Int, nextValue: () -> Int) { value = max(value, nextValue()) }
 }
 
+/// The list beside its detail, or on a narrow desk one of them with a Back
+/// key. Both widths share one tree, so a resize moves the panes instead of
+/// rebuilding them: a plate asked from the detail, the terms it shows and
+/// the choices behind it stay put.
 struct HarborSplit<List: View, Detail: View>: View {
     @State private var depth = 0
+    /// A plate or workspace asked from the detail is open.
+    @State private var asking = false
+    /// The narrow desk keeps showing a detail it opened only because it was
+    /// asking, such as the default selection a wide desk showed, until Back.
+    @State private var held = false
     let harbor: Harbor
     let detailOpen: Bool
     let back: () -> Void
     @ViewBuilder var list: () -> List
     @ViewBuilder var detail: () -> Detail
 
+    private var showsDetail: Bool { !harbor.narrow || detailOpen || asking || held }
+
     var body: some View {
-        if harbor.narrow {
-            if detailOpen {
+        let layout = harbor.narrow ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
+            if !harbor.narrow || !showsDetail {
+                WorkPane { list() }.frame(width: harbor.narrow ? nil : harbor.listWidth)
+            }
+            if !harbor.narrow {
+                Rectangle().fill(PortPalette.seam).frame(width: 1)
+            }
+            if showsDetail {
                 VStack(spacing: 0) {
-                    HStack {
-                        BackKey(destination: "list", handlesEscape: depth < 2, action: back)
+                    if harbor.narrow {
+                        HStack {
+                            BackKey(destination: "list", handlesEscape: depth < 2) {
+                                held = false
+                                back()
+                            }
                             .preference(key: HarborDepth.self, value: 1)
                             .accessibilityIdentifier("harbor.list")
-                        Spacer()
-                    }.padding(.horizontal, harbor.inset)
-                    DockRule()
+                            Spacer()
+                        }.padding(.horizontal, harbor.inset)
+                        DockRule()
+                    }
                     detail()
                         .onPreferenceChange(HarborDepth.self) { [binding = $depth] in binding.wrappedValue = $0 }
-                }.background(PortPalette.instrument)
-            } else {
-                WorkPane { list() }
-            }
-        } else {
-            HStack(spacing: 0) {
-                WorkPane { list() }.frame(width: harbor.listWidth)
-                Rectangle().fill(PortPalette.seam).frame(width: 1)
-                detail().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .background(PortPalette.instrument)
+                        .onGameRequest($asking)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+                .background(PortPalette.instrument)
             }
         }
+        .onChange(of: harbor.narrow && asking && !detailOpen) { _, keep in
+            if keep { held = true }
+        }
+        .onChange(of: harbor.narrow) { _, narrow in
+            if !narrow { held = false }
+        }
+    }
+}
+
+private struct HarborAsking: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+extension View {
+    /// Whether a plate or workspace asked from inside this view is open:
+    /// read from the requests the window's host draws, so every decision
+    /// counts without each desk reporting its own.
+    func onGameRequest(_ asking: Binding<Bool>) -> some View {
+        overlayPreferenceValue(GamePresentationKey.self) { requests in
+            Color.clear.allowsHitTesting(false).accessibilityHidden(true)
+                .preference(key: HarborAsking.self, value: !requests.isEmpty)
+        }
+        .onPreferenceChange(HarborAsking.self) { [asking] in asking.wrappedValue = $0 }
+        .transformPreference(HarborAsking.self) { $0 = false }
     }
 }
 
@@ -454,17 +496,20 @@ private struct HangarView: View {
     private var player: PlayerState { harbor.player }
     private var catalog: GameCatalog { harbor.catalog }
     private var selection: ShipState? { selected.flatMap { player.ownedShips[$0] } ?? player.hangar.first }
+    /// Ship plans opened from the narrow list's berth stay open on a wider desk.
+    @State private var plansOpen = false
 
     var body: some View {
         HarborSplit(harbor: harbor, detailOpen: selected != nil, back: { harbor.navigation.selectShip(nil) }) {
             VStack(spacing: 0) {
-                if harbor.narrow, harbor.height >= 500 {
+                if (harbor.narrow && harbor.height >= 500) || plansOpen {
                     let local = player.hangar.first { harbor.state.position(of: $0.id)?.station == harbor.port }
                     let art = local.flatMap { catalog.hulls[$0.hull]?.asset } ?? AssetManifest.starlinerDocked.rawValue
                     HarborArt(station: harbor.station, asset: art, state: harbor.state, ship: local,
                               hull: local.flatMap { catalog.hulls[$0.hull] }, catalog: catalog,
                               caption: "\(harbor.location)  /  \(local?.displayName ?? "Arrivals")",
                               height: min(182, harbor.height * 0.22))
+                        .onGameRequest($plansOpen)
                 }
                 if player.boardedShip == nil { onFoot }
                 let local = player.hangar.filter { harbor.state.position(of: $0.id)?.station == harbor.port }

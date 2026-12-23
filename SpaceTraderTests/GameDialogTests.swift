@@ -2468,7 +2468,7 @@ extension GameDialogTests {
         let asked = HangarQuestion<CaptainDeletion>()
         var deletions = 0
         // The plate as the panel builds it: it deletes the captain it was asked about.
-        let plate = { (request: CaptainDeletion) in
+        let plate = { @MainActor (request: CaptainDeletion) in
             CaptainDeletion.dialog(request, library: library, listed: true) {
                 deletions += 1
                 do { try library.delete(request.captain) } catch { Issue.record(error) }

@@ -319,7 +319,8 @@ private struct DealerSheet: View {
                         Selector(choices: listing == nil ? [.specs, .route] : Page.allCases, selection: $page) { $0.rawValue }
                             .padding(.horizontal, harbor.inset).padding(.vertical, 9)
                     }
-                    if page == .specs, let station = catalog.stations[dealer] {
+                    // Unsplit, every page shows at once and the chosen one waits for a smaller window.
+                    if page == .specs || !split, let station = catalog.stations[dealer] {
                         HarborArt(station: station, asset: model.asset, state: harbor.state,
                                   ship: listing?.ship ?? (model.isSuccessor ? stock : nil), hull: model, catalog: catalog,
                                   caption: "\(catalog.portName(dealer))   /   \(listing?.ship.registration ?? status.caption)",
