@@ -93,14 +93,21 @@ private extension GameState {
 extension CoreLoopCommandHandler {
     func processStanding(_ run: OrderRun, terms: StandingOrders, after flight: ActiveJourney?,
                          in state: inout GameState, catalog: GameCatalog) throws {
-        if let journey = run.journey {
+        switch run.phase {
+        case .flying(let journey, _):
+            // The landing settled in this very step; its receipt is the latest.
             guard let flight, flight.id == journey, flight.ship == run.ship, state.currentTime == flight.arrivesAt,
                   let receipt = state.ledger.latest, receipt.id == journey else {
                 throw CommandRejection(.invalidState, "No receipt for the last standing departure.")
             }
             return try settleStanding(run, terms: terms, receipt: receipt, in: &state, catalog: catalog)
+        case .seekingLoad(_, let next):
+            if next > state.currentTime { return }
+        case .ready:
+            break
+        case .holdingDeparture, .holdingSale, .review:
+            throw CommandRejection(.invalidState, "Standing orders cannot run from this phase.")
         }
-        if let date = run.retryDeparture, date > state.currentTime { return }
         let end = run.issued.addingDays(TradeInstruction.maximumRouteDays)
         var trial = state
         do {
@@ -116,9 +123,7 @@ extension CoreLoopCommandHandler {
                   flight.manifest.forecastNet == candidate.plan.forecast.net, candidate.net >= terms.minimumNet else {
                 throw CommandRejection(.staleQuote, "The departure no longer meets your spending or profit limits.")
             }
-            trial.orders.active?.journey = flight.id
-            trial.orders.active?.retryDeparture = nil
-            trial.orders.active?.waitingSince = nil
+            try trial.orders.transitionActive { try $0.depart(on: flight.id) }
             guard var summary = trial.orders.standing else { throw CommandRejection.arithmetic }
             summary.serviceCost = try checkedCredits(Int128(summary.serviceCost) + Int128(service))
             summary.currentService = service
@@ -139,8 +144,7 @@ extension CoreLoopCommandHandler {
             let start = run.waitingSince ?? now
             let cutoff = min(end, start.addingDays(terms.waitDays))
             if now < cutoff && [.offerUnavailable, .staleQuote, .insufficientStock].contains(issue.reason) {
-                state.orders.active?.waitingSince = start
-                state.orders.active?.retryDeparture = min(cutoff, now.addingDays(PassengerOffer.shiftDays))
+                try state.orders.transitionActive { try $0.seekLoad(since: start, next: min(cutoff, now.addingDays(PassengerOffer.shiftDays))) }
                 if run.waitingSince == nil {
                     state.orders.record(.waiting, at: now, "\(issue.message) Checking for up to \(terms.waitDays) days.")
                 }
@@ -198,7 +202,7 @@ extension CoreLoopCommandHandler {
             state.orders.active = nil
             state.orders.paused = true
         } else {
-            state.orders.active?.moveToNextLeg()
+            try state.orders.transitionActive { try $0.advance() }
         }
     }
 }

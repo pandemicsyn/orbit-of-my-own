@@ -5,10 +5,9 @@ extension CoreLoopCommandHandler {
         _ instruction: TradeInstruction, ship: ShipID, followsPlan: Bool = false,
         checked: ItineraryQuote? = nil, in state: inout GameState, catalog: GameCatalog
     ) throws {
-        var run = OrderRun(ship: ship, issued: state.currentTime, instruction: instruction)
-        if followsPlan { run.followsPlan = true }
         let known = state.consignmentOutcomes.filter { $0.at == state.currentTime && $0.ship == ship }.map(\.id)
-        if !known.isEmpty { run.closedAtIssue = known }
+        let run = OrderRun(ship: ship, issued: state.currentTime, instruction: instruction,
+                           followsPlan: followsPlan, closedAtIssue: known.isEmpty ? nil : known)
         try run.check(in: state, catalog: catalog, approving: true)
         // Signed through freight flies on an explicit route or by hand.
         // Standing automation never takes a hull with signed cargo.
@@ -116,17 +115,23 @@ extension CoreLoopCommandHandler {
                                   credits: landed?.deliveryPayment ?? 0, realizedNet: landed?.realizedNet)
                 return
             }
-            if let id = run.journey {
+            switch run.phase {
+            case .flying(let id, _):
+                // The landing settled in this very step. Its receipt is the
+                // latest; a reopened save never reaches here twice.
                 guard let flight, flight.id == id, flight.ship == run.ship,
                       state.currentTime == flight.arrivesAt, state.ledger.latest?.id == id else {
                     throw CommandRejection(.invalidState, "The scheduled flight has no matching receipt.")
                 }
                 try finishLeg(run, leg: leg, label: label, port: port, firstArrival: true, in: &state, catalog: catalog)
-            } else if let check = run.retrySale {
-                guard state.currentTime >= check else { return }
+            case .holdingSale(let next, _):
+                guard state.currentTime >= next else { return }
                 try finishLeg(run, leg: leg, label: label, port: port, firstArrival: false, in: &state, catalog: catalog)
-            } else if state.currentTime >= leg.departure {
-                launch(run, leg: leg, label: label, in: &state, catalog: catalog)
+            case .ready, .holdingDeparture:
+                guard state.currentTime >= leg.departure else { return }
+                try launch(run, leg: leg, label: label, in: &state, catalog: catalog)
+            case .seekingLoad, .review:
+                throw CommandRejection(.invalidState, "A route cannot run from a held or standing phase.")
             }
         }
     }
@@ -134,7 +139,7 @@ extension CoreLoopCommandHandler {
     /// Try the primary and any explicit substitute from the same untouched
     /// berth. Only a successful flight takes ownership of the proposed spend.
     private func launch(_ run: OrderRun, leg: ScheduledLeg, label: String,
-                        in state: inout GameState, catalog: GameCatalog) {
+                        in state: inout GameState, catalog: GameCatalog) throws {
         var reason = ""
         for choice in [leg, leg.alternative].compactMap({ $0 }) {
             let alternate = choice != leg
@@ -163,11 +168,10 @@ extension CoreLoopCommandHandler {
                     guard flight.manifest.forecastNet >= load.minimumNet else {
                         throw CommandRejection(.staleQuote, "Alternate net below \(load.minimumNet) cr.")
                     }
-                    trial.orders.active?.usedAlternate = true
                     let cargo = catalog.commodities[load.purchase.item]?.displayName ?? load.purchase.item.rawValue
                     note = "\(reason) Using approved alternate · \(load.purchase.quantity) × \(cargo). "
                 }
-                trial.orders.active?.journey = flight.id
+                try trial.orders.transitionActive { try $0.depart(on: flight.id, alternate: alternate) }
                 // The approved start of the plan flies its first stop, with
                 // the primary load or the approved backup.
                 if run.followsPlan == true, let plan = trial.voyagePlan(for: run.ship)?.itinerary,
@@ -191,7 +195,7 @@ extension CoreLoopCommandHandler {
                 reason += (alternate ? " Alternate · " : "") + issue.message
                 if issue.reason == .invalidState && !alternate { break }
                 if issue.reason != .offerUnavailable && issue.reason != .deadlineMissed &&
-                    issue.reason != .invalidState && waitForTerms(run, leg: leg, sale: false, reason: reason, in: &state) {
+                    issue.reason != .invalidState, try waitForTerms(run, leg: leg, sale: false, reason: reason, in: &state) {
                     return
                 }
             }
@@ -241,7 +245,7 @@ extension CoreLoopCommandHandler {
             // when the captain authorised a flexible response; otherwise they
             // stay aboard and the route stops for review.
             if issue.reason != .invalidState,
-               waitForTerms(run, leg: leg, sale: true, reason: issue.message, credits: paid, in: &state) { return }
+               try waitForTerms(run, leg: leg, sale: true, reason: issue.message, credits: paid, in: &state) { return }
             let later = run.index + 1 < legs.count
             let message = "\(label) · \(port).\(guest) \(issue.message) Spare cargo kept aboard."
                 + (later ? " Later legs held for review." : " Sell it at the berth, or keep it.")
@@ -253,11 +257,11 @@ extension CoreLoopCommandHandler {
             // without authority, so the captain can requote and approve them.
             if later {
                 var remaining = run
-                remaining.moveToNextLeg()
-                remaining.heldAfterLanding = receipt.journey.id
-                remaining.stopReason = String(message.prefix(2_000))
-                remaining.stoppedAt = state.currentTime
-                state.orders.revision = remaining
+                try remaining.advance()
+                guard let held = remaining.heldForReview(message, at: state.currentTime, afterLanding: receipt.journey.id) else {
+                    throw CommandRejection(.invalidState, "The later legs cannot be held for review.")
+                }
+                state.orders.revision = held
             }
             return
         }
@@ -295,7 +299,7 @@ extension CoreLoopCommandHandler {
             state.orders.active = nil
             state.orders.paused = true
         } else {
-            state.orders.active?.moveToNextLeg()
+            try state.orders.transitionActive { try $0.advance() }
             if legs[run.index + 1].departure < state.currentTime {
                 state.orders.stop(at: state.currentTime, "Leg \(run.index + 2)/\(legs.count) · Departure passed while waiting. No charge.")
             } else {
@@ -333,12 +337,11 @@ extension CoreLoopCommandHandler {
     }
 
     private func waitForTerms(_ run: OrderRun, leg: ScheduledLeg, sale: Bool, reason: String,
-                              credits: Int = 0, in state: inout GameState) -> Bool {
+                              credits: Int = 0, in state: inout GameState) throws -> Bool {
         guard case .flexible(let days) = leg.response,
               let cutoff = state.retryEnds(run, leg: leg, sale: sale), state.currentTime < cutoff else { return false }
         let retry = min(cutoff, state.currentTime.addingDays(1))
-        state.orders.active?.journey = nil
-        if sale { state.orders.active?.retrySale = retry } else { state.orders.active?.retryDeparture = retry }
+        try state.orders.transitionActive { sale ? try $0.holdSale(until: retry) : try $0.holdDeparture(until: retry) }
         if (sale ? run.retrySale : run.retryDeparture) == nil {
             let span = days == 1 ? "1 day" : "\(days) days"
             let action = sale
