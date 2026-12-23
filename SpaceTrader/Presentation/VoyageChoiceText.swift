@@ -141,7 +141,7 @@ enum VoyageChoiceText {
             let wanted = theirs == ours ? (ours == "all free cargo" ? "Both buyers want all free cargo." : "Both buyers want the same \(ours).")
                 : "Your \(old) sale (\(ours)) and this \(new) quote (\(theirs)) name the same goods."
             lines.append(wanted + (short ? " There’s only enough aboard for one sale."
-                : " Orders can’t promise them to both buyers; set each stop’s sale in the plan to sell at both."))
+                : " Orders can’t promise them to both buyers. To sell at both, set each stop’s sale in the plan."))
             lines.append("Your \(old) order has " + (floor > 0 ? "a \(floor.credits) minimum." : "no minimum."))
             // `.swap` is only chosen when Replace is offered.
             let newFloor = replaced?.stops.first?.minimumSpotProceeds
@@ -155,7 +155,7 @@ enum VoyageChoiceText {
             if let cabin = choice.request.cabin {
                 lines.append("\(cabin.partyLabel) boards here at \(catalog.portName(cabin.origin)), so \(new) comes first.")
             } else if let job = choice.request.job {
-                lines.append("\(job.lane.name) signs here at \(catalog.portName(job.origin)); \(new) can come "
+                lines.append("\(job.lane.name) signs here at \(catalog.portName(job.origin)), so \(new) can come "
                     + (afterOffered ? "before or after \(old)." : "first."))
             }
             lines.append("Your \(old) sale stays planned: \(ours), " + (floor > 0 ? "at least \(floor.credits)." : "with no minimum."))
@@ -237,7 +237,7 @@ enum VoyageChoiceText {
             lines.append(unavailableName(option, choice, catalog) + " isn’t offered. " + why)
         }
         lines.append(signedLate
-            ? "Signed freight stays signed aboard whichever you choose; only a late arrival forfeits its pay."
+            ? "Signed freight stays signed and aboard with any choice. Only a late arrival forfeits its pay."
             : "Cargo aboard and signed freight stay as they are.")
         return lines.joined(separator: "\n")
     }
@@ -501,7 +501,7 @@ extension VoyageChoiceText {
                 let wanted = theirs == ours ? (ours == "all free cargo" ? "Both buyers want all free cargo." : "Both buyers want the same \(ours).")
                     : "Your \(old) sale (\(ours)) and this \(new) quote (\(theirs)) name the same goods."
                 lead.append(wanted + (short ? " There’s only enough aboard for one sale."
-                    : " Orders can’t promise them to both buyers; set each stop’s sale in the plan to sell at both."))
+                    : " Orders can’t promise them to both buyers. To sell at both, set each stop’s sale in the plan."))
                 lead.append("Your \(old) order has " + (floor > 0 ? "a \(floor.credits) minimum." : "no minimum."))
                 let newFloor = replaced?.stops.first?.minimumSpotProceeds
                 let sets = newFloor.map { $0 > 0 ? "Sets the \(new) minimum to \($0.credits)." : "Plans a sale at \(new) with no minimum." }
@@ -513,7 +513,7 @@ extension VoyageChoiceText {
                 if let cabin = choice.request.cabin {
                     lead.append("\(cabin.partyLabel) boards here at \(catalog.portName(cabin.origin)), so \(new) comes first.")
                 } else if let job = choice.request.job {
-                    lead.append("\(job.lane.name) signs here at \(catalog.portName(job.origin)); \(new) can come "
+                    lead.append("\(job.lane.name) signs here at \(catalog.portName(job.origin)), so \(new) can come "
                         + (afterOffered ? "before or after \(old)." : "first."))
                 }
                 lead.append("Your \(old) sale stays planned: \(ours), " + (floor > 0 ? "at least \(floor.credits)." : "with no minimum."))
@@ -577,7 +577,7 @@ extension VoyageChoiceText {
         }
         let sells = plansSale(now) || options.contains { plansSale($0.route) }
         let base: String? = swap && sells ? nil : signedLate
-            ? "Signed freight stays signed aboard whichever you choose; only a late arrival forfeits its pay."
+            ? "Signed freight stays signed and aboard with any choice. Only a late arrival forfeits its pay."
             : "Cargo aboard and signed freight stay as they are."
         let close = ([base, editsOnly].compactMap { $0 } + (sells ? [saleRuns] : [])).joined(separator: " ")
         return VoyageChoiceBrief(title: title(choice, catalog), department: department, lead: lead,

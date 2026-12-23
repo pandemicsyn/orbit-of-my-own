@@ -632,7 +632,7 @@ private struct JobLine: View {
     }
 
     static func removeHelp(_ offer: FreightOffer) -> String {
-        "Take \(offer.lane.name) off the plan. Its cargo stays aboard. The buy drops by only what this job needed; other work and extra goods you planned stay."
+        "Take \(offer.lane.name) off the plan. Its cargo stays aboard. The planned buy shrinks only by what this job needed. Other work and extra goods you planned stay."
     }
 
     private func removal(_ offer: FreightOffer) -> some View {

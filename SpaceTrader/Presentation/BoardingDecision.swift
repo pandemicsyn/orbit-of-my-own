@@ -196,7 +196,7 @@ enum BoardingDecision {
     /// fare is paid. A late landing pays nothing and costs nothing.
     static func terms(_ cabin: CabinReservation, boarding: GameTime?) -> String {
         let boards = boarding.map { "Boards at the next shift, \(GameTimeText.stamp($0))." } ?? "Boards when you depart."
-        return "\(boards) Leave by \(GameTimeText.stamp(cabin.closesAt)). Paid on landing by \(GameTimeText.stamp(cabin.dueAt)); later, they ride free."
+        return "\(boards) Leave by \(GameTimeText.stamp(cabin.closesAt)). Paid on landing by \(GameTimeText.stamp(cabin.dueAt)). Land later and they ride free."
     }
 }
 
