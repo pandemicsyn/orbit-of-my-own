@@ -1,4 +1,5 @@
 import GameCore
+import Observation
 import OrbitalMechanics
 
 /// Read-only projections for exactly one simulation revision. Multiple panes
@@ -11,7 +12,7 @@ final class TradingForecasts {
 
     /// Job-plus-party advice: the shared voyage editor carries both
     /// commitments, the purchase and the quoted sale to launch.
-    static let mixedAdvice = true
+    nonisolated static let mixedAdvice = true
 
     init(state: GameState, catalog: GameCatalog, planner: GameTransferPlanner) {
         self.state = state
@@ -31,7 +32,7 @@ final class TradingForecasts {
     private(set) lazy var jobs = freight.jobs
     /// Every ship class sees the same candidates, including a public party
     /// for a single private berth. Advice never books, buys or sells.
-    private(set) lazy var advice = freight.onward(using: jobs, mixed: TradingForecasts.mixedAdvice)
+    private(set) lazy var advice = Self.holdAdvice(freight, jobs: jobs)
     private(set) lazy var recommendations = advice.shortlist().map(\.plan)
 
     // A dispatch card should only solve its own routes, even when the full
@@ -64,19 +65,29 @@ final class TradingForecasts {
     func afterSelling(_ journey: JourneyID, selection: CargoDisposal? = nil,
                       preview: () -> CommandTransition) -> OnwardAdvice {
         if let sold, sold.journey == journey, sold.selection == selection { return sold.advice }
-        let result = preview()
-        guard result.result.wasAccepted else {
-            // No sale to compare. Keep the kept-hold advice and remember
-            // the refusal so redraws don't preview the same sale again.
-            let failed = OnwardAdvice(keeping: advice.keeping.candidates, state: state, catalog: catalog)
-            sold = (journey, selection, failed)
-            return failed
-        }
-        let desk = FreightDesk(state: result.state, catalog: catalog, planner: planner)
-        let advice = freight.onward(using: jobs, selling: desk, keeping: self.advice.keeping.candidates,
-                                    mixed: TradingForecasts.mixedAdvice)
+        // A refused preview keeps the kept-hold advice, remembered so
+        // redraws don't preview the same sale again.
+        let advice = Self.advice(after: preview(), desk: freight, jobs: jobs, keeping: self.advice.keeping.candidates,
+                                 planner: planner)
         sold = (journey, selection, advice)
         return advice
+    }
+
+    /// The hold as it is: every departure from this dock, priced and
+    /// ranked. Pure, so the Ledger can price it off the main actor.
+    nonisolated static func holdAdvice(_ desk: FreightDesk, jobs: [JobPreview]) -> OnwardAdvice {
+        desk.onward(using: jobs, mixed: mixedAdvice)
+    }
+
+    /// Next loads after a previewed sale here, beside the kept hold. A
+    /// refused preview has no sale to compare and keeps only the hold.
+    nonisolated static func advice(after sale: CommandTransition, desk: FreightDesk, jobs: [JobPreview],
+                                   keeping: [LoadPlan], planner: GameTransferPlanner) -> OnwardAdvice {
+        guard sale.result.wasAccepted else {
+            return OnwardAdvice(keeping: keeping, state: desk.state, catalog: desk.catalog)
+        }
+        let sold = FreightDesk(state: sale.state, catalog: desk.catalog, planner: planner)
+        return desk.onward(using: jobs, selling: sold, keeping: keeping, mixed: mixedAdvice)
     }
 
     /// The live quote for a selected part of the arrival cargo.
@@ -161,6 +172,165 @@ final class TradingForecasts {
                                            cabin: cabin, spareCargo: spareCargo, loading: purchase.map(preview))
         draft = projection
         return projection
+    }
+}
+
+/// What one Next loads card prices.
+enum AdviceBasis: Equatable, Sendable {
+    /// The hold as it is: Jobs, or a berth with no arrival to sell.
+    case hold
+    /// A docked arrival with the captain's chosen sale, as the Ledger shows
+    /// it. The sale is quoted again from the revision being priced.
+    case arrival(JourneyID, CargoDisposal)
+}
+
+/// Everything one pricing reads, copied from one store revision.
+struct AdviceInputs: Sendable {
+    let state: GameState
+    let catalog: GameCatalog
+    let planner: GameTransferPlanner
+    let handler: any GameCommandHandling
+    let revision: UInt64
+    let decisions: UInt64
+}
+
+/// A card's advice and its labels, priced for exactly one revision.
+struct PricedAdvice: Sendable {
+    let basis: AdviceBasis
+    let revision: UInt64
+    let decisions: UInt64
+    /// The live revision when the advisor kept this result. The carry
+    /// limit counts from here, so a slow pricing still shows once it lands.
+    var installedAt: UInt64 = 0
+    let advice: OnwardAdvice
+    /// A selected sale was previewed: the card lists loads after it.
+    let afterSale: Bool
+    /// Nothing is selected and cargo is aboard: the card says it is kept.
+    let keeping: Bool
+
+    /// The same figures `TradingForecasts.advice` and `afterSelling` give
+    /// for this revision, in the same order the Ledger has always chosen
+    /// between them. Nil when the arrival is no longer docked. Pure, so it
+    /// runs off the main actor; nothing is bought, sold or saved.
+    /// `kept` is this revision's hold advice when already priced.
+    nonisolated static func price(_ basis: AdviceBasis, _ inputs: AdviceInputs, keeping kept: OnwardAdvice?) -> PricedAdvice? {
+        let state = inputs.state, catalog = inputs.catalog, planner = inputs.planner
+        // An arrival that has left the berth is not priced at all.
+        var report: ArrivalReport?
+        if case .arrival(let journey, _) = basis {
+            report = ArrivalReport(state: state, catalog: catalog)
+            guard report?.id == journey else { return nil }
+        }
+        let desk = FreightDesk(state: state, catalog: catalog, planner: planner)
+        let jobs = desk.jobs
+        let hold = kept ?? TradingForecasts.holdAdvice(desk, jobs: jobs)
+        func priced(_ advice: OnwardAdvice, afterSale: Bool = false, keeping: Bool = false) -> PricedAdvice {
+            PricedAdvice(basis: basis, revision: inputs.revision, decisions: inputs.decisions, advice: advice,
+                         afterSale: afterSale, keeping: keeping)
+        }
+        guard case .arrival(_, let chosen) = basis, let report else { return priced(hold) }
+        let command = ArrivalSale(state: state, selecting: chosen, catalog: catalog)?.command
+        guard let sale = command ?? (report.bids.isEmpty ? nil : report.sale) else {
+            return priced(hold, keeping: report.aboard > 0)
+        }
+        let preview = inputs.handler.transition(for: sale, from: state, catalog: catalog)
+        let advice = TradingForecasts.advice(after: preview, desk: desk, jobs: jobs, keeping: hold.keeping.candidates,
+                                             planner: planner)
+        return priced(advice, afterSale: command != nil, keeping: command == nil && report.aboard > 0)
+    }
+}
+
+/// Prices Next loads off the main actor. A docked clock changes the game
+/// every second and each full pricing takes several frames, so the card
+/// must not price inside a redraw. See PERFORMANCE.md.
+///
+/// One pricing runs at a time, always from the newest revision when it
+/// starts; superseded requests that have not started are skipped. A result
+/// is kept only while the store's decision count is unchanged: a purchase,
+/// sale, order, arrival, board refresh, restore, library change or captain
+/// switch discards every earlier result at once, so the card shows that it
+/// is pricing rather than old advice. Between those, an uneventful clock
+/// tick may show the previous second's advice until its replacement lands,
+/// as a synchronous redraw already did while it priced. Advice never
+/// commits: every action from a card is checked again against live state.
+@MainActor @Observable
+final class OnwardAdvisor {
+    typealias Pricer = @Sendable (AdviceBasis, AdviceInputs, OnwardAdvice?) async -> PricedAdvice?
+    /// Results kept, newest last: a Ledger and a Jobs desk, with room for
+    /// a changed selection.
+    static let capacity = 4
+    /// After uneventful ticks, advice stays up for this many revisions past
+    /// the one it was kept at. Past it, for instance when a card reappears
+    /// after a while, the card waits for a fresh price.
+    static let carryLimit: UInt64 = 8
+
+    private(set) var results: [PricedAdvice] = []
+    @ObservationIgnored private var tail: Task<Void, Never>?
+    @ObservationIgnored private var retired = false
+    @ObservationIgnored private let pricer: Pricer
+    /// Pricings started, for tests and measurements.
+    @ObservationIgnored private(set) var pricings = 0
+
+    nonisolated static let standard: Pricer = { basis, inputs, kept in
+        await Task.detached(priority: .userInitiated) {
+            PricedAdvice.price(basis, inputs, keeping: kept)
+        }.value
+    }
+
+    init(pricer: @escaping Pricer = OnwardAdvisor.standard) {
+        self.pricer = pricer
+    }
+
+    /// The card's advice for the live decisions, if one is priced. It may
+    /// trail the live revision by uneventful clock ticks only.
+    func advice(_ basis: AdviceBasis, decisions: UInt64, revision: UInt64) -> PricedAdvice? {
+        results.last {
+            $0.basis == basis && $0.decisions == decisions && revision &- $0.installedAt <= Self.carryLimit
+        }
+    }
+
+    /// Price `basis` from the store's newest revision unless that is
+    /// already priced. Cancelling (a closed card, a newer revision) skips
+    /// the pricing if it has not started; one that has started finishes
+    /// and is kept only if the store's decisions are still the same.
+    func load(_ basis: AdviceBasis, from store: GameStore) async {
+        let previous = tail
+        let job = Task { [weak self, weak store] in
+            await previous?.value
+            guard let self, let store, !Task.isCancelled, !self.retired else { return }
+            let inputs = store.adviceInputs
+            if let current = self.advice(basis, decisions: inputs.decisions, revision: inputs.revision),
+               current.revision == inputs.revision { return }
+            // An arrival compares against the kept hold already priced here.
+            let kept = basis == .hold ? nil : self.results.last {
+                $0.basis == .hold && $0.revision == inputs.revision && $0.decisions == inputs.decisions
+            }?.advice
+            self.pricings += 1
+            guard let priced = await self.pricer(basis, inputs, kept) else { return }
+            self.install(priced, decisions: store.decisions, revision: store.revision)
+        }
+        tail = job
+        await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+    }
+
+    /// Keep `priced` only for the live decisions, and never in place of a
+    /// newer revision of the same card.
+    func install(_ priced: PricedAdvice, decisions: UInt64, revision: UInt64) {
+        guard !retired, priced.decisions == decisions else { return }
+        var priced = priced
+        priced.installedAt = max(priced.revision, revision)
+        if let existing = results.last(where: { $0.basis == priced.basis && $0.decisions == decisions }),
+           existing.revision >= priced.revision { return }
+        results.removeAll { $0.decisions != decisions || $0.basis == priced.basis }
+        results.append(priced)
+        if results.count > Self.capacity { results.removeFirst(results.count - Self.capacity) }
+    }
+
+    /// A retired captain's store keeps no advice and starts no pricing.
+    func retire() {
+        retired = true
+        tail?.cancel()
+        results.removeAll()
     }
 }
 
