@@ -1,0 +1,461 @@
+import AppKit
+import Foundation
+import GameContent
+import GameCore
+import GamePersistence
+import SwiftUI
+import Testing
+@testable import SpaceTrader
+
+private struct StillClock: UnixWallClock {
+    func nowUnixSeconds() -> Int64 { 0 }
+}
+
+private final class SavedCareer: GameSaveRepository, @unchecked Sendable {
+    var saved: SaveEnvelope?
+    init(_ saved: SaveEnvelope? = nil) { self.saved = saved }
+    func load() throws -> SaveLoadResult { saved.map { .loaded($0) } ?? .missing }
+    func archiveRejectedSave() throws {}
+    func save(_ envelope: SaveEnvelope) throws { saved = envelope }
+}
+
+private let ceres = StationID(rawValue: "station.ceres-mining-one")
+private let vesta = StationID(rawValue: "station.vesta-quiet-works")
+private let water = CommodityID(rawValue: "commodity.water")
+
+/// What a test plate recorded.
+@MainActor @Observable
+private final class Answers {
+    var events: [String] = []
+    var request: CancelOrdersRequest?
+}
+
+/// A real cancel plate over a dimmed desk, asked the way Orders asks it.
+private struct CancelAsking: View {
+    let store: GameStore
+    let answers: Answers
+
+    var body: some View {
+        Color.clear
+            .frame(width: 1_140, height: 780)
+            .gameDialog(item: Binding(get: { answers.request }, set: { answers.request = $0 })) { request in
+                OrderDecisions.cancel(request, state: store.state, catalog: store.catalog) {
+                    answers.events.append("cancel")
+                }
+            }
+            .gameDialogHost()
+    }
+}
+
+/// Orders' plates, the cancel guard and the money each order reports, on
+/// real order records. Seed 31: a Pipit at Ceres on day 12 with 2 water
+/// and 1 machinery, Quiet Works' six-water job to Vesta on the board.
+@MainActor @Suite(.serialized)
+struct OrderDeskTests {
+    private func career(repository: SavedCareer? = nil) throws -> GameStore {
+        var scenario = GameContent.newCareer
+        scenario.initialState.worldSeed = 31
+        let store = GameStore(scenario: scenario, repository: repository, clock: StillClock(),
+                              gameSecondsPerRealSecond: 1, uptime: { 1_000 })
+        if store.needsLicense {
+            var license = try #require(store.catalog.registry?.draft())
+            license.origin = .ownName
+            try #require(store.send(.signLicense(license)).wasAccepted)
+        }
+        return store
+    }
+
+    private func ship(_ store: GameStore) throws -> ShipID { try #require(store.state.player.activeShip) }
+
+    /// The coolant job to Vesta, approved for `legs` legs of the plan.
+    private func approveCoolant(_ store: GameStore, returning: Bool = false, held: Bool = false) throws {
+        let preview = try #require(store.forecasts.jobs.first { $0.offer.id.hasPrefix("board:quiet.coolant") })
+        #expect(store.proposeVoyage(PlannerIntent(try #require(preview.best))) == nil)
+        if returning { try #require(store.editVoyage { try $0.extend(ceres) }.wasAccepted) }
+        if held {
+            try #require(store.editVoyage { try $0.updateFirst { $0.minimumSpotProceeds = 250; $0.response = .flexible(days: 1) } }.wasAccepted)
+        }
+        let legs = store.voyageDraft?.stops.count ?? 1
+        try #require(store.approvePlan(try store.planAuthorization(.approve(legs: legs)).get()).wasAccepted)
+    }
+
+    private func resume(_ store: GameStore) throws {
+        if store.state.isPaused { try #require(store.send(.setPaused(false)).wasAccepted) }
+    }
+
+    private func land(_ store: GameStore) throws {
+        let flight = try #require(store.state.activeJourney)
+        try #require(store.send(.advanceTime(to: flight.arrivesAt)).wasAccepted)
+    }
+
+    private func cancelled(_ store: GameStore) -> Int {
+        store.state.orders.entries.filter { $0.kind == .cancelled }.count
+    }
+
+    // MARK: Cancelling acts only on the orders reviewed
+
+    /// The captain asks with a two-leg route in flight. A landing since
+    /// moves the run on: the old request cancels nothing. A fresh one
+    /// cancels once; a repeated press finds the orders already ended.
+    @Test func aCancelRequestActsOnlyOnTheOrdersItShowed() throws {
+        let store = try career()
+        try approveCoolant(store, returning: true)
+        try resume(store)
+        let asked = try #require(CancelOrdersRequest(store.state, store.catalog))
+        #expect(asked.isCurrent(in: store.state))
+        #expect(asked.reading == "Leg 1 of 2")
+        #expect(asked.outcome.message == OrderDesk.cancelMessage(store.state, store.catalog))
+
+        try land(store)
+        let moved = store.state.orders.active
+        #expect(moved != nil && moved != asked.run, "Landing moved the run to its next leg")
+        let refusal = OrderDecisions.cancel(asked, in: store)
+        #expect(refusal?.contains("changed since you asked") == true, "\(refusal ?? "nil")")
+        #expect(store.state.orders.active == moved && cancelled(store) == 0, "Nothing was cancelled")
+
+        let again = try #require(CancelOrdersRequest(store.state, store.catalog))
+        #expect(OrderDecisions.cancel(again, in: store) == nil)
+        #expect(store.state.orders.active == nil && cancelled(store) == 1)
+        let repeated = OrderDecisions.cancel(again, in: store)
+        #expect(repeated?.contains("already ended") == true)
+        #expect(cancelled(store) == 1, "A repeated press cancels nothing more")
+    }
+
+    /// Paused, the captain asks to cancel an unfilled limit buy. Another
+    /// window cancels it and approves the very same buy in the same second:
+    /// the new run compares equal to the old one, but its approval is new,
+    /// so the old prompt cancels nothing.
+    @Test func anOldPromptNeverCancelsTheSameOrdersApprovedAgain() throws {
+        let store = try career()
+        let ship = try ship(store)
+        if !store.state.isPaused { try #require(store.send(.setPaused(true)).wasAccepted) }
+        let issued = store.state.currentTime
+        let port = try #require(store.state.player.currentStation)
+        let buy = LimitOrder(station: port, buy: PurchaseLimit(item: water, quantity: 1, unitCeiling: 1),
+                             maximumSpend: 10, through: store.state.currentTime.addingDays(5))
+        try #require(store.send(.schedule(.purchase(buy), ship: ship)).wasAccepted)
+        let asked = try #require(CancelOrdersRequest(store.state, store.catalog))
+        #expect(asked.reading == "Limit buy" && asked.approval != nil)
+
+        try #require(store.send(.cancelOrders).wasAccepted)
+        try #require(store.send(.schedule(.purchase(buy), ship: ship)).wasAccepted)
+        let again = try #require(store.state.orders.active)
+        #expect(store.state.isPaused && store.state.currentTime == issued)
+        #expect(again == asked.run, "The same buy in the same paused second is an equal run")
+        #expect(CancelOrdersRequest.approval(store.state.orders) != asked.approval)
+        #expect(!asked.isCurrent(in: store.state))
+        let refusal = OrderDecisions.cancel(asked, in: store)
+        #expect(refusal?.contains("changed since you asked") == true, "\(refusal ?? "nil")")
+        #expect(store.state.orders.active == again && cancelled(store) == 1, "The new approval keeps running")
+
+        // Time passing on an unfilled buy does not make a fresh prompt stale.
+        let fresh = try #require(CancelOrdersRequest(store.state, store.catalog))
+        try resume(store)
+        try #require(store.send(.advanceTime(to: GameTime(elapsedSeconds: issued.elapsedSeconds + 6 * 3_600))).wasAccepted)
+        try #require(store.state.orders.active == again && store.state.currentTime > issued)
+        #expect(fresh.isCurrent(in: store.state))
+        #expect(OrderDecisions.cancel(fresh, in: store) == nil && cancelled(store) == 2)
+    }
+
+    /// The plate names the consequence and keeps Return off the
+    /// destructive key: Return does nothing, Escape keeps the orders.
+    @Test func theCancelPlateHasNoDefaultAndEscapeKeepsTheOrders() throws {
+        let store = try career()
+        try approveCoolant(store)
+        let request = try #require(CancelOrdersRequest(store.state, store.catalog))
+        let dialog = OrderDecisions.cancel(request, state: store.state, catalog: store.catalog) {}
+        #expect(dialog.actions.map(\.id) == ["orders.cancel.confirm"])
+        #expect(dialog.actions.allSatisfy { $0.role == .destructive && $0.help != nil })
+        #expect(dialog.cancel.title == "Keep orders" && dialog.cancel.id == "orders.cancel.keep")
+        #expect(dialog.identifier == "orders.cancel.dialog" && dialog.emblem != nil && dialog.details != nil)
+
+        let answers = Answers()
+        let host = NSHostingView(rootView: CancelAsking(store: store, answers: answers).environment(\.colorScheme, .dark))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1_140, height: 780), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        window.makeKey()
+        defer { window.close() }
+        func settle() {
+            for _ in 0..<4 { host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.06)) }
+        }
+        func press(_ characters: String, _ code: UInt16) {
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                                                   timestamp: ProcessInfo.processInfo.systemUptime,
+                                                   windowNumber: window.windowNumber, context: nil, characters: characters,
+                                                   charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+                else { continue }
+                if type == .keyUp || !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+            }
+            settle()
+        }
+        settle()
+        answers.request = request
+        settle()
+        press("\r", 36)
+        press("\r", 36)
+        #expect(answers.events.isEmpty && answers.request == request, "Return never cancels orders")
+        press("\u{1b}", 53)
+        #expect(answers.events.isEmpty && answers.request == nil, "Escape keeps the orders")
+        #expect(store.state.orders.active == request.run)
+    }
+
+    // MARK: Setting a held route aside
+
+    /// A held route is set aside once, as reviewed; a repeated press finds
+    /// it no longer held and records nothing.
+    @Test func aHeldRouteIsSetAsideOnceAsReviewed() throws {
+        let store = try career()
+        try approveCoolant(store, held: true)
+        try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(3))).wasAccepted)
+        let held = try #require(store.stoppedPlan())
+        let request = SetAsideRequest(held.run, store.state.orders)
+        let stopEntry = try #require(store.state.orders.entries.first { $0.kind == .stopped })
+        #expect(request.stop == stopEntry.id && request.isCurrent(in: store.state))
+        let dialog = OrderDecisions.setAside(request.run, state: store.state, catalog: store.catalog) {}
+        #expect(dialog.actions.map(\.id) == ["orders.setAside.confirm"])
+        #expect(dialog.actions.allSatisfy { $0.role == .destructive })
+        #expect(dialog.cancel.id == "orders.setAside.keep" && dialog.cancel.title == "Keep it for review")
+        #expect(dialog.reading == "0 of 1 leg flown")
+
+        // The captain reviews it for two days before setting it aside.
+        let stoppedAt = try #require(store.state.orders.entries.first { $0.kind == .stopped }).date
+        try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(2))).wasAccepted)
+        #expect(OrderDecisions.setAside(request, in: store) == nil)
+        let repeated = OrderDecisions.setAside(request, in: store)
+        #expect(repeated?.contains("no longer held") == true, "\(repeated ?? "nil")")
+        let asides = store.state.orders.entries.filter { $0.reason == .setAside }
+        #expect(asides.count == 1)
+        #expect(OrderHeadline.title(try #require(store.state.orders.latest)) == "Held route set aside")
+
+        // Setting it aside moves no money: the route's own totals still stand.
+        let figures = try #require(OrderFigures.last(store.state.orders), "The set-aside route keeps its totals")
+        #expect(figures.fromApproval && figures.totals.departures == 0)
+        #expect(LastOrderFigures.resolve(store.state.orders) == .totals(figures))
+        let approvedAt = try #require(store.state.orders.entries.first { $0.kind == .approved }).date
+        #expect(OrderFigures.lastSpan(store.state.orders) == stoppedAt.elapsedSeconds - approvedAt.elapsedSeconds,
+                "The run ends when it stopped, not when it was set aside")
+        let logged = try #require(store.state.orders.lastReport).duration
+        let asideAt = try #require(store.state.orders.latest).date
+        #expect(logged == asideAt.elapsedSeconds - approvedAt.elapsedSeconds && logged != OrderFigures.lastSpan(store.state.orders),
+                "The log's report runs on through the review")
+
+        // The same route approved and held again later. Its run differs by
+        // approval time, so this checks the new hold survives and that its
+        // stop is a new entry; an identical run re-held in the same second
+        // is not reachable here.
+        try approveCoolant(store, held: true)
+        try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(3))).wasAccepted)
+        let heldAgain = try #require(store.stoppedPlan())
+        let again = SetAsideRequest(heldAgain.run, store.state.orders)
+        #expect(heldAgain.run != request.run, "A later approval, so the run itself differs")
+        #expect(again.stop != nil && again.stop != request.stop && !request.isCurrent(in: store.state))
+        let stale = OrderDecisions.setAside(request, in: store)
+        #expect(stale?.contains("changed since you reviewed it") == true, "\(stale ?? "nil")")
+        #expect(store.state.orders.revision == heldAgain.run && setAsides(store) == 1, "The new hold stays for review")
+        #expect(OrderDecisions.setAside(again, in: store) == nil && setAsides(store) == 2)
+    }
+
+    private func setAsides(_ store: GameStore) -> Int {
+        store.state.orders.entries.filter { $0.reason == .setAside }.count
+    }
+
+    // MARK: What each order reports
+
+    /// Standing orders never sell cargo the captain loaded: sell the
+    /// opening water and machinery first.
+    private func clearHold(_ store: GameStore) throws {
+        let ship = try ship(store)
+        let port = try #require(store.state.player.currentStation)
+        for (good, quantity) in try #require(store.state.player.boardedShip).cargo where quantity > 0 {
+            try #require(store.send(.sell(commodity: good, quantity: quantity, station: port, ship: ship)).wasAccepted)
+        }
+    }
+
+    private func line(trips: Int) -> StandingOrders {
+        StandingOrders(home: ceres, otherPort: vesta, work: .mixed, priority: .balanced, pace: .flight, trips: trips,
+                       maximumSpend: 1_800, cashReserve: 250, fuelReserve: 2, minimumNet: 35, waitDays: 180, service: true)
+    }
+
+    /// The same career with the boarded hull worn below the service mark,
+    /// so a standing line pays for service before it departs.
+    private func worn(_ store: GameStore) throws -> GameStore {
+        var state = store.state
+        let ship = try ship(store)
+        state.player.ownedShips[ship]?.condition = ShipWear.reserve - 6
+        return try career(repository: SavedCareer(SaveEnvelope(savedAtUnixSeconds: 0, state: state, catalog: store.catalog)))
+    }
+
+    /// A standing flight on a worn hull and then a limit buy. The standing
+    /// totals count service once; the later buy's totals never mix in the
+    /// earlier line, whose summary outlives it.
+    @Test func eachOrderReportsItsOwnMoneyAndServiceOnce() throws {
+        let fresh = try career()
+        try clearHold(fresh)
+        let store = try worn(fresh)
+        let ship = try ship(store)
+        try #require((store.state.player.boardedShip?.condition ?? 100) < ShipWear.reserve)
+        _ = try store.transferPlanner.standingPreview(line(trips: 1), from: store.state, catalog: store.catalog)
+        try #require(store.send(.schedule(.standing(line(trips: 1)), ship: ship)).wasAccepted)
+        try resume(store)
+        let live = try #require(OrderFigures.liveSummary(store.state.orders), "The running line's own summary")
+        #expect(live.terms == line(trips: 1) && live.end == nil)
+        let running = try #require(OrderFigures.current(store.state.orders))
+        #expect(running.fromApproval && running.totals.departures == 1 && running.totals.settled == 0)
+        #expect(running.totals.service > 0, "The worn hull was serviced before departure")
+        #expect(OrderTotalsText.note(running.totals).contains("One departure isn’t settled yet"))
+        try land(store)
+
+        let orders = store.state.orders
+        let figures = try #require(OrderFigures.last(orders))
+        let totals = figures.totals
+        let summary = try #require(orders.standing)
+        #expect(figures.fromApproval && totals.landings == 1 && totals.settled == 1)
+        #expect(totals.service > 0)
+        #expect(totals.net == summary.net && totals.service == summary.serviceCost, "Service is deducted once")
+        #expect(OrderTotalsText.brief(totals).contains("after service"))
+        #expect(totals.net == totals.realizedNet - totals.service)
+        #expect(totals.cashChange == totals.received - totals.spent - totals.service)
+        #expect(OrderHeadline.title(try #require(orders.latest)) == "Standing orders complete")
+        #expect(LastOrderFigures.resolve(orders) == .totals(figures))
+        #expect(OrderFigures.standingUsesTotals(figures))
+        #expect(OrderFigures.lastSpan(orders) == (try #require(orders.lastReport)).duration, "Otherwise the engine's report times the run")
+        #expect(orders.lastRun?.totals == totals, "The normal last run is the engine's own")
+        #expect(OrderFigures.liveSummary(orders) == nil, "An ended line is no live summary")
+        for entry in orders.entries {
+            guard let money = entry.money, let text = OrderTotalsText.money(money) else { continue }
+            #expect(money.cash == entry.credits)
+            #expect(!text.isEmpty)
+        }
+
+        // A limit buy after the line: its own account, no service, no net.
+        let now = store.state.currentTime
+        let buy = LimitOrder(station: try #require(store.state.player.currentStation),
+                             buy: PurchaseLimit(item: water, quantity: 1, unitCeiling: 999_999),
+                             maximumSpend: 999_999, through: now.addingDays(5))
+        try #require(store.send(.schedule(.purchase(buy), ship: ship)).wasAccepted)
+        try resume(store)
+        if store.state.orders.active != nil {
+            try #require(store.send(.advanceTime(to: now.addingDays(1))).wasAccepted)
+        }
+        let after = store.state.orders
+        #expect(OrderFigures.liveSummary(after) == nil, "The old line's summary never stands for the buy")
+        let filled = try #require(OrderFigures.last(after))
+        #expect(filled.totals.spent > 0 && filled.totals.service == 0 && filled.totals.settled == 0 && filled.totals.landings == 0)
+        #expect(after.standing?.end?.id != after.entries.first { $0.kind != .price }?.id, "The old line's summary is not the last order")
+        #expect(OrderHeadline.title(try #require(after.latest)) == "Limit buy filled")
+    }
+
+    /// A line approved before the engine kept totals: nothing is counted
+    /// until the update writes an entry, then only what followed, labelled.
+    @Test func aBeta23LineShowsOnlyWhatWasCountedSinceTheUpdate() throws {
+        let repository = SavedCareer()
+        let store = try career(repository: repository)
+        let ship = try ship(store)
+        try clearHold(store)
+        try #require(store.send(.schedule(.standing(line(trips: 3)), ship: ship)).wasAccepted)
+        try resume(store)
+        try land(store)
+        try #require(store.state.orders.active != nil)
+
+        // The same save as beta 23 wrote it.
+        let envelope = SaveEnvelope(savedAtUnixSeconds: 0, state: store.state, catalog: store.catalog)
+        typealias JSON = [String: Any]
+        var root = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(envelope)) as? JSON)
+        var saved = try #require(root["state"] as? JSON)
+        var orders = try #require(saved["savedOrders"] as? JSON)
+        orders["account"] = nil
+        orders["entries"] = try #require(orders["entries"] as? [JSON]).map { entry in
+            var old = entry
+            for key in ["money", "reason", "flight"] { old[key] = nil }
+            return old
+        }
+        saved["savedOrders"] = orders
+        root["state"] = saved
+        let old = try JSONDecoder().decode(SaveEnvelope.self, from: JSONSerialization.data(withJSONObject: root))
+        let legacy = try career(repository: SavedCareer(old))
+        try #require(legacy.state.orders.active != nil && legacy.state.orders.account == nil)
+        #expect(OrderFigures.current(legacy.state.orders) == nil, "Nothing counted yet, nothing shown as totals")
+        let asked = try #require(CancelOrdersRequest(legacy.state, legacy.catalog))
+        #expect(asked.soFar == nil && asked.approval == nil && asked.isCurrent(in: legacy.state))
+        #expect(OrderFigures.liveSummary(legacy.state.orders)?.terms == line(trips: 3), "Its own summary, terms intact")
+
+        try resume(legacy)
+        if legacy.state.activeJourney == nil {
+            try #require(legacy.send(.advanceTime(to: try #require(legacy.state.schedule.nextBoundary))).wasAccepted)
+        }
+        if legacy.state.activeJourney != nil { try land(legacy) }
+        let partial = try #require(OrderFigures.current(legacy.state.orders))
+        #expect(!partial.fromApproval, "Labelled as counted since the update")
+        #expect(legacy.state.orders.lastRun == nil)
+        // Counting started mid-line; the authority did not change.
+        try #require(legacy.state.orders.active != nil)
+        #expect(CancelOrdersRequest.approval(legacy.state.orders) == nil)
+        #expect(CancelOrdersRequest(legacy.state, legacy.catalog)?.soFar == nil)
+        // Running: the line's whole summary, never the partial count.
+        #expect(!OrderFigures.standingUsesTotals(partial))
+
+        // Fly the line out. Its last-order figures are the whole summary,
+        // net already after service, not the count since the update.
+        var steps = 0
+        while legacy.state.orders.active != nil {
+            if legacy.state.activeJourney != nil { try land(legacy) }
+            else { try #require(legacy.send(.advanceTime(to: try #require(legacy.state.schedule.nextBoundary))).wasAccepted) }
+            try resume(legacy)
+            steps += 1
+            try #require(steps < 50)
+        }
+        let summary = try #require(legacy.state.orders.standing)
+        let counted = try #require(OrderFigures.last(legacy.state.orders))
+        #expect(!counted.fromApproval && summary.arrived == 3)
+        guard case .report(let report, let standing) = LastOrderFigures.resolve(legacy.state.orders) else {
+            Issue.record("Expected the line's whole summary, got \(LastOrderFigures.resolve(legacy.state.orders))")
+            return
+        }
+        #expect(standing == summary)
+        #expect(report.net == summary.net && report.cashChange == summary.cashChange && report.legs == summary.arrived)
+        #expect(counted.totals.landings < summary.arrived, "The partial count covers fewer flights than the whole line")
+        #expect(counted.totals.cashChange != summary.cashChange || counted.totals.landings != summary.arrived)
+    }
+
+    /// Counts read in the singular for one flight or leg.
+    @Test func oneFlightReadsInTheSingular() throws {
+        #expect(OrderTotalsText.count(1, "flight") == "1 flight" && OrderTotalsText.count(36, "flight") == "36 flights")
+        let store = try career()
+        try clearHold(store)
+        try #require(store.send(.schedule(.standing(line(trips: 1)), ship: try ship(store))).wasAccepted)
+        #expect(CancelOrdersRequest(store.state, store.catalog)?.reading == "0 of 1 flight")
+    }
+
+    // MARK: Layout
+
+    private func host(_ view: some View, size: CGSize) -> NSHostingView<some View> {
+        let content = view.frame(width: size.width, height: size.height).foregroundStyle(PortPalette.ink)
+            .background(PortPalette.instrument).environment(\.colorScheme, .dark)
+        let host = NSHostingView(rootView: content)
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        return host
+    }
+
+    /// Running standing orders and their plates at the smallest supported
+    /// window and a 4K desk, with large type.
+    @Test(arguments: [CGSize(width: 1_140, height: 780), CGSize(width: 3_840, height: 2_160)])
+    func ordersAndTheirPlatesFitSmallAndLargeWindows(_ size: CGSize) throws {
+        let store = try career()
+        try clearHold(store)
+        try #require(store.send(.schedule(.standing(line(trips: 2)), ship: try ship(store))).wasAccepted)
+        let orders = host(OrderDesk(store: store, request: .desk, close: {}), size: size)
+        #expect(orders.fittingSize.width <= size.width + 1)
+        let request = try #require(CancelOrdersRequest(store.state, store.catalog))
+        for type in [DynamicTypeSize.large, .accessibility2] {
+            let plate = NSHostingView(rootView: GameDialogPlate(dialog: OrderDecisions.cancel(request, state: store.state, catalog: store.catalog) {},
+                                                                answer: { _ in })
+                .frame(width: min(620, size.width - 28)).environment(\.dynamicTypeSize, type).environment(\.colorScheme, .dark))
+            #expect(plate.fittingSize.width <= min(620, size.width - 28) + 1)
+        }
+    }
+}

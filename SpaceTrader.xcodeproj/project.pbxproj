@@ -26,6 +26,7 @@
 		D86B929B3493D36DEF6FDD7A /* NavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9A4F6146CB39192DA3491DE /* NavigationTests.swift */; };
 		5D1A0C0000000000000B0004 /* VoyagePlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D1A0C0000000000000A0004 /* VoyagePlanTests.swift */; };
 		24D1A1000000000000B00004 /* GameDialogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D1A1000000000000A00004 /* GameDialogTests.swift */; };
+		24D1A2400000000000B0D002 /* OrderDeskTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D1A2400000000000A0D002 /* OrderDeskTests.swift */; };
 		5D1A0C0000000000000B0005 /* ItineraryFlightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D1A0C0000000000000A0005 /* ItineraryFlightTests.swift */; };
 		15EAC8A5A5DE47D1B29FFAF9 /* PortGuideTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97C99FC127684183A14913A8 /* PortGuideTests.swift */; };
 		43643539F6F84B80834E1D66 /* CaptainLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D418AFD37942C09B9A06F1 /* CaptainLibraryTests.swift */; };
@@ -120,6 +121,7 @@
 		24D1A1000000000000B00001 /* GameDialogHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D1A1000000000000A00001 /* GameDialogHost.swift */; };
 		24D1A1000000000000B00002 /* GameDialogPlate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D1A1000000000000A00002 /* GameDialogPlate.swift */; };
 		24D1A1000000000000B00003 /* BoardingDecision.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D1A1000000000000A00003 /* BoardingDecision.swift */; };
+		24D1A2400000000000B0D001 /* OrderDecisions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D1A2400000000000A0D001 /* OrderDecisions.swift */; };
 		C3E7B02B3537125B298D9B59 /* PassengerBoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9BEB5D284BAF39023A10879 /* PassengerBoardView.swift */; };
 		3FD45E4FB962E33AE1218ADF /* CabinFlightPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9227D44190A42C5E748DD513 /* CabinFlightPanel.swift */; };
 		B00000000000000000000231 /* PassengerTransitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000131 /* PassengerTransitView.swift */; };
@@ -193,6 +195,7 @@
 		B9A4F6146CB39192DA3491DE /* NavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationTests.swift; sourceTree = "<group>"; };
 		5D1A0C0000000000000A0004 /* VoyagePlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyagePlanTests.swift; sourceTree = "<group>"; };
 		24D1A1000000000000A00004 /* GameDialogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameDialogTests.swift; sourceTree = "<group>"; };
+		24D1A2400000000000A0D002 /* OrderDeskTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderDeskTests.swift; sourceTree = "<group>"; };
 		5D1A0C0000000000000A0005 /* ItineraryFlightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItineraryFlightTests.swift; sourceTree = "<group>"; };
 		97C99FC127684183A14913A8 /* PortGuideTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortGuideTests.swift; sourceTree = "<group>"; };
 		E2D418AFD37942C09B9A06F1 /* CaptainLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptainLibraryTests.swift; sourceTree = "<group>"; };
@@ -284,6 +287,7 @@
 		24D1A1000000000000A00001 /* GameDialogHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameDialogHost.swift; sourceTree = "<group>"; };
 		24D1A1000000000000A00002 /* GameDialogPlate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameDialogPlate.swift; sourceTree = "<group>"; };
 		24D1A1000000000000A00003 /* BoardingDecision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardingDecision.swift; sourceTree = "<group>"; };
+		24D1A2400000000000A0D001 /* OrderDecisions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderDecisions.swift; sourceTree = "<group>"; };
 		F9BEB5D284BAF39023A10879 /* PassengerBoardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassengerBoardView.swift; sourceTree = "<group>"; };
 		9227D44190A42C5E748DD513 /* CabinFlightPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CabinFlightPanel.swift; sourceTree = "<group>"; };
 		B00000000000000000000131 /* PassengerTransitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassengerTransitView.swift; sourceTree = "<group>"; };
@@ -400,6 +404,7 @@
 				B9A4F6146CB39192DA3491DE /* NavigationTests.swift */,
 				5D1A0C0000000000000A0004 /* VoyagePlanTests.swift */,
 				24D1A1000000000000A00004 /* GameDialogTests.swift */,
+				24D1A2400000000000A0D002 /* OrderDeskTests.swift */,
 				5D1A0C0000000000000A0005 /* ItineraryFlightTests.swift */,
 				97C99FC127684183A14913A8 /* PortGuideTests.swift */,
 				E2D418AFD37942C09B9A06F1 /* CaptainLibraryTests.swift */,
@@ -508,6 +513,7 @@
 				5D24A0000000000000A0000B /* VoyageChoiceText.swift */,
 				C00000000000000000000187 /* OrderInputs.swift */,
 				C00000000000000000000188 /* MarketOrders.swift */,
+				24D1A2400000000000A0D001 /* OrderDecisions.swift */,
 				24D1A1000000000000A00001 /* GameDialogHost.swift */,
 				24D1A1000000000000A00002 /* GameDialogPlate.swift */,
 				24D1A1000000000000A00003 /* BoardingDecision.swift */,
@@ -779,6 +785,7 @@
 				5D24A0000000000000B0000B /* VoyageChoiceText.swift in Sources */,
 				C00000000000000000000287 /* OrderInputs.swift in Sources */,
 				C00000000000000000000288 /* MarketOrders.swift in Sources */,
+				24D1A2400000000000B0D001 /* OrderDecisions.swift in Sources */,
 				24D1A1000000000000B00001 /* GameDialogHost.swift in Sources */,
 				24D1A1000000000000B00002 /* GameDialogPlate.swift in Sources */,
 				24D1A1000000000000B00003 /* BoardingDecision.swift in Sources */,
@@ -825,6 +832,7 @@
 				D86B929B3493D36DEF6FDD7A /* NavigationTests.swift in Sources */,
 				5D1A0C0000000000000B0004 /* VoyagePlanTests.swift in Sources */,
 				24D1A1000000000000B00004 /* GameDialogTests.swift in Sources */,
+				24D1A2400000000000B0D002 /* OrderDeskTests.swift in Sources */,
 				5D1A0C0000000000000B0005 /* ItineraryFlightTests.swift in Sources */,
 				15EAC8A5A5DE47D1B29FFAF9 /* PortGuideTests.swift in Sources */,
 				43643539F6F84B80834E1D66 /* CaptainLibraryTests.swift in Sources */,
