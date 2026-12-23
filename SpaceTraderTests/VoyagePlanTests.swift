@@ -2922,7 +2922,19 @@ extension VoyagePlanTests {
         // No quote: terms only, at their exact cutoffs.
         #expect(StopCopy.landing(nil, preview: nil, for: nell) == nil)
         #expect(StopCopy.landing(leg, preview: nil, from: ceres, to: vesta) { _ in true } == nil, "a leg to Mars never times a party for Vesta")
-        #expect(StopCopy.landing(leg, preview: nil, from: ceres, to: mars) { _ in false } == nil, "a quoted leg the party can't board")
+        let departure = try #require(leg.departure)
+        #expect(StopCopy.landing(leg, preview: nil, from: ceres, to: mars) { $0 == departure } == quoted, "boarding is checked at the leg's departure")
+        #expect(StopCopy.landing(leg, preview: nil, from: ceres, to: mars) { $0 != departure } == nil, "a quoted leg the party can't board")
+        let routesNow = store.transferPlanner.routes(from: store.state, to: mars, catalog: store.catalog, windows: false)
+        #expect(StopCopy.landing(leg, preview: routesNow.first { $0.withinTank }, from: ceres, to: mars) { $0 != departure } == nil,
+                "no preview stands in for a quoted leg the party can't board")
+        // The booking's own window, at both ends.
+        #expect(StopCopy.boards(nell, at: nell.readyAt) && StopCopy.boards(nell, at: nell.closesAt))
+        #expect(!StopCopy.boards(nell, at: GameTime(elapsedSeconds: nell.readyAt.elapsedSeconds - 1)))
+        #expect(!StopCopy.boards(nell, at: GameTime(elapsedSeconds: nell.closesAt.elapsedSeconds + 1)))
+        // The engine priced this landing, so the rail and panels may say it pays.
+        let stop = try #require(store.voyageReview()?.quote.stops.first)
+        #expect(StopCopy.priced(stop) && !StopCopy.priced(nil))
         let unquoted = StopCopy.passengerLines(nell, landing: nil)
         #expect(unquoted.bonus == .init(label: "Early bonus \(nell.bonus.credits)", value: "by " + GameTimeText.deadline(nell.priorityBy), tone: .plain))
         #expect(unquoted.connection == .init(label: "Passenger connection", value: "by " + GameTimeText.deadline(nell.dueAt), tone: .plain))

@@ -338,15 +338,16 @@ struct ItineraryStopCard: View {
     /// quoted arrival prices it, as before; the flight's own time only labels.
     /// With the party's own line above it, its base fare is already shown.
     @ViewBuilder private func disembark(_ cabin: CabinReservation, under line: Bool = false) -> some View {
-        if let arrival = quote?.arrival {
+        // Never shown leaving on a departure the party can't board.
+        if let arrival = quote?.arrival, quote?.departure.map({ StopCopy.boards(cabin, at: $0) }) ?? true {
             VStack(alignment: .leading, spacing: 2) {
                 ManifestHeadline {
                     Label("Leaves the ship here", systemImage: "figure.walk.departure")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(PortPalette.ink)
                 } figure: {
-                    // A stop the engine flagged keeps its planned landing but
-                    // prices nothing: show the terms, never a payment.
-                    if quote?.projection != nil {
+                    // A stop whose landing the engine didn't price, or whose own
+                    // terms void it, shows the terms, never a payment.
+                    if StopCopy.priced(quote) {
                         Money(StopCopy.passengerPays(cabin, at: arrival, underParty: line), tone: PortPalette.good)
                     } else if !line {
                         Money("base \(cabin.fare.credits)", tone: PortPalette.secondaryInk)
@@ -1106,15 +1107,28 @@ enum StopCopy {
     /// leaves while the whole party can still board, as the booking
     /// itself requires.
     static func landing(_ leg: PlanLeg?, preview: TransferQuote?, for cabin: CabinReservation) -> Landing? {
-        landing(leg, preview: preview, from: cabin.origin, to: cabin.destination) { departure in
-            cabin.postedAt <= departure && departure <= cabin.closesAt && cabin.parties.allSatisfy { $0.canBoard(at: departure) }
-        }
+        landing(leg, preview: preview, from: cabin.origin, to: cabin.destination) { boards(cabin, at: $0) }
+    }
+
+    /// The booking's own boarding window: open, and every party ready and
+    /// not yet past boarding.
+    static func boards(_ cabin: CabinReservation, at departure: GameTime) -> Bool {
+        cabin.postedAt <= departure && departure <= cabin.closesAt && cabin.parties.allSatisfy { $0.canBoard(at: departure) }
+    }
+
+    /// The engine projected this stop's landing and its own terms don't
+    /// void it; a sale floor alone doesn't, since by hand nothing is sold.
+    static func priced(_ stop: ItineraryQuote.Stop?) -> Bool {
+        guard let stop, stop.projection != nil else { return false }
+        return stop.issue == nil || stop.onlySaleFloorFails
     }
 
     static func landing(_ leg: PlanLeg?, preview: TransferQuote?, from origin: StationID, to port: StationID,
                         boards: (GameTime) -> Bool) -> Landing? {
-        if let leg, leg.port == port, let at = leg.arrival, leg.departure.map(boards) ?? true {
-            return Landing(at: at, quoted: true)
+        if let leg, leg.port == port, let at = leg.arrival {
+            // The plan's own leg decides: one the party can't board times
+            // nothing, and no preview stands in for it.
+            return leg.departure.map(boards) == true ? Landing(at: at, quoted: true) : nil
         }
         guard let preview, preview.withinTank, preview.origin.rawValue == origin.rawValue,
               preview.destination.rawValue == port.rawValue,
@@ -1126,7 +1140,7 @@ enum StopCopy {
     /// to their own port with its projection. A flagged stop keeps its
     /// planned landing but prices nothing, so it shows none.
     static func quotedFares(_ leg: PlanLeg?, landing: Landing?) -> Int? {
-        guard let leg, landing?.quoted == true, leg.net != nil else { return nil }
+        guard let leg, landing?.quoted == true, leg.net != nil, leg.issue == nil || leg.floorShort else { return nil }
         return leg.fares
     }
 
