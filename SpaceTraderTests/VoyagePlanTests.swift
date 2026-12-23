@@ -2799,6 +2799,127 @@ extension VoyagePlanTests {
         }
     }
 
+    /// An owed deadline reads late; a bonus window only reads missed, in a
+    /// quiet tone, with its signed days and hours. Cutoffs are inclusive,
+    /// so on the dot reads at cutoff, and no ETA reads nothing.
+    @Test func owedDeadlinesReadLateAndMissedBonusesReadMissed() {
+        let hours: Int64 = 3_600
+        #expect(StopCopy.reading(-13 * hours, .owed) == .init(text: DeliveryMargin(seconds: -13 * hours).label, tone: .late))
+        #expect(StopCopy.reading(0, .owed) == .init(text: "At cutoff", tone: .cutoff))
+        #expect(StopCopy.reading(5 * hours, .owed)?.tone == .good)
+        let missed = StopCopy.reading(-13 * hours - 1_200, .bonus)
+        #expect(missed == .init(text: "missed by " + GameTimeText.interval(13 * hours + 1_200), tone: .quiet))
+        #expect(missed?.text.contains("late") == false)
+        #expect(StopCopy.reading(0, .bonus) == .init(text: "At cutoff", tone: .cutoff))
+        #expect(StopCopy.reading(2 * hours, .bonus) == .init(text: DeliveryMargin(seconds: 2 * hours).label, tone: .good))
+        #expect(StopCopy.reading(2 * hours, .fallback)?.tone == .quiet)
+        #expect(StopCopy.reading(nil, .owed) == nil && StopCopy.reading(nil, .bonus) == nil)
+    }
+
+    /// Ceres → Mars with Nell, the Quiet Works water on to Vesta: Nell's
+    /// early bonus is missed, not late, and her connection is owed. At
+    /// Vesta the water pays base plus the early bonus only; the missed
+    /// priority bonus reads missed, never late, and never adds on.
+    @Test func theMixedRouteSaysWhichBonusPaysAndWhichWasMissed() throws {
+        let store = try career()
+        let (job, nell) = try gatePlan(store)
+        let review = try #require(store.voyageReview())
+        let arrival = try #require(review.quote.stops.first?.arrival)
+
+        // The playtest case: Nell lands inside her connection but after her bonus cutoff.
+        try #require(nell.bonus > 0 && arrival > nell.priorityBy && arrival <= nell.dueAt)
+        let passengers = StopCopy.passengerWindows(nell, at: arrival)
+        #expect(passengers.map(\.kind) == (nell.bonus > 0 ? [.owed, .bonus] : [.owed]))
+        #expect(StopCopy.reading(passengers[0].margin, .owed)?.tone == (arrival <= nell.dueAt ? .good : .late))
+        if nell.bonus > 0 {
+            #expect(passengers[1].label == "Early bonus \(nell.bonus.credits)")
+            if arrival > nell.priorityBy {
+                #expect(StopCopy.reading(passengers[1].margin, .bonus)?.tone == .quiet)
+                #expect(StopCopy.reading(passengers[1].margin, .bonus)?.text.hasPrefix("missed by ") == true)
+                #expect(StopCopy.passengerPays(nell, at: arrival, underParty: true) == "pays \(nell.fare.credits)")
+            }
+        }
+
+        let delivery = try #require(review.deliveries(at: 1).first { $0.offer.id == job.id })
+        let lane = delivery.offer.lane
+        let tier = StopCopy.tier(delivery.offer, at: delivery.eta)
+        #expect(tier == .early && lane.priorityBonus > 0, "the water lands after its priority cutoff, before its early one")
+        #expect(delivery.payment == delivery.offer.payout(at: try #require(delivery.eta)))
+        let windows = StopCopy.freightWindows(delivery)
+        #expect(windows.first == .init(label: "Freight due", margin: delivery.dueMargin, kind: .owed))
+        switch tier {
+        case .early:
+            #expect(StopCopy.freightPays(delivery) == "pays \(delivery.payment.credits) · base \(lane.payment.credits) + early \(lane.earlyBonus.credits)")
+            let priority = try #require(windows.first { $0.label.hasPrefix("Freight priority bonus") })
+            #expect(priority.kind == .bonus && StopCopy.reading(priority.margin, .bonus)?.tone == .quiet)
+            #expect(StopCopy.reading(priority.margin, .bonus)?.text.hasPrefix("missed by ") == true)
+            let early = try #require(windows.first { $0.label.hasPrefix("Freight early bonus") })
+            #expect(early.kind == .bonus && StopCopy.reading(early.margin, .bonus)?.tone != .quiet)
+        case .priority:
+            #expect(windows.contains { $0.kind == .fallback && $0.label.hasSuffix("if priority slips") })
+        default:
+            #expect(!StopCopy.freightPays(delivery).contains("+"))
+        }
+        // The engine's tiers, at each inclusive cutoff and past due.
+        let offer = delivery.offer
+        #expect(StopCopy.tier(offer, at: offer.priorityBy) == .priority)
+        #expect(StopCopy.tier(offer, at: offer.earlyBy) == (offer.earlyBy == offer.priorityBy ? .priority : .early))
+        #expect(StopCopy.tier(offer, at: offer.dueAt) == .base)
+        #expect(StopCopy.tier(offer, at: GameTime(elapsedSeconds: offer.dueAt.elapsedSeconds + 1)) == .unpaid)
+        #expect(StopCopy.tier(offer, at: nil) == .unpaid)
+    }
+
+    /// Nell on the dot: the bonus still pays and the price says where the
+    /// rest came from. Past her connection the fare is returned: late.
+    @Test func aPassengerBonusOnTheDotPaysAndAMissedConnectionIsLate() throws {
+        let store = try career()
+        let (_, nell) = try gatePlan(store)
+        try #require(nell.bonus > 0)
+        let onTheDot = StopCopy.passengerWindows(nell, at: nell.priorityBy)
+        #expect(StopCopy.reading(onTheDot[1].margin, .bonus) == .init(text: "At cutoff", tone: .cutoff))
+        #expect(StopCopy.passengerPays(nell, at: nell.priorityBy, underParty: false)
+                == "pays \((nell.fare + nell.bonus).credits) · fares \(nell.fare.credits) + early \(nell.bonus.credits)")
+        #expect(StopCopy.passengerPays(nell, at: nell.priorityBy, underParty: true)
+                == "pays \((nell.fare + nell.bonus).credits) · with early \(nell.bonus.credits)")
+        let due = StopCopy.passengerWindows(nell, at: nell.dueAt)
+        #expect(StopCopy.reading(due[0].margin, .owed) == .init(text: "At cutoff", tone: .cutoff))
+        let late = StopCopy.passengerWindows(nell, at: GameTime(elapsedSeconds: nell.dueAt.elapsedSeconds + 3_600))
+        #expect(StopCopy.reading(late[0].margin, .owed)?.tone == .late)
+        #expect(StopCopy.passengerPays(nell, at: GameTime(elapsedSeconds: nell.dueAt.elapsedSeconds + 3_600), underParty: true) == "pays \(0.credits) at this ETA")
+    }
+
+    /// In flight to Mars the water is signed and Nell is aboard, so the
+    /// stop no longer says they will sign or board; the leg says when it
+    /// left on what burn. A flight that doesn't carry them says so, and
+    /// goods bought for a job never make it signed.
+    @Test func theLegInFlightSaysWhatItCarriesNotWhatItWillDo() throws {
+        let store = try career()
+        let (job, nell) = try gatePlan(store)
+        try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
+        let flight = try #require(store.state.activeJourney)
+        let catalog = store.catalog
+        let review = try #require(store.voyageReview())
+        let planned = try #require(review.jobs.first { $0.id == job.id }).planned
+        #expect(StopCopy.signed(planned, on: flight, store.state.consignments))
+        #expect(StopCopy.boarded(nell, on: flight))
+        #expect(StopCopy.jobDetail(planned, blocked: false, signed: true, catalog) == "\(planned.lane.name) · signed at Ceres")
+        #expect(StopCopy.partyDetail(nell, blocked: false, boarded: true, leavesHere: true, catalog) == "Boarded at Ceres · \(nell.baggageLabel)")
+        #expect(StopCopy.flown(flight, catalog) == [flight.burnProfile.rawValue.capitalized, "left Ceres " + GameTimeText.stamp(flight.departedAt)])
+
+        // The same leg flown without the contract or the party aboard.
+        var empty = flight
+        empty.manifest = FlightManifest(cargo: flight.manifest.cargo)
+        #expect(!StopCopy.signed(planned, on: empty, []))
+        #expect(!StopCopy.boarded(nell, on: empty))
+        #expect(StopCopy.jobDetail(planned, blocked: false, signed: false, catalog) == "\(planned.lane.name) · not signed on this flight")
+        #expect(StopCopy.partyDetail(nell, blocked: false, boarded: false, leavesHere: false, catalog)
+                == "Didn’t board at Ceres · leaves at Mars · \(nell.baggageLabel)")
+        // Before the leg leaves the old promises stand.
+        #expect(StopCopy.jobDetail(planned, blocked: false, signed: nil, catalog).hasSuffix("signs at Ceres when its leg departs"))
+        #expect(StopCopy.partyDetail(nell, blocked: false, boarded: nil, leavesHere: true, catalog).hasPrefix("Boards at Ceres by "))
+        #expect(!StopCopy.pastBuy(from: "Ceres").contains("unpaid") && !StopCopy.pastBuy(from: "Ceres").contains("signed"))
+    }
+
     /// Set PLAN_SNAPSHOTS=1 (TEST_RUNNER_PLAN_SNAPSHOTS under xcodebuild)
     /// to write PNGs of the plan in the sandboxed test host's temporary
     /// folder: the mixed Mars and Vesta route closed and open, in flight
@@ -2826,6 +2947,9 @@ extension VoyagePlanTests {
                                            move: { _ in }, remove: {}),
                          width: width, to: directory.appending(path: "limits-open-\(Int(width)).png"))
         }
+        try #require(limited.flyPlan(try authorize(limited, .fly)).wasAccepted)
+        try snapshot(VoyagePlanPanel(store: limited, review: try #require(limited.voyageReview())), width: 400,
+                     to: directory.appending(path: "limits-flying-400.png"))
         try snapshot(VoyagePlanPanel(store: store, review: review).environment(\._colorSchemeContrast, .increased), width: 400,
                      to: directory.appending(path: "plan-400-contrast.png"))
         let six = try career()
