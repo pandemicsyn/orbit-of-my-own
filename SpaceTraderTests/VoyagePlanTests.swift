@@ -1587,6 +1587,12 @@ struct VoyagePlanTests {
                 #expect(!facts.contains { $0.hasPrefix("Sells ") })
                 #expect(VoyageChoiceText.help(take, catalog).hasSuffix(" " + VoyageChoiceText.saleRuns))
                 #expect(brief.request == "Sale of \(goods) at \(catalog.portName(vesta))", "\(String(describing: brief.request))")
+                // The lead names both as plans, the sale as planned.
+                let lead = brief.lead.joined(separator: " ")
+                let mine = try #require(planned.first?.burn).rawValue.capitalized
+                #expect(lead.hasPrefix("Current plan · \(catalog.portName(vesta)) on \(mine) · "), "\(lead)")
+                #expect(lead.contains("Suggested plan · \(catalog.portName(vesta)) on \(burn) · planned sale of \(goods)."), "\(lead)")
+                #expect(!lead.contains("This suggestion flies") && !lead.contains(" sells "), "\(lead)")
                 #expect(brief.closing.hasSuffix(VoyageChoiceText.editsOnly + " " + VoyageChoiceText.saleRuns), "\(brief.closing)")
             } else {
                 Issue.record("The Vesta suggestion names its spare units: \(String(describing: choice.request.sale))")
@@ -1717,7 +1723,7 @@ struct VoyagePlanTests {
         // Edit-only keys say they plan, never that the ship flies now.
         #expect(VoyageChoiceText.label(.flyFirst, asked, store.catalog) == "Plan \(store.catalog.portName(vesta)) as the next stop")
         #expect(VoyageChoiceText.label(.adoptBurn, asked, store.catalog)
-                == "Add it on \(asked.request.burn.rawValue.capitalized), not \(asked.current.burn.rawValue.capitalized)")
+                == "Add it and switch from \(asked.current.burn.rawValue.capitalized) to \(asked.request.burn.rawValue.capitalized)")
         // Keep leaves the plan; replacing takes the quote's exact sale.
         guard case .plan(let kept, _)? = asked.outcome(.keep), case .plan(let replaced, _)? = asked.outcome(.replace) else {
             Issue.record("Keep and Replace are offered")

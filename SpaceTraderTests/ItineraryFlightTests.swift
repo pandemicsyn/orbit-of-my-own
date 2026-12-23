@@ -818,7 +818,7 @@ struct PlanDialogTests {
         #expect(replace.keeps.isEmpty && replace.route.facts(at: 0) == [.leaves(nell)])
         // After isn't offered, and why.
         #expect(brief.unoffered == ["Continuing to Mars afterwards isn’t offered. Nell Ward must fly directly from Ceres to Mars."])
-        #expect(brief.closing == "Cargo aboard and signed freight stay as they are. Only the plan changes; the ship stays docked.")
+        #expect(brief.closing == "Cargo aboard and signed freight stay as they are. Only the plan changes. Your ship stays docked.")
         #expect(brief.keep == "Keep the plan as it is" && brief.keepID == "plan.choice.keep")
         expectEveryFact(choice, catalog)
 
