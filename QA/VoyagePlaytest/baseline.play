@@ -1,0 +1,70 @@
+# Baseline voyage journey (922346c). Fresh seed-31 ownName Pipit at Ceres, day 12.
+# One action per line; see README.md for the vocabulary.
+size 1140x780
+waitfor #dock.jobs
+snap market
+
+# Jobs: pick the Mars relief job and load its cargo (a real purchase).
+press #dock.jobs
+press Jo Ibarra
+waitfor #job.load
+snap jobs-selected
+press #job.load
+waitfor Hold, 16 of 16
+state
+snap jobs-loaded
+
+# Plan the delivery for the loaded job, scroll the quote, back out.
+press #job.plan
+waitfor #flight.depart
+snap flight-job
+scroll 300 at 0.8 0.6
+snap flight-job-scrolled
+back
+
+# Cabin: the default party and both gold buttons.
+press #dock.cabin
+waitfor #cabin.review
+snap cabin
+press #cabin.review
+waitfor #cabin.confirm
+snap cabin-review-flight
+back
+press #dock.plan
+waitfor #flight.depart
+snap cabin-plan-flight
+back
+
+# Orders opens over the dock; Escape closes it.
+press #orders.open
+waitfor #orders.close
+snap orders
+escape
+absent #orders.close
+
+# Synthesized click and keyboard shortcut instead of accessibility presses.
+tap #dock.market
+waitfor #exchange.commodity.water
+key cmd+2
+waitfor #job.board:*
+click 0.5 0.5 in #dock.cabin
+waitfor #cabin.review
+
+# Wide window.
+size 1600x1000
+press #dock.jobs
+snap wide-jobs
+size 1140x780
+
+# Sign and depart with the job, then let the flight finish.
+press #dock.jobs
+press Jo Ibarra
+press #job.plan
+waitfor #flight.depart
+press #flight.depart
+wait 1
+state
+snap departed
+advance arrival
+wait 1
+snap arrival

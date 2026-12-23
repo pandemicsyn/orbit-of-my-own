@@ -1,0 +1,36 @@
+# Exact 4K harness and the Cabin boarding decision (beta 24 item 7; 1a5f53f and later).
+# `viewport` sizes the off-screen harness window exactly, with no 4K display and no display
+# setting involved. `size 3840x2160` is fitted to the Mac's display instead (3840x891 on a laptop).
+viewport 3840x2160
+waitfor #dock.jobs
+snap dock-4k
+press #dock.cabin
+waitfor #cabin.review
+state
+press #cabin.review
+waitfor #cabin.prompt
+expect #cabin.prompt.add
+expect #cabin.prompt.skip
+snap cabin-prompt-4k
+
+# Cancel leaves the dock, cargo and wallet as they were (compare the two `state` lines).
+press #cabin.prompt.cancel
+absent #cabin.prompt
+waitfor #cabin.review
+state
+
+# The same plate with Increase Contrast and Reduce Motion, set in the SwiftUI environment only.
+variant contrast increased
+variant motion reduced
+press #cabin.review
+waitfor #cabin.prompt
+snap cabin-prompt-4k-contrast
+escape
+absent #cabin.prompt
+state
+variant contrast system
+variant motion system
+
+# A 1440p desk (InterfaceScale Automatic x1.33).
+viewport 2560x1440
+snap cabin-1440p

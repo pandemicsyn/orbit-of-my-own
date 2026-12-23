@@ -1,0 +1,31 @@
+# Reload, fixture export and offline reopen. Works on 922346c and on revisions with
+# the shared voyage plan. Starts like baseline.play: a fresh seed-31 Pipit at Ceres.
+waitfor #dock.jobs
+press #dock.jobs
+press Jo Ibarra
+press #job.load
+waitfor Hold, 16 of 16
+snap loaded
+
+# Checkpoint, retire the store and launch a new one from the save. Nothing may change.
+reload
+waitfor #dock.jobs
+snap reloaded
+fixture docked-loaded
+
+# Sign and depart, then reload in flight and export that too.
+press #dock.jobs
+press Jo Ibarra
+press #job.plan
+waitfor #flight.depart
+press #flight.depart
+wait 1
+state
+reload
+state
+fixture in-flight
+
+# One hour of wall time away: the game's offline catch-up lands the flight.
+reopen 1
+wait 1
+snap reopened
