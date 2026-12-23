@@ -1,0 +1,396 @@
+import SpaceAudio
+import SwiftUI
+
+// The look of in-game decisions: a dark instrument plate with a machined
+// cut, a 1 pt steel rim and one amber accent, floating over the dimmed dock.
+
+/// One plate or workspace, centered in the room the host gives it.
+struct GamePresentationCard: View {
+    let request: GamePresentationRequest
+    let room: CGSize
+
+    var body: some View {
+        let margin: CGFloat = room.width < 900 || room.height < 640 ? 14 : 28
+        switch request.surface {
+        case .dialog(let dialog):
+            GameDialogPlate(dialog: dialog, answer: answer)
+                .frame(width: max(0, min(dialog.width, room.width - margin * 2)))
+                .frame(maxHeight: max(0, room.height - margin * 2))
+        case .workspace(let workspace):
+            GameWorkspacePlate(workspace: workspace, close: { answer({}) })
+                .frame(width: max(0, min(1_680, room.width - margin * 2)),
+                       height: max(0, min(1_120, room.height - margin * 2)))
+        }
+    }
+
+    private func answer(_ run: @escaping @MainActor () -> Void) {
+        request.settle(request.id, run)
+    }
+}
+
+// MARK: Plate
+
+/// The machined plate shared by decisions and workspaces.
+private struct InstrumentPlate: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let plate = ClippedPlate(cut: 12)
+        let raised = contrast == .increased
+        content
+            .background {
+                plate.fill(LinearGradient(colors: [PortPalette.instrument, PortPalette.deepSteel],
+                                          startPoint: .top, endPoint: .bottom))
+                    .shadow(color: .black.opacity(0.62), radius: 28, y: 14)
+            }
+            .clipShape(plate)
+            .overlay {
+                plate.stroke(LinearGradient(colors: [.white.opacity(raised ? 0.62 : 0.3),
+                                                     PortPalette.seam.opacity(raised ? 1 : 0.9),
+                                                     PortPalette.seam.opacity(raised ? 1 : 0.6)],
+                                            startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+/// Department, a reading and the close key. Monospaced, one line, no filler.
+private struct PlateHeader: View {
+    let department: String
+    let reading: String?
+    let tone: GameDialog.Tone
+    let close: String
+    let handlesEscape: Bool
+    let action: () -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                if tone == .refusal {
+                    Text("REFUSED").foregroundStyle(PortPalette.warning)
+                    Text("·").foregroundStyle(PortPalette.secondaryInk)
+                }
+                Text(department.uppercased())
+                    .foregroundStyle(tone == .refusal ? PortPalette.ink : PortPalette.keyLight)
+                Spacer(minLength: 12)
+                if let reading {
+                    Text(reading.uppercased())
+                        .foregroundStyle(contrast == .increased ? PortPalette.ink : PortPalette.secondaryInk)
+                        .layoutPriority(-1)
+                }
+            }
+            .font(.system(size: 11, weight: .bold, design: .monospaced)).tracking(1.1)
+            .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.85)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            PlateCloseKey(label: close, handlesEscape: handlesEscape, action: action)
+        }
+        .padding(.leading, 18).padding(.trailing, 6)
+        .frame(minHeight: 44)
+    }
+}
+
+/// The right-hand key in every header. Escape lives here unless a labelled
+/// cancel key in the footer shows it.
+private struct PlateCloseKey: View {
+    let label: String
+    let handlesEscape: Bool
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if handlesEscape {
+                    Text("esc").font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(PortPalette.secondaryInk)
+                }
+                Image(systemName: "xmark").font(.system(size: 12, weight: .bold))
+            }
+            .foregroundStyle(PortPalette.ink)
+            .padding(.horizontal, 9)
+            .frame(minWidth: 30, minHeight: 28)
+            .background(PortPalette.keyBase, in: ClippedPlate(cut: 5))
+            .overlay { ClippedPlate(cut: 5).stroke(PortPalette.emptyMeter) }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.console)
+        .keyboardShortcut(enabled && handlesEscape ? .cancelAction : nil)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("game.dialog.close")
+        .help(label + (handlesEscape ? " · Esc" : ""))
+    }
+}
+
+// MARK: Decision
+
+struct GameDialogPlate: View {
+    let dialog: GameDialog
+    let answer: (@escaping @MainActor () -> Void) -> Void
+    @FocusState private var focus: String?
+    @State private var contentHeight: CGFloat?
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.isEnabled) private var enabled
+
+    private static let cancelFocus = "game.dialog.cancel"
+
+    /// Return goes to the first enabled primary key, never a destructive one.
+    private var defaultID: String? {
+        dialog.actions.first { $0.role == .primary && $0.isEnabled }?.id
+    }
+
+    private var initialFocus: String {
+        defaultID ?? (dialog.cancel.showsKey ? Self.cancelFocus : dialog.actions.first {
+            $0.role == .standard && $0.isEnabled
+        }?.id ?? Self.cancelFocus)
+    }
+
+    var body: some View {
+        let footerEscape = dialog.cancel.showsKey
+        VStack(spacing: 0) {
+            PlateHeader(department: dialog.department, reading: dialog.reading, tone: dialog.tone,
+                        close: dialog.cancel.title == "Cancel" ? "Close" : dialog.cancel.title,
+                        handlesEscape: !footerEscape, action: cancel)
+            DockRule()
+            // Built once: as tall as its contents, scrolling only when the
+            // window is shorter.
+            ScrollView {
+                content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: contentHeight ?? .infinity)
+            if !dialog.actions.isEmpty || footerEscape {
+                DockRule()
+                keys(escape: footerEscape)
+                    .padding(.horizontal, 16).padding(.vertical, 14)
+            }
+        }
+        .modifier(InstrumentPlate())
+        .background {
+            // An acknowledgment answers Return as well as Escape.
+            if dialog.actions.isEmpty && enabled {
+                Button("", action: cancel).keyboardShortcut(.defaultAction)
+                    .focusable(false)
+                    .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+            }
+        }
+        .focusSection()
+        .defaultFocus($focus, initialFocus)
+        .onAppear {
+            focus = initialFocus
+            AccessibilityNotification.Announcement(dialog.title).post()
+        }
+        .environment(\.gameDismiss, GameDismissAction(cancel))
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityLabel(Text(dialog.title))
+        .accessibilityAction(.escape, cancel)
+        .accessibilityIdentifier(dialog.identifier ?? "game.dialog")
+    }
+
+    private func cancel() { answer(dialog.cancel.perform) }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let hero = dialog.hero {
+                hero.frame(maxWidth: .infinity).clipped()
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top, spacing: 16) {
+                    if let emblem = dialog.emblem { emblem }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(dialog.title)
+                            .font(.system(size: 21, weight: .semibold))
+                            .foregroundStyle(PortPalette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        if let message = dialog.message {
+                            Text(message)
+                                .font(.system(size: 14))
+                                .foregroundStyle(contrast == .increased ? PortPalette.ink : PortPalette.secondaryInk)
+                                .lineSpacing(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let details = dialog.details { details }
+            }
+            .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 20)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Cancel at the leading edge, the primary key at the trailing edge.
+    /// Without room, the primary key takes its own row above the rest;
+    /// long labels or large type stack every key, primary first.
+    private func keys(escape: Bool) -> some View {
+        let primary = dialog.actions.filter { $0.role == .primary }
+        let others = dialog.actions.filter { $0.role != .primary }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                if escape { cancelKey.fixedSize() }
+                Spacer(minLength: 18)
+                ForEach(others + primary) { key($0).fixedSize() }
+            }
+            VStack(spacing: 10) {
+                ForEach(primary) { key($0) }
+                HStack(spacing: 10) {
+                    if escape { cancelKey.fixedSize() }
+                    Spacer(minLength: 18)
+                    ForEach(others) { key($0).fixedSize() }
+                }
+            }
+            // Without a recommended step, the safe key leads the stack.
+            VStack(spacing: 8) {
+                if escape && primary.isEmpty { cancelKey }
+                ForEach(primary + others) { key($0) }
+                if escape && !primary.isEmpty { cancelKey }
+            }
+        }
+    }
+
+    private func key(_ action: GameDialogAction) -> some View {
+        Button {
+            answer(action.perform)
+        } label: {
+            GameKeyLabel(title: action.title, role: action.role, legend: action.id == defaultID ? "↩" : nil)
+        }
+        .buttonStyle(GameKeyStyle(role: action.role))
+        .disabled(!action.isEnabled)
+        .keyboardShortcut(enabled && action.id == defaultID ? .defaultAction : nil)
+        .focused($focus, equals: action.id)
+        .accessibilityIdentifier(action.id)
+        .accessibilityLabel(action.role == .destructive ? "\(action.title), can’t be undone" : action.title)
+        .help(action.help ?? action.title)
+        .accessibilityHint(action.help.map { Text($0) } ?? Text(""))
+    }
+
+    private var cancelKey: some View {
+        Button(action: cancel) {
+            GameKeyLabel(title: dialog.cancel.title, role: nil,
+                         legend: dialog.actions.isEmpty ? "esc ↩" : "esc")
+        }
+        .buttonStyle(GameKeyStyle(role: nil))
+        .keyboardShortcut(enabled ? .cancelAction : nil)
+        .focused($focus, equals: Self.cancelFocus)
+        .accessibilityIdentifier(dialog.cancel.id ?? Self.cancelFocus)
+        .help(dialog.cancel.title + " · Esc")
+    }
+}
+
+// MARK: Workspace
+
+private struct GameWorkspacePlate: View {
+    let workspace: GameWorkspace
+    let close: @MainActor () -> Void
+    @State private var contentClaimsEscape = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if workspace.showsHeader {
+                PlateHeader(department: workspace.department, reading: workspace.reading, tone: .decision,
+                            close: "Close \(workspace.title)",
+                            handlesEscape: workspace.closesOnEscape && !contentClaimsEscape, action: close)
+                Text(workspace.title)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(PortPalette.ink)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18).padding(.bottom, 10)
+                    .accessibilityAddTraits(.isHeader)
+                DockRule()
+            }
+            workspace.content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onPreferenceChange(GameWorkspaceEscapeKey.self) { [binding = $contentClaimsEscape] in
+                    binding.wrappedValue = $0
+                }
+        }
+        .modifier(InstrumentPlate())
+        .focusSection()
+        .environment(\.gameDismiss, GameDismissAction(close))
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityLabel(Text(workspace.title))
+        .accessibilityAction(.escape) { if workspace.closesOnEscape && !contentClaimsEscape { close() } }
+        .accessibilityIdentifier(workspace.identifier ?? "game.workspace")
+    }
+}
+
+// MARK: Keys
+
+/// Station keys for plates. The primary key is filled amber; a dangerous
+/// key is red-orange with a warning mark; the cancel key is flat steel.
+/// Shape, weight and marks carry the meaning as well as color.
+struct GameKeyStyle: ButtonStyle {
+    /// Nil for the cancel key.
+    let role: GameDialogAction.Role?
+    @Environment(\.consoleSound) private var console
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed && enabled
+        let plate = ClippedPlate(cut: 5)
+        let primary = role == .primary && enabled
+        let danger = role == .destructive
+        let face: [Color] = switch role {
+        case .primary? where enabled: [PortPalette.keyLight, PortPalette.brass]
+        case .destructive?: [Color(red: 0.24, green: 0.105, blue: 0.075), Color(red: 0.15, green: 0.065, blue: 0.05)]
+        case nil: [PortPalette.keyBase, PortPalette.deepSteel]
+        default: [PortPalette.keyTop, PortPalette.keyBase]
+        }
+        let rim: Color = danger ? PortPalette.warning.opacity(contrast == .increased ? 1 : 0.8)
+            : .white.opacity(primary ? 0.62 : contrast == .increased ? 0.5 : 0.22)
+        configuration.label
+            .foregroundStyle(primary ? PortPalette.actionInk : danger ? PortPalette.warning : PortPalette.ink)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: 40)
+            .background {
+                plate.fill(LinearGradient(colors: face, startPoint: .top, endPoint: .bottom))
+                    .shadow(color: .black.opacity(pressed ? 0 : 0.7), radius: 0.5, y: 1.5)
+            }
+            .overlay { plate.stroke(rim, lineWidth: danger || contrast == .increased ? 1.5 : 1) }
+            .contentShape(Rectangle())
+            .modifier(ConsoleLight(brass: primary, pressed: pressed))
+            .offset(y: pressed && !reduceMotion ? 1 : 0)
+            .brightness(pressed ? -0.08 : 0)
+            .opacity(enabled ? 1 : 0.42)
+            .onChange(of: pressed) { if pressed { console(STKey) } }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: pressed)
+    }
+}
+
+/// A key's label with its keyboard legend at the trailing edge.
+struct GameKeyLabel: View {
+    let title: String
+    let role: GameDialogAction.Role?
+    let legend: String?
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if role == .destructive {
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12, weight: .bold))
+                    .accessibilityHidden(true)
+            }
+            Text(title)
+                .font(.system(size: 14, weight: role == .primary ? .bold : .semibold))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            if let legend {
+                Text(legend)
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .opacity(contrast == .increased ? 0.9 : 0.62)
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .overlay { Rectangle().stroke(.primary.opacity(0.35), lineWidth: 1) }
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+}
