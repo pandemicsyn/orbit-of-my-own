@@ -378,6 +378,8 @@ Use the [disposable Mac build](#isolated-native-tests) and the [Ceres departure]
 3. In a disposable paid career, open the Wire library and review an ongoing agreement. Esc should return to the same page. Try Return on the spending and cancellation prompts. Confirm each explicitly, then check the prepayment and the refund for unused issues. Close one panel at a time. Reopen the game to check the balance.
 4. In the hangar, inspect a room, back out to the cutaway, then open Refit. Check that declining a change leaves the fitted ship and wallet alone. In Market, open a supply chain, change the selected good and return to its ticket. Opening a ticket should never trade.
 5. At arrival, switch quickly between **Keep all** and **Select all**. [Next loads](PERFORMANCE.md#what-changed) must settle on the latest choice. Sell once, return through Jobs and reload. Check that the offered sale is gone, signed work remains aboard and no preview has bought a load.
+6. With Supply chain open, resize from 1,920 × 1,080 to 1,140 × 780 and back. Repeat with a passenger under review. The desk moves from beside the berth to below it. Keep the same commodity or passenger visible and check Esc once at each size.
+7. Use the [two-job example](#two-jobs-need-the-same-good). Sell one unit with six, nine and twelve water aboard on separate runs. Include the unpaid buy in each calculation. All three should leave a one-unit shortage. On a signed trip, stop at Mars with six water for Vesta. Sell the spare machinery, buy one water, then sell only that water. Check that the other six still belong to the Vesta delivery.
 
 ## Large Mac windows
 
