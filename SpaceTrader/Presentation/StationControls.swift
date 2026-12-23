@@ -180,38 +180,111 @@ struct StationKeyStyle: ButtonStyle {
     }
 }
 
+/// Exclusive choices in an inset well, in place of a segmented control.
+/// Labels of several words wrap to a second line before shrinking; a single
+/// word only shrinks. With keyboard focus on a segment, Left and Right move
+/// focus and Space selects, as in the system control. Each change sounds once.
 struct Selector<Key: Hashable>: View {
     @Environment(\.consoleSound) private var console
+    @Environment(\.colorSchemeContrast) private var contrast
+    @FocusState private var focus: Key?
+    let title: String?
     let choices: [Key]
     @Binding var selection: Key
+    let key: ((Key) -> String)?
     let label: (Key) -> String
 
+    init(_ title: String? = nil, choices: [Key], selection: Binding<Key>, key: ((Key) -> String)? = nil,
+         label: @escaping (Key) -> String) {
+        self.title = title
+        self.choices = choices
+        _selection = selection
+        self.key = key
+        self.label = label
+    }
+
+    /// The neighbouring choice, held at either end.
+    static func neighbour(of current: Key, in choices: [Key], offset: Int) -> Key? {
+        guard let index = choices.firstIndex(of: current) else { return choices.first }
+        let next = min(choices.count - 1, max(0, index + offset))
+        return next == index ? nil : choices[next]
+    }
+
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(choices, id: \.self) { choice in
+        let firm = contrast == .increased
+        HStack(spacing: 0) {
+            ForEach(Array(choices.enumerated()), id: \.element) { index, choice in
                 let active = choice == selection
-                Button {
-                    if selection != choice { console() }
-                    selection = choice
-                } label: {
-                    Text(label(choice))
+                // Seams beside the lit segment disappear into it.
+                let seam = index > 0 && !active && choices[index - 1] != selection
+                let text = label(choice)
+                Button { choose(choice) } label: {
+                    Text(text)
                         .font(.system(size: 15, weight: .semibold))
-                        .lineLimit(1).minimumScaleFactor(0.75)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .foregroundStyle(active ? PortPalette.ink : PortPalette.secondaryInk)
-                        .background(active ? PortPalette.selected : Color.clear)
+                        .lineLimit(text.contains(" ") ? 2 : 1).minimumScaleFactor(0.7)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 4)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .foregroundStyle(active ? PortPalette.ink : firm ? PortPalette.ink.opacity(0.86) : PortPalette.secondaryInk)
+                        .background {
+                            if active {
+                                ClippedPlate(cut: 3)
+                                    .fill(LinearGradient(colors: [PortPalette.selected, PortPalette.keyBase],
+                                                         startPoint: .top, endPoint: .bottom))
+                                    .overlay { ClippedPlate(cut: 3).stroke(.white.opacity(firm ? 0.5 : 0.14)) }
+                            }
+                        }
                         .overlay(alignment: .bottom) {
-                            if active { Rectangle().fill(PortPalette.brass).frame(height: 2) }
+                            if active {
+                                Rectangle().fill(PortPalette.brass).frame(height: firm ? 3 : 2).padding(.horizontal, 6)
+                                    .shadow(color: firm ? .clear : PortPalette.brass.opacity(0.7), radius: 2)
+                            }
+                        }
+                        .overlay(alignment: .leading) {
+                            if seam {
+                                Rectangle().fill(PortPalette.seam).frame(width: 1).padding(.vertical, 9)
+                                    .accessibilityHidden(true)
+                            }
                         }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.console)
+                .focused($focus, equals: choice)
                 .accessibilityAddTraits(active ? .isSelected : [])
+                .modifier(SegmentIdentifier(identifier: key?(choice)))
             }
         }
-        .background(PortPalette.deepSteel)
-        .clipShape(ClippedPlate(cut: 4))
-        .overlay { ClippedPlate(cut: 4).stroke(PortPalette.seam) }
+        .padding(2)
+        .instrumentWell(cut: 4)
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+            guard let focused = focus else { return .ignored }
+            if let next = Self.neighbour(of: focused, in: choices, offset: press.key == .leftArrow ? -1 : 1) {
+                focus = next
+            }
+            return .handled
+        }
+        .accessibilityElement(children: .contain)
+        .modifier(GroupTitle(title: title))
+    }
+
+    private func choose(_ choice: Key) {
+        if selection != choice { console() }
+        selection = choice
+    }
+}
+
+private struct SegmentIdentifier: ViewModifier {
+    let identifier: String?
+    func body(content: Content) -> some View {
+        if let identifier { content.accessibilityIdentifier(identifier) } else { content }
+    }
+}
+
+private struct GroupTitle: ViewModifier {
+    let title: String?
+    func body(content: Content) -> some View {
+        if let title { content.accessibilityLabel(title) } else { content }
     }
 }
 

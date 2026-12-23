@@ -383,34 +383,28 @@ struct FlightProgress: View {
 }
 
 struct TravelSpeed: View {
-    @Environment(\.consoleSound) private var console
     let store: GameStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Time compression").font(.callout.bold())
-                Spacer()
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline) {
+                InstrumentLabel("Time compression", tone: PortPalette.instrumentBlue)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .accessibilityHidden(true) // The selector carries the name.
+                Spacer(minLength: 6)
                 Text(store.isClockRunning ? store.clockSpeed.label : "Paused")
                     .font(.system(.callout, design: .monospaced, weight: .bold))
                     .foregroundStyle(PortPalette.brass)
             }
-            Picker("Time compression", selection: Binding(
-                get: { store.clockSpeed }, set: { speed in
-                    if speed != store.clockSpeed { console() }
-                    store.setClockSpeed(speed)
-                }
-            )) {
-                ForEach(GameClockSpeed.allCases, id: \.self) { speed in
-                    Text(speed.label).tag(speed)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .consoleHelp("Change how quickly time passes during this flight. Fuel use and arrival date stay the same.")
+            // The selector sounds once for a changed speed.
+            Selector("Time compression", choices: GameClockSpeed.allCases,
+                     selection: Binding(get: { store.clockSpeed }, set: { store.setClockSpeed($0) }),
+                     key: { "clock.compression.\($0.rawValue)" }) { $0.label }
+                .consoleHelp("Change how quickly time passes during this flight. Fuel use and arrival date stay the same.")
             Text(store.state.orders.active == nil ? "Returns to ×1 at docking. Offline travel runs at ×1."
                  : "Applies through this route. Offline travel runs at ×1.")
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

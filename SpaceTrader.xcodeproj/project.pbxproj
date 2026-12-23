@@ -20,6 +20,7 @@
 		222BE944952D75EC29D2756E /* AgentLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43883BB248BF957535FDD3D0 /* AgentLinkTests.swift */; };
 		E00000000000000000000209 /* MenuBarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000109 /* MenuBarTests.swift */; };
 		D1F87E1FF60D1F2D0ED4BEFE /* BeltPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F593DD2F9822CDDF320B69 /* BeltPresentationTests.swift */; };
+		E24C0C7100000000000B0001 /* ConsoleControlTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E24C0C7100000000000A0001 /* ConsoleControlTests.swift */; };
 		A00000000000000000000265 /* CeresTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000165 /* CeresTests.swift */; };
 		A000000000000000000002EF /* ShipArtTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A000000000000000000001EF /* ShipArtTests.swift */; };
 		D86B929B3493D36DEF6FDD7A /* NavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9A4F6146CB39192DA3491DE /* NavigationTests.swift */; };
@@ -165,6 +166,7 @@
 		43883BB248BF957535FDD3D0 /* AgentLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentLinkTests.swift; sourceTree = "<group>"; };
 		E00000000000000000000109 /* MenuBarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarTests.swift; sourceTree = "<group>"; };
 		89F593DD2F9822CDDF320B69 /* BeltPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeltPresentationTests.swift; sourceTree = "<group>"; };
+		E24C0C7100000000000A0001 /* ConsoleControlTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleControlTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000165 /* CeresTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CeresTests.swift; sourceTree = "<group>"; };
 		A000000000000000000001EF /* ShipArtTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShipArtTests.swift; sourceTree = "<group>"; };
 		B9A4F6146CB39192DA3491DE /* NavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationTests.swift; sourceTree = "<group>"; };
@@ -350,6 +352,7 @@
 				CEBD2BE517034559AF151015 /* MacUpdateTests.swift */,
 				E00000000000000000000109 /* MenuBarTests.swift */,
 				89F593DD2F9822CDDF320B69 /* BeltPresentationTests.swift */,
+				E24C0C7100000000000A0001 /* ConsoleControlTests.swift */,
 				A00000000000000000000165 /* CeresTests.swift */,
 				A000000000000000000001EF /* ShipArtTests.swift */,
 				B9A4F6146CB39192DA3491DE /* NavigationTests.swift */,
@@ -733,6 +736,7 @@
 				CEBD2BE517034559AF151115 /* MacUpdateTests.swift in Sources */,
 				E00000000000000000000209 /* MenuBarTests.swift in Sources */,
 				D1F87E1FF60D1F2D0ED4BEFE /* BeltPresentationTests.swift in Sources */,
+				E24C0C7100000000000B0001 /* ConsoleControlTests.swift in Sources */,
 				A00000000000000000000265 /* CeresTests.swift in Sources */,
 				A000000000000000000002EF /* ShipArtTests.swift in Sources */,
 				D86B929B3493D36DEF6FDD7A /* NavigationTests.swift in Sources */,

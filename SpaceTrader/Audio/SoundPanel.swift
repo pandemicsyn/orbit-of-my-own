@@ -186,19 +186,15 @@ struct SoundPanel: View {
                         .lineLimit(1).minimumScaleFactor(0.77)
                 }
                 Spacer(minLength: 4)
-                Button {
-                    sound.settings.cabinTones.toggle()
-                } label: {
-                    Label(narrow ? "Bleeps" : "Idle bleeps",
-                          systemImage: mix.cabinTones ? "checkmark.circle.fill" : "circle")
-                        .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, narrow ? 1 : 7)
-                }
-                .buttonStyle(StationKeyStyle(selected: mix.cabinTones, expand: false))
-                .disabled(cuesOff || mix.ambience == 0 || mix.effects == 0)
-                .help("Play occasional background console sounds during cruise")
-                .accessibilityLabel("Idle cabin bleeps")
-                .accessibilityValue(mix.cabinTones ? "On" : "Off")
-                .accessibilityIdentifier("sound.cabinTones")
+                Toggle(narrow ? "Bleeps" : "Idle bleeps", isOn: $sound.settings.cabinTones)
+                    .toggleStyle(.console)
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .fixedSize()
+                    .disabled(cuesOff || mix.ambience == 0 || mix.effects == 0)
+                    .help("Play occasional background console sounds during cruise")
+                    .accessibilityLabel("Idle cabin bleeps")
+                    .accessibilityIdentifier("sound.cabinTones")
                 if let scene = sound.scene, scene.space == scene.cabin, !scene.paused {
                     let audible = !mix.muted && mix.ambience > 0
                     Label(audible ? "Cabin live" : "Cabin off", systemImage: audible ? "waveform" : "speaker.slash")
@@ -251,15 +247,15 @@ struct SoundPanel: View {
     private var receiver: some View {
         VStack(alignment: .leading, spacing: 8) {
             InstrumentLabel("Radio traffic", tone: PortPalette.instrumentBlue)
-            Picker("Radio traffic", selection: $sound.settings.radio.activity) {
-                ForEach(RadioActivity.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            .accessibilityIdentifier("sound.activity")
+                .accessibilityHidden(true)
+            Selector("Radio traffic", choices: RadioActivity.allCases, selection: $sound.settings.radio.activity,
+                     key: { "sound.activity.\($0.rawValue.lowercased())" }) { $0.rawValue }
+                .accessibilityIdentifier("sound.activity")
             InstrumentLabel("Captions", tone: PortPalette.instrumentBlue).padding(.top, 3)
-            Picker("Captions", selection: $sound.settings.radio.captions) {
-                ForEach(RadioCaptions.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            .accessibilityIdentifier("sound.captions")
+                .accessibilityHidden(true)
+            Selector("Captions", choices: RadioCaptions.allCases, selection: $sound.settings.radio.captions,
+                     key: { "sound.captions.\($0.rawValue.lowercased())" }) { $0.rawValue }
+                .accessibilityIdentifier("sound.captions")
             ZStack(alignment: .topLeading) {
                 let line = sound.caption(window: window)
                 Text("Use Voices for port control, crew and passengers. Use Chatter for nearby ships and Wire reports.")
@@ -272,8 +268,6 @@ struct SoundPanel: View {
             .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .labelsHidden()
-        .pickerStyle(.segmented)
     }
 
     private func voiceSample(_ label: String, _ id: String) -> some View {
