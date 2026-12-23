@@ -16,7 +16,7 @@ import Foundation
 public enum LookaheadBoard: String, CaseIterable, Sendable {
     /// Post the arrival port's public lanes from the projected markets and
     /// the captain's own delivery history, every market-rate buyer priced
-    /// in the worst published carrier season.
+    /// in the worst carrier season its rules can draw there.
     case conservative
     /// Assume no board work at all at the next port.
     case none
@@ -197,32 +197,16 @@ public extension GameTransferPlanner {
                 skipped.append((rank, "The projection does not match the quoted spend."))
                 continue
             }
-            // The projection always sells. The line sells a spot load only
-            // at or above its floor; below it, the cargo stays aboard, no
-            // sale is credited and the line stops.
-            // The live line builds that floor from the flown manifest.
-            let load = trip.flight.manifest
-            let floor = load.contract == nil && load.passengers == nil
-                ? Int128(line.minimumNet) + Int128(search.serviceCost) + Int128(load.fuelValue) + Int128(load.fees) + Int128(load.basis)
-                : nil
-            let spot = trip.receipt.sales.filter { $0.kind == .spot }
-            let refused = floor.map { Int128(trip.spotProceeds) < $0 } ?? false
-            let unsold = refused ? spot.reduce(Int128(0)) { $0 + Int128($1.proceeds) - Int128($1.basis.cost) } : 0
-            let projectedNet = Int(clamping: Int128(trip.net) - unsold - Int128(search.serviceCost))
-            let landed = refused ? arrival.player.credits - trip.spotProceeds : arrival.player.credits
+            let landing = LookaheadLanding(trip, line: line, serviceCost: search.serviceCost)
             let first = StandingLookahead.FirstLeg(
                 rank: rank, plan: plan, destination: plan.destination, spent: spent, serviceCost: search.serviceCost,
-                forecastNet: quote.net, projectedNet: projectedNet,
+                forecastNet: quote.net, projectedNet: landing.net,
                 elapsedSeconds: trip.flight.arrivesAt.elapsedSeconds - state.currentTime.elapsedSeconds,
-                creditsAtArrival: landed)
+                creditsAtArrival: landing.credits)
             var then: StandingLookahead.Continuation
             var searched = false
-            if refused {
-                then = .stops("Bids below the line's floor; cargo kept aboard.")
-            } else if arrival.player.boardedShip?.lots.isEmpty != true {
-                then = .stops("Cargo would remain aboard at the landing.")
-            } else if Int128(trip.net) < Int128(line.minimumNet) + Int128(search.serviceCost) {
-                then = .stops("Settlement below the authorized floor.")
+            if let stop = landing.stop {
+                then = .stops(stop)
             } else if let goal = line.stopAtCash, arrival.player.credits >= goal {
                 // The line checks its target before counting trips.
                 then = .cashGoal(credits: arrival.player.credits, goal: goal)
@@ -248,7 +232,7 @@ public extension GameTransferPlanner {
                     then = .stops(issue.message)
                 }
             }
-            var net = Int128(projectedNet), seconds = Int128(first.elapsedSeconds)
+            var net = Int128(landing.net), seconds = Int128(first.elapsedSeconds)
             switch then {
             case .next(let leg):
                 net += Int128(leg.net)
@@ -299,11 +283,10 @@ struct LookaheadScenario {
             var neutral = known
             neutral.freightDemand = nil
             var posted = FreightBoard.posted(for: dock, catalog: neutral)
-            if let rules = catalog.freightDemand, dock.captain != nil {
-                posted.offers = posted.offers.compactMap { offer in
-                    guard offer.eventID == nil, offer.commission == nil, catalog.takesMarketRate(offer.originalLane) else { return offer }
-                    return dock.conservativeOffer(offer, rules: rules)
-                }
+            let priced = dock
+            posted.offers = posted.offers.compactMap { offer in
+                guard offer.eventID == nil, offer.commission == nil, catalog.takesMarketRate(offer.originalLane) else { return offer }
+                return priced.conservativeOffer(offer, catalog: catalog)
             }
             dock.board = posted
         }
@@ -313,33 +296,47 @@ struct LookaheadScenario {
 }
 
 extension GameState {
-    /// `offer` repriced from the captain's own recent deliveries and runs,
-    /// with every non-specialist buyer after the opening season in the
-    /// worst published season. Nil when those terms cannot be posted.
-    func conservativeOffer(_ offer: FreightOffer, rules: FreightDemandRules) -> FreightOffer? {
+    /// `offer` as the posting rule prices it here with the worst season
+    /// the catalog's rules can draw on the public calendar, never the
+    /// seed's draw. Nil when those terms cannot be posted.
+    func conservativeOffer(_ offer: FreightOffer, catalog: GameCatalog) -> FreightOffer? {
+        guard offer.postedAt == currentTime else { return nil }
         let lane = offer.originalLane
-        let history = freightHistory ?? FreightHistory()
-        let supply = history.buyer(FreightHistory.buyer(lane.destination, lane.commodity), at: currentTime, rules: rules)
-        let route = history.route(FreightHistory.route(lane.origin, lane.destination), at: currentTime, rules: rules)
-        let specialist = lane.isSpecialist
-        let supplyPercent = rules.pressure(supply, limit: rules.supplyLimit, percent: rules.supplyPercent, specialist: specialist)
-        let routePercent = rules.pressure(route, limit: rules.routeLimit, percent: rules.routePercent, specialist: specialist)
-        // The season calendar is public: it runs from the license date and
-        // the opening season is calm. Only each later draw is the seed's, so
-        // assume the worst one. Rival convoys never take specialist work and
-        // a shortage only raises pay.
-        guard let issued = captain?.issued else { return nil }
-        let length = Int64(rules.seasonDays) * CoreLoopCommandHandler.gameDaySeconds
-        let index = offer.postedAt > issued ? (offer.postedAt.elapsedSeconds - issued.elapsedSeconds) / length : 0
-        let season = specialist || index == 0 ? 0 : min(0, rules.change(for: .rivalCarriers))
-        let ends = Int64(exactly: Int128(issued.elapsedSeconds) + Int128(length) * Int128(index + 1)).map(GameTime.init(elapsedSeconds:))
-        guard season == 0 || ends != nil else { return nil }
-        let percent = rules.clamped(supplyPercent + routePercent + season)
-        let demand = percent == 0 ? nil : FreightDemand(
-            edition: rules.edition, percent: percent,
-            supplyMilli: supplyPercent == 0 ? 0 : min(supply, rules.supplyLimit * 1_000), supplyPercent: supplyPercent,
-            routeMilli: routePercent == 0 ? 0 : min(route, rules.routeLimit * 1_000), routePercent: routePercent,
-            season: season == 0 ? nil : .rivalCarriers, seasonPercent: season, seasonEnds: season == 0 ? nil : ends)
-        return FreightOffer(lane: lane, time: offer.postedAt, premiums: offer.premiums, demand: demand)
+        return FreightOffer(lane: lane, time: offer.postedAt, premiums: offer.premiums,
+                            demand: freightDemand(for: lane, catalog: catalog, season: .worstPossible))
+    }
+}
+
+/// What a standing line books at a projected landing, as `settleStanding`
+/// settles it. The projection always sells; the line sells a spot load
+/// only at or above its floor, built from the flown manifest. Below it the
+/// cargo stays aboard, no sale is credited and the line stops.
+struct LookaheadLanding: Equatable {
+    /// The receipt's net after service, without a refused sale.
+    let net: Int
+    let credits: Int
+    /// Why the line stops at this landing, if it does.
+    let stop: String?
+
+    init(_ trip: LegProjection, line: StandingOrders, serviceCost: Int) {
+        let load = trip.flight.manifest
+        let floor = load.contract == nil && load.passengers == nil
+            ? Int128(line.minimumNet) + Int128(serviceCost) + Int128(load.fuelValue) + Int128(load.fees) + Int128(load.basis)
+            : nil
+        let refused = floor.map { Int128(trip.spotProceeds) < $0 } ?? false
+        let unsold = refused
+            ? trip.receipt.sales.filter { $0.kind == .spot }.reduce(Int128(0)) { $0 + Int128($1.proceeds) - Int128($1.basis.cost) }
+            : 0
+        net = Int(clamping: Int128(trip.net) - unsold - Int128(serviceCost))
+        credits = refused ? trip.arrival.player.credits - trip.spotProceeds : trip.arrival.player.credits
+        if refused {
+            stop = "Bids below the line's floor; cargo kept aboard."
+        } else if trip.arrival.player.boardedShip?.lots.isEmpty != true {
+            stop = "Cargo would remain aboard at the landing."
+        } else if Int128(trip.net) < Int128(line.minimumNet) + Int128(serviceCost) {
+            stop = "Settlement below the authorized floor."
+        } else {
+            stop = nil
+        }
     }
 }

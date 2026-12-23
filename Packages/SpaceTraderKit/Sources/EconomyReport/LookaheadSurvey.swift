@@ -13,8 +13,10 @@ import OrbitalMechanics
 /// standard line for 12 trips. At each of the first `--stops` docks it asks
 /// `standingLookahead` to compare the line's first `--candidates`
 /// departures by the work each leaves at the next port. The measured line
-/// keeps flying its own pick through ordinary clock commands; a docked copy
-/// without the order book, its hold sold, stands in for each later stop.
+/// keeps flying its own pick through ordinary clock commands. Each later
+/// stop is that line's own landing, after its own settlement and before its
+/// next departure, without the order book. Once the real line stops or
+/// completes, no later stop is sampled.
 struct LookaheadOptions {
     var seeds: [UInt64] = [1, 104]
     var priorities: [TradePriority] = [.balanced]
@@ -29,7 +31,16 @@ struct LookaheadOptions {
     init(_ arguments: ReportArguments) throws {
         let shared = try RouteSurveyOptions(arguments)
         if arguments.values["--seeds"] != nil { seeds = shared.seeds }
-        if arguments.values["--priorities"] != nil { priorities = shared.priorities }
+        if arguments.values["--priorities"] != nil {
+            // A standing line refuses the spot priority (StandingOrders.validate);
+            // `--recommendations --priority spot` is a separate report.
+            let legal = TradePriority.allCases.filter { $0 != .spot }
+            if let illegal = shared.priorities.first(where: { !legal.contains($0) }) {
+                throw RouteSurveyError(description: "--priorities: \(illegal.rawValue) is not a standing-line priority. " +
+                                       "Priorities: \(legal.map(\.rawValue).joined(separator: ", "))")
+            }
+            priorities = shared.priorities
+        }
         if arguments.values["--origins"] != nil { origins = shared.origins }
         line = shared.line
         demand = shared.demand
@@ -49,10 +60,10 @@ struct LookaheadOptions {
         # Lookahead: \(route); stops \(stops); candidates \(candidates) (cap \(LookaheadLimits.maximumCandidates)); \
         next board \(board.rawValue); seeds \(seeds.map(String.init).joined(separator: ",")); \
         priorities \(priorities.map(\.rawValue).joined(separator: ",")); origins \(origins.map(\.rawValue).joined(separator: ","))
-        # Line terms: mixed work, 12 trips, spend max(500, 3/4 cash), reserve min(5000, cash/5), fuel 2, net floor 50, wait 30 d
+        # Line terms: mixed work, 12 trips, spend min(999999, max(500, cash − ⌊cash/4⌋)), reserve min(5000, ⌊cash/5⌋), fuel 2, net floor 50, wait 30 d
         \(RouteSurveyOptions.describe(demand: demand))
         # Leg 1: the line's own ranked departures, projected. Leg 2: the line's own pick at the projected landing, forecast only.
-        # Public estimate: published news only; next board \(board == .conservative ? "posted from projected markets, worst published carrier season" : "empty"); \
+        # Public estimate: published news only; next board \(board == .conservative ? "posted from projected markets, worst carrier season the rules can draw" : "empty"); \
         passenger parties only within the shift published now. A missing leg 2 counts the line's whole wait.
         """
     }
@@ -143,6 +154,74 @@ private func sample(_ game: Playthrough, line: StandingOrders, label: String, op
     }
 }
 
+/// What the measured line reached when its clock last moved.
+enum MeasuredStop {
+    /// Its own landing after its own settlement, without the order book,
+    /// with the trips the line has left.
+    case docked(Playthrough, trips: Int)
+    /// It landed, but that dock could not be rebuilt to match the line.
+    case unmatched
+    /// The landing or a wait stopped or completed the line, as its log says.
+    case ended(String)
+}
+
+/// The order log's last word, past any price-watch signal.
+private func lastAction(_ game: Playthrough) -> OrderEntry? {
+    game.state.orders.entries.first { $0.kind != .price }
+}
+
+/// Move the measured standing line in `game` to its next landing or, while
+/// it waits, to its next departure check. Nil when that check leaves the line
+/// running, either still waiting or departed. A landing whose settlement or
+/// next departure check stops the line ends the measurement unsampled.
+func flyToNextStop(_ game: inout Playthrough, trips: Int) throws -> MeasuredStop? {
+    guard let flight = game.state.activeJourney else {
+        guard let retry = game.state.orders.active?.retryDeparture, retry > game.state.currentTime else {
+            throw ProbeError.inconsistentForecast
+        }
+        try game.send(.advanceTime(to: retry))
+        return game.state.orders.active == nil ? .ended(lastAction(game)?.message ?? "no order entry") : nil
+    }
+    let landing = game
+    try game.send(.advanceTime(to: flight.arrivesAt))
+    // An actual stop ends the measurement: nothing hypothetical follows it.
+    guard let run = game.state.orders.active else { return .ended(lastAction(game)?.message ?? "no order entry") }
+    guard let dock = try landedDock(landing, flight: flight, after: game) else { return .unmatched }
+    return .docked(dock, trips: trips - run.index)
+}
+
+/// The measured line's own dock at `flight`'s landing, after its settlement
+/// and before any next departure, without the order book. Nil when it cannot
+/// be rebuilt to match what the real line recorded.
+private func landedDock(_ landing: Playthrough, flight: ActiveJourney, after real: Playthrough) throws -> Playthrough? {
+    guard real.state.activeJourney != nil else {
+        // Still at the landing berth, waiting to depart: the real dock itself.
+        var dock = real
+        try dock.send(.cancelOrders)
+        return dock
+    }
+    // It left again in the landing's second. Land a copy without orders and
+    // sell exactly what the line's settlement sold, nothing more; it must then
+    // reconcile with the real departure's recorded spend.
+    guard let departed = lastAction(real), departed.kind == .departed, departed.date == flight.arrivesAt else { return nil }
+    var dock = landing
+    try dock.send(.cancelOrders)
+    try dock.send(.advanceTime(to: flight.arrivesAt))
+    guard let station = dock.state.player.currentStation, station == flight.destination else { return nil }
+    do {
+        for line in flight.manifest.plannedSale.lines where line.quantity > 0 {
+            try dock.send(.sell(commodity: line.item, quantity: line.quantity, station: station, ship: dock.ship))
+        }
+    } catch ProbeError.rejected {
+        // `Playthrough.send` wraps every refusal; a copy that cannot sell
+        // what the line sold is not that landing.
+        return nil
+    }
+    guard dock.state.currentTime == real.state.currentTime, dock.state.player.boardedShip?.lots.isEmpty == true,
+          Int128(dock.state.player.credits) + Int128(departed.credits) == Int128(real.state.player.credits) else { return nil }
+    return dock
+}
+
 func surveyLookahead(_ options: LookaheadOptions) throws {
     print(options.describe())
     var tally = LookaheadTally()
@@ -167,30 +246,23 @@ func surveyLookahead(_ options: LookaheadOptions) throws {
                 try game.send(.schedule(.standing(line), ship: game.ship))
                 var stop = 1
                 while stop < options.stops, game.state.orders.active != nil {
-                    if let flight = game.state.activeJourney {
-                        // A docked copy of the same landing, without the order
-                        // book, its hold sold. The measured line is untouched.
-                        var probe = game
-                        try probe.send(.cancelOrders)
-                        try probe.send(.advanceTime(to: flight.arrivesAt))
-                        if let station = probe.state.player.currentStation, let ship = probe.state.player.boardedShip {
-                            for (item, quantity) in ship.cargo.sorted(by: { $0.key.rawValue < $1.key.rawValue }) where quantity > 0 {
-                                _ = try? probe.send(.sell(commodity: item, quantity: quantity, station: station, ship: probe.ship))
-                            }
-                        }
-                        stop += 1
+                    let lands = game.state.activeJourney != nil
+                    guard let reached = try flyToNextStop(&game, trips: options.trips) else { continue }
+                    if lands { stop += 1 }
+                    let label = lands ? "\(label) stop \(stop)" : "\(label) after stop \(stop)"
+                    switch reached {
+                    case .ended(let reason):
+                        print("\(label) · line ended: \(reason)")
+                    case .unmatched:
+                        print("\(label) · n/a: the line's landing could not be rebuilt without its next departure")
+                    case .docked(let dock, let trips):
                         var remaining = line
-                        remaining.trips = max(1, options.trips - stop + 1)
+                        remaining.trips = trips
                         do {
-                            try sample(probe, line: remaining, label: "\(label) stop \(stop)", options: options, tally: &tally)
+                            try sample(dock, line: remaining, label: label, options: options, tally: &tally)
                         } catch let issue as CommandRejection {
-                            print("\(label) stop \(stop) · \(issue.message)")
+                            print("\(label) · \(issue.message)")
                         }
-                        try game.send(.advanceTime(to: flight.arrivesAt))
-                    } else if let retry = game.state.orders.active?.retryDeparture, retry > game.state.currentTime {
-                        try game.send(.advanceTime(to: retry))
-                    } else {
-                        throw ProbeError.inconsistentForecast
                     }
                 }
             }

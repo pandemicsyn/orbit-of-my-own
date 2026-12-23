@@ -400,3 +400,261 @@ private func sameSnapshot(_ state: GameState, seed: UInt64) -> GameState {
         #expect(digest(a) == digest(b))
     }
 }
+
+// MARK: - Custom demand rules: only seasons the rules can draw
+
+/// Default demand rules with `change` applied; legal as the content checks them.
+private func demandRules(_ change: (inout FreightDemandRules) -> Void) throws -> FreightDemandRules {
+    var rules = try #require(GameContent.newCareer.catalog.freightDemand)
+    change(&rules)
+    try rules.validate()
+    return rules
+}
+
+/// `docked`, with the catalog posting under `rules` from the license on.
+private func docked(seed: UInt64, days: Int, rules: FreightDemandRules) throws -> OrderTestRun {
+    var game = try OrderTestRun(origin: .dockworker, seed: seed)
+    game.catalog.freightDemand = rules
+    let port = try #require(game.state.player.currentStation)
+    for (item, quantity) in game.state.player.boardedShip?.cargo.sorted(by: { $0.key.rawValue < $1.key.rawValue }) ?? [] where quantity > 0 {
+        try game.send(.sell(commodity: item, quantity: quantity, station: port, ship: game.ship))
+    }
+    try game.send(.advanceTime(to: game.now.addingDays(days)))
+    return game
+}
+
+/// The conservative board at the freight line's first landing, beside the
+/// board the hidden seed actually posts there, under several hidden seeds.
+private func landingBoards(_ game: OrderTestRun, seeds: [UInt64] = [1, 17, 31, 104])
+    throws -> [(estimate: [FreightOffer], drawn: [FreightOffer])] {
+    let terms = try line(game.state, work: .freight)
+    let search = try planner.standingDepartures(terms, from: game.state, catalog: game.catalog)
+    let leg = try search.quote(try #require(search.departures.first)).leg
+    let issued = try #require(game.state.captain?.issued)
+    let rules = try #require(game.catalog.freightDemand)
+    return try seeds.map { seed in
+        let arrival = try planner.project(leg, from: sameSnapshot(game.state, seed: seed), catalog: game.catalog).arrival
+        // Past the opening season, so the drawn board really has a season.
+        #expect(arrival.currentTime >= issued.addingDays(rules.seasonDays))
+        let dock = LookaheadScenario(arrival: arrival, now: game.state, catalog: game.catalog, board: .conservative)
+        #expect(dock.state.board.offers.map(\.id) == arrival.board.offers.map(\.id))
+        return (dock.state.board.offers, arrival.board.offers)
+    }
+}
+
+@Test func aSeasonTheRulesCannotDrawNeverPricesTheEstimate() throws {
+    // EconomyReport --lookahead --seeds 31 --demand seasonDays=30,rivalPermille=0,shortagePermille=0,rivalPercent=…
+    // Both seasons are disabled, so rivalPercent is unreachable and the
+    // estimate must not move with it.
+    var digests: [[String]] = []
+    for percent in [0, -60] {
+        let rules = try demandRules {
+            $0.seasonDays = 30
+            $0.rivalPermille = 0
+            $0.shortagePermille = 0
+            $0.rivalPercent = percent
+        }
+        let game = try docked(seed: 31, days: 100, rules: rules)
+        var priced = 0
+        for (estimate, drawn) in try landingBoards(game) {
+            // Every seed posts calm terms; the estimate is exactly that board.
+            #expect(estimate.map(\.lane.payment) == drawn.map(\.lane.payment))
+            #expect(estimate.allSatisfy { $0.demand?.season == nil })
+            // Work rivals could take if the rules let them draw.
+            priced += estimate.filter { game.catalog.takesMarketRate($0.originalLane) && !$0.lane.isSpecialist }.count
+        }
+        #expect(priced > 0)
+        let result = try planner.standingLookahead(try line(game.state), from: game.state, catalog: game.catalog, candidates: 4)
+        #expect(result.candidates.contains { if case .next(let leg) = $0.then { leg.plan.offer != nil } else { false } })
+        digests.append(digest(result))
+    }
+    #expect(digests[0] == digests[1])
+}
+
+@Test func aGuaranteedShortageIsTheOnlySeasonEvenForSpecialists() throws {
+    let rules = try demandRules {
+        $0.seasonDays = 30
+        $0.rivalPermille = 0
+        $0.shortagePermille = 1_000
+    }
+    let game = try docked(seed: 31, days: 100, rules: rules)
+    var priced = 0
+    for (estimate, drawn) in try landingBoards(game) {
+        // The only season any seed can draw: the estimate equals it, even
+        // where it pays more than the calm rate.
+        #expect(estimate.map(\.lane.payment) == drawn.map(\.lane.payment))
+        for offer in estimate where game.catalog.takesMarketRate(offer.originalLane) {
+            #expect(offer.demand?.season == .carrierShortage)
+            priced += 1
+        }
+    }
+    #expect(priced > 0)
+    // Specialist work too: only rivals need the posting's equipment.
+    var specialists = 0
+    for lane in game.catalog.freightLanes where game.catalog.takesMarketRate(lane) && lane.isSpecialist {
+        #expect(game.state.freightDemand(for: lane, catalog: game.catalog, season: .worstPossible)?.season == .carrierShortage)
+        specialists += 1
+    }
+    #expect(specialists > 0)
+}
+
+@Test func rivalsCannotTakeSpecialistWork() throws {
+    // Everyone else is certain to draw rivals; a specialist lane never can.
+    let certain = try demandRules {
+        $0.seasonDays = 30
+        $0.rivalPermille = 1_000
+        $0.shortagePermille = 0
+    }
+    var game = try docked(seed: 31, days: 100, rules: certain)
+    var ordinary = 0
+    for (estimate, drawn) in try landingBoards(game) {
+        #expect(estimate.map(\.lane.payment) == drawn.map(\.lane.payment))
+        for offer in estimate where game.catalog.takesMarketRate(offer.originalLane) {
+            #expect(offer.demand?.season == (offer.lane.isSpecialist ? nil : .rivalCarriers))
+            if !offer.lane.isSpecialist { ordinary += 1 }
+        }
+    }
+    #expect(ordinary > 0)
+    // With rivals or a shortage possible, a specialist's worst is calm:
+    // the shortage would pay more and rivals are ineligible.
+    let split = try demandRules {
+        $0.seasonDays = 30
+        $0.rivalPermille = 500
+        $0.shortagePermille = 500
+    }
+    game = try docked(seed: 31, days: 100, rules: split)
+    var specialists = 0
+    for lane in game.catalog.freightLanes where game.catalog.takesMarketRate(lane) {
+        let worst = game.state.freightDemand(for: lane, catalog: game.catalog, season: .worstPossible)
+        #expect(worst?.season == (lane.isSpecialist ? nil : .rivalCarriers))
+        if lane.isSpecialist { specialists += 1 }
+    }
+    #expect(specialists > 0)
+}
+
+@Test func aZeroRivalCutLeavesTheEstimateCalm() throws {
+    let rules = try demandRules {
+        $0.seasonDays = 30
+        $0.rivalPermille = 600
+        $0.rivalPercent = 0
+        $0.shortagePermille = 400
+    }
+    let game = try docked(seed: 31, days: 100, rules: rules)
+    var raised = 0
+    for (estimate, drawn) in try landingBoards(game) {
+        #expect(estimate.allSatisfy { $0.demand?.season == nil })
+        for (offer, raw) in zip(estimate, drawn) {
+            #expect(offer.lane.payment <= raw.lane.payment)
+            if raw.demand?.season == .carrierShortage { raised += 1 }
+        }
+    }
+    // Some seed really drew the shortage the estimate leaves out.
+    #expect(raised > 0)
+}
+
+@Test func theOpeningCalmFollowsTheRulesOwnCalendar() throws {
+    // Rivals are certain after the opening season; a year-long opening
+    // season keeps the landing calm, a 30-day one does not.
+    for days in [365, 30] {
+        let rules = try demandRules {
+            $0.seasonDays = days
+            $0.rivalPermille = 1_000
+            $0.shortagePermille = 0
+        }
+        let game = try docked(seed: 31, days: 100, rules: rules)
+        let terms = try line(game.state, work: .freight)
+        let search = try planner.standingDepartures(terms, from: game.state, catalog: game.catalog)
+        let leg = try search.quote(try #require(search.departures.first)).leg
+        let arrival = try planner.project(leg, from: game.state, catalog: game.catalog).arrival
+        let dock = LookaheadScenario(arrival: arrival, now: game.state, catalog: game.catalog, board: .conservative)
+        let market = dock.state.board.offers.filter { game.catalog.takesMarketRate($0.originalLane) && !$0.lane.isSpecialist }
+        #expect(!market.isEmpty)
+        #expect(market.allSatisfy { $0.demand?.season == (days == 365 ? nil : .rivalCarriers) })
+        #expect(dock.state.board.offers.map(\.lane.payment) == arrival.board.offers.map(\.lane.payment))
+    }
+}
+
+@Test func livePricingStillReadsTheDrawnSeason() throws {
+    let rules = try #require(GameContent.newCareer.catalog.freightDemand)
+    let length = Int64(rules.seasonDays) * CoreLoopCommandHandler.gameDaySeconds
+    for seed: UInt64 in [1, 17, 31, 104] {
+        let game = try docked(seed: seed, days: 100)
+        let issued = try #require(game.state.captain?.issued)
+        #expect(game.now.elapsedSeconds - issued.elapsedSeconds >= length)
+        // The seed's own roll for this buyer and season, as the rules state it.
+        func drawn(_ lane: FreightLane, at time: GameTime) -> FreightDemand.Season? {
+            let index = (time.elapsedSeconds - issued.elapsedSeconds) / length
+            guard time > issued, index > 0 else { return nil }
+            let roll = Int(GameState.seasonRoll(seed: seed, key: FreightHistory.buyer(lane.destination, lane.commodity),
+                                                season: UInt64(index)) % 1_000)
+            let kind: FreightDemand.Season? = roll < rules.rivalPermille ? (lane.isSpecialist ? nil : .rivalCarriers)
+                : roll < rules.rivalPermille + rules.shortagePermille ? .carrierShortage : nil
+            return rules.change(for: kind) == 0 ? nil : kind
+        }
+        // No deliveries yet, so supply and route pressure are zero and each
+        // posted percent is the season's own.
+        #expect(game.state.freightHistory == nil)
+        var differs = false
+        var seasons = 0
+        for offer in game.state.board.offers
+        where offer.eventID == nil && offer.commission == nil && game.catalog.takesMarketRate(offer.originalLane) {
+            let lane = offer.originalLane
+            let live = game.state.freightDemand(for: lane, catalog: game.catalog)
+            #expect(live == game.state.freightDemand(for: lane, catalog: game.catalog, season: .drawn))
+            #expect(live?.season == drawn(lane, at: game.now))
+            // The board the live game posted, in its own posting's season.
+            #expect(offer.demand?.season == drawn(lane, at: offer.postedAt))
+            if drawn(lane, at: game.now) != nil { seasons += 1 }
+            let worst = game.state.freightDemand(for: lane, catalog: game.catalog, season: .worstPossible)
+            #expect((worst?.percent ?? 0) <= (live?.percent ?? 0))
+            if worst != live { differs = true }
+        }
+        // Some buyers really are in a drawn season, and the draw is not
+        // always the worst one.
+        #expect(seasons > 0)
+        if seed == 31 { #expect(differs) }
+    }
+}
+
+// MARK: - A spot sale below the line's floor
+
+@Test func aRefusedSpotSaleKeepsTheCargoAndStopsLikeTheLiveLine() throws {
+    var game = try docked(seed: 31)
+    try game.send(.setPaused(false))
+    var terms = try line(game.state, work: .market)
+    terms.service = false
+    let before = game.state
+    let search = try planner.standingDepartures(terms, from: before, catalog: game.catalog)
+    let quote = try search.quote(try #require(search.departures.first))
+    #expect(search.serviceCost == 0)
+    // The same quote landed as projected, and after a price shock at the buyer.
+    let clean = try planner.project(quote.leg, from: before, catalog: game.catalog)
+    let flown = LookaheadLanding(clean, line: terms, serviceCost: 0)
+    #expect(flown.stop == nil && flown.net == clean.net && flown.credits == clean.arrival.player.credits)
+    let cargo = try #require(quote.plan.purchases.first?.commodity)
+    var shocked = game.catalog
+    shocked.stations[quote.leg.destination]?.marketRules[cargo]?.basePrice = 1
+    let trip = try planner.project(quote.leg, from: before, catalog: shocked)
+    let refused = LookaheadLanding(trip, line: terms, serviceCost: 0)
+    #expect(refused.stop?.contains("kept aboard") == true)
+    // The projection sold anyway; the landing takes nothing from that sale.
+    #expect(trip.spotProceeds > 0)
+    #expect(refused.credits == trip.arrival.player.credits - trip.spotProceeds)
+    #expect(refused.credits == before.player.credits - quote.spent)
+    #expect(refused.net < flown.net)
+
+    // The live line, shocked the same way after it bought.
+    try game.send(.schedule(.standing(terms), ship: game.ship))
+    let flight = try #require(game.state.activeJourney)
+    #expect(flight.destination == quote.leg.destination)
+    #expect(before.player.credits - game.state.player.credits == quote.spent)
+    game.catalog = shocked
+    try game.send(.advanceTime(to: flight.arrivesAt))
+    let stopped = try #require(game.state.orders.entries.first { $0.kind != .price })
+    #expect(stopped.kind == OrderEntry.Kind.stopped)
+    #expect(stopped.message.contains("kept aboard"))
+    #expect(game.state.orders.active == nil)
+    #expect(game.state.player.boardedShip?.lots.isEmpty == false)
+    #expect(stopped.realizedNet == refused.net)
+    #expect(game.state.player.credits == refused.credits)
+}
