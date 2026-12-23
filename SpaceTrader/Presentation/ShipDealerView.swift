@@ -636,8 +636,9 @@ enum ShipPurchaseDecision {
         rows.append(DecisionLedger.wallet(harbor.player.credits, after: harbor.player.credits - terms.payment))
         let help = changed ? "The dealer’s terms changed. Cancel to review the new price."
             : !terms.canPurchase ? "This purchase isn’t available yet."
-            : terms.payment < 0 ? "Complete the exchange and receive \((-terms.payment).credits)."
-            : "Charge \(terms.payment.credits) and take command of the \(name)."
+            : (terms.payment < 0 ? "Complete the exchange and receive \((-terms.payment).credits)."
+               : "Charge \(terms.payment.credits) and take command of the \(name).")
+                + (trading.map { " The \($0.displayName) goes to the dealer. This can’t be undone." } ?? " This can’t be undone.")
         return GameDialog("Take command of \(name)?",
                           department: (terms.listing == nil ? "Shipyard · " : "Used ships · ") + harbor.location,
                           reading: terms.ship.registration, message: message, width: 620,
