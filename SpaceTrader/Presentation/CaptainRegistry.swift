@@ -387,10 +387,9 @@ struct CaptainRegistry: View {
             let actions = narrow ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 24))
             actions {
                 Toggle("Guided first voyage", isOn: $hints)
-                    .toggleStyle(.switch)
+                    .toggleStyle(.console)
                     .font(.callout.weight(.semibold))
                     .fixedSize(horizontal: !narrow, vertical: true)
-                    .frame(minHeight: 44)
                     .accessibilityIdentifier("license.hints")
                     .consoleHelp("Follow your first job from purchase to payment, with optional voice tips. Skip or restart from the flight guide.")
                 Button(action: sign) {

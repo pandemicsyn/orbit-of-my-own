@@ -211,7 +211,8 @@ struct GuidePanel: View {
             VStack(spacing: 0) {
                 masthead(short: height < 400, inset: inset)
                 DockRule()
-                Selector(choices: Chapter.allCases, selection: $chapter) { $0.rawValue }
+                Selector("Guide chapter", choices: Chapter.allCases, selection: $chapter,
+                         key: { "guide.chapter.\($0.rawValue.lowercased().replacingOccurrences(of: " ", with: "-"))" }) { $0.rawValue }
                     .padding(.horizontal, inset).padding(.top, height < 400 ? 4 : 12)
                 WorkPane {
                     VStack(alignment: .leading, spacing: 14) {
@@ -298,10 +299,8 @@ struct GuidePanel: View {
                 .accessibilityIdentifier("guide.subtitles")
                 .consoleHelp("Show captions for the narrator. Radio captions have their own setting in Sound mix.")
         }
-        .toggleStyle(.switch)
-        .controlSize(compact ? .small : .regular)
+        .toggleStyle(.console)
         .font(.system(size: compact ? 13 : 15, weight: .semibold))
-        .frame(minHeight: 44)
         .lineLimit(1).minimumScaleFactor(0.76)
     }
 
