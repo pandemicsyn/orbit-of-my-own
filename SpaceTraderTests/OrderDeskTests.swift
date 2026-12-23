@@ -121,6 +121,40 @@ struct OrderDeskTests {
         #expect(cancelled(store) == 1, "A repeated press cancels nothing more")
     }
 
+    /// Paused, the captain asks to cancel an unfilled limit buy. Another
+    /// window cancels it and approves the very same buy in the same second:
+    /// the new run compares equal to the old one, but its approval is new,
+    /// so the old prompt cancels nothing.
+    @Test func anOldPromptNeverCancelsTheSameOrdersApprovedAgain() throws {
+        let store = try career()
+        let ship = try ship(store)
+        if !store.state.isPaused { try #require(store.send(.setPaused(true)).wasAccepted) }
+        let issued = store.state.currentTime
+        let port = try #require(store.state.player.currentStation)
+        let buy = LimitOrder(station: port, buy: PurchaseLimit(item: water, quantity: 1, unitCeiling: 1),
+                             maximumSpend: 10, through: store.state.currentTime.addingDays(5))
+        try #require(store.send(.schedule(.purchase(buy), ship: ship)).wasAccepted)
+        let asked = try #require(CancelOrdersRequest(store.state, store.catalog))
+        #expect(asked.reading == "Limit buy" && asked.approval != nil)
+
+        try #require(store.send(.cancelOrders).wasAccepted)
+        try #require(store.send(.schedule(.purchase(buy), ship: ship)).wasAccepted)
+        let again = try #require(store.state.orders.active)
+        #expect(store.state.isPaused && store.state.currentTime == issued)
+        #expect(again == asked.run, "The same buy in the same paused second is an equal run")
+        #expect(CancelOrdersRequest.approval(store.state.orders) != asked.approval)
+        #expect(!asked.isCurrent(in: store.state))
+        let refusal = OrderDecisions.cancel(asked, in: store)
+        #expect(refusal?.contains("changed since you asked") == true, "\(refusal ?? "nil")")
+        #expect(store.state.orders.active == again && cancelled(store) == 1, "The new approval keeps running")
+
+        // A price alert or a quiet tick does not make a fresh prompt stale.
+        let fresh = try #require(CancelOrdersRequest(store.state, store.catalog))
+        store.synchronizeClock()
+        #expect(fresh.isCurrent(in: store.state))
+        #expect(OrderDecisions.cancel(fresh, in: store) == nil && cancelled(store) == 2)
+    }
+
     /// The plate names the consequence and keeps Return off the
     /// destructive key: Return does nothing, Escape keeps the orders.
     @Test func theCancelPlateHasNoDefaultAndEscapeKeepsTheOrders() throws {
@@ -169,14 +203,17 @@ struct OrderDeskTests {
 
     // MARK: Setting a held route aside
 
-    /// A held route is set aside once, as reviewed; a repeated press is
-    /// refused by the engine and records nothing.
+    /// A held route is set aside once, as reviewed; a repeated press finds
+    /// it no longer held and records nothing.
     @Test func aHeldRouteIsSetAsideOnceAsReviewed() throws {
         let store = try career()
         try approveCoolant(store, held: true)
         try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(3))).wasAccepted)
         let held = try #require(store.stoppedPlan())
-        let dialog = OrderDecisions.setAside(held.run, state: store.state, catalog: store.catalog) {}
+        let request = SetAsideRequest(held.run, store.state.orders)
+        let stopEntry = try #require(store.state.orders.entries.first { $0.kind == .stopped })
+        #expect(request.stop == stopEntry.id && request.isCurrent(in: store.state))
+        let dialog = OrderDecisions.setAside(request.run, state: store.state, catalog: store.catalog) {}
         #expect(dialog.actions.map(\.id) == ["orders.setAside.confirm"])
         #expect(dialog.actions.allSatisfy { $0.role == .destructive })
         #expect(dialog.cancel.id == "orders.setAside.keep" && dialog.cancel.title == "Keep it for review")
@@ -185,8 +222,11 @@ struct OrderDeskTests {
         // The captain reviews it for two days before setting it aside.
         let stoppedAt = try #require(store.state.orders.entries.first { $0.kind == .stopped }).date
         try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(2))).wasAccepted)
-        #expect(store.send(.setAsideHeldRoute(held.run)).wasAccepted)
-        #expect(!store.send(.setAsideHeldRoute(held.run)).wasAccepted, "A repeated press is refused")
+        // A quiet tick does not make the review stale.
+        store.synchronizeClock()
+        #expect(OrderDecisions.setAside(request, in: store) == nil)
+        let repeated = OrderDecisions.setAside(request, in: store)
+        #expect(repeated?.contains("no longer held") == true, "\(repeated ?? "nil")")
         let asides = store.state.orders.entries.filter { $0.reason == .setAside }
         #expect(asides.count == 1)
         #expect(OrderHeadline.title(try #require(store.state.orders.latest)) == "Held route set aside")
@@ -242,6 +282,8 @@ struct OrderDeskTests {
         _ = try store.transferPlanner.standingPreview(line(trips: 1), from: store.state, catalog: store.catalog)
         try #require(store.send(.schedule(.standing(line(trips: 1)), ship: ship)).wasAccepted)
         try resume(store)
+        let live = try #require(OrderFigures.liveSummary(store.state.orders), "The running line's own summary")
+        #expect(live.terms == line(trips: 1) && live.end == nil)
         let running = try #require(OrderFigures.current(store.state.orders))
         #expect(running.fromApproval && running.totals.departures == 1 && running.totals.settled == 0)
         #expect(running.totals.service > 0, "The worn hull was serviced before departure")
@@ -262,6 +304,8 @@ struct OrderDeskTests {
         #expect(LastOrderFigures.resolve(orders) == .totals(figures))
         #expect(OrderFigures.standingUsesTotals(figures))
         #expect(OrderFigures.lastSpan(orders) == (try #require(orders.lastReport)).duration, "Otherwise the engine's report times the run")
+        #expect(orders.lastRun?.totals == totals, "The normal last run is the engine's own")
+        #expect(OrderFigures.liveSummary(orders) == nil, "An ended line is no live summary")
         for entry in orders.entries {
             guard let money = entry.money, let text = OrderTotalsText.money(money) else { continue }
             #expect(money.cash == entry.credits)
@@ -279,6 +323,7 @@ struct OrderDeskTests {
             try #require(store.send(.advanceTime(to: now.addingDays(1))).wasAccepted)
         }
         let after = store.state.orders
+        #expect(OrderFigures.liveSummary(after) == nil, "The old line's summary never stands for the buy")
         let filled = try #require(OrderFigures.last(after))
         #expect(filled.totals.spent > 0 && filled.totals.service == 0 && filled.totals.settled == 0 && filled.totals.landings == 0)
         #expect(after.standing?.end?.id != after.entries.first { $0.kind != .price }?.id, "The old line's summary is not the last order")
@@ -315,7 +360,9 @@ struct OrderDeskTests {
         let legacy = try career(repository: SavedCareer(old))
         try #require(legacy.state.orders.active != nil && legacy.state.orders.account == nil)
         #expect(OrderFigures.current(legacy.state.orders) == nil, "Nothing counted yet, nothing shown as totals")
-        #expect(CancelOrdersRequest(legacy.state, legacy.catalog)?.soFar == nil)
+        let asked = try #require(CancelOrdersRequest(legacy.state, legacy.catalog))
+        #expect(asked.soFar == nil && asked.approval == nil && asked.isCurrent(in: legacy.state))
+        #expect(OrderFigures.liveSummary(legacy.state.orders)?.terms == line(trips: 3), "Its own summary, terms intact")
 
         try resume(legacy)
         if legacy.state.activeJourney == nil {
@@ -325,6 +372,10 @@ struct OrderDeskTests {
         let partial = try #require(OrderFigures.current(legacy.state.orders) ?? OrderFigures.last(legacy.state.orders))
         #expect(!partial.fromApproval, "Labelled as counted since the update")
         #expect(legacy.state.orders.lastRun == nil)
+        if legacy.state.orders.active != nil {
+            // Counting started; the authority did not change.
+            #expect(CancelOrdersRequest.approval(legacy.state.orders) == nil)
+        }
         #expect(CancelOrdersRequest(legacy.state, legacy.catalog)?.soFar == nil)
         if legacy.state.orders.active != nil {
             // Running: the line's whole summary, never the partial count.

@@ -19,7 +19,7 @@ struct OrderDesk: View {
     /// The running orders as the captain saw them when asking to cancel.
     @State private var cancelling: CancelOrdersRequest?
     /// The held run as the captain reviewed it when asking to set it aside.
-    @State private var setAsideRun: OrderRun?
+    @State private var settingAside: SetAsideRequest?
     @State private var editingWatch: PriceWatch?
     @State private var revisedBuy: LimitOrder?
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -94,9 +94,11 @@ struct OrderDesk: View {
         .gameDialog(item: $cancelling) { request in
             OrderDecisions.cancel(request, state: state, catalog: catalog) { cancel(request) }
         }
-        .gameDialog(item: $setAsideRun) { run in
-            // The engine sets aside only the held route as reviewed.
-            OrderDecisions.setAside(run, state: state, catalog: catalog) { send(.setAsideHeldRoute(run)) }
+        .gameDialog(item: $settingAside) { request in
+            // Only the held route as reviewed, held by the same stop.
+            OrderDecisions.setAside(request.run, state: state, catalog: catalog) {
+                error = OrderDecisions.setAside(request, in: store)
+            }
         }
     }
 
@@ -270,7 +272,7 @@ struct OrderDesk: View {
                 switch active.instruction {
                 case .standing(let line):
                     // Only this run's summary, never one an earlier line left.
-                    if let report = state.orders.standing, report.end == nil, report.ship == active.ship, report.terms == line {
+                    if let report = OrderFigures.liveSummary(state.orders) {
                         StandingStatus(summary: report, figures: OrderFigures.current(state.orders), catalog: catalog)
                     } else if let figures = OrderFigures.current(state.orders) {
                         OrderTotalsPanel(figures: figures, running: true)
@@ -413,7 +415,7 @@ struct OrderDesk: View {
                                          headline: last?.kind == .stopped ? last?.message : nil,
                                          openArrival: openArrival ?? close,
                                          openPlan: { page = .route },
-                                         setAside: { setAsideRun = held.run })
+                                         setAside: { settingAside = SetAsideRequest(held.run, state.orders) })
                     } else if let stopped = state.orders.revision {
                         if case .route(let legs) = stopped.instruction, legs.indices.contains(stopped.index) {
                             // Held for another hull or berth: reviewed there, on
@@ -421,7 +423,7 @@ struct OrderDesk: View {
                             let leg = legs[stopped.index]
                             Text("A route is held for review at \(catalog.portName(leg.origin)) for \(state.player.ownedShips[stopped.ship]?.displayName ?? "another ship"). Board it there to review it, or set it aside.")
                                 .orderHint().accessibilityIdentifier("orders.stopped.elsewhere")
-                            Button("Set held route aside") { setAsideRun = stopped }
+                            Button("Set held route aside") { settingAside = SetAsideRequest(stopped, state.orders) }
                                 .buttonStyle(StationKeyStyle()).accessibilityIdentifier("orders.setAside")
                         } else if case .purchase(let buy) = stopped.instruction {
                             Button("Review limit buy") {

@@ -55,6 +55,11 @@ struct CancelOutcome: Equatable {
 /// Confirming cancels only if these are still the orders running.
 struct CancelOrdersRequest: Equatable {
     let run: OrderRun
+    /// The approval that gave these orders authority: its log entry, or
+    /// nil for orders an update found running. A run carries no id of its
+    /// own, so identical orders approved again in the same paused second
+    /// compare equal; their new approval entry tells them apart.
+    let approval: Int?
     let shipName: String
     let reading: String
     let outcome: CancelOutcome
@@ -66,6 +71,7 @@ struct CancelOrdersRequest: Equatable {
     init?(_ state: GameState, _ catalog: GameCatalog) {
         guard let run = state.orders.active else { return nil }
         self.run = run
+        approval = Self.approval(state.orders)
         shipName = state.player.ownedShips[run.ship]?.displayName ?? "Ship"
         reading = Self.reading(run)
         outcome = CancelOutcome(state, catalog)
@@ -81,8 +87,42 @@ struct CancelOrdersRequest: Equatable {
         }
     }
 
-    /// The same orders, still running, with nothing about them changed.
-    func isCurrent(in state: GameState) -> Bool { state.orders.active == run }
+    /// The running orders' approval entry, from the engine's account. Stays
+    /// nil for orders an update found running, even once it starts
+    /// counting them; any new approval has one. Price alerts and clock
+    /// ticks never change it.
+    static func approval(_ orders: CaptainOrders) -> Int? {
+        orders.active == nil ? nil : orders.lastRun?.opened
+    }
+
+    /// The same orders under the same approval, still running, with
+    /// nothing about them changed.
+    func isCurrent(in state: GameState) -> Bool {
+        state.orders.active == run && Self.approval(state.orders) == approval
+    }
+}
+
+// MARK: Setting a held route aside
+
+/// The held route as the captain reviewed it, and the stop that held it.
+/// Confirming sets aside only that route: one held again since, even with
+/// identical terms in the same second, is a different stop.
+struct SetAsideRequest: Equatable {
+    let run: OrderRun
+    /// The log entry that stopped and held the route; nil only for a route
+    /// an older save already held.
+    let stop: Int?
+    let serial = UUID()
+
+    init(_ run: OrderRun, _ orders: CaptainOrders) {
+        self.run = run
+        stop = orders.revision == nil ? nil : orders.account?.closed
+    }
+
+    func isCurrent(in state: GameState) -> Bool {
+        state.orders.active == nil && state.orders.revision == run
+            && state.orders.account?.closed == stop
+    }
 }
 
 @MainActor
@@ -99,6 +139,19 @@ enum OrderDecisions {
                 : "The orders changed since you asked. Review them and cancel again if you still want to."
         }
         if case .rejected(let reason) = store.send(.cancelOrders, synchronizing: false) { return reason.message }
+        return nil
+    }
+
+    /// Set aside exactly the held route the captain reviewed, or say why
+    /// nothing changed. Nil when set aside.
+    static func setAside(_ request: SetAsideRequest, in store: GameStore) -> String? {
+        store.synchronizeClock()
+        guard request.isCurrent(in: store.state) else {
+            return store.state.orders.revision == nil
+                ? "That held route is no longer held. Check the log."
+                : "The held route changed since you reviewed it. Review it again."
+        }
+        if case .rejected(let reason) = store.send(.setAsideHeldRoute(request.run), synchronizing: false) { return reason.message }
         return nil
     }
 
@@ -257,18 +310,29 @@ struct OrderFigures: Equatable {
         return OrderFigures(totals: account.totals, fromApproval: account.fromApproval)
     }
 
-    /// The last orders' totals, only when the latest order news ended
-    /// them: a later order, even one with no account, is never mixed in.
-    /// Setting their held route aside afterwards is still the same orders;
-    /// it moves no money and is not counted, so their totals stand. (The
-    /// engine's `lastRun` is stricter and is nil after a set-aside.)
+    /// The last orders' totals: the engine's `lastRun`, counted from
+    /// approval. Two cases it leaves out are read here and nothing else: a
+    /// held route set aside after it stopped (the set-aside moves no money
+    /// and is not counted, so the route's totals stand), and a count an
+    /// update started, which callers label as partial. A later order, even
+    /// one with no account, is never mixed in.
     static func last(_ orders: CaptainOrders) -> OrderFigures? {
-        guard orders.active == nil, let account = orders.account, let closed = account.closed else { return nil }
+        guard orders.active == nil else { return nil }
+        if let run = orders.lastRun { return OrderFigures(totals: run.totals, fromApproval: true) }
+        guard let account = orders.account, let closed = account.closed else { return nil }
         let news = orders.entries.filter { $0.kind != .price }
         guard let latest = news.first else { return nil }
-        let ended = latest.id == closed
-            || (latest.reason == .setAside && news.dropFirst().first?.id == closed)
-        return ended ? OrderFigures(totals: account.totals, fromApproval: account.fromApproval) : nil
+        let setAside = latest.reason == .setAside && news.dropFirst().first?.id == closed
+        let partial = !account.fromApproval && latest.id == closed
+        return setAside || partial ? OrderFigures(totals: account.totals, fromApproval: account.fromApproval) : nil
+    }
+
+    /// The running standing line's own summary: never one an earlier line
+    /// left, one that already ended, or one for other terms or another hull.
+    static func liveSummary(_ orders: CaptainOrders) -> StandingReport? {
+        guard let run = orders.active, case .standing(let line) = run.instruction,
+              let report = orders.standing, report.end == nil, report.ship == run.ship, report.terms == line else { return nil }
+        return report
     }
 
     /// How long the last orders ran, counted from approval: the engine's
@@ -277,7 +341,7 @@ struct OrderFigures: Equatable {
     static func lastSpan(_ orders: CaptainOrders) -> Int64? {
         guard let figures = last(orders), figures.fromApproval,
               let account = orders.account, let closed = account.closed else { return nil }
-        guard orders.entries.first(where: { $0.kind != .price })?.id != closed else { return orders.lastReport?.duration }
+        if orders.lastRun != nil { return orders.lastReport?.duration }
         let standing = orders.standing.flatMap { $0.end?.id == closed ? $0 : nil }
         guard let start = orders.entries.first(where: { $0.id == account.opened })?.date ?? standing?.started,
               let end = orders.entries.first(where: { $0.id == closed })?.date ?? standing?.end?.date else { return nil }
