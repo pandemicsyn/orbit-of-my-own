@@ -41,6 +41,7 @@ public struct LoadScope: Equatable, Sendable {
     /// a reserve, the wallet must also cover its goods and that propellant.
     /// Jobs, cabins, mixed pairings and sales of goods already aboard are
     /// not held to it here: use `LoadCriteria` to hold every departure to it.
+    /// A negative reserve is no line's terms: the scope then offers nothing.
     public var fuelReserve: Int
 
     public init(jobs: Jobs, spot: Bool, cabins: Cabins, mixed: Bool = false, fuelReserve: Int = 0) {

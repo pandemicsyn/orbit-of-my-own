@@ -232,11 +232,12 @@ public struct FreightDesk: Sendable {
         var arrivals: [SpotArrival: MarketState]? = [:]
         var limitsByFuel: [Int: [Int]] = [:]
         let propellant = catalog.stations[origin]?.services.propellantUnitPrice ?? 0
-        // Spot loads buy propellant: only for a reserve and fuel aboard that
-        // fit the tank, so the sums below cannot overflow.
+        // Spot loads buy propellant. Defensively, only for a reserve and fuel
+        // aboard inside the tank and a burn that needs no less than none, so
+        // the sums below cannot overflow; real quotes always pass.
         let tank = reserve <= ship.fuelCapacity && ship.fuel >= 0 && ship.fuel <= ship.fuelCapacity
         for flight in flights where spot && tank {
-            guard flight.fuelRequired <= ship.fuelCapacity - reserve else { continue }
+            guard flight.fuelRequired >= 0, flight.fuelRequired <= ship.fuelCapacity - reserve else { continue }
             let units = max(0, flight.fuelRequired + reserve - ship.fuel)
             // At the same fuel purchase, the wallet and free hold are identical
             // across routes. Each actual load still gets its own flight quote.
@@ -253,13 +254,11 @@ public struct FreightDesk: Sendable {
                 var count = limit
                 guard count > 0 else { continue }
                 // The burn keeps the reserve. With a reserve, the wallet must
-                // also cover the goods and the propellant that keeps it; with
-                // none, the price plays no part, as before.
+                // also cover the goods and the propellant that keeps it.
                 func priced(_ quantity: Int) -> LoadPlan? {
                     guard let plan = try? state.loadPlan(for: flight, buying: [good: quantity], catalog: catalog,
                                                          planner: planner, selling: [good], spotArrivals: &arrivals),
-                          let spend = plan.departureSpend(ship: ship, reserve: reserve,
-                                                          propellantPrice: reserve == 0 ? 0 : propellant),
+                          let spend = plan.departureSpend(ship: ship, reserve: reserve, propellantPrice: propellant),
                           reserve == 0 || spend <= Int128(state.player.credits) else { return nil }
                     return plan
                 }

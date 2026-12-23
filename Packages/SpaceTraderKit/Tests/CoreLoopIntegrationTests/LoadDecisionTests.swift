@@ -521,19 +521,21 @@ struct LoadDecisionTests {
             #expect(desk.singleLoads(using: [], cabins: false, includeSingleSeat: true, reserve: reserve).isEmpty)
         }
         #expect(desk.singleLoads(using: [], cabins: false) == desk.loads(LoadScope(jobs: .none, spot: true, cabins: .none)))
-        // A generator over a ship whose fuel is impossible offers no spot
-        // load rather than trapping; its other work is unchanged.
+        // A ship whose fuel is impossible gets no route from the planner
+        // (GameTransferPlanner refuses fuel outside the tank), so the desk
+        // offers nothing and nothing traps.
         for fuel in [Int.min, -1, ship.fuelCapacity + 1, Int.max] {
             var odd = game.state
             odd.player.ownedShips[game.ship]?.fuel = fuel
             let oddDesk = FreightDesk(state: odd, catalog: game.catalog, planner: planner, windows: false)
+            #expect(oddDesk.flights.isEmpty)
             for reserve in [0, 2] {
-                #expect(oddDesk.singleLoads(using: [], cabins: false, reserve: reserve).allSatisfy { $0.purchases.isEmpty })
+                #expect(oddDesk.singleLoads(using: [], cabins: false, reserve: reserve).isEmpty)
             }
         }
-        // A catalog with a negative pump price prices no purchase against it
-        // and never traps. (The quote and forecast already refuse such a
-        // pump, so no spot load reaches the reserve check either way.)
+        // A catalog with a negative pump price prices no purchase and never
+        // traps. Every forecast already needs a pump priced above zero
+        // (VoyageForecast), so no spot load reaches the reserve check.
         var full = game.state
         full.player.ownedShips[game.ship]?.fuel = ship.fuelCapacity
         for bad in [Int.min, -5] {
@@ -541,7 +543,7 @@ struct LoadDecisionTests {
             negative.stations[ceres]?.services.propellantUnitPrice = bad
             let badDesk = FreightDesk(state: full, catalog: negative, planner: planner, windows: false)
             for reserve in [0, 1] {
-                #expect(badDesk.singleLoads(using: [], cabins: false, reserve: reserve).allSatisfy { $0.purchases.isEmpty })
+                #expect(badDesk.singleLoads(using: [], cabins: false, reserve: reserve).isEmpty)
             }
         }
         // Standing lines still refuse a negative reserve up front.
