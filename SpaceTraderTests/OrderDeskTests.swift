@@ -22,6 +22,7 @@ private final class SavedCareer: GameSaveRepository, @unchecked Sendable {
 private let ceres = StationID(rawValue: "station.ceres-mining-one")
 private let vesta = StationID(rawValue: "station.vesta-quiet-works")
 private let water = CommodityID(rawValue: "commodity.water")
+private let machine = CommodityID(rawValue: "commodity.machinery")
 /// The order log's length, `CaptainOrders.historyLimit`.
 private let orderLog = 48
 
@@ -702,6 +703,81 @@ struct OrderDeskTests {
         #expect(OrderFigures.last(after) == filled && LastOrderFigures.resolve(after) == .totals(filled))
         #expect(OrderFigures.lastSpan(after) == nil, "No date is left for the buy, and the old line's never stands in")
         #expect(deskIdentifiers(reloaded).contains("orders.last.rotated"))
+    }
+
+    // MARK: A sale held at the berth
+
+    private func reload(_ state: GameState, _ catalog: GameCatalog) throws -> GameStore {
+        try career(repository: SavedCareer(SaveEnvelope(savedAtUnixSeconds: 0, state: state, catalog: catalog)))
+    }
+
+    /// The coolant job's final and only leg, approved to sell the spare
+    /// machinery: Vesta's machinery warehouse fills just before landing, so
+    /// the job settles and the sale falls short. Nothing is held for review.
+    private func missedBerthSale() throws -> GameStore {
+        let store = try career()
+        let preview = try #require(store.forecasts.jobs.first { $0.offer.id.hasPrefix("board:quiet.coolant") })
+        #expect(store.proposeVoyage(PlannerIntent(try #require(preview.best))) == nil)
+        try #require(store.editVoyage { try $0.updateFirst { $0.sell(CargoDisposal(selling: [machine: 1]), floor: 1) } }.wasAccepted)
+        try #require(store.approvePlan(try store.planAuthorization(.approve(legs: 1)).get()).wasAccepted)
+        try resume(store)
+        try #require(store.send(.advanceTime(to: store.state.currentTime)).wasAccepted)
+        let flight = try #require(store.state.activeJourney)
+        try #require(store.send(.advanceTime(to: GameTime(elapsedSeconds: flight.arrivesAt.elapsedSeconds - 1))).wasAccepted)
+        var state = store.state
+        let room = try #require(store.catalog.stations[vesta]?.marketRules[machine]?.storageCapacity)
+        state.markets[vesta]?.listings[machine]?.stockMilli = room * 1_000
+        let landed = try reload(state, store.catalog)
+        try land(landed)
+        return landed
+    }
+
+    /// The berth's one action to the Ledger arrival stays once price
+    /// alerts rotate every order entry out, through a reload, because the
+    /// kept account proves that stop is still the last order news. It
+    /// never shows for running orders, nor once a later order at this
+    /// berth has ended, though the arrival and its spares are unchanged.
+    @Test func aBerthSaleStaysReachableOnceAlertsRotateTheLogButNeverAfterALaterOrder() throws {
+        let store = try missedBerthSale()
+        let stop = try #require(store.state.orders.latest)
+        let arrival = try #require(store.forecasts.arrival)
+        #expect(stop.kind == .stopped && store.state.orders.revision == nil && store.state.orders.active == nil)
+        #expect(store.state.saleHeldAtBerth?.id == arrival.id && arrival.aboard > 0)
+        let before = deskIdentifiers(store)
+        #expect(before.contains("orders.last.title") && before.contains("orders.berth.sale"), "\(before)")
+
+        try rotate(store)
+        #expect(store.state.saleHeldAtBerth?.id == arrival.id)
+        // Saved before the desk reads the news, so it opens on the log again.
+        let saved = store.state
+        let shown = deskIdentifiers(store)
+        #expect(shown.contains("orders.last.rotated") && shown.contains("orders.berth.sale"), "\(shown)")
+        #expect(shown.filter { $0 == "orders.berth.sale" }.count == 1, "One action, never two: \(shown)")
+        #expect(!shown.contains("orders.last.title") && !shown.contains("orders.cancel") && !shown.contains("orders.stopped"), "\(shown)")
+
+        let reloaded = try reload(saved, store.catalog)
+        #expect(reloaded.state.orders == saved.orders && reloaded.state.saleHeldAtBerth?.id == arrival.id)
+        let restored = deskIdentifiers(reloaded)
+        #expect(restored.contains("orders.last.rotated") && restored.contains("orders.berth.sale"), "\(restored)")
+
+        // A later limit buy here that never fills: running, then rotated
+        // out, then cancelled and rotated out again. Never the old stop.
+        let ship = try ship(reloaded)
+        let buy = LimitOrder(station: vesta, buy: PurchaseLimit(item: water, quantity: 1, unitCeiling: 1),
+                             maximumSpend: 1, through: reloaded.state.currentTime.addingDays(30))
+        try #require(reloaded.send(.schedule(.purchase(buy), ship: ship)).wasAccepted)
+        try rotate(reloaded)
+        #expect(reloaded.state.orders.active != nil && reloaded.state.saleHeldAtBerth == nil)
+        let running = deskIdentifiers(reloaded)
+        #expect(running.contains("orders.cancel") && !running.contains("orders.berth.sale"), "\(running)")
+        try #require(reloaded.send(.cancelOrders).wasAccepted)
+        try rotate(reloaded)
+        let orders = reloaded.state.orders
+        #expect(orders.unsoldArrival?.entry == stop.id && reloaded.forecasts.arrival?.id == arrival.id)
+        #expect(reloaded.forecasts.arrival.map { $0.aboard > 0 } == true, "The spares are still aboard")
+        #expect(orders.account?.closed != stop.id && reloaded.state.saleHeldAtBerth == nil)
+        let later = deskIdentifiers(reloaded)
+        #expect(later.contains("orders.last.rotated") && !later.contains("orders.berth.sale"), "\(later)")
     }
 
     /// Counts read in the singular for one flight or leg.
