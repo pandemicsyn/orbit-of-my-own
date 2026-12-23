@@ -305,12 +305,19 @@ struct ConsoleStepper: View {
                 dial
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(format(value))
-        .accessibilityHint(detail)
-        .accessibilityAdjustableAction { direction in
-            if enabled { change(direction == .increment ? step : -step) }
+        // Expose a native incrementor: role, formatted value and the
+        // increment and decrement actions, clamped by `change`.
+        .accessibilityRepresentation {
+            Stepper {
+                Text(title)
+            } onIncrement: {
+                if enabled { change(step) }
+            } onDecrement: {
+                if enabled { change(-step) }
+            }
+            .accessibilityLabel(title)
+            .accessibilityValue(format(value))
+            .accessibilityHint(detail)
         }
     }
 
