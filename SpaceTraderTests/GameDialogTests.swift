@@ -374,6 +374,67 @@ struct GameDialogTests {
         #expect(log.events == ["second 4", "act 7", "dismissed"], "The fading plate answered nothing")
     }
 
+    /// A plate whose one key, at the trailing end of the footer, has `role`.
+    private func singleKeyDesk(_ role: GameDialogAction.Role, log: Log) -> some View {
+        Color.black
+            .gameDialog(item: log.binding) { _ in
+                GameDialog("Take the detour only?", department: "Flight", identifier: "test.single", actions: [
+                    GameDialogAction("Detour only", id: "test.single.key", role: role) { log.events.append("pressed") },
+                ], cancel: GameDialogCancel(showsKey: false) { log.events.append("cancel") })
+            }
+            .frame(width: 900, height: 640)
+            .gameDialogHost()
+    }
+
+    /// Clicks up the plate's trailing footer, one deliberate click at a
+    /// time, until a key answers, and gives the height that answered. The
+    /// scrim and the plate's face take clicks without acting.
+    private func clickTrailingKey(in window: NSWindow, log: Log) -> CGFloat? {
+        for y in stride(from: CGFloat(630), through: 300, by: -6) {
+            click(700, y, in: window, settling: false)
+            glance(window)
+            if !log.events.isEmpty { return y }
+        }
+        return nil
+    }
+
+    /// One deliberate click, after the plate could be read and delivered as
+    /// the app's current event, answers a standard key. A destructive key
+    /// gets the same click at the same point. In an inactive app, AppKit
+    /// was observed to hold off that click on a SwiftUI destructive button,
+    /// and the plate keeps the role; in an active app the click is expected
+    /// to act. The test host usually runs inactive.
+    @Test func aDeliberateClickAnswersItsKeyAsThePlatformAllows() throws {
+        let standard = Log()
+        standard.item = 1
+        let (first, _) = window(singleKeyDesk(.standard, log: standard), size: CGSize(width: 900, height: 640))
+        let found = clickTrailingKey(in: first, log: standard)
+        first.close()
+        let y = try #require(found, "The column crosses the footer key")
+        #expect(standard.events == ["pressed"] && standard.item == nil)
+        // One click into a fresh window, as the destructive key gets below.
+        let control = Log()
+        control.item = 1
+        let (fresh, _) = window(singleKeyDesk(.standard, log: control), size: CGSize(width: 900, height: 640))
+        click(700, y, in: fresh)
+        fresh.close()
+        #expect(control.events == ["pressed"], "A first click into a fresh window answers a standard key")
+
+        let destructive = Log()
+        destructive.item = 1
+        let (window, _) = window(singleKeyDesk(.destructive, log: destructive), size: CGSize(width: 900, height: 640))
+        defer { window.close() }
+        let active = NSApp.isActive
+        click(700, y, in: window)
+        if active {
+            #expect(destructive.events == ["pressed"] && destructive.item == nil, "Active: the click answered")
+        } else {
+            #expect(destructive.events.isEmpty && destructive.item == 1, "Inactive: AppKit held off the destructive click")
+            press(.escape, in: window)
+            #expect(destructive.events == ["cancel"], "Escape still answers")
+        }
+    }
+
     /// Return never answers a plate whose only choice is destructive.
     @Test func returnNeverAnswersADestructiveOnlyPlate() throws {
         let log = Log()
