@@ -198,7 +198,9 @@ struct OrderDeskTests {
         let approvedAt = try #require(store.state.orders.entries.first { $0.kind == .approved }).date
         #expect(OrderFigures.lastSpan(store.state.orders) == stoppedAt.elapsedSeconds - approvedAt.elapsedSeconds,
                 "The run ends when it stopped, not when it was set aside")
-        #expect(OrderFigures.lastSpan(store.state.orders) != store.state.orders.lastReport?.duration,
+        let logged = try #require(store.state.orders.lastReport).duration
+        let asideAt = try #require(store.state.orders.latest).date
+        #expect(logged == asideAt.elapsedSeconds - approvedAt.elapsedSeconds && logged != OrderFigures.lastSpan(store.state.orders),
                 "The log's report runs on through the review")
     }
 
@@ -259,7 +261,7 @@ struct OrderDeskTests {
         #expect(OrderHeadline.title(try #require(orders.latest)) == "Standing orders complete")
         #expect(LastOrderFigures.resolve(orders) == .totals(figures))
         #expect(OrderFigures.standingUsesTotals(figures))
-        #expect(OrderFigures.lastSpan(orders) == orders.lastReport?.duration, "Otherwise the engine's report times the run")
+        #expect(OrderFigures.lastSpan(orders) == (try #require(orders.lastReport)).duration, "Otherwise the engine's report times the run")
         for entry in orders.entries {
             guard let money = entry.money, let text = OrderTotalsText.money(money) else { continue }
             #expect(money.cash == entry.credits)
