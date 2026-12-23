@@ -2930,10 +2930,11 @@ extension VoyagePlanTests {
         #expect(StopCopy.boarded(nell, on: flight))
         #expect(StopCopy.jobDetail(planned, blocked: false, signed: true, catalog) == "\(planned.lane.name) · signed at Ceres")
         #expect(StopCopy.partyDetail(nell, blocked: false, boarded: true, leavesHere: true, catalog) == "Boarded at Ceres · \(nell.baggageLabel)")
-        #expect(StopCopy.flown(flight, planned: mars, catalog) == [flight.burnProfile.rawValue.capitalized, "left Ceres " + GameTimeText.stamp(flight.departedAt)])
+        #expect(flight.burnProfile == .economy)
+        #expect(StopCopy.flown(flight, planned: mars, catalog) == ["Economy", "left Ceres " + GameTimeText.stamp(flight.departedAt)])
         #expect(StopCopy.flown(flight, planned: vesta, catalog).last == "bound for Mars instead")
         // In the air the quote has no berth: every stop reads a calm note,
-        // not a fault; on the ground the same stops read their own issues.
+        // not a fault. Another ship's flight, or none, never quiets them.
         #expect(review.quote.stops.first?.issue?.reason == .wrongStation && RouteLeg(0, review) == .approved)
         #expect(review.draft.stops.indices.allSatisfy { StopCopy.unquotedInFlight(review, index: $0, flight: flight) })
         var otherShip = flight
