@@ -2,7 +2,8 @@ import GameCore
 import OrbitalMechanics
 
 /// Work the engine's own desks can quote from this berth now, ranked by
-/// rate: posted jobs, passenger departures and spot loads. Picking one only
+/// rate: posted jobs, passenger departures and spot loads. The engine's
+/// `LoadMenu` chooses the jobs, spot loads and lead. Picking one only
 /// proposes it to the shared plan, which asks before it moves other work.
 struct PlanSuggestions {
     /// The license's first dispatch while it still earns a profit.
@@ -21,13 +22,11 @@ struct PlanSuggestions {
     var isEmpty: Bool { jobs.isEmpty && cabins.isEmpty && spot.isEmpty }
 
     init(loads: [LoadPlan], departures: [PassengerDeparture], lead: FreightOffer?) {
-        let ranked = loads.sorted { $0.forecast.ratePerDay > $1.forecast.ratePerDay }
-        var signed: Set<String> = [], ports: Set<StationID> = []
-        jobs = ranked.filter { plan in plan.offer.map { signed.insert($0.id).inserted } ?? false }
-        spot = ranked.filter { $0.offer == nil && $0.cabin == nil && !$0.purchases.isEmpty && ports.insert($0.destination).inserted }
+        let menu = LoadMenu(loads, lead: lead)
+        jobs = menu.jobs
+        spot = menu.spot
         cabins = departures.flatMap { [$0.now, $0.nextShift].compactMap { $0 } }
-        let posted = jobs
-        self.lead = lead.flatMap { first in posted.first { $0.offer?.id == first.id && $0.forecast.net > 0 } }
+        self.lead = menu.lead
     }
 }
 
@@ -65,7 +64,7 @@ enum BackupLoads {
         }
         guard start.player.currentStation == leg.origin, start.player.boardedShip?.cargo.isEmpty == true else { return [] }
         let desk = FreightDesk(state: start, catalog: catalog, planner: planner, windows: false)
-        let ranked = desk.singleLoads().sorted { $0.forecast.ratePerDay > $1.forecast.ratePerDay }
+        let ranked = TradeAdvice.byRate(desk.loads(.desk))
         var seen: Set<StationID> = []
         var quotes: [BackupLoad] = []
         for plan in ranked where plan.offer == nil && plan.cabin == nil && plan.purchases.count == 1
@@ -101,7 +100,7 @@ extension PlanSuggestions {
               landed.player.currentStation == draft.itinerary.ports[index],
               let departs = quote.stops[safe: index]?.leg?.departure,
               let start = landed.waitingAtDock(until: max(departs, landed.currentTime), catalog: known(catalog)) else { return nil }
-        let loads = FreightDesk(state: start, catalog: catalog, planner: planner, windows: false).singleLoads()
+        let loads = FreightDesk(state: start, catalog: catalog, planner: planner, windows: false).loads(.desk)
         let departures = PassengerDesk(state: start, catalog: catalog, planner: planner).departures
         var found = PlanSuggestions(loads: loads, departures: departures, lead: nil)
         found.asOf = start.currentTime

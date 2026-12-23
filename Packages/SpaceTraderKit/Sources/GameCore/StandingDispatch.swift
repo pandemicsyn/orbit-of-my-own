@@ -10,8 +10,100 @@ public struct StandingQuote: Sendable {
     public let leg: ScheduledLeg
 }
 
+/// Why a standing line found nothing to fly from this dock.
+public enum StandingShortfall: Equatable, Sendable {
+    /// Funded departures exist, but the best nets `bestNet` after service,
+    /// below the line's `floor`.
+    case belowFloor(bestNet: Int, floor: Int)
+    /// Nothing the line approves leaves now within the budget and reserve.
+    case noEligibleLoad(destination: StationID?, budget: Int, fuelReserve: Int)
+}
+
+/// Every departure a standing line could take from this dock, in the order
+/// the line would choose them. Read-only: nothing is bought, serviced,
+/// signed or sold, and only the first is what the line flies.
+public struct StandingSearch: Sendable {
+    public let line: StandingOrders
+    /// The repair the line would pay before departing.
+    public let serviceCost: Int
+    /// What goods and propellant may cost after service and protected cash.
+    public let budget: Int
+    public let decision: LoadDecision
+    private let propellantPrice: Int
+    private let ship: ShipState
+    /// A two-port line's next port; nil for open routing.
+    private let destination: StationID?
+    private let destinationName: String?
+
+    fileprivate init(line: StandingOrders, serviceCost: Int, budget: Int, decision: LoadDecision,
+                     propellantPrice: Int, ship: ShipState, destination: StationID?, destinationName: String?) {
+        self.line = line
+        self.serviceCost = serviceCost
+        self.budget = budget
+        self.decision = decision
+        self.propellantPrice = propellantPrice
+        self.ship = ship
+        self.destination = destination
+        self.destinationName = destinationName
+    }
+
+    /// Eligible departures, best first for the line's priority.
+    public var departures: [LoadPlan] { decision.ranked }
+
+    /// Nil when the line has a departure.
+    public var shortfall: StandingShortfall? {
+        guard departures.isEmpty else { return nil }
+        if let best = decision.bestFundedNet {
+            return .belowFloor(bestNet: best - serviceCost, floor: line.minimumNet)
+        }
+        return .noEligibleLoad(destination: destination, budget: budget, fuelReserve: line.fuelReserve)
+    }
+
+    /// The order's quote for one of `departures`: what it spends here,
+    /// service included, and the leg it would schedule.
+    public func quote(_ plan: LoadPlan) throws -> StandingQuote {
+        guard departures.contains(plan),
+              let goods = plan.departureSpend(ship: ship, reserve: line.fuelReserve, propellantPrice: propellantPrice),
+              goods <= Int128(budget) else {
+            throw CommandRejection(.invalidState, "That departure is not one this line may take.")
+        }
+        let spend = Int(goods)
+        var leg = ScheduledLeg(plan: plan)
+        leg.maximumSpend = budget
+        leg.fuelReserve = line.fuelReserve
+        if plan.isSpot {
+            // Protect the approved net, not the best bid we happened to see
+            // today. Sell only the complete load at or above that floor.
+            let payload = plan.forecast.manifest
+            leg.minimumSpotProceeds = try checkedCredits(Int128(line.minimumNet) + Int128(serviceCost)
+                + Int128(payload.fuelValue) + Int128(payload.fees) + Int128(payload.basis))
+        }
+        return StandingQuote(plan: plan, spent: spend + serviceCost, serviceCost: serviceCost, leg: leg)
+    }
+
+    /// The departure the line flies, or why there is none.
+    public func best() throws -> StandingQuote {
+        if let winner = departures.first { return try quote(winner) }
+        switch shortfall {
+        case .belowFloor(let best, let floor):
+            throw CommandRejection(.staleQuote, "Best net \(best) cr, below your \(floor) cr floor.")
+        case .noEligibleLoad(_, let budget, let reserve):
+            throw CommandRejection(.offerUnavailable, "No eligible load\(destinationName.map { " to " + $0 } ?? "") with \(budget) cr available and \(reserve) fuel in reserve.")
+        case nil:
+            throw CommandRejection.arithmetic
+        }
+    }
+}
+
 public extension GameTransferPlanner {
     func nextStandingLoad(_ line: StandingOrders, from state: GameState, catalog: GameCatalog) throws -> StandingQuote {
+        try standingDepartures(line, from: state, catalog: catalog).best()
+    }
+
+    /// Every departure `line` may take from this dock now, ranked, with the
+    /// reason each other candidate was refused. Throws only when the line
+    /// cannot start here at all.
+    func standingDepartures(_ line: StandingOrders, from state: GameState, catalog: GameCatalog) throws -> StandingSearch {
         try line.validate(in: catalog)
         guard let ship = state.player.boardedShip, let port = state.player.currentStation,
               !state.isTravelling, let station = catalog.stations[port] else {
@@ -37,47 +129,13 @@ public extension GameTransferPlanner {
         }
         let budget = min(line.maximumSpend - service, sample.player.credits - line.cashReserve)
         sample.player.credits = budget
-        let freight = line.work == .freight || line.work == .mixed
-        let spot = line.work == .market || line.work == .mixed
-        let cabins = line.work == .passengers || line.work == .mixed
-        let desk = FreightDesk(state: sample, catalog: catalog, planner: self, windows: false,
-                               destinations: line.destinations(from: port))
-        let jobs = freight ? desk.jobs.filter {
-            $0.offer.eventID == nil && $0.offer.commission == nil && $0.offer.lane.passenger == nil &&
-                catalog.construction(for: $0.offer.lane) == nil
-        } : []
-        let loads = desk.singleLoads(using: jobs, spot: spot, cabins: cabins, includeSingleSeat: true, reserve: line.fuelReserve)
-        func cost(_ plan: LoadPlan) -> Int? {
-            let required = plan.forecast.quote.fuelRequired
-            guard required <= ship.fuelCapacity - line.fuelReserve else { return nil }
-            let units = max(0, required + line.fuelReserve - ship.fuel)
-            let price = Int128(plan.cost) + Int128(units) * Int128(station.services.propellantUnitPrice)
-            return price <= Int128(budget) ? Int(price) : nil
-        }
-        let funded = loads.filter { plan in
-            plan.affordable && plan.waitSeconds == 0 && plan.forecast.unsold == 0 &&
-                line.work.accepts(plan.forecast.manifest) && cost(plan) != nil
-        }
-        let eligible = funded.filter { Int128($0.forecast.net) >= Int128(line.minimumNet) + Int128(service) }
-        let advice = TradeAdvice(eligible, ledger: state.ledger)
-        guard let winner = advice.ranked(line.priority, immediate: true).first, let spend = cost(winner) else {
-            if let best = funded.map(\.forecast.net).max() {
-                throw CommandRejection(.staleQuote, "Best net \(best - service) cr, below your \(line.minimumNet) cr floor.")
-            }
-            let scope = line.destinations(from: port)?.first.flatMap { catalog.stations[$0]?.displayName }
-            throw CommandRejection(.offerUnavailable, "No eligible load\(scope.map { " to " + $0 } ?? "") with \(budget) cr available and \(line.fuelReserve) fuel in reserve.")
-        }
-        var leg = ScheduledLeg(plan: winner)
-        leg.maximumSpend = budget
-        leg.fuelReserve = line.fuelReserve
-        if winner.isSpot {
-            // Protect the approved net, not the best bid we happened to see
-            // today. Sell only the complete load at or above that floor.
-            let payload = winner.forecast.manifest
-            leg.minimumSpotProceeds = try checkedCredits(Int128(line.minimumNet) + Int128(service)
-                + Int128(payload.fuelValue) + Int128(payload.fees) + Int128(payload.basis))
-        }
-        return StandingQuote(plan: winner, spent: spend + service, serviceCost: service, leg: leg)
+        let destinations = line.destinations(from: port)
+        let desk = FreightDesk(state: sample, catalog: catalog, planner: self, windows: false, destinations: destinations)
+        let decision = desk.decide(.standing(line), criteria: .standing(line, budget: budget, service: service),
+                                   priority: line.priority, ledger: state.ledger)
+        return StandingSearch(line: line, serviceCost: service, budget: budget, decision: decision,
+                              propellantPrice: station.services.propellantUnitPrice, ship: ship,
+                              destination: destinations?.first, destinationName: destinations?.first.flatMap { catalog.stations[$0]?.displayName })
     }
 }
 

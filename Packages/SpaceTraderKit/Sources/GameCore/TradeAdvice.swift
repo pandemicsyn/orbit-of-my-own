@@ -61,10 +61,8 @@ public struct TradeAdvice: Sendable {
     func ranked<Outcome>(_ outcomes: [Outcome], _ priority: TradePriority, immediate: Bool,
                          plan: (Outcome) -> LoadPlan, net: (Outcome) -> Int,
                          rate: (Outcome) -> Double) -> [Outcome] {
-        let options = outcomes.filter {
-            let load = plan($0)
-            return load.affordable && (priority != .spot || load.isSpot) && (!immediate || load.waitSeconds == 0)
-        }
+        let criteria = LoadCriteria.ranking(priority, immediate: immediate)
+        let options = outcomes.filter { criteria.rejection(of: plan($0), ship: nil, propellantPrice: 0) == nil }
         // Normalize across this ship's real opportunities. No hard-coded
         // stations, credit scale or advantage for a particular product.
         let bestNet = Double(max(1, options.lazy.map(net).max() ?? 1))
@@ -106,5 +104,11 @@ public struct TradeAdvice: Sendable {
             ordered.insert(ordered.remove(at: index), at: 0)
         }
         return ordered
+    }
+
+    /// The flight planner's order: highest quoted rate first. The sort is
+    /// stable, so equal rates keep the desk's fixed generation order.
+    public static func byRate(_ plans: [LoadPlan]) -> [LoadPlan] {
+        plans.sorted { $0.forecast.ratePerDay > $1.forecast.ratePerDay }
     }
 }

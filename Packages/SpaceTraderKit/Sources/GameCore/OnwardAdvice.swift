@@ -186,7 +186,7 @@ public extension FreightDesk {
     /// ordinary job and public parties bound for the same port are also
     /// priced together. Standing orders and surveys never call this.
     func onwardCandidates(using jobs: [JobPreview], mixed: Bool = true) -> [LoadPlan] {
-        singleLoads(using: jobs, includeSingleSeat: true) + (mixed ? mixedLoads(using: jobs) : [])
+        loads(.review(mixed: mixed), using: jobs)
     }
 
     /// An ordinary job plus public parties to the same port, leaving now
