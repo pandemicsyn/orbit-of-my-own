@@ -49,7 +49,7 @@ struct BeltDesk: View {
     @State private var sellAtClaim = false
     @State private var burn = BurnProfile.economy
     @State private var message: String?
-    @State private var waiting = false
+    @State private var waiting: ApprovedWait?
     @Environment(\.dynamicTypeSize) private var textSize
     private var state: GameState { store.state }
     private var now: GameTime { state.currentTime }
@@ -89,7 +89,7 @@ struct BeltDesk: View {
                         }
                     }
                     DockRule()
-                    actions(claim, forecast, compact: !wide)
+                    actions(region, claim, forecast, compact: !wide)
                 }
                 .onChange(of: claim.rushEnds) { _, _ in sellAtClaim = false }
                 .onChange(of: claim.cycle) { _, _ in message = nil }
@@ -101,7 +101,6 @@ struct BeltDesk: View {
         }
         .foregroundStyle(PortPalette.ink)
         .background(PortPalette.deepSteel)
-        .selectionSound(burn)
     }
 
     private func heading(_ vessel: ShipState, width: CGFloat) -> some View {
@@ -222,11 +221,11 @@ struct BeltDesk: View {
                     }
                 }
                 if let price = claim.buyerPrice {
-                    Picker("Iron Ore", selection: $sellAtClaim) {
-                        Text("Keep \(run.oreCount) ore").tag(false)
-                        Text("Sell for \((price * run.oreCount).credits)").tag(true)
+                    Selector("Iron Ore", choices: [false, true], selection: $sellAtClaim,
+                             key: { "belt.ore.\($0 ? "sell" : "keep")" }) { sell in
+                        sell ? "Sell for \((price * run.oreCount).credits)" : "Keep \(run.oreCount) ore"
                     }
-                    .pickerStyle(.segmented).labelsHidden().selectionSound(sellAtClaim)
+                    .accessibilityIdentifier("belt.ore")
                 }
                 AccountLine(run.keptOre == 0 ? "Net with ore sale" : "Net before ore sale", run.net.netText, color: run.net.netColor)
                 AccountLine("Return to Ceres", GameTimeText.stamp(run.arrival))
@@ -244,9 +243,11 @@ struct BeltDesk: View {
                 } else {
                     Text("Bring 1 Food and 1 Machinery. The tender buys missing supplies from Ceres at the current ask.")
                         .foregroundStyle(PortPalette.secondaryInk).font(.callout)
-                    if sellAtClaim { Button("Keep ore instead") { sellAtClaim = false } }
-                    else if let bid = claim.buyerPrice {
+                    if sellAtClaim {
+                        Button("Keep ore instead") { sellAtClaim = false }.buttonStyle(StationKeyStyle())
+                    } else if let bid = claim.buyerPrice {
                         Button("Sell at the claim for \((bid * claim.share).credits)") { sellAtClaim = true }
+                            .buttonStyle(StationKeyStyle())
                     }
                 }
             }
@@ -279,11 +280,9 @@ struct BeltDesk: View {
     @ViewBuilder private func comparisons(_ forecast: BeltForecast) -> some View {
         SectionLabel("Onward to Mars", detail: "Arcadia")
         let hull = state.player.boardedShip.flatMap { store.catalog.hulls[$0.hull] }
-        Picker("Mars burn", selection: $burn) {
-            ForEach(BurnProfile.allCases.filter { hull?.burns.contains($0) == true }, id: \.self) { profile in
-                Text(profile.rawValue.capitalized).tag(profile)
-            }
-        }.pickerStyle(.segmented).labelsHidden()
+        Selector("Mars burn", choices: BurnProfile.allCases.filter { hull?.burns.contains($0) == true }, selection: $burn,
+                 key: { "belt.burn.\($0.rawValue)" }) { $0.rawValue.capitalized }
+            .accessibilityIdentifier("belt.burn")
         departure("Leave now", forecast.direct)
         if forecast.shift != nil {
             DockRule()
@@ -324,7 +323,7 @@ struct BeltDesk: View {
         }
     }
 
-    private func actions(_ claim: BeltClaim, _ forecast: BeltForecast, compact: Bool) -> some View {
+    private func actions(_ region: BeltRegion, _ claim: BeltClaim, _ forecast: BeltForecast, compact: Bool) -> some View {
         VStack(spacing: 8) {
             if compact, let run = forecast.shift {
                 HStack {
@@ -357,14 +356,17 @@ struct BeltDesk: View {
                     .help("Commit both burns and collect pay and cargo automatically at Ceres")
                 } else if (!claim.accepting || claim.nextRequest > now) && state.orders.active == nil {
                     let next = claim.accepting ? claim.nextRequest : claim.closes
-                    Button("Wait for call") { waiting = true }
-                        .buttonStyle(StationKeyStyle(height: 48)).disabled(state.isPaused)
-                        .confirmationDialog("Advance to \(GameTimeText.stamp(next))?", isPresented: $waiting, titleVisibility: .visible) {
-                            Button("Wait until \(GameTimeText.day(next))") { perform(.advanceTime(to: next)) }
-                            Button("Cancel", role: .cancel) {}
-                        } message: {
-                            Text("Markets, events and unsigned freight deadlines will advance.")
+                    Button("Wait for call") {
+                        waiting = ApprovedWait(until: next, port: region.hub, ship: state.player.activeShip)
+                    }
+                    .buttonStyle(StationKeyStyle(height: 48)).disabled(state.isPaused)
+                    .accessibilityIdentifier("belt.wait")
+                    .consoleHelp("Review the wait first. Nothing changes until you confirm.")
+                    .gameDialog(item: $waiting) { wait in
+                        BeltWaitDecision.dialog(store: store, region: region, claim: claim, current: next, wait: wait) { command in
+                            perform(command)
                         }
+                    }
                 } else {
                     Button("Back to \(returnTo)", action: close).buttonStyle(StationKeyStyle(height: 48))
                 }
@@ -377,6 +379,73 @@ struct BeltDesk: View {
     private func perform(_ command: GameCommand) {
         message = nil
         if case .rejected(let issue) = store.send(command) { message = issue.message }
+    }
+}
+
+/// Waiting docked at the hub for the claim's next call: the shift boss
+/// asking, the exact date, and what the wait does to the board and to work.
+@MainActor
+enum BeltWaitDecision {
+    static func dialog(store: GameStore, region: BeltRegion, claim: BeltClaim, current: GameTime?, wait: ApprovedWait,
+                       send: @escaping @MainActor (GameCommand) -> Void) -> GameDialog {
+        let state = store.state
+        let why = DockWaitTerms.blocked(wait, current: current, state: state)
+        let risk = !DockWaitTerms.lapsing(state, before: wait.until).isEmpty
+        let confirm = GameDialogAction("Wait until \(GameTimeText.day(wait.until))", id: "belt.wait.confirm",
+                                       role: risk ? .destructive : .primary, isEnabled: why == nil,
+                                       help: why ?? "Advance the clock at \(store.catalog.portName(wait.port)) to the next call.") {
+            // Only the reviewed date, and only while the claim still calls then.
+            guard DockWaitTerms.blocked(wait, current: current, state: store.state) == nil else { return }
+            send(.advanceTime(to: wait.until))
+        }
+        let seconds = wait.until.elapsedSeconds - state.currentTime.elapsedSeconds
+        return GameDialog("Advance to \(GameTimeText.stamp(wait.until))?", department: "Main Belt · \(region.cooperative)",
+                          reading: "Wait " + GameTimeText.interval(seconds),
+                          message: "Markets, events and unsigned freight deadlines will advance.",
+                          width: 620, identifier: "belt.wait.prompt", actions: [confirm],
+                          cancel: GameDialogCancel("Cancel", id: "belt.wait.cancel"))
+            .hero { BeltWaitHero(region: region, claim: claim) }
+            .emblem {
+                Image(region.portrait).resizable().interpolation(.none).frame(width: 72, height: 72)
+                    .clipShape(ClippedPlate(cut: 6))
+                    .overlay { ClippedPlate(cut: 6).stroke(.white.opacity(0.28), lineWidth: 1) }
+                    .accessibilityLabel("\(region.boss), shift boss")
+            }
+            .details { PlateTerms(rows: terms(store: store, claim: claim, wait: wait), identifier: "belt.wait.terms") }
+    }
+
+    static func terms(store: GameStore, claim: BeltClaim, wait: ApprovedWait) -> [PlateTerms.Row] {
+        let call: PlateTerms.Row = claim.accepting
+            ? .init("Next call", claim.site.name, key: "call",
+                    detail: "Supply run · \(claim.site.fee.credits) + \(claim.share) ore")
+            : .init("Next lease", claim.nextSite.name, key: "call", detail: "This claim closes " + GameTimeText.stamp(claim.closes))
+        return [call] + DockWaitTerms.rows(wait, state: store.state, catalog: store.catalog)
+    }
+}
+
+/// The cutter at rest under the claim's name.
+private struct BeltWaitHero: View {
+    let region: BeltRegion
+    let claim: BeltClaim
+
+    var body: some View {
+        CutterVista(region: region, working: false)
+            .frame(height: 118)
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("CLAIM  \(String(format: "%03lld", claim.cycle + 1))")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced)).tracking(1.4)
+                        .foregroundStyle(PortPalette.keyLight)
+                    Text(claim.site.name).font(.system(size: 20, weight: .bold, design: .rounded))
+                        .foregroundStyle(PortPalette.ink)
+                }
+                .shadow(color: .black.opacity(0.8), radius: 2, y: 1)
+                .padding(.horizontal, 20).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(claim.site.name), Main Belt")
     }
 }
 

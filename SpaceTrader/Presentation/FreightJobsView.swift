@@ -709,7 +709,7 @@ struct DepartureWindow: View {
 struct SponsoredDispatch: View {
     let dock: Dock
     let route: SponsoredRoute
-    @State private var confirming = false
+    @State private var asking: SponsoredAsk?
 
     var body: some View {
         let port = dock.catalog.portName(route.destination)
@@ -725,19 +725,325 @@ struct SponsoredDispatch: View {
                     .font(.callout).foregroundStyle(PortPalette.warning)
                 Button("Manage cargo") { dock.service(.cargo) }.buttonStyle(StationKeyStyle())
             } else {
-                Button(route.waitUntil == nil ? "Sponsored flight to \(port)" : "Wait and fly to \(port)") { confirming = true }
-                    .buttonStyle(StationKeyStyle(primary: true, height: 46))
+                Button(route.waitUntil == nil ? "Sponsored flight to \(port)" : "Wait and fly to \(port)") {
+                    asking = SponsoredAsk(route: route, port: dock.port, ship: dock.ship.id)
+                }
+                .buttonStyle(StationKeyStyle(primary: true, height: 46))
+                .accessibilityIdentifier("sponsored.review")
+                .consoleHelp("Review the sponsored terms. Nothing departs until you confirm.")
             }
         }
+        .gameDialog(item: $asking) { ask in
+            SponsoredDecision.dialog(dock: dock, current: route, ask: ask)
+        }
+    }
+}
 
-        .confirmationDialog("Accept sponsored delivery?", isPresented: $confirming, titleVisibility: .visible) {
-            Button(route.waitUntil == nil ? "Depart for \(port)" : "Wait and depart for \(port)") {
-                dock.send(.sponsoredDeparture(destination: route.destination, waitUntil: route.waitUntil, ship: dock.ship.id))
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("We’ll use your tank fuel first. The sealed crate leaves the hold at \(port) on \(GameTimeText.stamp(route.arrival)).")
+/// The sponsored terms the captain reviewed, from the dock that showed them.
+/// The flight sends exactly this destination and wait; the authority
+/// refuses them if its offer has moved on.
+struct SponsoredAsk: Equatable {
+    let route: SponsoredRoute
+    let port: StationID
+    let ship: ShipID
+}
+
+/// The authority's offer as a decision: the crate, the dates, the fuel it
+/// adds, what it pays and what a wait would cost.
+@MainActor
+enum SponsoredDecision {
+    /// `current` is the offer the dock shows now. A flight that leaves now
+    /// lands a little later with every tick of the dock clock, so the plate
+    /// reads its dates from `current` and checks only what the authority
+    /// checks: the destination and the wait.
+    static func dialog(dock: Dock, current: SponsoredRoute?, ask: SponsoredAsk) -> GameDialog {
+        let catalog = dock.catalog
+        let route = live(ask, current: current)
+        let port = catalog.portName(route.destination)
+        let state = dock.store.state
+        let why = blocked(ask, current: current, state: state)
+        let risk = !lapsing(route, state: state).isEmpty
+        let depart = GameDialogAction(route.waitUntil == nil ? "Depart for \(port)" : "Wait and depart for \(port)",
+                                      id: "sponsored.depart", role: risk ? .destructive : .primary,
+                                      isEnabled: why == nil,
+                                      help: why ?? "Fly Economy to \(port) with the sealed crate.") {
+            // Sends the reviewed destination and wait only. A changed offer
+            // is refused, not swapped in.
+            guard blocked(ask, current: current, state: dock.store.state) == nil else { return }
+            dock.send(.sponsoredDeparture(destination: ask.route.destination, waitUntil: ask.route.waitUntil, ship: ask.ship))
         }
+        return GameDialog("Accept sponsored delivery?", department: "Port authority · \(catalog.portName(ask.port))",
+                          reading: "+\(FlightManifest.sponsorshipPay.credits) on arrival",
+                          message: "We’ll use your tank fuel first. The sealed crate leaves the hold at \(port) on \(GameTimeText.stamp(route.arrival)).",
+                          width: 620, identifier: "sponsored.prompt", actions: [depart],
+                          cancel: GameDialogCancel("Cancel", id: "sponsored.cancel"))
+            .hero { DockRouteBanner(catalog: catalog, from: ask.port, to: route.destination) }
+            .details { PlateTerms(rows: terms(dock: dock, ask: ask, current: current), identifier: "sponsored.terms") }
+    }
+
+    /// The offer as shown now when it is still the reviewed one, else the reviewed terms.
+    static func live(_ ask: SponsoredAsk, current: SponsoredRoute?) -> SponsoredRoute {
+        guard let current, current.destination == ask.route.destination, current.waitUntil == ask.route.waitUntil else {
+            return ask.route
+        }
+        return current
+    }
+
+    /// Why the reviewed terms can no longer fly, in the authority's words.
+    static func blocked(_ ask: SponsoredAsk, current: SponsoredRoute?, state: GameState) -> String? {
+        guard state.player.currentStation == ask.port, state.player.activeShip == ask.ship, !state.isTravelling,
+              let ship = state.player.boardedShip else {
+            return "You’re no longer docked with this ship."
+        }
+        if state.orders.active != nil { return "Your current orders have the ship reserved." }
+        guard let current, current.destination == ask.route.destination, current.waitUntil == ask.route.waitUntil else {
+            return "The sponsored terms changed. Close this and review the new offer."
+        }
+        if current.needsSpace { return "Free one hold unit for the sealed load." }
+        if let wait = current.waitUntil, state.isPaused, wait > state.currentTime {
+            return "Resume the clock before waiting for a departure."
+        }
+        // The launch keeps this ship's signed work deliverable, as every launch does.
+        if let late = refused(ship, route: current).first {
+            return "\(late.offer.lane.name) is due before this flight lands. Release it at this berth or choose a faster flight."
+        }
+        return nil
+    }
+
+    /// This ship's signed work still aboard at launch that falls due before
+    /// landing: the authority won't launch with it.
+    static func refused(_ ship: ShipState, route: SponsoredRoute) -> [Consignment] {
+        ship.consignments.filter { $0.dueAt >= (route.waitUntil ?? .zero) && $0.dueAt < route.arrival }
+            .sorted { $0.dueAt < $1.dueAt }
+    }
+
+    /// Signed work, on any hull, that falls due unpaid before landing,
+    /// except what stops the launch instead.
+    static func lapsing(_ route: SponsoredRoute, state: GameState) -> [Consignment] {
+        let stopping = state.player.boardedShip.map { Set(refused($0, route: route).map(\.id)) } ?? []
+        return DockWaitTerms.lapsing(state, before: route.arrival).filter { !stopping.contains($0.id) }
+    }
+
+    static func terms(dock: Dock, ask: SponsoredAsk, current: SponsoredRoute?) -> [PlateTerms.Row] {
+        let state = dock.store.state
+        let catalog = dock.catalog
+        let route = live(ask, current: current)
+        let port = catalog.portName(route.destination)
+        var rows: [PlateTerms.Row] = []
+        if let wait = route.waitUntil {
+            rows.append(.init("Departs", GameTimeText.stamp(wait), key: "departs",
+                              detail: "Economy window · wait \(GameTimeText.interval(wait.elapsedSeconds - state.currentTime.elapsedSeconds)) in port",
+                              tone: .amount))
+        } else {
+            rows.append(.init("Departs", "Now", key: "departs", detail: "Economy burn", tone: .amount))
+        }
+        rows.append(.init("Arrives", GameTimeText.stamp(route.arrival), key: "arrives", detail: port, tone: .amount))
+        rows.append(.init("Pay", "+\(FlightManifest.sponsorshipPay.credits)", key: "pay",
+                          detail: "On arrival · no fitting credit", tone: .good))
+        rows.append(.init("Fuel", route.fuelProvided > 0 ? "Authority adds \(route.fuelProvided)" : "Your tank covers it",
+                          key: "fuel", detail: "\(dock.ship.fuel) aboard now"))
+        if let wait = route.waitUntil {
+            rows += DockWaitTerms.board(state, until: wait, catalog: catalog)
+        }
+        if let ship = state.player.boardedShip, ship.id == ask.ship, let late = refused(ship, route: route).first {
+            rows.append(.init("Blocks launch", "\(late.offer.lane.name) due first", key: "refused",
+                              detail: "Due \(GameTimeText.stamp(late.dueAt)), before this flight lands. Release it at this berth or choose a faster flight.",
+                              tone: .warning))
+        }
+        rows += DockWaitTerms.signed(lapsing(route, state: state), catalog: catalog, landing: true)
+        return rows
+    }
+}
+
+// MARK: Decision plates for trade and projects
+
+/// The terms on a decision plate: one labelled line per amount, date or
+/// consequence. A warning carries a mark and the word as well as colour.
+struct PlateTerms: View {
+    struct Row: Identifiable, Equatable {
+        enum Tone { case plain, amount, good, warning }
+        let label: String
+        let value: String
+        /// Accessibility identifier suffix, stable across wording changes.
+        let key: String
+        var detail: String?
+        var tone: Tone = .plain
+        var id: String { key }
+
+        init(_ label: String, _ value: String, key: String, detail: String? = nil, tone: Tone = .plain) {
+            self.label = label
+            self.value = value
+            self.key = key
+            self.detail = detail
+            self.tone = tone
+        }
+    }
+
+    let rows: [Row]
+    var identifier: String?
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let soft = contrast == .increased ? PortPalette.ink : PortPalette.secondaryInk
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 10) {
+            ForEach(rows) { row in
+                GridRow {
+                    InstrumentLabel(row.label, tone: row.tone == .warning ? PortPalette.warning : PortPalette.secondaryInk)
+                        .gridColumnAlignment(.leading)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            if row.tone == .warning {
+                                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12, weight: .bold))
+                                    .accessibilityHidden(true)
+                            }
+                            Text(row.value)
+                                .font(row.tone == .amount || row.tone == .good
+                                      ? .system(size: 15, weight: .bold, design: .monospaced)
+                                      : .system(size: 14, weight: .semibold))
+                        }
+                        .foregroundStyle(color(row.tone))
+                        if let detail = row.detail {
+                            Text(detail).font(.system(size: 12, weight: .medium)).foregroundStyle(soft)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text((row.tone == .warning ? "Warning, " : "") + row.label + ", " + row.value
+                                             + (row.detail.map { ". " + $0 } ?? "")))
+                    .accessibilityIdentifier((identifier ?? "plate.terms") + "." + row.key)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .instrumentWell(cut: 6)
+    }
+
+    private func color(_ tone: Row.Tone) -> Color {
+        switch tone {
+        case .plain: PortPalette.ink
+        case .amount: PortPalette.keyLight
+        case .good: PortPalette.good
+        case .warning: PortPalette.warning
+        }
+    }
+}
+
+/// A port through its window, with the route across it: the hero of a
+/// departure or wait plate.
+struct DockRouteBanner: View {
+    let catalog: GameCatalog
+    let from: StationID
+    let to: StationID
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            if let art = catalog.stations[to]?.visualIdentity.backgroundAssetName {
+                // Port backdrops frame the body in the upper middle.
+                Image(art).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                    .frame(height: 280, alignment: .top)
+                    .offset(y: -34)
+                    .frame(height: 112, alignment: .top)
+                    .clipped()
+            } else {
+                PortPalette.deepSteel.frame(height: 112)
+            }
+            LinearGradient(colors: [.clear, PortPalette.deepSteel.opacity(contrast == .increased ? 0.96 : 0.86)],
+                           startPoint: .center, endPoint: .bottom)
+            HStack(spacing: 8) {
+                port(from)
+                if from != to {
+                    Image(systemName: "arrow.right").font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(PortPalette.keyLight)
+                    port(to)
+                }
+            }
+            .padding(.horizontal, 20).padding(.bottom, 10)
+        }
+        .frame(height: 112)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(from == to ? catalog.portName(to) : "Route \(catalog.portName(from)) to \(catalog.portName(to))")
+    }
+
+    private func port(_ id: StationID) -> some View {
+        HStack(spacing: 6) {
+            if let icon = catalog.stations[id]?.visualIdentity.mapIconAssetName {
+                Image(icon).resizable().interpolation(.none).scaledToFit().frame(width: 20, height: 20)
+            }
+            Text(catalog.portName(id).uppercased())
+                .font(.system(size: 13, weight: .bold, design: .monospaced)).tracking(1)
+                .foregroundStyle(PortPalette.ink)
+                .lineLimit(1)
+        }
+        .shadow(color: .black.opacity(0.8), radius: 2, y: 1)
+    }
+}
+
+/// A wait in port as the captain approved it: the exact time, at the
+/// port and on the ship that asked. Nothing else may run on this approval.
+struct ApprovedWait: Equatable {
+    let until: GameTime
+    let port: StationID
+    let ship: ShipID?
+}
+
+/// What a wait in port changes, read from the live state without acting.
+@MainActor
+enum DockWaitTerms {
+    /// Why the approved wait can't run now, or nil. `current` is the time
+    /// the desk would offer now; a moved date needs a fresh review.
+    static func blocked(_ wait: ApprovedWait, current: GameTime?, state: GameState) -> String? {
+        if state.player.currentStation != wait.port || state.player.activeShip != wait.ship || state.isTravelling {
+            return "You’re no longer docked with this ship."
+        }
+        if state.orders.active != nil { return "Your current orders have the ship reserved." }
+        if state.isPaused { return "Resume the clock before waiting." }
+        if wait.until <= state.currentTime { return "That time has already passed." }
+        if current != wait.until { return "The date changed. Close this and review the new one." }
+        return nil
+    }
+
+    /// Signed work, on any hull, still payable now that falls due before `time`.
+    /// A docked hull keeps work due this very second until the clock passes it.
+    static func lapsing(_ state: GameState, before time: GameTime) -> [Consignment] {
+        state.consignments.filter { $0.dueAt >= state.currentTime && $0.dueAt < time }
+            .sorted { $0.dueAt < $1.dueAt }
+    }
+
+    static func rows(_ wait: ApprovedWait, state: GameState, catalog: GameCatalog) -> [PlateTerms.Row] {
+        let seconds = wait.until.elapsedSeconds - state.currentTime.elapsedSeconds
+        var rows = [PlateTerms.Row("Wait", GameTimeText.interval(seconds), key: "wait",
+                                   detail: "Until " + GameTimeText.stamp(wait.until), tone: .amount)]
+        rows += board(state, until: wait.until, catalog: catalog)
+        rows += signed(state, before: wait.until, catalog: catalog, landing: false)
+        rows.append(.init("Unchanged", "You stay docked at \(catalog.portName(wait.port))", key: "unchanged",
+                          detail: "No cargo or fuel is bought, sold or signed."))
+        return rows
+    }
+
+    /// Posted jobs at this dock that close before `time`.
+    static func board(_ state: GameState, until time: GameTime, catalog: GameCatalog) -> [PlateTerms.Row] {
+        let closing = state.board.offers.filter { $0.isOpen(at: state.currentTime) && $0.acceptUntil < time }
+            .sorted { $0.acceptUntil < $1.acceptUntil }
+        guard let first = closing.first else { return [] }
+        return [.init("Board", closing.count == 1 ? "1 posted job closes first" : "\(closing.count) posted jobs close first",
+                      key: "board", detail: "\(first.lane.name) · sign by \(GameTimeText.stamp(first.acceptUntil))")]
+    }
+
+    /// Signed work that falls due before `time`, unpaid if it isn't there.
+    static func signed(_ state: GameState, before time: GameTime, catalog: GameCatalog, landing: Bool) -> [PlateTerms.Row] {
+        signed(lapsing(state, before: time), catalog: catalog, landing: landing)
+    }
+
+    static func signed(_ due: [Consignment], catalog: GameCatalog, landing: Bool) -> [PlateTerms.Row] {
+        guard let first = due.first else { return [] }
+        let jobs = due.count == 1 ? "1 signed job" : "\(due.count) signed jobs"
+        return [.init("Signed", jobs + (landing ? " due before you land" : " fall due while you wait"), key: "signed",
+                      detail: "\(first.offer.lane.name) for \(catalog.portName(first.destination)) · due \(GameTimeText.stamp(first.dueAt)). Late work isn’t paid.",
+                      tone: .warning)]
     }
 }
 

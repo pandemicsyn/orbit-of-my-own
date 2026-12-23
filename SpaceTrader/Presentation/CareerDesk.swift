@@ -99,7 +99,8 @@ struct CareerDesk: View {
             HStack {
                 InstrumentLabel("Ship collection")
                 Spacer()
-                Toggle("Missing from hangar", isOn: $missingOnly).toggleStyle(.switch).font(.callout)
+                Toggle("Missing from hangar", isOn: $missingOnly).toggleStyle(.console).font(.callout)
+                    .accessibilityIdentifier("career.missingOnly")
             }
             if entries.isEmpty {
                 Label("Every available model is in your hangar.", systemImage: "checkmark.seal.fill")
