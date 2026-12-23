@@ -62,6 +62,7 @@ private struct PlateHeader: View {
     let tone: GameDialog.Tone
     let close: String
     let handlesEscape: Bool
+    let marksEscape: Bool
     let action: () -> Void
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -85,25 +86,32 @@ private struct PlateHeader: View {
             .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.85)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            PlateCloseKey(label: close, handlesEscape: handlesEscape, action: action)
+            PlateCloseKey(label: close, handlesEscape: handlesEscape, marksEscape: marksEscape, action: action)
         }
         .padding(.leading, 18).padding(.trailing, 6)
         .frame(minHeight: 44)
     }
 }
 
-/// The right-hand key in every header. Escape lives here unless a labelled
-/// cancel key in the footer shows it.
+/// The right-hand key in every header. A decision's Escape always lives
+/// here, even when the footer's labelled cancel key shows it, so every plate
+/// binds Escape before Return, whatever its footer's arrangement. Between
+/// two key presses, SwiftUI's shortcut table loses a shortcut that moved
+/// ahead of one that stayed, as a footer Cancel did ahead of Return going
+/// from a narrow plate's stacked keys to a wide plate's row.
 private struct PlateCloseKey: View {
     let label: String
     let handlesEscape: Bool
+    /// Show "esc" and "· Esc" here: false when the footer's cancel key
+    /// shows them.
+    let marksEscape: Bool
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if handlesEscape {
+                if marksEscape {
                     Text("esc").font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundStyle(PortPalette.secondaryInk)
                 }
@@ -121,7 +129,7 @@ private struct PlateCloseKey: View {
         .keyboardShortcut(enabled && handlesEscape ? .cancelAction : nil)
         .accessibilityLabel(label)
         .accessibilityIdentifier("game.dialog.close")
-        .help(label + (handlesEscape ? " · Esc" : ""))
+        .help(label + (marksEscape ? " · Esc" : ""))
     }
 }
 
@@ -157,7 +165,7 @@ struct GameDialogPlate: View {
         VStack(spacing: 0) {
             PlateHeader(department: dialog.department, reading: dialog.reading, tone: dialog.tone,
                         close: dialog.cancel.title == "Cancel" ? "Close" : dialog.cancel.title,
-                        handlesEscape: !footerEscape, action: cancel)
+                        handlesEscape: true, marksEscape: !footerEscape, action: cancel)
             DockRule()
             // Built once: as tall as its contents, scrolling only when the
             // window is shorter.
@@ -173,12 +181,14 @@ struct GameDialogPlate: View {
             }
         }
         .modifier(InstrumentPlate())
-        .background {
-            // An acknowledgment answers Return as well as Escape.
+        .overlay {
+            // An acknowledgment answers Return as well as Escape. Over the
+            // plate, so its Return follows the header's Escape as every
+            // plate's does.
             if dialog.actions.isEmpty && enabled {
                 Button("") { if !hasty { cancel() } }.keyboardShortcut(.defaultAction)
                     .focusable(false)
-                    .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+                    .opacity(0).frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)
             }
         }
         .focusSection()
@@ -287,13 +297,13 @@ struct GameDialogPlate: View {
         .accessibilityHint(action.help.map { Text($0) } ?? Text(""))
     }
 
+    /// Escape cancels through the header's close key.
     private var cancelKey: some View {
         Button(action: cancel) {
             GameKeyLabel(title: dialog.cancel.title, role: nil,
                          legend: dialog.actions.isEmpty ? "esc ↩" : "esc")
         }
         .buttonStyle(GameKeyStyle(role: nil))
-        .keyboardShortcut(enabled ? .cancelAction : nil)
         .focused($focus, equals: Self.cancelFocus)
         .accessibilityIdentifier(dialog.cancel.id ?? Self.cancelFocus)
         .help(dialog.cancel.title + " · Esc")
@@ -366,11 +376,12 @@ private struct GameWorkspacePlate: View {
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
+        let escape = workspace.closesOnEscape && !contentClaimsEscape
         VStack(spacing: 0) {
             if workspace.showsHeader {
                 PlateHeader(department: workspace.department, reading: workspace.reading, tone: .decision,
                             close: "Close \(workspace.title)",
-                            handlesEscape: workspace.closesOnEscape && !contentClaimsEscape, action: close)
+                            handlesEscape: escape, marksEscape: escape, action: close)
                 Text(workspace.title)
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(PortPalette.ink)
