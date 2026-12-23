@@ -96,7 +96,7 @@ enum BoardingOutlook: Equatable {
         case .options?:
             ("Review route options", "Opens Flight to choose how they fit. The plan stays as it is until you choose.")
         case .conflict?:
-            ("Review conflict", "Opens Flight. They aren’t added. Flight shows what it can do.")
+            ("Review conflict", "Review the available options in Flight. Your plan stays unchanged until you choose.")
         case .refused?:
             ("Review conflict", "Opens Flight. They aren’t added.")
         case .unchanged?:
@@ -311,7 +311,7 @@ private struct BoardingTerms: View {
             if case .conflict(let why) = outlook {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true)
-                    Text("Conflict · \(why) They aren’t added. Flight shows what it can do.")
+                    Text("Conflict · \(why) Review your options in Flight.")
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.system(size: 13, weight: .medium))
