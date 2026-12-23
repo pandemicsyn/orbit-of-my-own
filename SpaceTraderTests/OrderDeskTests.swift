@@ -22,6 +22,8 @@ private final class SavedCareer: GameSaveRepository, @unchecked Sendable {
 private let ceres = StationID(rawValue: "station.ceres-mining-one")
 private let vesta = StationID(rawValue: "station.vesta-quiet-works")
 private let water = CommodityID(rawValue: "commodity.water")
+/// The order log's length, `CaptainOrders.historyLimit`.
+private let orderLog = 48
 
 /// What a test plate recorded.
 @MainActor @Observable
@@ -47,15 +49,20 @@ private struct CancelAsking: View {
     }
 }
 
-/// `CancelAsking` in a key window, with real key presses.
+/// `CancelAsking`, or any view, in a key window, with real key presses.
 @MainActor
 private struct AskingWindow {
     let window: NSWindow
     let host: NSHostingView<AnyView>
 
     init(store: GameStore, answers: Answers) {
-        host = NSHostingView(rootView: AnyView(CancelAsking(store: store, answers: answers).environment(\.colorScheme, .dark)))
-        window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1_140, height: 780), styleMask: [.titled],
+        self.init(CancelAsking(store: store, answers: answers), size: CGSize(width: 1_140, height: 780))
+    }
+
+    /// Any view, here the desk itself, at `size`.
+    init(_ view: some View, size: CGSize) {
+        host = NSHostingView(rootView: AnyView(view.environment(\.colorScheme, .dark)))
+        window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled],
                           backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
@@ -389,6 +396,63 @@ struct OrderDeskTests {
         store.state.orders.entries.filter { $0.reason == .setAside }.count
     }
 
+    /// Price alerts rotate a held route's stop out before the captain
+    /// decides. Its totals stand under the plain heading, the held card
+    /// stays, and setting it aside still acts on exactly that stop.
+    @Test func aHeldRouteRotatedOutBeforeReviewKeepsItsTotalsAndItsStop() throws {
+        let store = try career()
+        try approveCoolant(store, held: true)
+        try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(3))).wasAccepted)
+        let stop = try #require(store.state.orders.latest)
+        let figures = try #require(OrderFigures.last(store.state.orders))
+        #expect(stop.kind == .stopped && store.state.orders.account?.closed == stop.id)
+
+        try rotate(store)
+        let held = try #require(store.stoppedPlan(), "Still held for review")
+        let orders = store.state.orders
+        #expect(orders.revision == held.run && orders.lastRun?.closed == stop.id)
+        #expect(OrderFigures.last(orders) == figures && LastOrderFigures.resolve(orders) == .totals(figures))
+        #expect(OrderFigures.lastSpan(orders) == nil, "Its approval and stop rotated out")
+        let shown = deskIdentifiers(store)
+        #expect(shown.contains("orders.last.rotated") && shown.contains("orders.totals") && shown.contains("orders.stopped"), "\(shown)")
+        #expect(!shown.contains("orders.last.title") && !shown.contains("orders.cancel"), "\(shown)")
+
+        let request = SetAsideRequest(held.run, orders)
+        #expect(request.stop == stop.id && request.isCurrent(in: store.state))
+        #expect(OrderDecisions.setAside(request, in: store) == nil && setAsides(store) == 1)
+        #expect(store.state.orders.revision == nil && store.state.orders.account == orders.account)
+        #expect(OrderFigures.last(store.state.orders) == figures)
+        #expect(OrderHeadline.title(try #require(store.state.orders.latest)) == "Held route set aside")
+    }
+
+    /// Price alerts rotate the stop, then the set-aside, out of the log.
+    /// The set-aside route's totals stand unchanged; once its dates are
+    /// gone, so is its duration.
+    @Test func aSetAsideRouteKeepsItsTotalsOnceAlertsRotateTheLog() throws {
+        let store = try career()
+        try approveCoolant(store, held: true)
+        try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(3))).wasAccepted)
+        let held = try #require(store.stoppedPlan())
+        #expect(OrderDecisions.setAside(SetAsideRequest(held.run, store.state.orders), in: store) == nil)
+        let figures = try #require(OrderFigures.last(store.state.orders))
+        #expect(OrderFigures.lastSpan(store.state.orders) != nil)
+
+        try rotate(store, count: orderLog - 1)
+        let aside = store.state.orders
+        #expect(aside.entries.last?.reason == .setAside && aside.entries.dropLast().allSatisfy { $0.kind == .price })
+        #expect(OrderFigures.last(aside) == figures && LastOrderFigures.resolve(aside) == .totals(figures))
+        #expect(OrderFigures.lastSpan(aside) == nil, "Its approval and stop rotated out")
+        #expect(deskIdentifiers(store).contains("orders.last.title"), "The set-aside is still the latest news")
+
+        try rotate(store, count: 1)
+        let gone = store.state.orders
+        #expect(gone.entries.allSatisfy { $0.kind == .price } && gone.revision == nil)
+        #expect(OrderFigures.last(gone) == figures && LastOrderFigures.resolve(gone) == .totals(figures))
+        #expect(OrderFigures.lastSpan(gone) == nil)
+        let shown = deskIdentifiers(store)
+        #expect(shown.contains("orders.last.rotated") && shown.contains("orders.totals") && !shown.contains("orders.setAside"), "\(shown)")
+    }
+
     // MARK: What each order reports
 
     /// Standing orders never sell cargo the captain loaded: sell the
@@ -545,6 +609,99 @@ struct OrderDeskTests {
         #expect(report.net == summary.net && report.cashChange == summary.cashChange && report.legs == summary.arrived)
         #expect(counted.totals.landings < summary.arrived, "The partial count covers fewer flights than the whole line")
         #expect(counted.totals.cashChange != summary.cashChange || counted.totals.landings != summary.arrived)
+
+        // Price alerts rotate every order entry out: the whole summary,
+        // which keeps its own end, still stands, not the partial count.
+        try rotate(legacy)
+        let rotated = legacy.state.orders
+        #expect(rotated.lastReport == nil && rotated.standing == summary)
+        #expect(OrderFigures.last(rotated) == counted, "Still the partial count, labelled so")
+        #expect(LastOrderFigures.resolve(rotated) == .report(report, standing: summary))
+        #expect(OrderFigures.lastSpan(rotated) == nil, "A partial count is never timed as the run")
+        let shown = deskIdentifiers(legacy)
+        #expect(shown.contains("orders.last.rotated") && !shown.contains("orders.totals"), "The whole summary, not the partial panel: \(shown)")
+    }
+
+    /// Price alerts that fire at once, enough to fill the 48-entry log.
+    /// Each clears its watch, so the captain sets it again.
+    private func rotate(_ store: GameStore, count: Int = orderLog) throws {
+        let alert = PriceWatch(station: ceres, item: water, side: .buy, target: 1_000_000)
+        for _ in 0..<count { try #require(store.send(.watch(alert)).wasAccepted) }
+        try #require(count < orderLog || store.state.orders.entries.allSatisfy { $0.kind == .price })
+    }
+
+    /// The desk's identifiers, read as an assistive client would. It opens
+    /// on the log only while order news is unread.
+    private func deskIdentifiers(_ store: GameStore) -> [String] {
+        let desk = AskingWindow(OrderDesk(store: store, request: .desk, close: {}), size: CGSize(width: 1_440, height: 1_800))
+        defer { desk.window.close() }
+        desk.settle()
+        return desk.identifiers()
+    }
+
+    /// The reported loss: price alerts rotated every order entry out of the
+    /// log, and the last line's totals vanished from Orders. They stay,
+    /// with the line's known duration, under a plain heading that claims no
+    /// date, outcome or running orders, and survive a save. A later buy
+    /// shows only its own figures: the old line's summary, still kept,
+    /// never times it.
+    @Test func theLastTotalsStayOnceAlertsRotateTheLog() throws {
+        let store = try career()
+        let ship = try ship(store)
+        try clearHold(store)
+        try #require(store.send(.schedule(.standing(line(trips: 1)), ship: ship)).wasAccepted)
+        try resume(store)
+        try land(store)
+        let figures = try #require(OrderFigures.last(store.state.orders))
+        let span = try #require(OrderFigures.lastSpan(store.state.orders))
+        #expect(figures.fromApproval && figures.totals.landings == 1)
+        let before = deskIdentifiers(store)
+        #expect(before.contains("orders.last.title") && before.contains("standing.again"), "\(before)")
+
+        try rotate(store)
+        let orders = store.state.orders
+        #expect(orders.lastReport == nil && orders.lastRun?.totals == figures.totals)
+        #expect(OrderFigures.last(orders) == figures && LastOrderFigures.resolve(orders) == .totals(figures))
+        #expect(OrderFigures.lastSpan(orders) == span, "The line's own summary still times it")
+        // Saved before the desk reads the news, so it opens on the log again.
+        let saved = try JSONDecoder().decode(SaveEnvelope.self, from: JSONEncoder().encode(
+            SaveEnvelope(savedAtUnixSeconds: 0, state: store.state, catalog: store.catalog)))
+        let shown = deskIdentifiers(store)
+        #expect(shown.contains("orders.last.rotated") && shown.contains("orders.totals") && shown.contains("orders.totals.net"), "\(shown)")
+        #expect(!shown.contains("orders.last.title") && !shown.contains("standing.again") && !shown.contains("orders.cancel"), "\(shown)")
+
+        let reloaded = try career(repository: SavedCareer(saved))
+        #expect(reloaded.state.orders == orders)
+        #expect(OrderFigures.last(reloaded.state.orders) == figures && OrderFigures.lastSpan(reloaded.state.orders) == span)
+        let restored = deskIdentifiers(reloaded)
+        #expect(restored.contains("orders.last.rotated") && restored.contains("orders.totals"), "\(restored)")
+
+        // A limit buy at Vesta: its own approval, asked and cancelled by
+        // that identity, and only its own figures once it fills.
+        try #require(reloaded.send(.setPaused(true)).wasAccepted)
+        let now = reloaded.state.currentTime
+        let buy = LimitOrder(station: try #require(reloaded.state.player.currentStation),
+                             buy: PurchaseLimit(item: water, quantity: 1, unitCeiling: 999_999),
+                             maximumSpend: 999_999, through: now.addingDays(5))
+        try #require(reloaded.send(.schedule(.purchase(buy), ship: ship)).wasAccepted)
+        let approval = try #require(reloaded.state.orders.latest)
+        let asked = try #require(CancelOrdersRequest(reloaded.state, reloaded.catalog))
+        #expect(approval.kind == .approved && asked.approval == approval.id && asked.soFar?.isZero == true)
+        #expect(OrderFigures.last(reloaded.state.orders) == nil, "Running orders show no last figures")
+        try resume(reloaded)
+        if reloaded.state.orders.active != nil {
+            try #require(reloaded.send(.advanceTime(to: now.addingDays(1))).wasAccepted)
+        }
+        #expect(!asked.isCurrent(in: reloaded.state) && OrderDecisions.cancel(asked, in: reloaded) != nil, "The filled buy is not cancelled")
+        let filled = try #require(OrderFigures.last(reloaded.state.orders))
+        #expect(filled.totals.spent > 0 && filled.totals.landings == 0 && filled != figures)
+
+        try rotate(reloaded)
+        let after = reloaded.state.orders
+        #expect(after.standing?.end != nil && after.standing?.end?.id != after.account?.closed, "The old line's summary is kept, not the last orders")
+        #expect(OrderFigures.last(after) == filled && LastOrderFigures.resolve(after) == .totals(filled))
+        #expect(OrderFigures.lastSpan(after) == nil, "No date is left for the buy, and the old line's never stands in")
+        #expect(deskIdentifiers(reloaded).contains("orders.last.rotated"))
     }
 
     /// Counts read in the singular for one flight or leg.

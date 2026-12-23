@@ -347,8 +347,12 @@ struct OrderFigures: Equatable {
         if let run = orders.lastRun { return OrderFigures(totals: run.totals, fromApproval: true) }
         guard let account = orders.account, let closed = account.closed else { return nil }
         let news = orders.entries.filter { $0.kind != .price }
-        guard let latest = news.first else { return nil }
-        let setAside = latest.reason == .setAside && news.dropFirst().first?.id == closed
+        // Price alerts rotated every order entry out. As in `lastRun`, the
+        // closed account is still the last orders'; here, a partial count.
+        guard let latest = news.first else { return OrderFigures(totals: account.totals, fromApproval: account.fromApproval) }
+        // Only these orders' own held route is set aside after them, so
+        // once their stop rotated out the set-aside still follows it.
+        let setAside = latest.reason == .setAside && (news.dropFirst().first.map { $0.id == closed } ?? (latest.id > closed))
         let partial = !account.fromApproval && latest.id == closed
         return setAside || partial ? OrderFigures(totals: account.totals, fromApproval: account.fromApproval) : nil
     }
@@ -363,12 +367,14 @@ struct OrderFigures: Equatable {
 
     /// How long the last orders ran, counted from approval: the engine's
     /// report, except that a held route set aside later ends when it
-    /// stopped, not after the captain's review. Nil for a partial count.
+    /// stopped, not after the captain's review. Once the log rotated, only
+    /// a standing line's own summary still times it. Nil for a partial
+    /// count, and when nothing kept says when the orders ran.
     static func lastSpan(_ orders: CaptainOrders) -> Int64? {
         guard let figures = last(orders), figures.fromApproval,
               let account = orders.account, let closed = account.closed else { return nil }
-        if orders.lastRun != nil { return orders.lastReport?.duration }
         let standing = orders.standing.flatMap { $0.end?.id == closed ? $0 : nil }
+        if orders.lastRun != nil { return orders.lastReport?.duration ?? standing?.endReport?.duration }
         guard let start = orders.entries.first(where: { $0.id == account.opened })?.date ?? standing?.started,
               let end = orders.entries.first(where: { $0.id == closed })?.date ?? standing?.end?.date else { return nil }
         return end.elapsedSeconds - start.elapsedSeconds
@@ -397,6 +403,13 @@ enum LastOrderFigures: Equatable {
         if let figures, figures.fromApproval { return .totals(figures) }
         if let report = orders.lastReport {
             let standing = orders.standing.flatMap { $0.end?.id == report.last.id ? $0 : nil }
+            return .report(report, standing: standing)
+        }
+        // The log rotated past a line an update found running. Its own
+        // summary is whole and keeps its end, so it still stands in when
+        // that end closed these orders; a route's report is not kept.
+        if figures != nil, let closed = orders.account?.closed, let standing = orders.standing,
+           standing.end?.id == closed, let report = standing.endReport {
             return .report(report, standing: standing)
         }
         return figures.map(LastOrderFigures.partial) ?? .none

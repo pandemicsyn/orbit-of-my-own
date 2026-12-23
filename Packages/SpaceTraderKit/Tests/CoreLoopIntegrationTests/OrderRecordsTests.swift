@@ -418,6 +418,69 @@ struct OrderRecordsTests {
         }
     }
 
+    // MARK: Totals behind price alerts
+
+    /// The reported loss: price alerts rotate every order entry out of the
+    /// 48-entry log. The last line's totals still stand, through more
+    /// alerts and a save; the log's report goes with its entries, and the
+    /// line's own summary keeps its end. A new approval counts on its own,
+    /// and the old totals never return as its figures.
+    @Test func priceAlertsThatRotateEveryOrderEntryOutKeepTheLastTotals() throws {
+        let start = try ownName()
+        var state = start.state
+        let catalog = start.catalog
+        var line = playtestLine()
+        line.stopAtCash = nil
+        line.trips = 1
+        _ = try apply(.schedule(.standing(line), ship: start.ship), to: &state, catalog: catalog)
+        _ = try apply(.advanceTime(to: #require(state.activeJourney).arrivesAt), to: &state, catalog: catalog)
+        let account = try #require(state.orders.lastRun)
+        let report = try #require(state.orders.lastReport)
+        #expect(state.orders.active == nil && account.closed == state.orders.latest?.id)
+        #expect(account.totals.departures == 1 && account.totals.landings == 1 && account.totals.settled == 1)
+        #expect(state.orders.standing?.endReport == report, "While its end is the news, the two reports agree")
+
+        // An alert that fires at once fills one entry and clears its
+        // watch, so the captain can set it again.
+        let alert = PriceWatch(station: ceres, item: water, side: .buy, target: 1_000_000)
+        func alerts(_ count: Int) throws {
+            for _ in 0..<count { _ = try apply(.watch(alert), to: &state, catalog: catalog) }
+        }
+        try alerts(CaptainOrders.historyLimit - 1)
+        #expect(state.orders.entries.last?.id == account.closed && state.orders.lastRun == account)
+        try alerts(1)
+        #expect(state.orders.entries.count == CaptainOrders.historyLimit)
+        #expect(state.orders.entries.allSatisfy { $0.kind == .price }, "No order news is left")
+        #expect(state.orders.lastRun == account, "The account outlives the log")
+        #expect(state.orders.lastReport == nil, "The log's report goes with its entries")
+        #expect(state.orders.standing?.endReport == report, "The line's own summary keeps its end")
+        try alerts(30)
+        #expect(state.orders.lastRun == account && state.orders.watches.isEmpty)
+        let reloaded = try reconcile(state, catalog: catalog, after: 0).state
+        try reloaded.checkOrders(catalog: catalog)
+        #expect(reloaded.orders == state.orders && reloaded.orders.lastRun == account)
+
+        // A new line from Vesta: its own account from its own approval,
+        // never the old totals. Cancelled unflown, it alone is the last run.
+        state = reloaded
+        _ = try apply(.setPaused(true), to: &state, catalog: catalog)
+        let back = StandingOrders(home: vesta, otherPort: ceres, work: .mixed, trips: 1, maximumSpend: 1_812,
+                                  cashReserve: 483, fuelReserve: 2, minimumNet: 50)
+        _ = try apply(.schedule(.standing(back), ship: start.ship), to: &state, catalog: catalog)
+        let approval = try #require(state.orders.latest)
+        let fresh = try #require(state.orders.lastRun)
+        #expect(approval.kind == .approved && fresh.opened == approval.id && fresh.closed == nil)
+        #expect(fresh.totals.isZero && fresh != account)
+        _ = try apply(.cancelOrders, to: &state, catalog: catalog)
+        let cancelled = try #require(state.orders.latest)
+        #expect(state.orders.lastRun?.closed == cancelled.id && state.orders.standing?.end == cancelled)
+        try alerts(CaptainOrders.historyLimit)
+        #expect(state.orders.entries.allSatisfy { $0.kind == .price })
+        let last = try #require(state.orders.lastRun)
+        #expect(last.opened == approval.id && last.closed == cancelled.id && last.totals.isZero)
+        #expect(state.orders.standing?.terms == back && state.orders.standing?.endReport?.last == cancelled)
+    }
+
     // MARK: Ends of orders
 
     /// Cancelled in flight: the departure counts, the landing settles the
