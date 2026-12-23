@@ -39,10 +39,20 @@ final class AgentLink {
         let title: String
     }
 
+    /// An app-only witness of one permission grant: equal only while the
+    /// same grant stands. It is never encoded, sent, saved or shown.
+    struct Session: Equatable, Sendable, CustomStringConvertible, CustomReflectable {
+        private let id = UUID()
+        fileprivate init() {}
+        var description: String { "AgentLink.Session" }
+        var customMirror: Mirror { Mirror(self, children: [:]) }
+    }
+
     private(set) var access = AgentAccess.off
     private(set) var proposal: Proposal?
     private(set) var checking = false
-    private var generation = UUID()
+    private var generation = Session()
+    var session: Session { generation }
     private struct Baseline: Sendable {
         let id: String
         let state: GameState
@@ -53,7 +63,7 @@ final class AgentLink {
     @ObservationIgnored private var cancelWork: (() -> Void)?
 
     func revoke() {
-        generation = UUID()
+        generation = Session()
         cancelWork?()
         cancelWork = nil
         checking = false

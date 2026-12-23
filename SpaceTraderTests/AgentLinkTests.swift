@@ -185,6 +185,46 @@ struct AgentLinkTests {
         #expect(link.access == .off && link.proposal == nil && store.state.ongoingMaster == nil)
     }
 
+    /// The same level granted again in another window is a new grant: the
+    /// old plate can't close it. Nothing changes, and a fresh plate can.
+    @Test func stoppingNeverClosesAGrantOpenedAfterThePlate() async throws {
+        let (store, _) = try wireSeries(.observer)
+        let link = store.agentLink
+        defer { link.revoke() }
+        let shown = WireDeskQuestion.stop(try #require(store.state.ongoingMaster), store: store)
+        let address = path
+        try link.change(to: .off, store: store, path: address)
+        try link.change(to: .observer, store: store, path: address)
+        let fresh = link.session
+        let before = store.state
+        #expect(WireDeskDecision.answer(shown, store: store)
+                == "Agent access was granted again since you opened this. Nothing changed. Ask again to review the current terms.")
+        #expect(store.state == before && link.access == .observer && link.session == fresh && link.proposal == nil,
+                "Credits, agreement and the new grant stay as they were")
+        #expect(WireDeskDecision.dialog(shown, store: store) { _ in }.identifier == "wire.desk.stale")
+        let current = WireDeskQuestion.stop(try #require(store.state.ongoingMaster), store: store)
+        #expect(WireDeskDecision.answer(current, store: store) == nil)
+        #expect(link.access == .off && store.state.ongoingMaster == nil)
+    }
+
+    /// With access off the plate closes no grant, so a quiet reset or a
+    /// session that opened and closed again doesn't stale it.
+    @Test func aStopShownWithAccessOffSurvivesAQuietReset() throws {
+        var scenario = GameContent.newCareer
+        scenario.initialState = try SpaceTraderTests().firstWire(in: scenario).state
+        let store = GameStore(scenario: scenario, repository: log, clock: wall)
+        let link = store.agentLink
+        defer { link.revoke() }
+        try store.commitCommission { try $0.authorizeMaster(WireMandate(), catalog: $1) }
+        let shown = WireDeskQuestion.stop(try #require(store.state.ongoingMaster), store: store)
+        link.revoke()
+        try link.change(to: .observer, store: store, path: path)
+        try link.change(to: .off, store: store, path: path)
+        #expect(shown.change(in: link) == nil)
+        #expect(WireDeskDecision.answer(shown, store: store) == nil)
+        #expect(store.state.ongoingMaster == nil && link.access == .off)
+    }
+
     /// A stop that can't be saved leaves the agreement, funds and the
     /// agents' access and proposal exactly as they were.
     @Test func anUnsavedStopLeavesAccessAlone() async throws {

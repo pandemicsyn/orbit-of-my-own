@@ -354,12 +354,13 @@ enum WireDeskQuestion: Equatable {
     }
 
     /// The agreement as shown (its number, bookings and refund), the sealed
-    /// issue that stays booked, and the access and proposal stopping closes.
+    /// issue that stays booked, and the grant and proposal stopping closes.
     struct Stop: Equatable {
         let agreement: WireAgreement
         let queued: String?
         let history: History
         let access: AgentAccess
+        let session: AgentLink.Session
         let proposal: AgentLink.Proposal?
     }
 
@@ -387,7 +388,8 @@ enum WireDeskQuestion: Equatable {
 
     @MainActor static func stop(_ grant: WireAgreement, store: GameStore) -> Self {
         .stopSeries(Stop(agreement: grant, queued: store.state.queuedEpisode?.id, history: History(store.state),
-                         access: store.agentLink.access, proposal: store.agentLink.proposal))
+                         access: store.agentLink.access, session: store.agentLink.session,
+                         proposal: store.agentLink.proposal))
     }
 
     static func withdraw(_ issue: WireEpisode, in state: GameState) -> Self {
@@ -431,6 +433,12 @@ enum WireDeskQuestion: Equatable {
     @MainActor func change(in link: AgentLink) -> Change? {
         guard case .stopSeries(let ask) = self else { return nil }
         if link.access != ask.access { return Change(headline: "Agent access changed since you opened this", review: true) }
+        // The same level granted again is a new grant this plate never saw.
+        // With access off there is no grant to close, so a quiet reset
+        // leaves the plate standing.
+        if ask.access != .off, link.session != ask.session {
+            return Change(headline: "Agent access was granted again since you opened this", review: true)
+        }
         if link.proposal != ask.proposal {
             return Change(headline: ask.proposal == nil ? "A pack arrived for your review since you opened this"
                               : "The pack awaiting your review changed since you opened this", review: true)
