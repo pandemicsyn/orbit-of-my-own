@@ -260,7 +260,8 @@ struct OrderFigures: Equatable {
     /// The last orders' totals, only when the latest order news ended
     /// them: a later order, even one with no account, is never mixed in.
     /// Setting their held route aside afterwards is still the same orders;
-    /// it moves no money and is not counted, so their totals stand.
+    /// it moves no money and is not counted, so their totals stand. (The
+    /// engine's `lastRun` is stricter and is nil after a set-aside.)
     static func last(_ orders: CaptainOrders) -> OrderFigures? {
         guard orders.active == nil, let account = orders.account, let closed = account.closed else { return nil }
         let news = orders.entries.filter { $0.kind != .price }
@@ -268,6 +269,16 @@ struct OrderFigures: Equatable {
         let ended = latest.id == closed
             || (latest.reason == .setAside && news.dropFirst().first?.id == closed)
         return ended ? OrderFigures(totals: account.totals, fromApproval: account.fromApproval) : nil
+    }
+
+    /// How long the last orders ran, approval to the entry that ended them,
+    /// never counting a later wait before their held route was set aside.
+    /// Nil once either entry has left the log.
+    static func lastSpan(_ orders: CaptainOrders) -> Int64? {
+        guard last(orders) != nil, let account = orders.account, let closed = account.closed,
+              let start = orders.entries.first(where: { $0.id == account.opened }),
+              let end = orders.entries.first(where: { $0.id == closed }) else { return nil }
+        return end.date.elapsedSeconds - start.date.elapsedSeconds
     }
 
     /// Standing orders show the engine's totals only when they count from

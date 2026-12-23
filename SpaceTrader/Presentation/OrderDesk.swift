@@ -373,7 +373,7 @@ struct OrderDesk: View {
                     case .totals(let figures):
                         let totals = figures.totals
                         if totals.departures > 0 || totals.landings > 0 {
-                            let duration = state.orders.lastReport.map { " · " + GameTimeText.interval($0.duration) } ?? ""
+                            let duration = OrderFigures.lastSpan(state.orders).map { " · " + GameTimeText.interval($0) } ?? ""
                             AccountLine("Legs flown", "\(totals.landings)" + duration)
                         }
                         OrderTotalsPanel(figures: figures)

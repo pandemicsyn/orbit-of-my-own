@@ -182,6 +182,9 @@ struct OrderDeskTests {
         #expect(dialog.cancel.id == "orders.setAside.keep" && dialog.cancel.title == "Keep it for review")
         #expect(dialog.reading == "0 of 1 leg flown")
 
+        // The captain reviews it for two days before setting it aside.
+        let stoppedAt = try #require(store.state.orders.entries.first { $0.kind == .stopped }).date
+        try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(2))).wasAccepted)
         #expect(store.send(.setAsideHeldRoute(held.run)).wasAccepted)
         #expect(!store.send(.setAsideHeldRoute(held.run)).wasAccepted, "A repeated press is refused")
         let asides = store.state.orders.entries.filter { $0.reason == .setAside }
@@ -192,6 +195,9 @@ struct OrderDeskTests {
         let figures = try #require(OrderFigures.last(store.state.orders), "The set-aside route keeps its totals")
         #expect(figures.fromApproval && figures.totals.departures == 0)
         #expect(LastOrderFigures.resolve(store.state.orders) == .totals(figures))
+        let approvedAt = try #require(store.state.orders.entries.first { $0.kind == .approved }).date
+        #expect(OrderFigures.lastSpan(store.state.orders) == stoppedAt.elapsedSeconds - approvedAt.elapsedSeconds,
+                "The run ends when it stopped, not when it was set aside")
     }
 
     // MARK: What each order reports
