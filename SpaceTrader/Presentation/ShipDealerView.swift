@@ -130,17 +130,10 @@ struct ShipDealerView: View {
         HStack(spacing: 6) {
             InstrumentLabel("\(harbor.models.count) models", tone: PortPalette.secondaryInk)
             Spacer(minLength: 0)
-            Menu {
-                Picker("Catalog order", selection: $order) {
-                    ForEach(CatalogOrder.allCases, id: \.self) { Text($0.rawValue) }
-                }
-            } label: {
-                Label(order.rawValue, systemImage: "arrow.up.arrow.down")
-                    .font(.callout.weight(.semibold))
-                    .frame(minHeight: 43)
+            ConsoleMenu("Catalog order", value: order.rawValue, icon: "arrow.up.arrow.down") {
+                ConsoleMenuChoices(title: "Catalog order", choices: CatalogOrder.allCases, selection: $order) { $0.rawValue }
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .tint(PortPalette.brass)
+            .fixedSize()
             .accessibilityIdentifier("dealer.sort")
             .consoleHelp("Reorder the catalog to compare ships.")
         }
@@ -256,8 +249,7 @@ private struct ShipyardProgress: View {
                 Text("\(complete) / \(required) paid trips")
                     .font(.system(size: 13, weight: .bold, design: .monospaced))
             }
-            ProgressView(value: Double(complete), total: Double(required))
-                .tint(PortPalette.brass).accessibilityHidden(true)
+            ResourceGauge(value: complete, capacity: required, color: PortPalette.brass)
             Text("Deliver a job, sell cargo you hauled or finish a Belt run. Each trip counts once toward new and used ships.")
                 .font(.caption).foregroundStyle(PortPalette.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
@@ -285,11 +277,7 @@ private struct DealerSheet: View {
     private var split: Bool { listing != nil || harbor.height < 980 || harbor.narrow }
     private var name: String { listing?.ship.displayName ?? model.displayName }
     private var stock: ShipState { model.stockShip(id: ShipID(rawValue: "dealer.stock"), serial: 0) }
-    private struct Review {
-        let terms: ShipPurchase
-        let details: String
-    }
-    @State private var confirmation: Review?
+    @State private var confirmation: ShipPurchaseDecision.Review?
     private var catalog: GameCatalog { harbor.catalog }
     private var now: GameTime { harbor.state.currentTime }
     private var status: ShipAvailability { model.availability(at: now) }
@@ -414,16 +402,13 @@ private struct DealerSheet: View {
                 }
             }
         }
-        .alert("Take command of \(name)?", isPresented: Binding(
-            get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
-        ), presenting: confirmation) { review in
-            let terms = review.terms
-            Button(terms.payment < 0 ? "Exchange & receive \((-terms.payment).credits)" : "Pay \(terms.payment.credits)") {
-                if harbor.send(.purchase(terms)) { harbor.leave(.market) }
+        .gameDialog(item: $confirmation) { review in
+            ShipPurchaseDecision.dialog(review, harbor: harbor, model: model,
+                                        current: local && harbor.state.orders.active == nil ? quote : nil) {
+                // The terms the captain read, never a newer quote: the
+                // dealer refuses them if anything has moved.
+                if harbor.send(.purchase(review.terms)) { harbor.leave(.market) }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: { review in
-            Text(review.details)
         }
     }
 
@@ -533,7 +518,7 @@ private struct DealerSheet: View {
                             color: quote.affordable ? PortPalette.good : PortPalette.warning)
             }
             Button {
-                confirmation = Review(terms: quote, details: confirmationText(quote))
+                confirmation = ShipPurchaseDecision.review(quote, harbor: harbor, active: active)
             } label: {
                 HStack {
                     if quote.paidTripsRemaining > 0 {
@@ -558,49 +543,121 @@ private struct DealerSheet: View {
         }
     }
 
-    private func confirmationText(_ terms: ShipPurchase) -> String {
-        var lines = ["\(terms.ship.displayName) · \(terms.price.credits) with \(terms.ship.fuel) fuel included."]
+}
+
+/// Buying a ship, with or without a trade-in: the ship in its berth, what
+/// changes hands, the payment and the wallet after. Paying is never the
+/// Return key, and the dealer checks the captured terms again before it
+/// charges.
+@MainActor
+enum ShipPurchaseDecision {
+    struct Review: Equatable {
+        let terms: ShipPurchase
+        let rows: [DecisionLedger.Row]
+    }
+
+    /// Worked out once, when the captain asks to review: the sample run
+    /// prices a load in a preview of the exchange.
+    static func review(_ terms: ShipPurchase, harbor: Harbor, active: ShipState?) -> Review {
+        typealias Row = DecisionLedger.Row
+        let catalog = harbor.catalog
+        var rows: [Row] = []
         if let sale = terms.listing {
-            lines.append("\(sale.ship.registration) · \(sale.ship.condition)% condition. Overhaul and fuel top-up are separate.")
+            rows.append(Row(label: "Ship", value: terms.ship.displayName,
+                            detail: "\(sale.ship.registration) · \(sale.ship.condition)% condition. Overhaul and fuel top-up are separate."))
+        } else {
+            rows.append(Row(label: "Ship", value: terms.ship.displayName,
+                            detail: catalog.hulls[terms.ship.hull].map { "New \($0.displayName)" }))
         }
+        rows.append(Row(label: "Price", value: terms.price.credits, detail: "With \(terms.ship.fuel) fuel included."))
         if let old = active {
             if terms.tradeIn != nil {
-                lines.append("Trade \(old.displayName) and its remaining fuel for \(terms.allowance.credits).")
+                var notes = ["Its remaining fuel goes with it."]
                 if terms.equipmentCredit > 0 {
-                    lines.append("Includes \(terms.equipmentCredit.credits) for \(ShipPlanFit(old).equipmentNames). The parts stay on \(old.displayName).")
+                    notes.append("Includes \(terms.equipmentCredit.credits) for \(ShipPlanFit(old).equipmentNames). The parts stay on \(old.displayName).")
                 } else if let hull = catalog.hulls[old.hull], old.fuel > hull.tank {
-                    lines.append("The dealer drains \(old.fuel - hull.tank) excess fuel when removing the tanks.")
+                    notes.append("The dealer drains \(old.fuel - hull.tank) excess fuel when removing the tanks.")
                 }
-                if let part = terms.storedSystem { lines.append("\(part.spec.name) goes into storage at \(harbor.location).") }
-                if let fitting = terms.stored { lines.append("\(fitting.title) goes into storage at \(harbor.location).") }
+                rows.append(Row(label: "Trade-in", value: "\(old.displayName) · \(terms.allowance.credits)",
+                                detail: notes.joined(separator: " "), tone: .gain))
+                let stored = [terms.storedSystem?.spec.name, terms.stored?.title].compactMap { $0 }
+                if !stored.isEmpty {
+                    rows.append(Row(label: "To locker", value: stored.joined(separator: ", "), detail: "Stored at \(harbor.location)."))
+                }
             } else {
-                lines.append("\(old.displayName) stays at \(harbor.location) with its cargo and fuel.")
+                rows.append(Row(label: "Keeps", value: old.displayName, detail: "Stays at \(harbor.location) with its cargo and fuel."))
             }
         }
-        lines.append("Balance after purchase · \(terms.balance.credits).")
+        rows.append(terms.payment < 0
+                    ? Row(label: "Payment", value: "You receive \((-terms.payment).credits)", tone: .gain, id: "dealer.payment")
+                    : Row(label: "Payment", value: terms.payment.credits, tone: .total, id: "dealer.payment"))
+        if let outlook = outlook(terms, harbor: harbor) { rows.append(outlook) }
+        return Review(terms: terms, rows: rows)
+    }
 
-        // Price a load the buyer can actually afford in the new ship. The
-        // full-capacity trial may exceed the wallet left after the exchange.
+    /// Price a load the buyer can actually afford in the new ship. The
+    /// full-capacity trial may exceed the wallet left after the exchange.
+    private static func outlook(_ terms: ShipPurchase, harbor: Harbor) -> DecisionLedger.Row? {
+        let catalog = harbor.catalog
         let sale = harbor.store.preview(.purchase(terms))
-        if sale.result.wasAccepted {
-            let desk = FreightDesk(state: sale.state, catalog: catalog, planner: harbor.store.transferPlanner)
-            let sample = desk.onward(using: desk.jobs, mixed: false).shortlist().map(\.plan).first(where: { $0.forecast.net > 0 })
-            if let plan = sample, let cabin = plan.cabin {
-                let route = catalog.portName(plan.destination)
-                let when = plan.waitSeconds > 0 ? "Next shift" : "Now"
-                lines.append("\nCabin to \(route) · \(when) · \(cabin.seatLabel), \(cabin.baggageLabel). Estimated net \(plan.forecast.net.netText) after fuel · \(plan.forecast.ratePerDay.rateText).")
-            } else if let plan = sample, let order = plan.purchases.first {
-                let item = catalog.good(order.commodity)
-                let fuel = plan.forecast.quote.fuelRequired
-                let route = catalog.portName(plan.destination)
-                let extra = plan.forecast.topUpCost
-                let topUp = extra > 0 ? " including a \(extra.credits) top-up" : " from the included tank"
-                lines.append("\nSample run to \(route) · \(order.quantity) × \(item) for \(plan.cost.credits), \(fuel) fuel\(topUp). Estimated net \(plan.forecast.net.netText) · \(plan.forecast.ratePerDay.rateText).")
-            } else {
-                lines.append("\nNo profitable load found for this balance. Consider keeping more cash for cargo.")
-            }
+        guard sale.result.wasAccepted else { return nil }
+        let desk = FreightDesk(state: sale.state, catalog: catalog, planner: harbor.store.transferPlanner)
+        let sample = desk.onward(using: desk.jobs, mixed: false).shortlist().map(\.plan).first(where: { $0.forecast.net > 0 })
+        if let plan = sample, let cabin = plan.cabin {
+            let route = catalog.portName(plan.destination)
+            let when = plan.waitSeconds > 0 ? "Next shift" : "Now"
+            return .init(label: "First run", value: "Cabin to \(route) · \(when)",
+                         detail: "\(cabin.seatLabel), \(cabin.baggageLabel). Estimated net \(plan.forecast.net.netText) after fuel · \(plan.forecast.ratePerDay.rateText).")
+        } else if let plan = sample, let order = plan.purchases.first {
+            let item = catalog.good(order.commodity)
+            let fuel = plan.forecast.quote.fuelRequired
+            let route = catalog.portName(plan.destination)
+            let extra = plan.forecast.topUpCost
+            let topUp = extra > 0 ? " including a \(extra.credits) top-up" : " from the included tank"
+            return .init(label: "First run", value: "Sample run to \(route)",
+                         detail: "\(order.quantity) × \(item) for \(plan.cost.credits), \(fuel) fuel\(topUp). Estimated net \(plan.forecast.net.netText) · \(plan.forecast.ratePerDay.rateText).")
         }
-        return lines.joined(separator: "\n")
+        return .init(label: "First run", value: "No profitable load found",
+                     detail: "Not for this balance. Consider keeping more cash for cargo.")
+    }
+
+    /// `current` is what the dealer would quote now, or nil when it would
+    /// not sell. When it no longer matches, the key is off.
+    static func dialog(_ review: Review, harbor: Harbor, model: ShipHullDefinition, current: ShipPurchase?,
+                       perform: @escaping @MainActor () -> Void) -> GameDialog {
+        let terms = review.terms
+        let changed = current != terms
+        let name = terms.ship.displayName
+        let trading = terms.tradeIn.flatMap { harbor.player.ownedShips[$0] }
+        let pay = terms.payment < 0 ? "Exchange & receive \((-terms.payment).credits)" : "Pay \(terms.payment.credits)"
+        let message = trading.map { "Hand over the \($0.displayName) and take command of the \(name) at \(harbor.location)." }
+            ?? "The \(name) joins your fleet at \(harbor.location) and you take command."
+        var rows = review.rows
+        rows.append(DecisionLedger.wallet(harbor.player.credits, after: harbor.player.credits - terms.payment))
+        let help = changed ? "The dealer’s terms changed. Cancel to review the new price."
+            : !terms.canPurchase ? "This purchase isn’t available yet."
+            : terms.payment < 0 ? "Complete the exchange and receive \((-terms.payment).credits)."
+            : "Charge \(terms.payment.credits) and take command of the \(name)."
+        return GameDialog("Take command of \(name)?",
+                          department: (terms.listing == nil ? "Shipyard · " : "Used ships · ") + harbor.location,
+                          reading: terms.ship.registration, message: message, width: 620,
+                          identifier: "dealer.confirmation",
+                          actions: [GameDialogAction(pay, id: "dealer.confirm", role: .destructive,
+                                                     isEnabled: !changed && terms.canPurchase, help: help, perform: perform)],
+                          cancel: GameDialogCancel("Cancel", id: "dealer.cancel"))
+            .hero {
+                BerthDecisionHero(station: harbor.catalog.stations[terms.station],
+                                  finish: ShipFinish(model, ship: terms.ship),
+                                  caption: "\(harbor.catalog.portName(terms.station))  /  \(model.displayName)")
+            }
+            .details {
+                VStack(alignment: .leading, spacing: 12) {
+                    if changed {
+                        DecisionWarning(text: "The dealer’s terms changed while you were reviewing. Nothing was charged. Cancel to see the new price.")
+                    }
+                    DecisionLedger(rows: rows)
+                }
+            }
     }
 }
 
@@ -650,7 +707,8 @@ private struct FlightTrialView: View {
             }
             SectionLabel(hull.passengerSeats > 1 ? "Cargo check" : "Route check", detail: "From \(catalog.portName(dealer))")
             if let destination, let item {
-                HStack(spacing: 8) {
+                // Side by side when both fit; stacked in a narrow pane.
+                let menus = Group {
                     choice("To", catalog.portName(destination)) {
                         ForEach(ports, id: \.self) { id in
                             Button(catalog.portName(id)) { target = id }
@@ -662,6 +720,10 @@ private struct FlightTrialView: View {
                                 .disabled(!catalog.hasStorage(for: good.id, in: hull.bay))
                         }
                     }
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { menus }
+                    VStack(spacing: 8) { menus }
                 }
                 Selector(choices: hull.burns, selection: $burn) { $0.rawValue.capitalized }
                 if let trial = harbor.state.dealerTrial(
@@ -692,22 +754,8 @@ private struct FlightTrialView: View {
         }
     }
 
-    private func choice<Items: View>(_ label: String, _ name: String, @ViewBuilder items: () -> Items) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            InstrumentLabel(label)
-            Menu(content: items) {
-                HStack {
-                    Text(name).font(.callout.bold()).foregroundStyle(PortPalette.ink)
-                }
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .accessibilityLabel(label + " " + name)
-            .menuStyle(.borderlessButton)
-        }
-        .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 48)
-        .background(PortPalette.deepSteel, in: ClippedPlate(cut: 4))
+    private func choice<Items: View>(_ label: String, _ name: String, @ViewBuilder items: @escaping () -> Items) -> some View {
+        ConsoleMenu(label, value: name, showsTitle: true, content: items)
     }
 
     private func route(_ name: String, _ flight: TransferQuote) -> some View {

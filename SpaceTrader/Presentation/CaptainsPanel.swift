@@ -32,7 +32,7 @@ struct CaptainsPanel: View {
     let close: () -> Void
     @State private var listing: CaptainFiles.Listing?
     @State private var failure: String?
-    @State private var deletion: CaptainSummary?
+    @State private var deletion: CaptainDeletion?
     @State private var refresh = 0
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -88,16 +88,13 @@ struct CaptainsPanel: View {
             Color.black.opacity(0.72).ignoresSafeArea().onTapGesture(perform: close)
         }
         .accessibilityAction(.escape, close)
-        .alert("Delete \(deletion?.license.name ?? "captain")?", isPresented: Binding(
-            get: { deletion != nil }, set: { if !$0 { deletion = nil } }
-        ), presenting: deletion) { captain in
-            Button("Cancel", role: .cancel) {}
-            Button("Delete Captain", role: .destructive) {
-                perform { try library.delete(captain) }
+        .gameDialog(item: $deletion) { request in
+            CaptainDeletion.dialog(request, library: library,
+                                   listed: listing?.captains.contains { $0.id == request.captain.id } ?? false) {
+                // The save the captain read about. The library refuses it
+                // if that slot now holds a different career.
+                perform { try library.delete(request.captain) }
             }
-        } message: { captain in
-            let action = captain.isCurrent ? " You’ll return to the license office." : ""
-            Text("\(captain.license.callsign) · \(captain.license.origin.title) · \(captain.location) · \(GameTimeText.day(captain.time))\n\nThis permanently deletes this captain’s ships, orders and entire universe from this device.\(action) This can’t be undone.")
         }
         .task(id: [refresh, library.rosterRevision]) {
             failure = nil
@@ -229,7 +226,7 @@ struct CaptainsPanel: View {
     }
 
     private func deleteButton(_ captain: CaptainSummary) -> some View {
-        Button(role: .destructive) { deletion = captain } label: {
+        Button(role: .destructive) { deletion = CaptainDeletion(captain: captain) } label: {
             Image(systemName: "trash")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(PortPalette.warning)
@@ -245,6 +242,74 @@ struct CaptainsPanel: View {
     private func perform(_ change: () throws -> Void) {
         do { try change() }
         catch { failure = error.localizedDescription }
+    }
+}
+
+/// A deletion the captain asked for, pinned to the save it was asked
+/// about. Each request is its own question, even for the same captain.
+struct CaptainDeletion: Equatable {
+    let captain: CaptainSummary
+    private let asked = UUID()
+
+    init(captain: CaptainSummary) { self.captain = captain }
+
+    static func == (a: Self, b: Self) -> Bool { a.asked == b.asked }
+
+    /// Whether the captain this plate describes is still the one the
+    /// registry holds in that slot: the active career for the current
+    /// captain, a listed save for any other.
+    @MainActor func stands(in library: CaptainLibrary, listed: Bool) -> Bool {
+        if captain.isCurrent {
+            return library.current == captain.id && captain.matches(library.store.state)
+        }
+        return library.current != captain.id && listed
+    }
+
+    /// Delete with the captain's portrait and record in view. Delete is
+    /// never the Return key and never focused first; Cancel costs nothing.
+    @MainActor static func dialog(_ request: Self, library: CaptainLibrary, listed: Bool,
+                                  perform: @escaping @MainActor () -> Void) -> GameDialog {
+        let captain = request.captain
+        let license = captain.license
+        let stands = request.stands(in: library, listed: listed)
+        let action = captain.isCurrent ? " You’ll return to the license office." : ""
+        var career = [captain.ship ?? "On foot", captain.location]
+        if captain.hasOrders { career.append("Orders active") }
+        let saved = captain.savedAt.map {
+            Date(timeIntervalSince1970: TimeInterval($0)).formatted(date: .abbreviated, time: .shortened)
+        }
+        let rows: [DecisionLedger.Row] = [
+            .init(label: "License", value: "\(license.callsign) · \(license.origin.title)"),
+            .init(label: "Career", value: career.joined(separator: " · "),
+                  detail: captain.paused ? "Paused" : nil),
+            .init(label: "Date", value: GameTimeText.day(captain.time)),
+            .init(label: "Wallet", value: captain.credits.credits),
+            .init(label: "Saved", value: saved ?? "Playing now", id: "captains.deletion.saved"),
+        ]
+        return GameDialog("Delete \(license.name)?", department: "Ceres Registry · Local saves",
+                          reading: license.callsign,
+                          message: "This permanently deletes this captain’s ships, orders and entire universe from this device.\(action) This can’t be undone.",
+                          width: 580, identifier: "captains.deletion",
+                          actions: [GameDialogAction("Delete Captain", id: "captains.deletion.confirm", role: .destructive,
+                                                     isEnabled: stands,
+                                                     help: stands ? "Permanently delete \(license.callsign) from this device."
+                                                        : "This save changed. Cancel and choose the captain again.",
+                                                     perform: perform)],
+                          cancel: GameDialogCancel("Cancel", id: "captains.deletion.cancel"))
+            .emblem {
+                CaptainPhoto(portrait: license.portrait, side: 84)
+                    .overlay { Rectangle().strokeBorder(PortPalette.warning.opacity(0.7)) }
+                    .accessibilityHidden(true)
+            }
+            .details {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !stands {
+                        DecisionWarning(text: "This save changed while you were reviewing. Nothing was deleted. Cancel and choose the captain again.",
+                                        id: "captains.deletion.changed")
+                    }
+                    DecisionLedger(rows: rows)
+                }
+            }
     }
 }
 

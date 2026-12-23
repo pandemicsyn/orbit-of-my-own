@@ -626,4 +626,51 @@ extension CaptainLibraryTests {
         #expect(library.store === game && game.canSave && game.isClockRunning)
         #expect(library.rosterRevision == 0)
     }
+
+    /// The deletion plate keeps to the save it was asked about: a switch,
+    /// a new run or another window's change turns its key off, and Cancel
+    /// leaves every file and the running career alone.
+    @Test func theDeletionPlateFollowsTheExactCaptainAcrossSwitches() throws {
+        defer { cleanup() }
+        let library = open()
+        let first = try sign(library)
+        try library.newCaptain()
+        let second = try sign(library)
+        let running = library.store
+        let inactive = try #require(try library.files.list(excluding: second).captains.first)
+        #expect(inactive.id == first)
+        let current = CaptainDeletion(captain: try active(library))
+        let saved = CaptainDeletion(captain: inactive)
+        #expect(current != CaptainDeletion(captain: try active(library)), "Each request is its own question")
+
+        var deleted = 0
+        let plate = CaptainDeletion.dialog(saved, library: library, listed: true) { deleted += 1 }
+        #expect(plate.title == "Delete Rita Flynn?" && plate.reading == "FINCH")
+        #expect(plate.identifier == "captains.deletion" && plate.cancel.id == "captains.deletion.cancel")
+        #expect(plate.actions.map(\.id) == ["captains.deletion.confirm"])
+        #expect(plate.actions.map(\.role) == [.destructive], "Delete is never the Return key")
+        #expect(plate.actions[0].isEnabled && plate.message?.contains("can’t be undone") == true)
+        #expect(CaptainDeletion.dialog(current, library: library, listed: true) {}.message?.contains("license office") == true)
+        plate.cancel.perform()
+        #expect(try deleted == 0 && library.files.load(first) != nil && library.store === running)
+        #expect(!CaptainDeletion.dialog(saved, library: library, listed: false) {}.actions[0].isEnabled,
+                "A save that left the list can't be deleted from an old plate")
+
+        // Switch to the first captain: the old plates now describe the
+        // wrong careers, and the library refuses them as well.
+        try library.resume(first)
+        #expect(!saved.stands(in: library, listed: true), "The saved captain is now the running one")
+        #expect(!current.stands(in: library, listed: true), "The former current captain is now a save")
+        #expect(throws: ContentError.self) { try library.delete(saved.captain) }
+        #expect(throws: ContentError.self) { try library.delete(current.captain) }
+        #expect(try library.files.load(first) != nil && library.files.load(second) != nil)
+
+        // A new, unsigned run has no current captain to delete.
+        let now = CaptainDeletion(captain: try active(library))
+        #expect(now.stands(in: library, listed: false))
+        try library.newCaptain()
+        #expect(!now.stands(in: library, listed: true))
+        #expect(throws: ContentError.self) { try library.delete(now.captain) }
+        #expect(library.rosterRevision == 0)
+    }
 }

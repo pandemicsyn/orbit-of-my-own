@@ -51,7 +51,9 @@ struct LoadComparison: View {
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionLabel("Loaded route", detail: "From \(catalog.portName(origin))")
-                    HStack(spacing: 7) {
+                    // Side by side when the three fit the pane; stacked in a
+                    // narrow pane or at large text.
+                    let menus = Group {
                         choice("To", catalog.portName(destination)) {
                             ForEach(ports, id: \.self) { id in Button(catalog.portName(id)) { route.target = id } }
                         }
@@ -65,6 +67,10 @@ struct LoadComparison: View {
                         choice("Burn", profile.rawValue.capitalized) {
                             ForEach(burns, id: \.self) { mode in Button(mode.rawValue.capitalized) { route.burn = mode } }
                         }
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 7) { menus }
+                        VStack(spacing: 7) { menus }
                     }
                     if let original, let proposed {
                         readings(original, proposed)
@@ -149,21 +155,9 @@ struct LoadComparison: View {
                                catalog: catalog, planner: harbor.store.transferPlanner, searchForWindow: false)
     }
 
-    private func choice<Items: View>(_ label: String, _ name: String, @ViewBuilder items: () -> Items) -> some View {
-        Menu(content: items) {
-            VStack(alignment: .leading, spacing: 3) {
-                InstrumentLabel(label)
-                HStack(spacing: 4) {
-                    Text(name).font(.callout.bold()).foregroundStyle(PortPalette.ink)
-                }.lineLimit(1).minimumScaleFactor(0.66)
-            }
-            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading).contentShape(Rectangle())
-        }
-        .accessibilityLabel(label + " " + name)
-        .menuStyle(.borderlessButton)
-        .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 48)
-        .background(PortPalette.deepSteel, in: ClippedPlate(cut: 4))
-        .overlay { ClippedPlate(cut: 4).stroke(PortPalette.seam) }
+    /// A console face for the native route menus: label above, choice below.
+    private func choice<Items: View>(_ label: String, _ name: String, @ViewBuilder items: @escaping () -> Items) -> some View {
+        ConsoleMenu(label, value: name, showsTitle: true, content: items)
     }
 
     @ViewBuilder private func readings(_ a: DealerTrial, _ b: DealerTrial) -> some View {

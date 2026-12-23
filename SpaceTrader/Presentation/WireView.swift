@@ -226,6 +226,9 @@ struct WireView: View {
                 channel = .works
                 showingLibrary = false
             })
+            // Ship plans open from a design review in here. Preferences
+            // don't cross a native sheet, so the sheet hosts its own.
+            .gameDialogHost()
         }
         .selectionSound(selected)
         .sensoryFeedback(.selection, trigger: selected)
