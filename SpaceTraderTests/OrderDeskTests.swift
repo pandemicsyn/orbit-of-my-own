@@ -187,6 +187,11 @@ struct OrderDeskTests {
         let asides = store.state.orders.entries.filter { $0.reason == .setAside }
         #expect(asides.count == 1)
         #expect(OrderHeadline.title(try #require(store.state.orders.latest)) == "Held route set aside")
+
+        // Setting it aside moves no money: the route's own totals still stand.
+        let figures = try #require(OrderFigures.last(store.state.orders), "The set-aside route keeps its totals")
+        #expect(figures.fromApproval && figures.totals.departures == 0)
+        #expect(LastOrderFigures.resolve(store.state.orders) == .totals(figures))
     }
 
     // MARK: What each order reports
@@ -206,18 +211,30 @@ struct OrderDeskTests {
                        maximumSpend: 1_800, cashReserve: 250, fuelReserve: 2, minimumNet: 35, waitDays: 180, service: true)
     }
 
-    /// A standing flight and then a limit buy. The standing totals count
-    /// service once; the later buy's totals never mix in the earlier line,
-    /// whose summary outlives it.
-    @Test func eachOrderReportsItsOwnMoneyAndServiceOnce() throws {
-        let store = try career()
+    /// The same career with the boarded hull worn below the service mark,
+    /// so a standing line pays for service before it departs.
+    private func worn(_ store: GameStore) throws -> GameStore {
+        var state = store.state
         let ship = try ship(store)
-        try clearHold(store)
+        state.player.ownedShips[ship]?.condition = ShipWear.reserve - 6
+        return try career(repository: SavedCareer(SaveEnvelope(savedAtUnixSeconds: 0, state: state, catalog: store.catalog)))
+    }
+
+    /// A standing flight on a worn hull and then a limit buy. The standing
+    /// totals count service once; the later buy's totals never mix in the
+    /// earlier line, whose summary outlives it.
+    @Test func eachOrderReportsItsOwnMoneyAndServiceOnce() throws {
+        let fresh = try career()
+        try clearHold(fresh)
+        let store = try worn(fresh)
+        let ship = try ship(store)
+        try #require((store.state.player.boardedShip?.condition ?? 100) < ShipWear.reserve)
         _ = try store.transferPlanner.standingPreview(line(trips: 1), from: store.state, catalog: store.catalog)
         try #require(store.send(.schedule(.standing(line(trips: 1)), ship: ship)).wasAccepted)
         try resume(store)
         let running = try #require(OrderFigures.current(store.state.orders))
         #expect(running.fromApproval && running.totals.departures == 1 && running.totals.settled == 0)
+        #expect(running.totals.service > 0, "The worn hull was serviced before departure")
         #expect(OrderTotalsText.note(running.totals).contains("One departure isn’t settled yet"))
         try land(store)
 
@@ -226,7 +243,9 @@ struct OrderDeskTests {
         let totals = figures.totals
         let summary = try #require(orders.standing)
         #expect(figures.fromApproval && totals.landings == 1 && totals.settled == 1)
+        #expect(totals.service > 0)
         #expect(totals.net == summary.net && totals.service == summary.serviceCost, "Service is deducted once")
+        #expect(OrderTotalsText.brief(totals).contains("after service"))
         #expect(totals.net == totals.realizedNet - totals.service)
         #expect(totals.cashChange == totals.received - totals.spent - totals.service)
         #expect(OrderHeadline.title(try #require(orders.latest)) == "Standing orders complete")

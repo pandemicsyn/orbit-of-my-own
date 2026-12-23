@@ -217,10 +217,11 @@ struct DecisionRows: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             ForEach(rows) { row in
-                GridRow {
-                    InstrumentLabel(row.label).gridColumnAlignment(.leading)
+                // One element per row, so VoiceOver reads label and text together.
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    InstrumentLabel(row.label).frame(width: 96, alignment: .leading)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         if row.tone == .warning {
                             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11, weight: .bold))
@@ -258,10 +259,15 @@ struct OrderFigures: Equatable {
 
     /// The last orders' totals, only when the latest order news ended
     /// them: a later order, even one with no account, is never mixed in.
+    /// Setting their held route aside afterwards is still the same orders;
+    /// it moves no money and is not counted, so their totals stand.
     static func last(_ orders: CaptainOrders) -> OrderFigures? {
-        guard orders.active == nil, let account = orders.account, let closed = account.closed,
-              orders.entries.first(where: { $0.kind != .price })?.id == closed else { return nil }
-        return OrderFigures(totals: account.totals, fromApproval: account.fromApproval)
+        guard orders.active == nil, let account = orders.account, let closed = account.closed else { return nil }
+        let news = orders.entries.filter { $0.kind != .price }
+        guard let latest = news.first else { return nil }
+        let ended = latest.id == closed
+            || (latest.reason == .setAside && news.dropFirst().first?.id == closed)
+        return ended ? OrderFigures(totals: account.totals, fromApproval: account.fromApproval) : nil
     }
 
     /// Standing orders show the engine's totals only when they count from
@@ -301,7 +307,7 @@ enum OrderTotalsText {
     /// the net after service.
     static func brief(_ totals: OrderTotals) -> String {
         var parts = ["Cash \(totals.cashChange.netText)"]
-        if totals.settled > 0 { parts.append("net \(totals.net.netText) after service") }
+        if totals.settled > 0 { parts.append("net \(totals.net.netText)" + (totals.service != 0 ? " after service" : "")) }
         if totals.departures > 0 { parts.append(totals.departures == 1 ? "1 departure" : "\(totals.departures) departures") }
         return parts.joined(separator: " · ")
     }

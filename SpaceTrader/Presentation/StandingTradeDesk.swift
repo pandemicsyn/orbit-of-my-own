@@ -68,7 +68,7 @@ struct StandingStatus: View {
             }
             AccountLine("Base pace", line.pace.detail)
             if let cash = line.stopAtCash { AccountLine("Pause at", cash.credits) }
-            AccountLine("Stop after", "\(line.waitDays) days without work")
+            AccountLine("Stop after", "\(OrderTotalsText.count(line.waitDays, "day")) without work")
         }
     }
 }
