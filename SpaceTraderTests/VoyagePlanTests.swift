@@ -2990,19 +2990,20 @@ extension VoyagePlanTests {
     }
 
     /// A stop held or flagged on its own limits keeps a projection, but it
-    /// won't fly as quoted, so nothing reads as paid there: the rail, the
-    /// Cabin and the Flight details follow the engine's own flies rule.
+    /// won't fly as quoted, so the shared readings the rail, the Cabin and
+    /// the Flight details use price nothing there, as the engine's flies rule.
     @Test func aStopHeldOnItsLimitsShowsNoPay() throws {
         let store = try career()
         let review = try limitedStop(store)
         let key = review.draft.stops[0].key
-        _ = store.editVoyage(from: review.draft) { try $0.update(key) { $0.maximumSpend = 1 } }
+        try #require(store.editVoyage(from: review.draft) { try $0.update(key) { $0.maximumSpend = 1 } }.wasAccepted)
         let held = try #require(store.voyageReview())
         let stop = try #require(held.quote.stops.first)
         let leg = try #require(store.forecasts.firstLeg(of: held.draft.itinerary))
-        try #require(!stop.onlySaleFloorFails && (stop.issue != nil || stop.waitsOnLimits || stop.projection == nil),
+        try #require(stop.projection != nil && !stop.onlySaleFloorFails && (stop.issue != nil || stop.waitsOnLimits),
                      "a 1 cr cap holds or flags the stop: \(String(describing: stop.issue)) waits \(stop.waitsOnLimits)")
-        #expect(!StopCopy.priced(stop) && !leg.flies)
+        #expect(!StopCopy.priced(stop))
+        #expect(!leg.flies)
         let landing = StopCopy.Landing(at: try #require(leg.arrival ?? stop.arrival), quoted: true)
         #expect(StopCopy.quotedFares(leg, landing: landing) == nil)
     }
