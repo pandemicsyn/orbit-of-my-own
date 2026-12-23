@@ -284,7 +284,7 @@ struct StopWorkMenu: View {
     let review: VoyageReview
     let index: Int
     /// The plan the question described, and the plan confirming saves.
-    @State private var changing: (shown: VoyageDraft, next: VoyageDraft, names: [String])?
+    @State private var changing: StopWorkChange?
     @State private var notice: String?
 
     private var draft: VoyageDraft { review.draft }
@@ -315,14 +315,8 @@ struct StopWorkMenu: View {
             }
             EditRefusal(text: notice)
         }
-        .confirmationDialog("Change this stop?", isPresented: Binding(
-            get: { changing != nil }, set: { if !$0 { changing = nil } }
-        ), titleVisibility: .visible, presenting: changing) { item in
-            Button("Add it and make these changes", role: .destructive) { save(item.next, over: item.shown) }
-                .accessibilityIdentifier("\(id).work.replace")
-            Button("Keep the plan as it is", role: .cancel) {}
-        } message: { item in
-            Text(item.names.joined(separator: " ") + " Other stops keep their work.")
+        .gameDialog(item: $changing) { item in
+            item.dialog(catalog) { notice = item.apply(store) }
         }
     }
 
@@ -362,7 +356,9 @@ struct StopWorkMenu: View {
         do {
             let departs = review.quote.stops[safe: index]?.leg?.departure
             let names = try next.assign(plan, to: key, catalog, docked: docked, departs: departs, asOf: found?.asOf,
-                                        held: found?.held, hull: found?.hull) + draft.backupsLost(in: next, catalog).map { "Drops \($0)." }
+                                        held: found?.held, hull: found?.hull)
+            // The stop’s own jobs and party are named by `assign` ("Replaces …").
+            let lost = VoyageChoiceText.losses(draft, to: next.itinerary, catalog, sparing: draft.stops[safe: index]).all
             // A longer wait can move a window or latest-departure rule:
             // the edited plan's own quote says when the party's leg leaves.
             if let cabin = plan.cabin, next.stops[safe: index]?.waitSeconds != draft.stops[safe: index]?.waitSeconds,
@@ -371,7 +367,10 @@ struct StopWorkMenu: View {
                 notice = "\(names) must board by \(GameTimeText.stamp(cabin.closesAt)). With this wait and the stop’s departure rule the ship leaves \(catalog.portName(draft.itinerary.ports[index])) at \(GameTimeText.stamp(leaves)): a missed shift. Nothing changed."
                 return
             }
-            if names.isEmpty { save(next, over: draft) } else { changing = (draft, next, names) }
+            if names.isEmpty && lost.isEmpty { save(next, over: draft) } else {
+                changing = StopWorkChange(index: index, shown: draft, next: next, names: names, drops: lost, plan: plan,
+                                          witness: PlanWitness(store))
+            }
         } catch {
             notice = (error as? CommandRejection)?.message ?? "This work can’t join the stop."
         }
@@ -381,6 +380,70 @@ struct StopWorkMenu: View {
     /// showed. Another window's edit since then refuses it.
     private func save(_ next: VoyageDraft, over shown: VoyageDraft) {
         notice = store.editVoyage(from: shown) { $0 = next }.refusal
+    }
+}
+
+/// Work picked for a later stop that changes the stop: what it adds,
+/// every change it makes and the plan it was worked out from.
+struct StopWorkChange: Equatable {
+    let id = UUID()
+    /// The stop's place on the route when asked.
+    let index: Int
+    let shown: VoyageDraft
+    let next: VoyageDraft
+    /// Each change, in the stop editor's own words.
+    let names: [String]
+    /// Planned work on other stops and backup loads the change gives up.
+    let drops: [String]
+    let plan: LoadPlan
+    let witness: PlanWitness
+
+    static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+
+    /// Save exactly the change named, only onto the plan it was worked out
+    /// from, for the same captain, hull, berth and signed freight.
+    @MainActor func apply(_ store: GameStore) -> String? {
+        if let why = witness.refusal(store) { return why }
+        return store.editVoyage(from: shown) { $0 = next }.refusal
+    }
+
+    /// The work picked, in a line.
+    static func subject(_ plan: LoadPlan, _ catalog: GameCatalog) -> String {
+        if let cabin = plan.cabin {
+            return "\(cabin.partyLabel) · \(seatCount(cabin.seats)) → \(catalog.portName(plan.destination)) · \(cabin.fare.credits) fare"
+        }
+        if let offer = plan.offer {
+            return "\(offer.lane.name) · \(offer.quantity) × \(catalog.good(offer.commodity).lowercased()) → \(catalog.portName(offer.destination))"
+        }
+        return "Spot load · " + plan.purchases.map { "\($0.quantity) × \(catalog.good($0.commodity).lowercased())" }.joined(separator: ", ")
+            + " → \(catalog.portName(plan.destination))"
+    }
+
+    @MainActor
+    func dialog(_ catalog: GameCatalog, confirm: @escaping @MainActor () -> Void) -> GameDialog {
+        let id = "plan.stop.\(index + 1)"
+        let from = catalog.portName(shown.itinerary.ports[index])
+        let now = RouteSketch(shown.itinerary, from: shown.origin)
+        let after = RouteSketch(next.itinerary, from: next.origin, against: shown.itinerary)
+        return GameDialog("Change this stop?", department: "Stop \(index + 1) · work from \(from)",
+                          reading: "Plan · signs at departure", width: 620, identifier: "\(id).work.plate",
+                          actions: [GameDialogAction("Add it and make these changes", id: "\(id).work.replace", role: .destructive,
+                                                     help: "Plans \(VoyageChoiceText.route(after, catalog)). Nothing signs until the leg leaves \(from).") {
+                              confirm()
+                          }],
+                          cancel: GameDialogCancel("Keep the plan as it is", id: "\(id).work.keep"))
+            .emblem { PlanSubject(request: PlannerIntent(plan), target: plan.destination, catalog: catalog) }
+            .details {
+                VStack(alignment: .leading, spacing: 10) {
+                    PlateField("Work") { Text(Self.subject(plan, catalog)).foregroundStyle(PortPalette.ink) }
+                    RouteCard(title: "Now · keep the plan as it is", subtitle: "Current itinerary", route: now,
+                              against: nil, role: nil, catalog: catalog)
+                    RouteCard(title: "Add it and make these changes", subtitle: nil, route: after, against: now, role: .destructive,
+                              catalog: catalog, drops: drops, changes: names)
+                    if drops.isEmpty { PlateLine(.keeps, "Other stops keep their work.") }
+                    PlateLine(.stays, "Cargo aboard and signed freight stay as they are.")
+                }
+            }
     }
 }
 

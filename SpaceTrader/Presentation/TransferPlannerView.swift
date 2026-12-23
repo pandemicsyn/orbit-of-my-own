@@ -28,11 +28,11 @@ struct TransferPlannerView: View {
     /// captain plans it: a cleared plan stays cleared.
     @State private var suggested: PlannerIntent?
     /// A chart pick that would leave signed work or planned stops behind.
-    @State private var detour: FlightDetour?
+    @State private var detour: DetourQuestion?
     /// Add back, held for confirmation when it would cost a backup load.
-    @State private var addBack: (from: VoyageDraft, next: VoyageDraft, message: String)?
+    @State private var addBack: AddOwedBack?
     /// Signed freight the captain asked to give up, awaiting confirmation.
-    @State private var releasing: Consignment?
+    @State private var releasing: SignedRelease?
 
     // Everything the captain chose lives in the saved plan. Only the frozen
     // preview, the unsaved suggestion and the last result belong here.
@@ -158,7 +158,7 @@ struct TransferPlannerView: View {
         console()
         preview = nil
         if let draft, here, let found = FlightDetour(to: station, from: draft, state: store.state, catalog: store.catalog) {
-            detour = found
+            detour = DetourQuestion(detour: found, witness: PlanWitness(store))
             return
         }
         plan(PlannerIntent(destination: station, burn: burnProfile), shown: shown)
@@ -177,9 +177,10 @@ struct TransferPlannerView: View {
     /// Replace the plan the detour was shown for with the picked port
     /// alone, exactly as the confirmation named it. A newer plan, from
     /// another window or a landing, is never replaced.
-    private func planOnly(_ detour: FlightDetour) {
+    private func planOnly(_ question: DetourQuestion) {
+        let detour = question.detour
         self.detour = nil
-        guard isShown(PlanShown(ship: detour.plan.ship, draft: detour.plan)) else { return }
+        guard holds(question.witness), isShown(PlanShown(ship: detour.plan.ship, draft: detour.plan)) else { return }
         guard let only = detour.only else {
             report(.rejected(CommandRejection(reason: .invalidState, message: "This plan can’t be replaced here.")))
             return
@@ -189,10 +190,21 @@ struct TransferPlannerView: View {
 
     /// Fly to the picked port first, then on to every later stop and to
     /// each port still owed signed freight. Saved at the revision shown.
-    private func takeDetour(_ detour: FlightDetour) {
+    private func takeDetour(_ question: DetourQuestion) {
+        let detour = question.detour
         self.detour = nil
-        guard isShown(PlanShown(ship: detour.plan.ship, draft: detour.plan)), let next = detour.detour else { return }
+        guard holds(question.witness), isShown(PlanShown(ship: detour.plan.ship, draft: detour.plan)),
+              let next = detour.detour else { return }
         report(store.saveVoyage(next))
+    }
+
+    /// Whether the captain, hull, berth and signed freight a confirmation
+    /// was shown against still hold. If not, nothing changes and the view
+    /// says why.
+    private func holds(_ witness: PlanWitness) -> Bool {
+        guard let why = witness.refusal(store) else { return true }
+        report(.rejected(CommandRejection(reason: .staleQuote, message: why)))
+        return false
     }
 
     /// Add each port owed signed freight back to the end of the plan.
@@ -204,7 +216,16 @@ struct TransferPlannerView: View {
             report(.rejected(error)); return
         } catch { return }
         let lost = FlightDetour.changes(from: draft, to: next, catalog: store.catalog)
-        if lost.isEmpty { report(store.saveVoyage(next)) } else { addBack = (draft, next, lost.joined(separator: "\n")) }
+        if lost.isEmpty { report(store.saveVoyage(next)) } else {
+            addBack = AddOwedBack(from: draft, next: next, catalog: store.catalog, witness: PlanWitness(store))
+        }
+    }
+
+    /// Save the confirmed add-back only onto the plan it was worked out
+    /// from, for the same captain, hull, berth and signed freight.
+    private func confirmAddBack(_ held: AddOwedBack) {
+        guard holds(held.witness), isShown(PlanShown(ship: held.from.ship, draft: held.from)) else { return }
+        report(store.saveVoyage(held.next))
     }
 
     /// Offer, never save, a first route for an empty berth: the open
@@ -264,28 +285,14 @@ struct TransferPlannerView: View {
                 }
             }
         }
-        .confirmationDialog("Add the owed ports back?", isPresented: Binding(
-            get: { addBack != nil }, set: { if !$0 { addBack = nil } }
-        ), titleVisibility: .visible) {
-            Button("Add them back") {
-                if let held = addBack, isShown(PlanShown(ship: held.from.ship, draft: held.from)) { report(store.saveVoyage(held.next)) }
-                addBack = nil
-            }
-            Button("Keep the plan", role: .cancel) { addBack = nil }
-        } message: {
-            Text(addBack?.message ?? "")
+        .gameDialog(item: $addBack) { held in
+            held.dialog(store.catalog) { confirmAddBack(held) }
         }
         // Opening Flight or clearing the plan never writes a plan.
         .onAppear(perform: suggestRoute)
         .onChange(of: draft == nil) { suggestRoute() }
-        .confirmationDialog(detour.map { "Fly to \(store.catalog.portName($0.port)) instead?" } ?? "",
-                            isPresented: Binding(get: { detour != nil }, set: { if !$0 { detour = nil } }),
-                            titleVisibility: .visible, presenting: detour) { detour in
-            if detour.detour != nil { Button(detour.keepLabel) { takeDetour(detour) } }
-            Button(detour.replaceLabel, role: .destructive) { planOnly(detour) }
-            Button("Keep the plan", role: .cancel) { self.detour = nil }
-        } message: { detour in
-            Text(detour.message)
+        .gameDialog(item: $detour) { question in
+            question.dialog(via: { takeDetour(question) }, only: { planOnly(question) })
         }
         .voyageChoice($navigation.choice, store: store)
         .selectionSound(burnProfile)
@@ -458,8 +465,7 @@ struct TransferPlannerView: View {
             plan: { plan($0, shown: shown) },
             addBack: { addOwedBack(shown) },
             release: { lot in
-                let result = store.send(.releaseFreight(lot.id, ship: lot.ship))
-                if !result.wasAccepted { feedback = GameFeedback(result: result, catalog: store.catalog) }
+                if let result = lot.apply(store), !result.wasAccepted { feedback = GameFeedback(result: result, catalog: store.catalog) }
             })
     }
 
@@ -583,5 +589,128 @@ struct TransferPlannerView: View {
         case .exceedsTankCapacity: return "This burn exceeds the tank. Check the next window or try a shorter leg."
         case .invalidRequest: return "The route data is incomplete."
         }
+    }
+}
+
+// MARK: - Flight decisions
+
+/// Adding owed ports back to the end of the plan, held while the captain
+/// reads what it costs: a backup load or another leg's timing.
+struct AddOwedBack: Equatable {
+    let id = UUID()
+    /// The plan on screen when the captain asked.
+    let from: VoyageDraft
+    /// The plan confirming saves.
+    let next: VoyageDraft
+    /// Backup loads the new last stop can't keep, named.
+    let drops: [String]
+    /// Legs whose departure timing changes, in a line each.
+    let retimed: [String]
+    let witness: PlanWitness
+
+    @MainActor init(from: VoyageDraft, next: VoyageDraft, catalog: GameCatalog, witness: PlanWitness) {
+        self.from = from
+        self.next = next
+        drops = from.backupsLost(in: next, catalog)
+        // The same check as `FlightDetour.changes`, kept typed here.
+        retimed = from.stops.compactMap { stop in
+            guard let moved = next.stop(stop.key), moved.departure != stop.departure || moved.waitSeconds != stop.waitSeconds else {
+                return nil
+            }
+            return "The leg to \(catalog.portName(stop.port)) changes its departure timing."
+        }
+        self.witness = witness
+    }
+
+    @MainActor
+    func dialog(_ catalog: GameCatalog, confirm: @escaping @MainActor () -> Void) -> GameDialog {
+        let now = RouteSketch(from.itinerary, from: from.origin)
+        let after = RouteSketch(next.itinerary, from: next.origin, against: from.itinerary)
+        let owed = next.ports.filter { !from.ports.contains($0) }
+        return GameDialog("Add the owed ports back?", department: "Flight · \(catalog.portName(from.origin))",
+                          reading: "Plan edit · signs at departure", width: 620, identifier: "flight.addBack.plate",
+                          actions: [GameDialogAction("Add them back", id: "flight.addBack.confirm",
+                                                     role: drops.isEmpty ? .standard : .destructive,
+                                                     help: "Plans \(VoyageChoiceText.route(after, catalog)). Nothing signs until each leg departs.") {
+                              confirm()
+                          }],
+                          cancel: GameDialogCancel("Keep the plan", id: "flight.addBack.keep"))
+            .emblem { WorldBadge(port: owed.first ?? from.origin, catalog: catalog, size: 56).frame(width: 64, height: 64) }
+            .details {
+                VStack(alignment: .leading, spacing: 10) {
+                    RouteCard(title: "Now · keep the plan", subtitle: "Current itinerary", route: now, against: nil,
+                              role: nil, catalog: catalog)
+                    RouteCard(title: "Add them back", subtitle: nil, route: after, against: now,
+                              role: drops.isEmpty ? .standard : .destructive, catalog: catalog, drops: drops, changes: retimed,
+                              keeps: VoyageChoiceText.keptWork(from, in: next.itinerary, catalog))
+                    PlateLine(.stays, "Signed freight stays signed and is still owed at its port either way.")
+                }
+            }
+    }
+}
+
+/// A chart pick that leaves planned stops or signed freight behind,
+/// frozen as asked: the plan it was worked out from and what it costs.
+struct DetourQuestion: Equatable {
+    let id = UUID()
+    let detour: FlightDetour
+    let witness: PlanWitness
+
+    static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+
+    @MainActor
+    func dialog(via: @escaping @MainActor () -> Void, only: @escaping @MainActor () -> Void) -> GameDialog {
+        let catalog = detour.catalog
+        let plan = detour.plan
+        let name = catalog.portName(detour.port)
+        let now = RouteSketch(plan.itinerary, from: plan.origin)
+        // Flying elsewhere first delays freight owed down the route, so the
+        // detour never answers Return; it warns when it gives work up.
+        let lost = detour.detour.map { VoyageChoiceText.losses(plan, to: $0.itinerary, catalog) } ?? (all: [], notes: [])
+        let viaRole: GameDialogAction.Role = lost.all.isEmpty ? .standard : .destructive
+        var actions: [GameDialogAction] = []
+        if let next = detour.detour {
+            let route = RouteSketch(next.itinerary, from: next.origin, against: plan.itinerary)
+            let drops = lost.all.isEmpty ? "" : " Drops \(lost.all.count == 1 ? "1 item" : "\(lost.all.count) items")."
+            actions.append(GameDialogAction(detour.keepLabel, id: "flight.detour.via", role: viaRole,
+                                            help: "Plans \(VoyageChoiceText.route(route, catalog)).\(drops) Nothing signs until each leg departs.") { via() })
+        }
+        actions.append(GameDialogAction(detour.replaceLabel, id: "flight.detour.only", role: .destructive, isEnabled: detour.only != nil,
+                                        help: detour.only == nil ? "This plan can’t be replaced here."
+                                            : "Replace the plan with one stop at \(name). Signed freight stays aboard and owed.") { only() })
+        return GameDialog("Fly to \(name) instead?", department: "Flight · \(catalog.portName(plan.origin))",
+                          reading: "Plan · signs at departure", width: 820, identifier: "flight.detour",
+                          actions: actions, cancel: GameDialogCancel("Keep the plan", id: "flight.detour.keep"))
+            .emblem { WorldBadge(port: detour.port, catalog: catalog, size: 56).frame(width: 64, height: 64) }
+            .details {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(detour.signed.enumerated()), id: \.offset) { _, owed in
+                        PlateLine(.signed, "Signed for \(catalog.portName(owed.port)) and still owed there: \(OwedText.lots(owed.lots, catalog: catalog)).")
+                    }
+                    RouteCard(title: "Now · keep the plan", subtitle: "Current itinerary", route: now, against: nil,
+                              role: nil, catalog: catalog)
+                    if let next = detour.detour {
+                        RouteCard(title: detour.keepLabel, subtitle: nil,
+                                  route: RouteSketch(next.itinerary, from: next.origin, against: plan.itinerary), against: now,
+                                  role: viaRole, catalog: catalog, drops: lost.all,
+                                  changes: detour.notes.filter { !lost.notes.contains($0) },
+                                  keeps: VoyageChoiceText.keptWork(plan, in: next.itinerary, catalog))
+                    }
+                    if let single = detour.only {
+                        RouteCard(title: detour.replaceLabel, subtitle: nil,
+                                  route: RouteSketch(single.itinerary, from: single.origin, against: plan.itinerary), against: now,
+                                  role: .destructive, catalog: catalog, drops: detour.droppedWork,
+                                  signed: detour.dropped.isEmpty && !detour.signed.isEmpty
+                                    ? ["Planning only \(name) leaves that freight with no stop to deliver it."] : [])
+                    }
+                    if detour.detour == nil {
+                        PlateLine(.unoffered, "Flying to \(name) first, then on, isn’t offered. " + detour.notes.joined(separator: " "))
+                    }
+                    if detour.only == nil {
+                        PlateLine(.unoffered, "Planning only \(name) isn’t offered. This plan can’t be replaced here.")
+                    }
+                    PlateLine(.stays, "Cargo aboard stays aboard, and signed freight stays signed and owed at its port, either way.")
+                }
+            }
     }
 }

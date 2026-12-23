@@ -19,11 +19,12 @@ struct FlightObligations: View {
     let unplanned: Bool
     let suggested: PlannerIntent?
     let burn: BurnProfile
-    /// The signed lot awaiting the captain's confirmation to give it up.
-    @Binding var releasing: Consignment?
+    /// The signed lot awaiting the captain's confirmation to give it up,
+    /// frozen with what it was shown against.
+    @Binding var releasing: SignedRelease?
     let plan: (PlannerIntent) -> Void
     let addBack: () -> Void
-    let release: (Consignment) -> Void
+    let release: (SignedRelease) -> Void
 
     var body: some View {
         // With no plan, delivering what is owed is the one route offered:
@@ -43,7 +44,7 @@ struct FlightObligations: View {
                     // at its berth. Never sold, never paid.
                     if missing.contains(port) || !hasPlan, store.state.orders.active == nil, !store.state.isTravelling {
                         ForEach(lots) { lot in
-                            Button("Release \(lot.offer.lane.name) at berth…") { releasing = lot }
+                            Button("Release \(lot.offer.lane.name) at berth…") { releasing = SignedRelease(lot, store: store) }
                                 .buttonStyle(.console).font(.caption.bold()).foregroundStyle(PortPalette.warning)
                                 .accessibilityIdentifier("flight.release.\(lot.id.rawValue)")
                         }
@@ -70,13 +71,8 @@ struct FlightObligations: View {
             .background(PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 8))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("flight.owed")
-            .confirmationDialog("Release \(releasing?.offer.lane.name ?? "")?", isPresented: Binding(
-                get: { releasing != nil }, set: { if !$0 { releasing = nil } }
-            ), titleVisibility: .visible, presenting: releasing) { lot in
-                Button("Release without payment", role: .destructive) { release(lot) }
-                Button("Keep it signed", role: .cancel) {}
-            } message: { lot in
-                Text("You give up \(lot.offer.lane.name). It pays nothing and can’t be signed again. The \(lot.basis.quantity) × \(store.catalog.good(lot.basis.commodity).lowercased()) stay aboard as your own cargo.")
+            .gameDialog(item: $releasing) { lot in
+                lot.dialog(store.catalog, prefix: "flight", port: lot.witness.port) { release(lot) }
             }
         }
         if unplanned, let suggested, let port = suggested.destination, port != owedPort {

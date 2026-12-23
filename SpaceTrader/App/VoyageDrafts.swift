@@ -106,8 +106,14 @@ extension GameStore {
     }
 
     /// Apply the captain's answer, checked against the live dock first:
-    /// the same ship, port and free cargo, no active orders, the plan at the
-    /// same revision and the job's posted terms unchanged.
+    /// the same ship, port and free cargo, no active orders, the same plan
+    /// at the same revision and the job's posted terms unchanged.
+    ///
+    /// An answer to a question about another plan or hold is never applied
+    /// and never saves anything: the request is read again, without side
+    /// effects, against what is live now. If that needs a choice, the
+    /// captain is asked again; otherwise nothing changes and the refusal
+    /// says so, even when the request would now merge on its own.
     @discardableResult
     func resolveVoyage(_ choice: VoyageChoice, _ option: VoyageChoice.Option) -> Resolution {
         guard option != .keep else { return .done }
@@ -121,8 +127,13 @@ extension GameStore {
             return .refused("\(job.lane.name) changed or closed on the board. Nothing changed. Review the job again.")
         }
         let held = state.player.ownedShips[choice.ship]?.freeCargo ?? [:]
-        guard (state.voyagePlan(for: choice.ship)?.revision ?? 0) == choice.current.revision, held == choice.held else {
-            return proposeVoyage(choice.request).map(Resolution.ask) ?? .done
+        let live = state.voyagePlan(for: choice.ship)
+        // The plan itself, not only its revision: loading an earlier save of
+        // the same career can bring back a revision with another plan.
+        let samePlan = (live?.revision ?? 0) == choice.current.revision
+            && (live?.itinerary ?? VoyageItinerary(origin: choice.current.origin)) == choice.current.itinerary
+        guard samePlan, held == choice.held else {
+            return askedAgain(choice)
         }
         guard case .plan(let itinerary, _)? = choice.outcome(option) else {
             return .refused("That option isn’t available for this plan.")
@@ -131,6 +142,26 @@ extension GameStore {
                                           revision: choice.current.revision))
         if case .rejected(let rejection) = result { return .refused(rejection.message) }
         return .done
+    }
+
+    /// The request read again against the live plan, saving nothing: a
+    /// fresh question when it still needs one, otherwise a refusal.
+    private func askedAgain(_ choice: VoyageChoice) -> Resolution {
+        let changed = "The plan or the hold changed since this question, here or in another window. Nothing changed."
+        guard let proposer = VoyageProposer(state: state, catalog: catalog, planner: transferPlanner) else {
+            return .refused(changed)
+        }
+        let live = voyageDraft
+        switch proposer.propose(choice.request, onto: live) {
+        case .choose(let fresh): return .ask(fresh)
+        case .applied(let itinerary) where itinerary != live?.itinerary:
+            return .refused(changed + " Make the request again to plan it on the plan as it is now.")
+        case .applied:
+            return .refused(changed + " The plan as it is now already has this request.")
+        case .unchanged:
+            // Already planned, or no longer plannable: say neither.
+            return .refused(changed + " Check the request against the plan as it is now.")
+        }
     }
 }
 

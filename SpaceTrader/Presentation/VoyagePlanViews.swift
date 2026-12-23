@@ -30,12 +30,71 @@ struct VoyageStatusTag: View {
 }
 
 /// An edit the captain has to confirm: what it removes and what changes.
-struct PlanEditConfirmation: Identifiable {
+/// It holds the plan it was worked out from as well as the result, so
+/// confirming saves only onto that plan, never onto a newer one.
+struct PlanEditConfirmation: Identifiable, Equatable {
     let id = UUID()
     let title: String
     let action: String
-    let detail: String
+    /// The plan on screen when the edit was asked for.
+    let shown: VoyageDraft
+    /// The plan confirming saves.
     let draft: VoyageDraft
+    /// Work and instructions the edit gives up, named.
+    let removed: [String]
+    /// What it moves or retimes.
+    let notes: [String]
+    /// Work it leaves needing repair; nothing else is removed for it.
+    let breaks: [String]
+    /// Removing or clearing: the key is marked as giving something up
+    /// even when nothing is named.
+    let removes: Bool
+    let witness: PlanWitness
+
+    /// Everything the plate says, in reading order. Kept for tests and
+    /// VoiceOver; the plate draws it as typed lines.
+    var detail: String {
+        var parts: [String] = []
+        if !removed.isEmpty { parts.append("Removes " + removed.joined(separator: "; ") + ".") }
+        parts += notes
+        if !breaks.isEmpty { parts += ["Needs repair after:"] + breaks + ["Other work is not removed."] }
+        parts.append(Self.stays)
+        return parts.joined(separator: " ")
+    }
+
+    static let stays = "Cargo aboard stays aboard and signed freight stays signed."
+
+    /// Save the confirmed plan only onto the plan it was worked out from,
+    /// for the same captain, hull, berth and signed freight. Returns why
+    /// nothing changed, if it didn't.
+    @MainActor func apply(_ store: GameStore) -> String? {
+        if let why = witness.refusal(store) { return why }
+        return store.editVoyage(from: shown) { $0 = draft }.refusal
+    }
+
+    var role: GameDialogAction.Role { removes || !removed.isEmpty ? .destructive : .standard }
+
+    @MainActor
+    func dialog(_ catalog: GameCatalog, confirm: @escaping @MainActor () -> Void) -> GameDialog {
+        let after = RouteSketch(draft.itinerary, from: draft.origin, against: shown.itinerary)
+        return GameDialog(title, department: "Voyage plan · \(catalog.portName(shown.origin))", reading: "Plan edit · signs at departure",
+                          width: 640, identifier: "plan.confirm.plate",
+                          actions: [GameDialogAction(action, id: "plan.confirm", role: role,
+                                                     help: (after.stops.isEmpty ? "Clears the route." : "Plans " + VoyageChoiceText.route(after, catalog) + ".")
+                                                        + " Nothing signs, boards or is bought until each leg departs.") { confirm() }],
+                          cancel: GameDialogCancel("Keep the plan as it is", id: "plan.confirm.cancel"))
+            .emblem { WorldBadge(port: shown.ports.first ?? shown.origin, catalog: catalog, size: 56).frame(width: 64, height: 64) }
+            .details {
+                VStack(alignment: .leading, spacing: 10) {
+                    RouteCard(title: "Now", subtitle: "Current itinerary",
+                              route: RouteSketch(shown.itinerary, from: shown.origin), against: nil, role: nil, catalog: catalog)
+                    RouteCard(title: action, subtitle: nil, route: after, against: RouteSketch(shown.itinerary, from: shown.origin),
+                              role: role, catalog: catalog, drops: removed, changes: notes, signed: breaks.map { "Needs repair after: " + $0 })
+                    if !breaks.isEmpty { PlateLine(.keeps, "Other work is not removed.") }
+                    PlateLine(.stays, Self.stays)
+                }
+            }
+    }
 }
 
 /// The shared itinerary as Flight, Cabin and Orders show it. Every change
@@ -46,6 +105,7 @@ struct VoyagePlanPanel: View {
     let review: VoyageReview
     var compact = false
     @State private var open: Int?
+    /// The edit on the plate, frozen with the plan it was made from.
     @State private var confirming: PlanEditConfirmation?
     @State private var notice: String?
 
@@ -85,16 +145,16 @@ struct VoyagePlanPanel: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("plan.panel")
-        .confirmationDialog(confirming?.title ?? "", isPresented: Binding(
-            get: { confirming != nil }, set: { if !$0 { confirming = nil } }
-        ), titleVisibility: .visible, presenting: confirming) { edit in
-            Button(edit.action, role: .destructive) { save(edit.draft) }
-                .accessibilityIdentifier("plan.confirm")
-            Button("Keep the plan as it is", role: .cancel) {}
-                .accessibilityIdentifier("plan.confirm.cancel")
-        } message: { edit in
-            Text(edit.detail)
+        .gameDialog(item: $confirming) { edit in
+            edit.dialog(catalog) { confirm(edit) }
         }
+    }
+
+    /// Save exactly the confirmed plan, only onto the plan it was worked
+    /// out from, for the same captain, hull and signed freight. Another
+    /// window's edit since then refuses it, and the refusal is shown.
+    private func confirm(_ edit: PlanEditConfirmation) {
+        notice = edit.apply(store)
     }
 
     /// The port the plan leaves from, each stop on the rail in order, and
@@ -153,10 +213,9 @@ struct VoyagePlanPanel: View {
                     if let ready = draft.itinerary.readyAt { names.append("leaving no earlier than \(GameTimeText.stamp(ready))") }
                     names += draft.backupsLost(in: cleared, catalog)
                     confirming = PlanEditConfirmation(
-                        title: "Clear the whole plan?", action: "Clear plan",
-                        detail: (names.isEmpty ? "The route goes. " : "Removes " + names.joined(separator: "; ") + ". ")
-                            + "Cargo aboard stays aboard and signed freight stays signed.",
-                        draft: cleared)
+                        title: "Clear the whole plan?", action: "Clear plan", shown: draft, draft: cleared,
+                        removed: names.isEmpty ? [] : names, notes: names.isEmpty ? ["The route goes."] : [], breaks: [],
+                        removes: true, witness: PlanWitness(store))
                 } label: {
                     Text("Clear").font(.system(size: 13, weight: .semibold)).foregroundStyle(PortPalette.secondaryInk)
                 }
@@ -227,12 +286,8 @@ struct VoyagePlanPanel: View {
             save(next)
             return
         }
-        var parts: [String] = []
-        if !removed.isEmpty { parts.append("Removes " + removed.joined(separator: "; ") + ".") }
-        parts += edit.notes
-        if !added.isEmpty { parts += ["Needs repair after:"] + added + ["Other work is not removed."] }
-        parts.append("Cargo aboard stays aboard and signed freight stays signed.")
-        confirming = PlanEditConfirmation(title: title, action: action, detail: parts.joined(separator: " "), draft: next)
+        confirming = PlanEditConfirmation(title: title, action: action, shown: draft, draft: next, removed: removed,
+                                          notes: edit.notes, breaks: added, removes: always, witness: PlanWitness(store))
     }
 
     /// Saved only onto the plan this panel showed.
@@ -271,12 +326,74 @@ private struct StalePlanNotice: View {
     }
 }
 
+/// Giving up one signed lot at the berth, as the captain was shown it.
+/// Unlike a plan edit this acts at once, so the plate says so.
+struct SignedRelease: Equatable {
+    let id = UUID()
+    let lot: Consignment
+    let witness: PlanWitness
+
+    @MainActor init(_ lot: Consignment, store: GameStore) {
+        self.lot = lot
+        witness = PlanWitness(store)
+    }
+
+    /// What giving it up costs and what stays, line by line.
+    static func lines(_ lot: Consignment, _ catalog: GameCatalog) -> (loses: [String], keeps: [String]) {
+        let goods = "\(lot.basis.quantity) × \(catalog.good(lot.basis.commodity).lowercased())"
+        return (["You give up \(lot.offer.lane.name) here. It pays nothing and can’t be signed again."],
+                ["The \(goods) stay aboard as your own cargo.", "Nothing is sold or transferred."])
+    }
+
+    /// `prefix` keeps each desk's identifiers: `plan` or `flight`.
+    @MainActor
+    func dialog(_ catalog: GameCatalog, prefix: String, port: StationID?,
+                confirm: @escaping @MainActor () -> Void) -> GameDialog {
+        let (loses, keeps) = Self.lines(lot, catalog)
+        let at = port.map { " · " + catalog.portName($0) } ?? ""
+        return GameDialog("Release \(lot.offer.lane.name)?", department: "Signed freight" + at, reading: "Acts now · at berth",
+                          width: 560, identifier: "\(prefix).release.plate",
+                          actions: [GameDialogAction("Release without payment", id: "\(prefix).release.confirm", role: .destructive,
+                                                     help: "Give up this signed job now. It pays nothing; the goods stay aboard.") { confirm() }],
+                          cancel: GameDialogCancel("Keep it signed", id: "\(prefix).release.keep"))
+            .emblem {
+                CommodityIcon(id: lot.basis.commodity, size: 52)
+                    .frame(width: 72, height: 72)
+                    .background(PortPalette.deepSteel, in: ClippedPlate(cut: 6))
+                    .overlay(ClippedPlate(cut: 6).stroke(PortPalette.keyLight.opacity(0.7)))
+                    .overlay(alignment: .bottomTrailing) { ManifestMark(symbol: "lock.fill", tone: PortPalette.keyLight).offset(x: 4, y: 4) }
+                    .accessibilityHidden(true)
+            }
+            .details {
+                VStack(alignment: .leading, spacing: 8) {
+                    PlateField("Signed") {
+                        Text("\(lot.basis.quantity) × \(catalog.good(lot.basis.commodity).lowercased()) for \(catalog.portName(lot.destination)) · due \(GameTimeText.day(lot.dueAt)) · \(lot.offer.lane.payment.credits) base pay")
+                            .foregroundStyle(PortPalette.ink)
+                    }
+                    ForEach(Array(loses.enumerated()), id: \.offset) { PlateLine(.drop, $0.element) }
+                    ForEach(Array(keeps.enumerated()), id: \.offset) { PlateLine(.keeps, $0.element) }
+                    PlateLine(.note, "This happens now at the berth, not at departure.")
+                }
+            }
+    }
+
+    /// Release only the lot shown, for the same captain, hull, berth and
+    /// signed freight. Returns why nothing changed, if it didn't.
+    @MainActor func apply(_ store: GameStore) -> CommandResult? {
+        if let why = witness.refusal(store) {
+            return .rejected(CommandRejection(reason: .staleQuote, message: why))
+        }
+        return store.send(.releaseFreight(lot.id, ship: lot.ship))
+    }
+}
+
 /// Signed freight aboard: protected through to its buyer, never sold or
 /// counted as free. At a berth, a blocked item can be released.
 private struct SignedCargoList: View {
     let store: GameStore
     let review: VoyageReview
-    @State private var releasing: Consignment?
+    @State private var releasing: SignedRelease?
+    @State private var refusal: String?
 
     var body: some View {
         let ship = review.draft.ship
@@ -284,17 +401,12 @@ private struct SignedCargoList: View {
         if !signed.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(signed) { item in row(item) }
+                EditRefusal(text: refusal)
             }
-            .confirmationDialog("Release \(releasing?.offer.lane.name ?? "")?", isPresented: Binding(
-                get: { releasing != nil }, set: { if !$0 { releasing = nil } }
-            ), titleVisibility: .visible, presenting: releasing) { item in
-                Button("Release without payment", role: .destructive) {
-                    store.send(.releaseFreight(item.id, ship: item.ship))
+            .gameDialog(item: $releasing) { release in
+                release.dialog(store.catalog, prefix: "plan", port: release.witness.port) {
+                    refusal = release.apply(store)?.refusal
                 }
-                .accessibilityIdentifier("plan.release.confirm")
-                Button("Keep it signed", role: .cancel) {}
-            } message: { item in
-                Text("You give up \(item.offer.lane.name) here. It pays nothing and can’t be signed again. The \(item.offer.quantity) × \(store.catalog.good(item.offer.commodity).lowercased()) stay aboard as your own cargo. Nothing is sold or transferred.")
             }
         }
     }
@@ -322,7 +434,7 @@ private struct SignedCargoList: View {
             if let issue = commitment?.issue {
                 Text(issue.message).font(.system(size: 12)).foregroundStyle(PortPalette.warning).fixedSize(horizontal: false, vertical: true)
                 if docked {
-                    Button { releasing = item } label: {
+                    Button { refusal = nil; releasing = SignedRelease(item, store: store) } label: {
                         Text("Release at berth…").font(.system(size: 13, weight: .semibold)).foregroundStyle(PortPalette.warning)
                     }
                     .planKey(height: 28)
