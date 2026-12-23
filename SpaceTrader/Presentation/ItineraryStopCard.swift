@@ -344,7 +344,13 @@ struct ItineraryStopCard: View {
                     Label("Leaves the ship here", systemImage: "figure.walk.departure")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(PortPalette.ink)
                 } figure: {
-                    Money(StopCopy.passengerPays(cabin, at: arrival, underParty: line), tone: PortPalette.good)
+                    // A stop the engine flagged keeps its planned landing but
+                    // prices nothing: show the terms, never a payment.
+                    if quote?.projection != nil {
+                        Money(StopCopy.passengerPays(cabin, at: arrival, underParty: line), tone: PortPalette.good)
+                    } else if !line {
+                        Money("base \(cabin.fare.credits)", tone: PortPalette.secondaryInk)
+                    }
                 }
                 ForEach(StopCopy.passengerWindows(cabin, at: arrival), id: \.label) { MarginRow(window: $0) }
             }
@@ -1096,8 +1102,9 @@ enum StopCopy {
         var label: String { (quoted ? "ETA " : "preview ETA ") + GameTimeText.day(at) }
     }
 
-    /// A party's landing. A preview counts only if it leaves while the
-    /// whole party can still board, as the booking itself requires.
+    /// A party's landing. A quoted leg or a preview counts only if it
+    /// leaves while the whole party can still board, as the booking
+    /// itself requires.
     static func landing(_ leg: PlanLeg?, preview: TransferQuote?, for cabin: CabinReservation) -> Landing? {
         landing(leg, preview: preview, from: cabin.origin, to: cabin.destination) { departure in
             cabin.postedAt <= departure && departure <= cabin.closesAt && cabin.parties.allSatisfy { $0.canBoard(at: departure) }
@@ -1105,8 +1112,10 @@ enum StopCopy {
     }
 
     static func landing(_ leg: PlanLeg?, preview: TransferQuote?, from origin: StationID, to port: StationID,
-                        boards: (GameTime) -> Bool = { _ in true }) -> Landing? {
-        if let leg, leg.port == port, let at = leg.arrival { return Landing(at: at, quoted: true) }
+                        boards: (GameTime) -> Bool) -> Landing? {
+        if let leg, leg.port == port, let at = leg.arrival, leg.departure.map(boards) ?? true {
+            return Landing(at: at, quoted: true)
+        }
         guard let preview, preview.withinTank, preview.origin.rawValue == origin.rawValue,
               preview.destination.rawValue == port.rawValue,
               boards(GameTime(elapsedSeconds: preview.departureElapsedSeconds)) else { return nil }

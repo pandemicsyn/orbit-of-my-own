@@ -95,7 +95,7 @@ struct FlightCargoChoices: View {
                     Text(reading.text).fontWeight(.bold).foregroundStyle(reading.tone.color).fixedSize()
                 }
             }
-            if let cutoff = window.cutoff { Text("by " + GameTimeText.deadline(cutoff)).lineLimit(1) }
+            if let cutoff = window.cutoff { Text("by " + GameTimeText.deadline(cutoff)).lineLimit(1).minimumScaleFactor(0.8) }
         }
         .font(.system(.caption, design: .monospaced)).foregroundStyle(PortPalette.secondaryInk)
         .accessibilityElement(children: .combine)

@@ -2921,7 +2921,8 @@ extension VoyagePlanTests {
 
         // No quote: terms only, at their exact cutoffs.
         #expect(StopCopy.landing(nil, preview: nil, for: nell) == nil)
-        #expect(StopCopy.landing(leg, preview: nil, from: ceres, to: vesta) == nil, "a leg to Mars never times a party for Vesta")
+        #expect(StopCopy.landing(leg, preview: nil, from: ceres, to: vesta) { _ in true } == nil, "a leg to Mars never times a party for Vesta")
+        #expect(StopCopy.landing(leg, preview: nil, from: ceres, to: mars) { _ in false } == nil, "a quoted leg the party can't board")
         let unquoted = StopCopy.passengerLines(nell, landing: nil)
         #expect(unquoted.bonus == .init(label: "Early bonus \(nell.bonus.credits)", value: "by " + GameTimeText.deadline(nell.priorityBy), tone: .plain))
         #expect(unquoted.connection == .init(label: "Passenger connection", value: "by " + GameTimeText.deadline(nell.dueAt), tone: .plain))
@@ -2933,10 +2934,13 @@ extension VoyagePlanTests {
         #expect(!preview.quoted && preview.at.elapsedSeconds == economy.arrivalElapsedSeconds)
         #expect(StopCopy.passengerLines(nell, landing: preview).connection.label.hasPrefix("Passenger connection · preview ETA "))
         #expect(StopCopy.passengerLines(nell, landing: preview).bonus?.label.hasSuffix(" · preview") == true)
-        #expect(StopCopy.landing(nil, preview: economy, from: ceres, to: vesta) == nil, "another route's preview")
+        #expect(StopCopy.landing(nil, preview: economy, from: ceres, to: vesta) { _ in true } == nil, "another route's preview")
         var elsewhere = economy
         elsewhere.origin = TransferLocationID(rawValue: vesta.rawValue)
         #expect(StopCopy.landing(nil, preview: elsewhere, for: nell) == nil, "a preview from another port")
+        var tooEarly = economy
+        tooEarly.departureElapsedSeconds = min(nell.readyAt.elapsedSeconds, nell.postedAt.elapsedSeconds) - 1
+        #expect(StopCopy.landing(nil, preview: tooEarly, for: nell) == nil, "a departure before Nell is ready")
         var tooLate = economy
         tooLate.departureElapsedSeconds = nell.closesAt.elapsedSeconds + 1
         #expect(StopCopy.landing(nil, preview: tooLate, for: nell) == nil, "a departure Nell can't board")
