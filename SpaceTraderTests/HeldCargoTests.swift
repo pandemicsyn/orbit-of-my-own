@@ -180,7 +180,7 @@ struct HeldCargoTests {
         #expect(full == .warehouseFull)
         let ticket = full.ticket(for: water, held: goods)
         #expect(ticket.side == .sell && ticket.count == 1, "Only the free unit, never the whole lot of 7")
-        #expect(full.help(held: goods, good: "Water") == "Review the 1 free. The warehouse is full. The 6 signed for Vesta stay aboard.")
+        #expect(full.help(held: goods, good: "Water") == "Review surrendering the 1 free Water. The warehouse is full. The 6 signed for Vesta stay aboard.")
         #expect(SurrenderDecision.blocked(SurrenderRequest(item: water, count: 1, port: mars, ship: ship.id),
                                           state: state, catalog: store.catalog) == nil)
         #expect(SurrenderDecision.blocked(SurrenderRequest(item: water, count: 7, port: mars, ship: ship.id),
@@ -217,5 +217,26 @@ struct HeldCargoTests {
         host.layoutSubtreeIfNeeded()
         #expect(host.fittingSize.height > 0)
         #expect(opened.isEmpty && store.state == before, "Drawing the hold spends nothing")
+    }
+
+    /// The Exchange with the mixed water selected on a sell ticket lays out
+    /// at compact, laptop and large desktop sizes, and drawing trades nothing.
+    @Test(arguments: [CGSize(width: 760, height: 560), CGSize(width: 1_140, height: 704), CGSize(width: 1_920, height: 1_080)])
+    func theExchangeDrawsMixedCargoWithoutTrading(_ size: CGSize) throws {
+        let (store, _) = try mixedWater()
+        let before = store.state
+        let station = try #require(store.catalog.stations[mars])
+        let layout = StationLayout(size: size, sizeClass: .regular, folded: false, largeText: false)
+        let dock = Dock(store: store, station: station, ship: try #require(store.state.player.boardedShip),
+                        layout: layout, assistance: nil, show: { _ in }, service: { _ in }, reviewJob: { _ in },
+                        trade: { _ in }, plan: { _ in }, feedback: { _ in })
+        let ticket = MarketTicket(item: water, side: .sell, editing: true)
+        let view = MarketView(dock: dock, ticket: .constant(ticket)) { _ in }
+            .frame(width: size.width, height: size.height).environment(\.colorScheme, .dark)
+        let host = NSHostingView(rootView: view)
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        #expect(host.fittingSize.width <= size.width + 1)
+        #expect(store.state == before, "Drawing the exchange spends nothing")
     }
 }

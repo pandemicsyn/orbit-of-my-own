@@ -154,21 +154,23 @@ struct MarketView: View {
             .monospacedDigit()
     }
 
-    /// Everything aboard, with a lock line for the signed part when there is one.
+    /// Everything aboard, level with the other prices, with a lock line for
+    /// the signed part hung just below it when there is one.
     private func heldCell(_ goods: HeldGoods) -> some View {
-        VStack(alignment: .trailing, spacing: 1) {
-            number(goods.total, tone: goods.free > 0 ? PortPalette.good : PortPalette.secondaryInk)
-            if goods.signed > 0 {
-                HStack(spacing: 2) {
-                    Image(systemName: "lock.fill")
-                    Text(goods.signed.formatted())
+        number(goods.total, tone: goods.free > 0 ? PortPalette.good : PortPalette.secondaryInk)
+            .overlay(alignment: .bottomTrailing) {
+                if goods.signed > 0 {
+                    HStack(spacing: 2) {
+                        Image(systemName: "lock.fill")
+                        Text(goods.signed.formatted())
+                    }
+                    .font(.system(size: dock.compact ? 10 : 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(PortPalette.instrumentBlue)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .frame(width: dock.layout.columnWidth, alignment: .trailing)
+                    .alignmentGuide(.bottom) { $0[.top] - 1 }
                 }
-                .font(.system(size: dock.compact ? 10 : 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(PortPalette.instrumentBlue)
-                .lineLimit(1).minimumScaleFactor(0.75)
-                .frame(width: dock.layout.columnWidth, alignment: .trailing)
             }
-        }
     }
 
     private func row(_ good: CommodityDefinition, _ book: MarketPricing, height: CGFloat) -> some View {

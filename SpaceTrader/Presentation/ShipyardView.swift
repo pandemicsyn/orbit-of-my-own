@@ -119,7 +119,7 @@ struct HeldGoods: Equatable {
 
     /// "Vesta" or "Ceres and Vesta". Signed terms always name a port; the
     /// fallback only keeps the sentence whole.
-    var owedAt: String { destinations.isEmpty ? "another port" : destinations.joined(separator: " and ") }
+    var owedAt: String { destinations.isEmpty ? "another port" : destinations.formatted(.list(type: .and)) }
 
     /// "6 signed for Vesta", or nil when nothing is signed.
     var signedNote: String? { signed > 0 ? "\(signed) signed for \(owedAt)" : nil }
@@ -171,8 +171,8 @@ enum HoldOffer: Equatable {
         guard let kept = held.protectedNote else { return "Review sale or surrender" }
         switch self {
         case .sell(let quote): return "Review selling \(quote.quantity) free \(good). \(kept)."
-        case .warehouseFull: return "Review the \(held.free) free. The warehouse is full. \(kept)."
-        case .noBid: return "Review the \(held.free) free. \(kept)."
+        case .warehouseFull: return "Review surrendering the \(held.free) free \(good). The warehouse is full. \(kept)."
+        case .noBid: return "Review the \(held.free) free \(good). \(kept)."
         case .signed: return "\(kept) for delivery. Review \(good) at the exchange."
         }
     }
