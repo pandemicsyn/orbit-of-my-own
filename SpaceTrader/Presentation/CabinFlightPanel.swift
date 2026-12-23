@@ -156,9 +156,15 @@ struct CabinFlightPanel: View {
         }
     }
 
+    /// The card reads a connection from a fuel-and-time preview, not the
+    /// plan's quote: only where it shows one at all.
+    private func previewed(_ quote: TransferQuote, _ quoted: PlanLeg?) -> Bool {
+        quoted?.flies != false && quote.withinTank && landing(quoted, quote)?.quoted == false
+    }
+
     private var profiles: some View {
-        // Keep the cards one height when any reads a preview.
-        let anyPreview = quotes.contains { landing(leg($0.burnProfile), $0)?.quoted == false }
+        // Every card keeps the preview row when any reads one, so they stay one height.
+        let anyPreview = quotes.contains { previewed($0, leg($0.burnProfile)) }
         return HStack(spacing: 6) {
             ForEach(quotes, id: \.burnProfile) { quote in
                 let selected = quote.burnProfile == burn
@@ -166,8 +172,7 @@ struct CabinFlightPanel: View {
                 let quoted = leg(quote.burnProfile)
                 let at = landing(quoted, quote)
                 let connection = StopCopy.passengerLines(booking, landing: at).connection
-                // A fuel-and-time preview, not the plan's quote: said on the card.
-                let previewed = at?.quoted == false
+                let isPreview = previewed(quote, quoted)
                 Button {
                     burn = quote.burnProfile
                 } label: {
@@ -179,13 +184,13 @@ struct CabinFlightPanel: View {
                         if let quoted, !quoted.flies {
                             Text("Can’t fly").foregroundStyle(PortPalette.warning)
                         } else if quote.withinTank {
-                            Text(previewed ? "≈ " + connection.value : connection.value).foregroundStyle(connection.tone.color)
-                            if anyPreview {
-                                Text("preview").foregroundStyle(PortPalette.secondaryInk)
-                                    .opacity(previewed ? 1 : 0).accessibilityHidden(!previewed)
-                            }
+                            Text(isPreview ? "≈ " + connection.value : connection.value).foregroundStyle(connection.tone.color)
                         } else {
                             Text("Out of range").foregroundStyle(PortPalette.warning)
+                        }
+                        if anyPreview {
+                            Text("preview").foregroundStyle(PortPalette.secondaryInk)
+                                .opacity(isPreview ? 1 : 0).accessibilityHidden(!isPreview)
                         }
                     }
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
@@ -196,7 +201,8 @@ struct CabinFlightPanel: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.console).disabled(preview != nil)
-                .consoleHelp(previewed ? "Preview: this burn’s fuel and time estimate the connection. The plan can’t quote this burn, so nothing here is priced."
+                .consoleHelp(isPreview ? "Preview: this burn’s fuel and time estimate the connection. The plan can’t quote this burn, so nothing here is priced."
+                             : quoted == nil ? "Fuel and time only: the plan can’t quote this burn."
                              : "The plan with only this burn changed, as the engine quotes it.")
                 .accessibilityIdentifier("cabin.burn." + quote.burnProfile.rawValue)
                 .accessibilityAddTraits(selected ? .isSelected : [])

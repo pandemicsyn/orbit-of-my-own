@@ -2088,7 +2088,7 @@ extension VoyagePlanTests {
         try #require(first.onlySaleFloorFails && first.projection != nil)
         try shoot("floor")
         let short = PlanLeg(first)
-        #expect(short.flies && short.floorShort && short.spot > 0 && short.net != nil)
+        try #require(short.flies && short.floorShort && short.spot > 0 && short.net != nil)
         #expect(StopCopy.legNet(short) == .belowFloor)
         #expect(StopCopy.legNet(short)?.net == nil)
         #expect(StopCopy.legNet(short)?.line.value == "needs review")
