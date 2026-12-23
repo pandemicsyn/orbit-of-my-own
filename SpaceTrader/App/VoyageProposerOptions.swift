@@ -406,18 +406,19 @@ extension VoyageProposer {
         let port = catalog.portName(first.port)
         func sale(_ disposition: SpareCargoDisposition?) -> String {
             switch disposition {
-            case nil, .keep?: return "keeps the spare cargo"
-            case .sell?: return "sells all free cargo"
+            case nil, .keep?: return "keep spare cargo"
+            case .sell?: return "planned sale of all free cargo"
             case .sellUnits(let units)?:
-                return "sells " + units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
+                return "planned sale of " + units.lines.map { "\($0.quantity) × \(catalog.good($0.item).lowercased())" }.joined(separator: ", ")
             }
         }
-        guard first.port == target else {
-            return "Your plan flies to \(port) and \(sale(first.disposition)) there, as you set it. "
-                + "This suggestion flies to \(catalog.portName(target)) on \(request.burn.rawValue.capitalized) and \(sale(request.sale)) there."
+        // Both are plans. Nothing flies or sells until the captain approves or flies it.
+        let current = "Current plan · \(port) on \(first.burn.rawValue.capitalized) · \(sale(first.disposition))."
+        func suggested(_ disposition: SpareCargoDisposition?) -> String {
+            "Suggested plan · \(catalog.portName(target)) on \(request.burn.rawValue.capitalized) · \(sale(disposition))."
         }
-        var lines = ["Your plan already flies to \(port) on \(first.burn.rawValue.capitalized) and \(sale(first.disposition))."]
-        lines.append("This suggestion flies \(request.burn.rawValue.capitalized) and \(sale(request.sale ?? first.disposition)) there.")
+        guard first.port == target else { return current + " " + suggested(request.sale) }
+        var lines = [current, suggested(request.sale ?? first.disposition)]
         let owed = (state.player.ownedShips[ship]?.consignments ?? []).filter { $0.destination == first.port }
         if !owed.isEmpty {
             // Each signed posting by its own quoted outcome on both plans,

@@ -45,7 +45,7 @@ enum VoyageChoiceText {
             }
             return "Plan \(target) on \(choice.request.burn.rawValue.capitalized)\(sale)"
         case .adoptBurn:
-            return "Add it on \(choice.request.burn.rawValue.capitalized), not \(choice.current.burn.rawValue.capitalized)"
+            return "Add it and switch from \(choice.current.burn.rawValue.capitalized) to \(choice.request.burn.rawValue.capitalized)"
         case .stopFirst:
             let carried = choice.current.firstLegJobs.contains { $0.destination != choice.target }
             return "Stop at \(target) first, then \(next)" + (carried ? " · freight still signs here" : "")
@@ -416,10 +416,10 @@ extension VoyageChoiceText {
     static let planReading = "Plan edit · signs at departure"
 
     /// Said on every plan question: no key departs.
-    static let editsOnly = "Only the plan changes; the ship stays docked."
+    static let editsOnly = "Only the plan changes. Your ship stays docked."
 
     /// Said when a route on the plate plans a sale: when it really sells.
-    static let saleRuns = "A planned sale runs only on approved orders, at its minimum or better; flown by hand, you sell."
+    static let saleRuns = "Approved orders sell on arrival if bids meet any minimum you set. Fly by hand and you choose whether to sell."
 
     /// A route that sells at any stop.
     static func plansSale(_ route: RouteSketch) -> Bool { route.stops.contains { $0.stop.minimumSpotProceeds != nil } }
