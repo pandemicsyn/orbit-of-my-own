@@ -123,6 +123,146 @@ struct ConsoleControlTests {
         #expect(store.guide.enabled == guideOn && store.state == state)
     }
 
+    // MARK: Accessibility
+
+    @MainActor private final class Changes { var count = 0; var locked = 0 }
+
+    private struct SwitchProbe: View {
+        let changes: Changes
+        @State private var on = false
+        var body: some View {
+            Toggle("Hints", isOn: $on).toggleStyle(.console).accessibilityIdentifier("probe.switch")
+                .onChange(of: on) { changes.count += 1 }
+        }
+    }
+
+    private struct StepperProbe: View {
+        let changes: Changes
+        @State private var value = 4
+        @State private var locked = 3
+        var body: some View {
+            VStack {
+                ConsoleStepper("Fuel reserve", value: $value, in: 0...7, step: 2) { "\($0) units" }
+                    .accessibilityIdentifier("probe.stepper")
+                ConsoleStepper("Locked", value: $locked, in: 0...6).disabled(true)
+                    .accessibilityIdentifier("probe.locked")
+            }
+            .onChange(of: value) { changes.count += 1 }
+            .onChange(of: locked) { changes.locked += 1 }
+        }
+    }
+
+    /// Reads an element's NSAccessibility getter, as an assistive client would.
+    private func read(_ element: NSObject, _ getter: String) -> Any? {
+        element.responds(to: NSSelectorFromString(getter)) ? element.value(forKey: getter) : nil
+    }
+
+    private func perform(_ element: NSObject, _ action: String) {
+        let selector = NSSelectorFromString(action)
+        guard element.responds(to: selector) else { Issue.record("\(action) unsupported"); return }
+        typealias Action = @convention(c) (AnyObject, ObjectiveC.Selector) -> Bool
+        // The result is ignored: AppKit's switch reports false after toggling.
+        _ = unsafeBitCast(element.method(for: selector), to: Action.self)(element, selector)
+    }
+
+    /// Polls the main run loop until `ready` holds or two seconds pass.
+    private func settle(until ready: () -> Bool) {
+        for _ in 0..<20 where !ready() { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    }
+
+    private func find(_ id: String, in node: Any) -> NSObject? {
+        guard let object = node as? NSObject else { return nil }
+        if read(object, "accessibilityIdentifier") as? String == id { return object }
+        for child in (read(object, "accessibilityChildren") as? [Any]) ?? [] {
+            if let found = find(id, in: child) { return found }
+        }
+        return nil
+    }
+
+    /// Waits for SwiftUI to build the element on first use.
+    private func element(_ id: String, in host: NSView) -> NSObject? {
+        var found: NSObject?
+        settle { found = find(id, in: host); return found != nil }
+        return found
+    }
+
+    private func value(_ id: String, in host: NSView) -> String? {
+        find(id, in: host).flatMap { read($0, "accessibilityValue") }.map { "\($0)" }
+    }
+
+    /// Gives a refused action time to land if it were going to.
+    private func pause() { RunLoop.main.run(until: Date().addingTimeInterval(0.5)) }
+
+    private func role(_ object: NSObject, _ getter: String = "accessibilityRole") -> String? {
+        read(object, getter).map { "\($0)" }
+    }
+
+    private func mount(_ view: some View, _ body: (NSView) throws -> Void) rethrows {
+        let host = NSHostingView(rootView: view.frame(width: 320, height: 140))
+        let window = NSWindow(contentRect: CGRect(x: -4_000, y: -4_000, width: 320, height: 140), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        defer { window.contentView = nil }
+        try body(host)
+    }
+
+    /// As an assistive client sees them: one press flips the switch once,
+    /// whatever AppKit returns, and the stepper is a named incrementor whose
+    /// actions move one step, hold at the bounds and are refused when
+    /// disabled. One test, so the process-wide accessibility flag that builds
+    /// SwiftUI's tree is set and restored once.
+    @Test func assistiveClientsPressTheSwitchAndStepTheStepper() throws {
+        // The attribute an assistive client sets. Only the legacy
+        // attribute calls reach it, so call them by selector.
+        let enhanced = "AXEnhancedUserInterface" as NSString
+        let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?
+            .takeUnretainedValue() ?? NSNumber(false)
+        let assign = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        NSApp.perform(assign, with: NSNumber(true), with: enhanced)
+        defer { NSApp.perform(assign, with: previous, with: enhanced) }
+
+        let flips = Changes()
+        try mount(SwitchProbe(changes: flips)) { host in
+            let toggle = try #require(element("probe.switch", in: host))
+            #expect(role(toggle) == NSAccessibility.Role.checkBox.rawValue)
+            #expect(role(toggle, "accessibilitySubrole") == NSAccessibility.Subrole.switch.rawValue)
+            #expect(value("probe.switch", in: host) == "0")
+            perform(toggle, "accessibilityPerformPress")
+            settle { value("probe.switch", in: host) == "1" }
+            pause()
+            #expect(flips.count == 1)
+            #expect(value("probe.switch", in: host) == "1")
+        }
+
+        let steps = Changes()
+        try mount(StepperProbe(changes: steps)) { host in
+            let stepper = try #require(element("probe.stepper", in: host))
+            #expect(role(stepper) == NSAccessibility.Role.incrementor.rawValue)
+            #expect(read(stepper, "accessibilityLabel") as? String == "Fuel reserve")
+            #expect(value("probe.stepper", in: host) == "4 units")
+            // One step, not two: a doubled step would clamp to 7.
+            perform(stepper, "accessibilityPerformIncrement")
+            settle { value("probe.stepper", in: host) == "6 units" }
+            pause()
+            #expect(steps.count == 1 && value("probe.stepper", in: host) == "6 units")
+            // A partial step clamps to the bound, then holds there.
+            perform(try #require(element("probe.stepper", in: host)), "accessibilityPerformIncrement")
+            settle { value("probe.stepper", in: host) == "7 units" }
+            #expect(steps.count == 2 && value("probe.stepper", in: host) == "7 units")
+            perform(try #require(element("probe.stepper", in: host)), "accessibilityPerformIncrement")
+            pause()
+            #expect(steps.count == 2, "Held at the upper bound")
+            perform(try #require(element("probe.stepper", in: host)), "accessibilityPerformDecrement")
+            settle { value("probe.stepper", in: host) == "5 units" }
+            pause()
+            #expect(steps.count == 3 && value("probe.stepper", in: host) == "5 units")
+            perform(try #require(element("probe.locked", in: host)), "accessibilityPerformIncrement")
+            pause()
+            #expect(steps.locked == 0 && value("probe.locked", in: host) == "3", "A disabled stepper refuses")
+        }
+    }
+
     /// Set CONSOLE_CONTROLS_SNAPSHOTS=1 (TEST_RUNNER_ prefix under xcodebuild)
     /// to write PNGs of each control and adopted panel for visual review in
     /// the sandboxed test host's temporary folder.
