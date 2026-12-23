@@ -84,18 +84,51 @@ struct RouteResponseTests {
         #expect(waiting.orders.active?.retrySale == flight.arrivesAt.addingDays(3))
         #expect(waiting.ledger.completedJobs == 1)
         #expect(waiting.player.boardedShip?.cargo[machine] == 1)
+        // The first arrival records the landing and its payment, once; the
+        // sale that waits has not settled the leg's net yet.
+        let landed = try #require(waiting.orders.latest)
+        let paid = try #require(waiting.ledger.latest)
+        #expect(landed.kind == .waiting && landed.flight == .landed(flight.id) && landed.realizedNet == nil)
+        #expect(landed.reason == .saleRefused(.staleQuote))
+        #expect(landed.money == OrderMoney(freight: paid.freightPayment, fares: paid.passengerFare))
+        let held = try #require(waiting.orders.lastRun?.totals)
+        #expect(held.landings == 1 && held.settled == 0 && held.payments == paid.deliveryPayment && held.spot == 0)
+        // Signed work lost during the wait stops the route and settles the
+        // landed leg's net, without paying it again.
+        var lost = game
+        let gone = ConsignmentID(rawValue: "records.lost")
+        lost.state.consignmentOutcomes.append(ConsignmentOutcome(id: gone, ship: lost.ship, kind: .lapsed,
+                                                                 at: lost.now, payment: 0))
+        try lost.send(.advanceTime(to: flight.arrivesAt.addingDays(3)))
+        let lapse = try #require(lost.state.orders.latest)
+        #expect(lapse.kind == .stopped && lapse.reason == .signedWorkClosed(.lapsed))
+        #expect(lapse.money == nil && lapse.flight == nil && lapse.realizedNet == paid.realizedNet)
+        let closed = try #require(lost.state.orders.lastRun?.totals)
+        #expect(closed.landings == 1 && closed.settled == 1 && closed.payments == held.payments)
         var expired = game
         try expired.send(.advanceTime(to: flight.arrivesAt.addingDays(10)))
         #expect(expired.now == flight.arrivesAt.addingDays(5))
         #expect(expired.state.player == waiting.player)
         #expect(expired.state.orders.lastReport?.legs == 1)
         #expect(expired.state.orders.revision == nil && !expired.state.isPaused)
+        let stopped = try #require(expired.state.orders.latest)
+        #expect(stopped.reason == .saleRefused(.staleQuote) && stopped.flight == nil && stopped.money == nil)
+        let gaveUp = try #require(expired.state.orders.lastRun?.totals)
+        #expect(gaveUp.landings == 1 && gaveUp.settled == 1 && gaveUp.payments == held.payments && gaveUp.spot == 0)
+        #expect(gaveUp.cashChange == expired.state.orders.lastReport?.cashChange)
         game.catalog = catalog
         try game.coldLoad(seconds: 600)
         #expect(game.state.orders.latest?.kind == .arrived)
         #expect(game.state.ledger.completedJobs == 1)
         #expect(game.state.orders.lastReport?.cashChange == game.state.player.credits - initial)
         #expect(game.state.player.boardedShip?.cargo.isEmpty == true)
+        // The later sale adds only its proceeds: no second landing or payment.
+        let sold = try #require(game.state.orders.latest)
+        #expect(sold.flight == nil && sold.money?.payments == 0 && (sold.money?.spot ?? 0) > 0)
+        let totals = try #require(game.state.orders.lastRun?.totals)
+        #expect(totals.landings == 1 && totals.settled == 1 && totals.payments == held.payments)
+        #expect(totals.cashChange == game.state.player.credits - initial)
+        #expect(totals.received - totals.spent == totals.cashChange)
     }
 
     @Test func onlyApprovedDiversionCanDepartAndItsOwnFloorIsEnforced() throws {
@@ -124,6 +157,11 @@ struct RouteResponseTests {
         #expect(game.state.activeJourney == quote.flight)
         #expect(game.state.orders.active?.usedAlternate == true)
         #expect(game.state.orders.entries.first?.message.contains("approved alternate") == true)
+        // The diversion is recorded as the flight that actually left.
+        let diverted = try #require(game.state.orders.latest)
+        #expect(diverted.flight == .departed(quote.flight.id, destination: mars, forecastNet: quote.flight.manifest.forecastNet))
+        #expect(diverted.usedAlternate == true && diverted.money?.spent == -diverted.credits)
+        #expect(failed.state.orders.latest?.reason == .departureRefused(.staleQuote))
         try game.coldLoad()
         var weak = game
         weak.catalog.stations[mars]?.marketRules[ore]?.basePrice = 4

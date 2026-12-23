@@ -284,7 +284,7 @@ struct OrderDesk: View {
                 switch active.instruction {
                 case .standing(let line):
                     if let report = state.orders.standing {
-                        StandingStatus(summary: report, catalog: catalog)
+                        StandingStatus(summary: report, totals: state.orders.lastRun?.totals, catalog: catalog)
                     }
                     if let date = active.retryDeparture {
                         AccountLine("Recheck", GameTimeText.stamp(date))

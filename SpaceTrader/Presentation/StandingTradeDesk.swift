@@ -44,6 +44,8 @@ extension StandingOrders {
 
 struct StandingStatus: View {
     let summary: StandingReport
+    /// The same run's totals by kind, when it was approved on this build.
+    var totals: OrderTotals?
     let catalog: GameCatalog
 
     var body: some View {
@@ -55,6 +57,10 @@ struct StandingStatus: View {
                 .accessibilityLabel("Standing trips complete")
             AccountLine("Flights landed", "\(summary.arrived) / \(line.trips)")
             AccountLine("Net after service", summary.net.netText, color: summary.net.netColor)
+            if let totals {
+                AccountLine("Received", totals.received.credits)
+                AccountLine("Loads and fuel", totals.spent.credits)
+            }
             AccountLine("Service paid", summary.serviceCost.credits)
             AccountLine("Cash change", summary.cashChange.netText, color: summary.cashChange.netColor)
             AccountLine("Base pace", line.pace.detail)
@@ -75,7 +81,7 @@ struct StandingTradeDesk: View {
     private struct Preview: Sendable {
         let terms: StandingOrders
         var quote: StandingQuote?
-        var returning: StandingQuote?
+        var next: StandingNext?
         var issue: String?
         var canWait = false
     }
@@ -202,12 +208,7 @@ struct StandingTradeDesk: View {
                             Text("Spend \(first.spent.credits) · About \(duration) at ×1").orderHint()
                         }
                     }
-                    if let next = result.returning {
-                        AccountLine("Possible return · \(load(next))", next.net.netText, color: PortPalette.good)
-                    } else if line.trips > 1, line.otherPort != nil {
-                        Text("No eligible return in the forecast. The ship may stop at \(catalog.portName(first.plan.destination)).")
-                            .font(.callout).foregroundStyle(PortPalette.warning)
-                    }
+                    afterFirst(result.next, at: first.leg.destination)
                 }
             } else if let issue = result.issue {
                 Label(issue, systemImage: result.canWait ? "clock" : "exclamationmark.triangle")
@@ -218,6 +219,41 @@ struct StandingTradeDesk: View {
             HStack { ProgressView().controlSize(.small); Text("Checking the live board…").orderHint() }
                 .frame(minHeight: 68)
         }
+    }
+
+    /// What the forecast expects after the first landing: a return, a
+    /// pause at the cash target, the end of the orders or a missing load.
+    @ViewBuilder private func afterFirst(_ next: StandingNext?, at destination: StationID) -> some View {
+        let port = catalog.portName(destination)
+        switch next {
+        case .returning(let quote)?:
+            AccountLine("Possible return · \(load(quote))", quote.net.netText, color: PortPalette.good)
+        case .cashTarget(let cash, let goal)?:
+            Text("Pauses at \(port) · about \(cash.credits) reaches your \(goal.credits) target.").orderHint()
+        case .noReturn(let shortfall)?:
+            Text("No eligible return at today’s terms. \(missing(shortfall)) \(stopping(at: port))")
+                .font(.callout).foregroundStyle(PortPalette.warning)
+        case .returnRefused(let issue)?:
+            Text("No return from \(port). \(issue.message)")
+                .font(.callout).foregroundStyle(PortPalette.warning)
+        case .singleFlight?:
+            Text("One flight. The orders end at \(port).").orderHint()
+        case .openRouting?:
+            Text("Open routing picks each next port after landing.").orderHint()
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private func missing(_ shortfall: StandingShortfall) -> String {
+        switch shortfall {
+        case .belowFloor(let best, let floor): "The best nets \(best.netText), below your \(floor.credits) floor."
+        case .noEligibleLoad(_, let budget, let reserve): "Nothing fits \(budget.credits) with \(reserve) fuel in reserve."
+        }
+    }
+
+    private func stopping(at port: String) -> String {
+        line.waitDays > 0 ? "The ship waits up to \(line.waitDays) days at \(port), then stops." : "The ship stops at \(port)."
     }
 
     private func load(_ quote: StandingQuote) -> String {
@@ -232,8 +268,8 @@ struct StandingTradeDesk: View {
         do { try await Task.sleep(for: .milliseconds(90)) } catch { return }
         let calculated = await Task.detached(priority: .userInitiated) {
             do {
-                let pair = try planner.standingPreview(draft, from: sample, catalog: network)
-                return Preview(terms: draft, quote: pair.first, returning: pair.returning)
+                let preview = try planner.standingPreview(draft, from: sample, catalog: network)
+                return Preview(terms: draft, quote: preview.first, next: preview.next)
             } catch {
                 let reason = error as? CommandRejection
                 let wait = draft.waitDays > 0 && (reason?.reason == .staleQuote || reason?.reason == .offerUnavailable)
