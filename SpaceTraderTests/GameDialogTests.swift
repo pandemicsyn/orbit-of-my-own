@@ -669,6 +669,71 @@ struct GameDialogTests {
         #expect(log.events == ["second 4", "cancel 7", "dismissed"])
     }
 
+    /// The footer is one row on a wide plate and stacks the primary key
+    /// above Cancel on a narrow one. Whichever arrangement took the last
+    /// key, Escape and Return answer the next plate in the other: Escape
+    /// on a wide plate after a narrow one, Return on a narrow plate after a
+    /// wide one, and the reverse.
+    @Test func escapeAndReturnAnswerAfterTheFooterRearranges() throws {
+        let log = Log()
+        let scene = Color.black
+            .gameDialog(item: log.binding, onDismiss: { log.events.append("dismissed") }) { value in
+                GameDialog("Board the party?", department: "Passenger gate", identifier: "test.footer", actions: [
+                    GameDialogAction("Review without them", id: "test.footer.skip") { log.events.append("skip \(value)") },
+                    GameDialogAction("Add and review", id: "test.footer.add", role: .primary) { log.events.append("add \(value)") },
+                ], cancel: GameDialogCancel(id: "test.footer.cancel") { log.events.append("cancel \(value)") })
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .gameDialogHost()
+        let wide = CGSize(width: 900, height: 640), narrow = CGSize(width: 380, height: 640)
+        let (window, host) = window(scene, size: wide)
+        defer { window.close() }
+        let enhanced = "AXEnhancedUserInterface" as NSString
+        let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?
+            .takeUnretainedValue() ?? NSNumber(false)
+        let assign = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        NSApp.perform(assign, with: NSNumber(true), with: enhanced)
+        defer { NSApp.perform(assign, with: previous, with: enhanced) }
+        func read(_ object: NSObject, _ getter: String) -> Any? {
+            object.responds(to: NSSelectorFromString(getter)) ? object.value(forKey: getter) : nil
+        }
+        func frame(_ id: String, in node: Any) -> CGRect? {
+            guard let object = node as? NSObject else { return nil }
+            if read(object, "accessibilityIdentifier") as? String == id { return read(object, "accessibilityFrame") as? CGRect }
+            return ((read(object, "accessibilityChildren") as? [Any]) ?? []).lazy.compactMap { frame(id, in: $0) }.first
+        }
+        /// Asks at `size` and checks the footer is laid out as expected there.
+        func ask(_ value: Int, at size: CGSize, stacked: Bool) throws {
+            window.setContentSize(size)
+            log.item = value
+            settle(host)
+            let add = try #require(frame("test.footer.add", in: host)), cancel = try #require(frame("test.footer.cancel", in: host))
+            // Screen coordinates: a key above another has the greater y.
+            #expect((add.minY > cancel.maxY) == stacked, "Return's key is \(stacked ? "above" : "beside") Cancel at \(size)")
+        }
+
+        try ask(1, at: narrow, stacked: true)
+        press(.escape, in: window)
+        try ask(2, at: wide, stacked: false)
+        press(.escape, in: window)
+        #expect(log.events == ["cancel 1", "dismissed", "cancel 2", "dismissed"], "Escape after a narrow Escape: \(log.events)")
+        try ask(3, at: narrow, stacked: true)
+        press(.escape, in: window)
+        #expect(log.events.suffix(2) == ["cancel 3", "dismissed"], "Escape after a wide Escape: \(log.events)")
+        try ask(4, at: wide, stacked: false)
+        press(.enter, in: window)
+        try ask(5, at: narrow, stacked: true)
+        press(.escape, in: window)
+        try ask(6, at: wide, stacked: false)
+        press(.enter, in: window)
+        try ask(7, at: narrow, stacked: true)
+        press(.enter, in: window)
+        #expect(log.events.suffix(8) == ["add 4", "dismissed", "cancel 5", "dismissed", "add 6", "dismissed",
+                                         "add 7", "dismissed"],
+                "Each key answered only its own plate, once: \(log.events)")
+        #expect(log.item == nil)
+    }
+
     @Test func aWorkspaceThatClaimsEscapeKeepsIt() throws {
         let log = Log()
         let (window, _) = window(Nested(log: log, claimsEscape: true), size: CGSize(width: 1_140, height: 780))

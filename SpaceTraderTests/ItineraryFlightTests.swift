@@ -1746,11 +1746,9 @@ struct CabinResizeTests {
             // A real click: nothing hidden on the narrow desk takes it.
             try click(try #require(element("cabin.review", in: host)), in: window)
             #expect(plate(in: host).first == asked.first, "The same booking asks again")
-            // Its Cancel key, not Escape: after Escape closes a plate on a
-            // narrow desk, SwiftUI drops the next wide plate's first Escape,
-            // with or without this view's single tree.
-            try press("cabin.prompt.cancel", in: window)
+            press(.escape, in: window)
             #expect(find("cabin.prompt", in: host) == nil)
+            expectBooking(in: host, "Escape closed onto the booking, not past it")
             try click(try #require(backKeys(in: host).first), in: window)
             expectRoutes(in: host, "Back goes to the routes")
             #expect(planned.isEmpty && store.state == before && store.voyageDraft == nil, "Nothing was answered")
@@ -1888,6 +1886,102 @@ struct CabinResizeTests {
             expectRoutes(in: host, "The new captain's narrow desk shows the routes")
             #expect(find("cabin.prompt", in: host) == nil, "No question carries over to the new captain")
             #expect(planned.isEmpty)
+        }
+    }
+
+    // MARK: Escape on the next question
+
+    private static let start = CGSize(width: 1_610, height: 996)
+    private static let large = CGSize(width: 2_140, height: 1_230)
+
+    /// Escape on a plate that has been up longer than a press takes to read.
+    private func escapeCloses(_ host: NSView, in window: NSWindow, _ note: Comment,
+                              sourceLocation: SourceLocation = #_sourceLocation) {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        press(.escape, in: window)
+        #expect(find("cabin.prompt", in: host) == nil, note, sourceLocation: sourceLocation)
+    }
+
+    /// The reported repeat: seed 31 at Ceres, nothing chosen, so a wide
+    /// desk shows the top route. Asked there, resized and closed with
+    /// Escape on the narrow desk, the booking stays with its Back key.
+    /// Widened and asked again, Escape closes the new question; back on a
+    /// narrow desk Escape goes on to the routes.
+    @Test func escapeClosesTheQuestionAskedAfterANarrowEscape() throws {
+        let store = try career()
+        let before = store.state
+        let navigation = GameNavigation()
+        navigation.tab = .cabin
+        var planned: [PlannerIntent] = []
+        try assisted {
+            let (window, host) = open(store, navigation, size: Self.start) { planned.append($0) }
+            defer { window.close() }
+            try #require(element("cabin.review", in: host) != nil, "The wide desk shows the top route")
+            try press("cabin.review", in: window)
+            try #require(element("cabin.prompt", in: host) != nil)
+            let asked = plate(in: host)
+            for size in [Self.smallest, Self.large, Self.smallest] { resize(window, to: size) }
+            escapeCloses(host, in: window, "Escape closed the first question")
+            expectBooking(in: host, "Onto the booking that asked")
+
+            resize(window, to: Self.wide)
+            #expect(backKeys(in: host).isEmpty, "No Back key on a wide desk")
+            try press("cabin.review", in: window)
+            try #require(element("cabin.prompt", in: host) != nil)
+            #expect(plate(in: host) == asked, "The same booking asks the same")
+            escapeCloses(host, in: window, "Escape closed the question asked after a narrow Escape")
+            #expect(all("cabin.review", in: host).count == 1, "One booking under it")
+
+            // Asked once more on the wide desk, and on the narrow one.
+            try press("cabin.review", in: window)
+            escapeCloses(host, in: window, "Escape closes every later question, wide")
+            resize(window, to: Self.smallest)
+            expectBooking(in: host, "Still the booking that asked")
+            try press("cabin.review", in: window)
+            escapeCloses(host, in: window, "Escape closes every later question, narrow")
+            expectBooking(in: host, "Still the booking that asked")
+            press(.escape, in: window)
+            expectRoutes(in: host, "The next Escape is Back to Routes, once")
+            #expect(planned.isEmpty && store.state == before, "Nothing was answered")
+        }
+    }
+
+    /// Closed with Escape on a narrow desk, then Back to Routes by a click
+    /// or by Escape: widened, the top route's next question still closes on
+    /// Escape, and the narrow list beneath it is left as it was. After a
+    /// click, the last key pressed was the narrow plate's Escape.
+    @Test(arguments: [false, true])
+    func escapeClosesTheQuestionAskedAfterNarrowBack(clickBack: Bool) throws {
+        let store = try career()
+        let before = store.state
+        let navigation = GameNavigation()
+        navigation.tab = .cabin
+        var planned: [PlannerIntent] = []
+        try assisted {
+            let (window, host) = open(store, navigation, size: Self.start) { planned.append($0) }
+            defer { window.close() }
+            try press("cabin.review", in: window)
+            try #require(element("cabin.prompt", in: host) != nil)
+            resize(window, to: Self.smallest)
+            escapeCloses(host, in: window, "Escape closed the first question")
+            expectBooking(in: host, "Onto the booking that asked")
+            if clickBack {
+                try click(try #require(backKeys(in: host).first), in: window)
+            } else {
+                press(.escape, in: window)
+            }
+            expectRoutes(in: host, "Back to the routes")
+
+            resize(window, to: Self.wide)
+            try press("cabin.review", in: window)
+            try #require(element("cabin.prompt", in: host) != nil)
+            escapeCloses(host, in: window, "Escape closed the question asked after Back")
+            #expect(all("cabin.review", in: host).count == 1)
+            try press("cabin.review", in: window)
+            escapeCloses(host, in: window, "And the one after it")
+            resize(window, to: Self.smallest)
+            expectRoutes(in: host, "Closed on a wide desk: the narrow desk is the list")
+            #expect(planned.isEmpty && store.state == before, "Nothing was answered")
         }
     }
 }
