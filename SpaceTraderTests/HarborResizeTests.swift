@@ -78,15 +78,17 @@ struct HarborResizeTests {
     private func window(_ view: some View, size: CGSize) -> (NSWindow, NSHostingView<AnyView>) {
         let root = view.frame(maxWidth: .infinity, maxHeight: .infinity).gameDialogHost()
         let host = NSHostingView(rootView: AnyView(root.environment(\.colorScheme, .dark)))
-        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .resizable],
-                              backing: .buffered, defer: false)
+        let window = ViewportWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .resizable],
+                                    backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         // No open or close animation: while the screen is locked each one stalls and strands a thread.
         window.animationBehavior = .none
+        window.setContentSize(size)
         window.orderFrontRegardless()
         window.makeKey()
         settle(host)
+        #expect(host.bounds.size == size, "The window opens at exactly \(size)")
         return (window, host)
     }
 
@@ -138,6 +140,29 @@ struct HarborResizeTests {
             if type == .keyUp || !window.performKeyEquivalent(with: now) { window.sendEvent(now) }
         }
         if let view = window.contentView { settle(view) }
+    }
+
+    // MARK: The fixture
+
+    /// The viewports above need not fit the attached screen: a window
+    /// larger than every display opens, resizes and lays out at exactly
+    /// the size asked for.
+    @Test func aViewportLargerThanTheScreenKeepsItsExactSize() throws {
+        // Past the largest display, or past the desktop viewport when none is attached.
+        let screens = NSScreen.screens.map(\.frame)
+        let oversize = CGSize(width: (screens.map(\.width).max() ?? desktop.width) + 240,
+                              height: (screens.map(\.height).max() ?? desktop.height) + 240)
+        let laid = LaidOut()
+        let measured = GeometryReader { proxy in
+            Color.gray.onAppear { laid.size = proxy.size }.onChange(of: proxy.size) { _, size in laid.size = size }
+        }
+        let (window, host) = window(measured, size: oversize)
+        defer { window.close() }
+        #expect(host.bounds.size == oversize && laid.size == oversize, "Opened larger than the screen")
+        resize(window, to: smallest)
+        #expect(laid.size == smallest)
+        resize(window, to: oversize)
+        #expect(laid.size == oversize, "Grew past the screen again")
     }
 
     // MARK: Careers
@@ -314,12 +339,34 @@ struct HarborResizeTests {
     }
 }
 
+/// A test window that keeps exactly the frame it is given. AppKit would
+/// fit a titled window onto the attached screen, so an 891-point laptop
+/// could not host a 1,000- or 1,080-point viewport.
+private final class ViewportWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+/// The size SwiftUI laid a view out at.
+@MainActor @Observable
+private final class LaidOut {
+    var size: CGSize = .zero
+}
+
 /// The window's pixels. Keys are found by their face: the amber primary
 /// key and the brass bar under a lit selector segment.
 @MainActor
 private struct Shot {
+    typealias Pixel = (r: CGFloat, g: CGFloat, b: CGFloat)
     let rep: NSBitmapImageRep
     let scale: CGFloat
+    // The bitmap's layout and the amber band, worked out once per shot
+    // rather than for every pixel scanned.
+    private let data: UnsafeMutablePointer<UInt8>
+    private let row: Int
+    private let step: Int
+    private let first: Int
+    private let low: Pixel
+    private let high: Pixel
 
     init(_ host: NSView) throws {
         let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
@@ -327,25 +374,28 @@ private struct Shot {
         try #require(rep.bitsPerSample == 8 && rep.samplesPerPixel >= 3)
         self.rep = rep
         scale = CGFloat(rep.pixelsWide) / max(1, host.bounds.width)
-    }
-
-    private func rgb(_ x: Int, _ y: Int) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
-        let data = rep.bitmapData!
-        let first = rep.bitmapFormat.contains(.alphaFirst) && rep.hasAlpha ? 1 : 0
-        let p = data + y * rep.bytesPerRow + x * (rep.bitsPerPixel / 8) + first
-        return (CGFloat(p[0]) / 255, CGFloat(p[1]) / 255, CGFloat(p[2]) / 255)
-    }
-
-    private func amber(_ c: (r: CGFloat, g: CGFloat, b: CGFloat)) -> Bool {
-        let device = { (color: Color) in
+        data = try #require(rep.bitmapData)
+        row = rep.bytesPerRow
+        step = rep.bitsPerPixel / 8
+        first = rep.bitmapFormat.contains(.alphaFirst) && rep.hasAlpha ? 1 : 0
+        // The palette in the bitmap's own color space, give or take the slack.
+        let device = { (color: Color) -> Pixel in
             let native = NSColor(color).usingColorSpace(rep.colorSpace) ?? NSColor(color)
             return (native.redComponent, native.greenComponent, native.blueComponent)
         }
         let a = device(PortPalette.keyLight), b = device(PortPalette.brass)
         let slack: CGFloat = 0.04
-        return min(a.0, b.0) - slack <= c.r && c.r <= max(a.0, b.0) + slack
-            && min(a.1, b.1) - slack <= c.g && c.g <= max(a.1, b.1) + slack
-            && min(a.2, b.2) - slack <= c.b && c.b <= max(a.2, b.2) + slack
+        low = (min(a.r, b.r) - slack, min(a.g, b.g) - slack, min(a.b, b.b) - slack)
+        high = (max(a.r, b.r) + slack, max(a.g, b.g) + slack, max(a.b, b.b) + slack)
+    }
+
+    private func rgb(_ x: Int, _ y: Int) -> Pixel {
+        let p = data + y * row + x * step + first
+        return (CGFloat(p[0]) / 255, CGFloat(p[1]) / 255, CGFloat(p[2]) / 255)
+    }
+
+    private func amber(_ c: Pixel) -> Bool {
+        low.r <= c.r && c.r <= high.r && low.g <= c.g && c.g <= high.g && low.b <= c.b && c.b <= high.b
     }
 
     func brightness(rows: ClosedRange<CGFloat>) -> CGFloat {
