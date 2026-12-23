@@ -2919,6 +2919,8 @@ extension VoyagePlanTests {
     @Test func theLegInFlightSaysWhatItCarriesNotWhatItWillDo() throws {
         let store = try career()
         let (job, nell) = try gatePlan(store)
+        let docked = try #require(store.voyageReview())
+        #expect(!StopCopy.unquotedInFlight(docked, index: 0, flight: store.state.activeJourney))
         try #require(store.flyPlan(try authorize(store, .fly)).wasAccepted)
         let flight = try #require(store.state.activeJourney)
         let catalog = store.catalog
@@ -2928,10 +2930,16 @@ extension VoyagePlanTests {
         #expect(StopCopy.boarded(nell, on: flight))
         #expect(StopCopy.jobDetail(planned, blocked: false, signed: true, catalog) == "\(planned.lane.name) · signed at Ceres")
         #expect(StopCopy.partyDetail(nell, blocked: false, boarded: true, leavesHere: true, catalog) == "Boarded at Ceres · \(nell.baggageLabel)")
-        #expect(StopCopy.flown(flight, planned: mars, catalog) == ["Economy", "left Ceres " + GameTimeText.stamp(flight.departedAt)])
+        #expect(StopCopy.flown(flight, planned: mars, catalog) == [flight.burnProfile.rawValue.capitalized, "left Ceres " + GameTimeText.stamp(flight.departedAt)])
         #expect(StopCopy.flown(flight, planned: vesta, catalog).last == "bound for Mars instead")
-        // In the air the quote has no berth: a calm note, not a fault.
+        // In the air the quote has no berth: every stop reads a calm note,
+        // not a fault; on the ground the same stops read their own issues.
         #expect(review.quote.stops.first?.issue?.reason == .wrongStation && RouteLeg(0, review) == .approved)
+        #expect(review.draft.stops.indices.allSatisfy { StopCopy.unquotedInFlight(review, index: $0, flight: flight) })
+        var otherShip = flight
+        otherShip.ship = ShipID(rawValue: "ship.someone-else")
+        #expect(!StopCopy.unquotedInFlight(review, index: 1, flight: otherShip))
+        #expect(!StopCopy.unquotedInFlight(review, index: 0, flight: nil))
 
         // The same leg flown without the contract or the party aboard.
         var empty = flight

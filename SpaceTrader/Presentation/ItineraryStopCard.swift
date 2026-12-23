@@ -70,8 +70,8 @@ struct ItineraryStopCard: View {
                         .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("\(id).saleSummary")
                 }
-                if flying != nil, quote?.issue?.reason == .wrongStation {
-                    // Not a fault: in the air there is no berth to quote from.
+                if StopCopy.unquotedInFlight(review, index: index, flight: store.state.activeJourney) {
+                    // Not a fault: in the air there is no berth to quote any stop from.
                     Label(StopCopy.unquotedInFlight, systemImage: "clock")
                         .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1125,10 +1125,19 @@ enum StopCopy {
     }
 
     /// In the air there is no berth to quote the plan from.
-    static let unquotedInFlight = "In flight · the plan is quoted again once the ship berths."
+    static let unquotedInFlight = "In flight · no quote until the ship berths."
 
-    /// A buy planned for a leg that has already left: whatever it bought
-    /// is aboard; it buys nothing more.
+    /// The plan's first leg is in the air, so the quote opens on "plan from
+    /// the current berth" and skips every stop. Not a fault of this stop:
+    /// it reads as a quiet note, not a warning.
+    static func unquotedInFlight(_ review: VoyageReview, index: Int, flight: ActiveJourney?) -> Bool {
+        guard let flight, review.locked >= 1, flight.ship == review.draft.ship, flight.origin == review.draft.origin,
+              review.quote.stops.first?.issue?.reason == .wrongStation else { return false }
+        return review.quote.stops[safe: index]?.issue != nil
+    }
+
+    /// A buy planned for a leg that has already left: closed whether it
+    /// bought all, some or none of it.
     static func pastBuy(from port: String) -> String {
         "planned for leaving \(port) · the leg has left, so this buy is closed"
     }
