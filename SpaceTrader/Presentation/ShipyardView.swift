@@ -41,14 +41,21 @@ struct HoldList: View {
                 Button("Browse jobs") { dock.show(.jobs) }.buttonStyle(StationKeyStyle())
             }
             ForEach(cargo, id: \.commodity) { lot in
+                let held = HeldGoods(lot.commodity, on: dock.ship, catalog: dock.catalog)
+                let sale = HoldOffer.at(dock.state, item: lot.commodity, held: held, catalog: dock.catalog)
                 Button {
-                    dock.trade(MarketTicket(item: lot.commodity, side: .sell, count: lot.quantity))
+                    dock.trade(sale.ticket(for: lot.commodity, held: held))
                 } label: {
                     HStack(spacing: 10) {
                         CommodityIcon(id: lot.commodity)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(lot.quantity) × \(dock.catalog.good(lot.commodity))")
                                 .font(.system(size: 16, weight: .bold))
+                            if let note = held.signedNote {
+                                Label(held.free > 0 ? "\(note)  ·  \(held.free) free" : note, systemImage: "lock.fill")
+                                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(PortPalette.instrumentBlue)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             Text("Cost \(lot.cost.credits)")
                                 .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
                             if lot.openingQuantity > 0 {
@@ -57,31 +64,131 @@ struct HoldList: View {
                             }
                         }
                         Spacer(minLength: 0)
-                        let maxSale = dock.state.maximumOrder(.sell, for: lot.commodity, catalog: dock.catalog)
-                        if let quote = try? dock.state.orderQuote(.sell, commodity: lot.commodity, quantity: maxSale,
-                                                                 station: dock.port, ship: dock.ship.id, catalog: dock.catalog) {
+                        switch sale {
+                        case .sell(let quote):
                             VStack(alignment: .trailing, spacing: 3) {
-                                InstrumentLabel("Sell \(maxSale)")
+                                InstrumentLabel("Sell \(quote.quantity)")
                                 Text(quote.total.credits).font(.system(size: 15, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(PortPalette.good)
                             }
-                        } else {
-                            Text("No bid").font(.callout).foregroundStyle(PortPalette.warning)
+                        case .warehouseFull, .noBid:
+                            Text(sale == .noBid ? "No bid" : "Warehouse full").font(.callout).foregroundStyle(PortPalette.warning)
+                        case .signed:
+                            VStack(alignment: .trailing, spacing: 3) {
+                                InstrumentLabel("Signed", tone: PortPalette.instrumentBlue)
+                                Text("Stays aboard").font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
+                            }
                         }
                         Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
                     }
                     .frame(minHeight: 48).contentShape(Rectangle())
                 }
                 .buttonStyle(.console)
-                .consoleHelp("Review sale or surrender")
+                .accessibilityLabel(HoldOffer.spoken(lot, good: dock.catalog.good(lot.commodity), held: held, sale: sale))
+                .accessibilityIdentifier("hold.\(lot.commodity.rawValue)")
+                .consoleHelp(sale.help(held: held, good: dock.catalog.good(lot.commodity)))
                 DockRule()
             }
             if !cargo.isEmpty {
-                Text("Select a lot to review a sale. Oldest units clear first.")
+                Text(dock.ship.consignments.isEmpty ? "Select a lot to review a sale. Oldest units clear first."
+                     : "Select a lot to review a sale. Oldest free units clear first. Signed units stay aboard.")
                     .font(.system(size: 13)).foregroundStyle(PortPalette.secondaryInk)
             }
         }
         .padding(16)
+    }
+}
+
+/// One good aboard, split the way this dock may use it. Free units can be
+/// sold or surrendered here. Signed units ride on to the buyer they were
+/// signed to, whatever their place in the lot order.
+struct HeldGoods: Equatable {
+    /// Everything physically aboard, signed or free.
+    let total: Int
+    let free: Int
+    /// The ports the signed units are owed at, by name.
+    let destinations: [String]
+    var signed: Int { total - free }
+
+    init(_ item: CommodityID, on ship: ShipState, catalog: GameCatalog) {
+        total = ship.cargo[item, default: 0]
+        free = min(total, ship.freeCargo[item, default: 0])
+        destinations = Set(ship.consignments.filter { $0.offer.commodity == item }.map(\.destination))
+            .map { catalog.portName($0) }.sorted()
+    }
+
+    /// "Vesta" or "Ceres and Vesta". Signed terms always name a port; the
+    /// fallback only keeps the sentence whole.
+    var owedAt: String { destinations.isEmpty ? "another port" : destinations.joined(separator: " and ") }
+
+    /// "6 signed for Vesta", or nil when nothing is signed.
+    var signedNote: String? { signed > 0 ? "\(signed) signed for \(owedAt)" : nil }
+
+    /// "The 6 signed for Vesta stay aboard", or nil when nothing is signed.
+    var protectedNote: String? { signedNote.map { "The \($0) \(signed == 1 ? "stays" : "stay") aboard" } }
+
+    /// Read after the exchange's prices: "7 aboard, 1 free, 6 signed for Vesta".
+    var spoken: String { signedNote.map { "\(total) aboard, \(free) free, \($0)" } ?? "\(total) aboard" }
+}
+
+/// What the hold can do with one good at this dock now. Only free units
+/// are ever priced, and never more than the dock will take.
+enum HoldOffer: Equatable {
+    /// The largest free sale the dock takes, quoted as the ticket will.
+    case sell(OrderQuote)
+    /// Free units with no room in the warehouse: the ticket offers a surrender.
+    case warehouseFull
+    /// Free units this dock won't buy.
+    case noBid
+    /// Nothing free: every unit is signed and stays aboard for its buyer.
+    case signed
+
+    static func at(_ state: GameState, item: CommodityID, held: HeldGoods, catalog: GameCatalog) -> HoldOffer {
+        guard held.free > 0 else { return .signed }
+        guard let port = state.player.currentStation, let ship = state.player.boardedShip else { return .noBid }
+        let most = state.maximumOrder(.sell, for: item, catalog: catalog)
+        if most > 0, let quote = try? state.orderQuote(.sell, commodity: item, quantity: most,
+                                                       station: port, ship: ship.id, catalog: catalog) {
+            return .sell(quote)
+        }
+        if let book = try? state.pricing(at: port, for: item, catalog: catalog), book.warehouseRoom == 0 {
+            return .warehouseFull
+        }
+        return .noBid
+    }
+
+    /// The ticket a hold row opens: the quoted sale, every free unit when
+    /// nothing can be sold, or the market's buy side when nothing is free.
+    func ticket(for item: CommodityID, held: HeldGoods) -> MarketTicket {
+        switch self {
+        case .sell(let quote): MarketTicket(item: item, side: .sell, count: quote.quantity)
+        case .warehouseFull, .noBid: MarketTicket(item: item, side: .sell, count: held.free)
+        case .signed: MarketTicket(item: item, side: .buy)
+        }
+    }
+
+    func help(held: HeldGoods, good: String) -> String {
+        guard let kept = held.protectedNote else { return "Review sale or surrender" }
+        switch self {
+        case .sell(let quote): return "Review selling \(quote.quantity) free \(good). \(kept)."
+        case .warehouseFull: return "Review the \(held.free) free. The warehouse is full. \(kept)."
+        case .noBid: return "Review the \(held.free) free. \(kept)."
+        case .signed: return "\(kept) for delivery. Review \(good) at the exchange."
+        }
+    }
+
+    static func spoken(_ lot: CargoBasis, good: String, held: HeldGoods, sale: HoldOffer) -> String {
+        var parts = ["\(lot.quantity) × \(good)"]
+        if let note = held.signedNote { parts += ["\(held.free) free", note] }
+        parts.append("cost \(lot.cost.credits)")
+        if lot.openingQuantity > 0 { parts.append("opening lot \(lot.openingQuantity) for \(lot.openingCost.credits)") }
+        switch sale {
+        case .sell(let quote): parts.append("sell \(quote.quantity) for \(quote.total.credits)")
+        case .warehouseFull: parts.append("warehouse full")
+        case .noBid: parts.append("no bid")
+        case .signed: parts.append("stays aboard")
+        }
+        return parts.joined(separator: ", ")
     }
 }
 
