@@ -416,7 +416,7 @@ struct TransferPlannerView: View {
                             }
                             cargoChoices
                             if let cabin {
-                                FlightPartySummary(cabin: cabin, planLeg: planLeg, withJob: offer != nil, now: store.state.currentTime)
+                                FlightPartySummary(cabin: cabin, planLeg: planLeg, withJob: offer != nil)
                             }
                         }
                         readout(selected)

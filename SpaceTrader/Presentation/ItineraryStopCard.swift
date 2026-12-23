@@ -1146,6 +1146,63 @@ enum StopCopy {
         return leg.fares
     }
 
+    /// What a leg's projected net may claim. Only a leg that flies as
+    /// quoted has one. The engine's net counts the cargo it would sell at
+    /// today's bids; flown by hand nothing sells unless the captain sells
+    /// it, so that net is an estimate on the sale. A sale under the stop's
+    /// floor can't be authorized at all, so that leg claims no net or rate.
+    enum LegNet: Equatable {
+        /// Scheduled pay only: job, signed freight and fares.
+        case scheduled(net: Int, rate: Double?)
+        /// Counts `spot` cr of cargo sold at today's bids.
+        case ifSold(net: Int, rate: Double?, spot: Int)
+        /// The projected sale misses the stop's minimum.
+        case belowFloor
+
+        var net: Int? {
+            switch self {
+            case .scheduled(let net, _), .ifSold(let net, _, _): net
+            case .belowFloor: nil
+            }
+        }
+
+        var line: Line {
+            switch self {
+            case .scheduled(let net, let rate):
+                Line(label: "Leg net" + (rate.map { " · " + $0.rateText } ?? ""), value: net.netText, tone: net > 0 ? .good : net < 0 ? .late : .plain)
+            case .ifSold(let net, let rate, _):
+                Line(label: "Est. leg net if sold" + (rate.map { " · " + $0.rateText } ?? ""), value: net.netText, tone: net < 0 ? .late : .quiet)
+            case .belowFloor:
+                Line(label: "Leg net", value: "needs review", tone: .late)
+            }
+        }
+
+        /// One short reading where space is tight.
+        var short: String {
+            switch self {
+            case .scheduled(let net, _): "\(net.netText) leg net"
+            case .ifSold(let net, _, _): "\(net.netText) est. if sold"
+            case .belowFloor: "Sale below floor · review"
+            }
+        }
+
+        var note: String? {
+            switch self {
+            case .scheduled: nil
+            case .ifSold(_, _, let spot):
+                "Counts \(spot.credits) of cargo sold at today’s bids. Flown by hand nothing sells unless you sell it."
+            case .belowFloor:
+                "The projected sale is below this stop’s minimum, so the leg’s net isn’t shown. Flown by hand nothing is sold; review the stop’s floor."
+            }
+        }
+    }
+
+    static func legNet(_ leg: PlanLeg?) -> LegNet? {
+        guard let leg, leg.flies, let net = leg.net else { return nil }
+        if leg.floorShort { return .belowFloor }
+        return leg.spot > 0 ? .ifSold(net: net, rate: leg.ratePerDay, spot: leg.spot) : .scheduled(net: net, rate: leg.ratePerDay)
+    }
+
     struct Line: Equatable {
         let label: String
         let value: String
