@@ -1148,13 +1148,14 @@ enum StopCopy {
 
     /// What a leg's projected net may claim. Only a leg that flies as
     /// quoted has one. The engine's net counts the cargo it would sell at
-    /// today's bids; flown by hand nothing sells unless the captain sells
-    /// it, so that net is an estimate on the sale. A sale under the stop's
-    /// floor can't be authorized at all, so that leg claims no net or rate.
+    /// the bids it forecasts at arrival, after any signed work is delivered.
+    /// Flown by hand nothing sells unless the captain sells it, so that net
+    /// is an estimate on the sale. A sale under the stop's floor can't be
+    /// authorized at all, so that leg claims no net or rate.
     enum LegNet: Equatable {
         /// Scheduled pay only: job, signed freight and fares.
         case scheduled(net: Int, rate: Double?)
-        /// Counts `spot` cr of cargo sold at today's bids.
+        /// Counts `spot` cr of cargo sold at the arrival forecast.
         case ifSold(net: Int, rate: Double?, spot: Int)
         /// The projected sale misses the stop's minimum.
         case belowFloor
@@ -1216,9 +1217,9 @@ enum StopCopy {
             switch self {
             case .scheduled: nil
             case .ifSold(_, _, let spot):
-                "Counts \(spot.credits) of spare cargo sold at today’s bids. Approved orders sell on arrival if the bids then allow; flown by hand nothing sells unless you sell it."
+                "Counts an estimated \(spot.credits) for spare cargo sold at arrival, after any delivery. Approved orders sell it only if bids at arrival allow. Flown by hand, nothing sells unless you sell it."
             case .belowFloor:
-                "The projected sale is below this stop’s minimum, so the leg’s net isn’t shown. Flown by hand nothing is sold; review the stop’s floor."
+                "The sale forecast at arrival, after any delivery, misses this stop’s floor, so the leg’s net isn’t shown. Flown by hand, nothing is sold. Review the stop’s floor."
             }
         }
     }
@@ -1258,10 +1259,10 @@ enum StopCopy {
             return ArrivalMoney(net: net, sale: nil, wallet: unsold("Cash on arrival"), unquoted: false)
         case .ifSold(_, _, let spot):
             let sold = leg.cash.map { [Line(label: "Est. cash if sold", value: $0.credits, tone: .quiet)] } ?? []
-            return ArrivalMoney(net: net, sale: Line(label: "Est. sale at today’s bids", value: spot.credits, tone: .quiet),
+            return ArrivalMoney(net: net, sale: Line(label: "Est. sale at arrival", value: spot.credits, tone: .quiet),
                                 wallet: unsold("Cash on arrival · nothing sold") + sold, unquoted: false)
         case .belowFloor:
-            return ArrivalMoney(net: net, sale: Line(label: "Today’s bids · below floor", value: leg.spot.credits, tone: .late),
+            return ArrivalMoney(net: net, sale: Line(label: "Forecast sale at arrival · misses floor", value: leg.spot.credits, tone: .late),
                                 wallet: unsold("Cash on arrival · nothing sold"), unquoted: false)
         }
     }

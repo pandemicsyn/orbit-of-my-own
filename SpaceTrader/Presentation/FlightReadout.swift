@@ -81,7 +81,7 @@ struct PlanLegDetails: View {
         let money = StopCopy.arrivalMoney(leg)
         InstrumentLabel(title, tone: PortPalette.keyLight)
         if leg.floorShort {
-            FlightCaution("Today’s bids miss this stop’s sale floor. Flown by hand nothing is sold and the cargo stays aboard. Orders with a retry wait for better bids, then stop for your repair; without one they can’t be approved.")
+            FlightCaution("The sale forecast at arrival, after any delivery, misses this stop’s floor. Flown by hand, nothing is sold and the cargo stays aboard. Orders with a retry wait for better bids, then stop for your repair. Without a retry, they can’t be approved.")
         } else if let issue = leg.issue {
             FlightCaution(issue)
         } else if leg.waitsOnLimits {
