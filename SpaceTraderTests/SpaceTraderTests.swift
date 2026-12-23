@@ -2651,6 +2651,16 @@ extension SpaceTraderTests {
     }
 }
 
+/// The basis and source revision of each pricing, in the order they ran.
+private actor PricingOrder {
+    private(set) var bases: [AdviceBasis] = []
+    private(set) var revisions: [UInt64] = []
+    func note(_ basis: AdviceBasis, _ revision: UInt64) {
+        bases.append(basis)
+        revisions.append(revision)
+    }
+}
+
 /// Records whether each arrival pricing was handed the kept hold.
 private actor ReuseLog {
     private(set) var notes: [Bool] = []
@@ -2868,7 +2878,7 @@ struct OnwardAdvisorTests {
         #expect(store.send(.buy(commodity: water, quantity: 1, station: ceres, ship: ship)).wasAccepted)
         #expect(store.decisions != decided)
         await gate.release()
-        await load.value
+        _ = await load.value
         #expect(advisor.pricings == 1)
         #expect(advisor.results.isEmpty)
         #expect(advisor.advice(.hold, at: store.adviceClock) == nil)
@@ -2876,7 +2886,7 @@ struct OnwardAdvisorTests {
         let next = Task { await advisor.load(.hold, from: store) }
         try #require(await gate.waitUntilEntered())
         await gate.release()
-        await next.value
+        _ = await next.value
         let priced = try #require(advisor.advice(.hold, at: store.adviceClock))
         same(priced.advice, store.forecasts.advice)
         // No pricing was let through by the hang guard instead of the test.
@@ -2961,9 +2971,12 @@ struct OnwardAdvisorTests {
         let catalog = GameContent.coreLoop.catalog
         var state = GameContent.coreLoop.initialState
         state.worldSeed = 31
+        struct Refused: Error { let command: GameCommand }
+        // Only an accepted command moves the fixture on; a refusal fails
+        // the test before the state changes.
         func apply(_ command: GameCommand) throws {
             let step = handler.transition(for: command, from: state, catalog: catalog)
-            try #require(step.result.wasAccepted)
+            guard step.result.wasAccepted else { throw Refused(command: command) }
             state = step.state
         }
         // The first paid delivery opens the Wire.
@@ -2973,7 +2986,8 @@ struct OnwardAdvisorTests {
         try apply(.sell(commodity: CommodityID(rawValue: "commodity.machinery"), quantity: 1, station: ceres, ship: ship))
         try apply(.buy(commodity: water, quantity: 8, station: ceres, ship: ship))
         try apply(.signAndDepart(offer: first.id, burnProfile: .economy, ship: ship))
-        try apply(.advanceTime(to: #require(state.activeJourney).arrivesAt))
+        let journey = try #require(state.activeJourney)
+        try apply(.advanceTime(to: journey.arrivesAt))
         // Every phase but the one under test, and the open postings.
         func others(_ state: GameState, except event: String, _ port: StationID) -> [String] {
             state.liveEvents.flatMap { live in
@@ -3028,7 +3042,10 @@ struct OnwardAdvisorTests {
                     found = Crossing(event: event, port: port, begins: begins, start: start, quiet: quiet, crossing: crossing)
                 }
             }
-            if found == nil { try apply(.advanceTime(to: #require(state.world?.nextAnnouncement))) }
+            if found == nil {
+                let announcement = try #require(state.world?.nextAnnouncement)
+                try apply(.advanceTime(to: announcement))
+            }
         }
         let fixture = try #require(found)
         let (port, begins, quiet, crossing) = (fixture.port, fixture.begins, fixture.quiet, fixture.crossing)
@@ -3050,13 +3067,13 @@ struct OnwardAdvisorTests {
         // A card closed before its turn never prices.
         let closed = Task { await advisor.load(.hold, from: store) }
         closed.cancel()
-        await closed.value
+        _ = await closed.value
         #expect(advisor.pricings == 0)
         // Five redraws of one revision price it once, one at a time.
         let loads = (0..<5).map { _ in Task { await advisor.load(.hold, from: store) } }
         try #require(await gate.waitUntilEntered())
         await gate.release()
-        for load in loads { await load.value }
+        for load in loads { _ = await load.value }
         #expect(advisor.pricings == 1)
         // A newer revision asked while one is pricing waits its turn.
         func quietTick() throws {
@@ -3075,10 +3092,10 @@ struct OnwardAdvisorTests {
         #expect(advisor.pricings == 2)
         #expect(await gate.running == 1)
         await gate.release()
-        await held.value
+        _ = await held.value
         try #require(await gate.waitUntilEntered())
         await gate.release()
-        await queued.value
+        _ = await queued.value
         #expect(advisor.pricings == 3)
         #expect(await gate.mostAtOnce == 1)
         #expect(await gate.overheld == false)
@@ -3111,12 +3128,12 @@ struct OnwardAdvisorTests {
         // The visible card asks again on its newest revision.
         let latest = Task { await advisor.load(.hold, from: store) }
         await gate.release()
-        await first.value
+        _ = await first.value
         #expect(advisor.results.isEmpty)
         #expect(advisor.advice(.hold, at: store.adviceClock) == nil)
         try #require(await gate.waitUntilEntered())
         await gate.release()
-        await latest.value
+        _ = await latest.value
         let shown = try #require(advisor.advice(.hold, at: store.adviceClock))
         #expect(shown.revision == store.revision && shown.revision > stale)
         #expect(advisor.pricings == 2)
@@ -3140,7 +3157,7 @@ struct OnwardAdvisorTests {
             try #require(store.decisions == decided)
         }
         await gate.release()
-        await load.value
+        _ = await load.value
         let shown = try #require(advisor.advice(.hold, at: store.adviceClock))
         #expect(shown.revision == source && store.revision == source + 2)
         // It lapses after `carryLimit` revisions from its source, not from
@@ -3169,6 +3186,173 @@ struct OnwardAdvisorTests {
         }
     }
 
+    /// More cards than the shared cache holds, each on its own basis, as
+    /// several windows with different sale choices would show. Requests
+    /// follow the card's rule: one per store, basis and revision. Every
+    /// card keeps its own result, so evictions blank nothing and start no
+    /// pricing, and the requests settle.
+    @Test func moreCardsThanTheCacheHoldsAllShowAdviceAndSettle() async throws {
+        let store = try signed()
+        let blank = OnwardAdvice(keeping: [], state: store.state, catalog: store.catalog)
+        let advisor = OnwardAdvisor { basis, inputs, _ in
+            PricedAdvice(basis: basis, revision: inputs.revision, decisions: inputs.decisions,
+                         time: inputs.state.currentTime, advice: blank, afterSale: false, keeping: false)
+        }
+        struct Card { let basis: AdviceBasis; var own: CardAdvice?; var asked: UInt64? }
+        var cards = [Card(basis: .hold)] + (0...OnwardAdvisor.capacity).map {
+            Card(basis: .arrival(JourneyID(rawValue: "journey.window-\($0)"), .keepAll))
+        }
+        try #require(cards.count > OnwardAdvisor.capacity + 1)
+        // Redraw until no card has a new request; returns the passes that
+        // asked for anything.
+        func settle() async -> Int {
+            var passes = 0
+            for _ in 0..<5 {
+                let due = cards.indices.filter { cards[$0].asked != store.revision }
+                if due.isEmpty { break }
+                passes += 1
+                let loads = due.map { index in
+                    cards[index].asked = store.revision
+                    let basis = cards[index].basis
+                    return (index, Task { await advisor.load(basis, from: store) })
+                }
+                for (index, load) in loads {
+                    let asking = AdviceRequest(advisor: advisor.identity, basis: cards[index].basis)
+                    if let result = await load.value, result.replaces(cards[index].own, asking: asking) {
+                        cards[index].own = result
+                    }
+                }
+            }
+            return passes
+        }
+        func allShown() -> Bool {
+            cards.allSatisfy { advisor.shown($0.basis, at: store.adviceClock, own: $0.own)?.revision == store.revision }
+        }
+        #expect(await settle() == 1)
+        #expect(allShown())
+        #expect(advisor.pricings == cards.count)
+        // The cache could not keep them all; the cards still show theirs.
+        #expect(advisor.results.count <= OnwardAdvisor.capacity)
+        #expect(cards.contains { advisor.advice($0.basis, at: store.adviceClock) == nil })
+        // Nothing changed, nothing asks again: the requests have settled.
+        #expect(await settle() == 0 && advisor.pricings == cards.count)
+        // An uneventful tick asks once per card, and every card follows it.
+        let decided = store.decisions
+        try #require(store.tick()?.wasAccepted == true)
+        try #require(store.decisions == decided)
+        #expect(cards.allSatisfy { advisor.shown($0.basis, at: store.adviceClock, own: $0.own) != nil })
+        #expect(await settle() == 1 && allShown() && advisor.pricings == 2 * cards.count)
+        // A decision clears every card until its own new price lands.
+        #expect(store.send(.setPaused(true)).wasAccepted)
+        #expect(cards.allSatisfy { advisor.shown($0.basis, at: store.adviceClock, own: $0.own) == nil })
+        #expect(await settle() == 1 && allShown() && advisor.pricings == 3 * cards.count)
+        #expect(await settle() == 0)
+        // A card's own result is shown only from its advisor, for its basis,
+        // and within the carry bounds.
+        let card = try #require(cards.last?.own)
+        let other = try signed()
+        #expect(other.advisor.shown(card.priced.basis, at: store.adviceClock, own: card) == nil)
+        let unseen = AdviceBasis.arrival(JourneyID(rawValue: "journey.unseen"), .keepAll)
+        #expect(advisor.shown(unseen, at: store.adviceClock, own: card) == nil)
+        let aged = AdviceClock(revision: card.priced.revision + OnwardAdvisor.carryLimit + 1,
+                               decisions: store.decisions, time: store.state.currentTime)
+        #expect(advisor.shown(card.priced.basis, at: aged, own: card) == nil)
+    }
+
+    #if DEBUG
+    /// A card's waiting pricing keeps its place when a new revision asks
+    /// again, so cards already queued are reached before ones that asked
+    /// later, rather than pushed back each second. Each prices the newest
+    /// revision when its turn comes. A pricing nobody waits for any more is
+    /// skipped.
+    @Test func aWaitingCardKeepsItsPlaceAcrossRevisions() async throws {
+        let store = try signed()
+        let gate = PricingGate()
+        let order = PricingOrder()
+        let advisor = OnwardAdvisor { basis, inputs, kept in
+            await order.note(basis, inputs.revision)
+            await gate.enter()
+            return PricedAdvice.price(basis, inputs, keeping: kept)
+        }
+        let (b, c, d, e) = (AdviceBasis.arrival(JourneyID(rawValue: "journey.b"), .keepAll),
+                            AdviceBasis.arrival(JourneyID(rawValue: "journey.c"), .keepAll),
+                            AdviceBasis.arrival(JourneyID(rawValue: "journey.d"), .keepAll),
+                            AdviceBasis.arrival(JourneyID(rawValue: "journey.e"), .keepAll))
+        func joined(_ basis: AdviceBasis, _ count: Int) async -> Bool {
+            for _ in 0..<1_000 where advisor.waiting(for: basis) != count { await Task.yield() }
+            return advisor.waiting(for: basis) == count
+        }
+        let first = Task { await advisor.load(.hold, from: store) }
+        try #require(await gate.waitUntilEntered())
+        let asked = store.revision
+        let (b1, c1, d1) = (Task { await advisor.load(b, from: store) }, Task { await advisor.load(c, from: store) },
+                            Task { await advisor.load(d, from: store) })
+        try #require(await joined(b, 1))
+        try #require(await joined(c, 1))
+        try #require(await joined(d, 1))
+        // A new revision. E asks for the first time; then B and C ask again
+        // and join their waiting pricing, and D's card closes.
+        let decided = store.decisions
+        try #require(store.tick()?.wasAccepted == true)
+        try #require(store.decisions == decided)
+        let newest = store.revision
+        let e1 = Task { await advisor.load(e, from: store) }
+        try #require(await joined(e, 1))
+        let (b2, c2) = (Task { await advisor.load(b, from: store) }, Task { await advisor.load(c, from: store) })
+        try #require(await joined(b, 2))
+        try #require(await joined(c, 2))
+        b1.cancel(); c1.cancel(); d1.cancel()
+        try #require(await joined(b, 1))
+        try #require(await joined(c, 1))
+        try #require(await joined(d, 0))
+        await gate.release()
+        _ = await first.value
+        // B, C, then E, each priced once from the newest revision; D never.
+        for expected in 2...4 {
+            try #require(await gate.waitUntilEntered())
+            #expect(advisor.pricings == expected)
+            await gate.release()
+        }
+        for load in [b1, c1, d1, b2, c2, e1] { _ = await load.value }
+        #expect(await order.bases == [.hold, b, c, e])
+        #expect(await order.revisions == [asked, newest, newest, newest])
+        #expect(advisor.pricings == 4)
+        #expect(await gate.mostAtOnce == 1)
+        #expect(await gate.overheld == false)
+    }
+    #endif
+
+    /// A card takes only results for what it asks now, whichever of its
+    /// requests they answer: a late result for an old selection or store
+    /// never displaces the current one, and a result for the current one is
+    /// taken even when it lands on a request the card has since replaced.
+    @Test func aCardTakesOnlyResultsForWhatItAsksNow() throws {
+        let store = try signed()
+        let blank = OnwardAdvice(keeping: [], state: store.state, catalog: store.catalog)
+        func card(_ basis: AdviceBasis, _ revision: UInt64, from advisor: UUID) -> CardAdvice {
+            CardAdvice(advisor: advisor, priced: PricedAdvice(
+                basis: basis, revision: revision, decisions: store.decisions, time: store.state.currentTime,
+                advice: blank, afterSale: false, keeping: false))
+        }
+        let (mine, other) = (store.advisor.identity, UUID())
+        let old = AdviceBasis.arrival(JourneyID(rawValue: "journey.old"), .keepAll)
+        let asking = AdviceRequest(advisor: mine, basis: .hold)
+        let current = card(.hold, 5, from: mine)
+        // A newer result for what the card asks advances it; an older one doesn't.
+        #expect(card(.hold, 6, from: mine).replaces(current, asking: asking))
+        #expect(!card(.hold, 4, from: mine).replaces(current, asking: asking))
+        // An old selection's or another store's result never displaces it.
+        #expect(!card(old, 9, from: mine).replaces(current, asking: asking))
+        #expect(!card(.hold, 9, from: other).replaces(current, asking: asking))
+        #expect(!card(old, 1, from: mine).replaces(nil, asking: asking))
+        // After a selection or store change, the card still holds the old
+        // result; the first result for what it asks now replaces it, even
+        // from a request the card has since replaced on a newer revision.
+        #expect(card(.hold, 1, from: mine).replaces(card(old, 9, from: mine), asking: asking))
+        #expect(card(.hold, 1, from: mine).replaces(card(.hold, 9, from: other), asking: asking))
+        #expect(card(.hold, 1, from: mine).replaces(nil, asking: asking))
+    }
+
     @Test func aRetiredCaptainKeepsAndStartsNoPricing() async throws {
         let store = try signed()
         let gate = PricingGate()
@@ -3177,7 +3361,7 @@ struct OnwardAdvisorTests {
         try #require(await gate.waitUntilEntered())
         advisor.retire()
         await gate.release()
-        await load.value
+        _ = await load.value
         #expect(advisor.results.isEmpty)
         await advisor.load(.hold, from: store)
         #expect(advisor.pricings == 1)

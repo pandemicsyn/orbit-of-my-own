@@ -1,6 +1,8 @@
+import Foundation
 import GameCore
 import Observation
 import OrbitalMechanics
+import Synchronization
 
 /// Read-only projections for exactly one simulation revision. Multiple panes
 /// and windows can share these. Commands always revalidate against live state.
@@ -249,12 +251,40 @@ struct PricedAdvice: Sendable {
     }
 }
 
+/// The last price a card was given, tied to the advisor that priced it. A
+/// card keeps this itself, so its advice never depends on the shared cache
+/// still holding it, and shows it only while `OnwardAdvisor.shown` finds
+/// it fresh.
+struct CardAdvice: Sendable {
+    let advisor: UUID
+    let priced: PricedAdvice
+
+    /// Whether this should replace the card's `other` result while the card
+    /// is asking `asking`'s advisor for `asking`'s basis. Only a result for
+    /// what the card asks now is taken, whichever request it answers, so a
+    /// late result for an old selection or store never displaces it; it
+    /// replaces a result for anything else, or an older one for the same.
+    func replaces(_ other: CardAdvice?, asking: AdviceRequest) -> Bool {
+        guard advisor == asking.advisor, priced.basis == asking.basis else { return false }
+        guard let other, other.advisor == asking.advisor, other.priced.basis == asking.basis else { return true }
+        return priced.revision >= other.priced.revision
+    }
+}
+
+/// What a card is asking for now: a basis, from one store's advisor.
+struct AdviceRequest: Equatable, Sendable {
+    let advisor: UUID
+    let basis: AdviceBasis
+}
+
 /// Prices Next loads off the main actor. A docked clock changes the game
 /// every second and each full pricing takes several frames, so the card
 /// must not price inside a redraw. See PERFORMANCE.md.
 ///
 /// One pricing runs at a time, always from the newest revision when it
-/// starts; superseded requests that have not started are skipped. A result
+/// starts. Each basis has at most one pricing waiting to start, shared by
+/// every request for it, which keeps its place in the queue across new
+/// revisions; it is skipped if nobody waits for it any more. A result
 /// is kept only while the store's decision count is unchanged: a purchase,
 /// sale, order, arrival, board refresh, restore, library change or captain
 /// switch discards every earlier result at once, so the card shows that it
@@ -267,10 +297,9 @@ struct PricedAdvice: Sendable {
 @MainActor @Observable
 final class OnwardAdvisor {
     typealias Pricer = @Sendable (AdviceBasis, AdviceInputs, OnwardAdvice?) async -> PricedAdvice?
-    /// Results kept, newest last: a Ledger and a Jobs desk in each of a
-    /// few windows, with room for changed selections. More cards than this
-    /// at once, each on a different basis, would evict each other's price
-    /// and keep repricing.
+    /// Results shared between cards, newest last. Cards also keep their
+    /// own last result, so more cards than this only lose sharing, never
+    /// their advice, and an eviction starts no pricing.
     static let capacity = 8
     /// Advice is shown at most this many revisions after the one it was
     /// priced from (about eight seconds of docked ticks)...
@@ -279,8 +308,29 @@ final class OnwardAdvisor {
     /// jump (a compressed wait, a catch-up) never carries old advice.
     static let carrySeconds: Int64 = 3_600
 
+    /// Tells this advisor's results apart from any other's, even at a
+    /// reused address.
+    let identity = UUID()
     private(set) var results: [PricedAdvice] = []
-    @ObservationIgnored private var tail: Task<Void, Never>?
+    @ObservationIgnored private var tail: Task<PricedAdvice?, Never>?
+    /// The pricing waiting to start for each basis, and how many requests
+    /// still wait for it. Counted under a lock because a request that is
+    /// cancelled withdraws synchronously, off the main actor.
+    @ObservationIgnored private var queued: [Queued] = []
+
+    private struct Queued {
+        let basis: AdviceBasis
+        let job: Task<PricedAdvice?, Never>
+        let waiters: Waiters
+    }
+
+    private final class Waiters: Sendable {
+        private let count = Mutex(0)
+        func join() { count.withLock { $0 += 1 } }
+        func leave() { count.withLock { $0 -= 1 } }
+        var any: Bool { count.withLock { $0 > 0 } }
+        var waiting: Int { count.withLock { $0 } }
+    }
     @ObservationIgnored private var retired = false
     @ObservationIgnored private let pricer: Pricer
     /// Pricings started, for tests and measurements.
@@ -302,6 +352,16 @@ final class OnwardAdvisor {
         results.last { $0.basis == basis && Self.fresh($0, at: live) }
     }
 
+    /// What a card shows: the newer of the shared price and the card's own
+    /// last result, each only if fresh for this advisor and basis.
+    func shown(_ basis: AdviceBasis, at live: AdviceClock, own: CardAdvice?) -> PricedAdvice? {
+        let shared = advice(basis, at: live)
+        guard !retired, let own, own.advisor == identity, own.priced.basis == basis,
+              Self.fresh(own.priced, at: live) else { return shared }
+        guard let shared, shared.revision > own.priced.revision else { return own.priced }
+        return shared
+    }
+
     /// Priced for the live decisions, from a source no newer than the live
     /// state and within both carry bounds of it.
     static func fresh(_ priced: PricedAdvice, at live: AdviceClock) -> Bool {
@@ -311,28 +371,59 @@ final class OnwardAdvisor {
     }
 
     /// Price `basis` from the store's newest revision unless that is
-    /// already priced. Cancelling (a closed card, a newer revision) skips
-    /// the pricing if it has not started; one that has started finishes
-    /// and is kept only if the store's decisions are still the same.
-    func load(_ basis: AdviceBasis, from store: GameStore) async {
-        let previous = tail
-        let job = Task { [weak self, weak store] in
-            await previous?.value
-            guard let self, let store, !Task.isCancelled, !self.retired else { return }
-            let inputs = store.adviceInputs
-            if let current = self.advice(basis, at: inputs.clock), current.revision == inputs.revision { return }
-            // An arrival compares against the kept hold already priced here.
-            let kept = basis == .hold ? nil : self.results.last {
-                $0.basis == .hold && $0.revision == inputs.revision && $0.decisions == inputs.decisions
-            }?.advice
-            self.pricings += 1
-            guard let priced = await self.pricer(basis, inputs, kept) else { return }
-            // Judged against the store as it is now. A price that has gone
-            // stale is dropped; the card's newer request prices again.
-            self.install(priced, at: store.adviceClock)
+    /// already priced, and return the fresh result for the card to keep.
+    /// A request joins the pricing already waiting for its basis, if any.
+    /// Cancelling (a closed card, a newer revision) withdraws the request;
+    /// a pricing nobody waits for when its turn comes is skipped. One that
+    /// has started finishes and is kept only if the store's decisions are
+    /// still the same.
+    @discardableResult
+    func load(_ basis: AdviceBasis, from store: GameStore) async -> CardAdvice? {
+        let entry: Queued
+        if let waiting = queued.first(where: { $0.basis == basis }) {
+            entry = waiting
+        } else {
+            let waiters = Waiters(), previous = tail
+            let job = Task { [weak self, weak store] () -> PricedAdvice? in
+                _ = await previous?.value
+                guard let self else { return nil }
+                // A card replaces its request on a new revision by cancelling
+                // the old one and then asking again. Yield once so a request
+                // already scheduled can join before the count is read.
+                await Task.yield()
+                self.queued.removeAll { $0.waiters === waiters }
+                guard let store, !Task.isCancelled, !self.retired, waiters.any else { return nil }
+                return await self.price(basis, from: store)
+            }
+            entry = Queued(basis: basis, job: job, waiters: waiters)
+            queued.append(entry)
+            tail = job
         }
-        tail = job
-        await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+        // Joined before any suspension, so the job can't start unseen. The
+        // count matters only until the job starts; a request that finishes
+        // waiting has nothing left to withdraw.
+        let waiters = entry.waiters
+        waiters.join()
+        let priced = await withTaskCancellationHandler { await entry.job.value } onCancel: { waiters.leave() }
+        return priced.map { CardAdvice(advisor: identity, priced: $0) }
+    }
+
+    private func price(_ basis: AdviceBasis, from store: GameStore) async -> PricedAdvice? {
+        let inputs = store.adviceInputs
+        if let current = advice(basis, at: inputs.clock), current.revision == inputs.revision { return current }
+        // An arrival compares against the kept hold already priced here.
+        let kept = basis == .hold ? nil : results.last {
+            $0.basis == .hold && $0.revision == inputs.revision && $0.decisions == inputs.decisions
+        }?.advice
+        pricings += 1
+        guard let priced = await pricer(basis, inputs, kept) else { return nil }
+        // Judged against the store as it is now. A price that has gone
+        // stale is dropped; the card's newer request prices again.
+        let live = store.adviceClock
+        install(priced, at: live)
+        guard !retired, Self.fresh(priced, at: live) else { return nil }
+        if let shared = advice(basis, at: live), shared.revision > priced.revision { return shared }
+        return priced
     }
 
     /// Keep `priced` only if it is fresh for the live state, and never in
@@ -353,9 +444,17 @@ final class OnwardAdvisor {
     func retire() {
         retired = true
         tail?.cancel()
+        queued.removeAll()
         results.removeAll()
     }
 }
+
+#if DEBUG
+extension OnwardAdvisor {
+    /// Requests still waiting for the queued pricing of `basis`, for tests.
+    func waiting(for basis: AdviceBasis) -> Int { queued.first { $0.basis == basis }?.waiters.waiting ?? 0 }
+}
+#endif
 
 /// A cargo or cabin change creates a fresh set of burns. Changing the
 /// contract only changes its payout, so the underlying routes remain valid.
