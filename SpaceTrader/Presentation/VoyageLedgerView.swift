@@ -471,25 +471,34 @@ struct NextLoads: View {
     @AppStorage("orbit.trade.priority") private var priority = TradePriority.balanced
     @AppStorage("orbit.trade.immediate") private var immediate = false
 
+    /// This card's own last price, so a shared-cache eviction never blanks
+    /// it or starts another pricing.
+    @State private var own: CardAdvice?
+    /// What the card's newest request asks for, so a late result from an
+    /// earlier request is judged against the current selection and store.
+    @State private var asking: AdviceRequest?
+
     private struct Request: Equatable {
         let store: ObjectIdentifier
         let basis: AdviceBasis
         let revision: UInt64
-        /// The revision shown, so a price that lapses asks again.
-        let shown: UInt64?
     }
 
     var body: some View {
         let store = dock.store
-        // Only fresh advice for the live decisions is shown. Each revision,
-        // and any lapse of what is shown, asks for a price from the newest
-        // state; closing the card cancels a pending one.
+        // Only fresh advice for this store, basis and the live decisions is
+        // shown. Each revision (and only that, a new basis or a new store)
+        // asks for a price from the newest state; closing the card cancels
+        // a pending request.
         let live = store.adviceClock
-        let priced = store.advisor.advice(basis, at: live)
+        let priced = store.advisor.shown(basis, at: live, own: own)
         card(priced)
-            .task(id: Request(store: ObjectIdentifier(store), basis: basis, revision: live.revision,
-                              shown: priced?.revision)) {
-                await store.advisor.load(basis, from: store)
+            .task(id: Request(store: ObjectIdentifier(store), basis: basis, revision: live.revision)) {
+                let request = AdviceRequest(advisor: store.advisor.identity, basis: basis)
+                if asking != request { asking = request }
+                guard let result = await store.advisor.load(basis, from: store), let asking,
+                      result.replaces(own, asking: asking) else { return }
+                own = result
             }
     }
 
