@@ -102,6 +102,169 @@ struct AgentLinkTests {
         #expect(reopened.state.wireEpisodes.first?.published != nil)
     }
 
+    /// A guest-open series on a career that can save, with Game Master
+    /// access on a temporary private socket the caller must revoke.
+    private func wireSeries(_ level: AgentAccess = .director) throws -> (GameStore, WireMandate) {
+        var scenario = GameContent.newCareer
+        scenario.initialState = try SpaceTraderTests().firstWire(in: scenario).state
+        let store = GameStore(scenario: scenario, repository: log, clock: wall)
+        var terms = WireMandate()
+        terms.editor = .shared
+        terms.themes = [.energy]
+        try store.commitCommission { try $0.authorizeMaster(terms, catalog: $1) }
+        try store.agentLink.change(to: level, store: store, path: path)
+        return (store, terms)
+    }
+
+    /// A guest booked a prepaid issue while the stop plate was open: the
+    /// plate showed a larger refund and no sealed issue, so the answer stops
+    /// nothing, refunds nothing and keeps the agents' access.
+    @Test func stoppingRefusesWhenAGuestBooksWhileThePlateIsOpen() async throws {
+        let (store, terms) = try wireSeries()
+        let link = store.agentLink
+        defer { link.revoke() }
+        let shown = WireDeskQuestion.stop(try #require(store.state.ongoingMaster), store: store)
+        let booked = try await send(.episode, ["requestId": "guest-late", "theme": "energy"], to: store)
+        #expect(booked["isError"] as? Bool != true)
+        let before = store.state
+        #expect(WireDeskDecision.answer(shown, store: store)
+                == "This agreement changed since you opened it. Nothing changed. Ask again to review the current terms.")
+        #expect(store.state == before && link.access == .director, "Funds, agreement and access stay as they were")
+        #expect(WireDeskDecision.dialog(shown, store: store) { _ in }.identifier == "wire.desk.stale")
+        // Asked again, the plate shows the smaller refund and the sealed issue.
+        let again = WireDeskQuestion.stop(try #require(store.state.ongoingMaster), store: store)
+        #expect(WireDeskDecision.answer(again, store: store) == nil)
+        #expect(store.state.player.credits == before.player.credits + (terms.count - 1) * terms.intensity.fee)
+        #expect(store.state.queuedEpisode != nil, "The sealed issue keeps its place")
+        #expect(link.access == .off, "A successful stop closes the access it showed")
+    }
+
+    /// Withdrawing refunds exactly the fee the plate showed, once. A plate
+    /// for an issue already withdrawn or published refunds nothing.
+    @Test func withdrawingRefundsOnlyTheIssueThatWasShown() async throws {
+        let (store, terms) = try wireSeries()
+        let link = store.agentLink
+        defer { link.revoke() }
+        _ = try await send(.episode, ["requestId": "guest-withdraw", "theme": "energy"], to: store)
+        let issue = try #require(store.state.queuedEpisode)
+        let first = WireDeskQuestion.withdraw(issue, in: store.state)
+        let second = WireDeskQuestion.withdraw(issue, in: store.state)
+        let plate = WireDeskDecision.dialog(first, store: store) { _ in }
+        #expect(plate.identifier == "master.withdraw.plate" && plate.actions.map(\.role) == [.destructive])
+        let credits = store.state.player.credits
+        #expect(WireDeskDecision.answer(first, store: store) == nil)
+        #expect(store.state.player.credits == credits + terms.intensity.fee && store.state.queuedEpisode == nil)
+        let after = store.state
+        #expect(WireDeskDecision.answer(second, store: store) == "This issue was already published or withdrawn. Nothing changed.")
+        #expect(store.state == after, "No second refund")
+        #expect(WireDeskDecision.dialog(second, store: store) { _ in }.identifier == "wire.desk.stale")
+        #expect(link.access == .director, "Withdrawing never touches agent access")
+    }
+
+    /// A pack proposed after the plate opened isn't discarded by it, and
+    /// access raised after it isn't closed by it.
+    @Test func stoppingNeverDiscardsAProposalOrAccessItDidNotShow() async throws {
+        let (store, _) = try wireSeries(.builder)
+        let link = store.agentLink
+        defer { link.revoke() }
+        let shown = WireDeskQuestion.stop(try #require(store.state.ongoingMaster), store: store)
+        _ = try await send(.propose, ["pack": pack], to: store)
+        let proposal = try #require(link.proposal)
+        let before = store.state
+        #expect(WireDeskDecision.answer(shown, store: store)
+                == "A pack arrived for your review since you opened this. Nothing changed. Ask again to review the current terms.")
+        #expect(store.state == before && link.access == .builder && link.proposal == proposal)
+        let narrowed = WireDeskQuestion.stop(try #require(store.state.ongoingMaster), store: store)
+        try link.change(to: .director, store: store, path: path)
+        #expect(WireDeskDecision.answer(narrowed, store: store)
+                == "Agent access changed since you opened this. Nothing changed. Ask again to review the current terms.")
+        #expect(store.state == before && link.access == .director, "A changed grant is never closed on old terms")
+        // What the captain saw is what closes.
+        let current = WireDeskQuestion.stop(try #require(store.state.ongoingMaster), store: store)
+        #expect(WireDeskDecision.answer(current, store: store) == nil)
+        #expect(link.access == .off && link.proposal == nil && store.state.ongoingMaster == nil)
+    }
+
+    /// A stop that can't be saved leaves the agreement, funds and the
+    /// agents' access and proposal exactly as they were.
+    @Test func anUnsavedStopLeavesAccessAlone() async throws {
+        let (store, _) = try wireSeries(.builder)
+        let link = store.agentLink
+        defer { link.revoke() }
+        _ = try await send(.propose, ["pack": pack], to: store)
+        let proposal = try #require(link.proposal)
+        let shown = WireDeskQuestion.stop(try #require(store.state.ongoingMaster), store: store)
+        let before = store.state
+        log.failing = true
+        #expect(WireDeskDecision.answer(shown, store: store) != nil)
+        log.failing = false
+        #expect(store.state == before && link.access == .builder && link.proposal == proposal)
+        #expect(WireDeskDecision.answer(shown, store: store) == nil, "Nothing material changed, so the same plate still answers")
+        #expect(link.access == .off && link.proposal == nil)
+    }
+
+    /// The clock moving on without a booking changes nothing material, so
+    /// an open plate still answers; an issue the Wire books does change it.
+    @Test func onlyABookingInvalidatesAnOpenStopPlate() throws {
+        var scenario = GameContent.newCareer
+        scenario.initialState = try SpaceTraderTests().firstWire(in: scenario).state
+        let store = GameStore(scenario: scenario, repository: log, clock: wall)
+        var terms = WireMandate()
+        terms.pace = .frequent
+        try store.commitCommission { try $0.authorizeMaster(terms, catalog: $1) }
+        let grant = try #require(store.state.ongoingMaster)
+        let shown = WireDeskQuestion.stop(grant, store: store)
+        #expect(store.send(.advanceTime(to: store.state.currentTime.addingDays(1))).wasAccepted)
+        try #require(store.state.ongoingMaster == grant, "A quiet day books nothing")
+        #expect(shown.change(in: store.state) == nil, "The plate still stands after a quiet day")
+        // Run the calendar until the Wire books an issue on its own.
+        for _ in 0..<40 where store.state.ongoingMaster?.accepted == 0 {
+            #expect(store.send(.advanceTime(to: store.state.currentTime.addingDays(365))).wasAccepted)
+        }
+        try #require((store.state.ongoingMaster?.accepted ?? 0) > 0)
+        let booked = store.state
+        #expect(WireDeskDecision.answer(shown, store: store)?.hasPrefix("This agreement changed since you opened it.") == true)
+        #expect(store.state == booked, "The refund owed changed, so nothing is refunded on the old figure")
+        let fresh = WireDeskQuestion.stop(try #require(store.state.ongoingMaster), store: store)
+        #expect(WireDeskDecision.answer(fresh, store: store) == nil)
+        #expect(store.state.player.credits == booked.player.credits + (booked.ongoingMaster?.unusedCredits ?? -1))
+    }
+
+    /// The live desk still matches the plate, but catching up the clock
+    /// inside the commit books an issue: the synchronized check refuses,
+    /// so nothing is refunded on the figure the plate showed.
+    @Test func aBookingFoundWhileCatchingUpStopsNothing() throws {
+        var scenario = GameContent.newCareer
+        scenario.initialState = try SpaceTraderTests().firstWire(in: scenario).state
+        let store = GameStore(scenario: scenario, repository: log, clock: wall)
+        var terms = WireMandate()
+        terms.pace = .frequent
+        try store.commitCommission { try $0.authorizeMaster(terms, catalog: $1) }
+        // A throwaway copy finds the month the Wire books its first issue;
+        // offline catch-up covers at most a game year.
+        var copy = scenario
+        copy.initialState = store.state
+        let probe = GameStore(scenario: copy, repository: CaptainsLog(), clock: TestWall())
+        var month = store.state.currentTime
+        for _ in 0..<600 where probe.state.ongoingMaster?.accepted == 0 {
+            month = month.addingDays(30)
+            try #require(probe.send(.advanceTime(to: month)).wasAccepted)
+        }
+        try #require((probe.state.ongoingMaster?.accepted ?? 0) > 0)
+        #expect(store.send(.advanceTime(to: month.addingDays(-90))).wasAccepted)
+        let grant = try #require(store.state.ongoingMaster)
+        try #require(grant.accepted == 0)
+        let credits = store.state.player.credits
+        let shown = WireDeskQuestion.stop(grant, store: store)
+        store.enterBackground()
+        wall.now += 86_400 * 300
+        try #require(store.state.ongoingMaster == grant, "The desk on screen hasn't caught up yet")
+        #expect(WireDeskDecision.answer(shown, store: store)?.hasPrefix("This agreement changed since you opened it.") == true)
+        #expect((store.state.ongoingMaster?.accepted ?? 0) > 0, "Catching up booked an issue")
+        #expect(store.state.player.credits == credits, "Nothing refunded on the old figure")
+        #expect(log.checkpoint?.state.ongoingMaster?.ended == nil)
+    }
+
     private func send(_ tool: WireTool, _ args: Object = [:], to store: GameStore) async throws -> Object {
         let input = OrbitMCP.encode(["name": tool.rawValue, "arguments": args])
         let response = await store.agentLink.handle(input, store: store)

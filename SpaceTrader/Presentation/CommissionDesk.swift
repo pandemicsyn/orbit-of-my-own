@@ -133,8 +133,14 @@ struct AgentControls: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 InstrumentLabel("Local agents  /  MCP", tone: PortPalette.brass)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
-                if link.checking { ProgressView().controlSize(.small) }
+                if link.checking {
+                    Text("CHECKING")
+                        .font(.caption.monospaced().bold()).foregroundStyle(PortPalette.brass)
+                        .accessibilityLabel("Checking an agent request")
+                        .accessibilityIdentifier("wire.agents.checking")
+                }
                 Image(systemName: link.access == .off ? "lock" : "dot.radiowaves.left.and.right")
                     .foregroundStyle(link.access == .off ? PortPalette.secondaryInk : PortPalette.good)
             }
@@ -187,7 +193,7 @@ private struct StandingDesk: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                InstrumentLabel("Ongoing Game Master", tone: PortPalette.brass)
+                InstrumentLabel("Standing agreement", tone: PortPalette.brass)
                 Spacer()
                 Text(agreement == nil ? "OFF" : "ON AIR")
                     .foregroundStyle(agreement == nil ? PortPalette.secondaryInk : PortPalette.good)
@@ -206,7 +212,7 @@ private struct StandingDesk: View {
                 note("This issue will run even if you end the agreement or disconnect agents.")
                 Button("Withdraw guest story…") {
                     failure = nil
-                    asking = .withdrawIssue(issue.id)
+                    asking = .withdraw(issue, in: store.state)
                 }
                 .buttonStyle(StationKeyStyle()).disabled(!store.canSave)
                 .accessibilityIdentifier("master.withdraw")
@@ -244,7 +250,7 @@ private struct StandingDesk: View {
             if grant.terms.editor != .local { guestNote(grant.terms.editor) }
             Button("End agreement…") {
                 failure = nil
-                asking = .stopSeries(grant.id)
+                asking = .stop(grant, store: store)
             }
             .buttonStyle(StationKeyStyle()).disabled(!store.canSave).accessibilityIdentifier("master.end")
         }
@@ -285,7 +291,7 @@ private struct StandingDesk: View {
             else { note("The busiest schedule runs roughly once per decade. Prepay in game credits and reclaim unused issues at any time.") }
             Button("Start series · \(terms.budget) cr…") {
                 failure = nil
-                asking = .startSeries(terms)
+                asking = .start(terms, in: store.state)
             }
                 .buttonStyle(StationKeyStyle(primary: true))
                 .disabled(!store.canSave || busy || terms.themes.isEmpty || store.state.player.credits < terms.budget)
@@ -329,23 +335,124 @@ private struct StandingDesk: View {
     }
 }
 
-/// A question from the Wire desk, carrying exactly what the captain saw:
-/// the terms to prepay, or the fixed ID of what to end or withdraw.
+/// A question from the Wire desk, carrying exactly what the captain saw
+/// when they asked: the terms to prepay and the desk's history then, or the
+/// fixed identity, bookings and refund of what to end or withdraw.
 enum WireDeskQuestion: Equatable {
+    /// The desk's append-only history when the captain asked, so an
+    /// agreement, issue or commission that came and went still shows.
+    struct History: Equatable {
+        let agreements: Int
+        let issues: Int
+        let commissions: Int
+
+        init(_ state: GameState) {
+            agreements = state.wireAgreements.count
+            issues = state.wireEpisodes.count
+            commissions = state.commissionReceipts.count
+        }
+    }
+
+    /// The agreement as shown (its number, bookings and refund), the sealed
+    /// issue that stays booked, and the access and proposal stopping closes.
+    struct Stop: Equatable {
+        let agreement: WireAgreement
+        let queued: String?
+        let history: History
+        let access: AgentAccess
+        let proposal: AgentLink.Proposal?
+    }
+
+    struct Issue: Equatable {
+        let id: String
+        let history: History
+        let refund: Int?
+    }
+
+    /// Why the desk no longer holds what a question showed.
+    struct Change: Equatable {
+        let headline: String
+        /// The same thing is still there with different terms.
+        var review = false
+    }
+
     case cancelCommission(String)
-    case startSeries(WireMandate)
-    case stopSeries(Int)
-    case withdrawIssue(String)
+    case startSeries(WireMandate, History)
+    case stopSeries(Stop)
+    case withdrawIssue(Issue)
+
+    static func start(_ terms: WireMandate, in state: GameState) -> Self {
+        .startSeries(terms, History(state))
+    }
+
+    @MainActor static func stop(_ grant: WireAgreement, store: GameStore) -> Self {
+        .stopSeries(Stop(agreement: grant, queued: store.state.queuedEpisode?.id, history: History(store.state),
+                         access: store.agentLink.access, proposal: store.agentLink.proposal))
+    }
+
+    static func withdraw(_ issue: WireEpisode, in state: GameState) -> Self {
+        let fee = state.wireAgreements.first { $0.id == issue.agreement }?.terms.intensity.fee
+        return .withdrawIssue(Issue(id: issue.id, history: History(state), refund: fee))
+    }
 
     var department: String {
         if case .cancelCommission = self { return WireDeskDecision.surprises }
         return WireDeskDecision.series
     }
+
+    /// Judged on material facts only: identity, bookings, refunds and
+    /// history. A clock tick that books nothing changes none of them.
+    func change(in state: GameState) -> Change? {
+        switch self {
+        case .cancelCommission(let id):
+            return state.commissionReceipts.contains(where: { $0.id == id && $0.status == .queued }) ? nil
+                : Change(headline: "This commission was already published or cancelled")
+        case .startSeries(_, let history):
+            if state.ongoingMaster != nil || state.queuedEpisode != nil
+                || state.commissionReceipts.contains(where: { $0.status == .queued }) {
+                return Change(headline: "The Wire already has a booking")
+            }
+            return History(state) == history ? nil
+                : Change(headline: "The Wire’s bookings changed since you asked", review: true)
+        case .stopSeries(let ask):
+            guard let live = state.ongoingMaster, live.id == ask.agreement.id else {
+                return Change(headline: "This agreement has already ended")
+            }
+            return live == ask.agreement && state.queuedEpisode?.id == ask.queued && History(state) == ask.history ? nil
+                : Change(headline: "This agreement changed since you opened it", review: true)
+        case .withdrawIssue(let ask):
+            return state.queuedEpisode?.id == ask.id && History(state) == ask.history ? nil
+                : Change(headline: "This issue was already published or withdrawn")
+        }
+    }
+
+    /// Stopping also closes agent access and discards a waiting proposal:
+    /// only the ones the captain saw.
+    @MainActor func change(in link: AgentLink) -> Change? {
+        guard case .stopSeries(let ask) = self else { return nil }
+        if link.access != ask.access { return Change(headline: "Agent access changed since you opened this", review: true) }
+        if link.proposal != ask.proposal {
+            return Change(headline: ask.proposal == nil ? "A pack arrived for your review since you opened this"
+                              : "The pack awaiting your review changed since you opened this", review: true)
+        }
+        return nil
+    }
+
+    /// What a refusal leaves untouched, in the plate's own terms.
+    var unchanged: String {
+        if case .startSeries = self { return "Nothing was charged." }
+        return "Nothing changed."
+    }
+
+    func refusal(_ change: Change) -> String {
+        change.headline + ". " + unchanged + (change.review ? " Ask again to review the current terms." : "")
+    }
 }
 
 /// The desk's four decisions. Each plate shows the terms and the account,
-/// never a sealed story. Each answer checks the desk still holds what the
-/// captain saw, so a late or repeated key never acts on something else.
+/// never a sealed story. Each answer checks, inside the same synchronized
+/// change that commits it, that the desk still holds what the captain saw;
+/// otherwise funds, access, proposals and agreements stay as they are.
 @MainActor
 enum WireDeskDecision {
     nonisolated static let surprises = "Wire library · Surprises"
@@ -360,69 +467,49 @@ enum WireDeskDecision {
     static func dialog(_ question: WireDeskQuestion, store: GameStore,
                        report: @escaping @MainActor (String?) -> Void) -> GameDialog {
         let act: @MainActor () -> Void = { report(answer(question, store: store)) }
-        // Once what was asked about has gone, the plate says so and offers
-        // only the way back.
-        if let gone = stale(question, in: store.state) {
-            return .notice(gone, department: question.department, message: "Nothing changed.", refusal: true,
-                           id: "wire.desk.stale")
+        // Once what was asked about has gone or changed, the plate says so
+        // and offers only the way back.
+        if let change = question.change(in: store.state) ?? question.change(in: store.agentLink) {
+            return .notice(change.headline, department: question.department,
+                           message: question.unchanged + (change.review ? " Close this and ask again to review the current terms." : ""),
+                           refusal: true, id: "wire.desk.stale")
         }
         switch question {
         case .cancelCommission(let id): return cancelCommission(id, store: store, act: act)
-        case .startSeries(let terms): return start(terms, store: store, act: act)
-        case .stopSeries(let id): return stop(id, store: store, act: act)
-        case .withdrawIssue(let id): return withdraw(id, store: store, act: act)
+        case .startSeries(let terms, _): return start(terms, store: store, act: act)
+        case .stopSeries(let ask): return stop(ask, store: store, act: act)
+        case .withdrawIssue(let ask): return withdraw(ask, store: store, act: act)
         }
     }
 
-    private static func stale(_ question: WireDeskQuestion, in state: GameState) -> String? {
-        switch question {
-        case .cancelCommission(let id):
-            state.commissionReceipts.contains(where: { $0.id == id && $0.status == .queued }) ? nil
-                : "This commission was already published or cancelled"
-        case .startSeries:
-            nil
-        case .stopSeries(let id):
-            state.ongoingMaster?.id == id ? nil : "This agreement has already ended"
-        case .withdrawIssue(let id):
-            state.queuedEpisode?.id == id ? nil : "This issue was already published or withdrawn"
-        }
+    private struct Changed: LocalizedError {
+        let errorDescription: String?
     }
 
     /// Returns why nothing changed, or nil once the change is saved.
     static func answer(_ question: WireDeskQuestion, store: GameStore) -> String? {
-        let state = store.state
-        switch question {
-        case .cancelCommission(let id):
-            guard state.commissionReceipts.contains(where: { $0.id == id && $0.status == .queued }) else {
-                return "This commission was already published or cancelled. Nothing changed."
-            }
-            return commit(store) { state, _ in _ = try state.cancelSurprise(receipt: id) }
-        case .startSeries(let terms):
-            guard state.ongoingMaster == nil, state.queuedEpisode == nil,
-                  !state.commissionReceipts.contains(where: { $0.status == .queued }) else {
-                return "The Wire already has a booking. Nothing was charged."
-            }
-            return commit(store) { state, catalog in try state.authorizeMaster(terms, catalog: catalog) }
-        case .stopSeries(let id):
-            guard state.ongoingMaster?.id == id else { return "This agreement has already ended. Nothing changed." }
-            let problem = commit(store) { state, _ in try state.stopMaster() }
-            if problem == nil { store.agentLink.revoke() }
-            return problem
-        case .withdrawIssue(let id):
-            guard state.queuedEpisode?.id == id else {
-                return "This issue was already published or withdrawn. Nothing changed."
-            }
-            return commit(store) { state, _ in try state.withdrawEpisode(id: id) }
+        if let change = question.change(in: store.state) ?? question.change(in: store.agentLink) {
+            return question.refusal(change)
         }
-    }
-
-    private static func commit(_ store: GameStore, _ work: (inout GameState, GameCatalog) throws -> Void) -> String? {
         do {
-            try store.commitCommission(work)
-            return nil
+            try store.commitCommission { state, catalog in
+                // Judge again on the synchronized state: catching up the
+                // clock may have booked, published or withdrawn an issue.
+                if let change = question.change(in: state) { throw Changed(errorDescription: question.refusal(change)) }
+                switch question {
+                case .cancelCommission(let id): _ = try state.cancelSurprise(receipt: id)
+                case .startSeries(let terms, _): try state.authorizeMaster(terms, catalog: catalog)
+                case .stopSeries: try state.stopMaster()
+                case .withdrawIssue(let ask): try state.withdrawEpisode(id: ask.id)
+                }
+            }
         } catch {
             return error.localizedDescription
         }
+        // Saved: close only the access and proposal the plate named. Nothing
+        // between the check above and here can reach the link.
+        if case .stopSeries = question { store.agentLink.revoke() }
+        return nil
     }
 
     // MARK: Plates
@@ -472,40 +559,40 @@ enum WireDeskDecision {
             .details { WireTerms(terms: rows, note: terms.editor == .local ? nil : guestText(terms.editor)) }
     }
 
-    private static func stop(_ id: Int, store: GameStore, act: @escaping @MainActor () -> Void) -> GameDialog {
-        let grant = store.state.ongoingMaster.flatMap { $0.id == id ? $0 : nil }
-        var rows: [WireTerm] = []
-        if let grant {
-            rows.append(WireTerm(label: "Agreement", value: "\(grant.id) · approved \(GameTimeText.day(grant.approved))"))
-            rows.append(WireTerm(label: "Issues left", value: "\(grant.remaining) of \(grant.terms.count)"))
-            rows.append(WireTerm(label: "Refund", value: "\(grant.unusedCredits.credits) to the ship’s account",
-                                 tone: PortPalette.good, identifier: "master.end.refund"))
-        }
-        let access = store.agentLink.access
-        rows.append(WireTerm(label: "Agents", value: access == .off ? "Already off" : "\(access.rawValue) → Off"))
-        if let proposal = store.agentLink.proposal {
+    /// Every value here is the one captured when the captain asked; the
+    /// plate only stands while the desk and link still match it.
+    private static func stop(_ ask: WireDeskQuestion.Stop, store: GameStore, act: @escaping @MainActor () -> Void) -> GameDialog {
+        let grant = ask.agreement
+        var rows = [
+            WireTerm(label: "Agreement", value: "\(grant.id) · approved \(GameTimeText.day(grant.approved))"),
+            WireTerm(label: "Issues left", value: "\(grant.remaining) of \(grant.terms.count)"),
+            WireTerm(label: "Refund", value: "\(grant.unusedCredits.credits) to the ship’s account",
+                     tone: PortPalette.good, identifier: "master.end.refund"),
+        ]
+        rows.append(WireTerm(label: "Agents", value: ask.access == .off ? "Already off" : "\(ask.access.rawValue) → Off"))
+        if let proposal = ask.proposal {
             rows.append(WireTerm(label: "Pack review", value: "Discards “\(proposal.title)”, awaiting your review",
                                  tone: PortPalette.warning, identifier: "master.end.proposal"))
         }
         return GameDialog("Stop the Game Master?", department: series,
-                          reading: grant.map { "\($0.remaining) of \($0.terms.count) issues left" },
+                          reading: "\(grant.remaining) of \(grant.terms.count) issues left",
                           message: "New issues stop and agent access closes. A sealed guest issue keeps its place unless you withdraw it separately. Published news and history stay in this career.",
                           width: 600, identifier: "master.end.plate",
                           actions: [
                               GameDialogAction("Stop and refund unused credits", id: "master.end.confirm", role: .destructive,
-                                               help: "End agreement \(id) and disconnect Mac agents.", perform: act),
+                                               help: "End agreement \(grant.id) and disconnect Mac agents.", perform: act),
                           ],
                           cancel: GameDialogCancel("Keep running", id: "master.end.keep"))
             .emblem { WireSeal(mark: .symbol("antenna.radiowaves.left.and.right.slash"), tone: PortPalette.warning) }
             .details {
-                WireTerms(terms: rows, warning: store.state.queuedEpisode == nil ? nil
+                WireTerms(terms: rows, warning: ask.queued == nil ? nil
                           : "A sealed guest issue stays booked. Withdraw it separately for its refund.")
             }
     }
 
-    private static func withdraw(_ id: String, store: GameStore, act: @escaping @MainActor () -> Void) -> GameDialog {
+    private static func withdraw(_ ask: WireDeskQuestion.Issue, store: GameStore, act: @escaping @MainActor () -> Void) -> GameDialog {
+        let id = ask.id, fee = ask.refund
         let issue = store.state.wireEpisodes.first { $0.id == id }
-        let fee = issue.flatMap { item in store.state.wireAgreements.first { $0.id == item.agreement } }?.terms.intensity.fee
         var rows = [WireTerm(label: "Issue", value: String(id.prefix(8)), identifier: "master.withdraw.issue")]
         if let issue {
             rows.append(WireTerm(label: "Accepted", value: GameTimeText.day(issue.accepted)))

@@ -114,7 +114,7 @@ private final class WireDesk {
 
 /// The Wire library as the game opens it: a workspace with its own
 /// masthead, and a desk decision that may stack above it.
-private struct LibraryScene: View {
+private struct WireLibraryScene: View {
     let store: GameStore
     let desk: WireDesk
     var page = WireLibrary.Page.commissions
@@ -595,7 +595,7 @@ struct GameDialogTests {
     }
 
     /// A window over the game at the interface scale it would use.
-    private func scaled(_ content: some View, size: CGSize) -> some View {
+    private func wireScaled(_ content: some View, size: CGSize) -> some View {
         let factor = InterfaceScale.automatic.factor(in: size)
         return content
             .frame(width: size.width / factor, height: size.height / factor)
@@ -604,7 +604,7 @@ struct GameDialogTests {
             .frame(width: size.width, height: size.height)
     }
 
-    private func snapshot(_ host: NSView, _ name: String) throws {
+    private func wireSnapshot(_ host: NSView, _ name: String) throws {
         guard let folder = ProcessInfo.processInfo.environment["GAME_DIALOG_SNAPSHOTS"],
               let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)
@@ -613,23 +613,24 @@ struct GameDialogTests {
         try rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent(name + ".png"))
     }
 
-    nonisolated private static let sizes = [CGSize(width: 1_140, height: 780), CGSize(width: 2_560, height: 1_440),
-                                CGSize(width: 820, height: 600), CGSize(width: 1_440, height: 560)]
+    nonisolated private static let wireSizes = [CGSize(width: 1_140, height: 780), CGSize(width: 2_560, height: 1_440),
+                                CGSize(width: 820, height: 600), CGSize(width: 1_440, height: 560),
+                                CGSize(width: 600, height: 540)]
 
     /// The library is a workspace: its decisions stack above it, Escape
     /// leaves the decision for the same page first, and Return never
     /// prepays. Only the second Escape closes the library.
-    @Test(arguments: sizes)
+    @Test(arguments: wireSizes)
     func theLibraryKeepsItsPageUnderADeskDecision(_ size: CGSize) throws {
         let store = try wireCareer()
         let desk = WireDesk()
         let credits = store.state.player.credits
-        let (window, host) = window(scaled(LibraryScene(store: store, desk: desk), size: size), size: size)
+        let (window, host) = window(wireScaled(WireLibraryScene(store: store, desk: desk), size: size), size: size)
         defer { window.close() }
-        try snapshot(host, "library-\(Int(size.width))x\(Int(size.height))")
-        desk.question = .startSeries(WireMandate())
+        try wireSnapshot(host, "library-\(Int(size.width))x\(Int(size.height))")
+        desk.question = .start(WireMandate(), in: store.state)
         settle(host)
-        try snapshot(host, "library-start-\(Int(size.width))x\(Int(size.height))")
+        try wireSnapshot(host, "library-start-\(Int(size.width))x\(Int(size.height))")
         press(.enter, in: window)
         #expect(desk.question != nil && desk.events.isEmpty, "Return never prepays")
         #expect(store.state.player.credits == credits && store.state.ongoingMaster == nil)
@@ -650,9 +651,9 @@ struct GameDialogTests {
         let store = try wireCareer()
         let size = CGSize(width: 1_440, height: 900)
         for page in WireLibrary.Page.allCases {
-            let (window, host) = window(scaled(LibraryScene(store: store, desk: WireDesk(), page: page), size: size), size: size)
+            let (window, host) = window(wireScaled(WireLibraryScene(store: store, desk: WireDesk(), page: page), size: size), size: size)
             defer { window.close() }
-            try snapshot(host, "library-\(page.rawValue)")
+            try wireSnapshot(host, "library-\(page.rawValue)")
             #expect(store.canSave, "A saved career isn't preview-only")
         }
         // Before the first delivery the desk is locked, in words.
@@ -660,10 +661,10 @@ struct GameDialogTests {
         #expect(fresh.state.world == nil && !fresh.canSave)
         let locked = WireDesk()
         let before = fresh.state
-        let (window, host) = window(scaled(LibraryScene(store: fresh, desk: locked), size: CGSize(width: 1_140, height: 780)),
+        let (window, host) = window(wireScaled(WireLibraryScene(store: fresh, desk: locked), size: CGSize(width: 1_140, height: 780)),
                                     size: CGSize(width: 1_140, height: 780))
         defer { window.close() }
-        try snapshot(host, "library-locked")
+        try wireSnapshot(host, "library-locked")
         press(.enter, in: window)
         #expect(locked.events.isEmpty && fresh.state == before, "Return on the locked desk does nothing")
         press(.escape, in: window)
@@ -679,28 +680,28 @@ struct GameDialogTests {
         let desk = WireDesk()
         let credits = store.state.player.credits
         let size = CGSize(width: 1_440, height: 900)
-        let (window, host) = window(scaled(LibraryScene(store: store, desk: desk), size: size), size: size)
+        let (window, host) = window(wireScaled(WireLibraryScene(store: store, desk: desk), size: size), size: size)
         defer { window.close() }
         // The real keys, by position in this 1,440 × 900 window, measured from
         // its GAME_DIALOG_SNAPSHOTS renders; remeasure if the desk layout moves.
-        click(758, 228, in: window)               // Ongoing Game Master
-        try snapshot(host, "library-series")
-        click(569, 570, in: window)               // Start series · 36 cr…
-        try snapshot(host, "library-desk-start")
+        click(763, 262, in: window)               // Ongoing Game Master
+        try wireSnapshot(host, "library-series")
+        click(574, 603, in: window)               // Start series · 36 cr…
+        try wireSnapshot(host, "library-desk-start")
         press(.enter, in: window)
         #expect(store.state.player.credits == credits && store.state.ongoingMaster == nil, "Return never prepays")
         press(.escape, in: window)
         #expect(desk.events.isEmpty, "The first Escape answered the desk's own plate, not the library")
         #expect(store.state.player.credits == credits && store.state.ongoingMaster == nil)
-        try snapshot(host, "library-series-after")
+        try wireSnapshot(host, "library-series-after")
         // Same page, series still chosen: the same key asks again, and
         // the plate's Prepay key is what charges.
-        click(569, 570, in: window)               // Start series · 36 cr…
+        click(574, 603, in: window)               // Start series · 36 cr…
         click(956, 604, in: window)               // Prepay 36 cr, on the plate
         #expect(store.state.player.credits == credits - 36, "Prepaid once, from the plate")
         #expect(store.state.ongoingMaster?.remaining == 6)
         #expect(desk.events.isEmpty, "The library stayed open")
-        try snapshot(host, "library-series-started")
+        try wireSnapshot(host, "library-series-started")
         press(.escape, in: window)
         #expect(desk.events == ["library closed"])
         #expect(store.state.player.credits == credits - 36)
@@ -714,37 +715,46 @@ struct GameDialogTests {
         terms.count = 4
         terms.intensity = .light
         let credits = store.state.player.credits
-        let start = WireDeskDecision.dialog(.startSeries(terms), store: store) { _ in }
+        let ask = WireDeskQuestion.start(terms, in: store.state)
+        let start = WireDeskDecision.dialog(ask, store: store) { _ in }
         #expect(start.identifier == "master.start.plate" && start.title == "Start a standing agreement?")
         #expect(start.actions.map(\.id) == ["master.start.confirm"] && start.actions.map(\.role) == [.standard],
                 "Prepaying never answers Return")
         #expect(start.actions.first?.title == "Prepay 12 cr")
         #expect(start.cancel.id == "master.start.cancel")
-        #expect(WireDeskDecision.answer(.startSeries(terms), store: store) == nil)
+        // A second plate asked before the first was answered.
+        let later = WireDeskQuestion.start(terms, in: store.state)
+        #expect(WireDeskDecision.answer(ask, store: store) == nil)
         #expect(store.state.player.credits == credits - 12)
         let grant = try #require(store.state.ongoingMaster)
         #expect(grant.terms == terms)
-        #expect(WireDeskDecision.answer(.startSeries(terms), store: store) == "The Wire already has a booking. Nothing was charged.")
+        #expect(WireDeskDecision.answer(ask, store: store) == "The Wire already has a booking. Nothing was charged.")
         #expect(store.state.player.credits == credits - 12 && store.state.wireAgreements.count == 1)
 
-        let stop = WireDeskDecision.dialog(.stopSeries(grant.id), store: store) { _ in }
+        let shown = WireDeskQuestion.stop(grant, store: store)
+        let stop = WireDeskDecision.dialog(shown, store: store) { _ in }
         #expect(stop.actions.map(\.role) == [.destructive] && stop.cancel.title == "Keep running")
-        #expect(WireDeskDecision.answer(.stopSeries(grant.id + 1), store: store) == "This agreement has already ended. Nothing changed.")
-        #expect(store.state.ongoingMaster != nil, "A different agreement number stops nothing")
-        #expect(WireDeskDecision.answer(.stopSeries(grant.id), store: store) == nil)
+        #expect(WireDeskDecision.answer(shown, store: store) == nil)
         #expect(store.state.player.credits == credits && store.agentLink.access == .off)
-        #expect(WireDeskDecision.answer(.stopSeries(grant.id), store: store) == "This agreement has already ended. Nothing changed.")
+        #expect(WireDeskDecision.answer(shown, store: store) == "This agreement has already ended. Nothing changed.")
         #expect(store.state.player.credits == credits, "No second refund")
-        #expect(WireDeskDecision.answer(.withdrawIssue("missing"), store: store) != nil)
-        #expect(WireDeskDecision.answer(.cancelCommission("missing"), store: store) != nil)
-        for gone in [WireDeskQuestion.cancelCommission("missing"), .stopSeries(grant.id), .withdrawIssue("missing")] {
+        // The series came and went while the second plate was open: its
+        // prepayment can't be reused, though the desk is free again.
+        #expect(WireDeskDecision.answer(later, store: store)
+                == "The Wire’s bookings changed since you asked. Nothing was charged. Ask again to review the current terms.")
+        #expect(store.state.player.credits == credits && store.state.ongoingMaster == nil && store.state.wireAgreements.count == 1)
+        #expect(WireDeskDecision.dialog(later, store: store) { _ in }.message
+                == "Nothing was charged. Close this and ask again to review the current terms.")
+        for gone in [WireDeskQuestion.cancelCommission("missing"), shown, later] {
+            #expect(WireDeskDecision.answer(gone, store: store) != nil)
             let stale = WireDeskDecision.dialog(gone, store: store) { _ in }
             #expect(stale.identifier == "wire.desk.stale" && stale.tone == .refusal && stale.actions.isEmpty,
-                    "A plate for something already gone offers only the way back")
+                    "A plate for something already gone or changed offers only the way back")
         }
+        #expect(store.state.player.credits == credits && store.state.wireAgreements.count == 1)
     }
 
-    private func supplierCareer() throws -> GameStore {
+    private func wireSupplierCareer() throws -> GameStore {
         let store = try wireCareer(GameContent.coreLoop)
         try store.installContent(Data("""
             {"namespace":"pilot.hatches","schemaVersion":1,"revision":1,"title":"Inspection","stories":[{
@@ -764,18 +774,18 @@ struct GameDialogTests {
         return store
     }
 
-    @Test(arguments: sizes)
+    @Test(arguments: wireSizes)
     func passingOnASupplierShowsBothRoutesAndEscapeChangesNothing(_ size: CGSize) throws {
-        let store = try supplierCareer()
+        let store = try wireSupplierCareer()
         let entry = try #require(store.state.supplyDecisions.first)
         let desk = WireDesk()
         desk.pass = entry.id
-        let scene = scaled(Color.black.gameDialog(item: Binding(get: { desk.pass }, set: { desk.pass = $0 })) { id in
+        let scene = wireScaled(Color.black.gameDialog(item: Binding(get: { desk.pass }, set: { desk.pass = $0 })) { id in
             SupplierPass.dialog(store: store, id: id) { desk.events.append("answer \($0 ?? "saved")") }
         }, size: size)
         let (window, host) = window(scene, size: size)
         defer { window.close() }
-        try snapshot(host, "supplier-\(Int(size.width))x\(Int(size.height))")
+        try wireSnapshot(host, "supplier-\(Int(size.width))x\(Int(size.height))")
         press(.enter, in: window)
         #expect(desk.pass == entry.id && desk.events.isEmpty, "Return never awards the license")
         press(.escape, in: window)
@@ -784,7 +794,7 @@ struct GameDialogTests {
     }
 
     @Test func passingAwardsOnceAndOnlyTheOpenTender() throws {
-        let store = try supplierCareer()
+        let store = try wireSupplierCareer()
         let entry = try #require(store.state.supplyDecisions.first)
         var reports: [String?] = []
         let dialog = SupplierPass.dialog(store: store, id: entry.id) { reports.append($0) }
@@ -816,12 +826,12 @@ struct GameDialogTests {
         let desk = WireDesk()
         desk.decline = ask
         let before = store.state
-        let scene = scaled(Color.black.gameDialog(item: Binding(get: { desk.decline }, set: { desk.decline = $0 })) { ask in
+        let scene = wireScaled(Color.black.gameDialog(item: Binding(get: { desk.decline }, set: { desk.decline = $0 })) { ask in
             CampaignDecline.dialog(store: store, ask: ask) { desk.events.append("answer \($0 ?? "saved")") }
         }, size: size)
         let (window, host) = window(scene, size: size)
         defer { window.close() }
-        try snapshot(host, "decline-\(Int(size.width))x\(Int(size.height))")
+        try wireSnapshot(host, "decline-\(Int(size.width))x\(Int(size.height))")
         press(.enter, in: window)
         #expect(desk.decline == ask && desk.events.isEmpty, "Return never declines")
         press(.escape, in: window)

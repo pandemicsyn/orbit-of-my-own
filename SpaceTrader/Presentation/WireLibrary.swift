@@ -81,6 +81,7 @@ struct WireLibrary: View {
     @Environment(\.gameDismiss) private var dismiss
     @Environment(\.isEnabled) private var enabled
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var picking = false
     @State private var review: PackReview?
     @State private var failure: String?
@@ -128,7 +129,7 @@ struct WireLibrary: View {
                     }
                     if wide {
                         Rectangle().fill(PortPalette.seam).frame(width: 1)
-                        ledger.frame(width: 300)
+                        board.frame(width: 290)
                     }
                 }
             }
@@ -197,64 +198,109 @@ struct WireLibrary: View {
         }
     }
 
-    /// What this career has booked and granted, at a glance. Each line
-    /// opens its page.
-    private var ledger: some View {
-        ScrollView {
+    /// The captain at this desk and what the Wire holds for them, read
+    /// only: the tabs above are the one way between pages.
+    private var board: some View {
+        let state = store.state
+        return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                InstrumentLabel("This career", tone: PortPalette.brass)
-                    .padding(.horizontal, 18).padding(.top, 20).padding(.bottom, 10)
-                ForEach(Page.allCases, id: \.self) { item in
+                if let captain = state.captain {
+                    HStack(spacing: 12) {
+                        CaptainPhoto(portrait: captain.license.portrait, side: 58)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(captain.license.callsign)
+                                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                            Text(captain.license.name).font(.callout)
+                            Text("Home · " + store.catalog.portName(captain.license.home))
+                                .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                        }
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .padding(.horizontal, 18).padding(.vertical, 16)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("wire.library.captain")
                     DockRule()
-                    ledgerRow(item)
                 }
-                DockRule()
-                AccountLine("Ship’s account", store.state.player.credits.credits)
+                if let ship = state.player.boardedShip, let hull = store.catalog.hulls[ship.hull] {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ShipPortrait(finish: ShipFinish(hull, ship: ship), maxWidth: 240)
+                            .frame(height: 74).frame(maxWidth: .infinity)
+                            .accessibilityHidden(true)
+                        Text(ship.displayName).font(.headline).lineLimit(1)
+                        Text(state.player.currentStation.map { "Docked · " + store.catalog.portName($0) } ?? "In transit")
+                            .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    }
                     .padding(.horizontal, 18).padding(.vertical, 14)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("wire.library.ship")
+                }
+                AccountLine("Ship’s account", state.player.credits.credits)
+                    .padding(.horizontal, 18).padding(.bottom, 14)
+                DockRule()
+                InstrumentLabel("On the Wire", tone: PortPalette.brass)
+                    .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 4)
+                ForEach(Page.allCases, id: \.self) { statusLine($0) }
                 if !store.canSave {
-                    DockRule()
+                    DockRule().padding(.top, 8)
                     Text("Preview only. Install, book and grant access from your main career.")
                         .font(.callout).foregroundStyle(PortPalette.keyLight)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(18)
                 }
             }
+            .padding(.bottom, 12)
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(PortPalette.instrument.opacity(0.65))
     }
 
-    private func ledgerRow(_ item: Page) -> some View {
-        let active = page == item && review == nil
+    private func statusLine(_ item: Page) -> some View {
         let (status, tone) = status(item)
-        return Button { page = item } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: item.symbol).font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(active ? PortPalette.brass : PortPalette.keyLight)
-                    .frame(width: 24)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title).font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(active ? PortPalette.brass : PortPalette.ink)
-                    Text(status).font(.system(size: 12, weight: .medium)).foregroundStyle(tone)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: item.symbol).font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(PortPalette.keyLight).frame(width: 20)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title).font(.system(size: 13, weight: .semibold))
+                Text(status).font(.system(size: 12, weight: .medium)).foregroundStyle(tone)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 18).padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(active ? PortPalette.selected : .clear)
-            .overlay(alignment: .leading) {
-                Rectangle().fill(active ? PortPalette.brass : .clear).frame(width: 3)
-            }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.console)
-        .disabled(review != nil)
-        .accessibilityAddTraits(active ? .isSelected : [])
-        .accessibilityIdentifier("wire.library.ledger.\(item.rawValue)")
-        .help("Open \(item.title)")
+        .padding(.horizontal, 18).padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("wire.library.status.\(item.rawValue)")
+    }
+
+    /// The Wire desk at the captain's port, over that port's own backdrop.
+    /// The tab above already names the page, so the banner only says what
+    /// it is for.
+    private func deskBanner(_ standfirst: String) -> some View {
+        let port = store.state.player.currentStation ?? store.state.captain?.license.home
+        let art = port.flatMap { store.catalog.stations[$0]?.visualIdentity.backgroundAssetName }
+        return VStack(alignment: .leading, spacing: 6) {
+            InstrumentLabel("Wire desk" + (port.map { " · " + store.catalog.portName($0) } ?? ""), tone: PortPalette.keyLight)
+                .accessibilityAddTraits(.isHeader)
+            Text(standfirst).font(.callout.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+                .shadow(color: .black.opacity(0.9), radius: 2)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 13)
+        .frame(maxWidth: .infinity, minHeight: art == nil ? nil : 108, alignment: .bottomLeading)
+        .background {
+            ZStack {
+                if let art {
+                    Image(art).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                        .accessibilityHidden(true)
+                }
+                LinearGradient(colors: [PortPalette.deepSteel.opacity(art == nil ? 1 : 0.15),
+                                        PortPalette.deepSteel.opacity(contrast == .increased ? 0.97 : 0.88)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+        }
+        .clipShape(ClippedPlate())
+        .overlay { ClippedPlate().stroke(PortPalette.seam) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("wire.library.banner")
     }
 
     private func status(_ item: Page) -> (String, Color) {
@@ -304,11 +350,9 @@ struct WireLibrary: View {
                 case .packs:
                     packsPage
                 case .commissions:
-                    pageHead("Wire desk  /  Surprises", "Surprises",
-                             standfirst: "Book one supplier decision or prepay an ongoing Game Master. You read each story when the Wire publishes it.")
+                    deskBanner("Book one supplier decision or prepay an ongoing Game Master. You read each story when the Wire publishes it.")
                     CommissionDesk(store: store)
                 case .agents:
-                    pageHead("Wire desk  /  Agents", "Agents", standfirst: nil)
                     AgentControls(store: store) { data in
                         do {
                             review = try PackReview(data: data, catalog: store.catalog, now: store.state.currentTime)
@@ -331,8 +375,7 @@ struct WireLibrary: View {
     }
 
     @ViewBuilder private var packsPage: some View {
-        pageHead("This career  /  Story packs", "Story packs",
-                 standfirst: "Switch packs on for future news and introductions. Published stories, ongoing jobs and their effects stay in this career.")
+        deskBanner("Switch packs on for future news and introductions. Published stories, ongoing jobs and their effects stay in this career.")
         if !store.catalog.currentPacks.contains(where: { $0.id == "arcadia.family" }) {
             familyBusiness
         }
