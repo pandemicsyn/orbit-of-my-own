@@ -96,7 +96,7 @@ struct OrderDesk: View {
         }
         .gameDialog(item: $settingAside) { request in
             // Only the held route as reviewed, held by the same stop.
-            OrderDecisions.setAside(request.run, state: state, catalog: catalog) {
+            OrderDecisions.setAside(request, state: state, catalog: catalog) {
                 error = OrderDecisions.setAside(request, in: store)
             }
         }

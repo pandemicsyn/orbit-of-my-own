@@ -4,7 +4,9 @@ import SwiftUI
 // Orders' decisions as in-game plates, and what an order did with money.
 // Each plate is built from a request frozen when the captain asked, never
 // from a newer read, and its key acts only on that request: a run or held
-// route that changed since is refused, not cancelled or set aside.
+// route that changed since is refused, not cancelled or set aside. While
+// the request no longer stands, its plate stays up but says so and offers
+// only the way back, so a key never sits over a question that has lapsed.
 
 // MARK: Cancelling
 
@@ -158,7 +160,19 @@ enum OrderDecisions {
 
     static func cancel(_ request: CancelOrdersRequest, state: GameState, catalog: GameCatalog,
                        confirm: @escaping @MainActor () -> Void) -> GameDialog {
-        GameDialog("Cancel pending orders?", department: "Orders · \(request.shipName)", reading: request.reading,
+        // Ended or changed elsewhere (another window, a landing, a new
+        // approval): no consequences, reading or key for orders that no
+        // longer run as asked. Clock ticks alone never get here.
+        guard request.isCurrent(in: state) else {
+            return state.orders.active == nil
+                ? .notice("These orders already ended", department: "Orders · \(request.shipName)",
+                          message: "Nothing is left to cancel here: these orders are no longer running.",
+                          refusal: true, acknowledge: "Back to Orders", id: "orders.cancel.stale")
+                : .notice("The orders changed", department: "Orders · \(request.shipName)",
+                          message: "The orders running now are not the ones you asked about, so this prompt cancels nothing. Go back to Orders to review them and ask again if you still want to cancel.",
+                          refusal: true, acknowledge: "Back to Orders", id: "orders.cancel.stale")
+        }
+        return GameDialog("Cancel pending orders?", department: "Orders · \(request.shipName)", reading: request.reading,
                    message: request.outcome.inFlight ? request.outcome.lands : "The ship stays at the berth.",
                    width: 620, identifier: "orders.cancel.dialog",
                    actions: [
@@ -175,10 +189,21 @@ enum OrderDecisions {
             }
     }
 
-    /// `run` is the held route exactly as reviewed; the engine refuses it
-    /// if the held route changed since.
-    static func setAside(_ run: OrderRun, state: GameState, catalog: GameCatalog,
+    /// `request` is the held route exactly as reviewed and the stop that
+    /// held it. Once either changed, the plate says so instead of asking;
+    /// confirming still checks both again before sending.
+    static func setAside(_ request: SetAsideRequest, state: GameState, catalog: GameCatalog,
                          confirm: @escaping @MainActor () -> Void) -> GameDialog {
+        guard request.isCurrent(in: state) else {
+            return state.orders.revision == nil
+                ? .notice("That route is no longer held", department: "Orders · Held for review",
+                          message: "Nothing is left to set aside here: this route is no longer held for review.",
+                          refusal: true, acknowledge: "Back to Orders", id: "orders.setAside.stale")
+                : .notice("The held route changed", department: "Orders · Held for review",
+                          message: "The route held now is not the one you reviewed, so this prompt sets nothing aside. Go back to Orders to review it and ask again if you still want to.",
+                          refusal: true, acknowledge: "Back to Orders", id: "orders.setAside.stale")
+        }
+        let run = request.run
         let legs: [ScheduledLeg] = if case .route(let legs) = run.instruction { legs } else { [] }
         let unflown = Array(legs.dropFirst(min(run.index, legs.count)))
         let port = unflown.first?.origin ?? state.player.currentStation

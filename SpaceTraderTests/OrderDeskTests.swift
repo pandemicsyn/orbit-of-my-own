@@ -47,6 +47,64 @@ private struct CancelAsking: View {
     }
 }
 
+/// `CancelAsking` in a key window, with real key presses.
+@MainActor
+private struct AskingWindow {
+    let window: NSWindow
+    let host: NSHostingView<AnyView>
+
+    init(store: GameStore, answers: Answers) {
+        host = NSHostingView(rootView: AnyView(CancelAsking(store: store, answers: answers).environment(\.colorScheme, .dark)))
+        window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1_140, height: 780), styleMask: [.titled],
+                          backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        window.makeKey()
+    }
+
+    func settle() {
+        for _ in 0..<4 { host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.06)) }
+    }
+
+    func press(_ characters: String, _ code: UInt16) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                                               timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil, characters: characters,
+                                               charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+            else { continue }
+            if type == .keyUp || !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+        }
+        settle()
+    }
+
+    /// Every accessibility identifier on screen, depth first, read as an
+    /// assistive client would: SwiftUI builds the tree only for one.
+    func identifiers() -> [String] {
+        let enhanced = "AXEnhancedUserInterface" as NSString
+        let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?
+            .takeUnretainedValue() ?? NSNumber(false)
+        let assign = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        NSApp.perform(assign, with: NSNumber(true), with: enhanced)
+        defer { NSApp.perform(assign, with: previous, with: enhanced) }
+        func read(_ object: NSObject, _ getter: String) -> Any? {
+            object.responds(to: NSSelectorFromString(getter)) ? object.value(forKey: getter) : nil
+        }
+        func walk(_ node: Any) -> [String] {
+            guard let object = node as? NSObject else { return [] }
+            let own = (read(object, "accessibilityIdentifier") as? String).map { [$0] } ?? []
+            return own + ((read(object, "accessibilityChildren") as? [Any]) ?? []).flatMap(walk)
+        }
+        var found: [String] = []
+        for _ in 0..<20 where found.isEmpty {
+            found = walk(host)
+            if found.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        }
+        return found
+    }
+}
+
 /// Orders' plates, the cancel guard and the money each order reports, on
 /// real order records. Seed 31: a Pipit at Ceres on day 12 with 2 water
 /// and 1 machinery, Quiet Works' six-water job to Vesta on the board.
@@ -109,16 +167,34 @@ struct OrderDeskTests {
         try land(store)
         let moved = store.state.orders.active
         #expect(moved != nil && moved != asked.run, "Landing moved the run to its next leg")
+        let changed = OrderDecisions.cancel(asked, state: store.state, catalog: store.catalog) { Issue.record("No key acts") }
+        expectStale(changed, "orders.cancel.stale", title: "The orders changed")
         let refusal = OrderDecisions.cancel(asked, in: store)
         #expect(refusal?.contains("changed since you asked") == true, "\(refusal ?? "nil")")
         #expect(store.state.orders.active == moved && cancelled(store) == 0, "Nothing was cancelled")
 
         let again = try #require(CancelOrdersRequest(store.state, store.catalog))
+        #expect(OrderDecisions.cancel(again, state: store.state, catalog: store.catalog) {}.identifier == "orders.cancel.dialog")
         #expect(OrderDecisions.cancel(again, in: store) == nil)
         #expect(store.state.orders.active == nil && cancelled(store) == 1)
+        let ended = OrderDecisions.cancel(again, state: store.state, catalog: store.catalog) { Issue.record("No key acts") }
+        expectStale(ended, "orders.cancel.stale", title: "These orders already ended")
         let repeated = OrderDecisions.cancel(again, in: store)
         #expect(repeated?.contains("already ended") == true)
         #expect(cancelled(store) == 1, "A repeated press cancels nothing more")
+    }
+
+    /// A plate for a request that no longer stands: no consequences, no
+    /// reading and no key but the way back, which Return also takes.
+    private func expectStale(_ dialog: GameDialog, _ id: String, title: String,
+                             sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(dialog.identifier == id && dialog.title == title, sourceLocation: sourceLocation)
+        #expect(dialog.tone == .refusal && dialog.actions.isEmpty && dialog.reading == nil, sourceLocation: sourceLocation)
+        #expect(dialog.details == nil && dialog.emblem == nil && dialog.hero == nil, sourceLocation: sourceLocation)
+        #expect(dialog.cancel.title == "Back to Orders" && dialog.cancel.id == id + ".ok", sourceLocation: sourceLocation)
+        let message = dialog.message ?? ""
+        #expect(!message.contains("lands") && !message.contains("berth"), "Nothing about a flight or berth: \(message)",
+                sourceLocation: sourceLocation)
     }
 
     /// Paused, the captain asks to cancel an unfilled limit buy. Another
@@ -144,6 +220,8 @@ struct OrderDeskTests {
         #expect(again == asked.run, "The same buy in the same paused second is an equal run")
         #expect(CancelOrdersRequest.approval(store.state.orders) != asked.approval)
         #expect(!asked.isCurrent(in: store.state))
+        expectStale(OrderDecisions.cancel(asked, state: store.state, catalog: store.catalog) {},
+                    "orders.cancel.stale", title: "The orders changed")
         let refusal = OrderDecisions.cancel(asked, in: store)
         #expect(refusal?.contains("changed since you asked") == true, "\(refusal ?? "nil")")
         #expect(store.state.orders.active == again && cancelled(store) == 1, "The new approval keeps running")
@@ -154,6 +232,9 @@ struct OrderDeskTests {
         try #require(store.send(.advanceTime(to: GameTime(elapsedSeconds: issued.elapsedSeconds + 6 * 3_600))).wasAccepted)
         try #require(store.state.orders.active == again && store.state.currentTime > issued)
         #expect(fresh.isCurrent(in: store.state))
+        let live = OrderDecisions.cancel(fresh, state: store.state, catalog: store.catalog) {}
+        #expect(live.identifier == "orders.cancel.dialog" && live.actions.map(\.id) == ["orders.cancel.confirm"],
+                "Clock ticks alone leave the question live")
         #expect(OrderDecisions.cancel(fresh, in: store) == nil && cancelled(store) == 2)
     }
 
@@ -170,37 +251,73 @@ struct OrderDeskTests {
         #expect(dialog.identifier == "orders.cancel.dialog" && dialog.emblem != nil && dialog.details != nil)
 
         let answers = Answers()
-        let host = NSHostingView(rootView: CancelAsking(store: store, answers: answers).environment(\.colorScheme, .dark))
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1_140, height: 780), styleMask: [.titled],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.orderFrontRegardless()
-        window.makeKey()
-        defer { window.close() }
-        func settle() {
-            for _ in 0..<4 { host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.06)) }
-        }
-        func press(_ characters: String, _ code: UInt16) {
-            for type in [NSEvent.EventType.keyDown, .keyUp] {
-                guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
-                                                   timestamp: ProcessInfo.processInfo.systemUptime,
-                                                   windowNumber: window.windowNumber, context: nil, characters: characters,
-                                                   charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
-                else { continue }
-                if type == .keyUp || !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
-            }
-            settle()
-        }
-        settle()
+        let desk = AskingWindow(store: store, answers: answers)
+        defer { desk.window.close() }
+        desk.settle()
         answers.request = request
-        settle()
-        press("\r", 36)
-        press("\r", 36)
+        desk.settle()
+        desk.press("\r", 36)
+        desk.press("\r", 36)
         #expect(answers.events.isEmpty && answers.request == request, "Return never cancels orders")
-        press("\u{1b}", 53)
+        desk.press("\u{1b}", 53)
         #expect(answers.events.isEmpty && answers.request == nil, "Escape keeps the orders")
         #expect(store.state.orders.active == request.run)
+    }
+
+    /// The beta 24 report: window 1 asks to cancel a long standing line in
+    /// flight; plain ticks leave its plate live. Window 2 asks too and
+    /// cancels. Window 1's plate stays up, now saying the orders ended,
+    /// with no flight, consequences or cancel key, only the way back.
+    @Test func aCancelPlateLapsedElsewhereSaysSoAndOffersOnlyTheWayBack() throws {
+        let store = try career()
+        try clearHold(store)
+        try #require(store.send(.schedule(.standing(line(trips: 36)), ship: try ship(store))).wasAccepted)
+        try resume(store)
+        let flight = try #require(store.state.activeJourney, "The line's first flight is underway")
+        let asked = try #require(CancelOrdersRequest(store.state, store.catalog))
+        #expect(asked.outcome.inFlight && asked.reading == "0 of 36 flights")
+
+        let answers = Answers()
+        let desk = AskingWindow(store: store, answers: answers)
+        defer { desk.window.close() }
+        desk.settle()
+        answers.request = asked
+        desk.settle()
+        #expect(desk.identifiers().contains("orders.cancel.confirm"))
+
+        // Plain ticks mid-flight: the same orders, the same live question.
+        let start = store.state.currentTime
+        let tick = GameTime(elapsedSeconds: min(start.elapsedSeconds + 3_600, flight.arrivesAt.elapsedSeconds - 60))
+        try #require(tick > start, "A real tick, short of landing")
+        try #require(store.send(.advanceTime(to: tick)).wasAccepted)
+        try #require(store.state.activeJourney != nil && store.state.currentTime == tick)
+        desk.settle()
+        #expect(asked.isCurrent(in: store.state))
+        let live = desk.identifiers()
+        #expect(live.contains("orders.cancel.dialog") && live.contains("orders.cancel.confirm") && !live.contains("orders.cancel.stale"),
+                "Ticks alone never make the question stale: \(live)")
+        #expect(answers.request == asked)
+
+        // Window 2 asks and confirms: cancelled exactly once.
+        let second = try #require(CancelOrdersRequest(store.state, store.catalog))
+        #expect(OrderDecisions.cancel(second, in: store) == nil)
+        #expect(store.state.orders.active == nil && cancelled(store) == 1)
+        desk.settle()
+        let stale = desk.identifiers()
+        #expect(stale.contains("orders.cancel.stale") && stale.contains("orders.cancel.stale.ok"), "\(stale)")
+        #expect(!stale.contains("orders.cancel.confirm") && !stale.contains("orders.cancel.keep")
+                && !stale.contains("orders.cancel.ends") && !stale.contains("orders.cancel.dialog"), "\(stale)")
+        #expect(answers.request == asked, "The plate stays up over the desk, so no click falls through")
+        expectStale(OrderDecisions.cancel(asked, state: store.state, catalog: store.catalog) {}, "orders.cancel.stale",
+                    title: "These orders already ended")
+
+        // An old press still refuses at dispatch; Return only goes back.
+        #expect(OrderDecisions.cancel(asked, in: store)?.contains("already ended") == true)
+        desk.press("\r", 36)
+        #expect(answers.events.isEmpty && answers.request == nil, "Return closes the notice and cancels nothing")
+        #expect(cancelled(store) == 1 && store.state.orders.active == nil)
+        desk.settle()
+        #expect(answers.request == nil && answers.events.isEmpty, "It doesn't come back")
     }
 
     // MARK: Setting a held route aside
@@ -215,7 +332,7 @@ struct OrderDeskTests {
         let request = SetAsideRequest(held.run, store.state.orders)
         let stopEntry = try #require(store.state.orders.entries.first { $0.kind == .stopped })
         #expect(request.stop == stopEntry.id && request.isCurrent(in: store.state))
-        let dialog = OrderDecisions.setAside(request.run, state: store.state, catalog: store.catalog) {}
+        let dialog = OrderDecisions.setAside(request, state: store.state, catalog: store.catalog) {}
         #expect(dialog.actions.map(\.id) == ["orders.setAside.confirm"])
         #expect(dialog.actions.allSatisfy { $0.role == .destructive })
         #expect(dialog.cancel.id == "orders.setAside.keep" && dialog.cancel.title == "Keep it for review")
@@ -224,7 +341,11 @@ struct OrderDeskTests {
         // The captain reviews it for two days before setting it aside.
         let stoppedAt = try #require(store.state.orders.entries.first { $0.kind == .stopped }).date
         try #require(store.send(.advanceTime(to: store.state.currentTime.addingDays(2))).wasAccepted)
+        #expect(OrderDecisions.setAside(request, state: store.state, catalog: store.catalog) {}.actions.map(\.id)
+                == ["orders.setAside.confirm"], "Days of review alone leave the question live")
         #expect(OrderDecisions.setAside(request, in: store) == nil)
+        expectStale(OrderDecisions.setAside(request, state: store.state, catalog: store.catalog) { Issue.record("No key acts") },
+                    "orders.setAside.stale", title: "That route is no longer held")
         let repeated = OrderDecisions.setAside(request, in: store)
         #expect(repeated?.contains("no longer held") == true, "\(repeated ?? "nil")")
         let asides = store.state.orders.entries.filter { $0.reason == .setAside }
@@ -253,6 +374,9 @@ struct OrderDeskTests {
         let again = SetAsideRequest(heldAgain.run, store.state.orders)
         #expect(heldAgain.run != request.run, "A later approval, so the run itself differs")
         #expect(again.stop != nil && again.stop != request.stop && !request.isCurrent(in: store.state))
+        expectStale(OrderDecisions.setAside(request, state: store.state, catalog: store.catalog) {},
+                    "orders.setAside.stale", title: "The held route changed")
+        #expect(OrderDecisions.setAside(again, state: store.state, catalog: store.catalog) {}.identifier == "orders.setAside.dialog")
         let stale = OrderDecisions.setAside(request, in: store)
         #expect(stale?.contains("changed since you reviewed it") == true, "\(stale ?? "nil")")
         #expect(store.state.orders.revision == heldAgain.run && setAsides(store) == 1, "The new hold stays for review")
