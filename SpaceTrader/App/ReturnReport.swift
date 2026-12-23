@@ -55,8 +55,9 @@ struct ReturnReport {
             let cash = state.player.credits - saved.player.credits
             let change = cash == 0 ? nil : "Cash \(cash > 0 ? "+" : "")\(cash.formatted()) cr."
             let action = newItems.first(where: { $0.kind != .price })?.message ?? "Orders still active."
-            var earnings: String?
-            if saved.orders.active?.standing != nil, let old = saved.orders.standing, let latest = state.orders.standing {
+            let standing = saved.orders.active?.standing != nil
+            var earnings = report.orderTotals.flatMap { Self.ordersRecap($0, standing: standing) }
+            if earnings == nil, standing, let old = saved.orders.standing, let latest = state.orders.standing {
                 let flights = latest.arrived - old.arrived
                 let net = Int(clamping: Int128(latest.net) - Int128(old.net))
                 if flights > 0 || net != 0 {
@@ -86,6 +87,27 @@ struct ReturnReport {
             ?? event.phase(at: state.currentTime).rawValue
         let title = response == nil ? event.title(at: state.currentTime) : event.headline
         return [base, "\(title) · \(status)."].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// What the orders did while away, from the totals they recorded:
+    /// however many landings, whatever the log still shows. Payments, spot
+    /// sales, spending and service stay separate; net counts settled legs.
+    static func ordersRecap(_ totals: OrderTotals, standing: Bool) -> String? {
+        var parts: [String] = []
+        if totals.landings > 0 {
+            parts.append("\(totals.landings) \(totals.landings == 1 ? "landing" : "landings") while away")
+        } else if totals.departures > 0 {
+            parts.append(totals.departures == 1 ? "Departed while away" : "\(totals.departures) departures while away")
+        }
+        let amounts = [("Freight", totals.freight), ("Fares", totals.fares), ("Sales", totals.spot),
+                       ("Spent", totals.spent), ("Service", totals.service)]
+        parts += amounts.filter { $0.1 != 0 }.map { "\($0.0) \($0.1.credits)" }
+        let pending = totals.landings - totals.settled
+        if pending > 0 { parts.append("\(pending) \(pending == 1 ? "sale" : "sales") pending") }
+        if totals.settled > 0 || totals.service > 0 {
+            parts.append("\(totals.net.netText) net" + (standing || totals.service > 0 ? " after service" : ""))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ") + "."
     }
 
     private func tradeRecap(since saved: GameState) -> String? {

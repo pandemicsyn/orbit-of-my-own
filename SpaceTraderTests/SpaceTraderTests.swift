@@ -1552,6 +1552,13 @@ extension SpaceTraderTests {
         }
         #expect(text?.contains("4 landings") == true)
         #expect(text?.contains(summary.net.netText) == true)
+        // Money by kind, from the totals the orders recorded while away.
+        let totals = try #require(store.lastReport.orderTotals)
+        #expect(totals.landings == 4 && totals.received - totals.spent - totals.service == totals.cashChange)
+        for (label, amount) in [("Freight", totals.freight), ("Fares", totals.fares), ("Sales", totals.spot),
+                                ("Spent", totals.spent), ("Service", totals.service)] where amount > 0 {
+            #expect(text?.contains("\(label) \(amount.credits)") == true, "\(label) in \(text ?? "")")
+        }
         try #require(store.send(.setPaused(false)).wasAccepted)
         #expect(store.paceLabel == "Real time")
     }

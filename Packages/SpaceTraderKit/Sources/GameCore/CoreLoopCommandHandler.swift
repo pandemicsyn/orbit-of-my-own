@@ -61,16 +61,15 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 }
                 next.orders.revision = nil
                 next.orders.record(.cancelled, at: next.currentTime,
-                                   "Held route set aside. Nothing was flown, bought, signed or sold. The saved plan is unchanged.")
+                                   "Held route set aside. Nothing was flown, bought, signed or sold. The saved plan is unchanged.",
+                                   reason: .setAside)
                 return .ordersCancelled
             case .cancelOrders:
                 // A held route is set aside only as reviewed; see above.
                 guard next.orders.active != nil else {
                     throw CommandRejection(.invalidState, "There are no pending orders.")
                 }
-                next.orders.active = nil
-                let message = next.isTravelling ? "Remaining orders cancelled. The signed flight continues." : "Pending orders cancelled."
-                next.orders.record(.cancelled, at: next.currentTime, message)
+                next.orders.cancel(at: next.currentTime, inFlight: next.isTravelling)
                 return .ordersCancelled
             case .watch(let watch):
                 try next.setWatch(watch, catalog: catalog)

@@ -116,9 +116,13 @@ extension CoreLoopCommandHandler {
                 let what = lost.kind == .lapsed ? "passed its deadline" : "was refused by the buyer"
                 // A leg that just landed still reports what it was paid.
                 let landed = run.journey.flatMap { id in state.ledger.latest.flatMap { $0.id == id ? $0 : nil } }
+                // A landed leg still waiting on its sale was paid when it
+                // landed; stopping here settles its net, without paying again.
+                let waited = run.retrySale == nil ? nil : state.ledger.latest
                 state.orders.stop(at: state.currentTime,
                                   "\(label) · Signed freight \(what) (\(name)). Its cargo stays aboard. Review the route before continuing. No sale.",
-                                  credits: landed?.deliveryPayment ?? 0, realizedNet: landed?.realizedNet)
+                                  money: .arrival(landed), reason: .signedWorkClosed(lost.kind),
+                                  flight: landed.map { .landed($0.id) }, realizedNet: landed?.realizedNet ?? waited?.realizedNet)
                 return
             }
             switch run.phase {
@@ -147,6 +151,7 @@ extension CoreLoopCommandHandler {
     private func launch(_ run: OrderRun, leg: ScheduledLeg, label: String,
                         in state: inout GameState, catalog: GameCatalog) throws {
         var reason = ""
+        var refusal = CommandRejectionReason.invalidState
         for choice in [leg, leg.alternative].compactMap({ $0 }) {
             let alternate = choice != leg
             var trial = state
@@ -185,9 +190,11 @@ extension CoreLoopCommandHandler {
             } catch {
                 let issue = (error as? CommandRejection) ?? .arithmetic
                 reason += (alternate ? " Alternate · " : "") + issue.message
+                refusal = issue.reason
                 if issue.reason == .invalidState && !alternate { break }
                 if issue.reason != .offerUnavailable && issue.reason != .deadlineMissed &&
-                    issue.reason != .invalidState, try waitForTerms(run, leg: leg, sale: false, reason: reason, in: &state) {
+                    issue.reason != .invalidState,
+                   try waitForTerms(run, leg: leg, sale: false, reason: reason, refusal: issue.reason, in: &state) {
                     return
                 }
                 continue
@@ -208,12 +215,14 @@ extension CoreLoopCommandHandler {
             let destination = catalog.stations[choice.destination]?.displayName ?? choice.destination.rawValue
             trial.orders.record(.departed, at: state.currentTime,
                                 "\(label) · \(note)Underway to \(destination).\(signing)\(guests) \(flight.fuelCommitted) fuel committed.",
-                                credits: cost)
+                                money: .departure(cash: cost),
+                                flight: .departed(flight.id, destination: flight.destination, forecastNet: flight.manifest.forecastNet))
             state = trial
             return
         }
         let origin = catalog.stations[leg.origin]?.displayName ?? leg.origin.rawValue
-        state.orders.stop(at: state.currentTime, "\(label) held at \(origin) before departure.\(reason.hasPrefix(" ") ? "" : " ")\(reason) No departure charge.")
+        state.orders.stop(at: state.currentTime, "\(label) held at \(origin) before departure.\(reason.hasPrefix(" ") ? "" : " ")\(reason) No departure charge.",
+                          reason: .departureRefused(refusal))
     }
 
     /// The launch's recheck of the legs still approved, as `checkPlan`. A
@@ -241,7 +250,8 @@ extension CoreLoopCommandHandler {
         guard let receipt = state.ledger.latest, case .route(let legs) = run.instruction else {
             throw CommandRejection.arithmetic
         }
-        let paid = firstArrival ? receipt.deliveryPayment : 0
+        let settled = OrderMoney.arrival(receipt, firstArrival: firstArrival)
+        let landing: OrderFlight? = firstArrival ? .landed(receipt.id) : nil
         // Name every commitment this landing settled, each with its own pay.
         let guest = firstArrival ? Self.settled(receipt) : ""
         var arrival = state
@@ -257,7 +267,8 @@ extension CoreLoopCommandHandler {
             // when the captain authorised a flexible response; otherwise they
             // stay aboard and the route stops for review.
             if issue.reason != .invalidState,
-               try waitForTerms(run, leg: leg, sale: true, reason: issue.message, credits: paid, in: &state) { return }
+               try waitForTerms(run, leg: leg, sale: true, reason: issue.message, refusal: issue.reason,
+                                money: settled, flight: landing, in: &state) { return }
             let later = run.index + 1 < legs.count
             let message = "\(label) · \(port).\(guest) \(issue.message) Spare cargo kept aboard."
                 + (later ? " Later legs held for review." : " Sell it at the berth, or keep it.")
@@ -271,18 +282,21 @@ extension CoreLoopCommandHandler {
                 held = remaining.heldForReview(message, at: state.currentTime, afterLanding: receipt.journey.id)
                 if held == nil { throw CommandRejection(.invalidState, "The later legs cannot be held for review.") }
             }
-            state.orders.stop(at: state.currentTime, message, credits: paid, realizedNet: receipt.realizedNet)
+            state.orders.stop(at: state.currentTime, message, money: settled, reason: .saleRefused(issue.reason),
+                              flight: landing, realizedNet: receipt.realizedNet)
             if !later, let entry = state.orders.latest?.id {
                 state.orders.unsoldArrival = UnsoldArrival(journey: receipt.journey.id, entry: entry)
             }
             if let held { state.orders.revision = held }
             return
         }
-        let revenue = paid + (arrival.player.credits - state.player.credits)
+        let money = OrderMoney.arrival(receipt, firstArrival: firstArrival,
+                                       spot: arrival.player.credits - state.player.credits)
         state = arrival
         state.checkWatches(catalog: catalog)
         let finished = run.index + 1 == legs.count
         var summary = finished ? "Route complete." : "Docked. Leg \(run.index + 2)/\(legs.count) next."
+        var ended: OrderReason?
         if finished {
             // Approved legs may end before the plan or its signed work does.
             // Later stops and signed freight stay for the captain.
@@ -300,6 +314,7 @@ extension CoreLoopCommandHandler {
                 }
                 parts.append("Still signed aboard: \(due.joined(separator: "; ")).")
             }
+            ended = .routeComplete(legs: legs.count, remainingStops: rest.count, signedAboard: signed.count)
             if !parts.isEmpty {
                 summary = "Approved legs complete. " + parts.joined(separator: " ") + " Continue by hand or approve them."
             } else if !legs.isEmpty {
@@ -307,14 +322,14 @@ extension CoreLoopCommandHandler {
             }
         }
         state.orders.record(.arrived, at: state.currentTime, "\(label) · \(port).\(guest) \(summary)",
-                            credits: revenue, realizedNet: state.ledger.latest?.realizedNet)
+                            money: money, reason: ended, flight: landing, realizedNet: state.ledger.latest?.realizedNet)
         if finished {
-            state.orders.active = nil
-            state.orders.paused = true
+            state.orders.finish()
         } else {
             try state.orders.transitionActive { try $0.advance() }
             if legs[run.index + 1].departure < state.currentTime {
-                state.orders.stop(at: state.currentTime, "Leg \(run.index + 2)/\(legs.count) · Departure passed while waiting. No charge.")
+                state.orders.stop(at: state.currentTime, "Leg \(run.index + 2)/\(legs.count) · Departure passed while waiting. No charge.",
+                                  reason: .departurePassed)
             } else {
                 state.stopForChangedTerms(catalog: catalog)
             }
@@ -350,7 +365,8 @@ extension CoreLoopCommandHandler {
     }
 
     private func waitForTerms(_ run: OrderRun, leg: ScheduledLeg, sale: Bool, reason: String,
-                              credits: Int = 0, in state: inout GameState) throws -> Bool {
+                              refusal: CommandRejectionReason, money: OrderMoney = OrderMoney(),
+                              flight: OrderFlight? = nil, in state: inout GameState) throws -> Bool {
         guard case .flexible(let days) = leg.response,
               let cutoff = state.retryEnds(run, leg: leg, sale: sale), state.currentTime < cutoff else { return false }
         let retry = min(cutoff, state.currentTime.addingDays(1))
@@ -360,7 +376,8 @@ extension CoreLoopCommandHandler {
             let action = sale
                 ? "Spare cargo stays aboard; the sale is retried daily for up to \(span)."
                 : "The ship waits here and retries daily for up to \(span). Nothing is bought, signed or boarded until it leaves."
-            state.orders.record(.waiting, at: state.currentTime, "Leg \(run.index + 1)/\(legCount(run)) · \(reason) \(action)", credits: credits)
+            state.orders.record(.waiting, at: state.currentTime, "Leg \(run.index + 1)/\(legCount(run)) · \(reason) \(action)",
+                                money: money, reason: sale ? .saleRefused(refusal) : .departureRefused(refusal), flight: flight)
         }
         return true
     }
@@ -388,19 +405,19 @@ extension CoreLoopCommandHandler {
                     _ = try result.clear(.buy, buy.item, buy.quantity, at: order.station, ship: ship, catalog: catalog)
                 } catch {
                     let issue = (error as? CommandRejection) ?? .arithmetic
-                    state.orders.stop(at: state.currentTime, "\(item) · \(issue.message) No purchase.")
+                    state.orders.stop(at: state.currentTime, "\(item) · \(issue.message) No purchase.", reason: .buyRefused(issue.reason))
                     return
                 }
-                result.orders.active = nil
-                result.orders.paused = true
+                result.orders.endFilled()
                 result.checkWatches(catalog: catalog)
-                result.orders.record(.filled, at: state.currentTime, "Bought \(buy.quantity) × \(item). Order filled.", credits: -quote.total)
+                result.orders.record(.filled, at: state.currentTime, "Bought \(buy.quantity) × \(item). Order filled.",
+                                     money: OrderMoney(spent: quote.total))
                 state = result
                 return
             }
         }
         if state.currentTime >= order.through {
-            state.orders.stop(at: state.currentTime, "\(item) buy expired. \(reason) No purchase.")
+            state.orders.stop(at: state.currentTime, "\(item) buy expired. \(reason) No purchase.", reason: .buyExpired)
             return
         }
     }

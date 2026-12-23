@@ -175,6 +175,15 @@ struct VoyageItineraryTests {
         #expect(offline.state.ledger.voyages.prefix(2).map(\.self) == foreground.state.ledger.voyages.prefix(2).map(\.self))
         #expect(offline.state.player.credits == foreground.state.player.credits)
         #expect(offline.boarded == foreground.boarded)
+        // Both count the same landings, the fare at Mars and the signed
+        // freight at Vesta, each once.
+        let totals = try #require(foreground.state.orders.lastRun?.totals)
+        #expect(offline.state.orders.lastRun?.totals == totals)
+        #expect(totals.landings == 2 && totals.departures == 2 && totals.settled == 2)
+        #expect(totals.freight == receipts.reduce(0) { $0 + $1.freightPayment })
+        #expect(totals.fares == receipts.reduce(0) { $0 + $1.passengerFare })
+        #expect(totals.cashChange == foreground.state.player.credits - before.player.credits)
+        #expect(foreground.state.orders.latest?.reason == .routeComplete(legs: 2, remainingStops: 0, signedAboard: 0))
         #expect(try foreground.reloaded() == foreground.state)
         // Flying the same plan by hand books the same receipts and balance.
         var manual = try OrderTestRun.playtest()
