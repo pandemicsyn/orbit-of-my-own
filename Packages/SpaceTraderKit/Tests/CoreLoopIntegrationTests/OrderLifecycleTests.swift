@@ -346,7 +346,10 @@ struct OrderLifecycleTests {
                                                   retried: nil), "Day \(day) retried and failed")
             #expect(stepped.state.ledger.completedJobs == jobs && stepped.state.player.credits == credits)
         }
-        // Offline straight from the beta 23 bytes, twelve days at one a second.
+        #expect(stepped.state.orders.latest?.kind == .stopped && stepped.state.orders.latest?.date == flight.arrivesAt.addingDays(5),
+                "The wait ends at its five-day cutoff")
+        // Offline straight from the beta 23 bytes: twelve seconds away, a
+        // game day a second while the orders run, then berth time.
         let offline = try OfflineReconciler(clock: LifecycleClock(seconds: 12))
             .reconcile(written.decoded(), catalog: game.catalog, commandHandler: lifecycleEngine).state
         for end in [stepped.state, offline] {
