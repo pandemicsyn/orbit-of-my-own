@@ -32,6 +32,13 @@ private struct Beta23OrderRun: Codable, Equatable {
 
 private typealias JSON = [String: Any]
 
+private struct LifecycleClock: UnixWallClock {
+    let seconds: Int64
+    func nowUnixSeconds() -> Int64 { seconds }
+}
+
+private let lifecycleEngine = CoreLoopCommandHandler(transferQuoting: DeterministicTransferCalculator())
+
 /// A save as JSON, edited at `state.savedOrders`.
 private struct SavedCareer {
     var root: JSON
@@ -109,7 +116,7 @@ private extension OrderTestRun {
                     && old.retryDeparture == fields.retryDeparture && old.usedAlternate == fields.usedAlternate
                     && old.retrySale == fields.retrySale && old.heldAfterLanding == fields.heldAfterLanding
                     && old.stopReason == fields.stopReason && old.stoppedAt == fields.stoppedAt, sourceLocation: location)
-        // Byte for byte the same object a beta 23 build writes back.
+        // Field for field, the same JSON object a beta 23 build writes back.
         let written = try #require(save[run: key]) as NSDictionary
         let rewritten = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? JSON) as NSDictionary
         #expect(written == rewritten, sourceLocation: location)
@@ -123,8 +130,9 @@ struct OrderLifecycleTests {
 
     /// Every phase an instruction reaches saves one combination of the
     /// beta 23 fields, and that combination reads back as the same phase.
-    /// (A held route saved with no reason looks like a ready or waiting
-    /// one; only its place in the save tells them apart. See
+    /// (A held route saved with no reason looks like one that is ready or
+    /// holding its departure; only its place in the save tells them apart.
+    /// See `aHeldRouteSavedWithoutItsReasonIsStillHeld` and
     /// `olderAndCorruptHeldRunsAreReadOrRefused`.)
     @Test func everyReachablePhaseSavesOneBeta23CombinationAndReadsItBack() throws {
         let game = try OrderTestRun()
@@ -327,16 +335,20 @@ struct OrderLifecycleTests {
         let jobs = game.state.ledger.completedJobs, credits = game.state.player.credits
         // Resume from what the beta 23 build wrote. Each daily retry fails;
         // the cutoff keeps the hold, pays nothing again and holds nothing.
-        var away = game
-        away.state = try SavedCareer(game).writing(old, as: "active").restored()
-        #expect(try away.state == game.state.restored(in: game.catalog))
-        var stepped = away
-        for day in 2...9 {
+        let written = try SavedCareer(game).writing(old, as: "active")
+        var stepped = game
+        stepped.state = try written.restored()
+        #expect(try stepped.state == game.state.restored(in: game.catalog))
+        for day in 1...9 {
             try stepped.send(.advanceTime(to: flight.arrivesAt.addingDays(day)))
             if stepped.state.orders.active == nil { break }
+            #expect(stepped.phase == .holdingSale(next: min(flight.arrivesAt.addingDays(day + 1), flight.arrivesAt.addingDays(5)),
+                                                  retried: nil), "Day \(day) retried and failed")
             #expect(stepped.state.ledger.completedJobs == jobs && stepped.state.player.credits == credits)
         }
-        let offline = try away.sleep(12).state
+        // Offline straight from the beta 23 bytes, twelve days at one a second.
+        let offline = try OfflineReconciler(clock: LifecycleClock(seconds: 12))
+            .reconcile(written.decoded(), catalog: game.catalog, commandHandler: lifecycleEngine).state
         for end in [stepped.state, offline] {
             #expect(end.ledger.completedJobs == jobs && end.player.credits == credits)
             #expect(end.ledger.voyages == game.state.ledger.voyages, "The landing is never settled again")
@@ -486,26 +498,34 @@ struct OrderLifecycleTests {
         #expect(legacy.orders.revision?.review == OrderReview(reason: nil, stoppedAt: nil, retried: retried))
         #expect(legacy.orders.revision?.leg?.departure == retried && legacy.orders.active == nil)
 
-        // A held route cannot also be waiting for a buyer.
+        // A held route cannot also be waiting for a buyer, with or without
+        // its reason.
         var selling = bare
         selling.retryDeparture = nil
         selling.retrySale = retried
-        #expect(throws: (any Error).self) { _ = try save.writing(selling, as: "revision").decoded() }
+        #expect(throws: DecodingError.self) { _ = try save.writing(selling, as: "revision").decoded() }
+        var claimed = old
+        claimed.retrySale = retried
+        #expect(throws: DecodingError.self) { _ = try save.writing(claimed, as: "revision").decoded() }
         // Nor carry a reason longer than any stop writes.
-        var long = old
-        long.stopReason = String(repeating: "x", count: 2_001)
-        #expect(throws: CommandRejection.self) { _ = try save.writing(long, as: "revision").restored() }
+        var longest = old
+        longest.stopReason = String(repeating: "x", count: 2_000)
+        #expect(try save.writing(longest, as: "revision").restored().orders.revision?.stopReason?.count == 2_000)
+        longest.stopReason? += "x"
+        #expect(throws: CommandRejection.self) { _ = try save.writing(longest, as: "revision").restored() }
 
         // An expired limit buy saved without its reason is still held.
         var buy = try OrderTestRun()
         try buy.send(.schedule(buy.buy(unit: 1, spend: 10, days: 1), ship: buy.ship))
         try buy.send(.advanceTime(to: buy.now.addingDays(1)))
+        try buy.crossesBeta23("revision")
         let buySave = try SavedCareer(buy)
         var plain = try buySave.beta23("revision")
         plain.stopReason = nil
         plain.stoppedAt = nil
         let restored = try buySave.writing(plain, as: "revision").restored()
         #expect(restored.orders.revision?.isHeldForReview == true && restored.orders.revision?.stopReason == nil)
+        // A buy pauses where it stops; the older save keeps that decision.
         #expect(restored.isPaused && restored.orders.active == nil)
     }
 

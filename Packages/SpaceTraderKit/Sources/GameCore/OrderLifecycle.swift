@@ -40,7 +40,7 @@ public enum OrderDeparture: Equatable, Sendable {
     case alternate
 }
 
-/// Why and when a route stopped. Older saves may lack the reason, the time
+/// Why and when a route or limit buy stopped. Older saves may lack the reason, the time
 /// and the landing; readers fall back to the order log.
 public struct OrderReview: Equatable, Sendable {
     /// As the order log first said it, so it outlives the rolling history.
@@ -432,9 +432,9 @@ extension OrderRun: Codable {
                 ("retrySale", fields.retrySale != nil), ("heldAfterLanding", fields.heldAfterLanding != nil),
                 ("stopReason", fields.stopReason != nil), ("stoppedAt", fields.stoppedAt != nil),
             ].filter(\.1).map(\.0)
-            throw DecodingError.dataCorruptedError(
-                forKey: .journey, in: c,
-                debugDescription: "No order state saves \(present.isEmpty ? "these fields" : present.joined(separator: ", ")) together for this instruction.")
+            throw DecodingError.dataCorrupted(.init(
+                codingPath: c.codingPath,
+                debugDescription: "No order state for this instruction is saved with fields \(present.joined(separator: ", "))."))
         }
         self.phase = phase
     }
