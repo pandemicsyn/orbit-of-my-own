@@ -215,13 +215,13 @@ struct CampaignInbox: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         if !wide, records.count > 1 {
-                            Menu {
+                            ConsoleMenu("All dispatches (\(records.count))", value: arc.title, icon: "tray.full", showsTitle: true) {
                                 ForEach(records) { run in
                                     Button(store.catalog.campaign(run.source)?.title ?? run.id) { selected = run.id }
                                 }
-                            } label: {
-                                Label("All dispatches (\(records.count))", systemImage: "tray.full")
-                            }.buttonStyle(StationKeyStyle())
+                            }
+                            .frame(maxWidth: 360)
+                            .accessibilityIdentifier("wire.inbox.dispatches")
                         }
                         CampaignThread(store: store, request: request, run: current, arc: arc, close: close)
                     }.padding(wide ? 22 : 14).frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity)
@@ -385,7 +385,7 @@ private struct CampaignChoices: View {
     let visit: CampaignRun.Visit
     let step: Campaign.Step
     let close: () -> Void
-    @State private var confirming = false
+    @State private var declining: CampaignDeclineRequest?
     @State private var problem: String?
 
     private func bid(_ index: Int) -> some View {
@@ -430,22 +430,93 @@ private struct CampaignChoices: View {
                     .font(.callout).foregroundStyle(PortPalette.warning)
             }
             if canPass {
-                Button(visit.offers.count > 1 ? "Decline both bids…" : "Decline job…") { confirming = true }
-                    .buttonStyle(StationKeyStyle()).accessibilityIdentifier("wire.campaign.decline")
+                Button(visit.offers.count > 1 ? "Decline both bids…" : "Decline job…") {
+                    problem = nil
+                    declining = CampaignDeclineRequest(run: run.id, step: visit.id)
+                }
+                .buttonStyle(StationKeyStyle()).accessibilityIdentifier("wire.campaign.decline")
+                .consoleHelp("Review what declining closes before you answer")
             } else {
                 Text("You can decline at a free berth.").font(.callout).foregroundStyle(PortPalette.secondaryInk)
             }
             if let problem { Text(problem).foregroundStyle(PortPalette.warning).font(.callout) }
         }
-        .confirmationDialog("Decline this dispatch?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Decline", role: .destructive) {
-                if case .rejected(let reason) = store.send(.declineCampaign(run.id, step: visit.id)) {
-                    problem = reason.message
-                }
-            }
-        } message: {
-            Text("This closes all bids in the dispatch immediately." +
-                 (step.declined.industry.map { " " + $0.summary(in: store.catalog) } ?? ""))
+        .gameDialog(item: $declining) { ask in
+            CampaignDecline.dialog(store: store, ask: ask) { problem = $0 }
         }
+    }
+}
+
+/// The exact letter the captain asked to decline. Answering checks it is
+/// still the open one, so a late key never closes a newer dispatch.
+struct CampaignDeclineRequest: Equatable {
+    let run: String
+    let step: String
+}
+
+/// Declining a dispatch: the letter, every bid it closes and the change it
+/// sets off. The outcome's own words stay sealed until the captain answers.
+@MainActor
+enum CampaignDecline {
+    static let department = "Captain’s mail · Inbox"
+
+    static func dialog(store: GameStore, ask: CampaignDeclineRequest,
+                       report: @escaping @MainActor (String?) -> Void) -> GameDialog {
+        let catalog = store.catalog
+        guard let run = store.state.correspondence.first(where: { $0.id == ask.run }),
+              let arc = catalog.campaign(run.source),
+              let visit = run.visits.first(where: { $0.id == ask.step }), visit.decision == nil,
+              let step = arc.step(visit.id) else {
+            return .notice("This dispatch is no longer open", department: department,
+                           message: "Nothing was declined.", refusal: true, id: "wire.campaign.decline.stale")
+        }
+        let both = visit.offers.count > 1
+        let sender = arc.contact(step.sender)
+        let left = visit.deadline.elapsedSeconds - store.state.currentTime.elapsedSeconds
+        var terms = visit.offers.indices.map { index in
+            let offer = visit.offers[index]
+            let route = catalog.portName(offer.origin) + " → " + catalog.portName(offer.destination)
+            return WireTerm(label: both ? "Bid \(index + 1)" : "Job",
+                            value: "\(offer.lane.name) · \(offer.quantity) × \(catalog.good(offer.commodity)) · \(route)")
+        }
+        terms.append(WireTerm(label: "Due", value: "\(GameTimeText.stamp(visit.deadline)) · \(GameTimeText.interval(left)) left"))
+        if let change = step.declined.industry {
+            terms.append(WireTerm(label: "On decline", value: change.summary(in: catalog), tone: PortPalette.warning,
+                                  identifier: "wire.campaign.decline.consequence"))
+        }
+        let art: WorldEventKind = arc.affectedSites.contains("arcadia.works") ? .foundry : .yard
+        let dateline = [arc.title, sender.map { $0.name + " / " + $0.role }].compactMap { $0 }.joined(separator: "  ·  ")
+        return GameDialog("Decline this dispatch?", department: department,
+                          reading: "Due " + GameTimeText.day(visit.deadline),
+                          message: both ? "This closes both bids in the dispatch immediately. Neither job stays on the board."
+                              : "This closes the job in the dispatch immediately. It leaves the board.",
+                          width: 620, identifier: "wire.campaign.decline.plate",
+                          actions: [
+                              GameDialogAction(both ? "Decline both bids" : "Decline job", id: "wire.campaign.decline.confirm",
+                                               role: .destructive,
+                                               help: "Answer \(sender?.name ?? "the sender") now. This can’t be taken back.") {
+                                  report(answer(store: store, ask: ask))
+                              },
+                          ],
+                          cancel: GameDialogCancel("Keep the dispatch", id: "wire.campaign.decline.keep"))
+            .hero { WirePlateArt(image: catalog.wireImage(art, source: run.source), caption: dateline) }
+            .emblem { WireSeal(mark: sender.map { .initials($0.name) } ?? .symbol("envelope.fill")) }
+            .details { WireTerms(terms: terms) }
+    }
+
+    /// Decline only the letter the captain saw, and only at a free berth.
+    /// Returns why nothing changed, or nil once it is declined.
+    static func answer(store: GameStore, ask: CampaignDeclineRequest) -> String? {
+        let state = store.state
+        guard let live = state.correspondence.first(where: { $0.id == ask.run }), live.active?.id == ask.step else {
+            return "This dispatch is no longer open. Nothing was declined."
+        }
+        guard !state.isTravelling, state.orders.active == nil else {
+            return "You can decline at a free berth. Nothing was declined."
+        }
+        if case .rejected(let reason) = store.send(.declineCampaign(ask.run, step: ask.step)) {
+            return reason.message
+        }
+        return nil
     }
 }

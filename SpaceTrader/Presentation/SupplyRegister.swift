@@ -61,7 +61,8 @@ struct AwardFiling: View {
     let request: WireRequest
     let entry: SupplyDecision
     let close: () -> Void
-    @State private var confirming = false
+    /// The register entry the captain asked to pass on, by its fixed ID.
+    @State private var passing: String?
     @State private var problem: String?
 
     private var program: SupplyProgram { entry.program }
@@ -89,11 +90,8 @@ struct AwardFiling: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .confirmationDialog("Award the contract to \(catalog.portName(program.alternate.origin))?",
-                            isPresented: $confirming, titleVisibility: .visible) {
-            Button("Award contract", role: .destructive) { submit(.declineSupply(entry.id)) }
-        } message: {
-            Text("This closes the qualification job. Only \(program.alternate.name) will become a standing route.")
+        .gameDialog(item: $passing) { id in
+            SupplierPass.dialog(store: store, id: id) { problem = $0 }
         }
     }
 
@@ -119,9 +117,13 @@ struct AwardFiling: View {
                     .font(.callout).foregroundStyle(PortPalette.secondaryInk)
             }
             if !store.state.isTravelling, store.state.orders.active == nil, entry.openedAt != nil {
-                Button("Pass and award to \(catalog.portName(program.alternate.origin))") { confirming = true }
-                    .buttonStyle(StationKeyStyle())
-                    .accessibilityIdentifier("wire.supplier.pass")
+                Button("Pass and award to \(catalog.portName(program.alternate.origin))…") {
+                    problem = nil
+                    passing = entry.id
+                }
+                .buttonStyle(StationKeyStyle())
+                .accessibilityIdentifier("wire.supplier.pass")
+                .consoleHelp("Compare both routes before you answer")
             }
         }
     }
@@ -132,21 +134,7 @@ struct AwardFiling: View {
     }
 
     private func laneCard(_ lane: FreightLane, heading: String, tone: Color) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            InstrumentLabel(heading, tone: tone)
-            Text(lane.name).font(.headline)
-            Text("\(catalog.portName(lane.origin)) → \(catalog.portName(lane.destination))")
-                .font(.callout.weight(.medium))
-            HStack(spacing: 7) {
-                CommodityIcon(id: lane.commodity, size: 24)
-                Text("\(lane.quantity) × \(catalog.good(lane.commodity))")
-                Spacer(minLength: 4)
-                Text(lane.payment.credits).monospacedDigit().foregroundStyle(PortPalette.good)
-            }.font(.callout)
-            Text("Base pay per future shipment").font(.caption).foregroundStyle(PortPalette.secondaryInk)
-        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(PortPalette.instrument, in: ClippedPlate())
-            .overlay { ClippedPlate().stroke(PortPalette.seam) }
+        SupplyLaneCard(lane: lane, heading: heading, tone: tone, catalog: catalog)
     }
 
     private func decision(_ award: SupplyAward, lane: FreightLane) -> some View {
@@ -187,5 +175,147 @@ struct AwardFiling: View {
     private func submit(_ command: GameCommand) {
         if case .rejected(let reason) = store.send(command) { problem = reason.message }
         else { problem = nil }
+    }
+}
+
+/// One supplier route: who carries what, where, and its base pay.
+struct SupplyLaneCard: View {
+    let lane: FreightLane
+    let heading: String
+    let tone: Color
+    let catalog: GameCatalog
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            InstrumentLabel(heading, tone: tone)
+            Text(lane.name).font(.headline)
+            Text("\(catalog.portName(lane.origin)) → \(catalog.portName(lane.destination))")
+                .font(.callout.weight(.medium))
+            HStack(spacing: 7) {
+                CommodityIcon(id: lane.commodity, size: 24)
+                Text("\(lane.quantity) × \(catalog.good(lane.commodity))")
+                Spacer(minLength: 4)
+                Text(lane.payment.credits).monospacedDigit().foregroundStyle(PortPalette.good)
+            }.font(.callout)
+            Text("Base pay per future shipment").font(.caption).foregroundStyle(PortPalette.secondaryInk)
+        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(PortPalette.instrument, in: ClippedPlate())
+            .overlay { ClippedPlate().stroke(PortPalette.seam) }
+    }
+}
+
+/// Passing on a supplier license: both routes side by side, the one that
+/// becomes standing and the one the captain gives up. Final for the license.
+@MainActor
+enum SupplierPass {
+    static func dialog(store: GameStore, id: String, report: @escaping @MainActor (String?) -> Void) -> GameDialog {
+        let catalog = store.catalog
+        guard let entry = store.state.supplyDecisions.first(where: { $0.id == id }), entry.award == nil else {
+            return .notice("This license was already awarded", department: "Supply register",
+                           message: "Nothing changed.", refusal: true, id: "wire.supplier.pass.stale")
+        }
+        let program = entry.program
+        let winner = program.alternate
+        let rival = catalog.portName(winner.origin)
+        var terms: [WireTerm] = []
+        if let offer = entry.offer {
+            terms.append(WireTerm(label: "Closes", value: "\(offer.lane.name) · your qualification job"))
+        }
+        if let deadline = entry.deadline {
+            terms.append(WireTerm(label: "Respond by", value: GameTimeText.stamp(deadline)))
+        }
+        let cards = Group {
+            SupplyLaneCard(lane: winner, heading: "Becomes the standing route", tone: PortPalette.keyLight, catalog: catalog)
+            SupplyLaneCard(lane: program.successful, heading: "Your route · closes", tone: PortPalette.warning, catalog: catalog)
+        }
+        return GameDialog("Award the contract to \(rival)?", department: "Supply register · \(program.title)",
+                          reading: entry.deadline.map { "Respond by " + GameTimeText.day($0) },
+                          message: "This closes the qualification job. Only \(winner.name) will become a standing route.",
+                          width: 680, identifier: "wire.supplier.pass.plate",
+                          actions: [
+                              GameDialogAction("Award contract", id: "wire.supplier.pass.confirm", role: .destructive,
+                                               help: "\(rival) receives the license. Your route can’t qualify later.") {
+                                  report(answer(store: store, id: id))
+                              },
+                          ],
+                          cancel: GameDialogCancel("Keep the tender open", id: "wire.supplier.pass.keep"))
+            .hero { SupplierRouteArt(catalog: catalog, lane: winner) }
+            .details {
+                VStack(alignment: .leading, spacing: 14) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 12) { cards }
+                        VStack(spacing: 10) { cards }
+                    }
+                    WireTerms(terms: terms)
+                }
+            }
+    }
+
+    /// Award the license only if the tender the captain saw is still open,
+    /// at a free berth. Returns why nothing changed, or nil once awarded.
+    static func answer(store: GameStore, id: String) -> String? {
+        let state = store.state
+        guard let live = state.supplyDecisions.first(where: { $0.id == id }), live.award == nil else {
+            return "This license was already awarded. Nothing changed."
+        }
+        guard live.openedAt != nil else {
+            return "Port control hasn’t opened this tender yet. Nothing changed."
+        }
+        guard !state.isTravelling, state.orders.active == nil else {
+            return "You can answer at a free berth. Nothing changed."
+        }
+        if case .rejected(let reason) = store.send(.declineSupply(id)) { return reason.message }
+        return nil
+    }
+}
+
+/// The rival supplier's port through its window, with the route it wins.
+private struct SupplierRouteArt: View {
+    let catalog: GameCatalog
+    let lane: FreightLane
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            if let art = catalog.stations[lane.origin]?.visualIdentity.backgroundAssetName {
+                // Port backdrops frame the body in their upper middle.
+                Image(art).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                    .frame(height: 300, alignment: .top)
+                    .offset(y: -38)
+                    .frame(height: 118, alignment: .top)
+                    .clipped()
+            } else {
+                PortPalette.deepSteel.frame(height: 118)
+            }
+            LinearGradient(colors: [.clear, PortPalette.deepSteel.opacity(contrast == .increased ? 0.96 : 0.86)],
+                           startPoint: .center, endPoint: .bottom)
+            HStack(spacing: 8) {
+                port(lane.origin)
+                Image(systemName: "arrow.right").font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(PortPalette.keyLight)
+                port(lane.destination)
+                Spacer(minLength: 8)
+                CommodityIcon(id: lane.commodity, size: 30)
+            }
+            .padding(.horizontal, 20).padding(.bottom, 9)
+        }
+        .frame(height: 118)
+        .frame(maxWidth: .infinity)
+        .clipped()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Route \(catalog.portName(lane.origin)) to \(catalog.portName(lane.destination))")
+    }
+
+    private func port(_ id: StationID) -> some View {
+        HStack(spacing: 6) {
+            if let icon = catalog.stations[id]?.visualIdentity.mapIconAssetName {
+                Image(icon).resizable().interpolation(.none).scaledToFit().frame(width: 20, height: 20)
+            }
+            Text(catalog.portName(id).uppercased())
+                .font(.system(size: 13, weight: .bold, design: .monospaced)).tracking(1)
+                .foregroundStyle(PortPalette.ink)
+                .lineLimit(1)
+        }
+        .shadow(color: .black.opacity(0.8), radius: 2, y: 1)
     }
 }
