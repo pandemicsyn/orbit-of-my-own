@@ -936,7 +936,7 @@ struct PlanDialogTests {
         // Signed freight made late is said apart and closes the plate.
         let terms = VoyageChoiceText.brief(cases[6].0, catalog)
         #expect(terms.options[0].signed.count == 1 && terms.options[0].role == .standard)
-        #expect(terms.closing.hasPrefix("Signed freight stays signed aboard whichever you choose"))
+        #expect(terms.closing.hasPrefix("Signed freight stays signed and aboard with any choice"))
         // A refusal is a notice with one key.
         var party = PlannerIntent(destination: mars)
         party.cabin = nell

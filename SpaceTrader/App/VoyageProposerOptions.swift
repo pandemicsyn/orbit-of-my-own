@@ -46,7 +46,7 @@ extension VoyageProposer {
             let sale = plan.first?.minimumSpotProceeds.map { floor in
                 " Orders offer it for sale at \(catalog.portName(plan.first?.port ?? port))" + (floor > 0 ? ", never below \(floor.credits)." : ".")
             } ?? ""
-            reason = (reason ?? "") + "\nIf you replace the job, \(paid) stays aboard as your own cargo; if you keep it, it rides with the job." + sale
+            reason = (reason ?? "") + "\nIf you replace the job, \(paid) stays aboard as your own cargo. Otherwise it rides with the job." + sale
         }
         return VoyageChoice(id: UUID(), kind: kind, ship: ship, port: port, request: request, target: target,
                             current: plan, held: held, outcomes: outcomes, reason: reason)
@@ -370,7 +370,7 @@ extension VoyageProposer {
             ? "This quote sells the same goods, so they can’t also be sold at \(there) on this plan: only replacing it sells them there. "
             : "Adding \(there) as another stop keeps \(it) where \(stays). "
         return "Your plan has \(names). " + adding
-            + "If you replace the plan, \(there) starts with \(sells), never the old buyer’s. Keep leaves everything as it is."
+            + "If you replace the plan, \(there) starts with \(sells), never the old buyer’s. Keeping the plan changes nothing."
     }
 
     /// Why a quoted sale isn't added to a later stop that has its own.
@@ -383,8 +383,8 @@ extension VoyageProposer {
             ? "an earlier stop sells cargo first, so these goods may be gone by then."
             : "your own sale there: " + (stop.saleSummary(catalog).components(separatedBy: ". ").first ?? "") + "."
         let options = earlierSale
-            ? "Keep leaves your plan as it is. Flying \(at) first or replacing the plan takes this quote’s sale."
-            : "Keep leaves your plan as it is. Flying \(at) first keeps that stop’s sale as set; replacing the plan takes this quote’s sale."
+            ? "Keeping your plan changes nothing. Flying to \(at) first or replacing the plan puts this quote’s sale in the plan."
+            : "Keeping your plan changes nothing. Flying to \(at) first keeps that stop’s sale as set. Replacing the plan puts this quote’s sale in the new plan."
         return "This quote sells \(quoted) at \(at), flying straight there. Your plan reaches \(at) later, with \(own) " + options
     }
 

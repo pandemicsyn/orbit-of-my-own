@@ -64,7 +64,7 @@ struct PlanSuggestionMenu: View {
         .planMenuFace(tone: PortPalette.keyLight)
         .disabled(suggestions.isEmpty || store.state.orders.active != nil || store.state.isTravelling)
         .accessibilityIdentifier("plan.suggest")
-        .help("Jobs, passengers and spot loads quoted from this berth. A pick joins the plan; anything that would move or drop work asks first.")
+        .help("Jobs, passengers and spot loads quoted from this berth. A pick joins the plan. A pick that would move or drop work asks first.")
         .voyageChoice($choice, store: store)
     }
 

@@ -354,7 +354,7 @@ struct SignedRelease: Equatable {
         return GameDialog("Release \(lot.offer.lane.name)?", department: "Signed freight" + at, reading: "Acts now · at berth",
                           width: 560, identifier: "\(prefix).release.plate",
                           actions: [GameDialogAction("Release without payment", id: "\(prefix).release.confirm", role: .destructive,
-                                                     help: "Give up this signed job now. It pays nothing; the goods stay aboard.") { confirm() }],
+                                                     help: "Give up this signed job now. It pays nothing. The goods stay aboard.") { confirm() }],
                           cancel: GameDialogCancel("Keep it signed", id: "\(prefix).release.keep"))
             .emblem {
                 CommodityIcon(id: lot.basis.commodity, size: 52)
@@ -439,7 +439,7 @@ private struct SignedCargoList: View {
                     }
                     .planKey(height: 28)
                     .accessibilityIdentifier("plan.signed.\(item.id.rawValue).release")
-                    .help("Give up this signed job here. You confirm first; the goods stay aboard as your own cargo.")
+                    .help("Give up this signed job here, after you confirm. The goods stay aboard as your own cargo.")
                 }
             }
         }

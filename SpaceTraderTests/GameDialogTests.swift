@@ -772,7 +772,7 @@ struct GameDialogTests {
         #expect(dialog.actions[0].title == "Add 1 passenger and review", "Add is promised only when adding is next")
         #expect(BoardingDecision.parties(cabin) == "Postmistress · alone · carry-on", "The title already names her")
         let terms = BoardingDecision.terms(cabin, boarding: nil)
-        #expect(terms == "Boards when you depart. Leave by \(GameTimeText.stamp(cabin.closesAt)). Paid on landing by \(GameTimeText.stamp(cabin.dueAt)); later, they ride free.")
+        #expect(terms == "Boards when you depart. Leave by \(GameTimeText.stamp(cabin.closesAt)). Paid on landing by \(GameTimeText.stamp(cabin.dueAt)). Land later and they ride free.")
         // Before the outlook is resolved the key promises nothing.
         #expect(BoardingDecision.dialog(dock: dock, intent: intent, outlook: nil).actions[0].title == "Review in Flight")
 

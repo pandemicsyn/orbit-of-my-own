@@ -378,7 +378,7 @@ struct OrderDesk: View {
                     Text("Last order")
                         .font(.system(size: 26, weight: .heavy).width(.condensed))
                         .accessibilityIdentifier("orders.last.rotated")
-                    Text("No orders are running. Price alerts have since filled the order log; these figures were kept.")
+                    Text("No orders are running. Price alerts have since pushed this order out of the log. Its figures were kept.")
                         .orderHint()
                     lastFigures(figures)
                     DockRule()
