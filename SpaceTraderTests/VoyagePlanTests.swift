@@ -2161,7 +2161,7 @@ extension VoyagePlanTests {
             print("Flight readout snapshots: \(directory.path)")
         }
 
-        // A 250 cr floor with a day's retry: today's bid misses it. The leg
+        // A 250 cr floor with a day's retry: the sale forecast at arrival misses it. The leg
         // flies; orders hold on the sale, then stop; by hand nothing sells.
         try edit {
             $0.cabin = rafi
@@ -2176,7 +2176,10 @@ extension VoyagePlanTests {
         let short = StopCopy.arrivalMoney(floor)
         #expect(short.net == .belowFloor && short.net?.rate == nil && short.net?.title == "Leg net")
         #expect(short.net?.line.value == "needs review" && short.paysScheduled && !short.unquoted)
-        #expect(short.sale == line("Today’s bids · below floor", floor.spot, .late))
+        #expect(short.sale == line("Forecast sale at arrival · misses floor", floor.spot, .late))
+        let missed = try #require(short.net?.note)
+        #expect(missed.contains("sale forecast at arrival, after any delivery") && missed.contains("Flown by hand, nothing is sold")
+                && !missed.contains(";"), "\(missed)")
         #expect(short.wallet == [line("Cash on arrival · nothing sold", floorCash - floor.spot, .plain)])
         #expect(!short.wallet.contains { $0.value == floorCash.credits }, "The engine's wallet counts the sale: never shown")
         #expect(StopCopy.legNet(floor)?.card == StopCopy.Line(label: "Sale below floor", value: "needs review", tone: .late))
@@ -2208,14 +2211,15 @@ extension VoyagePlanTests {
         #expect(estimate.net == .ifSold(net: soldNet, rate: sold.ratePerDay, spot: sold.spot))
         #expect(estimate.paysScheduled && !estimate.unquoted)
         #expect(estimate.net?.title == "Est. leg net if sold" && estimate.net?.rate == sold.ratePerDay && estimate.net?.line.tone != .good)
-        #expect(estimate.sale == line("Est. sale at today’s bids", sold.spot, .quiet))
+        #expect(estimate.sale == line("Est. sale at arrival", sold.spot, .quiet))
         #expect(estimate.wallet == [line("Cash on arrival · nothing sold", soldCash - sold.spot, .plain),
                                     line("Est. cash if sold", soldCash, .quiet)])
         let soldCard = try #require(StopCopy.legNet(sold)?.card)
         #expect(soldCard.label == "est. if sold" && soldCard.value == soldNet.netText && soldCard.tone != .good)
         let note = try #require(estimate.net?.note)
-        #expect(note.contains(sold.spot.credits) && note.contains("Approved orders sell on arrival if the bids then allow")
-                && note.contains("flown by hand nothing sells unless you sell it"), "\(note)")
+        #expect(note.contains(sold.spot.credits) && note.contains("for spare cargo sold at arrival, after any delivery")
+                && note.contains("Approved orders sell it only if bids at arrival allow")
+                && note.contains("Flown by hand, nothing sells unless you sell it") && !note.contains(";"), "\(note)")
         _ = try authorize(store, .approve(legs: 1))
 
         // Keep everything: scheduled pay alone, with its rate.
@@ -2272,7 +2276,7 @@ extension VoyagePlanTests {
         let part = StopCopy.arrivalMoney(some.leg)
         #expect(part.net == .ifSold(net: try #require(some.leg.net), rate: some.leg.ratePerDay, spot: some.leg.spot))
         #expect(part.net?.title == "Est. leg net if sold" && part.net?.note?.contains(some.leg.spot.credits) == true)
-        #expect(part.sale == line("Est. sale at today’s bids", some.leg.spot, .quiet))
+        #expect(part.sale == line("Est. sale at arrival", some.leg.spot, .quiet))
         #expect(part.wallet == [line("Cash on arrival · nothing sold", someCash - some.leg.spot, .plain),
                                 line("Est. cash if sold", someCash, .quiet)])
         let wholeCash = try #require(whole.cash)
@@ -2284,7 +2288,7 @@ extension VoyagePlanTests {
         try shoot("partial-floor")
         let partHeld = StopCopy.arrivalMoney(partShort)
         #expect(partHeld.net == .belowFloor && partHeld.net?.rate == nil)
-        #expect(partHeld.sale == line("Today’s bids · below floor", partShort.spot, .late))
+        #expect(partHeld.sale == line("Forecast sale at arrival · misses floor", partShort.spot, .late))
         #expect(partHeld.wallet == [line("Cash on arrival · nothing sold", someCash - some.leg.spot, .plain)])
         #expect(try authorize(store, .approve(legs: 1)).legs[0].floorShort, "A partial sale's floor holds orders on the retry")
         #expect(try authorize(store, .fly).legs[0].holds == nil, "By hand nothing is sold, so the floor never holds the leg")
@@ -2292,7 +2296,7 @@ extension VoyagePlanTests {
 
     /// Ceres, world 31, Own Name: the Quiet coolant water and Rafi on
     /// Express, the machinery kept as spare. Sell spare on arrival for at
-    /// least 250 cr and retry for 1 day, against today's lower bid. Orders
+    /// least 250 cr and retry for 1 day, against a lower arrival forecast. Orders
     /// may be approved with a plain warning that the leg may not fly; by
     /// hand it flies and sells nothing. Without the retry, orders are
     /// refused on that stop. A strict cap the leg breaks refuses both.
