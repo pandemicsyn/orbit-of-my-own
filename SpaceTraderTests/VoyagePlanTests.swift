@@ -2903,9 +2903,12 @@ extension VoyagePlanTests {
         let (_, nell) = try gatePlan(store)
         let draft = try #require(store.voyageDraft)
         let leg = try #require(store.forecasts.firstLeg(of: draft.itinerary))
-        let quoted = try #require(StopCopy.landing(leg, preview: nil, from: ceres, to: mars))
+        let quoted = try #require(StopCopy.landing(leg, preview: nil, for: nell))
         #expect(quoted == .init(at: try #require(store.voyageReview()?.quote.stops.first?.arrival), quoted: true))
         #expect(quoted.label == "ETA " + GameTimeText.day(quoted.at))
+        #expect(leg.net != nil && StopCopy.quotedFares(leg, landing: quoted) == leg.fares && leg.fares == nell.fare)
+        #expect(StopCopy.quotedFares(leg, landing: nil) == nil && StopCopy.quotedFares(nil, landing: quoted) == nil)
+        #expect(StopCopy.quotedFares(leg, landing: .init(at: quoted.at, quoted: false)) == nil, "a preview prices no fares")
 
         let lines = StopCopy.passengerLines(nell, landing: quoted)
         let windows = StopCopy.passengerWindows(nell, at: quoted.at)
@@ -2917,7 +2920,7 @@ extension VoyagePlanTests {
                                           value: try #require(StopCopy.reading(windows[0].margin, .owed)).text, tone: .good))
 
         // No quote: terms only, at their exact cutoffs.
-        #expect(StopCopy.landing(nil, preview: nil, from: ceres, to: mars) == nil)
+        #expect(StopCopy.landing(nil, preview: nil, for: nell) == nil)
         #expect(StopCopy.landing(leg, preview: nil, from: ceres, to: vesta) == nil, "a leg to Mars never times a party for Vesta")
         let unquoted = StopCopy.passengerLines(nell, landing: nil)
         #expect(unquoted.bonus == .init(label: "Early bonus \(nell.bonus.credits)", value: "by " + GameTimeText.deadline(nell.priorityBy), tone: .plain))
@@ -2926,13 +2929,19 @@ extension VoyagePlanTests {
         // A fuel-and-time preview of her own route: conditional, and labelled so.
         let routes = store.transferPlanner.routes(from: store.state, to: mars, catalog: store.catalog, windows: false)
         var economy = try #require(routes.first { $0.burnProfile == .economy && $0.withinTank })
-        let preview = try #require(StopCopy.landing(nil, preview: economy, from: ceres, to: mars))
+        let preview = try #require(StopCopy.landing(nil, preview: economy, for: nell))
         #expect(!preview.quoted && preview.at.elapsedSeconds == economy.arrivalElapsedSeconds)
         #expect(StopCopy.passengerLines(nell, landing: preview).connection.label.hasPrefix("Passenger connection · preview ETA "))
         #expect(StopCopy.passengerLines(nell, landing: preview).bonus?.label.hasSuffix(" · preview") == true)
         #expect(StopCopy.landing(nil, preview: economy, from: ceres, to: vesta) == nil, "another route's preview")
+        var elsewhere = economy
+        elsewhere.origin = TransferLocationID(rawValue: vesta.rawValue)
+        #expect(StopCopy.landing(nil, preview: elsewhere, for: nell) == nil, "a preview from another port")
+        var tooLate = economy
+        tooLate.departureElapsedSeconds = nell.closesAt.elapsedSeconds + 1
+        #expect(StopCopy.landing(nil, preview: tooLate, for: nell) == nil, "a departure Nell can't board")
         economy.feasibility = .exceedsTankCapacity
-        #expect(StopCopy.landing(nil, preview: economy, from: ceres, to: mars) == nil, "out of range")
+        #expect(StopCopy.landing(nil, preview: economy, for: nell) == nil, "out of range")
 
         // On the bonus cutoff it pays; past the connection she is late.
         let onCutoff = StopCopy.passengerLines(nell, landing: .init(at: nell.priorityBy, quoted: true))

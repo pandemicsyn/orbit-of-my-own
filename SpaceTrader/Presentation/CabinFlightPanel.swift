@@ -32,7 +32,7 @@ struct CabinFlightPanel: View {
     /// The quoted landing at the party's port, else the burn's fuel-and-time
     /// preview of the same route; never the dock clock.
     private func landing(_ leg: PlanLeg?, _ quote: TransferQuote?) -> StopCopy.Landing? {
-        StopCopy.landing(leg, preview: quote, from: booking.origin, to: booking.destination)
+        StopCopy.landing(leg, preview: quote, for: booking)
     }
 
     var body: some View {
@@ -72,13 +72,14 @@ struct CabinFlightPanel: View {
             }
             DockRule()
             VStack(spacing: 8) {
-                if landing(planned, active) != nil {
-                    let connection = StopCopy.passengerLines(booking, landing: landing(planned, active)).connection
-                    VStack(spacing: 3) {
+                // The exact connection always; its margin only at a landing.
+                VStack(spacing: 3) {
+                    if let landing = landing(planned, active) {
+                        let connection = StopCopy.passengerLines(booking, landing: landing).connection
                         AccountLine(connection.label, connection.value, color: connection.tone.color)
-                        AccountLine("Passengers connect by", GameTimeText.deadline(booking.dueAt))
-                    }.accessibilityIdentifier("cabin.margin")
-                }
+                    }
+                    AccountLine("Passengers connect by", GameTimeText.deadline(booking.dueAt))
+                }.accessibilityIdentifier("cabin.margin")
                 if preview != nil {
                     Button("Return to live plan") { preview = nil }.buttonStyle(StationKeyStyle())
                 } else {
@@ -103,9 +104,8 @@ struct CabinFlightPanel: View {
     private func figures(_ planned: PlanLeg?) -> some View {
         let at = landing(planned, active)
         return VStack(spacing: 7) {
-            if let planned, planned.net != nil, at?.quoted == true {
-                AccountLine("Fares on arrival", planned.fares.credits,
-                            color: planned.fares > 0 ? PortPalette.good : PortPalette.warning)
+            if let fares = StopCopy.quotedFares(planned, landing: at) {
+                AccountLine("Fares on arrival", fares.credits, color: fares > 0 ? PortPalette.good : PortPalette.warning)
             }
             AccountLine("Base fares", booking.fare.credits)
             if let bonus = StopCopy.passengerLines(booking, landing: at).bonus {

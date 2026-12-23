@@ -1096,11 +1096,29 @@ enum StopCopy {
         var label: String { (quoted ? "ETA " : "preview ETA ") + GameTimeText.day(at) }
     }
 
-    static func landing(_ leg: PlanLeg?, preview: TransferQuote?, from origin: StationID, to port: StationID) -> Landing? {
+    /// A party's landing. A preview counts only if it leaves while the
+    /// whole party can still board, as the booking itself requires.
+    static func landing(_ leg: PlanLeg?, preview: TransferQuote?, for cabin: CabinReservation) -> Landing? {
+        landing(leg, preview: preview, from: cabin.origin, to: cabin.destination) { departure in
+            cabin.postedAt <= departure && departure <= cabin.closesAt && cabin.parties.allSatisfy { $0.canBoard(at: departure) }
+        }
+    }
+
+    static func landing(_ leg: PlanLeg?, preview: TransferQuote?, from origin: StationID, to port: StationID,
+                        boards: (GameTime) -> Bool = { _ in true }) -> Landing? {
         if let leg, leg.port == port, let at = leg.arrival { return Landing(at: at, quoted: true) }
         guard let preview, preview.withinTank, preview.origin.rawValue == origin.rawValue,
-              preview.destination.rawValue == port.rawValue else { return nil }
+              preview.destination.rawValue == port.rawValue,
+              boards(GameTime(elapsedSeconds: preview.departureElapsedSeconds)) else { return nil }
         return Landing(at: GameTime(elapsedSeconds: preview.arrivalElapsedSeconds), quoted: false)
+    }
+
+    /// Fares the engine priced for this party's landing: only a quoted leg
+    /// to their own port with its projection. A flagged stop keeps its
+    /// planned landing but prices nothing, so it shows none.
+    static func quotedFares(_ leg: PlanLeg?, landing: Landing?) -> Int? {
+        guard let leg, landing?.quoted == true, leg.net != nil else { return nil }
+        return leg.fares
     }
 
     struct Line: Equatable {

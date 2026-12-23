@@ -88,16 +88,17 @@ struct FlightCargoChoices: View {
     private func bonusLine(_ window: StopCopy.Window) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(window.label)
+                // The terms wrap; the reading never truncates.
+                Text(window.label).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 if let reading = StopCopy.reading(window.margin, window.kind) {
-                    Text(reading.text).fontWeight(.bold).foregroundStyle(reading.tone.color)
+                    Text(reading.text).fontWeight(.bold).foregroundStyle(reading.tone.color).fixedSize()
                 }
             }
-            if let cutoff = window.cutoff { Text("by " + GameTimeText.deadline(cutoff)) }
+            if let cutoff = window.cutoff { Text("by " + GameTimeText.deadline(cutoff)).lineLimit(1) }
         }
         .font(.system(.caption, design: .monospaced)).foregroundStyle(PortPalette.secondaryInk)
-        .lineLimit(1).minimumScaleFactor(0.8).accessibilityElement(children: .combine)
+        .accessibilityElement(children: .combine)
     }
 
     private func saleChoice(_ job: FreightOffer?, draft: VoyageDraft) -> some View {
@@ -153,18 +154,20 @@ struct FlightPartySummary: View {
 
     var body: some View {
         // Only a quoted landing at the party's own port prices or times them.
-        let landing = StopCopy.landing(planLeg, preview: nil, from: cabin.origin, to: cabin.destination)
+        let landing = StopCopy.landing(planLeg, preview: nil, for: cabin)
         let lines = StopCopy.passengerLines(cabin, landing: landing)
         VStack(alignment: .leading, spacing: 6) {
             InstrumentLabel(withJob ? "Passengers · same crossing" : "Passengers", tone: PortPalette.keyLight)
             CabinList(booking: cabin)
-            if let planLeg, landing != nil {
-                AccountLine("Fares at arrival", planLeg.fares.credits, color: PortPalette.good)
+            // Fares only where the engine priced this landing; a flagged stop has none.
+            if let fares = StopCopy.quotedFares(planLeg, landing: landing) {
+                AccountLine("Fares at arrival", fares.credits, color: fares > 0 ? PortPalette.good : PortPalette.warning)
             } else {
                 AccountLine("Base fares", cabin.fare.credits)
             }
             if let bonus = lines.bonus { AccountLine(bonus.label, bonus.value, color: bonus.tone.color) }
             AccountLine(lines.connection.label, lines.connection.value, color: lines.connection.tone.color)
+            if landing != nil { AccountLine("Connect by", GameTimeText.deadline(cabin.dueAt)) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("flight.passengers")
