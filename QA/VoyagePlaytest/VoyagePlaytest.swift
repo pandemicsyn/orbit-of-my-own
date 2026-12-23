@@ -120,12 +120,21 @@ private final class PlaytestSession {
     private let defaults: UserDefaults?
     private var conditions: [String] = []
     private var features: [String] = []
-    // Set by start(); every action runs after a successful start.
+    // Set by start(); every action runs after a successful start. In library mode
+    // `store` follows `library.store` (synced around every step).
     private var store: GameStore!
+    /// `start library`: a real CaptainLibrary over this run's own folder and defaults suite.
+    private var library: CaptainLibrary?
+    /// The licenses the library mode seeds; nothing else may appear in its folder.
+    private var libraryLicenses: [CaptainLicense] = []
+    /// The window the driver acts on and snapshots (`window N` switches it).
     private var window: PlaytestWindow!
     private var host: NSHostingView<AnyView>!
-    /// The content size pinned by `viewport`, checked at every snapshot and at the end.
+    /// The content size pinned by `viewport` for the current window, checked at every snapshot and at the end.
     private var viewport: NSSize?
+    /// Every open driver window; `active` indexes the current one.
+    private var windows: [DriverWindow] = []
+    private var active = 0
     /// SwiftUI environment overrides from `variant`; the system settings are never touched.
     private let variants = PlaytestVariants()
     #if ORBIT_QA_CONSOLE_CONTROLS
@@ -180,8 +189,15 @@ private final class PlaytestSession {
     func finish() {
         try? log?.close()
         log = nil
-        window?.orderOut(nil)
-        window?.contentView = nil
+        for open in windows {
+            open.window.orderOut(nil)
+            open.window.contentView = nil
+        }
+        if windows.isEmpty {
+            window?.orderOut(nil)
+            window?.contentView = nil
+        }
+        syncLibraryStore()
         store?.retire()
         store = nil
         UserDefaults.standard.removePersistentDomain(forName: defaultsSuite)
@@ -261,9 +277,14 @@ private final class PlaytestSession {
         guard saves == [slot.filename] else { throw PlaytestError("expected one save, found \(saves.count)") }
     }
 
-    private func start(_ env: [String: String]) throws {
+    private func start(_ env: [String: String], libraryMode: Bool) throws {
         guard let defaults else { throw PlaytestError("could not open the run's defaults suite") }
-        if let fixture = env["ORBIT_PLAYTEST_FIXTURE"] {
+        if libraryMode {
+            guard env["ORBIT_PLAYTEST_FIXTURE"] == nil else {
+                throw PlaytestError("`start library` signs its own captains and cannot start from --fixture")
+            }
+            try startLibrary(defaults: defaults)
+        } else if let fixture = env["ORBIT_PLAYTEST_FIXTURE"] {
             try importFixture(fixture, env: env, defaults: defaults)
         } else {
             let fresh = makeStore(rate: 0)
@@ -287,15 +308,10 @@ private final class PlaytestSession {
         // SwiftUI only builds its accessibility tree for an assistive client. Ask
         // for it in-process before the first render; no system permission is involved.
         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
-        host = NSHostingView(rootView: view(for: store))
-        window = PlaytestWindow(contentRect: NSRect(x: 0, y: 0, width: 1_140, height: 780),
-                                styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.title = "Orbit voyage playtest"
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        window.appearance = NSAppearance(named: .darkAqua)
-        // Off every screen: never visible, never under the pointer.
-        window.setFrameOrigin(offscreenOrigin())
+        let first = makeWindow(number: 1)
+        windows = [first]
+        window = first.window
+        host = first.host
         // The host app's own launch window (an empty license office in the
         // isolated container) is hidden, not closed.
         for other in NSApp.windows where other !== window && other.isVisible { other.orderOut(nil) }
@@ -304,17 +320,105 @@ private final class PlaytestSession {
         NSApp.deactivate()
     }
 
+    /// An off-screen game window: its own NSHostingView and ContentView (so its own navigation,
+    /// panels and dialogs), observing the run's one GameStore (or the library's).
+    private func makeWindow(number: Int) -> DriverWindow {
+        let host = NSHostingView(rootView: gameView())
+        let window = PlaytestWindow(contentRect: NSRect(x: 0, y: 0, width: 1_140, height: 780),
+                                    styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.title = number == 1 ? "Orbit voyage playtest" : "Orbit voyage playtest \(number)"
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.number = number
+        // Off every screen: never visible, never under the pointer. Each window has its own spot.
+        window.setFrameOrigin(offscreenOrigin(number: number))
+        return DriverWindow(window: window, host: host)
+    }
+
+    // MARK: Captain library
+
+    /// `start library`: the game's own CaptainLibrary, as SpaceTraderApp makes it, but over this
+    /// run's temporary CaptainFiles folder and defaults suite, with the run's fixed wall clock
+    /// and a frozen uptime (no game time passes on its own). Two disposable captains are signed
+    /// through the game (`.signLicense`, `newCaptain`), then the first is resumed, so the gear's
+    /// Captains panel has one to switch to and delete. Their world seeds are random, as in the game.
+    private func startLibrary(defaults: UserDefaults) throws {
+        guard let registry = GameContent.newCareer.catalog.registry else { throw PlaytestError("no captain registry") }
+        var first = registry.draft(), second = registry.draft()
+        first.origin = .ownName
+        first.name = "Library Test One"
+        first.callsign = "QA-ONE"
+        second.origin = .ownName
+        second.name = "Library Test Two"
+        second.callsign = "QA-TWO"
+        libraryLicenses = [first, second]
+        // The run's own fresh folder: nothing in it before the library reads it.
+        guard try FileManager.default.contentsOfDirectory(atPath: workspace.path).isEmpty else {
+            throw PlaytestError("the library's folder was not empty")
+        }
+        let frozen = ProcessInfo.processInfo.systemUptime
+        let library = CaptainLibrary(directory: workspace, defaults: defaults, clock: clock, uptime: { frozen })
+        self.library = library
+        guard library.store.needsLicense, library.current == nil else {
+            throw PlaytestError("the library's folder was not empty")
+        }
+        guard library.store.send(.signLicense(first)).wasAccepted, !library.store.needsLicense else {
+            throw PlaytestError("the first library license was refused")
+        }
+        let firstSlot = library.slot
+        try library.newCaptain()
+        guard library.store.send(.signLicense(second)).wasAccepted, !library.store.needsLicense else {
+            throw PlaytestError("the second library license was refused")
+        }
+        try library.resume(firstSlot)
+        store = library.store
+        try onlyLibraryCaptains()
+        guard try library.files.selected() == firstSlot, library.current == firstSlot,
+              store.state.captain?.license.name == first.name else {
+            throw PlaytestError("the library did not resume the first captain")
+        }
+        note("library mode: signed \(first.name) (\(first.callsign)) and \(second.name) (\(second.callsign)) through CaptainLibrary; \(first.name) is active · \(conditionsLabel)")
+    }
+
+    /// The library folder holds only the run's own saves: at most the two seeded licenses.
+    private func onlyLibraryCaptains() throws {
+        guard let library else { return }
+        let names = try FileManager.default.contentsOfDirectory(atPath: workspace.path)
+        let slots = names.compactMap(CaptainSlot.init(filename:))
+        guard slots.count <= 2 else { throw PlaytestError("the library folder holds \(slots.count) saves") }
+        for slot in slots {
+            guard let license = try library.files.load(slot)?.state.captain?.license,
+                  libraryLicenses.contains(license) else {
+                throw PlaytestError("the library folder holds a save that is not one of the run's captains")
+            }
+        }
+    }
+
+    private func syncLibraryStore() {
+        if let library { store = library.store }
+    }
+
     private var conditionsLabel: String { conditions.isEmpty ? "baseline build" : conditions.joined(separator: " ") }
 
     /// To the right of every display, so the window is never visible or under the pointer.
-    private func offscreenOrigin() -> NSPoint {
-        NSPoint(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 4_000, y: 0)
+    /// Window 2 sits further right than window 1, so they never overlap.
+    private func offscreenOrigin(number: Int? = nil) -> NSPoint {
+        let right = NSScreen.screens.map(\.frame.maxX).max() ?? 0
+        return NSPoint(x: right + 4_000 + CGFloat((number ?? window?.number ?? 1) - 1) * 8_000, y: 0)
     }
 
     /// The game, inside a wrapper that only applies `variant` overrides when one is set.
     /// The wrapper is always present, so changing a variant keeps the game's view state.
     private func view(for game: GameStore) -> AnyView {
         AnyView(PlaytestRoot(variants: variants, content: ContentView(store: game).id(ObjectIdentifier(game))))
+    }
+
+    /// What a game window shows: in library mode SpaceTraderApp's own window content, which
+    /// follows `library.store` and resets its identity when the captain changes.
+    private func gameView() -> AnyView {
+        if let library { return AnyView(PlaytestRoot(variants: variants, content: LibraryWindowContent(library: library))) }
+        return view(for: store)
     }
 
     /// Save now through the game, then read the file back through CaptainFiles.
@@ -380,7 +484,7 @@ private final class PlaytestSession {
         #if ORBIT_QA_CONSOLE_CONTROLS
         if probe != nil { probe = nil; note("  the control probe closed: the reloaded game is shown") }
         #endif
-        host.rootView = view(for: next)
+        for open in windows { open.host.rootView = view(for: next) }
         #if ORBIT_QA_VOYAGE_DRAFTS
         note(awayHours == nil ? "  reloaded from the save; state, guide and drafts unchanged" : "  reopened from the save")
         #else
@@ -483,8 +587,12 @@ private final class PlaytestSession {
     // MARK: Script
 
     func run(_ script: String, env: [String: String]) async {
+        // `start library` is only understood as the first action.
+        let firstAction = script.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty && !$0.hasPrefix("#") }
+        let words = firstAction?.lowercased().split(separator: " ").map(String.init) ?? []
         do {
-            try start(env)
+            try start(env, libraryMode: words == ["start", "library"])
         } catch {
             fail("start: \(error)")
             return
@@ -500,18 +608,27 @@ private final class PlaytestSession {
                 return
             }
             let ok: Bool
+            syncLibraryStore()
             do { ok = try await perform(line) } catch { fail("\(line): \(error)"); ok = false }
+            syncLibraryStore()
             if !ok {
                 await snapshot("failure-step\(step)")
                 note("stopped at step \(step)")
                 return
             }
         }
-        if viewport != nil {
-            // The pinned size must still hold after everything the script did.
+        // Every pinned size must still hold after everything the script did.
+        let current = active
+        for index in windows.indices {
+            select(index)
+            guard viewport != nil else { continue }
             let report = viewportReport()
-            note("final viewport: " + report.text)
+            note("final viewport" + (windows.count > 1 ? " (window \(index + 1))" : "") + ": " + report.text)
             if !report.ok { fail("the viewport changed during the run: " + report.text) }
+        }
+        select(current)
+        if library != nil {
+            do { try onlyLibraryCaptains() } catch { fail("library: \(error)") }
         }
         completed = failures.isEmpty
         note(completed ? "script complete, \(step) steps" : "script finished with \(failures.count) failed check(s)")
@@ -546,6 +663,22 @@ private final class PlaytestSession {
         case "variant":
             try setVariant(rest)
             await pause(settle)
+        case "start":
+            guard step == 1, rest.lowercased() == "library", library != nil else {
+                return fail("`start library` must be the first action of the script")
+            }
+            note("  library mode (set up before the first step)")
+        case "window":
+            return try await windowAction(rest)
+        case "captains":
+            return try captainsAction(rest)
+        case "captain":
+            let (_, expected) = try expectation("captain " + rest)
+            guard let expected, rest.hasPrefix("==") else { return fail("captain needs `== NAME` (or `== none` at the license office)") }
+            let name = store.state.captain?.license.name ?? "none"
+            guard name == expected else { return fail("the active captain is \(name), expected \(expected)") }
+            note("  active captain \(name)" + (store.state.captain.map { " (\($0.license.callsign))" } ?? ""))
+
         case "probe":
             return try await probeAction(rest)
         case "wait":
@@ -569,8 +702,28 @@ private final class PlaytestSession {
                     note("  accessibility press returned false, but the toggle changed \(found.rawValue) -> \(now); no click")
                 }
             }
+            if !pressed, found.role == "RadioButton", found.rawValue == "0" {
+                // Segmented-picker segments select and still report false, like switches.
+                let now = await waitForValue(of: found, query: rest, controlsFirst: true, within: 1.5) { $0 == "1" }
+                if now == "1" {
+                    pressed = true
+                    note("  accessibility press returned false, but the segment is now selected (0 -> 1); no click")
+                }
+            }
+            if !pressed, !toggle {
+                // A press can act and still report false (alert and sheet buttons do). If the control
+                // went away (its sheet or panel closed), it acted: a click now would land on whatever
+                // is underneath.
+                if await vanished(found, within: 1.0) {
+                    pressed = true
+                    note("  accessibility press returned false, but \(found.describe) is gone (it acted); no click")
+                }
+            }
             if !pressed, isDestructive(found) {
                 return fail("\(found.describe) is destructive and its accessibility press returned false; it is never clicked as a fallback")
+            }
+            if !pressed, found.inSheet {
+                return fail("\(found.describe) is in a sheet and its accessibility press returned false; clicks only reach the main window, so none is sent")
             }
             if !pressed, found.frame.width > 0 {
                 try refuseMenu(at: found.center); click(at: found.center); pressed = true; note("  press fell back to a click")
@@ -630,6 +783,9 @@ private final class PlaytestSession {
         case "tap":
             let found = try find(rest, controlsFirst: true)
             guard found.enabled else { return fail("\(found.describe) is disabled or covered") }
+            guard !found.inSheet else {
+                return fail("\(found.describe) is in a sheet; clicks only reach the main window (under the sheet), so use `press`")
+            }
             if let refusal = menuRefusal(found, query: rest) { return fail(refusal) }
             try refuseMenu(at: found.center)
             click(at: found.center)
@@ -711,6 +867,8 @@ private final class PlaytestSession {
             try await chooseFromMenu(rest)
         case "state":
             note(stateSummary())
+        case "reload" where library != nil, "reopen" where library != nil, "fixture" where library != nil:
+            return fail("\(verb) is not available in library mode (it restores the run's own seed-31 save; switch captains through the Captains panel instead)")
         case "reload":
             guard rest.isEmpty else { return fail("reload takes no arguments") }
             try await reload(awayHours: nil)
@@ -825,7 +983,7 @@ private final class PlaytestSession {
         case "game" where words.count == 1:
             guard probe != nil else { return fail("the probe is not showing") }
             probe = nil
-            host.rootView = view(for: store)
+            host.rootView = gameView()
             note("  showing the game again")
         case "counts" where words.count == 3:
             guard let model = probe else { return fail("probe counts needs `probe console` first") }
@@ -844,6 +1002,94 @@ private final class PlaytestSession {
         #endif
     }
 
+    // MARK: Windows and captains
+
+    /// Make window `index` the one the driver acts on and snapshots. Only that window reports
+    /// itself key, in-process; AppKit's own key-window notifications are posted in this process
+    /// so SwiftUI's `appearsActive` follows. No real window is focused and no app activates.
+    private func select(_ index: Int) {
+        guard windows.indices.contains(index) else { return }
+        if windows.indices.contains(active) { windows[active].viewport = viewport }
+        let previous = window
+        active = index
+        window = windows[index].window
+        host = windows[index].host
+        viewport = windows[index].viewport
+        guard windows.count > 1, previous !== window else { return }
+        for open in windows { open.window.isDriverTarget = open.window === window }
+        if let previous, windows.contains(where: { $0.window === previous }) {
+            NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: previous)
+        }
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+    }
+
+    /// `window N` (1 or 2) acts on and snapshots window N from now on, opening window 2 (a
+    /// second ContentView on the same store, 1140x780) the first time. `window 2 close` closes
+    /// it as a window close would (its views disappear); window 1 never closes.
+    private func windowAction(_ rest: String) async throws -> Bool {
+        let words = rest.lowercased().split(separator: " ").map(String.init)
+        guard let number = words.first.flatMap(Int.init), (1...2).contains(number),
+              words.count == 1 || (words.count == 2 && words[1] == "close" && number == 2) else {
+            return fail("window takes 1, 2 or `2 close`")
+        }
+        #if ORBIT_QA_CONSOLE_CONTROLS
+        // The probe replaces the active window's content; `probe game` restores the active one.
+        guard probe == nil else { return fail("close the probe (`probe game`) before switching or closing windows") }
+        #endif
+        if words.count == 2 {
+            guard let index = windows.firstIndex(where: { $0.window.number == 2 }) else { return fail("window 2 is not open") }
+            // Ending a SwiftUI alert or dialog from outside could run one of its actions.
+            if windows[index].window.attachedSheet != nil {
+                return fail("window 2 has a sheet up (an alert or dialog); answer it in window 2 before closing")
+            }
+            if active == index { select(0) }
+            let closing = windows.remove(at: index)
+            if active > index { active -= 1 }
+            for open in windows { open.window.isDriverTarget = open.window === window }
+            closing.window.orderOut(nil)
+            closing.window.contentView = nil
+            note("  closed window 2; acting on window 1")
+            await pause(settle)
+            return true
+        }
+        if let index = windows.firstIndex(where: { $0.window.number == number }) {
+            select(index)
+            note("  acting on window \(number)")
+        } else {
+            let opened = makeWindow(number: number)
+            windows.append(opened)
+            opened.window.orderBack(nil)
+            select(windows.count - 1)
+            note("  opened window \(number) on the same store; acting on it")
+            await pause(settle + 0.6)
+        }
+        await pause(settle)
+        return true
+    }
+
+    /// `captains` lists the library's active captain and saved roster; `captains == N` also
+    /// requires N saved captains in all (active included). Library mode only.
+    private func captainsAction(_ rest: String) throws -> Bool {
+        guard let library else { return fail("captains needs `start library` as the first action") }
+        let listing = try library.files.list(excluding: library.current)
+        var lines = ["  active: " + (library.current.map { _ in
+            store.state.captain.map { "\($0.license.name) (\($0.license.callsign))" } ?? "?" } ?? "none (license office)")]
+        for captain in listing.captains {
+            lines.append("  saved: \(captain.license.name) (\(captain.license.callsign)) · \(captain.location) · #captains.switch.\(captain.id.filename)")
+        }
+        if listing.unavailable > 0 { lines.append("  unavailable: \(listing.unavailable)") }
+        let total = listing.captains.count + (library.current == nil ? 0 : 1)
+        note(lines.joined(separator: "\n"))
+        if !rest.isEmpty {
+            guard rest.hasPrefix("=="), let expected = Int(rest.dropFirst(2).trimmingCharacters(in: .whitespaces)) else {
+                return fail("captains takes nothing or `== N`")
+            }
+            guard total == expected else { return fail("\(total) captain(s), expected \(expected)") }
+        }
+        try onlyLibraryCaptains()
+        return true
+    }
+
     // MARK: Accessibility
 
     /// Two-state toggles: AX role CheckBox (SwiftUI switches, the console switch, checkboxes)
@@ -860,6 +1106,20 @@ private final class PlaytestSession {
         let object = unsafeBitCast(element.node, to: NSObject.self)
         if let button = object as? NSButton, button.hasDestructiveAction { return true }
         if let cell = object as? NSButtonCell, let button = cell.controlView as? NSButton, button.hasDestructiveAction { return true }
+        return false
+    }
+
+    /// True once no visible element is this control any more (same role, identifier and label;
+    /// anywhere in the window or its sheet, not just the query's first match), within `seconds`.
+    private func vanished(_ original: Element, within seconds: Double) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        repeat {
+            let same = elements().contains {
+                $0.role == original.role && $0.identifier == original.identifier && $0.label == original.label
+            }
+            if !same { return true }
+            await pause(0.05)
+        } while Date() < deadline && !Task.isCancelled
         return false
     }
 
@@ -906,6 +1166,8 @@ private final class PlaytestSession {
         let range: String
         /// The accessibility value as read, even when it equals the label (`value` drops it then).
         let rawValue: String
+        /// Found in the window's attached sheet (alerts, confirmation dialogs).
+        let inSheet: Bool
         var center: CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
         var text: String { [label, value].filter { !$0.isEmpty }.joined(separator: " | ") }
         var describe: String {
@@ -919,6 +1181,7 @@ private final class PlaytestSession {
         var result: [Element] = []
         var seen = Set<ObjectIdentifier>()
         let bounds = CGRect(origin: .zero, size: host.bounds.size)
+        var inSheet = false
         func visit(_ any: Any, depth: Int) {
             guard depth < 80, let object = any as? NSObject,
                   object.responds(to: Selector(("accessibilityFrame"))) else { return }
@@ -942,13 +1205,16 @@ private final class PlaytestSession {
                                       value: value == label ? "" : value, frame: frame,
                                       enabled: node.isAccessibilityEnabled?() ?? true,
                                       selected: node.isAccessibilitySelected?() ?? false, range: range,
-                                      rawValue: value))
+                                      rawValue: value, inSheet: inSheet))
             }
             for child in node.accessibilityChildren?() ?? [] { visit(child, depth: depth + 1) }
         }
         visit(host, depth: 0)
         // SwiftUI sheets, alerts and confirmation dialogs live in an attached sheet window.
-        if let sheet = window.attachedSheet?.contentView { visit(sheet, depth: 0) }
+        if let sheet = window.attachedSheet?.contentView {
+            inSheet = true
+            visit(sheet, depth: 0)
+        }
         return result
     }
 
@@ -1181,8 +1447,14 @@ private final class PlaytestSession {
         let parts = rest.components(separatedBy: " in ")
         let numbers = parts[0].split(separator: " ").compactMap { Double($0) }
         guard numbers.count == 2 else { throw PlaytestError("click needs X Y") }
-        let area = parts.count > 1 ? try find(parts.dropFirst().joined(separator: " in ")).frame
-            : CGRect(origin: .zero, size: host.bounds.size)
+        var area = CGRect(origin: .zero, size: host.bounds.size)
+        if parts.count > 1 {
+            let found = try find(parts.dropFirst().joined(separator: " in "))
+            guard !found.inSheet else {
+                throw PlaytestError("\(found.describe) is in a sheet; clicks only reach the main window (under the sheet), so use `press`")
+            }
+            area = found.frame
+        }
         func axis(_ v: Double, _ origin: CGFloat, _ length: CGFloat) -> CGFloat {
             v <= 1 ? origin + CGFloat(v) * length : origin + CGFloat(v)
         }
@@ -1192,8 +1464,18 @@ private final class PlaytestSession {
         note("  clicked \(Int(point.x)),\(Int(point.y))")
     }
 
-    /// `scroll DY [at X Y | in QUERY]`. Positive DY moves content up (reveals lower rows).
+    /// `scroll DY [at X Y | in QUERY] [frontmost]`. Positive DY moves content up (reveals lower rows).
+    /// The point is hit-tested in the frontmost layer there (the innermost attached sheet that
+    /// contains it, else the window) and the innermost scrollable scroll view on that hit chain
+    /// moves. Only when the chain has none does it fall back to the smallest scrollable view by
+    /// area in that same layer; `frontmost` refuses that fallback.
     private func scroll(_ rest: String) throws {
+        var rest = rest.trimmingCharacters(in: .whitespaces)
+        var frontmost = false
+        if rest.lowercased().hasSuffix(" frontmost") {
+            frontmost = true
+            rest = String(rest.dropLast(" frontmost".count)).trimmingCharacters(in: .whitespaces)
+        }
         let parts = rest.split(separator: " ", maxSplits: 1).map(String.init)
         guard let dy = parts.first.flatMap(Double.init), dy.isFinite, abs(dy) <= 100_000 else {
             throw PlaytestError("scroll needs DY")
@@ -1203,24 +1485,75 @@ private final class PlaytestSession {
             let tail = parts[1]
             if tail.hasPrefix("in ") { target = try find(String(tail.dropFirst(3))).center }
             else if tail.hasPrefix("at ") {
-                let n = tail.dropFirst(3).split(separator: " ").compactMap { Double($0) }
-                guard n.count == 2, n.allSatisfy(\.isFinite) else { throw PlaytestError("scroll at needs X Y") }
+                let words = tail.dropFirst(3).split(separator: " ")
+                let n = words.compactMap { Double($0) }
+                guard words.count == 2, n.count == 2, n.allSatisfy(\.isFinite) else {
+                    throw PlaytestError("scroll at needs exactly X Y (then optionally 'frontmost')")
+                }
                 target = CGPoint(x: n[0] <= 1 ? n[0] * host.bounds.width : n[0],
                                  y: n[1] <= 1 ? n[1] * host.bounds.height : n[1])
-            } else { throw PlaytestError("scroll takes 'at X Y' or 'in QUERY'") }
+            } else { throw PlaytestError("scroll takes 'at X Y' or 'in QUERY', then optionally 'frontmost'") }
         }
-        let point = windowPoint(target)
+        func scrollable(_ sv: NSScrollView) -> Bool {
+            !sv.isHiddenOrHasHiddenAncestor && (sv.documentView?.frame.height ?? 0) > sv.contentView.bounds.height + 1
+        }
+        // Sheets cover the window: the innermost one that contains the point is the frontmost layer.
+        let main: NSWindow = window
+        let screen = main.convertPoint(toScreen: windowPoint(target))
+        var layers: [NSWindow] = [main]
+        while let sheet = layers.last?.attachedSheet, layers.count < 8 { layers.append(sheet) }
+        let layer: NSWindow = layers.reversed().first { $0.frame.contains(screen) } ?? main
+        let place = layer === main ? "" : " in the sheet"
+        guard let content: NSView = layer === main ? host : layer.contentView else {
+            throw PlaytestError("the sheet at that point has no content view")
+        }
+        let local = layer.convertPoint(fromScreen: screen)
+        let hitPoint: NSPoint = content.superview?.convert(local, from: nil) ?? local
+        let hit: NSView? = content.hitTest(hitPoint)
+        var chosen: NSScrollView?
+        var method = "hit-tested"
+        var view = hit
+        while let current = view {
+            if let sv = current as? NSScrollView, scrollable(sv) { chosen = sv; break }
+            view = current.superview
+        }
         var scrollViews: [NSScrollView] = []
-        func collect(_ view: NSView) {
-            if let s = view as? NSScrollView { scrollViews.append(s) }
-            view.subviews.forEach(collect)
+        if chosen == nil {
+            func collect(_ view: NSView) {
+                if let s = view as? NSScrollView { scrollViews.append(s) }
+                view.subviews.forEach(collect)
+            }
+            collect(content)
+            let what = hit.map { "\(type(of: $0))" } ?? "nothing"
+            if frontmost {
+                throw PlaytestError("nothing scrollable on the hit-tested chain\(place) at that point (hit \(what)); without `frontmost` the smallest scrollable view by area there would move")
+            }
+            let containing: [NSScrollView] = scrollViews.filter { (sv: NSScrollView) -> Bool in
+                scrollable(sv) && sv.convert(sv.bounds, to: nil).contains(local)
+            }
+            chosen = containing.min { (a: NSScrollView, b: NSScrollView) -> Bool in
+                a.bounds.width * a.bounds.height < b.bounds.width * b.bounds.height
+            }
+            method = "smallest by area; nothing scrollable on the hit chain (hit \(what))"
         }
-        collect(host)
-        let containing = scrollViews.filter { sv in
-            !sv.isHiddenOrHasHiddenAncestor && sv.convert(sv.bounds, to: nil).contains(point)
-                && (sv.documentView?.frame.height ?? 0) > sv.contentView.bounds.height + 1
-        }.sorted { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
-        if let sv = containing.first, let document = sv.documentView {
+        if let sv = chosen, let document = sv.documentView {
+            // Hit-testing sees AppKit views only. The game disables or hides covered content in
+            // its accessibility tree, so the smallest enabled element at the point (containers
+            // of the whole scroll view aside) must be inside the view that moves: its
+            // accessibility parents must reach it. Otherwise that view is probably covered.
+            if layer === main || layer === main.attachedSheet {
+                let frame = toWindow(layer.convertToScreen(sv.convert(sv.bounds, to: nil)))
+                let atPoint = elements().filter {
+                    $0.enabled && $0.inSheet == (layer !== main) && $0.frame.contains(target)
+                        && !$0.frame.insetBy(dx: -1, dy: -1).contains(frame)
+                }.min { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+                if let control = atPoint, !isInside(control, sv) {
+                    let message = "\(control.describe) at that point is not inside the \(type(of: sv)) that would move "
+                        + "[\(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))]; it may be covered"
+                    if frontmost { throw PlaytestError(message) }
+                    note("  warning: " + message)
+                }
+            }
             let clip = sv.contentView
             var origin = clip.bounds.origin
             let maxY = max(0, document.frame.height - clip.bounds.height)
@@ -1228,11 +1561,24 @@ private final class PlaytestSession {
             let before = clip.bounds.origin.y
             clip.scroll(to: origin)
             sv.reflectScrolledClipView(clip)
-            note("  scrolled \(type(of: sv)) to y=\(Int(origin.y)) of \(Int(maxY))")
+            let box = sv.convert(sv.bounds, to: nil)
+            note("  scrolled \(type(of: sv))\(place) \(Int(box.width))x\(Int(box.height)) to y=\(Int(origin.y)) of \(Int(maxY)) (\(method))")
             if dy != 0, clip.bounds.origin.y == before { throw PlaytestError("scroll view is already at its limit") }
             return
         }
-        throw PlaytestError("no scrollable view at that point (\(scrollViews.count) scroll views in the window)")
+        throw PlaytestError("no scrollable view at that point\(place) (\(scrollViews.count) scroll views there)")
+    }
+
+    /// True if `scrollView` is among the element's accessibility parents.
+    private func isInside(_ element: Element, _ scrollView: NSScrollView) -> Bool {
+        var object: NSObject? = unsafeBitCast(element.node, to: NSObject.self)
+        for _ in 0..<80 {
+            guard let current = object else { return false }
+            if current === scrollView { return true }
+            guard current.responds(to: Selector(("accessibilityParent"))) else { return false }
+            object = axNode(current).accessibilityParent?() as? NSObject
+        }
+        return false
     }
 
     private func key(_ spec: String) throws {
@@ -1414,6 +1760,7 @@ private final class PlaytestSession {
     @objc optional func accessibilityIdentifier() -> Any?
     @objc optional func accessibilityFrame() -> NSRect
     @objc optional func accessibilityChildren() -> [Any]?
+    @objc optional func accessibilityParent() -> Any?
     @objc optional func accessibilityMinValue() -> Any?
     @objc optional func accessibilityMaxValue() -> Any?
     @objc optional func isAccessibilityEnabled() -> Bool
@@ -1445,11 +1792,35 @@ private final class PlaytestWindow: NSWindow {
     /// Set only by `viewport`: AppKit then keeps the requested frame instead of fitting
     /// it to a display. `nil` (the default, and after `size`) keeps AppKit's behaviour.
     var exactContentSize: NSSize?
+    /// The driver's window number (1 or 2).
+    var number = 1
+    /// With two windows, only the one the driver acts on reports itself key.
+    var isDriverTarget = true
 
-    override var isKeyWindow: Bool { true }
+    override var isKeyWindow: Bool { isDriverTarget }
 
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         exactContentSize == nil ? super.constrainFrameRect(frameRect, to: screen) : frameRect
+    }
+}
+
+/// One driver window: its own hosting view (own ContentView, navigation and dialogs) and viewport.
+@MainActor
+private struct DriverWindow {
+    let window: PlaytestWindow
+    let host: NSHostingView<AnyView>
+    var viewport: NSSize?
+}
+
+/// SpaceTraderApp's window content: every window follows the library's store, and a new
+/// store (another captain) gives the window a new identity, so per-window state starts over.
+private struct LibraryWindowContent: View {
+    let library: CaptainLibrary
+
+    var body: some View {
+        ContentView(store: library.store, captains: library)
+            .id(ObjectIdentifier(library.store))
+            .frame(minWidth: 600, minHeight: 540)
     }
 }
 

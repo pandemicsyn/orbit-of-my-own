@@ -1,0 +1,46 @@
+# Scrolling the frontmost panel (1a5f53f and later) in a 600x540 window: a dialog in the game
+# viewport and a Wire library sheet both cover a larger scrollable page. `scroll` hit-tests the
+# point, so the panel on top moves, not the covered list under it; `frontmost` forbids the
+# smallest-by-area fallback.
+viewport 600x540
+waitfor #dock.cabin
+
+# Cabin: the departures list itself (hit-tested), then back.
+press #dock.cabin
+waitfor #cabin.route.station.vesta-quiet-works
+scroll 2000 at 0.5 0.6 frontmost
+scroll -2000 at 0.5 0.6 frontmost
+
+# The boarding decision covers that list. Its own short scroll view (572x348) moves.
+press #cabin.route.station.vesta-quiet-works
+waitfor #cabin.review
+press #cabin.review
+waitfor #cabin.prompt
+snap cabin-dialog
+scroll 200 at 0.5 0.5 frontmost
+snap cabin-dialog-scrolled
+scroll -200 at 0.5 0.5 frontmost
+press #cabin.prompt.cancel
+absent #cabin.prompt
+
+# Wire library: a sheet over the Wire page. Story packs scroll inside the sheet.
+press #wire.open
+waitfor #wire.library
+press #wire.library
+waitfor Surprises
+scroll 300 at 0.5 0.61 frontmost
+snap library-packs-scrolled
+scroll -300 at 0.5 0.61 frontmost
+
+# Surprises is short at day 12 (one-time event only): nothing to scroll there. A `scroll`
+# now fails (see README) instead of moving the Wire page under the sheet.
+press Surprises
+value Surprises == 1
+snap library-surprises
+press Close library
+absent Surprises
+
+# The Wire page again: the article column, hit-tested.
+scroll 300 at 0.5 0.61 frontmost
+snap wire-scrolled
+state
