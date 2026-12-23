@@ -773,5 +773,10 @@ struct OrderRecordsTests {
         // A total at the clamp no longer has to reconcile exactly.
         let capped = try tampered(closed, catalog: catalog) { try totals(&$0) { $0["freight"] = Int.max; $0["cashChange"] = Int.max } }
         #expect(capped.orders.account?.totals.freight == .max)
+        // Pay past the clamp, none of it at `.max`: cash may have saturated
+        // and come back down, so it need not reconcile either.
+        let passed = try tampered(closed, catalog: catalog) { try totals(&$0) { $0["freight"] = Int.max - 10; $0["fares"] = 100 } }
+        #expect(passed.orders.account?.totals.freight == .max - 10)
+        #expect(passed.orders.account?.totals.cashChange == account.totals.cashChange)
     }
 }

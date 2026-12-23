@@ -1552,6 +1552,13 @@ extension SpaceTraderTests {
         }
         #expect(text?.contains("4 landings") == true)
         #expect(text?.contains(summary.net.netText) == true)
+        // Orders that predate the totals fall back to the summary's change,
+        // which wins over a pending sale; an unchanged summary does not.
+        let old = try #require(start.orders.standing)
+        let fallback = ReturnReport.ordersEarnings(nil, standing: true, summaries: (old: old, latest: summary), salePending: true)
+        #expect(fallback?.hasPrefix("4 landings while away · ") == true && fallback?.contains("pending") == false)
+        #expect(ReturnReport.ordersEarnings(nil, standing: true, summaries: (old: summary, latest: summary), salePending: true) == "Sale pending.")
+        #expect(ReturnReport.ordersEarnings(nil, standing: true, summaries: (old: summary, latest: summary), salePending: false) == nil)
         // Money by kind, from the totals the orders recorded while away.
         let totals = try #require(store.lastReport.orderTotals)
         #expect(totals.landings == 4 && totals.received - totals.spent - totals.service == totals.cashChange)
@@ -1584,6 +1591,12 @@ extension SpaceTraderTests {
         let unsettled = try totals(["landings": 1, "freight": 1_100, "cashChange": 1_100])
         let ended = try #require(ReturnReport.ordersRecap(unsettled, standing: false, saleHeld: false))
         #expect(!ended.contains("pending") && ended.contains("Freight \(1_100.credits)"))
+        // A sale held since before the absence writes nothing while it waits:
+        // no totals, yet the note still says it is pending, once.
+        #expect(ReturnReport.ordersEarnings(nil, standing: false, summaries: nil, salePending: true) == "Sale pending.")
+        #expect(ReturnReport.ordersEarnings(nil, standing: false, summaries: nil, salePending: false) == nil)
+        let recapped = try #require(ReturnReport.ordersEarnings(resold, standing: false, summaries: nil, salePending: true))
+        #expect(recapped == held && recapped.components(separatedBy: "pending").count == 2)
     }
 
     @Test @MainActor

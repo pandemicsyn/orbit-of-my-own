@@ -56,22 +56,9 @@ struct ReturnReport {
             let change = cash == 0 ? nil : "Cash \(cash > 0 ? "+" : "")\(cash.formatted()) cr."
             let action = newItems.first(where: { $0.kind != .price })?.message ?? "Orders still active."
             let standing = saved.orders.active?.standing != nil
-            // A sale is pending only while the route now holds one: never
-            // inferred from counts, which a sale held at sleep and settled
-            // while away, then a later landing that waits again, both move.
-            var earnings = report.orderTotals.flatMap {
-                Self.ordersRecap($0, standing: standing, saleHeld: state.orders.salePending)
-            }
-            if earnings == nil, standing, let old = saved.orders.standing, let latest = state.orders.standing {
-                let flights = latest.arrived - old.arrived
-                let net = Int(clamping: Int128(latest.net) - Int128(old.net))
-                if flights > 0 || net != 0 {
-                    earnings = "\(flights) \(flights == 1 ? "landing" : "landings") while away · \(net.netText) net after service."
-                }
-            }
-            // A sale held since before the absence writes nothing while it
-            // waits, yet it is still pending.
-            if earnings == nil, state.orders.salePending { earnings = "Sale pending." }
+            let pair = saved.orders.standing.flatMap { old in state.orders.standing.map { (old: old, latest: $0) } }
+            let earnings = Self.ordersEarnings(report.orderTotals, standing: standing, summaries: standing ? pair : nil,
+                                               salePending: state.orders.salePending)
             return [action, earnings, change, qualifications, update, award, expansion, construction, yards, notice].compactMap { $0 }.joined(separator: " ")
         }
         let parts = [tradeRecap(since: saved), qualifications, update, award, expansion, construction, yards, notice].compactMap { $0 }
@@ -95,6 +82,25 @@ struct ReturnReport {
             ?? event.phase(at: state.currentTime).rawValue
         let title = response == nil ? event.title(at: state.currentTime) : event.headline
         return [base, "\(title) · \(status)."].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// The orders' line in the return note: the recorded totals, else the
+    /// standing summary's change for orders that predate them. A pending
+    /// sale comes from the phase the orders end in, never from counts: a
+    /// sale held at sleep that settles while away, then a later landing
+    /// that waits again, moves both. One held since before the absence
+    /// writes nothing while it waits, yet is still pending.
+    static func ordersEarnings(_ totals: OrderTotals?, standing: Bool,
+                               summaries: (old: StandingReport, latest: StandingReport)?, salePending: Bool) -> String? {
+        if let recap = totals.flatMap({ ordersRecap($0, standing: standing, saleHeld: salePending) }) { return recap }
+        if let (old, latest) = summaries {
+            let flights = latest.arrived - old.arrived
+            let net = Int(clamping: Int128(latest.net) - Int128(old.net))
+            if flights > 0 || net != 0 {
+                return "\(flights) \(flights == 1 ? "landing" : "landings") while away · \(net.netText) net after service."
+            }
+        }
+        return salePending ? "Sale pending." : nil
     }
 
     /// What the orders did while away, from the totals they recorded:

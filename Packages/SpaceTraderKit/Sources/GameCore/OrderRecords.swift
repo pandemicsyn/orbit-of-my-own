@@ -223,8 +223,11 @@ public struct OrderAccount: Codable, Equatable, Sendable {
         let money = [t.spent, t.service, t.freight, t.fares, t.spot]
         // Every counted entry has `credits == money.cash`, so the sums agree
         // exactly unless one of them reached the clamp.
-        let exact = Int128(t.freight) + Int128(t.fares) + Int128(t.spot) - Int128(t.spent) - Int128(t.service)
-        let capped = exact > Int128(Int.max) || (money + [t.cashChange]).contains(.max)
+        let received = Int128(t.freight) + Int128(t.fares) + Int128(t.spot)
+        let exact = received - Int128(t.spent) - Int128(t.service)
+        // Once pay alone passed the clamp, cash may have saturated on the
+        // way and come back down.
+        let capped = received > Int128(Int.max) || (money + [t.cashChange]).contains(.max)
         return opened > 0 && opened <= latest + 1 && (closed.map { $0 >= opened && $0 <= latest } ?? true)
             // An open account counts the running orders, on their ship; a
             // closed one never claims orders still running.
