@@ -511,50 +511,93 @@ struct MarketView: View {
         }
         if count + held > 0 {
             let buyers = dock.desk.buyers(for: ticket.item, buying: count)
+            let good = dock.catalog.good(ticket.item)
             VStack(alignment: .leading, spacing: 10) {
-                SectionLabel("Reachable buyers", detail: "\(count + held) × \(dock.catalog.good(ticket.item))")
-                let good = dock.catalog.good(ticket.item)
+                SectionLabel("Reachable buyers", detail: "\(count + held) free \(good)")
                 // With signed units of this good aboard, say which ones travel.
                 let aboard = signed > 0 ? "the \(held) free aboard" : "the \(held) aboard"
                 let units = count > 0 && held > 0 ? "\(aboard) plus the \(count) bought"
                     : count > 0 ? "the \(count) bought" : aboard
-                Text("Each estimate sells only \(good): \(units), as far as the buyer has room. "
-                     + "Other cargo stays aboard and is not counted. Bids may change en route.")
+                Text("Each estimate sells only \(good): \(units), as far as the buyer has room. Other free cargo stays aboard. "
+                     + "Leg net is the whole flight: that sale and any signed delivery due there, less cargo cost and fuel.")
                     .font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("buyers.terms")
                 if buyers.isEmpty {
                     Text("No buyer in tank range. Check Ship for changes to range.").font(.callout)
                 }
                 ForEach(buyers.prefix(dock.layout.visibleBuyerCount), id: \.destination) { load in
                     DockRule()
-                    Button { dock.plan(PlannerIntent(load)) } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(dock.catalog.portName(load.destination)).font(.callout.bold())
-                                Text("Sells \(load.plannedSale[ticket.item]) of \(count + held) × \(dock.catalog.good(ticket.item))")
-                                    .font(.caption.bold()).accessibilityIdentifier("buyers.units.\(load.destination.rawValue)")
-                                if let book = try? dock.state.pricing(at: load.destination, for: ticket.item, catalog: dock.catalog) {
-                                    Text("Bid \((book.bid ?? 0).credits) · \(book.warehouseRoom) open")
-                                        .font(.caption).foregroundStyle(PortPalette.secondaryInk)
-                                }
-                            }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 4) {
-                                Text(load.forecast.net.netText).foregroundStyle(load.forecast.net.netColor)
-                                    .font(.system(.callout, design: .monospaced, weight: .bold))
-                                Text(!load.affordable ? "Short on fuel funds" : load.waitSeconds > 0
-                                     ? "Wait \(GameTimeText.interval(load.waitSeconds))" : load.forecast.quote.burnProfile.rawValue.capitalized)
-                                    .font(.caption).foregroundStyle(PortPalette.secondaryInk)
-                            }
-                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
-                        }
-                        .frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.console)
+                    buyerRow(BuyerLeg(load, item: ticket.item, offered: count + held, signed: dock.ship.consignments),
+                             load: load)
                 }
             }
         } else if !onlySigned {
             Text("Choose a quantity you can buy or select cargo already aboard to preview routes.")
                 .font(.callout).foregroundStyle(PortPalette.secondaryInk)
         }
+    }
+
+    /// Signed freight this leg leaves unpaid, in the warning colour.
+    private func unpaidLine(_ text: String, identifier: String) -> some View {
+        Label { Text(text) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+            .labelStyle(BuyerLineStyle())
+            .font(.caption.bold()).foregroundStyle(PortPalette.warning)
+            .accessibilityIdentifier(identifier)
+    }
+
+    /// One buyer: what this good sells for there, signed freight settled or
+    /// kept on that leg, and the whole leg's net, each from the plan's own
+    /// forecast. The live bid is shown as today's figure only.
+    private func buyerRow(_ leg: BuyerLeg, load: LoadPlan) -> some View {
+        let id = load.destination.rawValue
+        let catalog = dock.catalog
+        let book = try? dock.state.pricing(at: load.destination, for: leg.item, catalog: catalog)
+        let bid = BuyerLeg.bidLine(book)
+        let status = !load.affordable ? "Short on fuel funds" : load.waitSeconds > 0
+            ? "Wait \(GameTimeText.interval(load.waitSeconds))" : load.forecast.quote.burnProfile.rawValue.capitalized
+        return Button { dock.plan(PlannerIntent(load)) } label: {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(catalog.portName(load.destination)).font(.callout.bold())
+                    Text(leg.saleLine(catalog))
+                        .font(.caption.bold()).accessibilityIdentifier("buyers.units.\(id)")
+                    if let delivery = leg.deliveryLine(catalog) {
+                        Label { Text(delivery) } icon: { Image(systemName: "lock.fill") }
+                            .labelStyle(BuyerLineStyle())
+                            .font(.caption.bold()).foregroundStyle(PortPalette.instrumentBlue)
+                            .accessibilityIdentifier("buyers.signed.\(id)")
+                    }
+                    if let late = leg.lateLine(catalog) { unpaidLine(late, identifier: "buyers.late.\(id)") }
+                    if let refused = leg.refusedLine(catalog) { unpaidLine(refused, identifier: "buyers.refused.\(id)") }
+                    if let kept = leg.onwardLine(catalog) {
+                        Text(kept).font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                            .accessibilityIdentifier("buyers.onward.\(id)")
+                    }
+                    // Costs and today's bid share a line to keep rows short.
+                    Text("\(leg.costLine) · \(bid)").font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                        .accessibilityIdentifier("buyers.costs.\(id)")
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(leg.net.netText).foregroundStyle(leg.net.netColor)
+                        .font(.system(.callout, design: .monospaced, weight: .bold))
+                        .accessibilityIdentifier("buyers.net.\(id)")
+                    Text("Est. leg net").font(.caption2.weight(.semibold)).foregroundStyle(PortPalette.secondaryInk)
+                    Text(status).font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                }
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .layoutPriority(1)
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PortPalette.brass)
+                    .padding(.top, 2)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.console)
+        .accessibilityLabel(leg.spoken(catalog, bid: bid, status: status))
+        .accessibilityHint("Plans this flight. Nothing is bought or sold yet.")
+        .accessibilityIdentifier("buyers.row.\(id)")
     }
 }
 
@@ -845,5 +888,148 @@ private extension Dock {
             ? .buy(commodity: order.commodity, quantity: order.quantity, station: port, ship: ship.id)
             : .sell(commodity: order.commodity, quantity: order.quantity, station: port, ship: ship.id)
         return send(action)
+    }
+}
+
+/// One reachable buyer, read from the plan's own forecast. The row's net is
+/// the whole leg (`VoyageForecast.net`): the spot sale of this good, every
+/// signed delivery due at that buyer and any other income, less the FIFO
+/// cost of what leaves the hold, fuel and fees. The parts below always add
+/// up to it. Presentation only: nothing here reprices or rechooses a buyer.
+struct BuyerLeg: Equatable {
+    let destination: StationID
+    let item: CommodityID
+    /// Free units of `item` the estimate offers: those aboard plus any bought.
+    let offered: Int
+    /// The free units this buyer is projected to take, and their projected proceeds.
+    let sold: Int
+    let saleProceeds: Int
+    /// Signed freight due and paid at this buyer, by good, at its signed terms.
+    let delivered: [CommodityID: Int]
+    let deliveryPayment: Int
+    /// Signed freight that stays aboard, on time, past this buyer. Never part of net.
+    let onward: [CommodityID: Int]
+    /// Signed freight whose deadline passes before this arrival: it lapses
+    /// unpaid wherever it was due. Never part of net.
+    let late: [CommodityID: Int]
+    /// Signed freight due here on time that this buyer can't receive: it
+    /// stays aboard unpaid. Never part of net.
+    let refused: [CommodityID: Int]
+    /// Fares, sponsorship or another good's sale on the same leg, if any.
+    let otherIncome: Int
+    /// Cargo cost (FIFO basis of every unit sold or delivered), fuel and fees.
+    let costs: Int
+    let net: Int
+}
+
+extension BuyerLeg {
+    /// Read one buyer's plan. Every figure is the plan's own: the sale and
+    /// deliveries from `forecastSales`, signed freight left aboard from the
+    /// forecast, net from `forecast.net`, and costs as whatever separates
+    /// them. `signed` is the hull's consignments, to tell freight that goes
+    /// unpaid on this leg from freight carried on to a later port.
+    init(_ plan: LoadPlan, item: CommodityID, offered: Int, signed consignments: [Consignment]) {
+        let manifest = plan.forecast.manifest
+        let spot = manifest.forecastSales.filter { $0.kind == .spot && $0.basis.commodity == item }
+        let signed = manifest.forecastSales.filter { $0.kind == .contract || $0.kind == .through }
+        destination = plan.destination
+        self.item = item
+        self.offered = offered
+        sold = spot.reduce(0) { $0 + $1.basis.quantity }
+        saleProceeds = Self.sum(spot.map(\.proceeds))
+        delivered = signed.reduce(into: [:]) { $0[$1.basis.commodity, default: 0] += $1.basis.quantity }
+        deliveryPayment = Int(clamping: Int128(manifest.forecastContractPayment) + Int128(manifest.forecastThroughPayment))
+        // The forecast delivers only signed freight due here by arrival; the
+        // rest stays aboard. Of that, freight past its deadline lapses
+        // unpaid, and freight due here that the buyer refuses goes unpaid.
+        let arrival = GameTime(elapsedSeconds: plan.forecast.quote.arrivalElapsedSeconds)
+        let paid = Set(plan.forecast.throughJobs.map(\.id))
+        let unpaid = consignments.filter { !paid.contains($0.id) }
+        var left = plan.forecast.onward
+        func take(_ jobs: [Consignment]) -> [CommodityID: Int] {
+            jobs.reduce(into: [:]) { taken, job in
+                let units = min(job.offer.quantity, left[job.offer.commodity, default: 0])
+                guard units > 0 else { return }
+                taken[job.offer.commodity, default: 0] += units
+                left[job.offer.commodity, default: 0] -= units
+            }
+        }
+        late = take(unpaid.filter { $0.dueAt < arrival })
+        refused = take(unpaid.filter { $0.dueAt >= arrival && $0.destination == plan.destination })
+        onward = left.filter { $0.value > 0 }
+        net = plan.forecast.net
+        let proceeds = Int128(manifest.forecastProceeds)
+        otherIncome = Int(clamping: proceeds - Int128(saleProceeds) - Int128(deliveryPayment))
+        costs = Int(clamping: proceeds - Int128(net))
+    }
+
+    private static func sum(_ values: [Int]) -> Int { Int(clamping: values.reduce(Int128(0)) { $0 + Int128($1) }) }
+
+    /// "6 signed Water", or "2 signed Machinery, 6 signed Water" by name.
+    private static func signed(_ units: [CommodityID: Int], _ catalog: GameCatalog) -> String {
+        units.filter { $0.value > 0 }.map { (name: catalog.good($0.key), count: $0.value) }
+            .sorted { $0.name < $1.name }.map { "\($0.count.formatted()) signed \($0.name)" }.joined(separator: ", ")
+    }
+
+    /// This good's free units at this buyer: all, some or none of those offered.
+    func saleLine(_ catalog: GameCatalog) -> String {
+        let good = catalog.good(item)
+        guard sold > 0 else { return "Takes none of the \(offered.formatted()) free \(good)" }
+        return "Sells \(sold.formatted()) of \(offered.formatted()) free \(good) · est. \(saleProceeds.credits)"
+    }
+
+    /// Signed freight settled at this buyer, which counts toward the leg net.
+    func deliveryLine(_ catalog: GameCatalog) -> String? {
+        guard !delivered.isEmpty else { return nil }
+        return "Delivers \(Self.signed(delivered, catalog)) · pays \(deliveryPayment.credits)"
+    }
+
+    /// Signed freight past its deadline on arrival: lapses, never paid.
+    func lateLine(_ catalog: GameCatalog) -> String? {
+        guard !late.isEmpty else { return nil }
+        return "Late for \(Self.signed(late, catalog)) · lapses unpaid"
+    }
+
+    /// Signed freight due here that the buyer can't take: unpaid this leg.
+    func refusedLine(_ catalog: GameCatalog) -> String? {
+        guard !refused.isEmpty else { return nil }
+        return "No room for \(Self.signed(refused, catalog)) · unpaid"
+    }
+
+    /// Signed freight for a later port, which this leg neither sells nor counts.
+    func onwardLine(_ catalog: GameCatalog) -> String? {
+        guard !onward.isEmpty else { return nil }
+        return "Keeps \(Self.signed(onward, catalog)) aboard"
+    }
+
+    /// What the net takes off, and any income beyond the sale and delivery.
+    var costLine: String {
+        let less = "Less cargo cost and fuel \(costs.credits)"
+        return otherIncome == 0 ? less : "\(less) · other \(otherIncome.netText)"
+    }
+
+    /// The buyer's bid as it stands now, never a promised price.
+    static func bidLine(_ book: MarketPricing?) -> String {
+        guard let book, let bid = book.bid else { return "no bid now" }
+        return "bid now \(bid.credits), room \(book.warehouseRoom.formatted())"
+    }
+
+    /// The whole row for VoiceOver, net first, then how it breaks down.
+    func spoken(_ catalog: GameCatalog, bid: String, status: String) -> String {
+        let sale = saleLine(catalog).replacingOccurrences(of: " · est. ", with: ", estimated ")
+        let parts: [String?] = [catalog.portName(destination), "Estimated leg net \(net.netText)", sale,
+                                deliveryLine(catalog), lateLine(catalog), refusedLine(catalog), onwardLine(catalog),
+                                costLine, bid.prefix(1).uppercased() + String(bid.dropFirst()), status]
+        return parts.compactMap { $0?.replacingOccurrences(of: " · ", with: ", ") }.joined(separator: ". ")
+    }
+}
+
+/// A small leading icon on a buyer line that wraps under its own text.
+private struct BuyerLineStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            configuration.icon.imageScale(.small).accessibilityHidden(true)
+            configuration.title
+        }
     }
 }
