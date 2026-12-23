@@ -1389,3 +1389,501 @@ struct PlanDialogTests {
         #expect(losing.apply(store) != nil && store.voyageDraft?.ports == other.ports, "Another window's edit is never overwritten")
     }
 }
+
+// MARK: - Cabin's boarding question while the window resizes
+
+/// Another screen, such as Flight, over the dock in `CabinResizeTests`.
+@MainActor @Observable
+private final class CabinDeskCover {
+    var on = false
+}
+
+/// The reported case: seed 31, a Pipit at Ceres under the captain's own
+/// name. Jobs → cooling loop, six water to Vesta with four more loaded;
+/// Cabin → Mars → Review flight asks about Nell Ward. Dragging the window
+/// from 1,590 × 890 to the smallest 600 × 540 and on to a 1,920 × 1,080
+/// desktop keeps that question, its booking, shift and terms. Escape
+/// closes the plate onto the same booking; the next Escape or Back goes to
+/// the routes. Nothing answers for the captain.
+@MainActor @Suite(.serialized)
+struct CabinResizeTests {
+    private static let wide = CGSize(width: 1_590, height: 890)
+    private static let smallest = CGSize(width: 600, height: 540)
+    private static let desktop = CGSize(width: 1_920, height: 1_080)
+
+    /// A window AppKit doesn't shrink to the test Mac's screen.
+    private final class FreeWindow: NSWindow {
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    }
+
+    /// The dock as the game window lays it out: the automatic interface
+    /// scale, the dialog host inside it, and one tree per captain. A cover
+    /// hides the desk as ContentView's `coveredDesk` does.
+    private struct Viewport: View {
+        let store: GameStore
+        let navigation: GameNavigation
+        var cover = CabinDeskCover()
+        let planned: (PlannerIntent) -> Void
+
+        var body: some View {
+            GeometryReader { window in
+                let factor = InterfaceScale.automatic.factor(in: window.size)
+                StationView(store: store, navigation: navigation, openPlanner: planned)
+                    .opacity(cover.on ? 0 : 1)
+                    .disabled(cover.on)
+                    .allowsHitTesting(!cover.on)
+                    .accessibilityHidden(cover.on)
+                    .gameSurface(active: !cover.on)
+                    .gameDialogHost()
+                    .frame(width: window.size.width / factor, height: window.size.height / factor)
+                    .scaleEffect(factor)
+                    .frame(width: window.size.width, height: window.size.height)
+            }
+            .id(ObjectIdentifier(store))
+        }
+    }
+
+    private func career() throws -> GameStore {
+        var scenario = GameContent.newCareer
+        scenario.initialState.worldSeed = 31
+        let store = GameStore(scenario: scenario, repository: nil, clock: StillClock(),
+                              gameSecondsPerRealSecond: 0, uptime: { 1_000 })
+        if store.needsLicense {
+            var license = try #require(store.catalog.registry?.draft())
+            license.origin = .ownName
+            try #require(store.send(.signLicense(license)).wasAccepted)
+        }
+        return store
+    }
+
+    /// Jobs → Gauge House's cooling loop, then four more water loaded.
+    private func loaded() throws -> GameStore {
+        let store = try career()
+        let ship = try #require(store.state.player.activeShip)
+        let job = try #require(store.forecasts.jobs.first { $0.offer.id.hasPrefix("board:quiet.coolant") })
+        #expect(store.proposeVoyage(PlannerIntent(try #require(job.best))) == nil)
+        try #require(store.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
+        try #require(store.voyageDraft?.ports == [vesta])
+        return store
+    }
+
+    // MARK: Window, keys and the accessibility tree
+
+    private func open(_ store: GameStore, _ navigation: GameNavigation, size: CGSize, cover: CabinDeskCover = CabinDeskCover(),
+                      planned: @escaping (PlannerIntent) -> Void) -> (NSWindow, NSHostingView<AnyView>) {
+        let host = NSHostingView(rootView: root(store, navigation, cover: cover, planned: planned))
+        let window = FreeWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .resizable],
+                                backing: .buffered, defer: false)
+        window.animationBehavior = .none
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        window.makeKey()
+        resize(window, to: size)
+        return (window, host)
+    }
+
+    private func root(_ store: GameStore, _ navigation: GameNavigation, cover: CabinDeskCover = CabinDeskCover(),
+                      planned: @escaping (PlannerIntent) -> Void) -> AnyView {
+        AnyView(Viewport(store: store, navigation: navigation, cover: cover, planned: planned)
+            .environment(\.colorScheme, .dark))
+    }
+
+    private func settle(_ window: NSWindow) {
+        for _ in 0..<6 {
+            window.contentView?.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+        }
+    }
+
+    private func resize(_ window: NSWindow, to size: CGSize) {
+        window.setContentSize(size)
+        settle(window)
+        #expect(window.contentView?.bounds.size == size)
+    }
+
+    /// Builds SwiftUI's accessibility tree, as an assistive client does,
+    /// for the length of `body`.
+    private func assisted(_ body: () throws -> Void) rethrows {
+        let enhanced = "AXEnhancedUserInterface" as NSString
+        let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?
+            .takeUnretainedValue() ?? NSNumber(false)
+        let assign = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        NSApp.perform(assign, with: NSNumber(true), with: enhanced)
+        defer { NSApp.perform(assign, with: previous, with: enhanced) }
+        try body()
+    }
+
+    private func read(_ element: NSObject, _ getter: String) -> Any? {
+        element.responds(to: NSSelectorFromString(getter)) ? element.value(forKey: getter) : nil
+    }
+
+    private func children(_ object: NSObject) -> [NSObject] {
+        ((read(object, "accessibilityChildren") as? [Any]) ?? []).compactMap { $0 as? NSObject }
+    }
+
+    /// Every element under `node` that matches, depth first.
+    private func all(in node: NSObject, where match: (NSObject) -> Bool) -> [NSObject] {
+        (match(node) ? [node] : []) + children(node).flatMap { all(in: $0, where: match) }
+    }
+
+    private func all(_ id: String, in host: NSView) -> [NSObject] {
+        all(in: host) { read($0, "accessibilityIdentifier") as? String == id }
+    }
+
+    private func find(_ id: String, in host: NSView) -> NSObject? { all(id, in: host).first }
+
+    /// Waits up to two seconds for SwiftUI to build the element.
+    private func element(_ id: String, in host: NSView) -> NSObject? {
+        var found = find(id, in: host)
+        for _ in 0..<20 where found == nil {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            found = find(id, in: host)
+        }
+        return found
+    }
+
+    /// What an element says: its label, or a static text's value.
+    private func words(_ element: NSObject) -> String? {
+        let said = [read(element, "accessibilityLabel"), read(element, "accessibilityValue")]
+            .compactMap { $0 as? String }.first { !$0.isEmpty }
+        return said
+    }
+
+    private func label(_ id: String, in host: NSView) -> String? {
+        element(id, in: host).flatMap(words)
+    }
+
+    /// The Back key over a narrow booking.
+    private func backKeys(in host: NSView) -> [NSObject] {
+        all(in: host) { read($0, "accessibilityLabel") as? String == "Back to Routes" }
+    }
+
+    /// The routes list's rows, wherever they are.
+    private func routeRows(in host: NSView) -> [NSObject] {
+        all(in: host) { (read($0, "accessibilityIdentifier") as? String)?.hasPrefix("cabin.route.") == true }
+    }
+
+    /// Every word on the open plate, title first. Its keys may wrap to
+    /// another row on a narrower plate, so the rest are sorted.
+    private func plate(in host: NSView) -> [String] {
+        guard let plate = element("cabin.prompt", in: host) else { return [] }
+        let said = all(in: plate) { _ in true }.compactMap(words)
+        return Array(said.prefix(1)) + said.dropFirst().sorted()
+    }
+
+    private func press(_ id: String, in window: NSWindow) throws {
+        let host = try #require(window.contentView)
+        let target = try #require(element(id, in: host), "No \(id) on screen")
+        let selector = NSSelectorFromString("accessibilityPerformPress")
+        try #require(target.responds(to: selector))
+        typealias Action = @convention(c) (AnyObject, ObjectiveC.Selector) -> Bool
+        _ = unsafeBitCast(target.method(for: selector), to: Action.self)(target, selector)
+        settle(window)
+    }
+
+    private func current(_ event: NSEvent) -> NSEvent {
+        NSApp.postEvent(event, atStart: true)
+        return NSApp.nextEvent(matching: NSEvent.EventTypeMask(type: event.type), until: Date(),
+                               inMode: .default, dequeue: true) ?? event
+    }
+
+    /// A real click at the element's center, so whatever is on top there
+    /// takes it.
+    private func click(_ target: NSObject, in window: NSWindow) throws {
+        let frame = try #require(read(target, "accessibilityFrame") as? CGRect)
+        let location = window.convertPoint(fromScreen: CGPoint(x: frame.midX, y: frame.midY))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                                              timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                              clickCount: 1, pressure: 1) {
+                window.sendEvent(current(event))
+            }
+        }
+        settle(window)
+    }
+
+    private enum Key { case escape, enter }
+
+    private func press(_ key: Key, in window: NSWindow) {
+        let (characters, code): (String, UInt16) = key == .escape ? ("\u{1b}", 53) : ("\r", 36)
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                                               timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil, characters: characters,
+                                               charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+            else { continue }
+            let now = current(event)
+            if type == .keyUp || !window.performKeyEquivalent(with: now) { window.sendEvent(now) }
+        }
+        settle(window)
+    }
+
+    /// The narrow desk shows one booking and nothing of the list beneath it.
+    private func expectBooking(in host: NSView, _ note: Comment, sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(all("cabin.review", in: host).count == 1, note, sourceLocation: sourceLocation)
+        #expect(backKeys(in: host).count == 1, note, sourceLocation: sourceLocation)
+        let rows = routeRows(in: host)
+        #expect(rows.isEmpty, note, sourceLocation: sourceLocation)
+    }
+
+    /// The narrow desk shows the routes and no booking.
+    private func expectRoutes(in host: NSView, _ note: Comment, sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(element("cabin.route." + mars.rawValue, in: host) != nil, note, sourceLocation: sourceLocation)
+        #expect(find("cabin.review", in: host) == nil && backKeys(in: host).isEmpty, note, sourceLocation: sourceLocation)
+    }
+
+    // MARK: The reported case
+
+    /// Mars chosen, on either shift: the plate, its parties, shift and
+    /// terms survive 1,590 → 600 → 1,920 → 600. Escape closes it onto the
+    /// same booking, which asks the same question again; Return then asks
+    /// Flight for exactly that booking, once, and changes nothing itself.
+    @Test(arguments: [false, true])
+    func nellsQuestionKeepsItsBookingThroughEveryResize(nextShift: Bool) throws {
+        let store = try loaded()
+        let plan = store.voyageDraft
+        let before = store.state
+        let navigation = GameNavigation()
+        navigation.tab = .cabin
+        var planned: [PlannerIntent] = []
+        try assisted {
+            let (window, host) = open(store, navigation, size: Self.wide) { planned.append($0) }
+            defer { window.close() }
+            try #require(navigation.tab == .cabin, "The Pipit carries passengers")
+            try press("cabin.route." + mars.rawValue, in: window)
+            if nextShift { try press("cabin.next", in: window) }
+            try press("cabin.review", in: window)
+            try #require(element("cabin.prompt", in: host) != nil, "The gate's suggestion asks first")
+            let asked = plate(in: host)
+            let title = try #require(asked.first)
+            if !nextShift { #expect(title == "Add Nell Ward for Mars?") }
+            #expect(title.hasSuffix("for Mars?"))
+            #expect(asked.contains { $0.contains(nextShift ? "Boards at the next shift" : "Boards when you depart") },
+                    "The shift's terms: \(asked)")
+
+            for size in [Self.smallest, Self.desktop, Self.smallest] {
+                resize(window, to: size)
+                #expect(all("cabin.prompt", in: host).count == 1, "One question at \(size)")
+                #expect(plate(in: host) == asked, "The same parties, shift and terms at \(size)")
+            }
+            #expect(planned.isEmpty && store.state == before && store.voyageDraft == plan, "Resizing answers nothing")
+
+            press(.escape, in: window)
+            #expect(find("cabin.prompt", in: host) == nil, "Escape closed the plate")
+            expectBooking(in: host, "Onto the same booking")
+            #expect(label("cabin.planState", in: host) == "Suggested", "The gate's suggestion, still untouched")
+            #expect(planned.isEmpty && store.state == before && store.voyageDraft == plan)
+
+            // The booking beneath kept its parties and shift: it asks the same.
+            try press("cabin.review", in: window)
+            #expect(plate(in: host) == asked)
+            press(.enter, in: window)
+            #expect(find("cabin.prompt", in: host) == nil)
+            try #require(planned.count == 1, "Return asked Flight once")
+            #expect(planned[0].destination == mars, "To the route it asked about")
+            #expect(planned[0].cabin.map { BoardingDecision.title($0, to: "Mars") } == title, "For the parties it showed")
+            #expect((planned[0].boardingTime != nil) == nextShift, "For the shift it showed")
+            #expect(store.state == before && store.voyageDraft == plan, "Answering only asked for a plan")
+
+            press(.escape, in: window)
+            expectRoutes(in: host, "The next Escape returns to the routes")
+            #expect(planned.count == 1)
+        }
+    }
+
+    /// Nothing chosen: a wide desk shows the top route, and a narrow one
+    /// the list. A question asked from the top route keeps that booking on
+    /// the narrow desk, with the plan's live terms. Closed there, the
+    /// booking stays open as if chosen, through any resize, until Back.
+    /// Closed on a wide desk, the narrow desk is the list again.
+    @Test func theDefaultRouteKeepsItsQuestionOnTheNarrowDesk() throws {
+        let store = try loaded()
+        let navigation = GameNavigation()
+        navigation.tab = .cabin
+        var planned: [PlannerIntent] = []
+        try assisted {
+            let (window, host) = open(store, navigation, size: Self.wide) { planned.append($0) }
+            defer { window.close() }
+            try #require(element("cabin.review", in: host) != nil, "The wide desk shows the top route")
+            #expect(all("cabin.review", in: host).count == 1 && backKeys(in: host).isEmpty, "One booking, no Back key")
+            resize(window, to: Self.smallest)
+            expectRoutes(in: host, "Nothing chosen or asked: the narrow desk shows the routes")
+            resize(window, to: Self.wide)
+
+            try press("cabin.review", in: window)
+            try #require(element("cabin.prompt", in: host) != nil)
+            let asked = plate(in: host)
+            let impact = label("cabin.prompt.impact", in: host)
+            for size in [Self.smallest, Self.desktop, Self.smallest] {
+                resize(window, to: size)
+                #expect(plate(in: host) == asked, "The same question at \(size)")
+            }
+
+            // Another window clears the plan: the open plate shows what Add does now.
+            try #require(store.clearVoyage().wasAccepted)
+            settle(window)
+            let before = store.state
+            #expect(find("cabin.prompt", in: host) != nil, "The question stays open")
+            let live = label("cabin.prompt.impact", in: host)
+            #expect(live != impact && live?.hasPrefix("Starts a plan") == true, "\(live ?? "nil")")
+            for size in [Self.desktop, Self.smallest] {
+                resize(window, to: size)
+                #expect(label("cabin.prompt.impact", in: host) == live, "The live terms at \(size)")
+            }
+
+            try press("cabin.prompt.cancel", in: window)
+            #expect(find("cabin.prompt", in: host) == nil && planned.isEmpty)
+            expectBooking(in: host, "Cancel left the booking that asked on the narrow desk")
+            resize(window, to: Self.desktop)
+            resize(window, to: Self.smallest)
+            expectBooking(in: host, "It stays through a wider window, until Back")
+            // A real click: nothing hidden on the narrow desk takes it.
+            try click(try #require(element("cabin.review", in: host)), in: window)
+            #expect(plate(in: host).first == asked.first, "The same booking asks again")
+            // Its Cancel key, not Escape: after Escape closes a plate on a
+            // narrow desk, SwiftUI drops the next wide plate's first Escape,
+            // with or without this view's single tree.
+            try press("cabin.prompt.cancel", in: window)
+            #expect(find("cabin.prompt", in: host) == nil)
+            try click(try #require(backKeys(in: host).first), in: window)
+            expectRoutes(in: host, "Back goes to the routes")
+            #expect(planned.isEmpty && store.state == before && store.voyageDraft == nil, "Nothing was answered")
+
+            // Asked and closed on a wide desk: narrow is the list again.
+            resize(window, to: Self.wide)
+            try press("cabin.review", in: window)
+            try #require(element("cabin.prompt", in: host) != nil)
+            press(.escape, in: window)
+            #expect(find("cabin.prompt", in: host) == nil)
+            resize(window, to: Self.smallest)
+            expectRoutes(in: host, "Nothing under review")
+        }
+    }
+
+    /// The station's Flight key asks the same question from outside the
+    /// booking. The booking it covers, here on the next shift, stays put
+    /// through every resize, and the narrow desk closes onto it.
+    @Test func theFlightKeysQuestionKeepsTheBookingItCovers() throws {
+        let store = try loaded()
+        let plan = store.voyageDraft
+        let before = store.state
+        let navigation = GameNavigation()
+        navigation.tab = .cabin
+        var planned: [PlannerIntent] = []
+        try assisted {
+            let (window, host) = open(store, navigation, size: Self.wide) { planned.append($0) }
+            defer { window.close() }
+            try press("cabin.next", in: window)
+            try press("dock.plan", in: window)
+            try #require(element("cabin.prompt", in: host) != nil, "The Flight key asks about the suggestion")
+            let asked = plate(in: host)
+            #expect(asked.contains { $0.contains("Boards at the next shift") }, "\(asked)")
+            for size in [Self.smallest, Self.desktop, Self.smallest] {
+                resize(window, to: size)
+                #expect(plate(in: host) == asked, "The same question at \(size)")
+            }
+            press(.escape, in: window)
+            #expect(find("cabin.prompt", in: host) == nil)
+            expectBooking(in: host, "Escape closed onto the booking it covered")
+            #expect(label("cabin.planState", in: host) == "Suggested")
+            // The booking kept its shift: Review flight asks the same question.
+            try press("cabin.review", in: window)
+            #expect(plate(in: host) == asked)
+            press(.enter, in: window)
+            try #require(planned.count == 1)
+            #expect(planned[0].boardingTime != nil, "For the next shift it showed")
+            #expect(planned[0].cabin.map { BoardingDecision.title($0, to: store.catalog.portName(planned[0].destination ?? ceres)) }
+                        == asked.first)
+            #expect(store.state == before && store.voyageDraft == plan, "Answering only asked for a plan")
+        }
+    }
+
+    /// A screen such as Flight covering the desk is a trip away, not a
+    /// question: the desk comes back as a resize would have left it. A
+    /// question open when the cover arrives goes with it.
+    @Test func aCoveredDeskReturnsAsItWas() throws {
+        let store = try loaded()
+        let navigation = GameNavigation()
+        navigation.tab = .cabin
+        let cover = CabinDeskCover()
+        var planned: [PlannerIntent] = []
+        try assisted {
+            let (window, host) = open(store, navigation, size: Self.wide, cover: cover) { planned.append($0) }
+            defer { window.close() }
+            try #require(element("cabin.review", in: host) != nil)
+
+            // Covered on a wide desk, resized, uncovered: nothing was chosen.
+            cover.on = true
+            settle(window)
+            resize(window, to: Self.smallest)
+            cover.on = false
+            settle(window)
+            expectRoutes(in: host, "Back from another screen, the narrow desk shows the routes")
+
+            // Asked on a wide desk and narrowed, then covered: the question
+            // is withdrawn and the desk is not left on the booking.
+            resize(window, to: Self.wide)
+            try press("cabin.review", in: window)
+            try #require(element("cabin.prompt", in: host) != nil)
+            resize(window, to: Self.smallest)
+            #expect(find("cabin.prompt", in: host) != nil)
+            cover.on = true
+            settle(window)
+            cover.on = false
+            settle(window)
+            expectRoutes(in: host, "The routes, as a resize leaves them")
+            #expect(find("cabin.prompt", in: host) == nil, "The covered question went with the cover")
+            #expect(planned.isEmpty)
+        }
+    }
+
+    /// Choosing another route, or another tab, is the captain's own move:
+    /// the next question is for that route, and a question never outlives
+    /// its captain.
+    @Test func aNewRouteTabOrCaptainStartsAfresh() throws {
+        let store = try loaded()
+        let navigation = GameNavigation()
+        navigation.tab = .cabin
+        var planned: [PlannerIntent] = []
+        try assisted {
+            let (window, host) = open(store, navigation, size: Self.wide) { planned.append($0) }
+            defer { window.close() }
+            try press("cabin.route." + mars.rawValue, in: window)
+            try press("cabin.review", in: window)
+            try #require(plate(in: host).first?.hasSuffix("for Mars?") == true)
+            press(.escape, in: window)
+
+            try press("cabin.route." + vesta.rawValue, in: window)
+            try press("cabin.review", in: window)
+            let vestaQuestion = plate(in: host)
+            #expect(vestaQuestion.first?.hasSuffix("for Vesta?") == true, "\(vestaQuestion)")
+            resize(window, to: Self.smallest)
+            #expect(plate(in: host) == vestaQuestion)
+            press(.escape, in: window)
+            expectBooking(in: host, "Vesta's booking")
+
+            navigation.tab = .market
+            settle(window)
+            navigation.tab = .cabin
+            settle(window)
+            expectRoutes(in: host, "Back on Cabin, the narrow desk shows the routes")
+
+            // A question open when another captain takes the window goes with
+            // its captain. The viewport is keyed by its store, as the app keys
+            // each captain's window (SpaceTraderApp's ContentView `.id`).
+            try press("cabin.route." + mars.rawValue, in: window)
+            try press("cabin.review", in: window)
+            try #require(element("cabin.prompt", in: host) != nil)
+            let other = try career()
+            let fresh = GameNavigation()
+            fresh.tab = .cabin
+            host.rootView = root(other, fresh) { planned.append($0) }
+            settle(window)
+            expectRoutes(in: host, "The new captain's narrow desk shows the routes")
+            #expect(find("cabin.prompt", in: host) == nil, "No question carries over to the new captain")
+            #expect(planned.isEmpty)
+        }
+    }
+}

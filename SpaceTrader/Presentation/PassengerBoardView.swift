@@ -168,7 +168,16 @@ struct CabinSuggestionPrompt: ViewModifier {
 struct PassengerBoardView: View {
     let dock: Dock
     @Environment(\.consoleSound) private var console
+    /// False while anything holds the desk: a plate or workspace over it,
+    /// such as the boarding question from Review flight or the Flight key,
+    /// or a screen covering it.
+    @Environment(\.isEnabled) private var enabled
+    /// False while a screen such as Flight covers the desk.
+    @Environment(\.gameSurfaceActive) private var surface
     @State private var destination: StationID?
+    /// The top route a wide desk showed, with nothing chosen, when a plate
+    /// opened over it: kept on screen at any width until the plate closes.
+    @State private var held: StationID?
 
     /// Open on the route of the parties in the voyage plan, or the last
     /// group this window picked, so a trip to another tab loses nothing.
@@ -185,23 +194,29 @@ struct PassengerBoardView: View {
         let desk = dock.desk.passengers
         let routes = dock.desk.departures
         let chosen = routes.first { $0.id == destination }
-        let selected = chosen ?? routes.first
+        let kept = chosen == nil ? routes.first { $0.id == held } : nil
+        let selected = chosen ?? kept ?? routes.first
+        let compact = dock.compact
+        let showsDetail = !compact || chosen != nil || kept != nil
         GeometryReader { bounds in
             if let selected {
-                if dock.compact {
-                    if chosen == nil {
-                        routesList(routes, active: nil)
-                    } else {
-                        detail(selected, desk: desk)
+                // Both widths share one tree, so a resize moves the panes
+                // instead of rebuilding the booking: its parties, shift and
+                // any question it asked stay put.
+                let layout = compact ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+                layout {
+                    if !compact || !showsDetail {
+                        routesList(routes, active: compact ? nil : selected.id)
+                            .frame(width: compact ? nil : max(238, min(390, bounds.size.width * 0.319)))
                     }
-                } else {
-                    HStack(spacing: 0) {
-                        routesList(routes, active: selected.id)
-                            .frame(width: max(238, min(390, bounds.size.width * 0.319)))
+                    if !compact {
                         Rectangle().fill(PortPalette.seam).frame(width: 1)
+                    }
+                    if showsDetail {
                         detail(selected, desk: desk)
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 VStack(spacing: 14) {
                     Label("No departures", systemImage: "person.2.slash").font(.headline)
@@ -213,6 +228,19 @@ struct PassengerBoardView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .onChange(of: enabled) { _, enabled in
+            guard enabled else {
+                if chosen == nil, !compact, surface { held = selected?.id }
+                return
+            }
+            // The plate closes onto the booking it covered. A narrow desk now
+            // shows it as the open route, with its Back key; a wide desk goes
+            // on following the top route unless the ranking moved meanwhile.
+            if let kept, compact || kept.id != routes.first?.id { destination = kept.id }
+            held = nil
+        }
+        // A covered desk is left, not answered: it returns as it was before.
+        .onChange(of: surface) { if !surface { held = nil } }
     }
 
     private func routesList(_ routes: [PassengerDeparture], active: StationID?) -> some View {
@@ -281,6 +309,7 @@ struct PassengerBoardView: View {
     private func detail(_ route: PassengerDeparture, desk: PassengerDesk) -> some View {
         BookingPanel(dock: dock, desk: desk, route: route) {
             console()
+            held = nil
             destination = nil
         }
         .id(SelectionKey(destination: route.id, postedAt: route.offer.postedAt))
