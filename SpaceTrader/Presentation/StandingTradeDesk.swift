@@ -56,7 +56,7 @@ struct StandingStatus: View {
             ResourceGauge(value: summary.arrived, capacity: line.trips, color: PortPalette.good)
             AccountLine("Flights landed", "\(summary.arrived) / \(line.trips)")
                 .accessibilityIdentifier("standing.status.landed")
-            if let figures, figures.fromApproval {
+            if OrderFigures.standingUsesTotals(figures), let figures {
                 // Service is a line of its own and already out of net.
                 OrderTotalsPanel(figures: figures, running: true)
             } else {
@@ -170,7 +170,7 @@ struct StandingTradeDesk: View {
                 fields
                 DockRule()
                 preview
-                Text("Check fresh quotes at each stop. Skip story choices and private contracts. Authority ends after \(line.trips) flights or 50 game years, whichever comes first. Cancel anytime.").orderHint()
+                Text("Check fresh quotes at each stop. Skip story choices and private contracts. Authority ends after \(OrderTotalsText.count(line.trips, "flight")) or 50 game years, whichever comes first. Cancel anytime.").orderHint()
                 let ready = current.map { $0.quote != nil || $0.canWait } ?? false
                 Button(state.isPaused ? "Queue standing orders" : "Start standing orders") {
                     // Only terms forecast for today's decisions; the engine
@@ -218,7 +218,7 @@ struct StandingTradeDesk: View {
                     key: "standing.fuel") { line.fuelReserve = $0 }
         OrderNumber(title: "Minimum net", detail: "Per flight · cr", value: line.minimumNet,
                     bounds: 1...999_999, step: 25, key: "standing.profit") { line.minimumNet = $0 }
-        OrderNumber(title: "Days to wait", detail: "No eligible work", value: line.waitDays,
+        OrderNumber(title: "Days to wait", detail: "If no load qualifies", value: line.waitDays,
                     bounds: 0...StandingOrders.waitLimit, step: 6, key: "standing.wait") { line.waitDays = $0 }
     }
 

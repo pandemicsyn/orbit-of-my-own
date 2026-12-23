@@ -76,7 +76,7 @@ struct CancelOrdersRequest: Equatable {
         switch run.instruction {
         case .route(let legs): "Leg \(min(run.index + 1, legs.count)) of \(legs.count)"
         // A standing run's index counts the flights already landed.
-        case .standing(let line): "\(run.index) of \(line.trips) flights"
+        case .standing(let line): "\(run.index) of \(OrderTotalsText.count(line.trips, "flight"))"
         case .purchase: "Limit buy"
         }
     }
@@ -143,7 +143,7 @@ enum OrderDecisions {
                                     id: "orders.setAside.owed.\(destination.rawValue)"))
         }
         return GameDialog("Set the held route aside?", department: "Orders · Held for review",
-                          reading: legs.isEmpty ? nil : "\(min(run.index, legs.count)) of \(legs.count) legs flown",
+                          reading: legs.isEmpty ? nil : "\(min(run.index, legs.count)) of \(OrderTotalsText.count(legs.count, "leg")) flown",
                           message: "Nothing is flown, bought, signed or sold. The saved plan stays as it is, and signed freight aboard is still owed at its buyer.",
                           width: 600, identifier: "orders.setAside.dialog",
                           actions: [
@@ -263,9 +263,40 @@ struct OrderFigures: Equatable {
               orders.entries.first(where: { $0.kind != .price })?.id == closed else { return nil }
         return OrderFigures(totals: account.totals, fromApproval: account.fromApproval)
     }
+
+    /// Standing orders show the engine's totals only when they count from
+    /// approval. A line an update found running keeps its own summary,
+    /// which is whole; totals counted since the update never stand in.
+    static func standingUsesTotals(_ figures: OrderFigures?) -> Bool { figures?.fromApproval == true }
+}
+
+/// What the last order's figures are, by source, so a partial count is
+/// never presented as the whole run.
+enum LastOrderFigures: Equatable {
+    /// The engine's totals from approval.
+    case totals(OrderFigures)
+    /// Older orders: the log's report, which for a standing line is its
+    /// whole summary, net already after service.
+    case report(OrderReport, standing: StandingReport?)
+    /// Only what was counted since the update, labelled so.
+    case partial(OrderFigures)
+    case none
+
+    static func resolve(_ orders: CaptainOrders) -> LastOrderFigures {
+        let figures = OrderFigures.last(orders)
+        if let figures, figures.fromApproval { return .totals(figures) }
+        if let report = orders.lastReport {
+            let standing = orders.standing.flatMap { $0.end?.id == report.last.id ? $0 : nil }
+            return .report(report, standing: standing)
+        }
+        return figures.map(LastOrderFigures.partial) ?? .none
+    }
 }
 
 enum OrderTotalsText {
+    /// "1 flight", "36 flights".
+    static func count(_ value: Int, _ noun: String) -> String { "\(value) \(noun)\(value == 1 ? "" : "s")" }
+
     /// One line for a plate: the wallet change and, once a leg settled,
     /// the net after service.
     static func brief(_ totals: OrderTotals) -> String {

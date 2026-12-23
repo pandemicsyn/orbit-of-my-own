@@ -180,7 +180,7 @@ struct OrderDeskTests {
         #expect(dialog.actions.map(\.id) == ["orders.setAside.confirm"])
         #expect(dialog.actions.allSatisfy { $0.role == .destructive })
         #expect(dialog.cancel.id == "orders.setAside.keep" && dialog.cancel.title == "Keep it for review")
-        #expect(dialog.reading == "0 of 1 legs flown")
+        #expect(dialog.reading == "0 of 1 leg flown")
 
         #expect(store.send(.setAsideHeldRoute(held.run)).wasAccepted)
         #expect(!store.send(.setAsideHeldRoute(held.run)).wasAccepted, "A repeated press is refused")
@@ -230,6 +230,8 @@ struct OrderDeskTests {
         #expect(totals.net == totals.realizedNet - totals.service)
         #expect(totals.cashChange == totals.received - totals.spent - totals.service)
         #expect(OrderHeadline.title(try #require(orders.latest)) == "Standing orders complete")
+        #expect(LastOrderFigures.resolve(orders) == .totals(figures))
+        #expect(OrderFigures.standingUsesTotals(figures))
         for entry in orders.entries {
             guard let money = entry.money, let text = OrderTotalsText.money(money) else { continue }
             #expect(money.cash == entry.credits)
@@ -294,6 +296,41 @@ struct OrderDeskTests {
         #expect(!partial.fromApproval, "Labelled as counted since the update")
         #expect(legacy.state.orders.lastRun == nil)
         #expect(CancelOrdersRequest(legacy.state, legacy.catalog)?.soFar == nil)
+        if legacy.state.orders.active != nil {
+            // Running: the line's whole summary, never the partial count.
+            #expect(!OrderFigures.standingUsesTotals(OrderFigures.current(legacy.state.orders)))
+        }
+
+        // Fly the line out. Its last-order figures are the whole summary,
+        // net already after service, not the count since the update.
+        var steps = 0
+        while legacy.state.orders.active != nil {
+            if legacy.state.activeJourney != nil { try land(legacy) }
+            else { try #require(legacy.send(.advanceTime(to: try #require(legacy.state.schedule.nextBoundary))).wasAccepted) }
+            try resume(legacy)
+            steps += 1
+            try #require(steps < 50)
+        }
+        let summary = try #require(legacy.state.orders.standing)
+        let counted = try #require(OrderFigures.last(legacy.state.orders))
+        #expect(!counted.fromApproval && summary.arrived == 3)
+        guard case .report(let report, let standing) = LastOrderFigures.resolve(legacy.state.orders) else {
+            Issue.record("Expected the line's whole summary, got \(LastOrderFigures.resolve(legacy.state.orders))")
+            return
+        }
+        #expect(standing == summary)
+        #expect(report.net == summary.net && report.cashChange == summary.cashChange && report.legs == summary.arrived)
+        #expect(counted.totals.landings < summary.arrived, "The partial count covers fewer flights than the whole line")
+        #expect(counted.totals.cashChange != summary.cashChange || counted.totals.landings != summary.arrived)
+    }
+
+    /// Counts read in the singular for one flight or leg.
+    @Test func oneFlightReadsInTheSingular() throws {
+        #expect(OrderTotalsText.count(1, "flight") == "1 flight" && OrderTotalsText.count(36, "flight") == "36 flights")
+        let store = try career()
+        try clearHold(store)
+        try #require(store.send(.schedule(.standing(line(trips: 1)), ship: try ship(store))).wasAccepted)
+        #expect(CancelOrdersRequest(store.state, store.catalog)?.reading == "0 of 1 flight")
     }
 
     // MARK: Layout

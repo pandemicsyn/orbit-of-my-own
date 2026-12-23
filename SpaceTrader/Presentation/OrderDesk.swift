@@ -365,30 +365,34 @@ struct OrderDesk: View {
                             BerthSaleAction(aboard: arrival.aboard, open: openArrival ?? close)
                         }
                     }
-                    let report = state.orders.lastReport
                     // Counted from approval: the engine's totals, which
-                    // outlive the log. An older run falls back to what the
-                    // log and its summary still hold.
-                    if let figures = OrderFigures.last(state.orders), figures.fromApproval {
+                    // outlive the log. An older run shows its whole summary
+                    // or the log's report; only without either does a count
+                    // since the update appear, labelled as partial.
+                    switch LastOrderFigures.resolve(state.orders) {
+                    case .totals(let figures):
                         let totals = figures.totals
                         if totals.departures > 0 || totals.landings > 0 {
-                            AccountLine("Legs flown", "\(totals.landings)" + (report.map { " · " + GameTimeText.interval($0.duration) } ?? ""))
+                            let duration = state.orders.lastReport.map { " · " + GameTimeText.interval($0.duration) } ?? ""
+                            AccountLine("Legs flown", "\(totals.landings)" + duration)
                         }
                         OrderTotalsPanel(figures: figures)
-                    } else if let report {
+                    case .report(let report, let standing):
                         if let net = report.net {
                             AccountLine("Legs flown", "\(report.legs) · \(GameTimeText.interval(report.duration))")
-                            AccountLine("Realized net", net.netText, color: net.netColor)
+                            AccountLine(standing == nil ? "Realized net" : "Net after service", net.netText, color: net.netColor)
                         }
                         AccountLine("Cash change", report.cashChange.netText, color: report.cashChange.netColor)
-                        if let record = state.orders.standing, record.end?.id == last.id {
-                            AccountLine("Service included", record.serviceCost.credits)
-                            Text("Net includes authorized service and settled cargo. Unsold cargo stays in the hold.").orderHint()
+                        if let standing {
+                            AccountLine("Service included", standing.serviceCost.credits)
+                            Text("Whole run. Net already deducts authorized service and counts settled cargo. Unsold cargo stays in the hold.").orderHint()
                         } else if report.net != nil {
                             Text("Net deducts the cost of delivered goods and fuel burned. Cash counts payments and purchases.").orderHint()
                         }
-                    } else if let figures = OrderFigures.last(state.orders) {
+                    case .partial(let figures):
                         OrderTotalsPanel(figures: figures)
+                    case .none:
+                        EmptyView()
                     }
                     DockRule()
                 } else {
