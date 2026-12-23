@@ -29,6 +29,11 @@ struct CabinFlightPanel: View {
     private var scheduled: Bool { departure.map { $0 > store.state.currentTime } ?? false }
     private var active: TransferQuote? { preview?.quote ?? quotes.first { $0.burnProfile == burn } }
     private var planned: PlanLeg? { leg(preview?.quote.burnProfile ?? burn) }
+    /// The quoted landing at the party's port, else the burn's fuel-and-time
+    /// preview of the same route; never the dock clock.
+    private func landing(_ leg: PlanLeg?, _ quote: TransferQuote?) -> StopCopy.Landing? {
+        StopCopy.landing(leg, preview: quote, from: booking.origin, to: booking.destination)
+    }
 
     var body: some View {
         let planned = planned
@@ -46,31 +51,7 @@ struct CabinFlightPanel: View {
                         .portHint(preview == nil ? active.flatMap {
                             PortHint.reserve($0, fuel: store.state.player.boardedShip?.fuel ?? 0)
                         } : nil)
-                    if let arrival = planned?.arrival ?? active.map({ GameTime(elapsedSeconds: $0.arrivalElapsedSeconds) }) {
-                        let early = DeliveryMargin(arriving: arrival, by: booking.priorityBy)
-                        let timely = arrival <= booking.priorityBy
-                        VStack(spacing: 7) {
-                            if let planned, planned.net != nil {
-                                AccountLine("Fares on arrival", planned.fares.credits,
-                                            color: planned.fares > 0 ? PortPalette.good : PortPalette.warning)
-                            }
-                            AccountLine("Base fares", booking.fare.credits)
-                            AccountLine(timely ? "Connection bonus" : "Missed bonus",
-                                        timely ? booking.bonus.netText : "0 of " + booking.bonus.credits,
-                                        color: timely ? PortPalette.good : PortPalette.warning)
-                            AccountLine("Passenger bonus · " + GameTimeText.day(booking.priorityBy), early.label, color: early.color)
-                            if let planned, let net = planned.net {
-                                if let fuel = planned.fuelUsed { AccountLine("Fuel burned", "\(fuel) units") }
-                                if planned.fuelCost > 0 { AccountLine("Fuel bought before boarding", (-planned.fuelCost).credits) }
-                                ForEach(planned.through, id: \.offer.id) { delivery in
-                                    AccountLine("Signed freight · " + delivery.offer.lane.name, delivery.payment.credits, color: PortPalette.good)
-                                }
-                                DockRule()
-                                AccountLine("Leg net · \(planned.ratePerDay?.rateText ?? "")", net.netText, color: net.netColor)
-                            }
-                        }
-                        .accessibilityIdentifier("cabin.figures")
-                    }
+                    figures(planned)
                     CabinList(booking: booking)
                     if let ship = store.state.player.boardedShip, !ship.lots.isEmpty {
                         Text("Your own cargo stays aboard for sale at the destination.").font(.caption)
@@ -91,11 +72,10 @@ struct CabinFlightPanel: View {
             }
             DockRule()
             VStack(spacing: 8) {
-                if let active, active.withinTank {
-                    let landing = planned?.arrival ?? GameTime(elapsedSeconds: active.arrivalElapsedSeconds)
-                    let margin = DeliveryMargin(arriving: landing, by: booking.dueAt)
+                if landing(planned, active) != nil {
+                    let connection = StopCopy.passengerLines(booking, landing: landing(planned, active)).connection
                     VStack(spacing: 3) {
-                        AccountLine("Passenger connection · ETA " + GameTimeText.day(landing), margin.label, color: margin.color)
+                        AccountLine(connection.label, connection.value, color: connection.tone.color)
                         AccountLine("Passengers connect by", GameTimeText.deadline(booking.dueAt))
                     }.accessibilityIdentifier("cabin.margin")
                 }
@@ -115,6 +95,33 @@ struct CabinFlightPanel: View {
         }
         .background(PortPalette.instrument)
         .foregroundStyle(PortPalette.ink)
+    }
+
+    /// What the party pays and the bonus window, at the quoted landing or
+    /// a labelled preview; with neither, the terms alone. The bonus is
+    /// optional: missed reads missed, never late.
+    private func figures(_ planned: PlanLeg?) -> some View {
+        let at = landing(planned, active)
+        return VStack(spacing: 7) {
+            if let planned, planned.net != nil, at?.quoted == true {
+                AccountLine("Fares on arrival", planned.fares.credits,
+                            color: planned.fares > 0 ? PortPalette.good : PortPalette.warning)
+            }
+            AccountLine("Base fares", booking.fare.credits)
+            if let bonus = StopCopy.passengerLines(booking, landing: at).bonus {
+                AccountLine(bonus.label, bonus.value, color: bonus.tone.color)
+            }
+            if let planned, let net = planned.net {
+                if let fuel = planned.fuelUsed { AccountLine("Fuel burned", "\(fuel) units") }
+                if planned.fuelCost > 0 { AccountLine("Fuel bought before boarding", (-planned.fuelCost).credits) }
+                ForEach(planned.through, id: \.offer.id) { delivery in
+                    AccountLine("Signed freight · " + delivery.offer.lane.name, delivery.payment.credits, color: PortPalette.good)
+                }
+                DockRule()
+                AccountLine("Leg net · \(planned.ratePerDay?.rateText ?? "")", net.netText, color: net.netColor)
+            }
+        }
+        .accessibilityIdentifier("cabin.figures")
     }
 
     private var header: some View {
@@ -146,8 +153,7 @@ struct CabinFlightPanel: View {
                 let selected = quote.burnProfile == burn
                 // The plan with only this burn changed, as the engine quotes it.
                 let quoted = leg(quote.burnProfile)
-                let eta = quoted?.arrival ?? GameTime(elapsedSeconds: quote.arrivalElapsedSeconds)
-                let margin = DeliveryMargin(arriving: eta, by: booking.dueAt)
+                let connection = StopCopy.passengerLines(booking, landing: landing(quoted, quote)).connection
                 Button {
                     burn = quote.burnProfile
                 } label: {
@@ -159,7 +165,7 @@ struct CabinFlightPanel: View {
                         if let quoted, !quoted.flies {
                             Text("Can’t fly").foregroundStyle(PortPalette.warning)
                         } else if quote.withinTank {
-                            Text(margin.label).foregroundStyle(margin.color)
+                            Text(connection.value).foregroundStyle(connection.tone.color)
                         } else {
                             Text("Out of range").foregroundStyle(PortPalette.warning)
                         }

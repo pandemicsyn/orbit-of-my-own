@@ -2846,7 +2846,7 @@ extension VoyagePlanTests {
         #expect(tier == .early && lane.priorityBonus > 0, "the water lands after its priority cutoff, before its early one")
         #expect(delivery.payment == delivery.offer.payout(at: try #require(delivery.eta)))
         let windows = StopCopy.freightWindows(delivery)
-        #expect(windows.first == .init(label: "Freight due", margin: delivery.dueMargin, kind: .owed))
+        #expect(windows.first == .init(label: "Freight due", margin: delivery.dueMargin, kind: .owed, cutoff: delivery.offer.dueAt))
         switch tier {
         case .early:
             #expect(StopCopy.freightPays(delivery) == "pays \(delivery.payment.credits) · base \(lane.payment.credits) + early \(lane.earlyBonus.credits)")
@@ -2891,6 +2891,74 @@ extension VoyagePlanTests {
             #expect(windows.map(\.kind) == [.owed, .bonus], "\(windows)")
             #expect(!windows.contains { $0.label.hasPrefix("Freight early bonus") })
         }
+    }
+
+    /// The Cabin and Flight details beside the rail read Nell's bonus and
+    /// connection from the same windows: quoted, the bonus is missed, not
+    /// late. Unquoted they show only exact deadlines, never a margin from
+    /// the dock clock; a fuel-and-time preview of her own route gives a
+    /// labelled, conditional ETA, and a leg to another port gives none.
+    @Test func flightDetailsReadPassengersFromTheRailsWindows() throws {
+        let store = try career()
+        let (_, nell) = try gatePlan(store)
+        let draft = try #require(store.voyageDraft)
+        let leg = try #require(store.forecasts.firstLeg(of: draft.itinerary))
+        let quoted = try #require(StopCopy.landing(leg, preview: nil, from: ceres, to: mars))
+        #expect(quoted == .init(at: try #require(store.voyageReview()?.quote.stops.first?.arrival), quoted: true))
+        #expect(quoted.label == "ETA " + GameTimeText.day(quoted.at))
+
+        let lines = StopCopy.passengerLines(nell, landing: quoted)
+        let windows = StopCopy.passengerWindows(nell, at: quoted.at)
+        let bonus = try #require(lines.bonus)
+        #expect(bonus.label == "Early bonus \(nell.bonus.credits) · " + GameTimeText.day(nell.priorityBy))
+        #expect(bonus.value == StopCopy.reading(windows[1].margin, .bonus)?.text && bonus.value.hasPrefix("missed by "))
+        #expect(bonus.tone == .quiet && !bonus.value.contains("late"))
+        #expect(lines.connection == .init(label: "Passenger connection · " + quoted.label,
+                                          value: try #require(StopCopy.reading(windows[0].margin, .owed)).text, tone: .good))
+
+        // No quote: terms only, at their exact cutoffs.
+        #expect(StopCopy.landing(nil, preview: nil, from: ceres, to: mars) == nil)
+        #expect(StopCopy.landing(leg, preview: nil, from: ceres, to: vesta) == nil, "a leg to Mars never times a party for Vesta")
+        let unquoted = StopCopy.passengerLines(nell, landing: nil)
+        #expect(unquoted.bonus == .init(label: "Early bonus \(nell.bonus.credits)", value: "by " + GameTimeText.deadline(nell.priorityBy), tone: .plain))
+        #expect(unquoted.connection == .init(label: "Passenger connection", value: "by " + GameTimeText.deadline(nell.dueAt), tone: .plain))
+
+        // A fuel-and-time preview of her own route: conditional, and labelled so.
+        let routes = store.transferPlanner.routes(from: store.state, to: mars, catalog: store.catalog, windows: false)
+        var economy = try #require(routes.first { $0.burnProfile == .economy && $0.withinTank })
+        let preview = try #require(StopCopy.landing(nil, preview: economy, from: ceres, to: mars))
+        #expect(!preview.quoted && preview.at.elapsedSeconds == economy.arrivalElapsedSeconds)
+        #expect(StopCopy.passengerLines(nell, landing: preview).connection.label.hasPrefix("Passenger connection · preview ETA "))
+        #expect(StopCopy.passengerLines(nell, landing: preview).bonus?.label.hasSuffix(" · preview") == true)
+        #expect(StopCopy.landing(nil, preview: economy, from: ceres, to: vesta) == nil, "another route's preview")
+        economy.feasibility = .exceedsTankCapacity
+        #expect(StopCopy.landing(nil, preview: economy, from: ceres, to: mars) == nil, "out of range")
+
+        // On the bonus cutoff it pays; past the connection she is late.
+        let onCutoff = StopCopy.passengerLines(nell, landing: .init(at: nell.priorityBy, quoted: true))
+        #expect(onCutoff.bonus?.value == "At cutoff" && onCutoff.bonus?.tone == .cutoff)
+        let overdue = StopCopy.passengerLines(nell, landing: .init(at: GameTime(elapsedSeconds: nell.dueAt.elapsedSeconds + 3_600), quoted: true))
+        #expect(overdue.connection.tone == .late && overdue.connection.value.hasSuffix("late"))
+        #expect(overdue.bonus?.tone == .quiet, "a missed bonus stays quiet even when the connection is late")
+    }
+
+    /// The Flight job lines show each true bonus tier with its exact
+    /// cutoff: terms alone without a quoted landing, earned or missed with
+    /// one, and a single bonus where the cutoffs coincide.
+    @Test func flightJobBonusesAreTheRailsTiers() throws {
+        let store = try career()
+        let water = try coolant(store).offer
+        let terms = StopCopy.bonusWindows(water, eta: nil)
+        #expect(terms.map(\.cutoff) == [water.priorityBy, water.earlyBy] && terms.allSatisfy { $0.margin == nil })
+        #expect(terms.allSatisfy { StopCopy.reading($0.margin, $0.kind) == nil })
+        let missed = StopCopy.bonusWindows(water, eta: GameTime(elapsedSeconds: water.earlyBy.elapsedSeconds + 60))
+        #expect(missed.allSatisfy { StopCopy.reading($0.margin, $0.kind)?.tone == .quiet })
+        #expect(missed.allSatisfy { StopCopy.reading($0.margin, $0.kind)?.text.hasPrefix("missed by ") == true })
+        let overdue = StopCopy.freightWindows(water, eta: GameTime(elapsedSeconds: water.dueAt.elapsedSeconds + 60))
+        #expect(StopCopy.reading(overdue[0].margin, .owed)?.tone == .late, "only the owed due date reads late")
+        #expect(overdue.dropFirst().allSatisfy { StopCopy.reading($0.margin, $0.kind)?.tone == .quiet })
+        let shared = try #require(store.state.board.offers.first { $0.earlyBy == $0.priorityBy && $0.lane.earlyBonus > 0 })
+        #expect(StopCopy.bonusWindows(shared, eta: nil).count == 1)
     }
 
     /// Nell on the dot: the bonus still pays and the price says where the
@@ -2978,6 +3046,17 @@ extension VoyagePlanTests {
         }
         let limited = try career()
         let review2 = try limitedStop(limited)
+        do {
+            // The Flight job lines for the direct Vesta leg: quoted, then without a quote.
+            let draft = review2.draft
+            let leg = limited.forecasts.firstLeg(of: draft.itinerary)
+            for (name, quoted) in [("quoted", leg), ("unquoted", nil)] {
+                try snapshot(FlightCargoChoices(store: limited, draft: draft, ship: limited.state.player.boardedShip, destination: vesta,
+                                                offer: draft.first?.offer, goods: draft.goods, planLeg: quoted,
+                                                pick: { _, _ in }, removePurchase: { _ in }),
+                             width: 400, to: directory.appending(path: "flight-job-\(name)-400.png"))
+            }
+        }
         for width in [CGFloat(300), 400] {
             try snapshot(ItineraryStopCard(store: limited, review: review2, index: 0, open: .constant(review2.draft.stops[0].key),
                                            move: { _ in }, remove: {}),
@@ -2986,6 +3065,22 @@ extension VoyagePlanTests {
         try #require(limited.flyPlan(try authorize(limited, .fly)).wasAccepted)
         try snapshot(VoyagePlanPanel(store: limited, review: try #require(limited.voyageReview())), width: 400,
                      to: directory.appending(path: "limits-flying-400.png"))
+        if let nell = review.draft.first?.cabin {
+            let leg = store.forecasts.firstLeg(of: review.draft.itinerary)
+            try snapshot(FlightPartySummary(cabin: nell, planLeg: leg, withJob: true, now: store.state.currentTime), width: 400,
+                         to: directory.appending(path: "party-quoted-400.png"))
+            try snapshot(FlightPartySummary(cabin: nell, planLeg: nil, withJob: true, now: store.state.currentTime), width: 400,
+                         to: directory.appending(path: "party-unquoted-400.png"))
+            let quotes = store.transferPlanner.routes(from: store.state, to: mars, catalog: store.catalog, windows: false)
+            for (name, legs) in [("quoted", true), ("preview", false)] {
+                let draft = review.draft
+                try snapshot(CabinFlightPanel(store: store, booking: nell, departure: leg?.departure, quotes: quotes,
+                                              leg: { burn in legs ? store.forecasts.firstLeg(of: draft.itinerary) { $0.burn = burn } : nil },
+                                              burn: .constant(draft.first?.burn ?? .economy), preview: .constant(nil), review: nil, edit: {})
+                                .frame(height: 900),
+                             width: 400, to: directory.appending(path: "cabin-\(name)-400.png"))
+            }
+        }
         try snapshot(VoyagePlanPanel(store: store, review: review).environment(\._colorSchemeContrast, .increased), width: 400,
                      to: directory.appending(path: "plan-400-contrast.png"))
         let six = try career()
