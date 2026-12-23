@@ -232,7 +232,10 @@ public struct FreightDesk: Sendable {
         var arrivals: [SpotArrival: MarketState]? = [:]
         var limitsByFuel: [Int: [Int]] = [:]
         let propellant = catalog.stations[origin]?.services.propellantUnitPrice ?? 0
-        for flight in flights where spot {
+        // Spot loads buy propellant: only for a reserve and fuel aboard that
+        // fit the tank, so the sums below cannot overflow.
+        let tank = reserve <= ship.fuelCapacity && ship.fuel >= 0 && ship.fuel <= ship.fuelCapacity
+        for flight in flights where spot && tank {
             guard flight.fuelRequired <= ship.fuelCapacity - reserve else { continue }
             let units = max(0, flight.fuelRequired + reserve - ship.fuel)
             // At the same fuel purchase, the wallet and free hold are identical

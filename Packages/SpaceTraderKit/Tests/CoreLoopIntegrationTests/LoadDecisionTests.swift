@@ -454,53 +454,96 @@ struct LoadDecisionTests {
         #expect(unit > 0)
         let plans = desk.loads(.review(mixed: true))
         #expect(plans.contains { $0.isSpot } && plans.contains { $0.offer != nil })
+        func refused(_ plan: LoadPlan) -> LoadRejection { plan.affordable ? .fuelReserve : .unaffordable }
         for plan in plans {
             let required = plan.forecast.quote.fuelRequired
+            let most = ship.fuelCapacity - required
             // Negative reserves and prices, and reserves past the tank, are
             // refused without trapping, on every real quote.
             for reserve in [Int.min, Int.min + 1, -1, ship.fuelCapacity + 1, Int.max - 1, Int.max] {
                 #expect(plan.departureSpend(ship: ship, reserve: reserve, propellantPrice: unit) == nil)
                 for limit in [Int.min, 0, Int.max] {
                     let criteria = LoadCriteria(spendLimit: limit, fuelReserve: reserve)
-                    let reason = criteria.rejection(of: plan, ship: ship, propellantPrice: unit)
-                    #expect(reason == (plan.affordable ? .fuelReserve : .unaffordable))
+                    #expect(criteria.rejection(of: plan, ship: ship, propellantPrice: unit) == refused(plan))
+                }
+                // Without a spending limit the reserve is not checked, as documented.
+                #expect(LoadCriteria(fuelReserve: reserve).rejection(of: plan, ship: ship, propellantPrice: unit) == (plan.affordable ? nil : .unaffordable))
+            }
+            // A negative price, with or without a reserve the burn allows.
+            for reserve in Set([0, 1, max(0, most)]) where reserve <= ship.fuelCapacity {
+                for bad in [Int.min, Int.min + 1, -1] {
+                    #expect(plan.departureSpend(ship: ship, reserve: reserve, propellantPrice: bad) == nil)
+                    #expect(LoadCriteria(spendLimit: .max, fuelReserve: reserve)
+                        .rejection(of: plan, ship: ship, propellantPrice: bad) == refused(plan))
                 }
             }
-            for price in [Int.min, -1] {
-                #expect(plan.departureSpend(ship: ship, reserve: 0, propellantPrice: price) == nil)
-                let criteria = LoadCriteria(spendLimit: .max)
-                #expect(criteria.rejection(of: plan, ship: ship, propellantPrice: price) == (plan.affordable ? .fuelReserve : .unaffordable))
+            // Fuel aboard below empty or above the tank is refused, not summed.
+            for fuel in [Int.min, Int.min + 1, -1, ship.fuelCapacity + 1, Int.max] {
+                var odd = ship
+                odd.fuel = fuel
+                for reserve in [0, 1] {
+                    #expect(plan.departureSpend(ship: odd, reserve: reserve, propellantPrice: unit) == nil)
+                    #expect(LoadCriteria(spendLimit: .max, fuelReserve: reserve)
+                        .rejection(of: plan, ship: odd, propellantPrice: unit) == refused(plan))
+                }
             }
-            // Valid edges still price: no reserve at a free pump, and the
-            // whole tank kept when the burn needs nothing.
-            #expect(plan.departureSpend(ship: ship, reserve: 0, propellantPrice: 0) == (required <= ship.fuelCapacity ? Int128(plan.cost) : nil))
-            let full = plan.departureSpend(ship: ship, reserve: ship.fuelCapacity, propellantPrice: unit)
-            #expect((full != nil) == (required <= 0))
-            #expect(plan.departureSpend(ship: ship, reserve: 0, propellantPrice: Int.max) != nil || required > ship.fuelCapacity)
+            // Valid edges still price exactly: a free pump, the largest
+            // reserve the burn allows, and the dearest possible pump.
+            #expect(plan.departureSpend(ship: ship, reserve: 0, propellantPrice: 0) == (most >= 0 ? Int128(plan.cost) : nil))
+            if most >= 0 {
+                let units = Int128(max(0, required + most - ship.fuel))
+                #expect(plan.departureSpend(ship: ship, reserve: most, propellantPrice: .max)
+                    == Int128(plan.cost) + units * Int128(Int.max))
+                #expect(plan.departureSpend(ship: ship, reserve: most + 1, propellantPrice: unit) == nil)
+            }
         }
         // Scopes with an impossible reserve offer nothing, whichever work
         // they name; the internal generator refuses it the same way.
         let kinds: [LoadScope] = [.desk, .review(mixed: true), .review(mixed: false),
                                   LoadScope(jobs: .none, spot: true, cabins: .none)]
         for var scope in kinds {
-            for reserve in [Int.min, -1] {
+            scope.fuelReserve = 0
+            let zero = desk.loads(scope)
+            #expect(zero.contains { $0.isSpot && !$0.purchases.isEmpty })
+            for reserve in [Int.min, Int.min + 1, -1] {
                 scope.fuelReserve = reserve
                 #expect(desk.loads(scope).isEmpty)
             }
-            // A reserve past the tank leaves no spot load, but other work and
-            // sales of goods aboard are not held to it, as before.
-            scope.fuelReserve = Int.max
-            let huge = desk.loads(scope)
-            #expect(!huge.contains { $0.isSpot && !$0.purchases.isEmpty })
-            scope.fuelReserve = 0
-            #expect(huge.allSatisfy { plan in desk.loads(scope).contains(plan) })
+            // A reserve past the tank leaves no purchase to resell; jobs,
+            // parties and pairings are not held to it, as before.
+            for reserve in [ship.fuelCapacity + 1, Int.max] {
+                scope.fuelReserve = reserve
+                #expect(desk.loads(scope) == zero.filter { !$0.isSpot || $0.purchases.isEmpty })
+            }
         }
         for reserve in [Int.min, -1] {
             #expect(desk.singleLoads(using: desk.jobs, reserve: reserve).isEmpty)
             #expect(desk.singleLoads(using: [], cabins: false, includeSingleSeat: true, reserve: reserve).isEmpty)
         }
-        #expect(!desk.singleLoads(using: [], cabins: false, reserve: 0).isEmpty)
-        #expect(desk.singleLoads(using: [], cabins: false, reserve: 0) == desk.loads(LoadScope(jobs: .none, spot: true, cabins: .none)))
+        #expect(desk.singleLoads(using: [], cabins: false) == desk.loads(LoadScope(jobs: .none, spot: true, cabins: .none)))
+        // A generator over a ship whose fuel is impossible offers no spot
+        // load rather than trapping; its other work is unchanged.
+        for fuel in [Int.min, -1, ship.fuelCapacity + 1, Int.max] {
+            var odd = game.state
+            odd.player.ownedShips[game.ship]?.fuel = fuel
+            let oddDesk = FreightDesk(state: odd, catalog: game.catalog, planner: planner, windows: false)
+            for reserve in [0, 2] {
+                #expect(oddDesk.singleLoads(using: [], cabins: false, reserve: reserve).allSatisfy { $0.purchases.isEmpty })
+            }
+        }
+        // A catalog with a negative pump price prices no purchase against it
+        // and never traps. (The quote and forecast already refuse such a
+        // pump, so no spot load reaches the reserve check either way.)
+        var full = game.state
+        full.player.ownedShips[game.ship]?.fuel = ship.fuelCapacity
+        for bad in [Int.min, -5] {
+            var negative = game.catalog
+            negative.stations[ceres]?.services.propellantUnitPrice = bad
+            let badDesk = FreightDesk(state: full, catalog: negative, planner: planner, windows: false)
+            for reserve in [0, 1] {
+                #expect(badDesk.singleLoads(using: [], cabins: false, reserve: reserve).allSatisfy { $0.purchases.isEmpty })
+            }
+        }
         // Standing lines still refuse a negative reserve up front.
         let line = StandingOrders(home: ceres, maximumSpend: 1_000, cashReserve: 0, fuelReserve: -1)
         #expect(throws: CommandRejection.self) { try planner.standingDepartures(line, from: game.state, catalog: game.catalog) }

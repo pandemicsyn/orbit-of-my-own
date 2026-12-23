@@ -94,7 +94,8 @@ public enum LoadRejection: Equatable, Sendable {
     /// The work is not a kind the consumer approved.
     case workNotApproved
     /// The burn would use propellant the arrival reserve protects, no ship
-    /// is boarded to check it against, or the reserve or price is negative.
+    /// is boarded to check it against, or the reserve, price or fuel aboard
+    /// is impossible.
     case fuelReserve
     /// Goods and propellant bought here exceed the spending limit.
     case overBudget(spend: Int128)
@@ -183,11 +184,13 @@ public struct LoadCriteria: Equatable, Sendable {
 public extension LoadPlan {
     /// Goods plus the propellant bought at this dock so `reserve` units
     /// remain at arrival. Nil when the burn needs fuel the reserve protects,
-    /// or for a negative reserve or price, which no dock or line can have.
+    /// or for a negative reserve or price or a tank holding less than none
+    /// or more than it can, which no dock, line or ship can have.
     func departureSpend(ship: ShipState, reserve: Int, propellantPrice: Int) -> Int128? {
         // Refuse impossible inputs before any arithmetic: with the reserve
-        // inside the tank, nothing below can overflow.
-        guard reserve >= 0, propellantPrice >= 0, reserve <= ship.fuelCapacity else { return nil }
+        // and the fuel aboard inside the tank, nothing below can overflow.
+        guard reserve >= 0, propellantPrice >= 0, reserve <= ship.fuelCapacity,
+              ship.fuel >= 0, ship.fuel <= ship.fuelCapacity else { return nil }
         let required = forecast.quote.fuelRequired
         guard required <= ship.fuelCapacity - reserve else { return nil }
         let units = max(0, required + reserve - ship.fuel)
