@@ -23,8 +23,33 @@ Build a fortune, acquire every ship and keep a reason to take the next trip. Tra
 5. **Beta 18 · [Outer ports and gas carriers](SHIPS_AND_STARLINERS.md#haul-gas-between-titan-and-neptune).** Trade with Titan Stillwater and Neptune Far Sound from Callisto. Run a Narwhal or Leviathan on methane and helium, or carry film, bearings, chips and pumps for the same factories.
 6. **Beta 19 · [Radio and cabin voices](ArtSource/Audio/README.md#radio-and-cabin-voices).** Local departure and docking calls, en route traffic, announcements and passenger messages play offline.
 7. **Beta 20 · [First voyage and navigation](README.md#first-run).** Teach the first trade on a real contract, from checking the hold to reading the receipt. Keep navigation visible, explain controls on hover and let captains replay nine short lessons.
+8. **Beta 21 · [Saving for an epic ship](SHIP_PROGRESSION.md#buying-the-next-ship).** Keep small ships in reach and make the Massif and Leviathan long-term goals.
+9. **Beta 22 · Apple silicon Mac.** Adapt the station and flight displays to large windows and full screen.
+10. **Beta 23 · [Plan one voyage](#beta-23--plan-one-voyage).** Carry freight through a passenger stop, compare the return, repair an interrupted trip and follow changing demand.
 
 Use a signed Mac prerelease for each milestone. Verify existing careers across the upgrade, including pauses, scheduled trips and installed packs. Leave one captain in charge of every voyage.
+
+## Beta 24 · Trading and simulation architecture
+
+**December 23, 2026.** Keep the prices, routes, ship progression and permissions of beta 23. A captain who approved a line before the update should wake up to the same decisions. Fix misleading explanations where we can show the cause. Use this release to make future changes to those decisions measurable.
+
+1. **One way to evaluate a departure.** Give the Ledger, flight planner and Standing Orders a common way to find, price and rank work. Each asks for the options it can offer. Preserve the current priorities and tie breaks. A recommendation can include both a fare and freight. An existing standing order can still choose only the kinds and combinations of work the captain approved.
+2. **Explicit order states.** Separate waiting to depart, flying, waiting for a bid and stopping for review. Validate the transitions on approval, arrival, cancellation and restore. A stopped order cannot spend money. Reopening a save must never settle the same arrival twice.
+3. **Decisions the game can explain.** Keep structured reasons for waits, stops, forecasts and financial outcomes alongside the bounded log. Distinguish reaching a savings target from failing to find a return load. Show actual spend, payments, service and profit consistently through long absences.
+4. **Test the next leg.** Compare a small set of departures with the work they would leave at the next port. Use public information, bound the search and expose the comparison to developers. Keep the live captain on the existing ranking until the strategy pass.
+5. **Replay and performance checks.** Capture a disposable starting career, its content and a sequence of commands. Replay it offline, compare outcomes and report the first divergence. Measure planning and catch-up on an Apple silicon Mac. Keep expensive previews off the UI thread where measurements justify it. An obsolete result cannot commit a trade or replace a newer quote.
+6. **Voyage planning.** Separate editing, validation, projection and display in the largest files. A manual flight and an approved route continue to use the same launch and settlement rules.
+
+**Release checks.** Compare the [beta 23 economy trials](ECONOMY_PLAN.md#competing-for-public-freight), signed freight, mixed voyages and interrupted orders on identical starting saves. Check foreground play against one long absence, a pause and a reload. Verify cash, inventory, reservations, timing, order authority, receipts and progress. Exercise the Mac app, the menu bar and MCP. Explain any difference before shipping.
+
+## After beta 24
+
+- **Beta 25 · Smarter idle trading.** Let a captain explicitly approve combined loads, reusable strategies and repeating circuits. Weigh the return journey, explain missed opportunities overnight and limit the cost of repositioning. Protect cash, fuel, signed work and the ports on a fixed line.
+- **Beta 26 · Career and reputation.** Give manufacturers recurring commissions, regional fitting privileges and a memory of past work. Add customer stories and milestones for collectors.
+- **Beta 27 · Ship diversity.** Test paying work for the [express courier, heavy freighter and deep-range packet](SHIP_PROGRESSION.md#next-hulls). Compare large upgrades, including solar sails, by the flights needed to cover the price.
+- **Beta 28 · Regional navigation.** Try local connections around Jupiter and a remote supply depot. Evaluate [Ganymede, Titania and Triton](#possible-next-ports) against the trade and recovery checks below.
+
+[Hiring a captain](#deferred--first-hired-captain) stays deferred while the solo career develops.
 
 ## Beta 23 · Plan one voyage
 
@@ -174,7 +199,7 @@ The [scheduled trading tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationT
 
 **After the solo game is established.** Pay one person to reach a parked ship by Starliner, load once and fly one approved route. Account for wages, fare, location and reserved cargo. A missed connection or unavailable load should leave a clear request for instructions. Try repeat assignments after [this trial](CAPTAINS_AND_EVENTS.md#5-delivery-sequence-and-tests).
 
-**Throughout.** Compare time, cash at risk and net per day alongside the live berth. Let the authority deliver a short transmission at arrival. Put the history in the log. Give each port a recognizable sound and let the machinery reveal which industry is running. Keep essential choices readable on a phone and with audio off.
+**Throughout.** Compare time, cash at risk and net per day alongside the live berth. Let the authority deliver a short transmission at arrival. Put the history in the log. Give each port a recognizable sound and let the machinery reveal which industry is running. Keep essential choices readable in a small Mac window and with audio off.
 
 ## Growing the map
 
