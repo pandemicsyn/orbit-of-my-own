@@ -369,6 +369,16 @@ The [ownership tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/Shi
 4. Open **Jobs** during a strike and verify that new heavy orders pause. Check a breakthrough’s price chart before and after relaunch, including delayed markets and full warehouses.
 5. Run the [integration tests](Packages/SpaceTraderKit/Tests/CoreLoopIntegrationTests/WorldEventsTests.swift) for seeded rotations, cargo-driven convoys, regional repairs, large jumps, offline payment and restored state.
 
+## In-game decisions
+
+Use the [disposable Mac build](#isolated-native-tests) and the [Ceres departure](#voyage-checks). Try a 600 × 540 window, a 1,140 × 780 window and a large desktop. Check the sizes in points. Repeat a decision with Increase Contrast and Reduce Motion.
+
+1. At Cabin, review a passenger for a port before your delivery. Check the portrait, party size, bags, base fare and bonus. Try Tab, Shift-Tab, a click outside the panel and a shortcut for a covered desk. The dock should stay put. Press Esc and check the saved plan, wallet and hold. Reopen the request and compare each proposed itinerary with its actual stops.
+2. Open a second window for the same captain. Leave a price or quantity under review in the first window and change its terms in the second. Return to the first and try the old action. Check that it cannot spend money, remove cargo or change the route on different terms. Test a second press immediately after the first.
+3. In a disposable paid career, open the Wire library and review an ongoing agreement. Esc should return to the same page. Try Return on the spending and cancellation prompts. Confirm each explicitly, then check the prepayment and the refund for unused issues. Close one panel at a time. Reopen the game to check the balance.
+4. In the hangar, inspect a room, back out to the cutaway, then open Refit. Check that declining a change leaves the fitted ship and wallet alone. In Market, open a supply chain, change the selected good and return to its ticket. Opening a ticket should never trade.
+5. At arrival, switch quickly between **Keep all** and **Select all**. [Next loads](PERFORMANCE.md#what-changed) must settle on the latest choice. Sell once, return through Jobs and reload. Check that the offered sale is gone, signed work remains aboard and no preview has bought a load.
+
 ## Large Mac windows
 
 1. Start at Ceres with a Pipit. Resize the window from 1,140 × 780 to 1,920 × 1,080, 2,560 × 1,440 and 3,840 × 2,160. Use the window size in points for layout checks. Retina backing pixels can be double those values.
