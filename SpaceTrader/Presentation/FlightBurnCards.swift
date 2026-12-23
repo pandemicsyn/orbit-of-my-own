@@ -37,6 +37,7 @@ struct FlightBurnCards: View {
             HStack(spacing: 6) {
                 ForEach(plans, id: \.burnProfile) { option in card(option) }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -63,14 +64,17 @@ struct FlightBurnCards: View {
                         .accessibilityLabel("Delivery deadline")
                         .accessibilityValue(timing.openAtDeparture ? timing.margin.label : "Job closed")
                 }
-                if let quoted, let net = quoted.net, quoted.flies {
-                    Text(net.netText)
+                // The same reading as the Cabin and job cards: a plain net
+                // and rate only for scheduled pay, a sale only as an
+                // estimate, and none under the floor.
+                if let legNet = StopCopy.legNet(quoted) {
+                    let reading = legNet.card
+                    Text(reading.value)
                         .font(.system(.caption, design: .monospaced, weight: .bold))
-                        .foregroundStyle(net.netColor)
-                    // The net counts a sale below the captain's floor:
-                    // say so instead of a rate.
-                    Text(quoted.floorShort ? "Sale below floor" : quoted.ratePerDay?.rateText ?? "")
-                        .font(.caption2).foregroundStyle(quoted.floorShort ? PortPalette.warning : PortPalette.secondaryInk)
+                        .foregroundStyle(reading.tone.color)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                    Text(reading.label)
+                        .font(.caption2).foregroundStyle(legNet == .belowFloor ? PortPalette.warning : PortPalette.secondaryInk)
                         .lineLimit(1).minimumScaleFactor(0.75)
                 } else if quoted != nil {
                     Text("Can’t fly").font(.caption).foregroundStyle(PortPalette.warning)
@@ -79,8 +83,9 @@ struct FlightBurnCards: View {
                         .font(.caption).foregroundStyle(option.withinTank ? PortPalette.secondaryInk : PortPalette.warning)
                 }
             }
+            // Every card takes the tallest card's height, so the row stays even.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.vertical, 10)
-            .frame(maxWidth: .infinity)
             .background(selected ? PortPalette.selected : PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 7))
             .overlay { RoundedRectangle(cornerRadius: 7).stroke(selected ? PortPalette.brass : PortPalette.seam) }
             .contentShape(Rectangle())
@@ -89,6 +94,7 @@ struct FlightBurnCards: View {
         .disabled(disabled)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("flight.\(option.burnProfile.rawValue)")
-        .consoleHelp(quoted?.issue ?? (option.withinTank ? "Compare this burn on the saved plan. You stay docked." : "Even a full tank cannot cover this burn. Compare a slower burn or a later window."))
+        .consoleHelp(quoted?.issue ?? StopCopy.legNet(quoted)?.note.map { $0 + " Compare this burn on the saved plan. You stay docked." }
+            ?? (option.withinTank ? "Compare this burn on the saved plan. You stay docked." : "Even a full tank cannot cover this burn. Compare a slower burn or a later window."))
     }
 }

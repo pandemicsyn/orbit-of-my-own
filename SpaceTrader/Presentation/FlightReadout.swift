@@ -66,7 +66,10 @@ struct FlightReadout: View {
 }
 
 /// One leg of the saved plan as the engine quotes it: what it buys, what
-/// it is paid on arrival, what stays signed aboard, and its net.
+/// it is paid on arrival, what stays signed aboard, and its net. Arrival
+/// money reads through StopCopy's ArrivalMoney, built on the same LegNet
+/// the Cabin and job cards read: scheduled pay only on a leg that flies,
+/// a sale only as an estimate, and nothing from a sale below the floor.
 struct PlanLegDetails: View {
     let leg: PlanLeg
     let title: String
@@ -75,6 +78,7 @@ struct PlanLegDetails: View {
     let catalog: GameCatalog
 
     var body: some View {
+        let money = StopCopy.arrivalMoney(leg)
         InstrumentLabel(title, tone: PortPalette.keyLight)
         if leg.floorShort {
             FlightCaution("Today’s bids miss this stop’s sale floor. Flown by hand nothing is sold and the cargo stays aboard. Orders with a retry wait for better bids, then stop for your repair; without one they can’t be approved.")
@@ -90,30 +94,57 @@ struct PlanLegDetails: View {
         if let cap = leg.maximumSpend, cap > 0 {
             FlightDetailRow("Spend before leaving", "\(leg.spend.credits) of \(cap.credits)")
         }
-        let throughPaid = leg.through.reduce(0) { $0 + $1.payment }
-        let direct = leg.delivery - leg.fares - throughPaid
-        if direct > 0, let job = offer {
-            FlightDetailRow("Job · \(job.quantity) × \(catalog.good(job.commodity))", PaymentText.paid(direct, base: job.lane.payment))
+        if money.paysScheduled {
+            let throughPaid = leg.through.reduce(0) { $0 + $1.payment }
+            let direct = leg.delivery - leg.fares - throughPaid
+            if direct > 0, let job = offer {
+                FlightDetailRow("Job · \(job.quantity) × \(catalog.good(job.commodity))", PaymentText.paid(direct, base: job.lane.payment))
+            }
+            ForEach(leg.through, id: \.offer.id) { delivery in
+                FlightDetailRow("Signed freight · \(delivery.offer.lane.name)", PaymentText.paid(delivery.payment, base: delivery.offer.lane.payment))
+            }
+            if leg.fares > 0 { FlightDetailRow("Fares on arrival", leg.fares.credits) }
         }
-        ForEach(leg.through, id: \.offer.id) { delivery in
-            FlightDetailRow("Signed freight · \(delivery.offer.lane.name)", PaymentText.paid(delivery.payment, base: delivery.offer.lane.payment))
+        if let sale = money.sale {
+            FlightDetailRow(sale.label, sale.value, tone: sale.tone)
+                .accessibilityIdentifier("flight.leg.sale")
         }
-        if leg.fares > 0 { FlightDetailRow("Fares on arrival", leg.fares.credits) }
-        if leg.spot > 0 { FlightDetailRow("Spot sales on arrival", leg.spot.credits) }
         ForEach(leg.signedOnward.sorted { $0.key.rawValue < $1.key.rawValue }, id: \.key) { item, units in
             FlightDetailRow("Still signed aboard", "\(units) × \(catalog.good(item))")
         }
-        if let cash = leg.cash { FlightDetailRow("Cash on arrival", cash.credits) }
-        if let net = leg.net {
+        ForEach(money.wallet, id: \.label) { line in
+            FlightDetailRow(line.label, line.value, tone: line.tone)
+        }
+        if let net = money.net {
+            let line = net.line
             HStack(alignment: .firstTextBaseline) {
-                Text("Leg net").font(.callout.bold())
-                    .help("The engine’s quote for this leg: the same one approval checks. Cargo kept aboard stays at its cost.")
-                Spacer()
-                Text(net.netText).foregroundStyle(net.netColor).font(.system(.headline, design: .monospaced, weight: .bold))
-                if let rate = leg.ratePerDay {
-                    Text(rate.rateText).font(.caption.weight(.semibold)).foregroundStyle(PortPalette.secondaryInk)
+                // The title carries the estimate's qualifier: never truncated.
+                Text(net.title).font(.callout.bold()).fixedSize()
+                    .help(net.note ?? "The engine’s quote for this leg: the same one approval checks. Cargo kept aboard stays at its cost.")
+                Spacer(minLength: 6)
+                let value = Text(line.value).foregroundStyle(line.tone.color)
+                    .font(.system(.headline, design: .monospaced, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                let rate = net.rate.map {
+                    Text($0.rateText).font(.caption.weight(.semibold)).foregroundStyle(PortPalette.secondaryInk).lineLimit(1)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) { value; rate }
+                    VStack(alignment: .trailing, spacing: 1) { value; rate }
                 }
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("flight.leg.net")
+            // The floor's own caution above already says what a hand flight
+            // and orders do; a sale's estimate says it here.
+            if case .ifSold = net, let note = net.note {
+                Text(note).font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("flight.leg.note")
+            }
+        } else if money.unquoted {
+            Text(StopCopy.ArrivalMoney.unquotedNote).font(.caption).foregroundStyle(PortPalette.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("flight.leg.note")
         }
     }
 }
@@ -172,7 +203,8 @@ struct NextWindowComparison: View {
                 if waited.fuelCost != now.fuelCost {
                     FlightDetailRow("Fuel bought", "\(waited.fuelCost.credits) instead of \(now.fuelCost.credits)")
                 }
-                if now.delivery > waited.delivery {
+                // Only between two legs that fly: a held leg's pay isn't counted.
+                if now.flies, waited.flies, now.delivery > waited.delivery {
                     FlightCaution("Waiting is paid \((now.delivery - waited.delivery).credits) less on arrival.")
                 }
                 PlanLegDetails(leg: waited, title: "If the plan waits for this window", offer: offer, catalog: catalog)
@@ -224,10 +256,13 @@ private struct MercuryReturnNote: View {
 private struct FlightDetailRow: View {
     let label: String
     let value: String
+    /// The figure's tone: plain unless the figure is an estimate or short.
+    let tone: StopCopy.Tone
 
-    init(_ label: String, _ value: String) {
+    init(_ label: String, _ value: String, tone: StopCopy.Tone = .plain) {
         self.label = label
         self.value = value
+        self.tone = tone
     }
 
     var body: some View {
@@ -236,6 +271,7 @@ private struct FlightDetailRow: View {
             Spacer(minLength: 0)
             Text(value)
                 .font(.system(.callout, design: .monospaced, weight: .semibold))
+                .foregroundStyle(tone.color)
                 .multilineTextAlignment(.trailing)
         }
     }

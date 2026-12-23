@@ -577,7 +577,10 @@ struct PlanLeg: Equatable {
         spot = projection?.spotProceeds ?? 0
         net = projection?.net
         ratePerDay = projection.map(\.ratePerDay)
-        cash = stop.cash
+        // A strict stop flagged only on its sale floor still flies by hand,
+        // but the quote leaves its cash out: read the projection's own
+        // landed wallet, as for a stop that isn't flagged.
+        cash = stop.cash ?? (stop.onlySaleFloorFails ? projection?.arrival.player.credits : nil)
         fuelUsed = receipt?.journey.fuelCommitted
         arrivalFuel = receipt?.journey.projectedArrivalFuel
         signedOnward = stop.signedCargo
