@@ -52,6 +52,8 @@ Use a signed Mac prerelease for each milestone. Verify existing careers across t
 
 **Balance check.** All 42 economy reports agreed with beta 23 on gameplay outcomes, including 126 simulated careers and 116,577 paid flights. The new order records add detail to saves. The [replay guide](REPLAY.md) explains how to distinguish those additions from a change in play. The two-leg comparison remains a developer tool.
 
+**Replay and window checks.** Across 355 comparisons with beta 23, all 2,786 replay steps agreed on gameplay. The only changes were the additional order records. In the Mac game, 50 alerts displaced every entry from a 36-flight run without losing its totals. When Vesta’s bid fell below the minimum, Orders still linked to the spare cargo after a reload. Selling the last unit in Ledger removed that link and paid only for that unit. The [window checks](BUILDING.md#in-game-decisions) cover repeated Escape, resizing during a decision and a second window editing the same route.
+
 ## After beta 24
 
 - **Beta 25 · Smarter idle trading.** Let a captain explicitly approve combined loads, reusable strategies and repeating circuits. Weigh the return journey, explain missed opportunities overnight and limit the cost of repositioning. Protect cash, fuel, signed work and the ports on a fixed line.
