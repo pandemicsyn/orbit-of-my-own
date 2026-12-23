@@ -469,9 +469,10 @@ private final class OrdersDesk {
 /// Orders over the game, resized during a decision, as reported: seed 31,
 /// a Pipit at Ceres planning Mars then Vesta with the clock paused. A plate
 /// asked from inside a column survives the switch between side-by-side
-/// columns and one scrolling column, both ways, with the stop editor or
-/// held terms still behind it. Return never confirms; Escape closes only
-/// the plate and changes nothing; one confirmation acts once.
+/// columns and one scrolling column, both ways, with the route or the held
+/// terms still behind it, and an open stop editor stays open. Return never
+/// confirms; Escape closes only the plate and changes nothing; one
+/// confirmation acts once.
 @MainActor @Suite(.serialized)
 struct OrdersResizeTests {
     private static let reported = CGSize(width: 1_470, height: 940)
@@ -725,6 +726,16 @@ struct OrdersResizeTests {
         defer { window.close() }
         try #require(!elements("plan.stop.1.remove", in: host).isEmpty, "Orders opens on the route")
         #expect(Snapshot(store) == before, "Opening Orders changes nothing")
+
+        // An open stop editor stays open across the width, both ways.
+        try press("plan.stop.2.edit", in: window)
+        try #require(count("plan.stop.2.settings", in: host) == 1, "Vesta's settings are open")
+        for size in [Self.smallest, Self.reported] {
+            resize(window, to: size)
+            #expect(count("plan.stop.2.settings", in: host) == 1, "Still open at \(Int(size.width)) × \(Int(size.height))")
+        }
+        try press("plan.stop.2.edit", in: window)
+        #expect(count("plan.stop.2.settings", in: host) == 0 && Snapshot(store) == before, "Closed again, nothing changed")
 
         try press("plan.stop.1.remove", in: window)
         try #require(count("plan.confirm.plate", in: host) == 1, "The removal plate is open")

@@ -550,8 +550,9 @@ struct OrderColumns<Left: View, Right: View>: View {
                 .padding(EdgeInsets(top: top, leading: pad, bottom: bottom, trailing: pad))
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 // Laid out at its natural height either way: measured
-                // here, it sizes the column on the narrow desk.
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[index] = $0 }
+                // here, it sizes the column on the narrow desk. Rounded up,
+                // so a fraction of a point never leaves it a scroll range.
+                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { heights[index] = $0 }
                 // Only the column stops scrolling: a bounded box inside it,
                 // such as long approval terms, still scrolls as before.
                 .environment(\.isScrollEnabled, scrollEnabled)
