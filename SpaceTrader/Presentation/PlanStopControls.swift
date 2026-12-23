@@ -186,8 +186,9 @@ struct StopResponse: View {
 }
 
 /// Goods a stop buys at the port it leaves from: how many, and the most
-/// it may pay per unit. A ceiling set to the quote follows today's price;
-/// "Any price" leaves only the stop's spending cap. Each edit is saved.
+/// it may pay per unit, checked against the last unit bought at the
+/// projected departure. With no unit ceiling only the stop's spending cap
+/// applies. Each edit is saved.
 struct StopPurchases: View {
     let store: GameStore
     let review: VoyageReview
@@ -222,7 +223,9 @@ struct StopPurchases: View {
                         }
                         .toggleStyle(.console)
                         if !capped {
-                            Text("Any price · ≈\((price?.lastUnitPrice ?? 0).credits)/u now")
+                            // The quote's own last unit, or nothing when the plan can't price it.
+                            Text(price.map { "No unit ceiling · last unit ≈\($0.lastUnitPrice.credits) at departure" }
+                                 ?? "No unit ceiling · not priced")
                                 .font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk)
                                 .padding(.leading, 5)
                         } else {
