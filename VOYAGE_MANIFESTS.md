@@ -58,6 +58,8 @@ The Economy estimate of **+627 cr** covers the entire Mars–Vesta leg. Gauge Ho
 
 Accepting the suggestion edits the plan. You’re still docked. If you fly by hand, the six signed units pay automatically at Vesta. Keep the seventh and the receipt shows +652 cr, with its 92 cr cost still in the hold. Sell it for 67 cr and the receipt falls to +627 cr. If you approved the sale in **Orders**, the ship can make that sale for you within the limits you set.
 
+**What if the bid falls?** Suppose you set a 67 cr minimum for the seventh unit, with no retry. Vesta offers 59 cr when you arrive. Gauge House still pays the full 1,035 cr for the signed six. Orders stops with one water aboard. Open the arrival in **Ledger** to keep it or sell it yourself. The game leaves it unselected because selling now would lose 33 cr on that unit.
+
 ## Deciding what to sell
 
 At Vesta, imagine arriving with water and a spare machine. The warehouse will buy both. Your next job could need that same machine. Compare the jobs you can take with everything aboard, with only the water sold and with an empty hold. The highest bid today can leave less money after the return trip.
