@@ -111,7 +111,9 @@ struct CabinFlightPanel: View {
             if let bonus = StopCopy.passengerLines(booking, landing: at).bonus {
                 AccountLine(bonus.label, bonus.value, color: bonus.tone.color)
             }
-            if let planned, let net = planned.net {
+            // The leg's own money only when it flies as quoted; a flagged or
+            // held leg's projection includes pay its terms void.
+            if let planned, planned.flies, let net = planned.net {
                 if let fuel = planned.fuelUsed { AccountLine("Fuel burned", "\(fuel) units") }
                 if planned.fuelCost > 0 { AccountLine("Fuel bought before boarding", (-planned.fuelCost).credits) }
                 ForEach(planned.through, id: \.offer.id) { delivery in

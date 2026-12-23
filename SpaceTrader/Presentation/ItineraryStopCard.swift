@@ -339,7 +339,7 @@ struct ItineraryStopCard: View {
     /// With the party's own line above it, its base fare is already shown.
     @ViewBuilder private func disembark(_ cabin: CabinReservation, under line: Bool = false) -> some View {
         // Never shown leaving on a departure the party can't board.
-        if let arrival = quote?.arrival, quote?.departure.map({ StopCopy.boards(cabin, at: $0) }) ?? true {
+        if let arrival = quote?.arrival, quote?.departure.map({ StopCopy.boards(cabin, at: $0) }) == true {
             VStack(alignment: .leading, spacing: 2) {
                 ManifestHeadline {
                     Label("Leaves the ship here", systemImage: "figure.walk.departure")
@@ -1116,11 +1116,13 @@ enum StopCopy {
         cabin.postedAt <= departure && departure <= cabin.closesAt && cabin.parties.allSatisfy { $0.canBoard(at: departure) }
     }
 
-    /// The engine projected this stop's landing and its own terms don't
-    /// void it; a sale floor alone doesn't, since by hand nothing is sold.
+    /// The engine projected this stop's landing and the leg flies as
+    /// quoted, the same rule as PlanLeg.flies: a sale floor alone doesn't
+    /// ground it, since by hand nothing is sold; a flag or a hold on
+    /// limits does.
     static func priced(_ stop: ItineraryQuote.Stop?) -> Bool {
         guard let stop, stop.projection != nil else { return false }
-        return stop.issue == nil || stop.onlySaleFloorFails
+        return stop.onlySaleFloorFails || (stop.issue == nil && !stop.waitsOnLimits)
     }
 
     static func landing(_ leg: PlanLeg?, preview: TransferQuote?, from origin: StationID, to port: StationID,
@@ -1137,10 +1139,10 @@ enum StopCopy {
     }
 
     /// Fares the engine priced for this party's landing: only a quoted leg
-    /// to their own port with its projection. A flagged stop keeps its
-    /// planned landing but prices nothing, so it shows none.
+    /// to their own port that flies as quoted. A flagged or held stop keeps
+    /// its planned landing but is paid nothing as authored, so it shows none.
     static func quotedFares(_ leg: PlanLeg?, landing: Landing?) -> Int? {
-        guard let leg, landing?.quoted == true, leg.net != nil, leg.issue == nil || leg.floorShort else { return nil }
+        guard let leg, landing?.quoted == true, leg.flies else { return nil }
         return leg.fares
     }
 
