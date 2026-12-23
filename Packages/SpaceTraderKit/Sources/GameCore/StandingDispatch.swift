@@ -111,7 +111,9 @@ extension CoreLoopCommandHandler {
         let end = run.issued.addingDays(TradeInstruction.maximumRouteDays)
         var trial = state
         let flight: ActiveJourney, candidate: StandingQuote, service: Int, spent: Int
-        // Only the quote and dispatch are tried here; see `launch`.
+        // Only the quote, dispatch and the run's accounting are tried here,
+        // each refusal waiting or stopping as beta 23 did; the lifecycle
+        // transition is outside, so a broken invariant fails the command.
         do {
             let quote = try planner.nextStandingLoad(terms, from: state, catalog: catalog)
             let repair = try trial.serviceForDeparture(terms, ship: run.ship, catalog: catalog)

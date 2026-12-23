@@ -261,20 +261,21 @@ extension CoreLoopCommandHandler {
             let later = run.index + 1 < legs.count
             let message = "\(label) · \(port).\(guest) \(issue.message) Spare cargo kept aboard."
                 + (later ? " Later legs held for review." : " Sell it at the berth, or keep it.")
+            // This leg has landed and settled. Keep only the unflown legs,
+            // without authority, so the captain can requote and approve them.
+            // Built before anything is written, so a refusal changes nothing.
+            var held: OrderRun?
+            if later {
+                var remaining = run
+                try remaining.advance()
+                held = remaining.heldForReview(message, at: state.currentTime, afterLanding: receipt.journey.id)
+                if held == nil { throw CommandRejection(.invalidState, "The later legs cannot be held for review.") }
+            }
             state.orders.stop(at: state.currentTime, message, credits: paid, realizedNet: receipt.realizedNet)
             if !later, let entry = state.orders.latest?.id {
                 state.orders.unsoldArrival = UnsoldArrival(journey: receipt.journey.id, entry: entry)
             }
-            // This leg has landed and settled. Keep only the unflown legs,
-            // without authority, so the captain can requote and approve them.
-            if later {
-                var remaining = run
-                try remaining.advance()
-                guard let held = remaining.heldForReview(message, at: state.currentTime, afterLanding: receipt.journey.id) else {
-                    throw CommandRejection(.invalidState, "The later legs cannot be held for review.")
-                }
-                state.orders.revision = held
-            }
+            if let held { state.orders.revision = held }
             return
         }
         let revenue = paid + (arrival.player.credits - state.player.credits)

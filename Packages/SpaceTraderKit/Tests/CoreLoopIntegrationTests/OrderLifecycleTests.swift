@@ -601,7 +601,13 @@ struct OrderLifecycleTests {
         #expect(throws: CommandRejection.self) {
             _ = try lifecycleEngine.advanceSimulation(to: forced.currentTime.addingDays(1), in: &advanced, catalog: buy.catalog)
         }
-        #expect(advanced.player == forced.player && advanced.orders.entries == forced.orders.entries)
+        #expect(advanced == forced)
+        // Control: the same buy, running, fills on that market at once.
+        var fresh = buy
+        fresh.state.orders.revision = nil
+        try fresh.send(.schedule(fresh.buy(unit: 1, spend: 10, days: 1), ship: fresh.ship))
+        try fresh.send(.setPaused(false))
+        #expect(fresh.state.orders.latest?.kind == .filled && fresh.state.player.credits < buy.state.player.credits)
 
         // A running order only acts as itself: another run is refused.
         var game = try OrderTestRun()
@@ -644,9 +650,10 @@ struct OrderLifecycleTests {
         state.currentTime = leg.departure.addingDays(1)
         let due = state
         var attempt = due
-        #expect(throws: CommandRejection.self) {
+        let refusal = #expect(throws: CommandRejection.self) {
             try lifecycleEngine.processOrder(mismatched, after: nil, in: &attempt, catalog: game.catalog)
         }
+        #expect(refusal?.message == "These orders cannot depart from where they stand.", "Refused at the launch transition")
         #expect(attempt == due, "No departure, stop, revision or log entry")
         #expect(attempt.orders.latest == game.state.orders.latest)
     }
