@@ -76,7 +76,7 @@ struct FlightCargoChoices: View {
                         AccountLine("Already aboard", "\(held) × \(store.catalog.good(limit.item))")
                     }
                     if let price = planLeg?.purchases.first(where: { $0.item == limit.item }) {
-                        AccountLine("Quoted now", "\(price.quantity) for \(price.total.credits)")
+                        AccountLine("Est. total at departure", "\(price.quantity) for \(price.total.credits)")
                     }
                 }
             }.padding(12).background(PortPalette.deepSteel, in: RoundedRectangle(cornerRadius: 8))

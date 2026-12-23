@@ -40,7 +40,7 @@ struct StopSale: View {
                      selection: Binding(get: { mode }, set: { choose($0) }),
                      key: { "\(id).sale.\(StopSaleModel.key($0))" }) { StopSaleModel.title($0) }
                 .accessibilityIdentifier("\(id).sale")
-                .consoleHelp("Keep all sells nothing here. Sell chosen offers only the quantities you set. Sell all free offers every unit no job needs, as quoted now. Signed freight is never sold.")
+                .consoleHelp("Keep all sells nothing here. Sell chosen offers only the quantities you set. Sell all free offers every unit still free at arrival, after any delivery. Signed freight is never sold. Approved orders sell only if bids at arrival meet the floor. Flown by hand, nothing sells unless you sell it.")
             if case .sellUnits(let units) = stop.disposition {
                 ForEach(goods, id: \.item) { good in
                     let chosen = units[good.item]
