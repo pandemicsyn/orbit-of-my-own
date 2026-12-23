@@ -269,20 +269,16 @@ struct TransferPlannerView: View {
                 station.flatMap { quote($0.id, profile) }
             }
             let plan = preview?.quote ?? quotes.first { $0.burnProfile == burnProfile }
-            Group {
-                if wide {
-                    HStack(spacing: 0) {
-                        chart(plan, origin: origin, station: station)
-                        controls(station: station, plans: quotes, selected: plan, compact: proxy.size.height < 535)
-                            .frame(width: min(455, max(334, proxy.size.width * 0.40)))
-                    }
-                } else {
-                    VStack(spacing: 0) {
-                        chart(plan, origin: origin, station: station)
-                            .frame(height: min(proxy.size.height * 0.385, 365))
-                        controls(station: station, plans: quotes, selected: plan, compact: true)
-                    }
-                }
+            // One chart and one set of controls on either side of the
+            // threshold: only their arrangement and frames change, so a
+            // question open on the plan, the map and the scroll position
+            // survive a resize.
+            let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            layout {
+                chart(plan, origin: origin, station: station)
+                    .frame(height: wide ? nil : min(proxy.size.height * 0.385, 365))
+                controls(station: station, plans: quotes, selected: plan, compact: !wide || proxy.size.height < 535)
+                    .frame(width: wide ? min(455, max(334, proxy.size.width * 0.40)) : nil)
             }
         }
         .gameDialog(item: $addBack) { held in

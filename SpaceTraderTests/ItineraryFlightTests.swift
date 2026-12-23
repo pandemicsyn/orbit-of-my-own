@@ -1891,3 +1891,328 @@ struct CabinResizeTests {
         }
     }
 }
+
+// MARK: - Flight's plan questions while the window resizes
+
+/// The reported case: seed 31, a paused Pipit at Ceres with Nell Ward for
+/// Mars and Quiet Works' water job for Vesta, signed only at departure.
+/// Flight's Clear asks first. Dragging the window across the 820-point
+/// threshold, from 1,470 × 940 to the smallest 600 × 540, a 1,950 × 1,100
+/// desktop and back to 1,140 × 780, keeps that one question on the plate,
+/// and the chart and controls beneath it, until the captain answers.
+/// Nothing answers for the captain. A signed lot's release, asked at the
+/// Mars layover, stays the same way.
+@MainActor @Suite(.serialized)
+struct FlightResizeTests {
+    private static let opened = CGSize(width: 1_470, height: 940)
+    private static let smallest = CGSize(width: 600, height: 540)
+    private static let desktop = CGSize(width: 1_950, height: 1_100)
+    private static let regular = CGSize(width: 1_140, height: 780)
+    private static let sizes = [smallest, desktop, regular]
+
+    /// A window AppKit doesn't shrink to the test Mac's screen.
+    private final class FreeWindow: NSWindow {
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    }
+
+    /// Flight as the game window lays it out: the automatic interface
+    /// scale with the dialog host inside it.
+    private struct Viewport: View {
+        let store: GameStore
+        let navigation: GameNavigation
+
+        var body: some View {
+            GeometryReader { window in
+                let factor = InterfaceScale.automatic.factor(in: window.size)
+                TransferPlannerView(store: store, navigation: navigation, returnTo: "Jobs") {}
+                    .gameDialogHost()
+                    .frame(width: window.size.width / factor, height: window.size.height / factor)
+                    .scaleEffect(factor)
+                    .frame(width: window.size.width, height: window.size.height)
+            }
+            .environment(\.colorScheme, .dark)
+        }
+    }
+
+    private func career(_ repository: SavedCareer) throws -> GameStore {
+        var scenario = GameContent.newCareer
+        scenario.initialState.worldSeed = 31
+        let store = GameStore(scenario: scenario, repository: repository, clock: StillClock(),
+                              gameSecondsPerRealSecond: 0, uptime: { 1_000 })
+        if store.needsLicense {
+            var license = try #require(store.catalog.registry?.draft())
+            license.origin = .ownName
+            try #require(store.send(.signLicense(license)).wasAccepted)
+        }
+        return store
+    }
+
+    private func pause(_ store: GameStore) throws {
+        if !store.state.isPaused { try #require(store.send(.setPaused(true)).wasAccepted) }
+    }
+
+    /// Jobs → Quiet Works' water for Vesta, four more water bought, then
+    /// Nell Ward for Mars stopping there first. Nothing is signed yet.
+    private func gatePlan(_ repository: SavedCareer) throws -> GameStore {
+        let store = try career(repository)
+        let ship = try #require(store.state.player.activeShip)
+        let job = try #require(store.forecasts.jobs.first { $0.offer.id.hasPrefix("board:quiet.coolant") })
+        #expect(store.proposeVoyage(PlannerIntent(try #require(job.best))) == nil)
+        try #require(store.send(.buy(commodity: water, quantity: 4, station: ceres, ship: ship)).wasAccepted)
+        let gate = try #require(store.state.passengerOffers(catalog: store.catalog).first { $0.id == mars })
+        let nell = try #require(gate.parties.first { $0.lead.name == "Nell Ward" })
+        var request = PlannerIntent(destination: mars)
+        request.cabin = try #require(gate.reserving([nell.id]))
+        let choice = try #require(store.proposeVoyage(request))
+        #expect(store.resolveVoyage(choice, .stopFirst) == .done)
+        try #require(store.voyageDraft?.ports == [mars, vesta])
+        try #require(store.state.consignments.isEmpty, "The water job signs at departure")
+        try pause(store)
+        return store
+    }
+
+    // MARK: Window, keys and the accessibility tree
+
+    private func open(_ store: GameStore, size: CGSize) -> (NSWindow, NSView) {
+        let navigation = GameNavigation()
+        navigation.reconcile(NavigationContext(store))
+        let host = NSHostingView(rootView: Viewport(store: store, navigation: navigation))
+        let window = FreeWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .resizable],
+                                backing: .buffered, defer: false)
+        // No open or close animation: while the screen is locked each one stalls and strands a thread.
+        window.animationBehavior = .none
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        window.makeKey()
+        resize(window, to: size)
+        return (window, host)
+    }
+
+    private func settle(_ window: NSWindow) {
+        for _ in 0..<6 {
+            window.contentView?.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+        }
+    }
+
+    private func resize(_ window: NSWindow, to size: CGSize) {
+        window.setContentSize(size)
+        settle(window)
+        #expect(window.contentView?.bounds.size == size)
+    }
+
+    /// Builds SwiftUI's accessibility tree, as an assistive client does,
+    /// for the length of `body`.
+    private func assisted(_ body: () throws -> Void) rethrows {
+        let enhanced = "AXEnhancedUserInterface" as NSString
+        let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?
+            .takeUnretainedValue() ?? NSNumber(false)
+        let assign = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        NSApp.perform(assign, with: NSNumber(true), with: enhanced)
+        defer { NSApp.perform(assign, with: previous, with: enhanced) }
+        try body()
+    }
+
+    private func read(_ element: NSObject, _ getter: String) -> Any? {
+        element.responds(to: NSSelectorFromString(getter)) ? element.value(forKey: getter) : nil
+    }
+
+    private func all(in node: NSObject, where match: (NSObject) -> Bool) -> [NSObject] {
+        let children = ((read(node, "accessibilityChildren") as? [Any]) ?? []).compactMap { $0 as? NSObject }
+        return (match(node) ? [node] : []) + children.flatMap { all(in: $0, where: match) }
+    }
+
+    private func all(_ id: String, in host: NSView) -> [NSObject] {
+        all(in: host) { read($0, "accessibilityIdentifier") as? String == id }
+    }
+
+    private func find(_ id: String, in host: NSView) -> NSObject? { all(id, in: host).first }
+
+    /// Waits up to two seconds for SwiftUI to build the element.
+    private func element(_ id: String, in host: NSView) -> NSObject? {
+        var found = find(id, in: host)
+        for _ in 0..<20 where found == nil {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            found = find(id, in: host)
+        }
+        return found
+    }
+
+    /// Every word on the open plate, title first. Its keys may wrap to
+    /// another row on a narrower plate, so the rest are sorted.
+    private func plate(_ id: String, in host: NSView) -> [String] {
+        guard let plate = element(id, in: host) else { return [] }
+        let said = all(in: plate) { _ in true }.compactMap { node in
+            [read(node, "accessibilityLabel"), read(node, "accessibilityValue")]
+                .compactMap { $0 as? String }.first { !$0.isEmpty }
+        }
+        return Array(said.prefix(1)) + said.dropFirst().sorted()
+    }
+
+    private func press(_ id: String, in window: NSWindow) throws {
+        let host = try #require(window.contentView)
+        let target = try #require(element(id, in: host), "No \(id) on screen")
+        let selector = NSSelectorFromString("accessibilityPerformPress")
+        try #require(target.responds(to: selector))
+        typealias Action = @convention(c) (AnyObject, ObjectiveC.Selector) -> Bool
+        _ = unsafeBitCast(target.method(for: selector), to: Action.self)(target, selector)
+        settle(window)
+    }
+
+    private func escape(in window: NSWindow) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                                               timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+                                               charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)
+            else { continue }
+            NSApp.postEvent(event, atStart: true)
+            let now = NSApp.nextEvent(matching: NSEvent.EventTypeMask(type: type), until: Date(),
+                                      inMode: .default, dequeue: true) ?? event
+            if type == .keyUp || !window.performKeyEquivalent(with: now) { window.sendEvent(now) }
+        }
+        settle(window)
+    }
+
+    /// One chart and one set of controls on screen, and no question open:
+    /// the controls (`panel`) beside the chart's Back key on a wide deck,
+    /// beneath it on a narrow one.
+    private func expectDeck(in host: NSView, wide: Bool, panel: String = "plan.route", _ note: Comment,
+                            sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(find("plan.confirm.plate", in: host) == nil && find("flight.release.plate", in: host) == nil,
+                note, sourceLocation: sourceLocation)
+        let backs = all("flight.back", in: host), panels = all(panel, in: host)
+        #expect(backs.count == 1 && panels.count == 1, note, sourceLocation: sourceLocation)
+        guard let back = backs.first.flatMap({ read($0, "accessibilityFrame") as? CGRect }),
+              let controls = panels.first.flatMap({ read($0, "accessibilityFrame") as? CGRect }) else { return }
+        // Screen coordinates: y grows upward.
+        if wide {
+            #expect(controls.minX >= back.maxX, "Beside the chart: \(note)", sourceLocation: sourceLocation)
+        } else {
+            #expect(controls.maxY <= back.minY, "Beneath the chart: \(note)", sourceLocation: sourceLocation)
+        }
+    }
+
+    // MARK: Clear
+
+    /// Clear asks at 1,470 × 940. The same one question, with the work it
+    /// names, stays through 600 → 1,950 → 1,140. Escape keeps the plan and
+    /// the save; asked again on the smallest window and widened, Clear plan
+    /// clears exactly the plan it showed.
+    @Test func clearsQuestionStaysThroughEveryResize() throws {
+        let repository = SavedCareer()
+        let store = try gatePlan(repository)
+        let plan = store.voyageDraft
+        let before = store.state
+        let saved = repository.saved
+        try assisted {
+            let (window, host) = open(store, size: Self.opened)
+            defer { window.close() }
+            expectDeck(in: host, wide: true, "Flight at 1,470 × 940")
+            try press("plan.clear", in: window)
+            try #require(element("plan.confirm.plate", in: host) != nil, "Clear asks first")
+            let asked = plate("plan.confirm.plate", in: host)
+            #expect(asked.first == "Clear the whole plan?")
+
+            for size in Self.sizes {
+                resize(window, to: size)
+                #expect(all("plan.confirm.plate", in: host).count == 1, "One question at \(size)")
+                #expect(all("plan.confirm", in: host).count == 1, "One Clear plan key at \(size)")
+                #expect(plate("plan.confirm.plate", in: host) == asked, "The same question at \(size)")
+            }
+            #expect(store.state == before && store.voyageDraft == plan && repository.saved == saved, "Resizing answers nothing")
+
+            escape(in: window)
+            #expect(find("plan.confirm.plate", in: host) == nil && find("plan.confirm", in: host) == nil, "Escape closed the plate")
+            expectDeck(in: host, wide: true, "Onto the same Flight deck")
+            #expect(store.state == before && store.voyageDraft == plan && repository.saved == saved, "Escape kept the plan and the save")
+
+            // Asked on the smallest window, answered on a wide one.
+            resize(window, to: Self.smallest)
+            expectDeck(in: host, wide: false, "The narrow deck")
+            try press("plan.clear", in: window)
+            #expect(plate("plan.confirm.plate", in: host) == asked, "The same question on the narrow deck")
+            resize(window, to: Self.regular)
+            try press("plan.confirm.cancel", in: window)
+            #expect(find("plan.confirm.plate", in: host) == nil)
+            #expect(store.state == before && store.voyageDraft == plan && repository.saved == saved, "Keep the plan kept it")
+
+            try press("plan.clear", in: window)
+            resize(window, to: Self.smallest)
+            resize(window, to: Self.desktop)
+            #expect(plate("plan.confirm.plate", in: host) == asked)
+            try press("plan.confirm", in: window)
+            #expect(find("plan.confirm.plate", in: host) == nil && find("plan.confirm", in: host) == nil, "No key left to press again")
+            #expect(store.voyageDraft == nil, "Clear plan cleared the plan it showed")
+            #expect(store.state.consignments.isEmpty && store.state.player.boardedShip?.cargo == before.player.boardedShip?.cargo,
+                    "Cargo aboard stays aboard; nothing was signed")
+            #expect(repository.saved != saved, "The cleared plan was saved")
+        }
+    }
+
+    // MARK: Signed freight
+
+    /// At the Mars layover the six water are signed for Vesta. With the
+    /// plan cleared, Release at berth asks first; the question stays
+    /// through every resize, Keep it signed keeps it, and Release without
+    /// payment, asked narrow and answered wide, releases only that lot.
+    @Test func releasesQuestionStaysThroughEveryResize() throws {
+        let repository = SavedCareer()
+        let store = try gatePlan(repository)
+        // Orders depart on a running clock; the layover is paused again.
+        try #require(store.send(.setPaused(false)).wasAccepted)
+        try #require(store.approvePlan(try store.planAuthorization(.approve(legs: 1)).get()).wasAccepted)
+        let flight = try #require(store.state.activeJourney)
+        try #require(store.send(.advanceTime(to: flight.arrivesAt)).wasAccepted)
+        try #require(store.state.player.currentStation == mars)
+        try pause(store)
+        try #require(store.clearVoyage().wasAccepted)
+        try #require(store.state.consignments.count == 1, "The water signed at Ceres")
+        let lot = store.state.consignments[0]
+        let before = store.state
+        let saved = repository.saved
+        let release = "flight.release.\(lot.id.rawValue)"
+        try assisted {
+            let (window, host) = open(store, size: Self.opened)
+            defer { window.close() }
+            try press(release, in: window)
+            try #require(element("flight.release.plate", in: host) != nil, "Release asks first")
+            let asked = plate("flight.release.plate", in: host)
+            #expect(asked.first == "Release \(lot.offer.lane.name)?")
+
+            for size in Self.sizes {
+                resize(window, to: size)
+                #expect(all("flight.release.plate", in: host).count == 1, "One question at \(size)")
+                #expect(all("flight.release.confirm", in: host).count == 1, "One Release key at \(size)")
+                #expect(plate("flight.release.plate", in: host) == asked, "The same lot and terms at \(size)")
+            }
+            #expect(store.state == before && repository.saved == saved, "Resizing answers nothing")
+
+            escape(in: window)
+            #expect(find("flight.release.plate", in: host) == nil && find("flight.release.confirm", in: host) == nil)
+            #expect(store.state == before && repository.saved == saved, "Escape kept it signed")
+            expectDeck(in: host, wide: true, panel: "flight.owed", "Onto the same Flight deck")
+
+            resize(window, to: Self.smallest)
+            expectDeck(in: host, wide: false, panel: "flight.owed", "The narrow deck")
+            try press(release, in: window)
+            resize(window, to: Self.desktop)
+            #expect(plate("flight.release.plate", in: host) == asked)
+            try press("flight.release.keep", in: window)
+            #expect(find("flight.release.plate", in: host) == nil)
+            #expect(store.state == before && repository.saved == saved, "Keep it signed kept it")
+
+            try press(release, in: window)
+            resize(window, to: Self.smallest)
+            resize(window, to: Self.regular)
+            #expect(plate("flight.release.plate", in: host) == asked)
+            try press("flight.release.confirm", in: window)
+            #expect(find("flight.release.plate", in: host) == nil && find("flight.release.confirm", in: host) == nil)
+            #expect(store.state.consignments.isEmpty, "Only the lot shown was released")
+            #expect(store.state.player.boardedShip?.cargo == before.player.boardedShip?.cargo, "The water stays aboard")
+            #expect(store.voyageDraft == nil, "No plan was made")
+            #expect(repository.saved != saved, "The release was saved")
+        }
+    }
+}
