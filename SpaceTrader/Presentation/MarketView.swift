@@ -552,11 +552,11 @@ enum SurrenderDecision {
                 done()
             }
         }
-        return GameDialog("Surrender \(request.count) × \(good)?", department: "Cargo hold · \(catalog.portName(request.port))",
+        return GameDialog("Surrender cargo?", department: "Cargo hold · \(catalog.portName(request.port))",
                           reading: "Hold \(used)/\(dock.ship.cargoCapacity)",
-                          message: "The dock takes it from the hold for 0 cr. This cannot be undone.",
+                          message: "Remove \(request.count) × \(good) from the hold for 0 cr. This cannot be undone.",
                           width: 600, identifier: "exchange.surrender.prompt", actions: [confirm],
-                          cancel: GameDialogCancel("Keep aboard", id: "exchange.surrender.cancel"))
+                          cancel: GameDialogCancel("Cancel", id: "exchange.surrender.cancel"))
             .emblem { CommodityIcon(id: request.item, size: 64) }
             .details { PlateTerms(rows: terms(dock: dock, request: request), identifier: "exchange.surrender.terms") }
     }
@@ -584,15 +584,14 @@ enum SurrenderDecision {
         let free = ship.freeCargo[request.item, default: 0]
         let signed = ship.cargo[request.item, default: 0] - free
         var rows: [PlateTerms.Row] = [
-            .init("Removed", "\(request.count) × \(good)", key: "removed",
-                  detail: units == 1 ? "Frees 1 hold unit" : "Frees \(units) hold units"),
             .init("Paid", "0 cr", key: "paid", detail: "The warehouse is full: no bid here", tone: .warning),
         ]
         if let basis = try? ship.basis(of: request.item, quantity: request.count), basis.cost > 0 {
             rows.append(.init("Lot cost", "−" + basis.cost.credits, key: "cost", detail: "Paid earlier, not recovered", tone: .warning))
         }
         let after = catalog.cargoUnitsUsed(by: ship) - units
-        rows.append(.init("Hold after", "\(max(0, after))/\(ship.cargoCapacity)", key: "hold", tone: .amount))
+        rows.append(.init("Hold after", "\(max(0, after))/\(ship.cargoCapacity)", key: "hold",
+                          detail: units == 1 ? "Frees 1 hold unit" : "Frees \(units) hold units", tone: .amount))
         if free > request.count {
             rows.append(.init("Stays aboard", "\(free - request.count) × \(good) free", key: "kept"))
         }

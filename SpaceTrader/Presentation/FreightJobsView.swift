@@ -740,7 +740,8 @@ struct SponsoredDispatch: View {
 }
 
 /// The sponsored terms the captain reviewed, from the dock that showed them.
-/// The flight sends exactly these terms; the authority refuses changed ones.
+/// The flight sends exactly this destination and wait; the authority
+/// refuses them if its offer has moved on.
 struct SponsoredAsk: Equatable {
     let route: SponsoredRoute
     let port: StationID
@@ -751,46 +752,81 @@ struct SponsoredAsk: Equatable {
 /// adds, what it pays and what a wait would cost.
 @MainActor
 enum SponsoredDecision {
+    /// `current` is the offer the dock shows now. A flight that leaves now
+    /// lands a little later with every tick of the dock clock, so the plate
+    /// reads its dates from `current` and checks only what the authority
+    /// checks: the destination and the wait.
     static func dialog(dock: Dock, current: SponsoredRoute?, ask: SponsoredAsk) -> GameDialog {
         let catalog = dock.catalog
-        let route = ask.route
+        let route = live(ask, current: current)
         let port = catalog.portName(route.destination)
-        let why = blocked(ask, current: current, state: dock.store.state)
-        let risk = !DockWaitTerms.lapsing(dock.store.state, before: route.arrival).isEmpty
+        let state = dock.store.state
+        let why = blocked(ask, current: current, state: state)
+        let risk = !lapsing(route, state: state).isEmpty
         let depart = GameDialogAction(route.waitUntil == nil ? "Depart for \(port)" : "Wait and depart for \(port)",
                                       id: "sponsored.depart", role: risk ? .destructive : .primary,
                                       isEnabled: why == nil,
-                                      help: why ?? "Fly Economy to \(port) with the sealed crate. Your tank is used first.") {
-            // Sends the reviewed terms only. A changed offer is refused, not swapped in.
+                                      help: why ?? "Fly Economy to \(port) with the sealed crate.") {
+            // Sends the reviewed destination and wait only. A changed offer
+            // is refused, not swapped in.
             guard blocked(ask, current: current, state: dock.store.state) == nil else { return }
-            dock.send(.sponsoredDeparture(destination: route.destination, waitUntil: route.waitUntil, ship: ask.ship))
+            dock.send(.sponsoredDeparture(destination: ask.route.destination, waitUntil: ask.route.waitUntil, ship: ask.ship))
         }
         return GameDialog("Accept sponsored delivery?", department: "Port authority · \(catalog.portName(ask.port))",
                           reading: "+\(FlightManifest.sponsorshipPay.credits) on arrival",
-                          message: "One sealed crate to \(port). The authority covers the fuel your tank can’t.",
+                          message: "We’ll use your tank fuel first. The sealed crate leaves the hold at \(port) on \(GameTimeText.stamp(route.arrival)).",
                           width: 620, identifier: "sponsored.prompt", actions: [depart],
-                          cancel: GameDialogCancel("Stay docked", id: "sponsored.cancel"))
+                          cancel: GameDialogCancel("Cancel", id: "sponsored.cancel"))
             .hero { DockRouteBanner(catalog: catalog, from: ask.port, to: route.destination) }
-            .details { PlateTerms(rows: terms(dock: dock, ask: ask), identifier: "sponsored.terms") }
+            .details { PlateTerms(rows: terms(dock: dock, ask: ask, current: current), identifier: "sponsored.terms") }
+    }
+
+    /// The offer as shown now when it is still the reviewed one, else the reviewed terms.
+    static func live(_ ask: SponsoredAsk, current: SponsoredRoute?) -> SponsoredRoute {
+        guard let current, current.destination == ask.route.destination, current.waitUntil == ask.route.waitUntil else {
+            return ask.route
+        }
+        return current
     }
 
     /// Why the reviewed terms can no longer fly, in the authority's words.
     static func blocked(_ ask: SponsoredAsk, current: SponsoredRoute?, state: GameState) -> String? {
-        if state.player.currentStation != ask.port || state.player.activeShip != ask.ship || state.isTravelling {
+        guard state.player.currentStation == ask.port, state.player.activeShip == ask.ship, !state.isTravelling,
+              let ship = state.player.boardedShip else {
             return "You’re no longer docked with this ship."
         }
-        if current != ask.route { return "The sponsored terms changed. Close this and review the new offer." }
-        if ask.route.needsSpace { return "Free one hold unit for the sealed load." }
-        if let wait = ask.route.waitUntil, state.isPaused, wait > state.currentTime {
+        guard let current, current.destination == ask.route.destination, current.waitUntil == ask.route.waitUntil else {
+            return "The sponsored terms changed. Close this and review the new offer."
+        }
+        if current.needsSpace { return "Free one hold unit for the sealed load." }
+        if let wait = current.waitUntil, state.isPaused, wait > state.currentTime {
             return "Resume the clock before waiting for a departure."
+        }
+        // The launch keeps this ship's signed work deliverable, as every launch does.
+        if let late = refused(ship, route: current).first {
+            return "\(late.offer.lane.name) is due before this flight lands. Release it at this berth or choose a faster flight."
         }
         return nil
     }
 
-    static func terms(dock: Dock, ask: SponsoredAsk) -> [PlateTerms.Row] {
+    /// This ship's signed work still aboard at launch that falls due before
+    /// landing: the authority won't launch with it.
+    static func refused(_ ship: ShipState, route: SponsoredRoute) -> [Consignment] {
+        ship.consignments.filter { $0.dueAt >= (route.waitUntil ?? .zero) && $0.dueAt < route.arrival }
+            .sorted { $0.dueAt < $1.dueAt }
+    }
+
+    /// Signed work, on any hull, that falls due unpaid before landing,
+    /// except what stops the launch instead.
+    static func lapsing(_ route: SponsoredRoute, state: GameState) -> [Consignment] {
+        let stopping = state.player.boardedShip.map { Set(refused($0, route: route).map(\.id)) } ?? []
+        return DockWaitTerms.lapsing(state, before: route.arrival).filter { !stopping.contains($0.id) }
+    }
+
+    static func terms(dock: Dock, ask: SponsoredAsk, current: SponsoredRoute?) -> [PlateTerms.Row] {
         let state = dock.store.state
         let catalog = dock.catalog
-        let route = ask.route
+        let route = live(ask, current: current)
         let port = catalog.portName(route.destination)
         var rows: [PlateTerms.Row] = []
         if let wait = route.waitUntil {
@@ -803,14 +839,17 @@ enum SponsoredDecision {
         rows.append(.init("Arrives", GameTimeText.stamp(route.arrival), key: "arrives", detail: port, tone: .amount))
         rows.append(.init("Pay", "+\(FlightManifest.sponsorshipPay.credits)", key: "pay",
                           detail: "On arrival · no fitting credit", tone: .good))
-        rows.append(.init("Fuel", route.fuelProvided > 0 ? "Authority adds \(route.fuelProvided)" : "Your tank covers it", key: "fuel",
-                          detail: route.fuelProvided == 0 ? nil
-                              : dock.ship.fuel > 0 ? "Your \(dock.ship.fuel) aboard is used first" : "Your tank is empty"))
-        rows.append(.init("Hold", "1 sealed crate", key: "hold", detail: "Released at \(port)"))
+        rows.append(.init("Fuel", route.fuelProvided > 0 ? "Authority adds \(route.fuelProvided)" : "Your tank covers it",
+                          key: "fuel", detail: "\(dock.ship.fuel) aboard now"))
         if let wait = route.waitUntil {
             rows += DockWaitTerms.board(state, until: wait, catalog: catalog)
         }
-        rows += DockWaitTerms.signed(state, before: route.arrival, catalog: catalog, landing: true)
+        if let ship = state.player.boardedShip, ship.id == ask.ship, let late = refused(ship, route: route).first {
+            rows.append(.init("Blocks launch", "\(late.offer.lane.name) due first", key: "refused",
+                              detail: "Due \(GameTimeText.stamp(late.dueAt)), before this flight lands. Release it at this berth or choose a faster flight.",
+                              tone: .warning))
+        }
+        rows += DockWaitTerms.signed(lapsing(route, state: state), catalog: catalog, landing: true)
         return rows
     }
 }
@@ -966,9 +1005,10 @@ enum DockWaitTerms {
         return nil
     }
 
-    /// Signed work, on any hull, that falls due after now and before `time`.
+    /// Signed work, on any hull, still payable now that falls due before `time`.
+    /// A docked hull keeps work due this very second until the clock passes it.
     static func lapsing(_ state: GameState, before time: GameTime) -> [Consignment] {
-        state.consignments.filter { $0.dueAt > state.currentTime && $0.dueAt < time }
+        state.consignments.filter { $0.dueAt >= state.currentTime && $0.dueAt < time }
             .sorted { $0.dueAt < $1.dueAt }
     }
 
@@ -994,7 +1034,10 @@ enum DockWaitTerms {
 
     /// Signed work that falls due before `time`, unpaid if it isn't there.
     static func signed(_ state: GameState, before time: GameTime, catalog: GameCatalog, landing: Bool) -> [PlateTerms.Row] {
-        let due = lapsing(state, before: time)
+        signed(lapsing(state, before: time), catalog: catalog, landing: landing)
+    }
+
+    static func signed(_ due: [Consignment], catalog: GameCatalog, landing: Bool) -> [PlateTerms.Row] {
         guard let first = due.first else { return [] }
         let jobs = due.count == 1 ? "1 signed job" : "\(due.count) signed jobs"
         return [.init("Signed", jobs + (landing ? " due before you land" : " fall due while you wait"), key: "signed",

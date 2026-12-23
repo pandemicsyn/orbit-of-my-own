@@ -626,15 +626,16 @@ extension GameDialogTests {
         var done = 0
         let dialog = SurrenderDecision.dialog(dock: dock, request: request) { done += 1 }
         let good = store.catalog.good(item)
-        #expect(dialog.title == "Surrender 1 × \(good)?")
+        #expect(dialog.title == "Surrender cargo?")
+        #expect(dialog.message == "Remove 1 × \(good) from the hold for 0 cr. This cannot be undone.")
         #expect(dialog.department == "Cargo hold · Ceres")
         #expect(dialog.identifier == "exchange.surrender.prompt")
         #expect(dialog.actions.map(\.id) == ["exchange.surrender.confirm"])
         #expect(dialog.actions.map(\.role) == [.destructive], "Nothing answers Return")
         #expect(dialog.actions[0].isEnabled)
-        #expect(dialog.cancel.id == "exchange.surrender.cancel" && dialog.cancel.title == "Keep aboard")
+        #expect(dialog.cancel.id == "exchange.surrender.cancel" && dialog.cancel.title == "Cancel")
         let rows = SurrenderDecision.terms(dock: dock, request: request)
-        #expect(rows.map(\.key).starts(with: ["removed", "paid"]))
+        #expect(rows.first?.key == "paid" && rows.first { $0.key == "hold" }?.detail?.hasPrefix("Frees ") == true)
         #expect(rows.contains { $0.key == "hold" } && rows.contains { $0.key == "kept" && $0.value.hasPrefix("\(free - 1) ×") })
         #expect(rows.first { $0.key == "paid" }?.value == "0 cr")
 
@@ -835,8 +836,10 @@ extension GameDialogTests {
         #expect(dialog.identifier == "sponsored.prompt" && dialog.cancel.id == "sponsored.cancel")
         #expect(dialog.actions.map(\.id) == ["sponsored.depart"] && dialog.actions[0].role == .primary)
         #expect(dialog.actions[0].title == (route.waitUntil == nil ? "Depart for \(port)" : "Wait and depart for \(port)"))
-        let rows = SponsoredDecision.terms(dock: dock, ask: ask)
-        #expect(rows.map(\.key).starts(with: ["departs", "arrives", "pay", "fuel", "hold"]))
+        #expect(dialog.message == "We’ll use your tank fuel first. The sealed crate leaves the hold at \(port) on \(GameTimeText.stamp(route.arrival)).")
+        #expect(dialog.cancel.title == "Cancel")
+        let rows = SponsoredDecision.terms(dock: dock, ask: ask, current: route)
+        #expect(rows.map(\.key).starts(with: ["departs", "arrives", "pay", "fuel"]))
         #expect(rows.first { $0.key == "arrives" }?.value == GameTimeText.stamp(route.arrival))
 
         // Terms the authority no longer offers are never swapped for new ones.
@@ -848,6 +851,37 @@ extension GameDialogTests {
         dialog.actions[0].perform()
         #expect(results.count == 1 && results.first?.accepted == true)
         #expect(store.state.isTravelling)
+    }
+
+    /// A flight that leaves now lands later with each tick of the dock
+    /// clock. The reviewed destination and wait still fly; the plate reads
+    /// the dates the authority shows now.
+    @Test func theSponsoredFlightSurvivesTheDockClock() throws {
+        let store = try career { state, _ in
+            state.player.credits = 0
+            if let id = state.player.activeShip {
+                state.player.ownedShips[id]?.fuel = 0
+                state.player.ownedShips[id]?.lots = []
+            }
+        }
+        let reviewed = try #require(store.transferPlanner.sponsorship(for: store.state, catalog: store.catalog))
+        let ship = try #require(store.state.player.activeShip)
+        var results: [GameFeedback] = []
+        let dock = try recordingDock(store) { results.append($0) }
+        let ticked = GameTime(elapsedSeconds: store.state.currentTime.elapsedSeconds + 60)
+        dock.send(.advanceTime(to: ticked))
+        #expect(results.count == 1 && results.first?.accepted == true && store.state.currentTime == ticked)
+        results.removeAll()
+        let now = try #require(store.transferPlanner.sponsorship(for: store.state, catalog: store.catalog))
+        #expect(now.destination == reviewed.destination && now.waitUntil == reviewed.waitUntil)
+        #expect(now.waitUntil == nil && now != reviewed, "An immediate flight: its landing moved with the clock")
+        let ask = SponsoredAsk(route: reviewed, port: ceres, ship: ship)
+        let dialog = SponsoredDecision.dialog(dock: dock, current: now, ask: ask)
+        #expect(dialog.actions[0].isEnabled, "A minute of dock time doesn't void the review")
+        let rows = SponsoredDecision.terms(dock: dock, ask: ask, current: now)
+        #expect(rows.first { $0.key == "arrives" }?.value == GameTimeText.stamp(now.arrival))
+        dialog.actions[0].perform()
+        #expect(results.count == 1 && results.first?.accepted == true && store.state.isTravelling)
     }
 
     /// The sponsored and project plates over the dock: Escape answers
