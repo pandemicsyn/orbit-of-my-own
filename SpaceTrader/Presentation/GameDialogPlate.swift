@@ -1,3 +1,4 @@
+import AppKit
 import SpaceAudio
 import SwiftUI
 
@@ -131,6 +132,10 @@ struct GameDialogPlate: View {
     let answer: (@escaping @MainActor () -> Void) -> Void
     @FocusState private var focus: String?
     @State private var contentHeight: CGFloat?
+    /// When the plate last came up or was uncovered, on the clock events
+    /// are stamped with, and the app's event at that moment.
+    @State private var upSince = ProcessInfo.processInfo.systemUptime
+    @State private var eventWhenUp: GameKeyTiming.Moment?
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.isEnabled) private var enabled
 
@@ -171,7 +176,7 @@ struct GameDialogPlate: View {
         .background {
             // An acknowledgment answers Return as well as Escape.
             if dialog.actions.isEmpty && enabled {
-                Button("", action: cancel).keyboardShortcut(.defaultAction)
+                Button("") { if !hasty { cancel() } }.keyboardShortcut(.defaultAction)
                     .focusable(false)
                     .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
             }
@@ -182,6 +187,11 @@ struct GameDialogPlate: View {
             focus = initialFocus
             AccessibilityNotification.Announcement(dialog.title).post()
         }
+        .onChange(of: enabled, initial: true) {
+            guard enabled else { return }
+            upSince = ProcessInfo.processInfo.systemUptime
+            eventWhenUp = NSApp.currentEvent.map(GameKeyTiming.Moment.init)
+        }
         .environment(\.gameDismiss, GameDismissAction(cancel))
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
@@ -191,6 +201,11 @@ struct GameDialogPlate: View {
     }
 
     private func cancel() { answer(dialog.cancel.perform) }
+
+    /// A held key or a press meant for the plate before.
+    private var hasty: Bool {
+        GameKeyTiming.hasty(NSApp.currentEvent, upSince: upSince, whenUp: eventWhenUp)
+    }
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -253,7 +268,10 @@ struct GameDialogPlate: View {
     }
 
     private func key(_ action: GameDialogAction) -> some View {
-        Button {
+        Button(role: action.role == .destructive ? .destructive : nil) {
+            // A held key or a second press meant for the plate before can't
+            // answer this one. Escape and the safe way back are never held off.
+            guard !hasty else { return }
             answer(action.perform)
         } label: {
             GameKeyLabel(title: action.title, role: action.role, legend: action.id == defaultID ? "↩" : nil)
@@ -263,7 +281,7 @@ struct GameDialogPlate: View {
         .keyboardShortcut(enabled && action.id == defaultID ? .defaultAction : nil)
         .focused($focus, equals: action.id)
         .accessibilityIdentifier(action.id)
-        .accessibilityLabel(action.role == .destructive ? "\(action.title), can’t be undone" : action.title)
+        .accessibilityLabel(action.title)
         .help(action.help ?? action.title)
         .accessibilityHint(action.help.map { Text($0) } ?? Text(""))
     }
@@ -278,6 +296,63 @@ struct GameDialogPlate: View {
         .focused($focus, equals: Self.cancelFocus)
         .accessibilityIdentifier(dialog.cancel.id ?? Self.cancelFocus)
         .help(dialog.cancel.title + " · Esc")
+    }
+}
+
+/// Tells a considered press from one that was already on its way: an
+/// auto-repeat of a held key, or a key or click that was pressed before the
+/// plate had been up long enough to read, such as the second of two quick
+/// Returns that lands on a follow-up question, or the second click of a
+/// double-click. Only a plate's keys and its Return are held off this way,
+/// never Escape or the close key, and only for that moment: the press after
+/// it works.
+enum GameKeyTiming {
+    /// Shorter than anyone reads a question and decides, longer than the
+    /// gap between two quick presses of one key.
+    static let reading: TimeInterval = 0.25
+    /// How long a click may be held down.
+    static let press: TimeInterval = 0.2
+
+    /// The app's event when a plate came up: usually the key or click that
+    /// brought it.
+    struct Moment {
+        let time: TimeInterval
+        /// The key that was down, whose release belongs to that press.
+        let key: UInt16?
+        /// The click count of the click that brought it, which a run of
+        /// clicks may go on from.
+        let clicks: Int?
+
+        init(_ event: NSEvent) {
+            time = event.timestamp
+            key = event.type == .keyDown ? event.keyCode : nil
+            clicks = event.type == .leftMouseDown || event.type == .leftMouseUp ? event.clickCount : nil
+        }
+    }
+
+    /// The event when the plate came up, an older one, or the release of the
+    /// key that brought the plate is still current only when nothing was
+    /// typed or clicked since: the press comes from accessibility or a
+    /// script, and acts at once. Anything newer is judged however late it
+    /// is handled.
+    static func hasty(_ event: NSEvent?, upSince: TimeInterval, whenUp: Moment?) -> Bool {
+        guard let event, [.keyDown, .keyUp, .leftMouseDown, .leftMouseUp].contains(event.type),
+              event.timestamp > whenUp?.time ?? -.infinity,
+              !(event.type == .keyUp && event.keyCode == whenUp?.key) else { return false }
+        if event.type == .keyDown && event.isARepeat { return true }
+        // The next click of a double-click begun on the plate before. Later
+        // clicks of the run, and runs begun on this plate, are meant for it.
+        if event.type == .leftMouseDown || event.type == .leftMouseUp, event.clickCount > 1 {
+            let window = NSEvent.doubleClickInterval + press
+            if let opening = whenUp?.clicks {
+                if event.clickCount == opening + 1, event.timestamp - (whenUp?.time ?? 0) <= window { return true }
+            } else if whenUp?.key == nil, event.clickCount == 2, event.timestamp - window < upSince {
+                // Brought by neither a click nor a key: no way to tell, so
+                // hold off a second click that could have begun before.
+                return true
+            }
+        }
+        return event.timestamp < upSince + reading
     }
 }
 
