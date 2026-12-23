@@ -1,0 +1,60 @@
+# Two game windows on one store (1a5f53f and later): a Cabin boarding decision stays open in
+# window 1 while window 2 buys the job's cargo and inserts a stop into the plan.
+waitfor #dock.jobs
+press #dock.cabin
+waitfor #cabin.review
+press #cabin.review
+waitfor #cabin.prompt
+value #cabin.prompt.impact == Starts a plan: Ceres → Vesta.
+snap w1-decision
+
+# Window 2 has its own navigation and no dialog.
+window 2
+waitfor #dock.jobs
+absent #cabin.prompt
+press #dock.jobs
+press Jo Ibarra
+waitfor #job.load
+press #job.load
+waitfor Hold, 16 of 16
+state
+press #job.plan
+waitfor #plan.fly
+menu #plan.insert.1 -> Vesta
+waitfor #plan.confirm
+snap w2-insert-confirm
+
+# While window 2 asks to confirm the insert, window 1's decision is still up.
+window 1
+expect #cabin.prompt
+window 2
+press #plan.confirm
+waitfor #plan.stop.2
+value #plan.stop.1.schedule == Economy · leaves now · ETA Day 37 · 15:33
+snap w2-plan
+
+# Window 1's open decision now describes the changed plan. Cancel leaves it as window 2 made it.
+window 1
+expect #cabin.prompt
+value #cabin.prompt.impact == Joins your plan: Ceres → Vesta → Mars.
+snap w1-decision-after
+press #cabin.prompt.cancel
+absent #cabin.prompt
+window 2
+expect #plan.stop.2
+
+# Each window keeps its own exact viewport across switches.
+viewport 900x640
+snap w2-900
+window 1
+viewport 1140x780
+snap w1-1140
+window 2
+snap w2-900-again
+
+# Closing window 2 leaves window 1 driving the same store.
+window 2 close
+expect #dock.jobs
+absent #cabin.prompt
+snap w1-after-close
+state

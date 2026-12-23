@@ -1,0 +1,49 @@
+start library
+# The game's CaptainLibrary over the run's own temporary folder and defaults suite, with two
+# disposable captains (1a5f53f and later). Window 2 holds a Cabin decision while window 1
+# switches captains and deletes both through the gear's Captains panel.
+waitfor #dock.jobs
+captain == Library Test One
+captains == 2
+
+window 2
+press #dock.cabin
+waitfor #cabin.review
+press #cabin.review
+waitfor #cabin.prompt
+
+# Switch in window 1: every window follows the new store and starts over.
+window 1
+press #captains.open
+waitfor #captains.close
+snap roster
+press #captains.switch.*
+waitfor #dock.jobs
+captain == Library Test Two
+captains == 2
+window 2
+absent #cabin.prompt
+waitfor #dock.jobs
+
+# Delete the inactive captain (the first, original save) through the game's alert.
+window 1
+press #captains.open
+waitfor #captains.close
+press #captains.delete.captain-v5.json
+waitfor Delete Captain
+snap delete-inactive
+press Delete Captain
+absent Delete Captain
+captains == 1
+captain == Library Test Two
+
+# Delete the active captain: both windows return to the license office.
+press #captains.delete.*
+waitfor Delete Captain
+press Delete Captain
+captain == none
+captains == 0
+waitfor #license.sign
+window 2
+waitfor #license.sign
+snap w2-license-office

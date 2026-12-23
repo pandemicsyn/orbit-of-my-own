@@ -50,6 +50,16 @@ PLAYTEST_INSTANCE=b24 PLAYTEST_JOBS=3 ~/scratch/QA/VoyagePlaytest/run.sh --repo 
   --out ~/scratch/pt/4k ~/scratch/QA/VoyagePlaytest/viewport4k.play
 PLAYTEST_INSTANCE=b24 PLAYTEST_JOBS=3 ~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/b24 \
   --out ~/scratch/pt/controls ~/scratch/QA/VoyagePlaytest/controls.play
+
+# Two windows on one store (windows.play) and the real captain library (captains.play):
+PLAYTEST_INSTANCE=b24 PLAYTEST_JOBS=3 ~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/b24 \
+  --out ~/scratch/pt/windows ~/scratch/QA/VoyagePlaytest/windows.play
+PLAYTEST_INSTANCE=b24 PLAYTEST_JOBS=3 ~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/b24 \
+  --out ~/scratch/pt/captains ~/scratch/QA/VoyagePlaytest/captains.play
+
+# Scrolling the frontmost panel (scroll.play) in a 600x540 window:
+PLAYTEST_INSTANCE=b24 PLAYTEST_JOBS=3 ~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/b24 \
+  --out ~/scratch/pt/scroll ~/scratch/QA/VoyagePlaytest/scroll.play
 ```
 
 `$WORK` below is `$(getconf DARWIN_USER_TEMP_DIR)OrbitVoyagePlaytest`, one per user (normally
@@ -121,6 +131,9 @@ are not compiled; `probe` then fails with a message.
   inside it, so the player's `com.pandemicsyn.SpaceTrader` saves are never read or written.
 - `SILENT_PREVIEW` replaces the audio output with a silent one. No sound device is opened.
   `ORBIT_RELEASE_VERSION=` keeps the Sparkle updater off even if that variable is exported.
+- `start library` (opt-in, [Captain library](#captain-library)) uses the game's real
+  `CaptainLibrary` instead, over the same temporary folder and defaults suite, with two
+  disposable captains of its own.
 - Each run signs a fresh career through the game's `.signLicense` command and the same
   `CaptainFiles` save as `CaptainLibrary` (or imports a fixture, below): `GameContent.newCareer`,
   world seed 31, the registry's default license draft (Mika Reyes, KESTREL) with the **ownName**
@@ -243,16 +256,16 @@ One action per line. Blank lines and lines starting with `#` are ignored.
 
 | Action | Meaning |
 | --- | --- |
-| `press QUERY` | Accessibility press on the first matching control (falls back to a click at its centre); fails on a disabled or covered match, and on a menu control (use `menu`). A toggle (role `CheckBox`, value 0/1) whose press reports false but whose value changes is not clicked again; one that is clicked must change, or the step fails. A destructive key is never clicked ([Switches](#switches-steppers-and-destructive-keys)) |
+| `press QUERY` | Accessibility press on the first matching control (falls back to a click at its centre); fails on a disabled or covered match, and on a menu control (use `menu`). A toggle (role `CheckBox`, value 0/1) whose press reports false but whose value changes is not clicked again; one that is clicked must change, or the step fails. A segment of a segmented picker (role `RadioButton`, value 0) whose press reports false but that then reads 1 is not clicked either, and neither is any other control whose press reports false but that then disappears (its alert, sheet or panel closed). A destructive key, or a key in a sheet, is never clicked ([Switches](#switches-steppers-and-destructive-keys)) |
 | `axpress QUERY [== VALUE]` | Exactly one accessibility press, never a click. Passes when the press reports success or the value changes; with `== VALUE`, only when the control then reads VALUE (within `timeout`). Refuses disabled or covered matches, menu controls and a control that already reads VALUE |
 | `value QUERY [== VALUE]` | Log the match's accessibility value, or wait (`timeout`) until it reads exactly VALUE and fail otherwise. Switches read `0`/`1`, steppers their formatted value (`4 units`) |
-| `tap QUERY` | Synthesized mouse click at the centre of the match; fails on a disabled or covered match, and on a menu control |
+| `tap QUERY` | Synthesized mouse click at the centre of the match; fails on a disabled or covered match, on a menu control and on an element in a sheet (use `press`); `click … in QUERY` refuses sheet elements too |
 | `click X Y [in QUERY]` | Click at fractions (0–1) or points (>1) of the window, or of a matched element; fails on a menu control or pop-up picker |
 | `menu QUERY` | List the items of a menu control (SwiftUI `Menu`): title, `#identifier`, `disabled`, `(submenu)`. [Menus](#menus) |
 | `menu QUERY -> ITEM` | Choose the one item whose identifier is `#ITEM-ID` or whose title is exactly `ITEM`, running its own action; fails, listing the items, on none or several matches, and on a disabled item or submenu |
 | `waitfor QUERY` | Wait until a match is visible (`timeout`, default 10 s) |
 | `expect QUERY` / `absent QUERY` | Record a failure (and continue) if the match is missing / present |
-| `scroll DY [at X Y \| in QUERY]` | Scroll the innermost vertically scrollable view under the point; positive DY reveals lower content; fails if it cannot move |
+| `scroll DY [at X Y \| in QUERY] [frontmost]` | Scroll the panel on top at the point (default: the window's centre): positive DY reveals lower content; fails if it cannot move. The point is hit-tested in the frontmost layer there (an attached sheet that contains it, else the window), and the innermost scrollable view on that chain moves; only when there is none does the smallest scrollable view there by area move (logged). `frontmost` refuses that fallback. [Scrolling](#scrolling-the-frontmost-panel) |
 | `increment [N] QUERY [== VALUE]` / `decrement …` | N (1–200) accessibility increments/decrements (steppers, sliders), one action per step on the control as found again before each step; a step that reports false fails, and so does a disabled match. `== VALUE` then waits for the final value |
 | `key SPEC` | e.g. `key cmd+2`, `key cmd+shift+c`, `key escape`, `key return`, `key tab`, arrows, `space`, `delete`. Shortcuts handled by views only; app menu items (⌥⌘K Captains…) are not reachable. Space, return and arrows (without ⌘ or ⌃) are refused while an AppKit menu control has keyboard focus; a focused SwiftUI picker without one is not detected |
 | `escape` | Same as `key escape` (closes panels via their cancel shortcut) |
@@ -264,6 +277,9 @@ One action per line. Blank lines and lines starting with `#` are ignored.
 | `size WxH` | Resize the window content, e.g. `size 1140x780`, `size 1600x1000`. AppKit may fit the window to the Mac's display (logged when it does); ends a `viewport` |
 | `viewport WxH` | Exact content size in whole points, 400–5120 by 400–2880, e.g. `viewport 2560x1440`, `viewport 3840x2160`; fails unless the content is exactly that size. [Viewports](#exact-viewports) |
 | `variant contrast increased\|standard\|system`, `variant motion reduced\|full\|system` | Override Increase Contrast or Reduce Motion in the game's SwiftUI environment; `system` removes the override. No system setting changes |
+| `window N` / `window 2 close` | Act on and snapshot window 1 or 2 from now on; the first `window 2` opens a second game window on the same store. [Two windows](#two-windows) |
+| `start library` | Only as the first action: run the game's real CaptainLibrary with two disposable captains. [Captain library](#captain-library) |
+| `captains [== N]` / `captain == NAME` | Library mode: list the active and saved captains (with their `#captains.switch.…` ids), optionally requiring N in all; `captain` checks the active captain's name (`none` at the license office, in any mode) |
 | `probe console` / `probe counts FLIPS STEPS` / `probe game` | Show the game's ConsoleStepper and console switch on a harness panel, check how often their bindings changed, then show the game again |
 | `wait S`, `settle S`, `timeout S` | Sleep; pause after each action (0.4 s); `waitfor` limit |
 | `guide off` / `guide on` | Turn the first-voyage port guide off or on |
@@ -318,8 +334,14 @@ back. Now, for a toggle (role `CheckBox` reading 0 or 1), `press` reads the valu
 one accessibility press and, when it reports false, waits up to 1.5 s for the value to change.
 If it changed there is no click. If not, the old click fallback runs and the value must then
 differ from before, or the step fails: a press that lands later than 1.5 s and the click
-would flip it back, and that is reported as a failure, never passed. Other controls keep the
-old behaviour.
+would flip it back, and that is reported as a failure, never passed.
+
+Other controls: alert and sheet buttons also act and report false ("Delete Captain",
+"Insert Vesta"). When the press reports false, `press` now waits up to 1 s. If the control has
+gone (no visible element with its role, identifier and label is left), it acted, and there is no click. A twin with the same role, identifier and label elsewhere keeps it "present".
+Otherwise a destructive key or a key in a sheet fails the step: clicks only reach the main
+window, so one would land on whatever lies under the sheet. Any other control gets the old
+click fallback.
 
 `axpress QUERY` never clicks: one press, and the step fails unless the press reports success
 or the value changes. `axpress QUERY == VALUE` also requires the control to read VALUE
@@ -365,6 +387,116 @@ again with a fresh view tree, so its navigation starts over. Observed on 1a5f53f
 | `axpress #probe.switch == 0` while 0 | refused before pressing |
 | `axpress #probe.stepper` | one press, reported false, no change: fails, no click |
 | `increment #probe.stepper == 9 units` | fails: reads 6 units |
+
+## Two windows
+
+The game can show several windows, each with its own `ContentView` (navigation, panels,
+in-game dialogs, sheets) observing one `GameStore`. `window 2` opens a second off-screen
+`PlaytestWindow` with its own `NSHostingView` and `ContentView` on the run's store (in library
+mode, the library's), 1140x780, further right than window 1. From then on every action,
+query, `snap`, `size`/`viewport` and key goes to the selected window, and `window 1` switches
+back. Each window keeps its own viewport. Events are sent to that window only, in-process, as
+before. No real window is focused, and the app stays inactive. With two windows, only the
+selected one reports itself key (`isKeyWindow`), and AppKit's did-become/resign-key
+notifications are posted in this process when switching. Whether SwiftUI's `appearsActive`
+(sound focus, guide narration, supply review) then follows the selected window is not checked:
+the app itself stays inactive. With one window nothing changes. `window 2 close` closes the
+second window as a window close would: its views disappear (`onDisappear` runs). `reload` puts the reloaded store in every open window.
+
+Observed on 1a5f53f (`windows.play`, 48 steps):
+
+| Step | Observed |
+| --- | --- |
+| Window 1: Cabin → `#cabin.review` | boarding decision up: "Starts a plan: Ceres → Vesta." |
+| Window 2 | own dock, no dialog; Jobs → Jo Ibarra → `#job.load` buys 4 water (1,937 cr, 6 water) |
+| Window 2: `#job.plan`, `menu #plan.insert.1 -> Vesta` | the game's "Insert Vesta?" confirmation (a sheet on window 2); window 1's decision is still up |
+| Window 2: `press #plan.confirm` | press reported false and the sheet closed: no click; plan Ceres → Vesta (ETA day 37.65) → Mars |
+| Window 1 | the still-open decision now reads "Joins your plan: Ceres → Vesta → Mars."; Cancel closes it, window 2's plan keeps both stops |
+| `viewport 900x640` in window 2, `viewport 1140x780` in window 1, back to 2 | each snapshot has its own window's exact size (1800x1280 and 2280x1560 px) |
+| `window 2 close` | window 1 acts again: dock shown, no decision |
+| `window 2 close` while "Insert Vesta?" is up (variant of `windows.play`) | refused: "window 2 has a sheet up (an alert or dialog); answer it in window 2 before closing" |
+
+`window 2 close` is refused while window 2 has a sheet up (ending a SwiftUI alert from outside
+could run one of its actions); answer it first. `window N` and
+`window 2 close` are refused while `probe console` shows (it replaces the active window's
+content).
+
+## Captain library
+
+`start library`, as the first action, replaces the run's own seed-31 captain with the game's
+real `CaptainLibrary`, built as `SpaceTraderApp` builds it, except for:
+- the folder: the run's temporary `CaptainFiles` folder in the isolated container;
+- the defaults: the run's `dev.orb.vq.playtest.<run id>` suite, which the library uses for guide records and clears on delete (the game's radio history and `@AppStorage` view settings use the test host's standard defaults, which are the isolated `dev.orb.vq.*` container's, so the library's radio-history cleanup has nothing to remove there);
+- the clock: the run's fixed wall clock;
+- uptime: frozen, so no game time passes on its own. The game's own speed then has nothing to run on.
+
+Each window shows `SpaceTraderApp`'s window content:
+`ContentView(store: library.store, captains: library).id(ObjectIdentifier(library.store))`
+at its minimum frame. A captain change therefore gives every window a new identity, as in the
+game.
+
+The run signs two disposable captains through the game: "Library Test One" (QA-ONE) with
+`.signLicense`, then `newCaptain()` and "Library Test Two" (QA-TWO), and resumes the first.
+Their world seeds are random, as in the game. After that, everything happens through the
+UI: the gear (`#captains.open`), `#captains.switch.…`, `#captains.delete.…` and the game's
+own "Delete Captain" alert. The folder may only ever hold the run's two licenses. This is
+checked after setup, at every `captains` step and at the end, and the folder must be empty
+before the library is built. Library runs never use the player's `CaptainLibrary` folder or
+defaults, nor `GameCompanion` (menu bar and updates); the menu bar's "Captains…" item is not
+reachable. Without a companion, `ContentView` uses its `store.showWindow`/`hideWindow` path
+for window lifecycle, not the app's companion path. The ids in `#captains.delete.…` are save
+file names (`captain-v5.json` at 1a5f53f); `captains` lists them, so read them from there when
+the save schema changes. `reload`, `reopen` and `fixture`
+are refused in library mode, and `--fixture` cannot be combined with it. Runs without
+`start library` are unchanged.
+
+Observed on 1a5f53f (`captains.play`):
+
+| Step | Observed |
+| --- | --- |
+| Start | Library Test One active; Library Test Two saved (`captains == 2`) |
+| Window 2: Cabin decision up; window 1: gear → `#captains.switch.…` | Library Test Two active; window 2's decision is gone (new identity), its dock shows |
+| `#captains.delete.captain-v5.json` → "Delete Captain" | the alert's press reported false and the alert closed: no click; 1 captain left, still Library Test Two |
+| Delete the active captain | `captain == none`, 0 captains; both windows show the license office |
+
+## Scrolling the frontmost panel
+
+`scroll` used to move the smallest scrollable view whose frame contained the point, and looked
+only in the main window. A short panel on top (an in-viewport dialog, or a sheet, which the
+main window's view tree does not contain) then lost to a covered list underneath. Now the
+point is hit-tested like a real pointer: in the innermost attached sheet whose frame contains
+it, otherwise in the window. From the view hit, the first enclosing `NSScrollView` with more
+content than fits moves. If that chain has none (the panel on top is short, or not a platform
+scroll view), the smallest scrollable view by area *in that same layer* moves, and the log
+says "smallest by area; nothing scrollable on the hit chain". A sheet's layer never falls
+through to the window under it. Add `frontmost` to fail instead of falling back. Each step
+logs the view, its layer, its size and the method, e.g.
+`scrolled HostingScrollView in the sheet 546x576 to y=137 of 137 (hit-tested)`.
+
+Hit-testing sees AppKit views only, so a SwiftUI panel drawn without a view of its own could
+still let the hit land in the list it covers. As a cross-check, the smallest enabled
+listed element at the point (one with a label, value or identifier) (leaving out containers of the whole scroll view; the
+game disables or hides covered content) must have the view that would move among its
+accessibility parents. If it does not, `frontmost` fails ("… is not inside the
+HostingScrollView that would move …; it may be covered") and plain `scroll` logs that as a
+warning and scrolls. With no enabled element at the point there is nothing to check. The
+check covers the window and its first sheet only.
+
+Observed on 1a5f53f at 600x540 (`scroll.play`, 31 steps, all `frontmost`):
+
+| Step | Result |
+| --- | --- |
+| Cabin, `scroll 2000 at 0.5 0.6` | departures list 600x240, y=102 of 102, hit-tested |
+| Boarding decision up, `scroll 200 at 0.5 0.5` | the dialog's own 572x348 scroll view, y=21 of 21. The covered departures list (600x240) also contains the point and is smaller, so the old rule would have moved it |
+| Wire library sheet, Story packs, `scroll 300 at 0.5 0.61` | "in the sheet 546x576", y=137 of 137; the sheet image shows the packs moved |
+| Surprises (short at day 12), `scroll 670 at 0.5 0.61` (one-line script) | fails: "no scrollable view at that point in the sheet (1 scroll views there)". The 9566413 driver instead reported "scrolled HostingScrollView to y=670 of 699": the Wire page under the sheet |
+| the same with `frontmost` (one-line script) | fails: "nothing scrollable on the hit-tested chain in the sheet …" |
+| boarding decision up, `scroll 200 at 0.5 0.84` on its footer keys (one-line script) | fails: "no scrollable view at that point (2 scroll views there)"; the covered list stays put |
+| `scroll 200 at 0.5 0.5 frontmst` | refused: "scroll at needs exactly X Y (then optionally 'frontmost')"; `Frontmost` is accepted |
+| sheet closed, Wire page, `scroll 300 at 0.5 0.61` | article column 409x448, hit-tested |
+| `baseline.play` (922346c) `scroll 300 at 0.8 0.6` | now the quote column under the point (455x574, y=300 of 947, hit-tested; the snapshot shows the departure summary). Before, the smallest containing view moved (y=81 of 81) and the quote stayed put. The script passes as before (54 steps) |
+
+`press Surprises` there reported false and the segment read 1 afterwards; it was not clicked.
 
 ## Menus
 
@@ -439,12 +571,14 @@ a few points of travel), so `menu.play` resizes first.
   snapshot lists no controls, that is the first thing to check.
 - The app stays inactive, so the harness window reports itself key to AppKit in-process
   (`PlaytestWindow.isKeyWindow`); otherwise synthesized clicks are swallowed as activation
-  clicks. System keyboard focus is unaffected. Hover and drag are not supported. `type` is
+  clicks. System keyboard focus is unaffected. Hover and drag are not supported: off screen,
+  neither synthesized mouse-moved events nor enter/exit events sent to the window's own
+  tracking areas made the game's keys draw their hover light, so there is no `hover` step. `type` is
   basic (no IME, no key repeat).
 - Sheets, alerts and confirmation dialogs (for example "Accept sponsored delivery?",
   "Cancel pending orders?") are walked and snapshotted from the attached sheet window, and
   keys go to it, but `tap`/`click` only reach the main window. Use `press` inside sheets.
-  This path is not exercised by `baseline.play`.
+  `scroll` hit-tests sheets too ([Scrolling](#scrolling-the-frontmost-panel)).
 - `menu` needs an AppKit pop-up button behind the control, as SwiftUI `Menu` with
   `.menuStyle(.borderlessButton)` has. SwiftUI pickers shown as pop-ups (role `PopUpButton`, for
   example `#plan.stop.N.wait`) and button-style menus (`.menuStyle(.button)`, role `MenuButton`,
@@ -453,6 +587,16 @@ a few points of travel), so `menu.play` resizes first.
   centre"). `press`, `tap` and `click` refuse them by role, because they open a blocking menu
   (for pickers, a moment after the press returns). Submenus are listed but cannot be chosen. Menu items are never highlighted,
   so `menu(_:willHighlightItem:)` hover effects are not exercised.
+- Two windows at most. Window 2 starts at 1140x780 and is not a window the game opened itself
+  (no `openWindow`, no scene restoration). Window focus is simulated in-process, as above.
+- Library mode leaves out `GameCompanion`, so the menu bar dashboard and its "Captains…"
+  command are not exercised. Its uptime is frozen: a real library advances game time with real
+  time. Its careers have random seeds, so they cannot be exported as fixtures.
+- `press` treats a control that disappears within 1 s of a false press as pressed: no visible
+  element with its role, identifier and label is left in the window or its sheet. A control
+  that is rebuilt with a different label at that moment counts as gone too. A segment that
+  reads 1 after a false press counts as selected. Follow such presses with a check.
+- `tap` and `click … in QUERY` refuse elements in a sheet (their click would reach the main window under the sheet).
 - `viewport` is limited to 5120x2880 points: at the 2x backing scale a snapshot is then
   10240x5760 pixels. The window's backing scale follows the display AppKit associates with the
   off-screen frame; the log states it. The SpriteKit/Metal limitation above applies at every size.
@@ -463,7 +607,16 @@ a few points of travel), so `menu.play` resizes first.
   reports another role still gets the old press-then-click behaviour; use `axpress` for it.
   Destructive keys are recognised only by the "can’t be undone" label or `hasDestructiveAction`.
 - `scroll` moves the `NSScrollView` under the point directly and fails when there is none, so
-  wheel-specific handlers and momentum are not exercised.
+  wheel-specific handlers and momentum are not exercised. Horizontal scrolling is not
+  supported. Hit-testing sees AppKit views only: SwiftUI content that covers a scroll view
+  without being a view of its own can still lose to the covered scroll view, through the
+  hit chain or the by-area fallback. The accessibility cross-check above catches this when
+  an enabled element of the covering panel is at the point; on a blank spot, where covered
+  content stays enabled, or where the covering panel is one element larger than the covered
+  scroll view (it is then left out as a container), it cannot tell. Plain `scroll` only warns.
+  `at`/`in` are lower case, X and Y are separated by spaces, and a QUERY cannot end in
+  " frontmost". Plain `click X Y` inside a sheet's frame still clicks the main window. A point outside every
+  sheet goes to the window even while a sheet is up, as a real scroll wheel would.
 - Navigation state (selected tab, drafts) lives in SwiftUI `@State` and is not in
   `state.json`; it shows in the controls list (`selected`) and screenshots.
 - `xcodebuild test` launches the whole test host app. Its own game window (an empty license
