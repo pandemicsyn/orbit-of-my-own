@@ -6,6 +6,27 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <link>https://github.com/pandemicsyn/orbit-of-my-own/releases</link>
         <sparkle:bundleIdentifier>com.pandemicsyn.SpaceTrader</sparkle:bundleIdentifier>
         <item>
+            <title>An Orbit of My Own 0.1.0-beta.24</title>
+            <sparkle:version>354</sparkle:version>
+            <sparkle:shortVersionString>0.1.0-beta.24</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <pubDate>Thu, 24 Dec 2026 00:41:38 GMT</pubDate>
+            <sparkle:fullReleaseNotesLink>https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.24</sparkle:fullReleaseNotesLink>
+            <description sparkle:format="markdown">## A clearer voyage from boarding to payday
+
+- **Flight** shows who boards, which goods ride through a stop and where each job pays. Check the bonus cutoff separately from the final deadline. When a buyer suggests a detour, compare both routes and see which goods you can sell.
+- **Orders** explains why a line paused and separates purchases, payments and service. You can check both profit and the change in your wallet, even after the log fills up.
+- **Cabin, Hangar and the Wire** keep decisions inside the game window. Check the passenger, ship or agreement before committing. Resize the window without losing your place. Press Esc to back out one step.
+- **Next loads** calculates recommendations in the background and discards outdated quotes as your cargo and circumstances change.
+
+Keep playing your beta 23 captain with the same prices, routes and permissions. If an order was already running when you updated, its new cost breakdown may cover only the part flown since the update.
+
+**Try this at Ceres.** Find a water contract for Vesta and a passenger bound for Mars. Put Mars first. Check when the fare pays, how much water is reserved for Vesta and what you could earn by selling the spare cargo.</description>
+            <enclosure url="https://github.com/pandemicsyn/orbit-of-my-own/releases/download/v0.1.0-beta.24/An-Orbit-of-My-Own-0.1.0-beta.24-macOS.dmg" type="application/octet-stream" length="184333893" sparkle:edSignature="L6fAiMjjvXsrs9dVj4CxEQcTg+mverq81auM3tLki07OOoNzbL0mS0uCEaZ2W96j6VFQSAyiGydrnb4TK3PXCg=="></enclosure>
+        </item>
+        <item>
             <title>An Orbit of My Own 0.1.0-beta.23</title>
             <sparkle:version>195</sparkle:version>
             <sparkle:shortVersionString>0.1.0-beta.23</sparkle:shortVersionString>
@@ -239,6 +260,6 @@ If you’re running beta.15 or earlier, choose **Quit** from Orbit’s menu bar 
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: UfMEqGJQ/vWXg8DRT8rChl2IKuk0IlUq3XdAA5ru9mHKbhX9jEt+bGk9qwOfkg4VjzaRr0uLOWWXhxjwLYhyAg==
-length: 22593
+edSignature: 5rkDq4YraafYVRngpF1s62tuocd4V6wRrhx99a7iDdn7Tu2qU5/XymCg36dLKbusiZPzvE4kN9KDWXKpI5ZZAQ==
+length: 24838
 -->
