@@ -14,6 +14,16 @@ Only the first flight is booked. At each landing the captain checks the real mar
 
 The game uses `GameTransferPlanner.standingChoice` for the departure. The preview's `weighing` explains what it compared, the alternative and any fallback. The [developer survey](#run-it) uses the same projections but flies the ordinary line, so its samples stay comparable with beta 24.
 
+## Is the detour worth it?
+
+On a twelve-flight run out of Ceres, the Pipit earned 18,874 cr in 518 game days. Weighing the next leg earned 19,280 cr in 553 days. The extra 406 cr cost about 35 days. For a captain trying to afford a hull by a particular date, the shorter run may be the better deal.
+
+Across 72 pairs of runs, looking ahead raised total profit in 50, tied in 10 and lowered it in 12. Profit per game day fell in 41. The daily priority did better on that measure, beating its own baseline in 10 of 24 runs, tying in 10 and losing in four. That trade-off is why the option starts off.
+
+These were open routes from Ceres, with six captain backgrounds, seeds 1, 17, 31 and 104, and all three priorities. Both runs in each pair used the same starting career, reserves and limits. Each made twelve landings. Neither carried passengers alongside freight. This measures the outcome of following the plan through many ports. The survey below measures the choices at a single stop.
+
+To repeat the Pipit example, use the [one-lap replay](REPLAY.md#one-lap-with-the-pipit) with seed 31. Remove `circuitStops` and `combinesLoads`. Set `trips` to 12, `pace` to `"flight"`, `waitDays` to 30 and the last nonzero `awaySeconds` to 60000. Record twice, adding `"weighsNextLeg": true` on the second run. Compare `net` and the time from `started` to `end.date` in `savedOrders.standing`.
+
 ## Run it
 
 ```sh
