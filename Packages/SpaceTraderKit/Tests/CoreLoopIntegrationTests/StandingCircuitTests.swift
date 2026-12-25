@@ -298,3 +298,122 @@ struct StandingCircuitTests {
         if case .cashTarget(_, let goal)? = summary.end?.reason { #expect(goal == target) } else { Issue.record("No cash target") }
     }
 }
+
+/// What beta 24's `OrderRun` decoder requires before anything else: a
+/// saved `instruction`.
+private struct Beta24RunShape: Decodable {
+    let ship: ShipID
+    let issued: GameTime
+    let instruction: TradeInstruction
+    let index: Int
+}
+
+private func object(_ value: some Encodable) throws -> [String: Any] {
+    try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any])
+}
+
+private func decodeRun(_ object: [String: Any]) throws -> OrderRun {
+    try JSONDecoder().decode(OrderRun.self, from: JSONSerialization.data(withJSONObject: object))
+}
+
+/// Every value saved under `key` anywhere in `tree`.
+private func values(forKey key: String, in tree: Any) -> [Any] {
+    if let dictionary = tree as? [String: Any] {
+        return (dictionary[key].map { [$0] } ?? []) + dictionary.values.flatMap { values(forKey: key, in: $0) }
+    }
+    return (tree as? [Any])?.flatMap { values(forKey: key, in: $0) } ?? []
+}
+
+struct StandingCircuitSaveTests {
+    @Test func aRunningCircuitSavesSoBeta24RefusesItAndThisBuildResumesIt() throws {
+        var game = try OrderTestRun.atMars()
+        let line = try #require(OrderTestRun.circuit(trips: 5).starting(at: mars))
+        try game.send(.schedule(.standing(line), ship: game.ship))
+        try game.send(.setPaused(true))
+        let active = try #require(game.state.orders.active)
+        let saved = try object(active)
+        #expect(saved["instruction"] == nil && saved["circuitInstruction"] != nil)
+        // Beta 24 requires `instruction`, so it refuses the run and the save.
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(Beta24RunShape.self, from: JSONEncoder().encode(active))
+        }
+        // Nowhere in the save does an instruction an older reader sees name a circuit.
+        let envelope = SaveEnvelope(savedAtUnixSeconds: 0, state: game.state, catalog: game.catalog)
+        let tree = try JSONSerialization.jsonObject(with: JSONEncoder().encode(envelope))
+        #expect(values(forKey: "circuitInstruction", in: tree).count == 1)
+        #expect(!values(forKey: "instruction", in: tree).contains { !values(forKey: "circuitStops", in: $0).isEmpty })
+        // This build restores, checks and resumes it in order.
+        #expect(try decodeRun(saved) == active)
+        #expect(try game.sleep().state == game.state)
+        try game.send(.setPaused(false))
+        let flights = try #require(game.state.activeJourney.map { [$0] }) + game.fly()
+        #expect(flights.map(\.destination) == [vesta, ceres, mars, vesta, ceres])
+        #expect(game.state.orders.standing?.end?.reason == .flightsComplete(5))
+    }
+
+    @Test func beta24OrdersReadAndSaveByteForByte() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        for scenario in Beta24Scenario.allCases {
+            let old = Data(scenario.beta24.utf8)
+            let read = try JSONDecoder().decode(CaptainOrders.self, from: old)
+            // Built afresh by this build, the same orders save beta 24's bytes.
+            let built = try scenario.orders()
+            #expect(read == built)
+            #expect(try encoder.encode(built) == old)
+            #expect(try encoder.encode(read) == old)
+            let run = try #require(values(forKey: "active", in: JSONSerialization.jsonObject(with: old)).first as? [String: Any])
+            #expect(run["instruction"] != nil && run["circuitInstruction"] == nil)
+            _ = try JSONDecoder().decode(Beta24RunShape.self, from: JSONSerialization.data(withJSONObject: run))
+        }
+    }
+
+    @Test func malformedRunShapesAreRefusedAndOddCircuitsStillValidate() throws {
+        var game = try OrderTestRun.atMars()
+        let line = try #require(OrderTestRun.circuit(trips: 5).starting(at: mars))
+        try game.send(.schedule(.standing(line), ship: game.ship))
+        let saved = try object(try #require(game.state.orders.active))
+        let old = try #require(values(forKey: "active", in: JSONSerialization.jsonObject(
+            with: Data(Beta24Scenario.openInFlight.beta24.utf8))).first as? [String: Any])
+        let circuit = try #require(saved["circuitInstruction"])
+        func with(_ base: [String: Any], _ change: (inout [String: Any]) -> Void) -> [String: Any] {
+            var copy = base
+            change(&copy)
+            return copy
+        }
+        func stops(_ value: Any) -> [String: Any] {
+            with(saved) { run in
+                var instruction = circuit as! [String: Any]
+                var standing = instruction["standing"] as! [String: Any]
+                var terms = standing["_0"] as! [String: Any]
+                terms["circuitStops"] = value
+                standing["_0"] = terms
+                instruction["standing"] = standing
+                run["circuitInstruction"] = instruction
+            }
+        }
+        let malformed: [[String: Any]] = [
+            with(saved) { $0["instruction"] = circuit },
+            with(saved) { $0["instruction"] = NSNull() },
+            with(saved) { $0["circuitInstruction"] = nil },
+            with(saved) { $0["circuitInstruction"] = NSNull() },
+            with(saved) { $0["instruction"] = $0.removeValue(forKey: "circuitInstruction") },
+            with(old) { $0["circuitInstruction"] = $0.removeValue(forKey: "instruction") },
+            with(old) { $0["instruction"] = NSNull() },
+            with(old) { $0["circuitInstruction"] = $0["instruction"] },
+            stops(NSNull()),
+        ]
+        for shape in malformed {
+            #expect(throws: DecodingError.self) { try decodeRun(shape) }
+        }
+        _ = try decodeRun(old)
+        // A circuit saved in its own shape decodes, then validates as usual.
+        let short = try decodeRun(stops([vesta.rawValue]))
+        expectRejection("Choose a circuit of three to six different ports.") {
+            try short.standing?.validate(in: game.catalog)
+        }
+        var tampered = game.state
+        tampered.orders.active = short
+        #expect(throws: CommandRejection.self) { try tampered.checkOrders(catalog: game.catalog) }
+    }
+}
