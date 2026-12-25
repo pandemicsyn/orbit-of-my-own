@@ -81,6 +81,11 @@ struct StandingTradeDesk: View {
         var lookahead: LookaheadBrief?
         var issue: String?
         var canWait = false
+        /// No paying load qualifies, but the line's allowance flies this
+        /// empty hop first, as dispatch would choose it.
+        var empty: EmptyLegQuote?
+        /// No paying load and no empty hop: the engine's reason for the hop.
+        var declined: RepositionDecline?
         /// The engine's own approval check, as the command will run it.
         /// Signing requires it clear, whatever the cautions say.
         var approval: String?
@@ -153,7 +158,7 @@ struct StandingTradeDesk: View {
     /// departure or a wait to approve.
     private var signable: Preview? {
         guard let current, current.hour == hour, current.approval == nil,
-              current.quote != nil || current.canWait else { return nil }
+              current.quote != nil || current.empty != nil || current.canWait else { return nil }
         return current
     }
 
@@ -396,11 +401,19 @@ struct StandingTradeDesk: View {
     /// read and switched off. New permissions appear here from
     /// `StandingPermission`.
     @ViewBuilder private var options: some View {
-        let shown = StandingPermission.allCases.filter { $0.conflict(line) == nil || $0.isOn(line) }
-        if !shown.isEmpty {
-            InstrumentLabel("Options · off unless you switch them on", tone: PortPalette.instrumentBlue)
-            ForEach(shown, id: \.self) { permissionSwitch($0) }
+        let shown = StandingPermission.allCases.filter {
+            $0 != .repositions && ($0.conflict(line) == nil || $0.isOn(line))
         }
+        InstrumentLabel("Options · off unless you switch them on", tone: PortPalette.instrumentBlue)
+        ForEach(shown, id: \.self) { permissionSwitch($0) }
+        // An amount as well as a switch; it says itself why a route or
+        // flight count rules it out.
+        EmptyHopAllowanceControl(line: $line)
+            .onChange(of: line.repositionBudget != nil) { _, on in
+                // Switched back on: its "now off" note no longer holds.
+                guard on else { return }
+                withAnimation(motion) { notes.removeAll { $0.hasPrefix(StandingPermission.repositions.title) } }
+            }
     }
 
     /// A switch that can't start on where the hull rules it out. Terms that
@@ -429,6 +442,9 @@ struct StandingTradeDesk: View {
         case .weighsNextLeg:
             // Any hull, work and route; the last flight only has nothing to weigh.
             return (true, StandingLookaheadText.note(line))
+        case .repositions:
+            // Shown by its own control, never as a plain switch.
+            return (EmptyHopText.unavailable(line) == nil, EmptyHopText.unavailable(line) ?? EmptyHopText.rule)
         }
     }
 
@@ -473,7 +489,8 @@ struct StandingTradeDesk: View {
 
     @ViewBuilder private var fields: some View {
         OrderNumber(title: "Flights", detail: "Each landing counts", value: line.trips,
-                    bounds: 1...StandingOrders.tripLimit, key: "standing.trips") { line.trips = $0 }
+                    bounds: 1...StandingOrders.tripLimit, key: "standing.trips",
+                    set: { line.trips = $0 }, settle: setTrips)
         OrderNumber(title: "Spend up to", detail: "Load, fuel and service · cr", value: line.maximumSpend,
                     bounds: 1...999_999, step: 100, key: "standing.spend") { line.maximumSpend = $0 }
         OrderNumber(title: "Keep cash", detail: "Never spend this · cr", value: line.cashReserve,
@@ -517,12 +534,15 @@ struct StandingTradeDesk: View {
                 }
                 if let first = result.quote {
                     firstFlight(first, next: result.next, lookahead: result.lookahead)
+                } else if let empty = result.empty {
+                    EmptyHopPreview(quote: empty, budget: line.repositionBudget, work: line.work, catalog: catalog)
                 } else if let issue = result.issue {
                     Label(issue, systemImage: result.canWait ? "clock" : "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(PortPalette.warning)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("standing.issue")
                     if result.canWait { Text("Start to wait for up to \(OrderTotalsText.count(line.waitDays, "day")). No charge until departure.").orderHint() }
+                    if let declined = result.declined { EmptyHopDeclined(decline: declined) }
                 }
             }
             .opacity(result.hour == hour ? 1 : 0.55)
@@ -607,7 +627,7 @@ struct StandingTradeDesk: View {
                     if !granted.isEmpty {
                         Label("Authorizes · " + granted.joined(separator: " · "), systemImage: "checkmark.seal")
                             .font(.system(size: 12, weight: .semibold)).foregroundStyle(PortPalette.instrumentBlue)
-                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(narrow ? 3 : 2).fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("standing.authorizes")
                     }
                 }
@@ -653,6 +673,22 @@ struct StandingTradeDesk: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("standing.bar.quote")
+            } else if let empty = result.empty {
+                HStack(spacing: 9) {
+                    WorldBadge(port: empty.destination, catalog: catalog, size: narrow ? 26 : 32)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("First flight → \(catalog.portName(empty.destination)) · empty")
+                            .font(.system(size: 14, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                        Text("No paying load · charges \(empty.charge.credits) of the allowance, never refunded")
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
+                            .lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 4)
+                    Text((-empty.cost).netText).font(.system(size: narrow ? 17 : 20, weight: .bold, design: .monospaced))
+                        .foregroundStyle((-empty.cost).netColor).lineLimit(1).fixedSize()
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("standing.bar.empty")
             } else if result.canWait {
                 Label("No load yet · waits up to \(OrderTotalsText.count(line.waitDays, "day")), no charge until departure",
                       systemImage: "clock")
@@ -678,6 +714,9 @@ struct StandingTradeDesk: View {
             return "Checking available work against these exact terms. The key opens when the forecast is current."
         }
         if let blocked = cautions.first ?? result.approval { return blocked }
+        if result.quote == nil, let empty = result.empty {
+            return "Approve, and fly empty to \(catalog.portName(empty.destination)). \(empty.charge.credits) of the allowance is charged at departure and never refunded. The next load is an estimate; nothing onward is booked."
+        }
         guard result.quote != nil || result.canWait else {
             return "No qualifying departure. Check the forecast and adjust the limits."
         }
@@ -687,8 +726,21 @@ struct StandingTradeDesk: View {
     // MARK: Changes
 
     private func setWork(_ choice: StandingOrders.Work) {
+        change { $0.work = choice }
+    }
+
+    /// Fewer than two flights can't carry an empty-leg allowance: once the
+    /// captain settles on such a count, it is switched off, with a note,
+    /// and never comes back by itself. Digits on the way to "12" don't.
+    private func setTrips(_ trips: Int) {
+        change { $0.trips = trips }
+    }
+
+    /// One change to the draft, then whatever it rules out switched off
+    /// and named. Every other term stays as it was.
+    private func change(_ edit: (inout StandingOrders) -> Void) {
         var next = line
-        next.work = choice
+        edit(&next)
         let cleared = StandingPermission.clearIncompatible(&next)
         line = next
         if !cleared.isEmpty {
@@ -713,10 +765,10 @@ struct StandingTradeDesk: View {
         // The editor was made from this draft; a route for another home
         // port is never taken.
         guard edited.home == line.home else { return }
-        var next = line
-        next.otherPort = edited.otherPort
-        next.circuitStops = edited.circuitStops
-        line = next
+        change {
+            $0.otherPort = edited.otherPort
+            $0.circuitStops = edited.circuitStops
+        }
     }
 
     /// A strategy's whole terms become the draft, to review and reprice.
@@ -754,10 +806,21 @@ struct StandingTradeDesk: View {
                                approval: approval, unexplained: unexplained)
             } catch {
                 let reason = error as? CommandRejection
-                let wait = draft.waitDays > 0 && (reason?.reason == .staleQuote || reason?.reason == .offerUnavailable)
-                return Preview(terms: draft, decisions: decisions, hour: hour,
-                               issue: reason?.message ?? "Unable to check the next departure.", canWait: wait,
-                               approval: approval, unexplained: unexplained)
+                let missing = reason?.reason == .staleQuote || reason?.reason == .offerUnavailable
+                var preview = Preview(terms: draft, decisions: decisions, hour: hour,
+                                      issue: reason?.message ?? "Unable to check the next departure.",
+                                      canWait: draft.waitDays > 0 && missing, approval: approval, unexplained: unexplained)
+                // Nothing pays: an allowance may still fly empty first,
+                // exactly as dispatch would choose. Only then is the board
+                // searched again; a paying line never pays for this.
+                if missing, draft.repositionBudget != nil {
+                    switch try? planner.standingFirstFlight(draft, from: sample, catalog: network) {
+                    case .empty(let quote)?: preview.empty = quote
+                    case .none(_, let why)?: preview.declined = why
+                    case .load?, nil: break
+                    }
+                }
+                return preview
             }
         }.value
         // Priced from a state that is no longer current: drop it. The

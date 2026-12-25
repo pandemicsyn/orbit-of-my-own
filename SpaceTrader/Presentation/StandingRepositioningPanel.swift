@@ -15,6 +15,8 @@ import SwiftUI
 /// Short copy for empty hops, shared by the desk, the library and the log.
 enum EmptyHopText {
     static let title = "Empty-leg allowance"
+    /// The switch, and the permission's name where terms are listed.
+    static let switchTitle = "Fly empty to reposition"
 
     /// Why the allowance cannot be set on these terms, nil when it can.
     /// A pre-check only, kept in step with `StandingOrders.validate`, which
@@ -34,6 +36,13 @@ enum EmptyHopText {
     static let rule = "Only when nothing pays, only to the next port, and only with a paying load in sight there. Never two in a row."
     static let off = "Off. With nothing paying, the line waits or stops."
     static let charge = "Charged at departure: the larger of cash paid and the hop’s full cost. Never refunded."
+    /// A landed hop's log mark: what is left, the charge already taken.
+    static func landed(_ mark: EmptyLegEntry) -> String {
+        "\(mark.allowanceLeft.credits) left · charged at departure"
+    }
+
+    /// The money rule in a few words, beside the amount.
+    static let money = "Each hop is charged at departure and never refunded."
 
     /// The caveats worth showing for `work`: a line that never takes
     /// passengers loses nothing to an unpublished passenger shift.
@@ -106,30 +115,38 @@ enum EmptyHopText {
 // MARK: Allowance control
 
 /// The run-wide allowance as the captain sets it: off unless switched on,
-/// then an exact amount for the whole run. Switching off and on again
-/// keeps the amount last typed. Unavailable terms say why and never store
-/// an allowance the engine would refuse.
+/// then an exact amount for the whole run. Switching on always offers the
+/// amount shown in the field, never one kept out of sight. Unavailable
+/// terms say why and never store an allowance the engine would refuse.
 struct EmptyHopAllowanceControl: View {
     @Binding var line: StandingOrders
-    var key = "standing.emptyHop"
-    /// The amount the switch restores, as last set here; nil offers the
-    /// line's own suggestion when it is switched on.
-    @State private var remembered: Int?
+    var key = ID.root
+
+    /// Stable names for UI automation, shared with the tests.
+    enum ID {
+        static let root = "standing.emptyHop"
+        static let toggle = "standing.emptyHop.toggle"
+        static let budget = "standing.emptyHop.budget"
+        static let rule = "standing.emptyHop.rule"
+        static let off = "standing.emptyHop.off"
+        static let blocked = "standing.emptyHop.blocked"
+        static let remove = "standing.emptyHop.remove"
+    }
 
     var body: some View {
         let blocked = EmptyHopText.unavailable(line)
         VStack(alignment: .leading, spacing: 7) {
             Toggle(isOn: Binding(
                 get: { line.repositionBudget != nil },
-                set: { on in EmptyHopAllowance.switchOn(on, line: &line, remembered: &remembered) }
+                set: { on in EmptyHopAllowance.switchOn(on, line: &line) }
             )) {
-                Label("Fly empty to reposition", systemImage: "circle.dashed")
+                Label(EmptyHopText.switchTitle, systemImage: "circle.dashed")
                     .font(.body.weight(.medium))
             }
             .toggleStyle(.console)
             .disabled(blocked != nil && line.repositionBudget == nil)
             .accessibilityIdentifier("\(key).toggle")
-            .consoleHelp(blocked ?? EmptyHopText.rule)
+            .consoleHelp(blocked ?? (EmptyHopText.rule + " " + EmptyHopText.charge))
             if let budget = line.repositionBudget {
                 if let blocked {
                     // Terms changed under a set allowance: the engine would
@@ -140,7 +157,7 @@ struct EmptyHopAllowanceControl: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("\(key).blocked")
                         Spacer(minLength: 4)
-                        Button("Remove") { EmptyHopAllowance.switchOn(false, line: &line, remembered: &remembered) }
+                        Button("Remove") { EmptyHopAllowance.switchOn(false, line: &line) }
                             .buttonStyle(StationKeyStyle(height: 34, expand: false))
                             .accessibilityLabel("Remove empty-leg allowance")
                             .accessibilityIdentifier("\(key).remove")
@@ -149,9 +166,9 @@ struct EmptyHopAllowanceControl: View {
                 } else {
                     OrderNumber(title: EmptyHopText.title, detail: "Whole run · cr", value: budget,
                                 bounds: EmptyHopAllowance.bounds(holding: budget), step: 100, key: "\(key).budget") { amount in
-                        EmptyHopAllowance.set(amount, line: &line, remembered: &remembered)
+                        EmptyHopAllowance.set(amount, line: &line)
                     }
-                    Text(EmptyHopText.rule).orderHint().accessibilityIdentifier("\(key).rule")
+                    Text(EmptyHopText.rule + " " + EmptyHopText.money).orderHint().accessibilityIdentifier("\(key).rule")
                 }
             } else {
                 Text(blocked ?? EmptyHopText.off).orderHint().accessibilityIdentifier("\(key).off")
@@ -162,8 +179,8 @@ struct EmptyHopAllowanceControl: View {
     }
 }
 
-/// The control's rules, apart from the view: off by default, a positive
-/// whole amount when on, the last amount kept across off and on.
+/// The control's rules, apart from the view: off by default, and when on
+/// a positive whole amount, first the line's spending cap as it is now.
 enum EmptyHopAllowance {
     static let bounds = 1...999_999
 
@@ -173,27 +190,24 @@ enum EmptyHopAllowance {
         bounds.lowerBound...max(bounds.upperBound, amount)
     }
 
-    /// The first amount offered: one departure's spending cap as it is now.
+    /// The amount offered on switching on: one departure's spending cap.
     static func suggested(_ line: StandingOrders) -> Int {
         min(bounds.upperBound, max(bounds.lowerBound, line.maximumSpend))
     }
 
-    static func switchOn(_ on: Bool, line: inout StandingOrders, remembered: inout Int?) {
+    static func switchOn(_ on: Bool, line: inout StandingOrders) {
         if on {
             guard line.repositionBudget == nil, EmptyHopText.unavailable(line) == nil else { return }
-            line.repositionBudget = remembered.map { max(bounds.lowerBound, $0) } ?? suggested(line)
-        } else if let budget = line.repositionBudget {
-            remembered = budget
+            line.repositionBudget = suggested(line)
+        } else {
             line.repositionBudget = nil
         }
     }
 
-    static func set(_ amount: Int, line: inout StandingOrders, remembered: inout Int?) {
+    static func set(_ amount: Int, line: inout StandingOrders) {
         guard let budget = line.repositionBudget else { return }
         let range = bounds(holding: budget)
-        let clamped = min(range.upperBound, max(range.lowerBound, amount))
-        line.repositionBudget = clamped
-        remembered = clamped
+        line.repositionBudget = min(range.upperBound, max(range.lowerBound, amount))
     }
 }
 
@@ -311,7 +325,8 @@ struct EmptyHopPreview: View {
                 InstrumentLabel("First flight · empty hop", tone: PortPalette.brass)
                 Text("Empty to \(catalog.portName(figures.destination))").font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Nothing pays from \(catalog.portName(figures.origin)). Lands \(GameTimeText.stamp(figures.arrives)).")
+                Text("No qualifying load for \(catalog.portName(figures.origin)) → \(catalog.portName(figures.destination)). "
+                     + "Lands \(GameTimeText.stamp(figures.arrives)).")
                     .orderHint()
             }
             Spacer(minLength: 0)
@@ -422,8 +437,8 @@ struct EmptyHopAllowanceMeter: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(EmptyHopText.title)
-        .accessibilityValue((charged.map { "Charges \($0.credits). " } ?? "") + "\(left.credits) of \(budget.credits) left")
+        .accessibilityLabel("\(EmptyHopText.title): " + (charged.map { "charges \($0.credits), " } ?? "")
+                            + "\(left.credits) of \(budget.credits) left")
         .accessibilityIdentifier(key)
         .consoleHelp(EmptyHopText.charge)
     }
@@ -462,6 +477,9 @@ struct EmptyHopDeclined: View {
 struct EmptyHopStatus: View {
     let report: StandingReport
     let catalog: GameCatalog
+    /// Name a hop still in flight. Off where the line's own "now" card
+    /// already says it is flying empty.
+    var showsFlying = true
     var key = "standing.emptyHop.status"
 
     var body: some View {
@@ -471,20 +489,22 @@ struct EmptyHopStatus: View {
                 if let record = report.repositioning, let last = record.last {
                     let hop = EmptyHopText.lastHop(last, ended: report.end != nil)
                     let flying = !last.landed && report.end == nil
-                    HStack(spacing: 8) {
-                        WorldBadge(port: last.destination, catalog: catalog, size: 24)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("\(hop.title) · flight \(last.flight) · "
-                                 + "\(catalog.portName(last.origin)) → \(catalog.portName(last.destination))")
-                                .font(.callout.bold()).fixedSize(horizontal: false, vertical: true)
-                            Text(hop.detail
-                                 + (flying ? " · expects paid work on to \(catalog.portName(last.onwardDestination))" : "")
-                                 + (record.departures > 1 ? " · \(OrderTotalsText.count(record.departures, "hop")) in all" : ""))
-                                .orderHint()
+                    if !flying || showsFlying {
+                        HStack(spacing: 8) {
+                            WorldBadge(port: last.destination, catalog: catalog, size: 24)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("\(hop.title) · flight \(last.flight) · "
+                                     + "\(catalog.portName(last.origin)) → \(catalog.portName(last.destination))")
+                                    .font(.callout.bold()).fixedSize(horizontal: false, vertical: true)
+                                Text(hop.detail
+                                     + (flying ? " · expects paid work on to \(catalog.portName(last.onwardDestination))" : "")
+                                     + (record.departures > 1 ? " · \(OrderTotalsText.count(record.departures, "hop")) in all" : ""))
+                                    .orderHint()
+                            }
                         }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("\(key).last")
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("\(key).last")
                 } else {
                     Text(report.end == nil ? "Unused so far." : "Unused.").orderHint().accessibilityIdentifier("\(key).unused")
                 }
@@ -495,10 +515,11 @@ struct EmptyHopStatus: View {
     }
 }
 
-/// An order-log entry's empty-hop figures, as the engine wrote them.
+/// The allowance an empty hop's landing leaves, on its log entry. The
+/// departure's own entry already names the charge, so the landing says
+/// only what is left, and that nothing more was charged.
 struct EmptyHopLogMark: View {
     let mark: EmptyLegEntry
-    let landed: Bool
     var key = "orders.log.emptyHop"
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -511,16 +532,15 @@ struct EmptyHopLogMark: View {
         .background(PortPalette.brass.opacity(0.08), in: ClippedPlate(cut: 4))
         .overlay { ClippedPlate(cut: 4).stroke(PortPalette.brass.opacity(contrast == .increased ? 0.9 : 0.35)) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(landed ? "Empty hop landed" : "Empty hop"). Cost \(mark.cost.credits). "
-                            + "Charged \(mark.charged.credits), \(mark.allowanceLeft.credits) left")
+        .accessibilityLabel("\(EmptyHopText.title): \(EmptyHopText.landed(mark))")
         .accessibilityIdentifier(key)
         .consoleHelp(EmptyHopText.charge)
     }
 
     @ViewBuilder private var parts: some View {
-        Label(landed ? "Empty hop landed" : "Empty hop", systemImage: "circle.dashed")
+        Label(EmptyHopText.title, systemImage: "circle.dashed")
             .font(.system(size: 12, weight: .bold)).foregroundStyle(PortPalette.brass).lineLimit(1).fixedSize()
-        Text("cost \(mark.cost.credits) · charged \(mark.charged.credits) · \(mark.allowanceLeft.credits) left")
+        Text(EmptyHopText.landed(mark))
             .font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(PortPalette.ink)
             .fixedSize(horizontal: false, vertical: true)
     }
