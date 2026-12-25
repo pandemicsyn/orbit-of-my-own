@@ -371,7 +371,8 @@ struct OrderDesk: View {
                     } else { OrderHeadline.title(last) }
                     Text(headline)
                         .font(.system(size: 26, weight: .heavy).width(.condensed))
-                        .foregroundStyle(last.kind == .stopped ? PortPalette.warning : PortPalette.ink)
+                        .foregroundStyle(debrief != nil ? StandingEnding.tone(last)
+                                         : last.kind == .stopped ? PortPalette.warning : PortPalette.ink)
                         .accessibilityIdentifier("orders.last.title")
                     if last.kind == .stopped {
                         // The debrief names a known cause with its figures;
@@ -486,7 +487,11 @@ struct OrderDesk: View {
     @ViewBuilder private func lastFigures(_ figures: LastOrderFigures, debrief: StandingDebrief? = nil,
                                           wholeShown: Bool = false) -> some View {
         let debriefed = debrief != nil
-        if !(debrief?.idle ?? false) {
+        let moved: Bool = switch figures {
+        case .totals(let kept), .partial(let kept): kept.totals.moved
+        case .report, .none: false
+        }
+        if !(debrief?.idle ?? false) || moved {
             lastFigureLines(figures, debriefed: debriefed, wholeShown: wholeShown)
         }
     }

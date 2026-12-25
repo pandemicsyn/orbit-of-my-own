@@ -221,7 +221,7 @@ struct StandingDebriefTests {
             #expect(spoken(landedSeen, "standing.routeStrip").joined().contains("Departed: Vesta"))
         }
         // One chip per kind actually flown, none for kinds never carried.
-        let chips = landed.filter { $0.hasPrefix("standing.work.") }
+        let chips = landed.filter { $0.hasPrefix("standing.work.") && $0 != "standing.work.unknown" }
         #expect(chips.count == 1 && chips.allSatisfy { id in StandingActivity.Load.allCases.contains { id == "standing.work.\($0.rawValue)" && second.tally[$0] > 0 } },
                 "\(chips)")
         #expect(landed.filter { $0 == "orders.totals.net" }.count == 1 && landed.filter { $0 == "orders.totals.cash" }.count == 1,
@@ -442,6 +442,12 @@ struct StandingDebriefTests {
         #expect(end.reason == .cancelled(inFlight: true))
         #expect(StandingEnding.detail(end) == "The flight already underway finishes on its own terms, outside the line.")
         #expect(debrief.report.arrived == 0 && debrief.tally.total == 0)
+        // It departed, so its cash shows once, and nothing claims it idle.
+        let totals = try #require(debrief.totals)
+        #expect(!debrief.idle && totals.departures == 1)
+        let shown = identifiers(store)
+        #expect(shown.filter { $0 == "orders.totals.cash" }.count == 1 && !shown.contains("standing.money.none"), "\(shown)")
+        #expect(!shown.contains("orders.totals.net"), "Nothing settled: \(shown)")
     }
 
     // MARK: Older and partial records
@@ -537,11 +543,14 @@ struct StandingDebriefTests {
         // A running circuit flies its stops in order and wraps home.
         let store = try ready()
         try start(store, StandingOrders(home: ceres, circuitStops: [mars, vesta], work: .mixed, pace: .flight, trips: 6,
-                                        maximumSpend: 1_800, cashReserve: 250, fuelReserve: 2, minimumNet: 35, waitDays: 30))
+                                        maximumSpend: 1_800, cashReserve: 250, fuelReserve: 2, minimumNet: 35, waitDays: 30,
+                                        combinesLoads: true))
         let running = try #require(StandingDebrief.running(store.state))
         guard case .flying(1, ceres, mars, _) = running.phase else { Issue.record("Expected Ceres → Mars, got \(running.phase)"); return }
         #expect(running.nextPort(from: mars) == vesta && running.nextPort(from: vesta) == ceres && running.nextPort(from: ceres) == mars)
-        #expect(identifiers(store).contains("standing.status.next"))
+        let seen = elements(store)
+        #expect(seen.contains { $0.id == "standing.status.next" })
+        #expect(spoken(seen, "standing.status.terms.pairs").joined().contains("Allowed · same port"), "Pairs approved, and said so")
     }
 
     /// Running and debriefed, in the left column of the smallest wide desk

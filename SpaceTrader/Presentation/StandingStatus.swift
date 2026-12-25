@@ -33,7 +33,8 @@ struct StandingStatus: View {
             // carry their net and cash and the breakdown below explains them.
             let shared = debrief.sharesPeriod(figures)
             let breakdown = OrderFigures.standingUsesTotals(figures) && (figures?.totals.moved ?? false)
-            StandingProfitCash(report: summary, running: true, explains: !breakdown, totalsIDs: shared && breakdown)
+            StandingProfitCash(report: summary, running: true, explains: !breakdown, totalsIDs: shared && breakdown,
+                               moved: breakdown, settled: (figures?.totals.settled ?? 0) > 0)
             if summary.arrived > 0 || debrief.activity?.lastLanding != nil {
                 StandingWorkTally(tally: debrief.tally)
                 if let landing = debrief.activity?.lastLanding {
@@ -215,7 +216,8 @@ struct StandingDebriefPanel: View {
                 StandingMissCard(title: "Why it ended", brief: StandingMissBrief(miss, line: line, end: end, catalog: catalog))
             }
             if !debrief.idle {
-                StandingProfitCash(report: report, running: false, explains: !explained, totalsIDs: totalsIDs)
+                StandingProfitCash(report: report, running: false, explains: !explained, totalsIDs: totalsIDs,
+                                   moved: true, settled: (debrief.totals?.settled ?? 0) > 0)
             }
             if report.arrived > 0 || debrief.activity?.lastLanding != nil {
                 StandingWorkTally(tally: debrief.tally)
@@ -358,9 +360,14 @@ struct StandingProfitCash: View {
     /// These are also the engine's totals for the same period: the values
     /// carry its ids, and the breakdown omits them.
     var totalsIDs = false
+    /// The line departed or moved money even if every sum is zero: the
+    /// tiles show the zeros rather than claim nothing happened.
+    var moved = false
+    /// A flight has settled, so the net is the totals' earned net.
+    var settled = true
 
     var body: some View {
-        if report.arrived == 0 && report.net == 0 && report.cashChange == 0 {
+        if report.arrived == 0 && report.net == 0 && report.cashChange == 0 && !moved {
             Text(running ? "Nothing flown or paid yet." : "Nothing was flown, bought or paid.")
                 .orderHint().accessibilityIdentifier("standing.money.none")
         } else {
@@ -376,7 +383,7 @@ struct StandingProfitCash: View {
 
     @ViewBuilder private var tiles: some View {
         tile(report.serviceCost > 0 ? "Earned · after service" : "Earned profit", report.net, id: "standing.money.net",
-             value: totalsIDs && report.arrived > 0 ? "orders.totals.net" : "standing.money.net.value",
+             value: totalsIDs && settled ? "orders.totals.net" : "standing.money.net.value",
              help: "Profit on cargo sold or delivered and fares paid, less the goods’ cost, fuel burned, fees and service.")
         tile("Cash change", report.cashChange, id: "standing.money.cash",
              value: totalsIDs ? "orders.totals.cash" : "standing.money.cash.value",
