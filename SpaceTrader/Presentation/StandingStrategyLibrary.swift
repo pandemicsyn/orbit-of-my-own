@@ -84,6 +84,11 @@ struct StrategyFit: Equatable {
             approval = nil
             return
         }
+        // A cause that can't be set right here leaves nothing to ask.
+        guard !(causes.contains(.fuel) && hull.tank <= 0), !(causes.contains(.cash) && credits < 0) else {
+            approval = nil
+            return
+        }
         let resolved = Self.resolving(causes, in: orders, tank: hull.tank, credits: credits)
         approval = state.standingApprovalIssue(resolved, ship: ship, catalog: catalog)?.message
     }
@@ -345,6 +350,14 @@ enum StrategyText {
         var warning = false
     }
 
+    /// The review a replace shows: the saved terms as loaded at `port`
+    /// against the draft, each read through the desk's option labels.
+    static func replaceReview(_ preset: StandingPreset, with draft: StandingOrders, port: StationID,
+                              permissions: (StandingOrders) -> [String], catalog: GameCatalog) -> [ReviewRow] {
+        let saved = preset.orders.starting(at: port) ?? preset.orders
+        return review(from: saved, to: draft, options: permissions(saved), permissions(draft), catalog: catalog)
+    }
+
     /// What replacing `old` with `new` changes: every listed term, then
     /// every option removed and added, by the desk's own labels for each.
     /// Says the draft matches only when the terms are identical.
@@ -399,6 +412,8 @@ struct StandingStrategyLibrary: View {
     @State private var name = ""
     @State private var note: Note?
     @State private var change: StrategyChange?
+    /// Counts choices that bring the review into view on a narrow desk.
+    @State private var reveal = 0
     @FocusState private var focus: Focus?
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorSchemeContrast) private var contrast
@@ -433,28 +448,18 @@ struct StandingStrategyLibrary: View {
     private var firm: Bool { contrast == .increased }
 
     var body: some View {
-        ScrollViewReader { scroller in
-            // `OrderColumns` scrolls a narrow desk from outside each
-            // column's own scroll view, which `scrollTo` never reaches, so
-            // the narrow library stacks the same columns in one scroll view
-            // that brings the review into view when a row is chosen.
-            if narrow {
-                StrategyStack { columns(scroller) } right: { inspector.id("strategies.inspector") }
-            } else {
-                OrderColumns(narrow: false) { columns(scroller) } right: { inspector.id("strategies.inspector") }
-            }
-        }
+        StrategyColumns(narrow: narrow, reveal: reveal) { columns } right: { inspector }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("strategies.library")
         .gameDialog(item: $change) { request in dialog(request) }
     }
 
-    private func columns(_ scroller: ScrollViewProxy) -> some View {
+    private var columns: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
             if let note { banner(note) }
             draftCard
-            library(scroller)
+            library
         }
     }
 
@@ -605,7 +610,7 @@ struct StandingStrategyLibrary: View {
 
     // MARK: List
 
-    private func library(_ scroller: ScrollViewProxy) -> some View {
+    private var library: some View {
         VStack(alignment: .leading, spacing: 8) {
             InstrumentLabel("Saved strategies", tone: PortPalette.keyLight)
             if presets.isEmpty {
@@ -621,10 +626,10 @@ struct StandingStrategyLibrary: View {
                 .accessibilityIdentifier("strategies.empty")
             } else {
                 VStack(spacing: 6) {
-                    ForEach(presets) { preset in row(preset, scroller) }
+                    ForEach(presets) { preset in row(preset) }
                 }
                 .onKeyPress(keys: [.upArrow, .downArrow]) { press in
-                    step(press.key == .downArrow ? 1 : -1, scroller) ? .handled : .ignored
+                    step(press.key == .downArrow ? 1 : -1) ? .handled : .ignored
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("strategies.list")
@@ -632,7 +637,7 @@ struct StandingStrategyLibrary: View {
         }
     }
 
-    private func row(_ preset: StandingPreset, _ scroller: ScrollViewProxy) -> some View {
+    private func row(_ preset: StandingPreset) -> some View {
         let active = seen?.id == preset.id
         let fit = StrategyFit(preset.orders, port: port, state: state, catalog: catalog, checkApproval: false)
         let shown = fit.orders ?? preset.orders
@@ -641,7 +646,7 @@ struct StandingStrategyLibrary: View {
             !fit.cautions.isEmpty ? ("Check", "exclamationmark.triangle.fill", PortPalette.warning) :
             ("Fits", "checkmark.circle.fill", PortPalette.good)
         let plate = ClippedPlate(cut: 5)
-        return Button { select(preset, scroller) } label: {
+        return Button { select(preset) } label: {
             HStack(alignment: .center, spacing: 11) {
                 WorldBadge(port: shown.home, catalog: catalog, size: 34)
                 VStack(alignment: .leading, spacing: 2) {
@@ -921,8 +926,7 @@ struct StandingStrategyLibrary: View {
         case .replace:
             // The desk's own option labels for both, so a change only an
             // option shows is never read as a match.
-            var rows = StrategyText.review(from: shown, to: request.draft, options: permissions(shown), permissions(request.draft),
-                                           catalog: catalog)
+            var rows = StrategyText.replaceReview(preset, with: request.draft, port: port, permissions: permissions, catalog: catalog)
                 .map { DecisionRow($0.label, $0.text, tone: $0.warning ? .warning : .plain, id: $0.id) }
             rows.append(DecisionRow("Can’t undo", "The saved terms are overwritten. The name stays “\(preset.name)”.",
                                     tone: .warning, id: "strategies.replace.final"))
@@ -941,21 +945,20 @@ struct StandingStrategyLibrary: View {
 
     // MARK: Actions
 
-    private func select(_ preset: StandingPreset, _ scroller: ScrollViewProxy) {
+    private func select(_ preset: StandingPreset, reveal shows: Bool = true) {
         seen = preset
         if focus != .row(preset.id) { focus = .row(preset.id) }
-        if narrow {
-            withAnimation(reduced ? nil : .easeOut(duration: 0.2)) { scroller.scrollTo("strategies.inspector", anchor: .top) }
-        }
+        if narrow && shows { reveal &+= 1 }
     }
 
     /// Arrow keys move the selection along the list, held at either end.
-    private func step(_ offset: Int, _ scroller: ScrollViewProxy) -> Bool {
+    private func step(_ offset: Int) -> Bool {
         guard !presets.isEmpty else { return false }
         let index = seen.flatMap { shown in presets.firstIndex { $0.id == shown.id } }
         let next = index.map { min(presets.count - 1, max(0, $0 + offset)) } ?? 0
         guard next != index else { return true }
-        select(presets[next], scroller)
+        // Stepping keeps the list in view; a press or Return on a row shows its review.
+        select(presets[next], reveal: false)
         return true
     }
 
@@ -1013,32 +1016,72 @@ struct StandingStrategyLibrary: View {
     }
 }
 
-// MARK: Narrow stack
+// MARK: Columns
 
-/// The narrow desk's two columns, one above the other, with
-/// `OrderColumns`' narrow margins and seam, in a single scroll view so
-/// `ScrollViewProxy.scrollTo` reaches anything in either column.
-struct StrategyStack<Left: View, Right: View>: View {
+/// `OrderColumns`, able to bring its right column into view on a narrow
+/// desk. The same tree at every width: crossing the width moves the
+/// columns and switches which scroll view scrolls, so the name being
+/// typed, focus and an open plate survive a resize. `ScrollViewProxy`
+/// can't reach the desk's scroll view from inside a column, which sits in
+/// a scroll view of its own, so the desk scrolls by its measured offset.
+struct StrategyColumns<Left: View, Right: View>: View {
+    let narrow: Bool
+    /// Changing it scrolls a narrow desk to the top of the right column.
+    var reveal = 0
     @ViewBuilder let left: () -> Left
     @ViewBuilder let right: () -> Right
-    private let pad: CGFloat = 16
+    @State private var heights: [CGFloat] = [0, 0]
+    @State private var position = ScrollPosition(edge: .top)
+    @Environment(\.isScrollEnabled) private var scrollEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    /// Between the columns on a narrow desk.
+    static var spacing: CGFloat { 17 }
+
+    /// Where the right column starts on a narrow desk: below the left
+    /// column, its spacing and the seam.
+    static func rightTop(leftHeight: CGFloat) -> CGFloat { leftHeight + spacing + 1 }
 
     var body: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 17) {
-                left()
-                    .padding(EdgeInsets(top: pad, leading: pad, bottom: 0, trailing: pad))
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                Rectangle().fill(PortPalette.seam).frame(height: 1).padding(.horizontal, pad)
-                    .accessibilityHidden(true)
-                right()
-                    .padding(EdgeInsets(top: 0, leading: pad, bottom: pad, trailing: pad))
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+        GeometryReader { proxy in
+            let pad: CGFloat = narrow ? 16 : proxy.size.width > 900 ? 20 : 14
+            let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: Self.spacing)) : AnyLayout(HStackLayout(spacing: 0))
+            ScrollView(narrow ? .vertical : []) {
+                layout {
+                    column(0, left(), top: pad, bottom: narrow ? 0 : pad, pad: pad)
+                        .frame(width: narrow ? nil : proxy.size.width * 0.426)
+                    Rectangle().fill(PortPalette.seam)
+                        .frame(width: narrow ? nil : 1, height: narrow ? 1 : nil)
+                        .padding(.horizontal, narrow ? pad : 0)
+                        .accessibilityHidden(true)
+                    column(1, right(), top: narrow ? 0 : pad, bottom: pad, pad: pad)
+                        .background(PortPalette.deepSteel.opacity(narrow ? 0 : 0.77))
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(height: narrow ? nil : proxy.size.height, alignment: .topLeading)
             }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .scrollPosition($position)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
         }
+        .onChange(of: reveal) {
+            guard narrow else { return }
+            let top = Self.rightTop(leftHeight: heights[0])
+            withAnimation(reduced ? nil : .easeOut(duration: 0.2)) { position.scrollTo(y: top) }
+        }
+    }
+
+    private func column(_ index: Int, _ content: some View, top: CGFloat, bottom: CGFloat, pad: CGFloat) -> some View {
+        ScrollView(.vertical) {
+            content
+                .padding(EdgeInsets(top: top, leading: pad, bottom: bottom, trailing: pad))
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { heights[index] = $0 }
+                .environment(\.isScrollEnabled, scrollEnabled)
+        }
+        .environment(\.isScrollEnabled, scrollEnabled && !narrow)
         .scrollBounceBehavior(.basedOnSize)
-        .scrollDismissesKeyboard(.interactively)
+        .frame(height: narrow ? heights[index] : nil)
+        .frame(maxWidth: .infinity, maxHeight: narrow ? nil : .infinity, alignment: .topLeading)
     }
 }
 

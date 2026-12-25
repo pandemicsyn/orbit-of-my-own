@@ -512,6 +512,72 @@ struct StandingStrategyLibraryTests {
         #expect(diff.removed == ["A", "B"] && diff.added == ["C"], "Counted, not just compared as sets")
     }
 
+    /// The plate's rows read the saved terms and the draft each through the
+    /// desk's closure, in that order: an option only the saved copy has is
+    /// removed, one only the draft has is added.
+    @Test func theReplacePlateReadsSavedThenDraftThroughTheDesk() throws {
+        let store = try career()
+        let (third, fourth) = try others(store)
+        // Saved at Vesta; reviewed at Ceres, rotated as Load would.
+        var saved = terms(home: vesta, circuit: [third, ceres, fourth])
+        saved.service = true
+        let preset = try save(saved, "Loop", in: store)
+        var draft = try #require(saved.starting(at: ceres))
+        draft.service = false
+        var asked: [StandingOrders] = []
+        let desk: (StandingOrders) -> [String] = { orders in
+            asked.append(orders)
+            return orders.service ? ["Combined budget \(orders.maximumSpend.credits) across legs", "Service within the cap"]
+                : ["Combined budget \(orders.maximumSpend.credits) across legs"]
+        }
+        let rows = StrategyText.replaceReview(preset, with: draft, port: ceres, permissions: desk, catalog: store.catalog)
+        #expect(asked == [try #require(saved.starting(at: ceres)), draft])
+        #expect(rows.map(\.label) == ["Service", "Removes"])
+        #expect(rows.last?.text == "Service within the cap")
+        let back = StrategyText.replaceReview(try save(draft, "Plain", in: store), with: saved.starting(at: ceres)!, port: ceres,
+                                              permissions: desk, catalog: store.catalog)
+        #expect(back.map(\.label) == ["Service", "Adds"])
+    }
+
+    /// Every stored term is either in the route or in the listed facts, so
+    /// a replace never calls different terms a match. A new field fails
+    /// here until it is listed.
+    @Test func everyTermIsListed() {
+        let fields = Mirror(reflecting: terms(home: ceres, other: vesta)).children.compactMap(\.label).sorted()
+        #expect(fields == ["cashReserve", "circuitStops", "fuelReserve", "home", "maximumSpend", "minimumNet", "otherPort",
+                           "pace", "priority", "service", "stopAtCash", "trips", "waitDays", "work"])
+    }
+
+    // MARK: Running orders
+
+    /// With orders running, the library saves and deletes without touching
+    /// them, and the engine's blanket refusal is the running caution.
+    @Test func runningOrdersAreNeverTouched() throws {
+        let store = try career()
+        try clearHold(store)
+        let ship = try #require(store.state.player.activeShip)
+        let line = StandingOrders(home: ceres, otherPort: vesta, work: .mixed, priority: .balanced, pace: .flight, trips: 1,
+                                  maximumSpend: 1_800, cashReserve: 250, fuelReserve: 2, minimumNet: 35, waitDays: 180, service: true)
+        _ = try store.transferPlanner.standingPreview(line, from: store.state, catalog: store.catalog)
+        try #require(store.send(.schedule(.standing(line), ship: ship)).wasAccepted)
+        let running = try #require(store.state.orders.active)
+        let before = store.state.orders
+
+        let fit = StrategyFit(line, port: ceres, state: store.state, catalog: store.catalog)
+        #expect(fit.cautions.first?.contains("Orders are running") == true)
+        #expect(fit.approval == nil)
+        #expect(fit.loadable, "Loading still only fills the draft")
+
+        let preset = try save(line, "Running copy", in: store)
+        var other = line
+        other.trips = 2
+        _ = try StrategyLibraryActions.replace(StrategyChange(kind: .replace, preset: preset, draft: other), in: store).get()
+        let live = try #require(store.state.standingPreset(id: preset.id))
+        _ = try StrategyLibraryActions.delete(StrategyChange(kind: .delete, preset: live, draft: other), in: store).get()
+        #expect(store.state.orders.active == running)
+        #expect(store.state.orders == before)
+    }
+
     // MARK: The view
 
     /// The library at the desk's full and narrow sizes, with long names and
@@ -560,27 +626,25 @@ struct StandingStrategyLibraryTests {
     }
 }
 
-/// The narrow stack brings content far down either column into view:
-/// `scrollTo` moves its one scroll view. Never shown on screen.
-@MainActor @Observable private final class ScrollRequest { var asked = false }
+/// On the narrow desk, a reveal scrolls the desk itself to the review
+/// column, which `ScrollViewProxy` can't do through `OrderColumns`.
+/// Never shown on screen.
+@MainActor @Observable private final class ScrollRequest { var reveal = 0 }
 
 @MainActor private struct StackHarness: View {
     let request: ScrollRequest
     var body: some View {
-        ScrollViewReader { proxy in
-            StrategyStack {
-                VStack(spacing: 0) { ForEach(0..<40, id: \.self) { Text("Row \($0)").frame(height: 30) } }
-            } right: {
-                Text("Review").id("strategies.inspector")
-            }
-            .onChange(of: request.asked) { proxy.scrollTo("strategies.inspector", anchor: .top) }
+        StrategyColumns(narrow: true, reveal: request.reveal) {
+            VStack(spacing: 0) { ForEach(0..<40, id: \.self) { Text("Row \($0)").frame(height: 30) } }
+        } right: {
+            Text("Review")
         }
         .frame(width: 600, height: 430)
     }
 }
 
 @MainActor
-struct StrategyStackScrollTests {
+struct StrategyColumnsScrollTests {
     @Test func choosingARowOnTheNarrowDeskScrollsToTheReview() {
         let request = ScrollRequest()
         let host = NSHostingView(rootView: StackHarness(request: request))
@@ -591,14 +655,25 @@ struct StrategyStackScrollTests {
         window.animationBehavior = .none
         window.contentView = host
         defer { window.close() }
-        func settle() { for _ in 0..<6 { host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.05)) } }
         func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
-        settle()
-        let scroll = scrolls(host).first
-        #expect(scroll?.contentView.bounds.origin.y == 0)
-        request.asked = true
-        settle()
-        #expect((scroll?.contentView.bounds.origin.y ?? 0) > 400, "The review is brought into view")
+        /// The desk's scroll offset once `done` holds, or at the deadline.
+        func offset(until done: (CGFloat) -> Bool) -> CGFloat? {
+            let deadline = Date().addingTimeInterval(3)
+            var last: CGFloat?
+            repeat {
+                host.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+                // The desk is the outermost scroll view; each column has its own inside.
+                last = scrolls(host).first?.contentView.bounds.origin.y
+                if let last, done(last) { return last }
+            } while Date() < deadline
+            return last
+        }
+        #expect(offset { _ in true } == 0)
+        #expect(scrolls(host).first?.frame.height == 430, "The desk, not a column")
+        request.reveal += 1
+        #expect((offset { $0 > 400 } ?? 0) > 400, "The review is brought into view")
+        #expect(StrategyColumns<EmptyView, EmptyView>.rightTop(leftHeight: 1_216) == 1_234)
     }
 }
 
