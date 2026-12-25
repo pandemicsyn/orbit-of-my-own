@@ -77,9 +77,13 @@ struct StandingCombineFit: Equatable {
     let ship: String
     let seats: Int
     let hold: Int
+    /// Whether a ship is boarded at all. Without one there are no seats to
+    /// speak of, and the desk's caution asks to board one.
+    let boarded: Bool
 
     init(ship: ShipState?, catalog: GameCatalog) {
         self.ship = ship?.displayName ?? "This ship"
+        boarded = ship != nil
         seats = ship.flatMap { catalog.hulls[$0.hull]?.passengerSeats } ?? 0
         hold = ship?.cargoCapacity ?? 0
     }
@@ -88,9 +92,13 @@ struct StandingCombineFit: Equatable {
 
     /// The constraint under the switch, or why it can do nothing here.
     func note(on: Bool) -> String {
+        guard boarded else {
+            return on ? "Kept in these terms. Board a ship to see whether it can pair."
+                : "Board a ship to see whether it can pair."
+        }
         guard possible else {
             return on
-                ? "Allowed as is. \(ship) has no passenger seats, so only freight and market cargo fly; the option stays saved for a hull with cabins."
+                ? "Pairing can stay on; it doesn’t hold back approval. \(ship) has no passenger seats, so only freight and market cargo fly, and it stays in these terms for a hull with cabins."
                 : "\(ship) has no passenger seats, so freight and passengers can’t share a departure."
         }
         return "\(seatCount(seats)) and \(hold) hold for cargo and bags. The job and every party must land at the same port before their deadlines; it counts as one landing."

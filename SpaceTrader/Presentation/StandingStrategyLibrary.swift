@@ -56,7 +56,7 @@ struct StrategyFit: Equatable {
         switch standing {
         case .offRoute: "Off route"
         case .check: "Check" + (limitation.map { ", " + $0 } ?? "")
-        case .limited: limitation ?? "Fits"
+        case .limited: limitation ?? "No seats"
         case .fits: "Fits"
         }
     }

@@ -378,6 +378,16 @@ struct StandingTradeDesk: View {
                                     running: state.orders.active != nil, context: .draft)
     }
 
+    /// The seat caution already says public cabins only can't fly this
+    /// hull, so the forecast's own refusal for it is not said again.
+    private var seatsCautioned: Bool {
+        guard let ship = state.player.boardedShip else { return false }
+        let hull = StrategyFit.Hull(name: ship.displayName, seats: catalog.hulls[ship.hull]?.passengerSeats ?? 0,
+                                    tank: ship.fuelCapacity)
+        return StrategyFit.causes(line, hull: hull, credits: state.player.credits,
+                                  running: state.orders.active != nil).contains(.seats)
+    }
+
     @ViewBuilder private var forecastPanel: some View {
         let notes = cautions
         ForEach(Array(notes.enumerated()), id: \.offset) { index, text in
@@ -396,7 +406,7 @@ struct StandingTradeDesk: View {
                 }
                 if let first = result.quote {
                     firstFlight(first, next: result.next)
-                } else if let issue = result.issue {
+                } else if let issue = result.issue, !seatsCautioned {
                     Label(issue, systemImage: result.canWait ? "clock" : "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(PortPalette.warning)
                         .fixedSize(horizontal: false, vertical: true)
