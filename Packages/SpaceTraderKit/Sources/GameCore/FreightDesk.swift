@@ -85,29 +85,34 @@ public extension GameState {
     fileprivate func loadPlan(
         for flight: TransferQuote, buying: [CommodityID: Int], offer: FreightOffer? = nil,
         catalog: GameCatalog, planner: GameTransferPlanner, spareCargo: SpareCargoDisposition = .sell,
-        selling goods: Set<CommodityID>? = nil, spotArrivals: inout [SpotArrival: MarketState]?
+        selling goods: Set<CommodityID>? = nil, book: MarketPricing? = nil,
+        spotArrivals: inout [SpotArrival: MarketState]?
     ) throws -> LoadPlan {
         try loadPlan(departing: GameTime(elapsedSeconds: flight.departureElapsedSeconds),
                      to: StationID(rawValue: flight.destination.rawValue), burn: flight.burnProfile,
-                     buying: buying, offer: offer, spareCargo: spareCargo, selling: goods, catalog: catalog,
+                     buying: buying, offer: offer, spareCargo: spareCargo, selling: goods, book: book, catalog: catalog,
                      planner: planner, spotArrivals: &spotArrivals)
     }
 
     /// Every load preview, single or combined, prices through here. Cabin
     /// parties add their seats and checked bags to the loaded drive.
     /// `selling` names goods whose every spare unit, counted after the
-    /// purchases, is the explicit sale; it replaces `spareCargo`.
+    /// purchases, is the explicit sale; it replaces `spareCargo`. `book`,
+    /// when given, must be this state's own `pricing(at:for:)` at this dock
+    /// of the one good `buying` names; it is read only for a single good,
+    /// whose purchase is made on this state unchanged.
     internal func loadPlan(
         departing departure: GameTime, to destination: StationID, burn: BurnProfile, buying: [CommodityID: Int],
         offer: FreightOffer?, cabin: CabinReservation? = nil, spareCargo: SpareCargoDisposition,
-        selling goods: Set<CommodityID>? = nil,
+        selling goods: Set<CommodityID>? = nil, book: MarketPricing? = nil,
         catalog: GameCatalog, planner: GameTransferPlanner, spotArrivals: inout [SpotArrival: MarketState]?
     ) throws -> LoadPlan {
         guard let port = player.currentStation, let active = player.activeShip else { throw CommandRejection(.wrongStation, "Dock before loading.") }
         var loaded = self
         var purchases: [OrderQuote] = []
+        let known = buying.count == 1 ? book : nil
         for (id, count) in buying.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-            let order = try loaded.clear(.buy, id, count, at: port, ship: active, catalog: catalog)
+            let order = try loaded.clear(.buy, id, count, at: port, ship: active, catalog: catalog, book: known)
             purchases.append(order)
         }
         var disposition = spareCargo
@@ -231,6 +236,7 @@ public struct FreightDesk: Sendable {
         var plans: [LoadPlan] = []
         var arrivals: [SpotArrival: MarketState]? = [:]
         var limitsByFuel: [Int: [Int]] = [:]
+        var books: [CommodityID: MarketPricing] = [:]
         let propellant = catalog.stations[origin]?.services.propellantUnitPrice ?? 0
         // Spot loads buy propellant. Defensively, only for a reserve and fuel
         // aboard inside the tank and a burn that needs no less than none, so
@@ -254,11 +260,16 @@ public struct FreightDesk: Sendable {
             for (good, limit) in zip(goods, limits) {
                 var count = limit
                 guard count > 0 else { continue }
+                // Every spot load buys its one good from `state` itself, so
+                // each prices that good here with the same book.
+                if books[good] == nil { books[good] = try? state.pricing(at: origin, for: good, catalog: catalog) }
+                let book = books[good]
                 // The burn keeps the reserve. With a reserve, the wallet must
                 // also cover the goods and the propellant that keeps it.
                 func priced(_ quantity: Int) -> LoadPlan? {
                     guard let plan = try? state.loadPlan(for: flight, buying: [good: quantity], catalog: catalog,
-                                                         planner: planner, selling: [good], spotArrivals: &arrivals),
+                                                         planner: planner, selling: [good], book: book,
+                                                         spotArrivals: &arrivals),
                           let spend = plan.departureSpend(ship: ship, reserve: reserve, propellantPrice: propellant),
                           reserve == 0 || spend <= Int128(state.player.credits) else { return nil }
                     return plan

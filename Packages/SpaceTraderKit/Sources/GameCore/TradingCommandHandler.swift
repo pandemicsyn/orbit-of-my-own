@@ -34,10 +34,44 @@ extension GameState {
         return try copy.clear(side, commodity, quantity, at: station, ship: shipID, catalog: catalog)
     }
 
+    /// `book`, when given, must be this state's own
+    /// `pricing(at: station, for: commodity)`; it saves pricing again.
     mutating func clear(
         _ side: OrderSide, _ commodity: CommodityID, _ quantity: Int,
-        at station: StationID, ship shipID: ShipID, catalog: GameCatalog
+        at station: StationID, ship shipID: ShipID, catalog: GameCatalog, book: MarketPricing? = nil
     ) throws -> OrderQuote {
+        var (ship, order) = try filling(side, commodity, quantity, at: station, ship: shipID, catalog: catalog, book: book)
+        switch side {
+        case .buy:
+            player.credits -= order.total
+            ledger.cash.stockBought = try checkedCredits(Int128(ledger.cash.stockBought) + Int128(order.total))
+            markets[station]?.listings[commodity]?.stockMilli -= quantity * 1_000
+            if catalog.settlements[station]?.recipe.input == commodity {
+                markets[station]?.settlement?.scheduleReview(at: currentTime)
+            }
+        case .sell:
+            try attributeToArrival(commodity, quantity: quantity, ship: &ship, order: order, catalog: catalog)
+            _ = try ship.consume(commodity, quantity: quantity)
+            player.credits = try checkedCredits(Int128(player.credits) + Int128(order.total))
+            ledger.cash.spotSales = try checkedCredits(Int128(ledger.cash.spotSales) + Int128(order.total))
+            markets[station]?.listings[commodity]?.stockMilli += quantity * 1_000
+            if catalog.settlements[station]?.recipe.output == commodity {
+                markets[station]?.settlement?.scheduleReview(at: currentTime)
+            }
+        }
+        player.ownedShips[shipID] = ship
+        return order
+    }
+
+    /// Every check `clear` makes, in its order, before it changes the
+    /// state: the order it fills and the ship it fills it into. A buy is
+    /// already loaded aboard that ship and checked against the wallet; a
+    /// sale's units are still aboard. `book`, when given, must be this
+    /// state's own `pricing(at: station, for: commodity)`.
+    private func filling(
+        _ side: OrderSide, _ commodity: CommodityID, _ quantity: Int,
+        at station: StationID, ship shipID: ShipID, catalog: GameCatalog, book known: MarketPricing?
+    ) throws -> (ship: ShipState, order: OrderQuote) {
         guard quantity > 0 else { throw CommandRejection(.invalidQuantity, "Choose at least one item.") }
         guard var ship = player.ownedShips[shipID], player.activeShip == shipID, ship.berth == nil else {
             throw CommandRejection(.unknownShip, "This ship is unavailable.")
@@ -56,7 +90,7 @@ extension GameState {
         guard let orderSize = Int(exactly: Int128(quantity) * Int128(item.cargoUnitsPerItem)) else {
             throw CommandRejection(.invalidQuantity, "This load is too large.")
         }
-        let book = try pricing(at: station, for: commodity, catalog: catalog)
+        let book = try known ?? pricing(at: station, for: commodity, catalog: catalog)
         if side == .buy {
             guard quantity <= book.listing.stock else {
                 throw CommandRejection(.insufficientStock, "Only \(book.listing.stock) available at this port.")
@@ -81,31 +115,25 @@ extension GameState {
                 : "There are fewer items in the hold than this order needs.")
         }
         let order = try book.order(side, commodity: commodity, quantity: quantity)
-        switch side {
-        case .buy:
+        if side == .buy {
             guard player.credits >= order.total else {
                 throw CommandRejection(.insufficientCredits, "Need \(order.total - player.credits) more credits for this load.")
             }
             try ship.load(order.lots)
             _ = try catalog.checkedVolume(of: ship)
-            player.credits -= order.total
-            ledger.cash.stockBought = try checkedCredits(Int128(ledger.cash.stockBought) + Int128(order.total))
-            markets[station]?.listings[commodity]?.stockMilli -= quantity * 1_000
-            if catalog.settlements[station]?.recipe.input == commodity {
-                markets[station]?.settlement?.scheduleReview(at: currentTime)
-            }
-        case .sell:
-            try attributeToArrival(commodity, quantity: quantity, ship: &ship, order: order, catalog: catalog)
-            _ = try ship.consume(commodity, quantity: quantity)
-            player.credits = try checkedCredits(Int128(player.credits) + Int128(order.total))
-            ledger.cash.spotSales = try checkedCredits(Int128(ledger.cash.spotSales) + Int128(order.total))
-            markets[station]?.listings[commodity]?.stockMilli += quantity * 1_000
-            if catalog.settlements[station]?.recipe.output == commodity {
-                markets[station]?.settlement?.scheduleReview(at: currentTime)
-            }
         }
-        player.ownedShips[shipID] = ship
-        return order
+        return (ship, order)
+    }
+
+    /// Whether `orderQuote` would quote this buy, without copying the
+    /// state: `filling`'s checks on `book`, then the one check `clear` makes
+    /// once it starts writing, the ledger's running total. Nothing else in
+    /// a buy can refuse it.
+    func quotesBuy(_ commodity: CommodityID, _ quantity: Int, at station: StationID, ship shipID: ShipID,
+                   catalog: GameCatalog, book: MarketPricing) -> Bool {
+        guard let filled = try? filling(.buy, commodity, quantity, at: station, ship: shipID, catalog: catalog, book: book)
+        else { return false }
+        return (try? checkedCredits(Int128(ledger.cash.stockBought) + Int128(filled.order.total))) != nil
     }
 
     /// Returns the largest affordable, storable order. Each comparison uses
@@ -121,7 +149,12 @@ extension GameState {
             : min(book.warehouseRoom, ship.freeCargo[commodity, default: 0])
         while lower < upper {
             let count = lower + (upper - lower + 1) / 2
-            if (try? orderQuote(side, commodity: commodity, quantity: count, station: station, ship: ship.id, catalog: catalog)) != nil {
+            // A buy probe prices with `book`, this state's own: every probe
+            // starts from this same state, so it reads the same market.
+            let quotes = side == .buy
+                ? quotesBuy(commodity, count, at: station, ship: ship.id, catalog: catalog, book: book)
+                : (try? orderQuote(side, commodity: commodity, quantity: count, station: station, ship: ship.id, catalog: catalog)) != nil
+            if quotes {
                 lower = count
             } else {
                 upper = count - 1
