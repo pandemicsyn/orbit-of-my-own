@@ -1745,9 +1745,14 @@ private final class PlaytestSession {
     /// the app, so local event monitors (`NSEvent.addLocalMonitorForEvents`) see it before any
     /// key equivalent. Both events name the harness window (or its sheet) and are dispatched in
     /// this process only: nothing is posted to the system, no other app is reached and the app
-    /// stays inactive. Refused when AppKit's key window is another window, which would get it.
+    /// stays inactive. Refused when AppKit's key window is another window, which would get it,
+    /// and while a second driver window is open: an Escape no monitor takes goes through
+    /// AppKit's app-wide key-equivalent pass, which could then answer in the other window.
     private func appEscape() throws {
         let target: NSWindow = window.attachedSheet ?? window
+        guard windows.count == 1 else {
+            throw PlaytestError("appescape needs a single driver window; close window 2 first (`window 2 close`)")
+        }
         if let key = NSApp.keyWindow, key !== target {
             throw PlaytestError("appescape: the app's key window is \(type(of: key)) #\(key.windowNumber), not the harness \(target === window ? "window" : "sheet"); NSApp would deliver Escape there")
         }
@@ -1761,7 +1766,7 @@ private final class PlaytestSession {
             }
             NSApp.sendEvent(event)
         }
-        note("  Escape down and up through NSApp.sendEvent to the harness \(target === window ? "window \(window.number)" : "sheet") (app key window: \(NSApp.keyWindow === target ? "this one" : "none"))")
+        note("  Escape down and up through NSApp.sendEvent to the harness \(target === window ? "window \(window.number)" : "sheet") (app key window: \(NSApp.keyWindow.map { $0 === target ? "this one" : "#\($0.windowNumber)" } ?? "none"))")
     }
 
     private func send(keyCode: UInt16, characters: String, modifiers: NSEvent.ModifierFlags) {

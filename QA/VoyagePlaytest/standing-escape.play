@@ -29,6 +29,7 @@ press #standing.route
 waitfor #standing.route.editor
 absent #standing.start
 snap route-editor
+# (`escape` here instead reports "key equivalent handled" and closes Orders with the editor.)
 appescape
 waitfor #standing.start
 absent #standing.route.editor
@@ -46,6 +47,7 @@ press #strategies.delete
 waitfor #strategies.delete.keep
 snap library-delete-plate
 appescape
+wait 1
 absent #strategies.delete.keep
 expect #strategies.library
 expect #strategies.delete
@@ -54,6 +56,8 @@ appescape
 waitfor #standing.start
 absent #strategies.library
 expect #orders.close
+# The saved strategy is still there: nothing was deleted.
+expect label=Strategies · 1
 
 # The library's own back key does the same.
 press #standing.strategies
@@ -65,6 +69,7 @@ expect #orders.close
 
 # On the draft, Escape closes Orders as before. Nothing ran.
 appescape
+wait 1
 absent #orders.close
 state
 snap closed

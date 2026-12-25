@@ -286,7 +286,7 @@ One action per line. Blank lines and lines starting with `#` are ignored.
 | `increment [N] QUERY [== VALUE]` / `decrement …` | N (1–200) accessibility increments/decrements (steppers, sliders), one action per step on the control as found again before each step; a step that reports false fails, and so does a disabled match. `== VALUE` then waits for the final value |
 | `key SPEC` | e.g. `key cmd+2`, `key cmd+shift+c`, `key escape`, `key return`, `key tab`, arrows, `space`, `delete`. Shortcuts handled by views only; app menu items (⌥⌘K Captains…) are not reachable. Space, return and arrows (without ⌘ or ⌃) are refused while an AppKit menu control has keyboard focus; a focused SwiftUI picker without one is not detected |
 | `escape` | Same as `key escape` (closes panels via their cancel shortcut) |
-| `appescape` | Escape down and up through `NSApp.sendEvent`, addressed to the harness window (or its sheet), so local event monitors see it before key equivalents, as with a keyboard. Refused when AppKit's key window is another window. [Application Escape](#application-escape) |
+| `appescape` | Escape down and up through `NSApp.sendEvent` with the harness window's (or its sheet's) window number, so local event monitors see it before key equivalents, as with a keyboard. Refused with two driver windows, or when AppKit's key window is another window. [Application Escape](#application-escape) |
 | `back` | Press the visible `Back to …` key, or a `Close …` key |
 | `type TEXT` | Type characters into the focused field (text with a space is refused while an AppKit menu control has focus) |
 | `snap NAME` | Screenshot + visible controls (role, id, label, value, frame, enabled, selected, range) + state |
@@ -483,21 +483,23 @@ Orders closes. With a keyboard the monitor answers first.
 `appescape` sends the same Escape down and up through `NSApp.sendEvent(_:)` instead, with the
 harness window's (or its attached sheet's) window number. It stays in the test host: no event
 is posted to the system, no other app is reached, and the app is not activated (the log shows
-the app's key window, normally "none"). If AppKit's key window were another window,
-`appescape` fails instead of sending, because the app would deliver Escape there. `key`,
-`escape` and every other action are unchanged.
+the app's key window, normally "none"). The window number scopes the monitors (the desk's
+claim checks it) and the final delivery; an Escape no monitor takes also passes through
+AppKit's app-wide key-equivalent pass, where the main menu has no plain-Escape item. So
+`appescape` is refused while a second driver window is open, and when AppKit's key window is
+another window, which would get the key. `key`, `escape` and every other action are unchanged.
 
-`standing-escape.play` (54 steps) sells the starting cargo, opens Orders → Standing and checks
+`standing-escape.play` (57 steps) sells the starting cargo, opens Orders → Standing and checks
 on orbit25/cockpit (d040a74):
 
 | Step | Observed (d040a74) |
 | --- | --- |
 | `#standing.route` → `appescape` | back on the draft (`#standing.start`), route editor gone, Orders open |
 | Strategies: save "Ceres loop", `#strategies.delete` → `appescape` | only the delete plate closes; library and its row stay, Orders open |
-| `appescape` again | back on the draft, library gone, Orders open |
+| `appescape` again | back on the draft, library gone, Orders open, still "Strategies · 1" |
 | Strategies → `#strategies.back` | back on the draft, Orders open |
-| `appescape` on the draft | Orders closes; day 12, 2,415 cr, nothing ran |
-| The route editor with `escape` instead (one-line variant) | "key equivalent handled": Orders closes and the editor with it, as reported from the synthetic playtest |
+| `appescape` on the draft | Orders closes; the logged `state` is day 12, 2,415 cr, empty hold (not asserted) |
+| `escape` instead of the first `appescape` (variant noted in the script) | "key equivalent handled": Orders closes and the editor with it, as reported from the synthetic playtest |
 
 So Orders closing on `escape` is a harness artefact, not a game bug: the game's own
 `StandingDraftCockpitTests` send Escape through `NSApp.sendEvent` and pass, as `appescape` does.
