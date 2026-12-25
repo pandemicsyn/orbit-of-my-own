@@ -257,11 +257,12 @@ struct StandingWake: Equatable, Identifiable {
 /// The words of the report and the menu bar's standing line. Reasons come
 /// from the engine's typed causes, never from the log's wording.
 enum StandingWakeText {
+    /// Game time away, never wall time: the clock the line flew on.
     static func elapsed(_ seconds: Int64) -> String {
         let days = seconds / CoreLoopCommandHandler.gameDaySeconds
-        if days > 0 { return days == 1 ? "1 day" : "\(days.formatted()) days" }
+        if days > 0 { return days == 1 ? "1 game day" : "\(days.formatted()) game days" }
         let hours = seconds / 3_600
-        return hours > 0 ? (hours == 1 ? "1 hour" : "\(hours) hours") : "under an hour"
+        return hours > 0 ? (hours == 1 ? "1 game hour" : "\(hours) game hours") : "under a game hour"
     }
 
     static func load(_ kind: StandingActivity.Load) -> String {
@@ -301,6 +302,12 @@ enum StandingWakeText {
         if figures.hasNet { lines.append((figures.service > 0 ? "Net after service" : "Net", figures.net)) }
         if figures.cash != 0 || figures.departures > 0 || figures.landings > 0 { lines.append(("Cash", figures.cash)) }
         return lines
+    }
+
+    /// The same figures under the short labels a narrow plate uses: net
+    /// stays net and cash stays cash, whatever the width.
+    static func shortMoney(_ figures: StandingWake.Figures) -> [(label: String, value: Int)] {
+        money(figures).map { (label: $0.label == "Cash" ? "Cash" : "Net", value: $0.value) }
     }
 
     /// Payments by kind and why cash differs from net, for help text.
@@ -363,7 +370,40 @@ enum StandingWakeText {
         }
     }
 
-    /// Where the line stood on return, in one line.
+    /// The cause in a few words for a plate or the menu bar; the figures
+    /// stay in `reason`, for help and VoiceOver. Nil where the headline
+    /// already says it.
+    static func shortReason(_ reason: OrderReason) -> String? {
+        switch reason {
+        case .noDeparture(.belowFloor): "best load under your floor"
+        case .noDeparture(.noEligibleLoad): "nothing fits the budget"
+        case .departureRefused(let why): refusal(why)
+        case .saleRefused: "sale fell short · cargo aboard"
+        case .settledBelowFloor: "landing under your floor"
+        case .holdNotCleared: "cargo left aboard"
+        case .cancelled(let inFlight): inFlight ? "flight continues" : nil
+        default: nil
+        }
+    }
+
+    /// Where the line stood on return, short: the port first, then what
+    /// it is doing or how it ended, and the cause in a few words.
+    static func shortStance(_ stance: StandingWake.Stance, catalog: GameCatalog) -> String {
+        switch stance {
+        case .flying(_, let to, let arrives):
+            return "Bound for \(catalog.portName(to)) · ETA \(GameTimeText.stamp(arrives))"
+        case .waiting(let port, let since, _, let why):
+            let cause = why.flatMap(shortReason).map { " · " + $0 } ?? ""
+            return "\(catalog.portName(port)) · Waiting since \(GameTimeText.day(since))\(cause)"
+        case .ready(let port):
+            return "\(catalog.portName(port)) · Choosing the next load"
+        case .ended(let entry, let port):
+            let cause = entry.reason.flatMap(shortReason).map { " · " + $0 } ?? ""
+            return (port.map { catalog.portName($0) + " · " } ?? "") + ending(entry) + cause
+        }
+    }
+
+    /// Where the line stood on return, in full.
     static func stance(_ stance: StandingWake.Stance, catalog: GameCatalog) -> String {
         switch stance {
         case .flying(_, let to, let arrives):
@@ -378,6 +418,17 @@ enum StandingWakeText {
             let cause = entry.reason.flatMap { reason($0, catalog: catalog) }.map { " · " + $0 } ?? ""
             return ending(entry) + place + cause
         }
+    }
+
+    /// A wait that ended before the return, short: where, when, and the
+    /// cause in a few words.
+    static func shortMissed(_ miss: StandingWake.Miss, catalog: GameCatalog) -> String {
+        let cause = shortReason(miss.reason).map { " · " + $0 } ?? ""
+        let port = catalog.portName(miss.port)
+        if let left = miss.left {
+            return "Waited at \(port) \(GameTimeText.day(miss.since))–\(GameTimeText.day(left))\(cause)"
+        }
+        return "Waited at \(port) from \(GameTimeText.day(miss.since))\(cause)"
     }
 
     static func missed(_ miss: StandingWake.Miss, catalog: GameCatalog) -> String {

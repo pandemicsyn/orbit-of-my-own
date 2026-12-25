@@ -34,16 +34,36 @@ struct ReturnNotices: View {
     static var said: Set<UUID> = []
 }
 
-/// The report on return for a standing line: how long, what it flew and
-/// earned, and where it stands, on the same plate, glyphs and keys as the
-/// rest of the console. Orders keeps every detail; this is the headline.
+/// The report on return for a standing line: how long, what it flew,
+/// what it netted and what cash moved by, and where it stands, on the same
+/// plate, glyphs and keys as the rest of the console. Orders keeps every
+/// detail; this is the headline.
+///
+/// The plate fits the width it is offered and never asks for more: a row
+/// with its badge and labelled Orders key when there is room, its keys
+/// stacked at the side on a narrow column such as the flight telemetry, and
+/// one row when the caller asks for it or the column is narrower still.
 struct StandingWakePlate: View {
     let store: GameStore
     let wake: StandingWake
     var condensed = false
     @Environment(\.openOrders) private var openOrders
     @Environment(\.colorSchemeContrast) private var contrast
+    /// The width the plate was offered, measured on the plate itself. It
+    /// starts at the one-row form, the narrowest, so a first pass never
+    /// widens its column.
+    @State private var width: CGFloat = 0
 
+    enum Form: Equatable { case row, stacked, condensed }
+
+    /// The row needs its badge, two keys and room for the figures; the
+    /// stacked form, its key column and the figures under short labels.
+    static func form(width: CGFloat, condensed: Bool) -> Form {
+        if condensed || width < 240 { return .condensed }
+        return width >= 470 ? .row : .stacked
+    }
+
+    private var form: Form { Self.form(width: width, condensed: condensed) }
     private var catalog: GameCatalog { store.catalog }
 
     /// The stance holds until the line writes a later entry in play; after
@@ -84,15 +104,18 @@ struct StandingWakePlate: View {
         }
     }
 
-    private var heading: String {
-        var parts = ["While away · " + StandingWakeText.elapsed(wake.seconds) + (wake.capped ? " (offline limit)" : "")]
-        parts.append("Standing \(wake.arrived)/\(wake.terms.trips)")
-        if let ship = store.state.player.ownedShips[wake.ship] { parts.append(ship.displayName) }
-        return parts.joined(separator: " · ")
+    private var away: String {
+        StandingWakeText.elapsed(wake.seconds) + (wake.capped ? " (offline limit)" : "")
     }
 
-    private var flown: String {
-        StandingWakeText.landings(wake, detailed: !condensed) ?? "No landings while away"
+    private var shipName: String? { store.state.player.ownedShips[wake.ship]?.displayName }
+
+    /// Longest first; a narrow plate takes the first that fits.
+    private var headings: [String] {
+        let standing = "Standing \(wake.arrived)/\(wake.terms.trips)"
+        var all = ["While away · \(away) · \(standing)", "Away \(away) · \(wake.arrived)/\(wake.terms.trips)"]
+        if let shipName { all.insert(all[0] + " · " + shipName, at: 0) }
+        return all
     }
 
     /// A flight still out at the return: its spend is in cash, not net.
@@ -101,64 +124,111 @@ struct StandingWakePlate: View {
         return false
     }
 
+    /// What it flew, and the flight still out, whose outcome is unknown.
+    private func flown(detailed: Bool) -> String {
+        let text = StandingWakeText.landings(wake, detailed: detailed) ?? "No landings while away"
+        return inFlight ? text + " · 1 in flight" : text
+    }
+
     private var stanceText: String? { stance.map { StandingWakeText.stance($0, catalog: catalog) } }
+    private var shortStanceText: String? { stance.map { StandingWakeText.shortStance($0, catalog: catalog) } }
     private var missText: String? { wake.missed.map { StandingWakeText.missed($0, catalog: catalog) } }
+    private var shortMissText: String? { wake.missed.map { StandingWakeText.shortMissed($0, catalog: catalog) } }
 
     var body: some View {
         let plate = ClippedPlate()
-        HStack(spacing: condensed ? 8 : 11) {
-            if condensed {
-                Image(systemName: glyph).foregroundStyle(tone).font(.system(size: 15, weight: .semibold))
-                    .frame(width: 22).accessibilityHidden(true)
-                Text(summary).font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.ink)
-                    .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.85)
-                    .consoleHelp(summary)
-            } else {
-                badge
-                VStack(alignment: .leading, spacing: 3) {
-                    InstrumentLabel(heading, tone: PortPalette.secondaryInk).lineLimit(1).minimumScaleFactor(0.8)
-                    figures
-                    if let text = stanceText ?? missText {
-                        Label { Text(text) } icon: { Image(systemName: glyph).foregroundStyle(tone) }
-                            .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.ink)
-                            .lineLimit(1).truncationMode(.tail)
-                            .consoleHelp(text)
-                    }
-                    if stanceText != nil, let extra = missText {
-                        Text(extra).font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk)
-                            .lineLimit(1).truncationMode(.tail)
-                            .consoleHelp(extra)
-                    }
+        let form = form
+        HStack(alignment: form == .stacked ? .top : .center, spacing: form == .condensed ? 8 : 11) {
+            switch form {
+            case .condensed:
+                // The tone bar carries the state when the row is too narrow for both.
+                if width >= 240 {
+                    Image(systemName: glyph).foregroundStyle(tone).font(.system(size: 15, weight: .semibold))
+                        .frame(width: 22).accessibilityHidden(true)
                 }
-                .accessibilityElement(children: .combine)
+                ViewThatFits(in: .horizontal) {
+                    ForEach(Array(summaries.enumerated()), id: \.offset) { Text($0.element).lineLimit(1) }
+                }
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.ink)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(Text(details))
+                .accessibilityLabel(spoken)
+                .accessibilityHint(Text(breakdown))
+                .accessibilityIdentifier("wake.summary")
+                ordersKey(labelled: false)
+                dismissKey
+            case .row:
+                badge
+                lines.frame(maxWidth: .infinity, alignment: .leading)
+                ordersKey(labelled: true)
+                dismissKey
+            case .stacked:
+                lines.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .trailing, spacing: 0) {
+                    dismissKey
+                    // Orders before Dismiss for VoiceOver, as in the other forms.
+                    ordersKey(labelled: false).accessibilitySortPriority(1)
+                }
+                .accessibilityElement(children: .contain)
+                .padding(.trailing, 4)
             }
-            Spacer(minLength: 0)
-            ordersKey
-            Button { store.dismissStandingWake() } label: {
-                Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(PortPalette.secondaryInk)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.console)
-            .accessibilityLabel("Dismiss the report")
-            .accessibilityIdentifier("wake.dismiss")
-            .consoleHelp("Dismiss this report. Orders keeps the log and the totals; other news stays.")
         }
-        .padding(.leading, condensed ? 10 : 8)
-        .padding(.vertical, condensed ? 0 : 6)
-        .frame(minHeight: 44)
+        .padding(.leading, form == .condensed ? 10 : form == .stacked ? 11 : 8)
+        .padding(.vertical, form == .condensed ? 0 : form == .stacked ? 4 : 6)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .background(PortPalette.instrument, in: plate)
         .overlay(alignment: .leading) {
             Rectangle().fill(tone).frame(width: 3).padding(.vertical, 6).accessibilityHidden(true)
         }
         .overlay { plate.stroke(tone.opacity(contrast == .increased ? 0.9 : 0.45), lineWidth: contrast == .increased ? 2 : 1) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("wake.report")
         .task(id: wake.id) {
             // Once per report, not again on each screen that shows it.
             guard WakeAnnouncements.said.insert(wake.id).inserted else { return }
-            AccessibilityNotification.Announcement("Report on return. " + summary).post()
+            AccessibilityNotification.Announcement("Report on return. " + spoken).post()
         }
+    }
+
+    /// Heading, work, both figures, then where it stands: each one line,
+    /// shortening before it truncates, so the plate keeps its height.
+    private var lines: some View {
+        // A narrow column gives the stance a second line beside its keys,
+        // or, when the line also waited while away, keeps it to one and
+        // leaves the wait to help and VoiceOver, so the plate stays short.
+        let stacked = form == .stacked
+        let showsMiss = !stacked || shortMissText == nil || stance == nil
+        let stanceLines = stacked && shortMissText == nil ? 2 : 1
+        return VStack(alignment: .leading, spacing: 3) {
+            ViewThatFits(in: .horizontal) {
+                ForEach(headings, id: \.self) { InstrumentLabel($0, tone: PortPalette.secondaryInk).lineLimit(1) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ViewThatFits(in: .horizontal) {
+                Text(flown(detailed: true)).lineLimit(1)
+                Text(flown(detailed: false)).lineLimit(1).truncationMode(.tail)
+            }
+            .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            figures
+            if let text = shortStanceText ?? shortMissText {
+                Label { Text(text) } icon: { Image(systemName: glyph).foregroundStyle(tone) }
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.ink)
+                    .lineLimit(stanceLines).truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if stance != nil, showsMiss, let extra = shortMissText {
+                Text(extra).font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk)
+                    .lineLimit(1).truncationMode(.tail)
+            }
+        }
+        .help(Text(details))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityHint(Text(breakdown))
+        .accessibilityIdentifier("wake.summary")
     }
 
     private var badge: some View {
@@ -181,42 +251,42 @@ struct StandingWakePlate: View {
         .accessibilityHidden(true)
     }
 
-    /// What it flew, then net after service and cash. A narrow plate
-    /// shortens the labels, then keeps only the net.
+    /// Net after service and cash, always both when the line has both: the
+    /// labels shorten, then the two stack, but neither is dropped and cash
+    /// is never called net.
     private var figures: some View {
-        ViewThatFits(in: .horizontal) {
-            figureRow(StandingWakeText.money(wake.figures))
-            figureRow(StandingWakeText.money(wake.figures).map { (label: $0.label == "Cash" ? "Cash" : "Net", value: $0.value) })
-            figureRow(Array(StandingWakeText.money(wake.figures).prefix(1)).map { (label: "Net", value: $0.value) })
+        let long = StandingWakeText.money(wake.figures)
+        let short = StandingWakeText.shortMoney(wake.figures)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) { figureItems(long) }
+            HStack(spacing: 12) { figureItems(short) }
+            // Last, one figure a line, shrinking rather than widening the plate.
+            VStack(alignment: .leading, spacing: 3) { figureItems(short, fixed: false) }
         }
         .font(.system(size: 13, weight: .medium))
-        .consoleHelp(StandingWakeText.breakdown(wake.figures, inFlight: inFlight))
     }
 
-    private func figureRow(_ money: [(label: String, value: Int)]) -> some View {
-        HStack(spacing: 10) {
-            Text(flown).foregroundStyle(PortPalette.ink).lineLimit(1).truncationMode(.tail)
-                .frame(minWidth: 90, alignment: .leading)
-            Spacer(minLength: 4)
-            ForEach(money, id: \.label) { line in
-                HStack(spacing: 4) {
-                    Text(line.label).foregroundStyle(PortPalette.secondaryInk)
-                    Text(line.value.netText).font(.system(size: 13, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(line.value.netColor)
-                }
-                .fixedSize()
+    @ViewBuilder
+    private func figureItems(_ money: [(label: String, value: Int)], fixed: Bool = true) -> some View {
+        ForEach(money, id: \.label) { line in
+            HStack(spacing: 4) {
+                Text(line.label).foregroundStyle(PortPalette.secondaryInk)
+                Text(line.value.netText).font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(line.value.netColor)
             }
+            .lineLimit(1).minimumScaleFactor(fixed ? 1 : 0.75)
+            .fixedSize(horizontal: fixed, vertical: true)
         }
     }
 
-    private var ordersKey: some View {
+    private func ordersKey(labelled: Bool) -> some View {
         Button {
-            openOrders(.desk)
+            openOrders(.report)
             store.dismissStandingWake()
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "list.bullet.clipboard.fill")
-                if !condensed { Text("Orders") }
+                if labelled { Text("Orders") }
                 Image(systemName: "chevron.right").font(.caption.bold())
             }
             .font(.system(size: 14, weight: .semibold))
@@ -226,20 +296,57 @@ struct StandingWakePlate: View {
             .background(PortPalette.keyBase, in: ClippedPlate(cut: 5))
             .overlay { ClippedPlate(cut: 5).stroke(PortPalette.emptyMeter) }
             .frame(minHeight: 44).contentShape(Rectangle())
+            .fixedSize()
         }
         .buttonStyle(.console)
         .accessibilityLabel("Open Orders")
         .accessibilityIdentifier("wake.orders")
-        .consoleHelp("Open Orders for every flight, payment and stop, and set this report aside.")
+        .consoleHelp("Open the Orders log for every flight, payment and stop, and set this report aside.")
     }
 
-    /// One line for a folded berth and VoiceOver: what it flew, what it
-    /// netted, where it stands.
-    private var summary: String {
-        var parts = ["While away " + StandingWakeText.elapsed(wake.seconds), flown]
-        if wake.figures.hasNet { parts.append("net \(wake.figures.net.netText)") }
-        else if wake.figures.cash != 0 { parts.append("cash \(wake.figures.cash.netText)") }
-        if let text = stanceText ?? missText { parts.append(text) }
-        return parts.joined(separator: " · ")
+    private var dismissKey: some View {
+        Button { store.dismissStandingWake() } label: {
+            Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
+                .foregroundStyle(PortPalette.secondaryInk)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.console)
+        .accessibilityLabel("Dismiss the report")
+        .accessibilityIdentifier("wake.dismiss")
+        .consoleHelp("Dismiss this report. Orders keeps the log and the totals; other news stays.")
+    }
+
+    /// One line for a one-row plate, longest first: what it flew, its
+    /// first figure under its own label, where it stands; a narrow row
+    /// keeps the figure before the rest.
+    private var summaries: [String] {
+        let figure = StandingWakeText.shortMoney(wake.figures).first.map { "\($0.label) \($0.value.netText)" }
+        let work = flown(detailed: false)
+        var full = ["While away " + StandingWakeText.elapsed(wake.seconds), work]
+        if let figure { full.append(figure.lowercased()) }
+        if let text = shortStanceText ?? shortMissText { full.append(text) }
+        let brief = [work] + [figure].compactMap { $0 }
+        let placed = brief + [shortStanceText ?? shortMissText].compactMap { $0 }
+        return [full.joined(separator: " · "), placed.joined(separator: " · "), brief.joined(separator: " · "), figure ?? work]
+    }
+
+    /// Everything the plate shortens, in full, for VoiceOver.
+    private var spoken: String {
+        var parts = ["While away \(away)", "Standing \(wake.arrived) of \(wake.terms.trips)"]
+        if let shipName { parts.append(shipName) }
+        parts.append(flown(detailed: true))
+        parts += StandingWakeText.money(wake.figures).map { "\($0.label) \($0.value.netText)" }
+        if let stanceText { parts.append(stanceText) }
+        if let missText { parts.append(missText) }
+        return parts.joined(separator: ". ")
+    }
+
+    /// How cash differs from net, for help and as VoiceOver's hint; the
+    /// label already speaks the long stance.
+    private var breakdown: String { StandingWakeText.breakdown(wake.figures, inFlight: inFlight) }
+
+    /// The long forms with their numbers, and how cash differs from net.
+    private var details: String {
+        ([stanceText, missText].compactMap { $0 } + [breakdown]).joined(separator: "\n")
     }
 }

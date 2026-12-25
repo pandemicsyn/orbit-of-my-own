@@ -2,7 +2,12 @@ import GameCore
 import SwiftUI
 
 enum OrdersRequest: Sendable {
+    /// The desk on its usual page: the log while orders run or news is
+    /// unread, otherwise a new route or an alert.
     case desk
+    /// The log, always: a standing report's own Orders key, which promises
+    /// the line's record even once its news is read.
+    case report
     case route(PlannerIntent)
     case alert(MarketTicket)
     case purchase(MarketTicket)
@@ -179,12 +184,28 @@ struct OrderControls: View {
         return "waveform.path"
     }
 
+    /// The landing that ended a standing line speaks for the whole line:
+    /// its count, how it ended and the line's total net, as the menu bar
+    /// does. The entry keeps its own leg's net for the log and receipt.
+    private func lineEnding(_ latest: OrderEntry, compact: Bool) -> String? {
+        guard orders.active == nil, latest.kind == .arrived,
+              let summary = orders.standing, let end = summary.end, end.id == latest.id else { return nil }
+        let head = "\(summary.arrived)/\(summary.terms.trips) · \(StandingWakeText.ending(end))"
+        if compact { return head }
+        var parts = [head, "Total net \(summary.net.netText)"]
+        if case .ended(_, let port?)? = StandingWake.stance(of: summary, in: state) {
+            parts.append(store.catalog.portName(port))
+        }
+        return parts.joined(separator: " · ")
+    }
+
     private func status(compact: Bool, at date: GameTime) -> String {
         if store.isReviewingOrders && !state.isPaused { return compact ? "Clock held" : "Clock held · Reviewing orders" }
         if let latest = orders.latest, orders.unread > 0,
            (latest.kind == .price || (orders.active == nil && [.stopped, .filled, .arrived].contains(latest.kind))) {
             if compact && stopped { return "Orders stopped" }
             if compact && latest.kind == .price { return "Price alert" }
+            if let line = lineEnding(latest, compact: compact) { return line }
             return latest.message
         }
         if let flight = state.beltFlight {

@@ -40,6 +40,7 @@ struct OrderDesk: View {
         case .alert(let trade): selected = trade; initial = .alerts
         case .purchase(let trade): selected = trade; initial = .buy
         case .route: initial = .route
+        case .report: initial = .log
         case .desk:
             if state.orders.active != nil || state.orders.revision != nil || state.orders.unread > 0 { initial = .log }
             else { initial = state.isTravelling || state.player.boardedShip == nil ? .alerts : .route }
