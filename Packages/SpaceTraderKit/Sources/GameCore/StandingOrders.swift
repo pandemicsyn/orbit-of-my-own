@@ -42,6 +42,9 @@ public struct StandingOrders: Codable, Equatable, Sendable {
     public var circuitStops: [StationID]?
     public var work: Work
     public var priority: TradePriority
+    /// Rank each departure by the work it leaves at the next port as well
+    /// (StandingNextLeg.swift). Off unless set, and saved only when on.
+    @OrderPermission public var weighsNextLeg = false
     public var pace: Pace
     public var trips: Int
     public var maximumSpend: Int
