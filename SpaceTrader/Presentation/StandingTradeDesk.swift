@@ -82,7 +82,11 @@ struct StandingTradeDesk: View {
         var issue: String?
         var canWait = false
         /// The engine's own approval check, as the command will run it.
+        /// Signing requires it clear, whatever the cautions say.
         var approval: String?
+        /// What the engine would still refuse with every caution's cause set
+        /// right, in its own words: the refusal no caution explains.
+        var unexplained: String?
     }
 
     init(store: GameStore, port: StationID, narrow: Bool, approve: @escaping (TradeInstruction) -> Void) {
@@ -95,10 +99,6 @@ struct StandingTradeDesk: View {
         _origin = State(initialValue: opening.origin)
         _originTerms = State(initialValue: opening.terms)
     }
-
-    /// The engine's refusal for terms that don't fit this ship or port,
-    /// which the cautions above already explain in the captain's terms.
-    private static let genericMismatch = "The captain’s standing orders do not match this ship or port."
 
     private var catalog: GameCatalog { store.catalog }
     private var state: GameState { store.state }
@@ -393,7 +393,7 @@ struct StandingTradeDesk: View {
         }
         if let result = current {
             VStack(alignment: .leading, spacing: 9) {
-                if let approval = result.approval, notes.isEmpty || approval != Self.genericMismatch {
+                if let approval = result.unexplained {
                     Label(approval, systemImage: "hand.raised")
                         .font(.callout).foregroundStyle(PortPalette.warning)
                         .fixedSize(horizontal: false, vertical: true)
@@ -628,15 +628,21 @@ struct StandingTradeDesk: View {
             let approval = sample.player.activeShip.map {
                 sample.standingApprovalIssue(draft, ship: $0, catalog: network)?.message
             } ?? "Board a ship to approve standing orders."
+            // With no caution, the engine's refusal is the only reason
+            // shown; with cautions, only what it refuses beyond them.
+            let fit = StrategyFit(draft, port: draft.home, state: sample, catalog: network)
+            let unexplained = fit.cautions.isEmpty ? approval : fit.approval
             do {
                 let preview = try planner.standingPreview(draft, from: sample, catalog: network)
                 return Preview(terms: draft, decisions: decisions, hour: hour, quote: preview.first, next: preview.next,
-                               lookahead: LookaheadBrief(preview, line: draft, catalog: network), approval: approval)
+                               lookahead: LookaheadBrief(preview, line: draft, catalog: network),
+                               approval: approval, unexplained: unexplained)
             } catch {
                 let reason = error as? CommandRejection
                 let wait = draft.waitDays > 0 && (reason?.reason == .staleQuote || reason?.reason == .offerUnavailable)
                 return Preview(terms: draft, decisions: decisions, hour: hour,
-                               issue: reason?.message ?? "Unable to check the next departure.", canWait: wait, approval: approval)
+                               issue: reason?.message ?? "Unable to check the next departure.", canWait: wait,
+                               approval: approval, unexplained: unexplained)
             }
         }.value
         // Priced from a state that is no longer current: drop it. The

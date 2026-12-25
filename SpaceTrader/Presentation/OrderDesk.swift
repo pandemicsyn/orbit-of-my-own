@@ -288,8 +288,9 @@ struct OrderDesk: View {
                             AccountLine("En route", catalog.portName(flight.destination))
                             AccountLine("Arrive", GameTimeText.stamp(flight.arrivesAt))
                         }
+                        // The status lists the approved limits itself.
+                        Text("Spend up to \(line.maximumSpend.credits) per flight. Keep \(line.cashReserve.credits) and \(line.fuelReserve) fuel. Minimum net \(line.minimumNet.credits).").orderHint()
                     }
-                    Text("Spend up to \(line.maximumSpend.credits) per run. Keep \(line.cashReserve.credits) and \(line.fuelReserve) fuel. Minimum net \(line.minimumNet.credits).").orderHint()
                 case .purchase(let order):
                     HStack {
                         CommodityIcon(id: order.buy.item, size: 55)
@@ -358,11 +359,20 @@ struct OrderDesk: View {
                 // The last orders, when they were a standing line proven by
                 // its own end: never an earlier line's summary.
                 let debrief = StandingDebrief.ended(state.orders)
+                // The line's tiles show its whole net and cash when the
+                // engine's totals cover the same period: the breakdown below
+                // then lists only the parts.
+                let shared: Bool = if case .totals(let kept) = figures, let debrief { debrief.sharesPeriod(kept) } else { false }
                 if let last {
                     InstrumentLabel(GameTimeText.stamp(last.date), tone: PortPalette.keyLight)
-                    Text(OrderHeadline.title(last))
+                    // One outcome: a standing line's names the port it ended at.
+                    let headline: String = if let debrief, case .ended(let end) = debrief.phase {
+                        StandingEnding.title(end, port: debrief.endPort, catalog: catalog)
+                    } else { OrderHeadline.title(last) }
+                    Text(headline)
                         .font(.system(size: 26, weight: .heavy).width(.condensed))
-                        .foregroundStyle(last.kind == .stopped ? PortPalette.warning : PortPalette.ink)
+                        .foregroundStyle(debrief != nil ? StandingEnding.tone(last)
+                                         : last.kind == .stopped ? PortPalette.warning : PortPalette.ink)
                         .accessibilityIdentifier("orders.last.title")
                     if last.kind == .stopped {
                         // The debrief names a known cause with its figures;
@@ -373,8 +383,11 @@ struct OrderDesk: View {
                         // review, the choice is the captain's at this berth.
                         berthSale
                     }
-                    if let debrief { StandingDebriefPanel(debrief: debrief, state: state, catalog: catalog, explained: figures.breaksDown) }
-                    lastFigures(figures, debriefed: debrief != nil)
+                    if let debrief {
+                        StandingDebriefPanel(debrief: debrief, state: state, catalog: catalog, explained: figures.breaksDown,
+                                             totalsIDs: shared, showsOutcome: false)
+                    }
+                    lastFigures(figures, debrief: debrief, wholeShown: shared)
                     DockRule()
                 } else if figures != .none || debrief != nil {
                     // Price alerts rotated every order entry out of the log.
@@ -391,8 +404,11 @@ struct OrderDesk: View {
                     berthSale
                     // The line's own summary keeps its end, its work and its
                     // last miss after the log lost them.
-                    if let debrief { StandingDebriefPanel(debrief: debrief, state: state, catalog: catalog, explained: figures.breaksDown) }
-                    lastFigures(figures, debriefed: debrief != nil)
+                    if let debrief {
+                        StandingDebriefPanel(debrief: debrief, state: state, catalog: catalog, explained: figures.breaksDown,
+                                             totalsIDs: shared)
+                    }
+                    lastFigures(figures, debrief: debrief, wholeShown: shared)
                     DockRule()
                 } else {
                     InstrumentLabel("Captain’s desk", tone: PortPalette.brass)
@@ -464,9 +480,23 @@ struct OrderDesk: View {
     }
 
     /// The last orders' figures, by source: see `LastOrderFigures`.
-    /// `debriefed`: a standing debrief above already shows the flights,
-    /// the whole line's net and its cash, so only the breakdown follows.
-    @ViewBuilder private func lastFigures(_ figures: LastOrderFigures, debriefed: Bool = false) -> some View {
+    /// `debrief`: a standing debrief above already shows the flights, the
+    /// whole line's net and its cash, so only the breakdown follows, and
+    /// nothing at all for a line that flew and paid nothing. `wholeShown`:
+    /// that net and cash are these totals' own, so they are not repeated.
+    @ViewBuilder private func lastFigures(_ figures: LastOrderFigures, debrief: StandingDebrief? = nil,
+                                          wholeShown: Bool = false) -> some View {
+        let debriefed = debrief != nil
+        let moved: Bool = switch figures {
+        case .totals(let kept), .partial(let kept): kept.totals.moved
+        case .report, .none: false
+        }
+        if !(debrief?.idle ?? false) || moved {
+            lastFigureLines(figures, debriefed: debriefed, wholeShown: wholeShown)
+        }
+    }
+
+    @ViewBuilder private func lastFigureLines(_ figures: LastOrderFigures, debriefed: Bool, wholeShown: Bool) -> some View {
         // Counted from approval: the engine's totals, which outlive the
         // log. An older run shows its whole summary or the log's report;
         // only without either does a count since the update appear,
@@ -478,7 +508,7 @@ struct OrderDesk: View {
                 let duration = OrderFigures.lastSpan(state.orders).map { " · " + GameTimeText.interval($0) } ?? ""
                 AccountLine("Legs flown", "\(totals.landings)" + duration)
             }
-            OrderTotalsPanel(figures: figures)
+            OrderTotalsPanel(figures: figures, wholeShown: wholeShown)
         case .report(let report, let standing):
             if let net = report.net, !(debriefed && standing != nil) {
                 AccountLine("Legs flown", "\(report.legs) · \(GameTimeText.interval(report.duration))")

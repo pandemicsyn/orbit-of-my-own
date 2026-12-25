@@ -118,7 +118,15 @@ struct StandingDebriefTests {
     }
 
     /// The desk's identifiers, read as an assistive client would.
-    private func identifiers(_ store: GameStore) -> [String] {
+    private func identifiers(_ store: GameStore) -> [String] { elements(store).map(\.id) }
+
+    /// What each element with `id` says, from one reading of the desk: a
+    /// reading marks the news read, so the next can show another page.
+    private func spoken(_ seen: [(id: String, words: String)], _ id: String) -> [String] {
+        seen.filter { $0.id == id }.map(\.words)
+    }
+
+    private func elements(_ store: GameStore) -> [(id: String, words: String)] {
         let host = NSHostingView(rootView: AnyView(OrderDesk(store: store, request: .desk, close: {}).environment(\.colorScheme, .dark)))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1_440, height: 1_800), styleMask: [.titled],
                               backing: .buffered, defer: false)
@@ -137,12 +145,16 @@ struct StandingDebriefTests {
         func read(_ object: NSObject, _ getter: String) -> Any? {
             object.responds(to: NSSelectorFromString(getter)) ? object.value(forKey: getter) : nil
         }
-        func walk(_ node: Any) -> [String] {
+        func walk(_ node: Any) -> [(id: String, words: String)] {
             guard let object = node as? NSObject else { return [] }
-            let own = (read(object, "accessibilityIdentifier") as? String).map { [$0] } ?? []
+            // Static text speaks its value or title rather than a label.
+            let words = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].map { read(object, $0) }
+                .compactMap { ($0 as? String) ?? ($0 as? NSAttributedString)?.string }.filter { !$0.isEmpty }
+                .joined(separator: " ")
+            let own = (read(object, "accessibilityIdentifier") as? String).flatMap { $0.isEmpty ? nil : [(id: $0, words: words)] } ?? []
             return own + ((read(object, "accessibilityChildren") as? [Any]) ?? []).flatMap(walk)
         }
-        var found: [String] = []
+        var found: [(id: String, words: String)] = []
         for _ in 0..<20 where found.isEmpty {
             found = walk(host)
             if found.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
@@ -166,12 +178,27 @@ struct StandingDebriefTests {
         #expect(flight == 1 && origin == ceres && destination == vesta && arrives == store.state.activeJourney?.arrivesAt)
         #expect(first.report == store.state.orders.standing && first.totals == store.state.orders.account?.totals)
         #expect(first.report.net == first.totals?.net && first.report.cashChange == first.totals?.cashChange)
-        let shown = identifiers(store)
+        let shownSeen = elements(store)
+        let shown = shownSeen.map(\.id)
         for id in ["standing.status", "standing.routeStrip", "standing.status.now", "standing.status.next", "standing.status.landed",
                    "standing.money.net", "standing.money.cash", "orders.cancel"] {
             #expect(shown.contains(id), "\(id): \(shown)")
         }
         #expect(!shown.contains("standing.debrief") && !shown.contains("standing.again"), "\(shown)")
+        // In flight the strip says the port left and the one ahead.
+        let strip = spoken(shownSeen, "standing.routeStrip").joined()
+        #expect(strip.contains("Departed: Ceres") && strip.contains("Flying to: Vesta") && !strip.contains("Ship here"), "\(strip)")
+        // The approved limits, as approved, with whether pairs may fly.
+        for id in ["standing.status.terms", "standing.status.terms.pairs", "standing.status.terms.spend", "standing.status.terms.cash"] {
+            #expect(shown.contains(id), "\(id): \(shown)")
+        }
+        #expect(spoken(shownSeen, "standing.status.terms.spend").joined().contains(1_800.credits))
+        #expect(spoken(shownSeen, "standing.status.terms.cash").joined().contains(250.credits))
+        #expect(spoken(shownSeen, "standing.status.terms.pairs").joined().contains(first.line.combinesLoads ? "Allowed" : "Off"))
+        // Cash once, on the tile; the breakdown lists only its parts.
+        #expect(shown.filter { $0 == "orders.totals.cash" }.count == 1, "\(shown)")
+        #expect(!shown.contains("standing.money.cash.value") && shown.contains("orders.totals"), "\(shown)")
+        #expect(!shown.contains("orders.totals.net"), "No flight has settled yet: \(shown)")
 
         try land(store)
         try #require(store.state.orders.active != nil)
@@ -187,7 +214,18 @@ struct StandingDebriefTests {
         case .ended:
             Issue.record("The line is still running")
         }
-        #expect(identifiers(store).contains("standing.lastLanding"))
+        let landedSeen = elements(store)
+        let landed = landedSeen.map(\.id)
+        #expect(landed.contains("standing.lastLanding"))
+        if case .flying = second.phase {
+            #expect(spoken(landedSeen, "standing.routeStrip").joined().contains("Departed: Vesta"))
+        }
+        // One chip per kind actually flown, none for kinds never carried.
+        let chips = landed.filter { $0.hasPrefix("standing.work.") && $0 != "standing.work.unknown" }
+        #expect(chips.count == 1 && chips.allSatisfy { id in StandingActivity.Load.allCases.contains { id == "standing.work.\($0.rawValue)" && second.tally[$0] > 0 } },
+                "\(chips)")
+        #expect(landed.filter { $0 == "orders.totals.net" }.count == 1 && landed.filter { $0 == "orders.totals.cash" }.count == 1,
+                "Whole net and cash once each: \(landed)")
 
         // The same terms under another approval: the summary is not this run's.
         let other = try edited(store.state) { orders in
@@ -211,19 +249,34 @@ struct StandingDebriefTests {
         #expect(debrief.phase == .ended(end) && !debrief.isRunning)
         #expect(debrief.totals == store.state.orders.account?.totals && debrief.tally.total == 1)
         #expect(StandingEnding.title(end, port: vesta, catalog: store.catalog) == "All 1 flight flown")
-        let shown = identifiers(store)
-        for id in ["orders.last.title", "standing.debrief", "standing.debrief.outcome", "standing.debrief.flights",
-                   "standing.work", "standing.money.net", "standing.money.cash", "standing.lastLanding", "standing.again"] {
+        let shownSeen = elements(store)
+        let shown = shownSeen.map(\.id)
+        for id in ["orders.last.title", "standing.debrief", "standing.debrief.flights", "standing.work", "standing.money.net",
+                   "standing.money.cash", "standing.lastLanding", "standing.again", "orders.totals"] {
             #expect(shown.contains(id), "\(id): \(shown)")
         }
         #expect(shown.filter { $0 == "standing.debrief" }.count == 1)
+        // One outcome in the column: the headline is the debrief's.
+        #expect(!shown.contains("standing.debrief.outcome"), "\(shown)")
+        #expect(spoken(shownSeen, "orders.last.title") == ["All 1 flight flown"], "\(spoken(shownSeen, "orders.last.title"))")
+        // The tiles carry the whole net and cash; the breakdown only its parts.
+        #expect(shown.filter { $0 == "orders.totals.net" }.count == 1 && shown.filter { $0 == "orders.totals.cash" }.count == 1, "\(shown)")
+        #expect(!shown.contains("standing.money.net.value") && !shown.contains("standing.money.cash.value"), "\(shown)")
+        let totals = try #require(debrief.totals)
+        #expect(shown.contains("orders.totals.freight") == (totals.freight != 0) && shown.contains("orders.totals.fares") == (totals.fares != 0),
+                "Freight pay and fares apart: \(shown)")
+        #expect(spoken(shownSeen, "orders.totals.net").joined().contains(debrief.report.net.netText))
 
         // Alerts rotate every order entry out: the kept account still proves it.
         try rotate(store)
         #expect(StandingDebrief.ended(store.state.orders) == debrief)
-        let rotated = identifiers(store)
+        let rotatedSeen = elements(store)
+        let rotated = rotatedSeen.map(\.id)
         #expect(rotated.contains("orders.last.rotated") && rotated.contains("standing.debrief") && rotated.contains("standing.work"), "\(rotated)")
         #expect(!rotated.contains("orders.last.title") && !rotated.contains("standing.again"), "\(rotated)")
+        // Without the headline the debrief names the outcome itself.
+        #expect(rotated.filter { $0 == "standing.debrief.outcome" }.count == 1, "\(rotated)")
+        #expect(spoken(rotatedSeen, "standing.debrief.outcome").joined().contains("All 1 flight flown"))
         let reloaded = try reload(store)
         #expect(StandingDebrief.ended(reloaded.state.orders) == debrief, "The same debrief after a reload")
 
@@ -279,7 +332,8 @@ struct StandingDebriefTests {
         #expect(brief.cause == "No departure cleared your profit floor.")
         #expect(brief.response.contains("lower the minimum net to \(best.credits)"))
         #expect(brief.outcome == "Still looking · 1 check so far." && brief.specific)
-        let shown = identifiers(store)
+        let shownSeen = elements(store)
+        let shown = shownSeen.map(\.id)
         #expect(shown.contains("standing.status.now") && shown.contains("standing.miss") && shown.contains("standing.miss.response"), "\(shown)")
 
         try flyOut(store)
@@ -290,14 +344,23 @@ struct StandingDebriefTests {
         let stopped = StandingMissBrief(last, line: idle, end: end, catalog: store.catalog)
         #expect(stopped.outcome.hasSuffix("then stopped."), "\(stopped.outcome)")
         #expect(stopped.cause == brief.cause && stopped.response == brief.response && stopped.figures == brief.figures)
-        let after = identifiers(store)
+        let afterSeen = elements(store)
+        let after = afterSeen.map(\.id)
         #expect(after.contains("standing.debrief") && after.contains("standing.miss") && after.contains("standing.again"), "\(after)")
+        // Nothing flew or paid: one outcome with its port, and no money
+        // panel, zero tiles or cargo note under it.
+        #expect(ended.idle && ended.endPort == ceres)
+        #expect(spoken(afterSeen, "orders.last.title") == ["Stopped at Ceres"] && !after.contains("standing.debrief.outcome"), "\(after)")
+        #expect(!after.contains(where: { $0.hasPrefix("orders.totals") || $0.hasPrefix("standing.money") }), "\(after)")
         #expect(StandingEnding.title(end, port: ceres, catalog: store.catalog) == "Stopped at Ceres")
         #expect(ended.namesStop(store.catalog), "The figures say why, so the log's words are not repeated")
 
         try rotate(store)
         #expect(StandingDebrief.ended(store.state.orders)?.pastMiss == last, "Alerts never push the miss out")
-        #expect(identifiers(store).contains("standing.miss"))
+        let rotatedSeen = elements(store)
+        let rotated = rotatedSeen.map(\.id)
+        #expect(rotated.contains("standing.miss") && !rotated.contains(where: { $0.hasPrefix("orders.totals") }), "\(rotated)")
+        #expect(spoken(rotatedSeen, "standing.debrief.outcome").joined().contains("Stopped at Ceres"), "The notice outlives the log")
         let reloaded = try reload(store)
         #expect(StandingDebrief.ended(reloaded.state.orders)?.pastMiss == last)
     }
@@ -379,6 +442,12 @@ struct StandingDebriefTests {
         #expect(end.reason == .cancelled(inFlight: true))
         #expect(StandingEnding.detail(end) == "The flight already underway finishes on its own terms, outside the line.")
         #expect(debrief.report.arrived == 0 && debrief.tally.total == 0)
+        // It departed, so its cash shows once, and nothing claims it idle.
+        let totals = try #require(debrief.totals)
+        #expect(!debrief.idle && totals.departures == 1)
+        let shown = identifiers(store)
+        #expect(shown.filter { $0 == "orders.totals.cash" }.count == 1 && !shown.contains("standing.money.none"), "\(shown)")
+        #expect(!shown.contains("orders.totals.net"), "Nothing settled: \(shown)")
     }
 
     // MARK: Older and partial records
@@ -402,10 +471,12 @@ struct StandingDebriefTests {
         #expect(old.report.net == whole.report.net && old.report.cashChange == whole.report.cashChange, "The whole summary still counts")
         let loaded = try career(saved(beta24, store.catalog))
         try #require(loaded.state.orders.standing?.activity == nil, "The older save loads as it was")
-        let shown = identifiers(loaded)
+        let shownSeen = elements(loaded)
+        let shown = shownSeen.map(\.id)
         #expect(shown.contains("standing.work.unknown") && shown.contains("standing.money.net"), "\(shown)")
         #expect(!shown.contains(where: { $0.hasPrefix("standing.work.") && $0 != "standing.work.unknown" }),
                 "No chip claims a zero when no landing was split by load: \(shown)")
+        #expect(spoken(shownSeen, "standing.work.unknown").joined().contains("1 earlier landing · load details unavailable"))
 
         // Begun mid-line: the earlier landing has no kind.
         let partial = try edited(store.state) { orders in
@@ -466,16 +537,20 @@ struct StandingDebriefTests {
         #expect(circuit.route(in: catalog) == "Ceres → Mars → Vesta → Ceres")
         #expect(circuit.spokenRoute(in: catalog) == "Circuit Ceres, Mars, Vesta, then back to Ceres")
         #expect(line(trips: 2).route(in: catalog) == "Ceres ⇄ Vesta")
+        #expect(StandingActivity.Load.freightAndPassengers.short == "Freight + pax")
         #expect(StandingOrders(home: ceres, maximumSpend: 500, cashReserve: 0).route(in: catalog) == "Any profitable destination")
 
         // A running circuit flies its stops in order and wraps home.
         let store = try ready()
         try start(store, StandingOrders(home: ceres, circuitStops: [mars, vesta], work: .mixed, pace: .flight, trips: 6,
-                                        maximumSpend: 1_800, cashReserve: 250, fuelReserve: 2, minimumNet: 35, waitDays: 30))
+                                        maximumSpend: 1_800, cashReserve: 250, fuelReserve: 2, minimumNet: 35, waitDays: 30,
+                                        combinesLoads: true))
         let running = try #require(StandingDebrief.running(store.state))
         guard case .flying(1, ceres, mars, _) = running.phase else { Issue.record("Expected Ceres → Mars, got \(running.phase)"); return }
         #expect(running.nextPort(from: mars) == vesta && running.nextPort(from: vesta) == ceres && running.nextPort(from: ceres) == mars)
-        #expect(identifiers(store).contains("standing.status.next"))
+        let seen = elements(store)
+        #expect(seen.contains { $0.id == "standing.status.next" })
+        #expect(spoken(seen, "standing.status.terms.pairs").joined().contains("Allowed · same port"), "Pairs approved, and said so")
     }
 
     /// Running and debriefed, in the left column of the smallest wide desk

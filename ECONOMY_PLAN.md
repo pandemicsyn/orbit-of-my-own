@@ -114,6 +114,17 @@ For example, set Ceres → Vesta → Mars and choose five flights. The first thr
 - A contract or passenger settles under the signed terms. For market cargo the ship checks a sale of the entire hold at landing. A shock that breaks the profit floor leaves the cargo aboard. Cancel in flight to finish only that flight and its signed obligations.
 - Approve 1–365 landings within 50 game years. At ×1, **Normal** advances one game day per second, **Overnight** one per minute and **Long run** one every five minutes. The chosen base pace continues while away. Higher speed multipliers apply while playing. At completion the clock pauses. An interruption returns the captain to real-time dock speed. No other ship moves.
 
+**Flying empty is optional.** By default the ship waits or stops if no paying load qualifies. On a fixed line or circuit with at least two flights, you can set one empty-flight allowance for the whole run. The ship may then fly to the next scheduled port empty if all of these hold.
+
+- No eligible paid load clears your limits and nothing is aboard.
+- At least two flights remain and the previous flight carried paying work, or this is the first departure.
+- A possible paid job from the next port would clear your minimum net even after covering the empty flight. The captain uses the conservative [public forecast](LOOKAHEAD.md#what-it-compares) and checks the board again on landing. The job can disappear.
+- The flight leaves your cash and fuel reserves intact, fits your per-flight spending cap and stays within the remaining allowance.
+
+The allowance counts the greater of the cash spent and the cost of the flight, including service. The captain charges it once at departure. Fuel already in the tank has value even when the pump costs nothing. Each landing uses one flight. Waiting, reloading and topping up the tank never replenish the allowance.
+
+For example, on a [Pipit freight circuit](REPLAY.md#pay-for-an-empty-flight) an empty flight from Mars costs 286 cr in tank fuel. The forecast water contract out of Ceres would net 624 cr after service. That leaves 338 cr across both flights. With 286 cr of allowance, the ship goes. With 285 cr, it waits at Mars. The empty flight makes no extra withdrawal from the captain’s wallet.
+
 **Save a strategy.** Each captain can keep up to eight named sets of instructions. These include the route, work, ranking, pace, permissions, limits and any cash target. A strategy carries the amount you saved even if a ship price or savings goal changes later. Loading puts the instructions into a draft and checks the current ship, berth, cash and prices. Editing, replacing or deleting a strategy leaves any approved run alone.
 
 **Read the log.** Cash change tells you what happened to your wallet. Net counts the fuel you used, including fuel already in the tank, and deducts service once. Loading cargo can take cash out of your wallet before the corresponding sale arrives. Check the work flown and the last missed load if a run comes up short. The summary survives even after individual flights leave the log.
