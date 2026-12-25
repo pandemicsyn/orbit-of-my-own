@@ -93,6 +93,10 @@ struct StandingTradeDesk: View {
         _originTerms = State(initialValue: opening.terms)
     }
 
+    /// The engine's refusal for terms that don't fit this ship or port,
+    /// which the cautions above already explain in the captain's terms.
+    private static let genericMismatch = "The captain’s standing orders do not match this ship or port."
+
     private var catalog: GameCatalog { store.catalog }
     private var state: GameState { store.state }
     private var hour: Int64 { state.currentTime.elapsedSeconds / 3_600 }
@@ -383,7 +387,7 @@ struct StandingTradeDesk: View {
         }
         if let result = current {
             VStack(alignment: .leading, spacing: 9) {
-                if let approval = result.approval, notes.isEmpty || approval != StrategyFit.genericMismatch {
+                if let approval = result.approval, notes.isEmpty || approval != Self.genericMismatch {
                     Label(approval, systemImage: "hand.raised")
                         .font(.callout).foregroundStyle(PortPalette.warning)
                         .fixedSize(horizontal: false, vertical: true)
