@@ -270,19 +270,24 @@ struct OrderDesk: View {
                 switch active.instruction {
                 case .standing(let line):
                     // Only this run's summary, never one an earlier line left.
-                    if let report = OrderFigures.liveSummary(state.orders) {
-                        StandingStatus(summary: report, figures: OrderFigures.current(state.orders), catalog: catalog)
-                    } else if let figures = OrderFigures.current(state.orders) {
-                        OrderTotalsPanel(figures: figures, running: true)
-                    }
-                    if let date = active.retryDeparture {
-                        AccountLine("Recheck", GameTimeText.stamp(date))
-                        if let entry = state.orders.entries.first(where: { $0.kind == .waiting }) {
-                            Text(entry.message).orderHint()
+                    if let debrief = StandingDebrief.running(state) {
+                        StandingStatus(debrief: debrief, figures: OrderFigures.current(state.orders), catalog: catalog)
+                    } else {
+                        if let figures = OrderFigures.current(state.orders) {
+                            OrderTotalsPanel(figures: figures, running: true)
                         }
-                    } else if let flight = state.activeJourney {
-                        AccountLine("En route", catalog.portName(flight.destination))
-                        AccountLine("Arrive", GameTimeText.stamp(flight.arrivesAt))
+                        if let date = active.retryDeparture {
+                            AccountLine("Recheck", GameTimeText.stamp(date))
+                            // Only the entry that began this wait, never an
+                            // earlier wait's or an earlier line's.
+                            if let since = active.waitingSince,
+                               let entry = state.orders.entries.first(where: { $0.kind == .waiting && $0.date == since && $0.date >= active.issued }) {
+                                Text(entry.message).orderHint()
+                            }
+                        } else if let flight = state.activeJourney {
+                            AccountLine("En route", catalog.portName(flight.destination))
+                            AccountLine("Arrive", GameTimeText.stamp(flight.arrivesAt))
+                        }
                     }
                     Text("Spend up to \(line.maximumSpend.credits) per run. Keep \(line.cashReserve.credits) and \(line.fuelReserve) fuel. Minimum net \(line.minimumNet.credits).").orderHint()
                 case .purchase(let order):
@@ -350,6 +355,9 @@ struct OrderDesk: View {
             } else {
                 let last = state.orders.entries.first { $0.kind != .price }
                 let figures = LastOrderFigures.resolve(state.orders)
+                // The last orders, when they were a standing line proven by
+                // its own end: never an earlier line's summary.
+                let debrief = StandingDebrief.ended(state.orders)
                 if let last {
                     InstrumentLabel(GameTimeText.stamp(last.date), tone: PortPalette.keyLight)
                     Text(OrderHeadline.title(last))
@@ -357,15 +365,18 @@ struct OrderDesk: View {
                         .foregroundStyle(last.kind == .stopped ? PortPalette.warning : PortPalette.ink)
                         .accessibilityIdentifier("orders.last.title")
                     if last.kind == .stopped {
-                        Text(last.message).font(.callout)
+                        // The debrief names a known cause with its figures;
+                        // the log's words stay whenever they say more.
+                        if !(debrief.map { $0.namesStop(catalog) } ?? false) { Text(last.message).font(.callout) }
                         if !state.isPaused { Text("Ship held at the berth. Dock time continues outside Orders.").orderHint() }
                         // A final stop's sale fell short: nothing is held for
                         // review, the choice is the captain's at this berth.
                         berthSale
                     }
-                    lastFigures(figures)
+                    if let debrief { StandingDebriefPanel(debrief: debrief, state: state, catalog: catalog, explained: figures.breaksDown) }
+                    lastFigures(figures, debriefed: debrief != nil)
                     DockRule()
-                } else if figures != .none {
+                } else if figures != .none || debrief != nil {
                     // Price alerts rotated every order entry out of the log.
                     // The figures were kept, not the news that ended them:
                     // no date, no outcome, and nothing running or new.
@@ -378,7 +389,10 @@ struct OrderDesk: View {
                     // Only when the kept account proves that stop is still
                     // the last order news for this arrival.
                     berthSale
-                    lastFigures(figures)
+                    // The line's own summary keeps its end, its work and its
+                    // last miss after the log lost them.
+                    if let debrief { StandingDebriefPanel(debrief: debrief, state: state, catalog: catalog, explained: figures.breaksDown) }
+                    lastFigures(figures, debriefed: debrief != nil)
                     DockRule()
                 } else {
                     InstrumentLabel("Captain’s desk", tone: PortPalette.brass)
@@ -417,12 +431,17 @@ struct OrderDesk: View {
                             Text("Review the previous limits and choose a new expiry.").orderHint()
                         }
                     }
-                    if let record = state.orders.standing, record.end?.id == last?.id {
+                    // One lit key: a sale waiting at this berth comes first,
+                    // then reviewing the line that just ended, then a route.
+                    let selling = berthSaleShown
+                    let reviewing = state.orders.standing.map { $0.end != nil && $0.end?.id == last?.id } ?? false
+                    if reviewing {
                         Button("Review standing orders") { page = .standing }
-                            .buttonStyle(StationKeyStyle(primary: true)).accessibilityIdentifier("standing.again")
+                            .buttonStyle(StationKeyStyle(primary: !selling)).accessibilityIdentifier("standing.again")
+                            .consoleHelp("Open Standing to set up a new line from this berth. Nothing runs until you approve.")
                     }
                     Button("Plan a route") { startRoute(); page = .route }
-                        .buttonStyle(StationKeyStyle(primary: state.orders.revision == nil))
+                        .buttonStyle(StationKeyStyle(primary: state.orders.revision == nil && !reviewing && !selling))
                     Button("Place a limit buy") { revisedBuy = nil; page = .buy }.buttonStyle(StationKeyStyle())
                 }
                 Button("Manage price alerts") { page = .alerts }.buttonStyle(StationKeyStyle())
@@ -433,14 +452,21 @@ struct OrderDesk: View {
     /// The spare cargo from the arrival held at this berth, still aboard:
     /// one action opens it in Ledger. Opening it sells nothing.
     @ViewBuilder private var berthSale: some View {
-        if let receipt = state.saleHeldAtBerth, let arrival = store.forecasts.arrival,
-           arrival.id == receipt.id, arrival.aboard > 0 {
+        if berthSaleShown, let arrival = store.forecasts.arrival {
             BerthSaleAction(aboard: arrival.aboard, open: openArrival ?? close)
         }
     }
 
+    /// The berth sale's action is on the desk, and lit.
+    private var berthSaleShown: Bool {
+        guard let receipt = state.saleHeldAtBerth, let arrival = store.forecasts.arrival else { return false }
+        return arrival.id == receipt.id && arrival.aboard > 0
+    }
+
     /// The last orders' figures, by source: see `LastOrderFigures`.
-    @ViewBuilder private func lastFigures(_ figures: LastOrderFigures) -> some View {
+    /// `debriefed`: a standing debrief above already shows the flights,
+    /// the whole line's net and its cash, so only the breakdown follows.
+    @ViewBuilder private func lastFigures(_ figures: LastOrderFigures, debriefed: Bool = false) -> some View {
         // Counted from approval: the engine's totals, which outlive the
         // log. An older run shows its whole summary or the log's report;
         // only without either does a count since the update appear,
@@ -448,21 +474,23 @@ struct OrderDesk: View {
         switch figures {
         case .totals(let figures):
             let totals = figures.totals
-            if totals.departures > 0 || totals.landings > 0 {
+            if !debriefed, totals.departures > 0 || totals.landings > 0 {
                 let duration = OrderFigures.lastSpan(state.orders).map { " · " + GameTimeText.interval($0) } ?? ""
                 AccountLine("Legs flown", "\(totals.landings)" + duration)
             }
             OrderTotalsPanel(figures: figures)
         case .report(let report, let standing):
-            if let net = report.net {
+            if let net = report.net, !(debriefed && standing != nil) {
                 AccountLine("Legs flown", "\(report.legs) · \(GameTimeText.interval(report.duration))")
                 AccountLine(standing == nil ? "Realized net" : "Net after service", net.netText, color: net.netColor)
             }
-            AccountLine("Cash change", report.cashChange.netText, color: report.cashChange.netColor)
-            if let standing {
+            if !(debriefed && standing != nil) {
+                AccountLine("Cash change", report.cashChange.netText, color: report.cashChange.netColor)
+            }
+            if let standing, !debriefed {
                 AccountLine("Service included", standing.serviceCost.credits)
                 Text("Whole run. Net already deducts authorized service and counts settled cargo. Unsold cargo stays in the hold.").orderHint()
-            } else if report.net != nil {
+            } else if standing == nil, report.net != nil {
                 Text("Net deducts the cost of delivered goods and fuel burned. Cash counts payments and purchases.").orderHint()
             }
         case .partial(let figures):

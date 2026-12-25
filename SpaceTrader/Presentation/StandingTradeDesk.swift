@@ -35,44 +35,6 @@ extension StandingOrders.Pace {
     }
 }
 
-extension StandingOrders {
-    func route(in catalog: GameCatalog) -> String {
-        if let otherPort { return catalog.portName(home) + " ⇄ " + catalog.portName(otherPort) }
-        return "Any profitable destination"
-    }
-}
-
-struct StandingStatus: View {
-    let summary: StandingReport
-    /// The same run's totals by kind, counted by the engine.
-    var figures: OrderFigures?
-    let catalog: GameCatalog
-
-    var body: some View {
-        let line = summary.terms
-        VStack(alignment: .leading, spacing: 11) {
-            Label(line.route(in: catalog), systemImage: "repeat").font(.headline)
-            Text(line.work.title + " · " + line.priority.label).orderHint()
-            ResourceGauge(value: summary.arrived, capacity: line.trips, color: PortPalette.good)
-            AccountLine("Flights landed", "\(summary.arrived) / \(line.trips)")
-                .accessibilityIdentifier("standing.status.landed")
-            if OrderFigures.standingUsesTotals(figures), let figures {
-                // Service is a line of its own and already out of net.
-                OrderTotalsPanel(figures: figures, running: true)
-            } else {
-                // Approved before the engine kept totals: the line's own
-                // summary, which has always counted service once.
-                AccountLine("Net after service", summary.net.netText, color: summary.net.netColor)
-                AccountLine("Service paid", summary.serviceCost.credits)
-                AccountLine("Cash change", summary.cashChange.netText, color: summary.cashChange.netColor)
-            }
-            AccountLine("Base pace", line.pace.detail)
-            if let cash = line.stopAtCash { AccountLine("Pause at", cash.credits) }
-            AccountLine("Stop after", "\(OrderTotalsText.count(line.waitDays, "day")) without work")
-        }
-    }
-}
-
 struct StandingTradeDesk: View {
     let store: GameStore
     let port: StationID

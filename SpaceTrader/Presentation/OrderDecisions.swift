@@ -259,7 +259,7 @@ enum OrderDecisions {
 }
 
 /// The ship the orders belong to, in its own paint.
-private struct ShipEmblem: View {
+struct ShipEmblem: View {
     let ship: ShipState?
     let catalog: GameCatalog
 
@@ -361,7 +361,8 @@ struct OrderFigures: Equatable {
     /// left, one that already ended, or one for other terms or another hull.
     static func liveSummary(_ orders: CaptainOrders) -> StandingReport? {
         guard let run = orders.active, case .standing(let line) = run.instruction,
-              let report = orders.standing, report.end == nil, report.ship == run.ship, report.terms == line else { return nil }
+              let report = orders.standing, report.end == nil, report.ship == run.ship, report.terms == line,
+              report.started == run.issued else { return nil }
         return report
     }
 
@@ -413,6 +414,13 @@ enum LastOrderFigures: Equatable {
             return .report(report, standing: standing)
         }
         return figures.map(LastOrderFigures.partial) ?? .none
+    }
+    /// The engine's totals panel follows, which explains net against cash.
+    var breaksDown: Bool {
+        switch self {
+        case .totals, .partial: true
+        case .report, .none: false
+        }
     }
 }
 
