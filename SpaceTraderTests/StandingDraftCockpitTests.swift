@@ -197,6 +197,17 @@ private struct OrdersWindow {
     }
 }
 
+/// What an assistive client reads of a work key beyond its label.
+extension OrdersWindow {
+    func selected(_ id: String) -> Bool? {
+        withAccessibility { element(id).flatMap { Self.read($0, "isAccessibilitySelected") as? Bool } }
+    }
+
+    func help(_ id: String) -> String? {
+        withAccessibility { element(id).flatMap { Self.read($0, "accessibilityHelp") as? String } }
+    }
+}
+
 /// The Standing desk's draft, permissions, forecast wording and approval,
 /// on a real seed-31 career: a Pipit at Ceres with Quiet Works' water job
 /// and a carry-on traveler for Vesta on the boards.
@@ -440,6 +451,86 @@ struct StandingDraftCockpitTests {
         #expect(visible.insetBy(dx: -1, dy: -1).contains(reading), "The price at \(reading) is outside \(visible)")
         #expect(desk.window.contentLayoutRect.size == size, "The window kept the size under test")
         #expect(closes.count == 0)
+    }
+
+    /// The four kinds of work are each a key on the desk, read in full and
+    /// marked selected without colour, in one unclipped row in the desk's
+    /// column and in a small window.
+    @Test(arguments: [CGSize(width: 1_075, height: 710), CGSize(width: 600, height: 430)])
+    func everyKindOfWorkIsItsOwnKeyInOneRow(_ size: CGSize) async throws {
+        let store = try emptied()
+        let desk = OrdersWindow(store: store, size: size, closes: Closes())
+        defer { desk.close() }
+        try await desk.openStanding()
+        let fresh = StandingDraftOrigin.freshTerms(store.state, catalog: store.catalog, port: ceres)
+        let keys: [(StandingOrders.Work, String)] = [(.mixed, "standing.choose.mixed"), (.freight, "standing.choose.freight"),
+                                                     (.market, "standing.choose.market"), (.passengers, "standing.choose.passengers")]
+        #expect(desk.has("standing.work"), "\(desk.identifiers())")
+        var frames: [CGRect] = []
+        for (work, id) in keys {
+            #expect(!id.hasPrefix("standing.work."), "Work keys never share the debrief's chip identifiers")
+            frames.append(try #require(desk.frame(id), "No \(id) at \(size): \(desk.identifiers())"))
+            #expect(desk.label(id) == work.title)
+            #expect(desk.selected(id) == (work == fresh.work), "\(id) selected: \(String(describing: desk.selected(id)))")
+            let help = desk.help(id) ?? ""
+            #expect(help.contains(work.title) && help.contains(work.detail), "\(id) help: \(help)")
+        }
+        let visible = desk.window.convertToScreen(desk.window.contentLayoutRect)
+        let group = try #require(desk.frame("standing.work"))
+        for (index, frame) in frames.enumerated() {
+            #expect(abs(frame.midY - frames[0].midY) < 1, "One row at \(size): \(frames)")
+            #expect(frame.width >= 60 && frame.height >= 36, "A full key at \(size): \(frame)")
+            #expect(frame.minX >= visible.minX - 1 && frame.maxX <= visible.maxX + 1, "Inside the window at \(size): \(frame)")
+            #expect(group.insetBy(dx: -1, dy: -1).contains(frame), "Inside the work group at \(size): \(frame) \(group)")
+            if index > 0 { #expect(frame.minX >= frames[index - 1].maxX - 0.5, "No overlap at \(size): \(frames)") }
+        }
+    }
+
+    /// Each work key goes through the desk's own change of work: leaving All
+    /// public work switches combining off and says so, going back never
+    /// switches it on again, and a freight draft signs with exactly the
+    /// fresh terms and the work chosen.
+    @Test func aWorkKeyChangesWorkTheSameWayAndSignsOnlyWhatWasChosen() async throws {
+        let store = try emptied()
+        // Tall enough that the options below the work keys need no scrolling.
+        let desk = OrdersWindow(store: store, size: CGSize(width: 1_075, height: 1_100), closes: Closes())
+        defer { desk.close() }
+        try await desk.openStanding()
+        let fresh = StandingDraftOrigin.freshTerms(store.state, catalog: store.catalog, port: ceres)
+        #expect(!desk.has("standing.authorizes"), "A fresh draft grants nothing")
+
+        try desk.click("standing.choose.mixed")
+        #expect(desk.selected("standing.choose.mixed") == true && desk.selected("standing.choose.freight") == false)
+        #expect(!desk.has("standing.authorizes") && !desk.has("standing.notes"), "Choosing work switches nothing on")
+        let visible = desk.window.convertToScreen(desk.window.contentLayoutRect)
+        let toggle = try #require(desk.frame("standing.combine"))
+        #expect(visible.contains(toggle), "The switch at \(toggle) is on screen in \(visible)")
+        try desk.click("standing.combine")
+        #expect(await desk.wait { desk.has("standing.authorizes") }, "\(desk.identifiers())")
+
+        try desk.click("standing.choose.freight")
+        #expect(desk.selected("standing.choose.freight") == true && desk.selected("standing.choose.mixed") == false)
+        #expect(!desk.has("standing.authorizes") && !desk.has("standing.combine"), "\(desk.identifiers())")
+        let note = desk.label("standing.notes") ?? ""
+        #expect(note.contains("Combine freight and passengers") && note.contains("All public work"), "\(note)")
+
+        try desk.click("standing.choose.mixed")
+        #expect(desk.selected("standing.choose.mixed") == true)
+        #expect(desk.has("standing.combine") && !desk.has("standing.authorizes"), "Going back never switches combining on")
+        #expect(desk.has("standing.notes"), "The note stays until dismissed")
+
+        try desk.click("standing.choose.freight")
+        try desk.click("standing.choose.freight")
+        #expect(desk.selected("standing.choose.freight") == true && !desk.has("standing.authorizes"))
+        #expect(store.state.orders.active == nil, "Choosing work approves nothing")
+        #expect(await desk.wait { !desk.has("standing.checking") && desk.enabled("standing.start") == true },
+                "\(desk.identifiers())")
+        try desk.click("standing.start")
+        var chosen = fresh
+        chosen.work = .freight
+        #expect(store.state.orders.active?.standing == chosen,
+                "Exactly the fresh terms with freight: \(String(describing: store.state.orders.active?.standing)) \(String(describing: store.lastResult))")
+        #expect(store.state.orders.active?.standing?.combinesLoads == false)
     }
 
     /// Escape on the route editor or the library goes back to the draft;

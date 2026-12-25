@@ -261,15 +261,129 @@ struct StandingTradeDesk: View {
     }
 
     @ViewBuilder private var work: some View {
-        OrderMenu("Work", text: line.work.title, key: "standing.work") {
-            ForEach([StandingOrders.Work.mixed, .freight, .market, .passengers], id: \.self) { choice in
-                Button(choice.title) { setWork(choice) }
-            }
-        }
+        WorkChoice(selection: line.work, choose: setWork)
         Text(line.work.detail).orderHint()
         Selector(choices: [.balanced, .daily, .perTrip], selection: $line.priority) { $0.label }
         Text(line.priority.explanation).orderHint()
         options
+    }
+
+    /// Every kind of work on its own key, under a heading that names the
+    /// choice in full, so all four can be seen and taken in one click. A key
+    /// only asks for its work: `choose` is the desk's `setWork`, which clears
+    /// what the new work can't use and says so. Selection shows as a raised
+    /// face with an underline, in the heading's words and as the selected
+    /// trait, not by colour alone. Left and Right move focus between keys;
+    /// Space chooses, as in the system control.
+    private struct WorkChoice: View {
+        static let choices: [StandingOrders.Work] = [.mixed, .freight, .market, .passengers]
+        let selection: StandingOrders.Work
+        let choose: (StandingOrders.Work) -> Void
+        @FocusState private var focus: StandingOrders.Work?
+        @Environment(\.consoleSound) private var console
+        @Environment(\.colorSchemeContrast) private var contrast
+
+        /// Distinct from the debrief's `standing.work.*` load chips.
+        static func id(_ work: StandingOrders.Work) -> String {
+            switch work {
+            case .mixed: "standing.choose.mixed"
+            case .freight: "standing.choose.freight"
+            case .market: "standing.choose.market"
+            case .passengers: "standing.choose.passengers"
+            }
+        }
+
+        private static func short(_ work: StandingOrders.Work) -> String {
+            switch work {
+            case .mixed: "All work"
+            case .freight: "Freight"
+            case .market: "Market"
+            case .passengers: "Cabins"
+            }
+        }
+
+        private static func symbol(_ work: StandingOrders.Work) -> String {
+            switch work {
+            case .mixed: "square.grid.2x2.fill"
+            case .freight: "shippingbox.fill"
+            case .market: "cart.fill"
+            case .passengers: "person.2.fill"
+            }
+        }
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    InstrumentLabel("Work", tone: PortPalette.instrumentBlue)
+                    Spacer(minLength: 6)
+                    InstrumentLabel(selection.title, tone: PortPalette.ink)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .accessibilityHidden(true)
+                HStack(spacing: 2) {
+                    ForEach(Self.choices, id: \.self) { key($0) }
+                }
+                .padding(2)
+                .instrumentWell(cut: 4)
+                .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+                    guard let focused = focus, let index = Self.choices.firstIndex(of: focused) else { return .ignored }
+                    let next = min(Self.choices.count - 1, max(0, index + (press.key == .leftArrow ? -1 : 1)))
+                    focus = Self.choices[next]
+                    return .handled
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Work")
+            .accessibilityIdentifier("standing.work")
+        }
+
+        private func key(_ work: StandingOrders.Work) -> some View {
+            let active = work == selection
+            let firm = contrast == .increased
+            let text = Self.short(work)
+            return Button { pick(work) } label: {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        Image(systemName: Self.symbol(work)).font(.system(size: 12, weight: .semibold))
+                        Text(text).fixedSize()
+                    }
+                    Text(text).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.horizontal, 4)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .foregroundStyle(active ? PortPalette.ink : firm ? PortPalette.ink.opacity(0.86) : PortPalette.secondaryInk)
+                .background {
+                    if active {
+                        ClippedPlate(cut: 3)
+                            .fill(LinearGradient(colors: [PortPalette.selected, PortPalette.keyBase],
+                                                 startPoint: .top, endPoint: .bottom))
+                            .overlay { ClippedPlate(cut: 3).stroke(.white.opacity(firm ? 0.5 : 0.14)) }
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if active {
+                        Rectangle().fill(PortPalette.brass).frame(height: firm ? 3 : 2).padding(.horizontal, 6)
+                            .shadow(color: firm ? .clear : PortPalette.brass.opacity(0.7), radius: 2)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.console)
+            .focused($focus, equals: work)
+            .accessibilityLabel(work.title)
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityIdentifier(Self.id(work))
+            .consoleHelp("\(work.title)\(active ? ", selected" : ""). \(work.detail)")
+        }
+
+        /// Always through `choose`, even for the work already chosen, as
+        /// the menu this replaces did; only a change sounds.
+        private func pick(_ work: StandingOrders.Work) {
+            if work != selection { console() }
+            choose(work)
+        }
     }
 
     /// The opt-in permissions this work allows, each with what limits it
