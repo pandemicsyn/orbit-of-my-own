@@ -6,6 +6,30 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <link>https://github.com/pandemicsyn/orbit-of-my-own/releases</link>
         <sparkle:bundleIdentifier>com.pandemicsyn.SpaceTrader</sparkle:bundleIdentifier>
         <item>
+            <title>An Orbit of My Own 0.1.0-beta.25</title>
+            <sparkle:version>500</sparkle:version>
+            <sparkle:shortVersionString>0.1.0-beta.25</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <pubDate>Fri, 25 Dec 2026 06:11:23 GMT</pubDate>
+            <sparkle:fullReleaseNotesLink>https://github.com/pandemicsyn/orbit-of-my-own/releases/tag/v0.1.0-beta.25</sparkle:fullReleaseNotesLink>
+            <description sparkle:format="markdown">## Give your ship a night shift
+
+Open **Orders → Standing** with an empty hold. Choose the work your captain can take, set the limits and check the first flight before you sign.
+
+- **Run a circuit.** Link up to six ports in order. Save up to eight strategies per captain, then load one for a fresh quote. You can set a flight limit and pause when you reach a savings target.
+- **Share a flight.** Let a public passenger ride with a freight delivery to the same port when seats, bags, fuel and deadlines all fit. Both payments count toward one landing.
+- **Look one stop ahead.** See when a different first load could lead to a better connection. The second load is an estimate. Your captain checks the board again on arrival.
+- **Budget for empty flights.** When no paying load qualifies, your ship can fly empty on a fixed route if a likely job at the next port could cover both flights. Set one allowance for the whole run. Your ship can never fly empty twice in a row.
+- **Check the result.** The return report and order log separate earnings from the change in your wallet. See what flew, why the ship waited and where it stopped.
+
+Opening a number field now keeps its value. Existing orders keep their terms and the new options start off. Keep upgraded careers on beta 25 or later. Beta 24 cannot run orders that use the new options and can lose saved strategies.
+
+**Try it at Ceres.** Add Vesta and Mars in that order, set three flights and allow passengers with freight. Check the first quote for the load and any fares. After the line ends, open **Orders → Log** and compare profit with the change in cash. Fuel already in the tank costs you profit even when you spend nothing at the pump.</description>
+            <enclosure url="https://github.com/pandemicsyn/orbit-of-my-own/releases/download/v0.1.0-beta.25/An-Orbit-of-My-Own-0.1.0-beta.25-macOS.dmg" type="application/octet-stream" length="185119469" sparkle:edSignature="EsEFnvokqyfPZxcOIFFBFxX2KcNWniJhnUqhiRYBp1JvclMb9GVAWYR5J64LNLVjD89Ae5xDtRkUae4dABaQCg=="></enclosure>
+        </item>
+        <item>
             <title>An Orbit of My Own 0.1.0-beta.24</title>
             <sparkle:version>354</sparkle:version>
             <sparkle:shortVersionString>0.1.0-beta.24</sparkle:shortVersionString>
@@ -260,6 +284,6 @@ If you’re running beta.15 or earlier, choose **Quit** from Orbit’s menu bar 
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 5rkDq4YraafYVRngpF1s62tuocd4V6wRrhx99a7iDdn7Tu2qU5/XymCg36dLKbusiZPzvE4kN9KDWXKpI5ZZAQ==
-length: 24838
+edSignature: DUkv5fjp9ZoTJAloyIvsH4AQrHwNAs4A2Qd3TS616vxldA3yyLr6GQVLDviV5RTXV3/QptVsm6aCMr/N5BadCg==
+length: 27575
 -->
