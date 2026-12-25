@@ -358,7 +358,7 @@ struct StandingCircuitSaveTests {
         try game.send(.setPaused(true))
         let active = try #require(game.state.orders.active)
         let saved = try object(active)
-        #expect(saved["instruction"] == nil && saved["circuitInstruction"] != nil)
+        #expect(saved["instruction"] == nil && saved["extendedInstruction"] != nil)
         // Beta 24 requires `instruction`, so it refuses the run and the save.
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(Beta24RunShape.self, from: JSONEncoder().encode(active))
@@ -366,7 +366,7 @@ struct StandingCircuitSaveTests {
         // Nowhere in the save does an instruction an older reader sees name a circuit.
         let envelope = SaveEnvelope(savedAtUnixSeconds: 0, state: game.state, catalog: game.catalog)
         let tree = try JSONSerialization.jsonObject(with: JSONEncoder().encode(envelope))
-        #expect(values(forKey: "circuitInstruction", in: tree).count == 1)
+        #expect(values(forKey: "extendedInstruction", in: tree).count == 1)
         #expect(!values(forKey: "instruction", in: tree).contains { !values(forKey: "circuitStops", in: $0).isEmpty })
         // This build restores, checks and resumes it in order.
         #expect(try decodeRun(saved) == active)
@@ -387,7 +387,7 @@ struct StandingCircuitSaveTests {
             #expect(try encoder.encode(read) == old)
             #expect(read.standing?.activity == nil)
             let run = try #require(values(forKey: "active", in: JSONSerialization.jsonObject(with: old)).first as? [String: Any])
-            #expect(run["instruction"] != nil && run["circuitInstruction"] == nil)
+            #expect(run["instruction"] != nil && run["extendedInstruction"] == nil)
             _ = try JSONDecoder().decode(Beta24RunShape.self, from: JSONSerialization.data(withJSONObject: run))
             // Built afresh by this build, a standing approval also opens its
             // empty activity record. Everything else, the running order
@@ -447,6 +447,65 @@ struct StandingCircuitSaveTests {
         #expect(record.landings.total == flights.count && record.landingsComplete == (landedBeforeSave == 0))
     }
 
+    /// Each beta 25 term alone moves a running line to the extended key:
+    /// at approval, through a save and restore, and against a copy that
+    /// drops or relabels it.
+    @Test(arguments: ["circuitStops", "combinesLoads", "weighsNextLeg", "repositionBudget"])
+    func eachBeta25TermAloneIsSavedSoBeta24RefusesIt(term: String) throws {
+        var game = try OrderTestRun.atMars()
+        var plain = StandingOrders(home: mars, work: .mixed, trips: 4, maximumSpend: 6_000, cashReserve: 200,
+                                   fuelReserve: 2, minimumNet: 1, waitDays: 60, service: true)
+        if term == "repositionBudget" { plain.otherPort = vesta }
+        var line = plain
+        switch term {
+        case "circuitStops": line.circuitStops = [vesta, ceres]
+        case "combinesLoads": line.combinesLoads = true
+        case "weighsNextLeg": line.weighsNextLeg = true
+        default: line.repositionBudget = 500
+        }
+        #expect(OrderRun.isExtended(.standing(line)) && !OrderRun.isExtended(.standing(plain)))
+        // The same berth's ordinary approval keeps beta 24's key.
+        let ordinary = try object(OrderRun(ship: game.ship, issued: game.now, instruction: .standing(plain)))
+        #expect(ordinary["instruction"] != nil && ordinary["extendedInstruction"] == nil)
+
+        try game.send(.setPaused(true))
+        try game.send(.schedule(.standing(line), ship: game.ship))
+        let active = try #require(game.state.orders.active)
+        #expect(active.standing == line)
+        let saved = try object(active)
+        #expect(saved["instruction"] == nil && saved["extendedInstruction"] != nil)
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(Beta24RunShape.self, from: JSONEncoder().encode(active))
+        }
+        #expect(try decodeRun(saved) == active)
+        let restored = try game.sleep()
+        #expect(restored.state == game.state)
+        try restored.state.checkOrders(catalog: game.catalog)
+
+        // The extended terms under the old key, or the old terms under the
+        // extended key, are refused as they are read.
+        var relabelled = saved
+        relabelled["instruction"] = relabelled.removeValue(forKey: "extendedInstruction")
+        #expect(throws: DecodingError.self) { try decodeRun(relabelled) }
+        var instruction = try #require(saved["extendedInstruction"] as? [String: Any])
+        var standing = try #require(instruction["standing"] as? [String: Any])
+        var terms = try #require(standing["_0"] as? [String: Any])
+        #expect(terms.removeValue(forKey: term) != nil)
+        standing["_0"] = terms
+        instruction["standing"] = standing
+        var dropped = saved
+        dropped["extendedInstruction"] = instruction
+        #expect(throws: DecodingError.self) { try decodeRun(dropped) }
+        // A copy that drops the term and saves the old shape reads, but no
+        // longer matches the approved line's summary, so it is not restored.
+        dropped["instruction"] = dropped.removeValue(forKey: "extendedInstruction")
+        let narrowed = try decodeRun(dropped)
+        #expect(narrowed.standing == plain)
+        var copy = game.state
+        copy.orders.active = narrowed
+        #expect(throws: CommandRejection.self) { try copy.checkOrders(catalog: game.catalog) }
+    }
+
     @Test func malformedRunShapesAreRefusedAndOddCircuitsStillValidate() throws {
         var game = try OrderTestRun.atMars()
         let line = try #require(OrderTestRun.circuit(trips: 5).starting(at: mars))
@@ -454,7 +513,7 @@ struct StandingCircuitSaveTests {
         let saved = try object(try #require(game.state.orders.active))
         let old = try #require(values(forKey: "active", in: JSONSerialization.jsonObject(
             with: Data(Beta24Scenario.openInFlight.beta24.utf8))).first as? [String: Any])
-        let circuit = try #require(saved["circuitInstruction"])
+        let circuit = try #require(saved["extendedInstruction"])
         func with(_ base: [String: Any], _ change: (inout [String: Any]) -> Void) -> [String: Any] {
             var copy = base
             change(&copy)
@@ -468,18 +527,18 @@ struct StandingCircuitSaveTests {
                 terms["circuitStops"] = value
                 standing["_0"] = terms
                 instruction["standing"] = standing
-                run["circuitInstruction"] = instruction
+                run["extendedInstruction"] = instruction
             }
         }
         let malformed: [[String: Any]] = [
             with(saved) { $0["instruction"] = circuit },
             with(saved) { $0["instruction"] = NSNull() },
-            with(saved) { $0["circuitInstruction"] = nil },
-            with(saved) { $0["circuitInstruction"] = NSNull() },
-            with(saved) { $0["instruction"] = $0.removeValue(forKey: "circuitInstruction") },
-            with(old) { $0["circuitInstruction"] = $0.removeValue(forKey: "instruction") },
+            with(saved) { $0["extendedInstruction"] = nil },
+            with(saved) { $0["extendedInstruction"] = NSNull() },
+            with(saved) { $0["instruction"] = $0.removeValue(forKey: "extendedInstruction") },
+            with(old) { $0["extendedInstruction"] = $0.removeValue(forKey: "instruction") },
             with(old) { $0["instruction"] = NSNull() },
-            with(old) { $0["circuitInstruction"] = $0["instruction"] },
+            with(old) { $0["extendedInstruction"] = $0["instruction"] },
             stops(NSNull()),
         ]
         for shape in malformed {

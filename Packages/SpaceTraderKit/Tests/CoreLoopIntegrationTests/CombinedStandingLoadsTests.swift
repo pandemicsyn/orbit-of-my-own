@@ -267,7 +267,12 @@ struct CombinedStandingLoadsTests {
                         save.replacingOccurrences(of: ",\"combinesLoads\":true", with: "")
                             .replacingOccurrences(of: "\"combinesLoads\":true,", with: "")] {
             #expect(!forgery.contains("\"combinesLoads\":true"))
-            let state = try JSONDecoder().decode(GameState.self, from: Data(forgery.utf8))
+            // Ordinary terms left under the extended key are refused as read.
+            #expect(forgery.contains("\"extendedInstruction\":"))
+            #expect(throws: DecodingError.self) { try JSONDecoder().decode(GameState.self, from: Data(forgery.utf8)) }
+            // Saved in the ordinary shape, they read, and are not restored.
+            let ordinary = forgery.replacingOccurrences(of: "\"extendedInstruction\":", with: "\"instruction\":")
+            let state = try JSONDecoder().decode(GameState.self, from: Data(ordinary.utf8))
             let issue = #expect(throws: CommandRejection.self) { try state.restored(in: game.catalog) }
             #expect(issue?.message == "The captain’s standing orders do not match this ship or port.")
         }
