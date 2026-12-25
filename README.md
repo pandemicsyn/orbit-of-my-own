@@ -100,8 +100,14 @@ A failed sale leaves the cargo aboard.
 Repeated deliveries can fill a buyer’s warehouse and draw competing haulers.
 Check [why the pay changed](ECONOMY_PLAN.md#competing-for-public-freight)
 in **Jobs**. Open routing can take you farther afield as the rates change.
-On a fixed route, a bad offer can leave you waiting at the dock.
-Check **Orders → Log** to see what flew and why a run stopped.
+To favor a promising connection, let the captain [weigh the next leg](LOOKAHEAD.md).
+The captain checks the board again on arrival. A forecast can change.
+
+On a fixed route, a bad offer can leave you waiting at the dock. You can
+set a separate [allowance for flying empty](REPLAY.md#pay-for-an-empty-flight)
+when a likely paying job at the next stop could cover both flights.
+Check **Orders → Log** for the work flown, profit, cash change and any
+reason the ship stopped.
 
 The game saves as you play. Use **Save now** (⌘S) to take an extra checkpoint
 or **Pause** (⌘P) to freeze time, even while away. On Mac, close the game

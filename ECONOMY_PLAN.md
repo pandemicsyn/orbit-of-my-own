@@ -129,7 +129,9 @@ For example, on a [Pipit freight circuit](REPLAY.md#pay-for-an-empty-flight) an 
 
 **Read the log.** Cash change tells you what happened to your wallet. Net counts the fuel you used, including fuel already in the tank, and deducts service once. Loading cargo can take cash out of your wallet before the corresponding sale arrives. Check the work flown and the last missed load if a run comes up short. The summary survives even after individual flights leave the log.
 
-**Existing saves.** Orders from beta 24 keep their instructions. If a line is partway through, the new breakdown starts with the next recorded landing. Earlier flights still count toward the total. Keep playing that career on beta 25 or later. An older copy cannot follow a circuit and may refuse the save or discard saved strategies and new permissions.
+**Existing saves.** Orders from beta 24 keep their instructions. If a line is partway through, the new breakdown starts with the next recorded landing. Earlier flights still count toward the total.
+
+Keep playing that career on beta 25 or later. Beta 24 refuses to open a career with an active circuit, combined loads, two-leg ranking or an empty-flight allowance. This protects the terms you approved. Even when an older build can open the career, saving there can erase your strategies and the new breakdown of completed work.
 
 **Beta 18 sample.** Six captain backgrounds with seed 31 used a 50-flight maximum, 20 cr minimum net, 6,000 cr spending limit, 200 cr cash reserve, two units of fuel in reserve, 30 days of waiting and optional service. Over 14 real days at Long run, five captains using mixed work and balanced ranking completed 50 flights. The sixth was still trading after 40. Market-only runs across the three rankings reached a median of five flights. A restrictive mandate can leave a ship waiting for instructions.
 
