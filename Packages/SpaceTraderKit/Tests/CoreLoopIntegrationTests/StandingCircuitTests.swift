@@ -503,7 +503,7 @@ struct StandingCircuitSaveTests {
         #expect(narrowed.standing == plain)
         var copy = game.state
         copy.orders.active = narrowed
-        #expect(throws: CommandRejection.self) { try copy.checkOrders(catalog: game.catalog) }
+        expectRejection(mismatch) { try copy.checkOrders(catalog: game.catalog) }
     }
 
     @Test func malformedRunShapesAreRefusedAndOddCircuitsStillValidate() throws {
