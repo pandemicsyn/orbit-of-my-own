@@ -335,6 +335,8 @@ func aWeighedLineFliesTheDepartureWithTheBetterNextLeg(_ index: Int) throws {
     #expect(decisions.count == terms.trips)
     if case .changed? = decisions.first {} else { Issue.record("The approval should change the pick: \(decisions)") }
     #expect(decisions.last == .fallback(.lastFlight))
+    // The stop with two flights left still weighed its next leg.
+    if case .fallback(let reason)?? = decisions.dropFirst().first { Issue.record("The second stop should be weighed: \(reason)") }
     // The scheduler's own steps reach the same place.
     while foreground.state.orders.active != nil {
         try foreground.send(.advanceTime(to: #require(foreground.state.schedule.nextBoundary)))

@@ -141,9 +141,9 @@ struct StandingNextLegTermsTests {
         // The second leg leaves a freshly serviced hull and pays no repair.
         let next = try #require(choice.weighing?.possibleNext)
         #expect(next.serviceCost == 0 && flown.totalNet == flown.first.projectedNet + next.net)
-        for other in [choice.weighing?.alternative].compactMap({ $0 }) {
-            #expect(other.first.serviceCost == choice.quote.serviceCost)
-        }
+        // Every departure it was weighed against pays the same repair once.
+        let other = try #require(choice.weighing?.alternative)
+        #expect(other.first.serviceCost == choice.quote.serviceCost && other.first.rank != flown.first.rank)
         let credits = game.state.player.credits
         let preview = try expectPreviewIsFlown(line, &game)
         #expect(preview.first.serviceCost == choice.quote.serviceCost)
@@ -159,6 +159,7 @@ struct StandingNextLegTermsTests {
         #expect(ports == [ceres, mars, vesta])
         // At each stop, the rotated line weighs only the next stop, then
         // the one after it, from a dock with the same public board.
+        var weighedStops = 0
         for port in ports {
             var state = game.state
             state.player.currentStation = port
@@ -173,7 +174,11 @@ struct StandingNextLegTermsTests {
             }
             let choice = try planner.standingChoice(line, from: state, catalog: game.catalog)
             #expect(choice.quote.plan.destination == next)
-            #expect(choice.weighing?.possibleNext.map { $0.destination == after } ?? true)
+            let weighing = try #require(choice.weighing)
+            if case .fallback = weighing.decision {} else {
+                weighedStops += 1
+                #expect(try #require(weighing.possibleNext).destination == after)
+            }
             // The preview's forecast return is the weighed second leg.
             let preview = try planner.standingPreview(line, from: state, catalog: game.catalog)
             #expect(preview.first.plan == choice.quote.plan)
@@ -190,6 +195,7 @@ struct StandingNextLegTermsTests {
                 }
             }
         }
+        #expect(weighedStops > 0, "Some stop should really weigh its next leg.")
         // Flown from Mars, every departure keeps to the rotation.
         let line = try #require(circuit.starting(at: mars))
         _ = try expectPreviewIsFlown(line, &game)
