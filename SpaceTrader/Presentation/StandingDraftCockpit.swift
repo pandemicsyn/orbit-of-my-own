@@ -345,7 +345,7 @@ struct StandingShipPlate: View {
 
 /// The draft's route at a glance: each port's world in flying order, the
 /// way back home for a circuit, and every name in order beside it.
-struct StandingRouteStrip: View {
+struct StandingDraftRouteStrip: View {
     let terms: StandingOrders
     let catalog: GameCatalog
     @Environment(\.colorSchemeContrast) private var contrast

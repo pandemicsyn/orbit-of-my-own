@@ -229,7 +229,7 @@ struct StandingTradeDesk: View {
                 Spacer(minLength: 6)
                 InstrumentLabel(StrategyText.kind(line))
             }
-            StandingRouteStrip(terms: line, catalog: catalog)
+            StandingDraftRouteStrip(terms: line, catalog: catalog)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { routeKeys }
                 VStack(spacing: 8) { routeKeys }
