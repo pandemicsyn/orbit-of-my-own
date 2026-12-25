@@ -58,7 +58,7 @@ struct OrderNumber: View {
                 // has keyboard focus. Display the amount that will be signed.
                 entry.follow(new, bounds: bounds)
             }
-            .onChange(of: bounds) { _, new in apply(entry.pending(value: value, bounds: new)) }
+            .onChange(of: bounds) { _, new in apply(entry.rebound(value: value, bounds: new)) }
             .onSubmit {
                 apply(entry.commit(value: value, bounds: bounds))
                 focused = false
@@ -76,9 +76,10 @@ struct OrderNumber: View {
         if let new { set(new) }
     }
 
+    /// Focus stays where it was: the field then shows the stepped value,
+    /// and no end of editing can report stale text after the step.
     private func change(by delta: Int) {
         entry.close()
-        focused = false
         set(OrderNumberEntry.stepped(value, by: delta, bounds: bounds))
     }
 }
@@ -92,23 +93,28 @@ struct OrderNumberEntry: Equatable {
     private(set) var text: String?
     /// The value when the edit opened, kept while the text has no digits.
     private(set) var original: Int?
+    /// The value this edit last asked the draft to take. Edits compare with
+    /// it, not with a value captured at the last redraw, so two keystrokes
+    /// before a redraw still each reach the draft.
+    private(set) var asked: Int?
 
     var editing: Bool { text != nil }
 
     func display(_ value: Int) -> String { text ?? String(value) }
 
     /// What committing now would sign, nil when no edit is open. Text with
-    /// no digits keeps the value the edit opened with, so clearing the field
-    /// to type a replacement never authorizes the lower bound.
+    /// no digits keeps the value the edit opened with, as it was, so
+    /// clearing the field to type a replacement never authorizes the lower
+    /// bound or moves a stored value.
     func target(value: Int, bounds: ClosedRange<Int>) -> Int? {
         guard let text else { return nil }
         return Self.number(text, bounds: bounds) ?? original ?? value
     }
 
     /// The target when the draft doesn't hold it yet, as when bounds move
-    /// under an open edit.
+    /// under typed digits.
     func pending(value: Int, bounds: ClosedRange<Int>) -> Int? {
-        target(value: value, bounds: bounds).flatMap { $0 == value ? nil : $0 }
+        target(value: value, bounds: bounds).flatMap { $0 == (asked ?? value) && $0 == value ? nil : $0 }
     }
 
     /// The field's text changed. Returns the value the draft should take,
@@ -116,9 +122,26 @@ struct OrderNumberEntry: Equatable {
     mutating func edit(_ input: String, value: Int, bounds: ClosedRange<Int>) -> Int? {
         // The field reporting the text it already shows is not an edit.
         if text == nil, input == String(value) { return nil }
-        if text == nil { original = value }
-        text = Self.digits(input, bounds: bounds)
-        return pending(value: value, bounds: bounds)
+        if text == nil {
+            original = value
+            asked = value
+        }
+        var digits = Self.digits(input, bounds: bounds)
+        // Past the maximum, more digits only make it bigger: show the
+        // maximum the draft takes. Short of the minimum, keep the digits, so
+        // 100 can be typed past 1 and 10.
+        if Self.exceeds(digits, bounds) { digits = String(bounds.upperBound) }
+        text = digits
+        guard let signed = target(value: value, bounds: bounds), signed != asked else { return nil }
+        asked = signed
+        return signed
+    }
+
+    /// The bounds moved under the edit: the value the draft must now take.
+    mutating func rebound(value: Int, bounds: ClosedRange<Int>) -> Int? {
+        guard let signed = pending(value: value, bounds: bounds) else { return nil }
+        asked = signed
+        return signed
     }
 
     /// Focus left or Return was pressed: close the edit, returning a value
@@ -132,12 +155,13 @@ struct OrderNumberEntry: Equatable {
     /// The value changed. Our own edits keep the text; anything else, a
     /// stepper or a quote, replaces it with the new value.
     mutating func follow(_ value: Int, bounds: ClosedRange<Int>) {
-        if pending(value: value, bounds: bounds) != nil { close() }
+        if editing, value != asked { close() }
     }
 
     mutating func close() {
         text = nil
         original = nil
+        asked = nil
     }
 
     /// `value` moved by `delta` into `bounds`, without overflowing at Int's
@@ -156,6 +180,12 @@ struct OrderNumberEntry: Equatable {
         let significant = all.drop { $0 == "0" }
         let limit = String(max(0, bounds.upperBound)).count + 1
         return significant.count > limit ? String(significant.prefix(limit)) : all
+    }
+
+    /// Whether `digits` spell a number past the upper bound.
+    private static func exceeds(_ digits: String, _ bounds: ClosedRange<Int>) -> Bool {
+        let significant = digits.drop { $0 == "0" }
+        return !significant.isEmpty && (Int(significant).map { $0 > bounds.upperBound } ?? true)
     }
 
     /// The number `text`'s digits spell, in `bounds`; nil when there are none.

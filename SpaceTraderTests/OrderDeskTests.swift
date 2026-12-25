@@ -902,6 +902,46 @@ private struct NumberWindow {
         settle()
     }
 
+    /// Whether the order number's field has the keyboard.
+    var editing: Bool {
+        guard let editor = field?.currentEditor() else { return false }
+        return window.firstResponder === editor
+    }
+
+    /// A real mouse click in the middle of the element with this
+    /// accessibility identifier, as on the stepper keys.
+    func click(_ id: String) throws {
+        let enhanced = "AXEnhancedUserInterface" as NSString
+        let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?
+            .takeUnretainedValue() ?? NSNumber(false)
+        let assign = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        NSApp.perform(assign, with: NSNumber(true), with: enhanced)
+        defer { NSApp.perform(assign, with: previous, with: enhanced) }
+        func read(_ object: NSObject, _ getter: String) -> Any? {
+            object.responds(to: NSSelectorFromString(getter)) ? object.value(forKey: getter) : nil
+        }
+        func find(_ node: Any) -> NSObject? {
+            guard let object = node as? NSObject else { return nil }
+            if read(object, "accessibilityIdentifier") as? String == id { return object }
+            return ((read(object, "accessibilityChildren") as? [Any]) ?? []).lazy.compactMap(find).first
+        }
+        var element: NSObject?
+        for _ in 0..<20 where element == nil {
+            element = find(host)
+            if element == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        }
+        let frame = try #require((element.flatMap { read($0, "accessibilityFrame") } as? NSValue)?.rectValue)
+        let point = window.convertPoint(fromScreen: CGPoint(x: frame.midX, y: frame.midY))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                                        timestamp: ProcessInfo.processInfo.systemUptime,
+                                                        windowNumber: window.windowNumber, context: nil,
+                                                        eventNumber: 0, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+        }
+        settle()
+    }
+
     func press(_ characters: String, _ code: UInt16) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
@@ -1004,6 +1044,25 @@ struct OrderNumberEntryTests {
         #expect(OrderNumberEntry.number(String(repeating: "0", count: 40) + "7", bounds: money) == 7)
     }
 
+    /// Two keystrokes before a redraw: the second edit sees a stale value,
+    /// and still reaches the draft.
+    @Test func keystrokesAheadOfTheRedrawEachReachTheDraft() {
+        var entry = OrderNumberEntry()
+        #expect(entry.edit("5", value: 50, bounds: money) == 5)
+        #expect(entry.edit("50", value: 50, bounds: money) == 50, "Not lost against the stale 50")
+        entry.follow(50, bounds: money)
+        #expect(entry.editing && entry.display(50) == "50")
+        #expect(entry.commit(value: 50, bounds: money) == nil)
+    }
+
+    @Test func pastTheMaximumShowsTheMaximum() {
+        var wait = OrderNumberEntry()
+        #expect(wait.edit("500", value: 30, bounds: 0...180) == 180)
+        #expect(wait.display(180) == "180")
+        #expect(wait.edit("1805", value: 180, bounds: 0...180) == nil)
+        #expect(wait.display(180) == "180")
+    }
+
     @Test func outsideChangesReplaceTheTextAndBoundsMoveAnOpenEdit() {
         var entry = OrderNumberEntry()
         #expect(entry.edit("95", value: 1_812, bounds: money) == 95)
@@ -1023,8 +1082,17 @@ struct OrderNumberEntryTests {
         #expect(fuel.edit("9", value: 2, bounds: 0...20) == 9)
         #expect(fuel.pending(value: 9, bounds: 0...5) == 5, "A tank shrinking under the edit")
         #expect(fuel.pending(value: 9, bounds: 0...20) == nil)
-        #expect(fuel.commit(value: 9, bounds: 0...5) == 5)
-        #expect(fuel.pending(value: 9, bounds: 0...5) == nil, "Closed edits never move the value")
+        #expect(fuel.rebound(value: 9, bounds: 0...5) == 5)
+        fuel.follow(5, bounds: 0...5)
+        #expect(fuel.editing, "Rebounding is the edit's own change")
+        #expect(fuel.commit(value: 5, bounds: 0...5) == nil)
+        #expect(fuel.pending(value: 5, bounds: 0...5) == nil, "Closed edits never move the value")
+
+        // Cleared, a field keeps the value it opened with, unclamped.
+        var tank = OrderNumberEntry()
+        #expect(tank.edit("", value: 2, bounds: 0...3) == nil)
+        #expect(tank.rebound(value: 2, bounds: 0...1) == nil, "Unedited values are never clamped")
+        #expect(tank.commit(value: 2, bounds: 0...1) == nil)
     }
 
     @Test func stepsAndStoredValuesAreSafeAtIntsExtremes() {
@@ -1051,9 +1119,11 @@ struct OrderNumberEntryTests {
         defer { desk.close() }
         try desk.focus()
         #expect(desk.text == String(value), "Focus shows the value, not an empty entry")
+        #expect(desk.editing, "The tap took the keyboard")
         desk.returnKey()
         try desk.focus()
         desk.tab()
+        #expect(!desk.editing, "Tab moved on")
         try desk.focus()
         desk.window.makeFirstResponder(nil)
         desk.settle()
@@ -1083,6 +1153,44 @@ struct OrderNumberEntryTests {
         #expect(desk.text == "" && desk.draft.value == 50)
         desk.returnKey()
         #expect(desk.draft.signed.isEmpty && desk.draft.value == 50 && desk.text == "50")
+    }
+
+    @Test func aMinimumStillBeingTypedCommitsAtTheBound() throws {
+        let desk = NumberWindow(200, 50...999)
+        defer { desk.close() }
+        try desk.focus()
+        desk.selectAll()
+        desk.type("1")
+        #expect(desk.text == "1" && desk.draft.value == 50)
+        desk.type("00")
+        #expect(desk.text == "100" && desk.draft.value == 100)
+        desk.selectAll()
+        desk.type("1")
+        desk.returnKey()
+        #expect(desk.draft.value == 50 && desk.text == "50")
+        #expect(desk.draft.signed == [50, 100, 50])
+    }
+
+    /// A stepper key pressed mid-edit, cleared or typed, signs the step.
+    @Test func aStepperPressMidEditSignsTheStep() throws {
+        let desk = NumberWindow(50, money)
+        defer { desk.close() }
+        try desk.focus()
+        desk.selectAll()
+        desk.backspace()
+        try desk.click("probe.number.plus")
+        #expect(desk.draft.value == 75 && desk.draft.signed == [75])
+        #expect(desk.text == "75")
+        desk.returnKey()
+        #expect(desk.draft.value == 75 && desk.draft.signed == [75])
+
+        try desk.focus()
+        desk.selectAll()
+        desk.type("9")
+        try desk.click("probe.number.plus")
+        #expect(desk.draft.value == 34 && desk.text == "34")
+        desk.tab()
+        #expect(desk.draft.value == 34 && desk.draft.signed == [75, 9, 34])
     }
 
     @Test func anOutsideChangeWhileFocusedShowsAndKeepsTheNewValue() throws {
