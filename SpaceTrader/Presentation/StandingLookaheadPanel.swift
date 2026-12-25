@@ -23,8 +23,8 @@ enum StandingLookaheadText {
     }
     /// The tradeoff in the captain's terms, never a promise.
     static let help = "Off by default. Picks a departure for the work it may leave at the next port, not just its own pay. "
-        + "That pair can take longer, so it may earn more in all but less per day. The next load is only an estimate from "
-        + "public information. Only the first job is booked; the line checks again when it lands."
+        + "That pair can take longer, so it may earn more in all but less per day. The next load is only an estimate. "
+        + "The preview reserves no onward work. Only the next departure is committed at dispatch."
     static let estimate = "Estimate · rechecked on landing"
 }
 
@@ -275,11 +275,11 @@ struct LookaheadBrief: Equatable, Sendable {
     /// The finer print, revealed on request. The first is always the promise
     /// this is not.
     var notes: [String] {
-        var list = ["Only an estimate. Approving books only the first flight now; nothing after it is signed or bought. "
-                    + "Each later flight is chosen when the ship lands, from the board then."]
+        var list = ["The next load is only an estimate. A paused order waits for you to resume. "
+                    + "The captain checks the board at each stop before taking work."]
         if case .changed(let rank) = decision {
-            list.append("It is #\(rank) in the line’s usual order, counting each burn; "
-                        + "\(OrderTotalsText.count(compared, "distinct departure")) were compared (the limit is \(LookaheadLimits.maximumCandidates)).")
+            list.append("This pick is #\(rank) in the usual ranking. "
+                        + "Compared \(OrderTotalsText.count(compared, "distinct departure")) (the limit is \(LookaheadLimits.maximumCandidates)).")
         } else if compared > 0, decision != .fallback(.unprojected), decision != .fallback(.reachesTarget) {
             list.append("Compared \(OrderTotalsText.count(compared, "distinct departure")) (the limit is \(LookaheadLimits.maximumCandidates)).")
         }

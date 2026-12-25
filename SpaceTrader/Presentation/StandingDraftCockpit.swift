@@ -142,7 +142,7 @@ struct StandingCombineFit: Equatable {
         }
         guard possible else {
             return on
-                ? "Pairing can stay on; it doesn’t hold back approval. \(ship) has no passenger seats, so only freight and market cargo fly; pairing stays in these terms for a hull with cabins."
+                ? "Pairing can stay on. \(ship) has no passenger seats, so it will take only freight and market cargo."
                 : "\(ship) has no passenger seats, so freight and passengers can’t share a departure."
         }
         return "\(seatCount(seats)) and \(hold) hold for cargo and bags. The job and every party must land at the same port before their deadlines; it counts as one landing."

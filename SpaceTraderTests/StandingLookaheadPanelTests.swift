@@ -122,8 +122,10 @@ struct StandingLookaheadPanelTests {
         let next = try #require(chosen.next)
         #expect(next.port == weighing.possibleNext?.destination && next.net == weighing.possibleNext?.net)
         #expect(brief.ending == nil)
-        #expect(brief.notes.first?.hasPrefix("Only an estimate. Approving books only the first flight now") == true)
-        #expect(brief.notes.contains { $0.hasPrefix("It is #\(rank) in the line’s usual order") })
+        #expect(brief.notes.first == "The next load is only an estimate. A paused order waits for you to resume. "
+                + "The captain checks the board at each stop before taking work.")
+        #expect(!brief.notes.contains { $0.contains("books") || $0.contains("Approving") })
+        #expect(brief.notes.contains { $0.hasPrefix("This pick is #\(rank) in the usual ranking. Compared ") })
         #expect(brief.notes.contains { $0.hasPrefix("Totals use the first landing as projected") }
                 == (flown.first.projectedNet != flown.first.forecastNet))
         #expect(brief.notes.contains("Next-port freight assumes the lowest seasonal pay the rules allow."))
@@ -213,6 +215,11 @@ struct StandingLookaheadPanelTests {
         #expect(StandingLookaheadText.note(terms) == StandingLookaheadText.hint)
         terms.trips = 1
         #expect(StandingLookaheadText.note(terms).hasPrefix("With one flight there is nothing after it to weigh"))
+        // The help promises nothing past the next departure.
+        #expect(permission.help == StandingLookaheadText.help)
+        #expect(StandingLookaheadText.help.hasSuffix("The next load is only an estimate. "
+                + "The preview reserves no onward work. Only the next departure is committed at dispatch."))
+        #expect(!StandingLookaheadText.help.contains("booked") && !StandingLookaheadText.help.contains(";"))
         permission.set(false, in: &terms)
         #expect(!terms.weighsNextLeg)
     }
@@ -314,8 +321,8 @@ struct StandingLookaheadPanelTests {
         let brief = brief(.changed(rank: 2), chosen: chosen, other: path(rank: 1, leg(vesta, "Water job", net: 100, days: 20), then: .lastFlight),
                           uncertainties: [.projectedLanding, .forecastSecondLoad, .unpublishedParties])
         #expect(brief.notes == [
-            "Only an estimate. Approving books only the first flight now; nothing after it is signed or bought. Each later flight is chosen when the ship lands, from the board then.",
-            "It is #2 in the line’s usual order, counting each burn; 4 distinct departures were compared (the limit is 4).",
+            "The next load is only an estimate. A paused order waits for you to resume. The captain checks the board at each stop before taking work.",
+            "This pick is #2 in the usual ranking. Compared 4 distinct departures (the limit is 4).",
             "The first landing is projected with news published today.",
             "Next-port freight assumes the lowest seasonal pay the rules allow.",
             "Passenger listings for that landing are not published yet, so no cabin fares count there.",
