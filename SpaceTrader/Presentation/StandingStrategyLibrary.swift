@@ -53,9 +53,13 @@ struct StrategyFit: Equatable {
             approval = nil
             return
         }
-        // The engine's catch-all for a ship or port mismatch, or for running
-        // orders, adds nothing to a caution that already names the cause.
-        let covered = !cautions.isEmpty && (issue.message == Self.genericMismatch || state.orders.active != nil)
+        // The engine's catch-all for a ship or port mismatch, its refusal
+        // while orders run, and its cash checks add nothing to a caution
+        // that already names the cause.
+        let credits = state.player.credits
+        let covered = !cautions.isEmpty && (issue.message == Self.genericMismatch || state.orders.active != nil
+            || (issue.reason == .insufficientCredits && orders.cashReserve > credits)
+            || (issue.reason == .invalidQuantity && orders.stopAtCash.map { credits >= $0 } == true))
         approval = covered ? nil : issue.message
     }
 
@@ -149,9 +153,9 @@ struct StrategyChange: Equatable {
     /// A fresh question each time, even for the same version.
     let serial = UUID()
 
-    /// The same version is still saved.
+    /// Exactly this version is still saved: same id, revision and terms.
     func isCurrent(in state: GameState) -> Bool {
-        state.standingPreset(id: preset.id)?.version == preset.version
+        state.standingPreset(id: preset.id) == preset
     }
 }
 
@@ -304,6 +308,7 @@ struct StandingStrategyLibrary: View {
     @FocusState private var focus: Focus?
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private enum Focus: Hashable { case name, row(Int) }
 
@@ -440,9 +445,13 @@ struct StandingStrategyLibrary: View {
                         .foregroundStyle(length > StandingPreset.nameLength ? PortPalette.warning : PortPalette.secondaryInk)
                         .accessibilityLabel("\(length) of \(StandingPreset.nameLength) characters")
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { nameField; saveKey(enabled: canSave, full: full, typed: typed).fixedSize() }
-                    VStack(alignment: .leading, spacing: 8) { nameField; saveKey(enabled: canSave, full: full, typed: typed) }
+                // One field in either arrangement, so typing or a resize
+                // never rebuilds it and takes its focus.
+                let stacked = narrow || typeSize >= .xxLarge
+                let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                layout {
+                    nameField(canSave: canSave)
+                    saveKey(enabled: canSave, full: full, typed: typed).fixedSize(horizontal: !stacked, vertical: false)
                 }
                 if full {
                     Text("The library holds \(StandingPreset.limit). Delete one, or select one and replace it with this draft.")
@@ -464,15 +473,16 @@ struct StandingStrategyLibrary: View {
         .accessibilityIdentifier("strategies.draft")
     }
 
-    private var nameField: some View {
+    private func nameField(canSave: Bool) -> some View {
         TextField("Strategy name", text: $name, prompt: Text("Name this strategy"))
             .textFieldStyle(.plain)
             .font(.system(size: 15, weight: .semibold))
             .focused($focus, equals: .name)
             .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: 40)
+            .frame(minWidth: 0, idealWidth: 160, maxWidth: .infinity, minHeight: 40)
             .instrumentWell(focused: focus == .name)
-            .onSubmit { save() }
+            // The line under the field already says why a name can't be saved.
+            .onSubmit { if canSave { save() } }
             .accessibilityLabel("Strategy name")
             .accessibilityIdentifier("strategies.name")
             .consoleHelp("Up to \(StandingPreset.nameLength) characters, including a letter or number. Return saves.")
@@ -584,8 +594,8 @@ struct StandingStrategyLibrary: View {
         VStack(alignment: .leading, spacing: 14) {
             if let seen {
                 if let live = state.standingPreset(id: seen.id) {
-                    if live.revision != seen.revision { changed(live) }
-                    details(live, current: live.revision == seen.revision)
+                    if live != seen { changed(live) }
+                    details(live, current: live == seen)
                 } else {
                     deleted(seen)
                 }
@@ -830,10 +840,10 @@ struct StandingStrategyLibrary: View {
 
     // MARK: Actions
 
-    private func select(_ preset: StandingPreset, _ scroller: ScrollViewProxy?) {
+    private func select(_ preset: StandingPreset, _ scroller: ScrollViewProxy) {
         seen = preset
         if focus != .row(preset.id) { focus = .row(preset.id) }
-        if narrow, let scroller {
+        if narrow {
             withAnimation(reduced ? nil : .easeOut(duration: 0.2)) { scroller.scrollTo("strategies.inspector", anchor: .top) }
         }
     }
@@ -844,7 +854,7 @@ struct StandingStrategyLibrary: View {
         let index = seen.flatMap { shown in presets.firstIndex { $0.id == shown.id } }
         let next = index.map { min(presets.count - 1, max(0, $0 + offset)) } ?? 0
         guard next != index else { return true }
-        select(presets[next], nil)
+        select(presets[next], scroller)
         return true
     }
 
@@ -960,7 +970,7 @@ struct StrategyRouteStrip: View {
     private var spoken: String {
         let ports = (orders.routePorts ?? [orders.home]).map(catalog.portName)
         if orders.circuitStops != nil { return ports.joined(separator: ", then ") + ", then back to " + (ports.first ?? "") }
-        if orders.otherPort != nil { return ports.joined(separator: " and back to ") }
+        if orders.otherPort != nil { return ports.joined(separator: " to ") + " and back" }
         return "Open routing from \(ports.first ?? ""), any profitable port"
     }
 }
@@ -990,5 +1000,7 @@ struct StrategyTermGrid: View {
                 .accessibilityIdentifier("strategies.term.\(fact.id)")
             }
         }
+        // An identifier on the grid must not replace its cells' own.
+        .accessibilityElement(children: .contain)
     }
 }

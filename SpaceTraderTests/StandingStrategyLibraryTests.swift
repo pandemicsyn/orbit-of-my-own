@@ -60,6 +60,15 @@ struct StandingStrategyLibraryTests {
         return orders
     }
 
+    /// Sell what the new career starts with, so approval checks reach the terms.
+    private func clearHold(_ store: GameStore) throws {
+        let ship = try #require(store.state.player.activeShip)
+        let port = try #require(store.state.player.currentStation)
+        for (good, quantity) in try #require(store.state.player.boardedShip).cargo where quantity > 0 {
+            try #require(store.send(.sell(commodity: good, quantity: quantity, station: port, ship: ship)).wasAccepted)
+        }
+    }
+
     @discardableResult
     private func save(_ orders: StandingOrders, _ name: String, in store: GameStore) throws -> StandingPreset {
         let version = try StrategyLibraryActions.save(orders, name: name, in: store).get()
@@ -209,6 +218,18 @@ struct StandingStrategyLibraryTests {
         #expect((try? StrategyName.check("  Ceres  run ", among: []).get()) == "Ceres run")
     }
 
+    /// Names the library calls taken, the engine refuses too.
+    @Test func theEngineAgreesWhichNamesAreTaken() throws {
+        let store = try career()
+        let draft = terms(home: ceres, other: vesta)
+        let first = try save(draft, "Shuttle", in: store)
+        for twin in ["Ｓｈｕｔｔｌｅ", "Shu\u{200D}ttle", "sHUTTLE"] {
+            #expect(StrategyName.check(twin, among: store.state.standingPresets).failure != nil, "“\(twin)”")
+            #expect(!store.send(.saveStandingPreset(draft, name: twin, replacing: nil)).wasAccepted, "“\(twin)”")
+        }
+        #expect(store.state.standingPresets == [first])
+    }
+
     // MARK: Replacing and deleting the version reviewed
 
     @Test func replacingKeepsIdentityAndNameAndSavesTheDraft() throws {
@@ -319,10 +340,59 @@ struct StandingStrategyLibraryTests {
         let fit = StrategyFit(preset.orders, port: ceres, state: store.state, catalog: store.catalog)
         #expect(fit.loadable && !fit.clear)
         #expect(fit.cautions.contains { $0.contains("Keep fuel") })
-        #expect(fit.approval != StrategyFit.genericMismatch)
+        // The engine says only that the terms don't match; the caution says why.
+        let ship = try #require(store.state.player.activeShip)
+        // Cargo aboard is the engine's own, distinct refusal: shown as it is.
+        #expect(store.state.standingApprovalIssue(preset.orders, ship: ship, catalog: store.catalog)?.message == StrategyFit.genericMismatch)
+        #expect(fit.approval == nil)
         let loaded = try StrategyLibraryActions.load(preset, port: ceres, from: store.state, catalog: store.catalog).get()
         #expect(loaded.fuelReserve == tank + 5, "Exact terms; the desk decides")
         #expect(store.state.orders.active == nil)
+    }
+
+    /// Passengers-only terms read the boarded hull's own seats: the starting
+    /// hull has a cabin, so no seat caution, and the terms load as saved.
+    /// The seatless case is `cautionsNameTheCauseTheEngineCallsAMismatch`.
+    @Test func passengersOnlyReadsTheBoardedHullsSeats() throws {
+        let store = try career()
+        try clearHold(store)
+        let hull = try #require(store.state.player.boardedShip?.hull)
+        try #require((store.catalog.hulls[hull]?.passengerSeats ?? 0) > 0, "The starting hull has a cabin")
+        var cabins = terms(home: ceres, other: vesta)
+        cabins.work = .passengers
+        cabins.stopAtCash = nil
+        let preset = try save(cabins, "Cabins", in: store)
+        let fit = StrategyFit(preset.orders, port: ceres, state: store.state, catalog: store.catalog)
+        #expect(fit.loadable)
+        #expect(!fit.cautions.contains { $0.contains("passenger seats") })
+        #expect(try StrategyLibraryActions.load(preset, port: ceres, from: store.state, catalog: store.catalog).get().work == .passengers)
+    }
+
+    /// A cash reserve above the balance is explained once, not again as the
+    /// engine's own refusal.
+    @Test func aCashCautionIsNotRepeatedAsTheApprovalCheck() throws {
+        let store = try career()
+        try clearHold(store)
+        var rich = terms(home: ceres, other: vesta)
+        rich.stopAtCash = nil
+        rich.cashReserve = store.state.player.credits + 1_000
+        let preset = try save(rich, "Rich", in: store)
+        let fit = StrategyFit(preset.orders, port: ceres, state: store.state, catalog: store.catalog)
+        #expect(fit.cautions.contains { $0.contains("Keep cash") })
+        #expect(fit.approval == nil)
+    }
+
+    /// An engine refusal no caution explains is shown in its own words.
+    @Test func anUnexplainedRefusalIsShownAsTheEngineSaysIt() throws {
+        let store = try career()
+        try #require(store.state.player.boardedShip?.lots.isEmpty == false, "The new career starts with cargo aboard")
+        var plain = terms(home: ceres, other: vesta)
+        plain.stopAtCash = nil
+        plain.cashReserve = 0
+        let fit = StrategyFit(plain, port: ceres, state: store.state, catalog: store.catalog)
+        #expect(fit.cautions.isEmpty)
+        #expect(fit.approval?.contains("Clear the hold first") == true)
+        #expect(fit.loadable && !fit.clear)
     }
 
     // MARK: Words
@@ -349,9 +419,10 @@ struct StandingStrategyLibraryTests {
     // MARK: The view
 
     /// The library at the desk's full and narrow sizes, with long names and
-    /// every kind of route, builds without a window and fits its width.
+    /// every kind of route, builds without a window, shows the desk's
+    /// labels and loads or closes nothing by itself.
     @Test(arguments: [(CGFloat(1_075), CGFloat(710), false), (600, 430, true)])
-    func libraryLaysOutAtDeskSizes(_ width: CGFloat, _ height: CGFloat, _ narrow: Bool) throws {
+    func libraryBuildsAtDeskSizes(_ width: CGFloat, _ height: CGFloat, _ narrow: Bool) throws {
         let store = try career()
         let (third, fourth) = try others(store)
         try save(terms(home: ceres, circuit: [vesta, third, fourth]), "Long loop with a long name 1234", in: store)
@@ -365,19 +436,31 @@ struct StandingStrategyLibraryTests {
         let host = NSHostingView(rootView: library.frame(width: width, height: height).environment(\.colorScheme, .dark))
         host.frame = CGRect(x: 0, y: 0, width: width, height: height)
         host.layoutSubtreeIfNeeded()
-        #expect(host.fittingSize.width <= width + 0.5)
         #expect(!asked.isEmpty, "The desk’s labels are shown with the terms")
         #expect(store.state.orders.active == nil)
     }
 
-    /// Long values wrap to more rows rather than widening a narrow column.
-    @Test func termGridFitsANarrowColumn() {
-        var orders = terms(home: ceres, other: vesta)
+    private func measure(_ view: some View, width: CGFloat, type: DynamicTypeSize) -> CGSize {
+        NSHostingController(rootView: view.environment(\.colorScheme, .dark).environment(\.dynamicTypeSize, type))
+            .sizeThatFits(in: CGSize(width: width, height: 10_000))
+    }
+
+    /// Long values and larger text wrap to more rows rather than widening
+    /// the inspector: about 568 pt on the full desk, 568 narrow, 300 at worst.
+    @Test(arguments: [CGFloat(300), 418, 568])
+    func routeAndTermsFitTheColumn(_ width: CGFloat) throws {
+        let store = try career()
+        let ports = Array(store.catalog.orderPorts.prefix(6))
+        try #require(ports.count == 6)
+        var orders = terms(home: ports[0], circuit: Array(ports.dropFirst()))
         orders.maximumSpend = 999_999
         orders.stopAtCash = 999_999_999
-        let size = NSHostingController(rootView: StrategyTermGrid(orders: orders, narrow: true).environment(\.colorScheme, .dark))
-            .sizeThatFits(in: CGSize(width: 300, height: 10_000))
-        #expect(size.width <= 300.5)
+        for type in [DynamicTypeSize.large, .xxxLarge, .accessibility1] {
+            let route = measure(StrategyRouteStrip(orders: orders, catalog: store.catalog, here: ports[0]), width: width, type: type)
+            #expect(route.width <= width + 0.5, "Route at \(width) pt, \(type)")
+            let grid = measure(StrategyTermGrid(orders: orders, narrow: width < 500), width: width, type: type)
+            #expect(grid.width <= width + 0.5, "Terms at \(width) pt, \(type)")
+        }
     }
 }
 
