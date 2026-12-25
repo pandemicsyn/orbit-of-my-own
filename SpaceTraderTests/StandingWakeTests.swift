@@ -316,9 +316,50 @@ struct StandingWakeTests {
                 #expect(frame.height >= 43.5 && frame.width >= 43.5, "\(key) \(frame) \(note)")
             }
             let spoken = try #require(window.label("wake.summary"))
-            #expect(spoken.contains("Cash \(wake.figures.cash.netText)") && spoken.contains("Net"), "\(spoken)")
+            let net = try #require(StandingWakeText.money(wake.figures).first)
+            #expect(spoken.contains("\(net.label) \(wake.figures.net.netText)"), "\(spoken)")
+            #expect(spoken.contains("Cash \(wake.figures.cash.netText)"), "\(spoken)")
             #expect(spoken.contains("game day"), "\(spoken)")
         }
+    }
+
+    /// The tallest report: in flight after a wait that ended while away,
+    /// with service and figures too long to sit side by side on a narrow
+    /// column. It still fits the width and stays short.
+    @Test(arguments: [CGFloat(240), 278, 364, 470, 520])
+    func aLongReportStaysInsideItsPlate(_ width: CGFloat) throws {
+        let wall = Wall()
+        let store = try approved(Career(), wall)
+        defer { store.stopClock() }
+        let summary = try #require(store.state.orders.standing)
+        let flight = try #require(store.state.activeJourney)
+        var figures = StandingWake.Figures()
+        figures.departures = 9; figures.landings = 8; figures.settled = 8
+        figures.service = 4_120; figures.realizedNet = 123_456_789; figures.cash = -98_765_432
+        let latest = store.state.orders.entries.first { $0.kind != .price }?.id
+        let wait = StandingWake.Miss(port: vesta, since: summary.started, reason: .noDeparture(.belowFloor(bestNet: 40, floor: 120)),
+                                     left: flight.departedAt)
+        let wake = StandingWake(ship: summary.ship, terms: summary.terms, started: summary.started,
+                                awayFrom: summary.started, seconds: 400 * 86_400, capped: true, figures: figures,
+                                kinds: [.freight: 5, .passengers: 2, .freightAndPassengers: 1], arrived: 8,
+                                stance: .flying(from: flight.origin, to: flight.destination, arrives: flight.arrivesAt),
+                                missed: wait, entry: latest, summary: summary, account: nil)
+        let form = StandingWakePlate.form(width: width, condensed: false)
+        let window = PlateWindow(StandingWakePlate(store: store, wake: wake).frame(width: width),
+                                 size: CGSize(width: width + 40, height: 300))
+        defer { window.window.close() }
+        let plate = try #require(window.frame("wake.report"))
+        let note = "\(width) \(form): \(plate)"
+        #expect(plate.width <= width + 1.5 && window.host.bounds.width <= width + 40, "\(note)")
+        // 120pt, and the stroke's half point past each edge.
+        #expect(plate.height <= 121.5, "\(note)")
+        for key in ["wake.orders", "wake.dismiss"] {
+            let frame = try #require(window.frame(key))
+            #expect(frame.maxX <= plate.maxX + 0.5 && frame.maxY <= plate.maxY + 0.5, "\(key) \(frame) \(note)")
+        }
+        let spoken = try #require(window.label("wake.summary"))
+        #expect(spoken.contains("Net after service \(figures.net.netText)") && spoken.contains("Cash \(figures.cash.netText)"))
+        #expect(spoken.contains("Waited at"), "The wait is spoken even where the plate leaves it out: \(spoken)")
     }
 
     /// The form follows the measured width; a caller can always ask for one row.
@@ -355,7 +396,8 @@ struct StandingWakeTests {
     /// The flight console at the sizes a captain plays it: a report on a
     /// return mid-flight stays inside the telemetry column and the window,
     /// keeps its height, and its keys work.
-    @Test(arguments: [CGSize(width: 1_240, height: 850), CGSize(width: 840, height: 610)])
+    @Test(arguments: [CGSize(width: 1_240, height: 850), CGSize(width: 1_075, height: 710),
+                      CGSize(width: 840, height: 610), CGSize(width: 600, height: 430)])
     func anInFlightReportFitsTheFlightConsole(_ size: CGSize) throws {
         let wall = Wall()
         let store = try approved(Career(), wall)
@@ -363,7 +405,7 @@ struct StandingWakeTests {
         _ = try midFlight(store, wall)
         let window = PlateWindow(ContentView(store: store), size: size)
         defer { window.window.close() }
-        try #require(window.find("flight.deck") != nil || store.state.activeJourney != nil)
+        try #require(window.find("flight.deck") != nil, "The flight console is on screen")
         let plate = try #require(window.frame("wake.report"))
         let note = "\(size): \(plate)"
         #expect(plate.minX >= 0 && plate.maxX <= size.width - 15.5, "\(note)")

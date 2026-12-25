@@ -152,9 +152,10 @@ struct StandingWakePlate: View {
                 .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.ink)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                    .consoleHelp(details)
-                    .accessibilityLabel(spoken)
-                    .accessibilityIdentifier("wake.summary")
+                .help(Text(details))
+                .accessibilityLabel(spoken)
+                .accessibilityHint(Text(breakdown))
+                .accessibilityIdentifier("wake.summary")
                 ordersKey(labelled: false)
                 dismissKey
             case .row:
@@ -166,8 +167,10 @@ struct StandingWakePlate: View {
                 lines.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .trailing, spacing: 0) {
                     dismissKey
-                    ordersKey(labelled: false)
+                    // Orders before Dismiss for VoiceOver, as in the other forms.
+                    ordersKey(labelled: false).accessibilitySortPriority(1)
                 }
+                .accessibilityElement(children: .contain)
                 .padding(.trailing, 4)
             }
         }
@@ -192,8 +195,12 @@ struct StandingWakePlate: View {
     /// Heading, work, both figures, then where it stands: each one line,
     /// shortening before it truncates, so the plate keeps its height.
     private var lines: some View {
-        // A narrow column gives the stance a second line beside its keys.
-        let stanceLines = form == .stacked ? 2 : 1
+        // A narrow column gives the stance a second line beside its keys,
+        // or, when the line also waited while away, keeps it to one and
+        // leaves the wait to help and VoiceOver, so the plate stays short.
+        let stacked = form == .stacked
+        let showsMiss = !stacked || shortMissText == nil || stance == nil
+        let stanceLines = stacked && shortMissText == nil ? 2 : 1
         return VStack(alignment: .leading, spacing: 3) {
             ViewThatFits(in: .horizontal) {
                 ForEach(headings, id: \.self) { InstrumentLabel($0, tone: PortPalette.secondaryInk).lineLimit(1) }
@@ -212,14 +219,15 @@ struct StandingWakePlate: View {
                     .lineLimit(stanceLines).truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if stance != nil, let extra = shortMissText {
+            if stance != nil, showsMiss, let extra = shortMissText {
                 Text(extra).font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk)
                     .lineLimit(1).truncationMode(.tail)
             }
         }
-        .consoleHelp(details)
+        .help(Text(details))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
+        .accessibilityHint(Text(breakdown))
         .accessibilityIdentifier("wake.summary")
     }
 
@@ -252,20 +260,22 @@ struct StandingWakePlate: View {
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 14) { figureItems(long) }
             HStack(spacing: 12) { figureItems(short) }
-            VStack(alignment: .leading, spacing: 3) { figureItems(short) }
+            // Last, one figure a line, shrinking rather than widening the plate.
+            VStack(alignment: .leading, spacing: 3) { figureItems(short, fixed: false) }
         }
         .font(.system(size: 13, weight: .medium))
     }
 
     @ViewBuilder
-    private func figureItems(_ money: [(label: String, value: Int)]) -> some View {
+    private func figureItems(_ money: [(label: String, value: Int)], fixed: Bool = true) -> some View {
         ForEach(money, id: \.label) { line in
             HStack(spacing: 4) {
                 Text(line.label).foregroundStyle(PortPalette.secondaryInk)
                 Text(line.value.netText).font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .foregroundStyle(line.value.netColor)
             }
-            .fixedSize()
+            .lineLimit(1).minimumScaleFactor(fixed ? 1 : 0.75)
+            .fixedSize(horizontal: fixed, vertical: true)
         }
     }
 
@@ -331,12 +341,12 @@ struct StandingWakePlate: View {
         return parts.joined(separator: ". ")
     }
 
+    /// How cash differs from net, for help and as VoiceOver's hint; the
+    /// label already speaks the long stance.
+    private var breakdown: String { StandingWakeText.breakdown(wake.figures, inFlight: inFlight) }
+
     /// The long forms with their numbers, and how cash differs from net.
     private var details: String {
-        var parts: [String] = []
-        if let stanceText { parts.append(stanceText) }
-        if let missText { parts.append(missText) }
-        parts.append(StandingWakeText.breakdown(wake.figures, inFlight: inFlight))
-        return parts.joined(separator: "\n")
+        ([stanceText, missText].compactMap { $0 } + [breakdown]).joined(separator: "\n")
     }
 }

@@ -445,7 +445,7 @@ struct MenuBarDashboard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.console)
-        .help("Total net counts the line's settled flights after service. Open its report in Orders.")
+        .help("Total net counts the line's settled flights after service. Opens the line's log in Orders, or brings an open Orders desk forward.")
         // The button's own element and press, with one spoken label.
         .accessibilityLabel(line.spoken + (unread > 0 ? ". \(unread) unread" : ""))
         .accessibilityIdentifier("menu.orders")
