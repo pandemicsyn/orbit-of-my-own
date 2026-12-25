@@ -190,7 +190,8 @@ failing step stops the run and adds a `failure-stepN` snapshot.
   mode. The shown store keeps the game's own rate (not 0), so countdowns read in wall time ("53m
   24s left"), and its presentation clock (the top bar's time, transit countdowns, the orbit map)
   runs ahead in real time while a flight or line is accelerated: the game reads that from the
-  system uptime, which cannot be injected. Game state, the save and `state.json` do not move.
+  system uptime, which cannot be injected. So game-window images after `wake` are not
+  reproducible run to run; dashboard images, game state, the save and `state.json` are.
   `reload` or `reopen` after `wake` goes back to a held store.
 - `fixture NAME` saves, then copies the save file **byte for byte** to `--out/fixture-NAME/`:
   `save.json`, `drafts.json` (the run's voyage draft record, when the build has one) and a
@@ -414,8 +415,11 @@ its usual initializer on the run's current store (in library mode, the library's
 borderless off-screen window of its own at the view's fitting size, as `GameCompanion` sizes
 its popover. The run checks that the content and the image are exactly that size (356 points
 wide; the height follows the content) and writes `NN-dashboard-NAME.png` (2x on Retina),
-`.controls.txt` and `.state.json` like `snap`, then closes the window. `variant` applies to it
-too. No status item, popover or `GameCompanion` is created. Its `MacUpdates` gets no version and
+`.controls.txt` and `.state.json` like `snap`, then orders the window out and drops its view.
+The panel reports itself key while it is up, as the companion makes its popover key, so its
+controls draw active; the driver windows' key state does not change. `variant` applies to it
+too. The harness creates no status item, popover or `GameCompanion` (the test host app's own
+launch still puts its status item in the menu bar; see [Known limitations](#known-limitations)). Its `MacUpdates` gets no version and
 the run's own defaults suite and is never started, so there is no updater and no update row. The
 driver's windows, the selected window and their key state are not touched.
 
@@ -423,7 +427,8 @@ driver's windows, the selected window and their key state are not touched.
 `#menu.orders` key, never a click. Its action asks the harness to show the game with Orders,
 which the harness delivers as `GameCompanion` would to a game window: it closes the dashboard,
 then runs `press #orders.open` and `waitfor #orders.close` in the current driver window (or
-notes that its desk is already open). The step fails if the dashboard asks for anything else
+notes that its desk is already open). Unlike the companion, it does not first close a Sound or
+Captains panel in that window, so with one open the press fails as covered. The step fails if the dashboard asks for anything else
 (Open game, an update review), or for nothing. No other dashboard control (Pause, Open game,
 Launch at login, Quit) is ever pressed; in the `SILENT_PREVIEW` build the login switch is
 disabled, and only `SMAppService.mainApp.status` is read for the test host.

@@ -453,8 +453,8 @@ private final class PlaytestSession {
         if let hours = awayHours {
             clock.set(clock.nowUnixSeconds() + Int64(hours) * 3_600)
             // `reopen`: the catch-up store is never shown, so its clock never starts.
-            let frozen = ProcessInfo.processInfo.systemUptime
-            let away = try launch(rate: nil, uptime: wake ? { frozen } : nil)
+            let frozen: (() -> TimeInterval)? = wake ? { [frozen = ProcessInfo.processInfo.systemUptime] in frozen } : nil
+            let away = try launch(rate: nil, uptime: frozen)
             expected = away.state
             let days = Double(away.state.currentTime.elapsedSeconds - before.currentTime.elapsedSeconds) / 86_400
             note(String(format: "  %dh away: +%.2f game days · ", hours, days) + (away.persistenceNotice?.message ?? "no notice"))
@@ -502,9 +502,11 @@ private final class PlaytestSession {
         #endif
         for open in windows { open.host.rootView = view(for: store) }
         #if ORBIT_QA_VOYAGE_DRAFTS
-        note(awayHours == nil ? "  reloaded from the save; state, guide and drafts unchanged" : "  reopened from the save")
+        note(awayHours == nil ? "  reloaded from the save; state, guide and drafts unchanged"
+             : wake ? "  woken from the save; a second load matched" : "  reopened from the save")
         #else
-        note(awayHours == nil ? "  reloaded from the save; state and guide unchanged" : "  reopened from the save")
+        note(awayHours == nil ? "  reloaded from the save; state and guide unchanged"
+             : wake ? "  woken from the save; a second load matched" : "  reopened from the save")
         #endif
         await pause(settle + 0.6)
     }
@@ -1054,13 +1056,15 @@ private final class PlaytestSession {
         let panel = PlaytestWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                                    backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
-        panel.isDriverTarget = false
+        // Key, as the companion makes its popover key; the driver windows' own key state is not touched.
+        panel.isDriverTarget = true
         panel.number = 3
         panel.exactContentSize = size
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.contentView = panelHost
         panel.setFrameOrigin(offscreenOrigin(number: 3))
         panel.orderBack(nil)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: panel)
         await pause(settle + 0.4)
         // Follow the view if it grew once its images and fonts loaded, as the popover's
         // preferred content size would.
@@ -1095,7 +1099,8 @@ private final class PlaytestSession {
                 let returned = key.node.accessibilityPerformPress?() ?? false
                 note("  one accessibility press on \(key.describe) returned \(returned); no click fallback")
                 let deadline = Date().addingTimeInterval(timeout)
-                while requests.isEmpty, Date() < deadline, !Task.isCancelled { await pause(0.1) }
+                while returned, requests.isEmpty, Date() < deadline, !Task.isCancelled { await pause(0.1) }
+                if requests.isEmpty { throw PlaytestError("the Orders key press made no request (the press returned \(returned))") }
             }
         } catch {
             ok = fail("dashboard: \(error)")
@@ -1104,6 +1109,7 @@ private final class PlaytestSession {
         window = driver.window
         host = driver.host
         viewport = driver.viewport
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: panel)
         panel.orderOut(nil)
         panel.contentView = nil
         guard ok else { return false }
@@ -1113,7 +1119,7 @@ private final class PlaytestSession {
         }
         guard words.count == 2 else { return true }
         note("  the dashboard asked for Orders; delivering it to window \(window.number)")
-        if (try? find("#orders.close")) != nil {
+        if let close = try? find("#orders.close"), close.enabled {
             note("  this window's Orders desk is already open")
             return true
         }
@@ -1912,7 +1918,7 @@ private final class PlaytestWindow: NSWindow {
     /// Set only by `viewport`: AppKit then keeps the requested frame instead of fitting
     /// it to a display. `nil` (the default, and after `size`) keeps AppKit's behaviour.
     var exactContentSize: NSSize?
-    /// The driver's window number (1 or 2).
+    /// The driver's window number (1 or 2; 3 for the `dashboard` panel, which is never a driver window).
     var number = 1
     /// With two windows, only the one the driver acts on reports itself key.
     var isDriverTarget = true
