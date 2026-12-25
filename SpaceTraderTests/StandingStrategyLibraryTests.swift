@@ -617,7 +617,7 @@ struct StandingStrategyLibraryTests {
         var asked: [StandingOrders] = []
         let library = StandingStrategyLibrary(store: store, draft: terms(home: ceres, other: vesta), port: ceres, narrow: narrow,
                                               permissions: { asked.append($0); return self.combining($0) },
-                                              load: { _ in Issue.record("Nothing loads without a press") },
+                                              load: { _, _ in Issue.record("Nothing loads without a press") },
                                               cancel: { Issue.record("Nothing closes without a press") })
         let host = NSHostingView(rootView: library.frame(width: width, height: height).environment(\.colorScheme, .dark))
         host.frame = CGRect(x: 0, y: 0, width: width, height: height)

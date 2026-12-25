@@ -130,8 +130,8 @@ enum StandingDraftOrigin: Equatable {
     /// This ship's last fixed line, which doesn't call at this berth. The
     /// draft is fresh; the old route is named, never reopened as open routing.
     case unreachable(route: [StationID])
-    /// A saved strategy, as loaded. Nil when its name could not be read back.
-    case loaded(name: String?)
+    /// A saved strategy, named by the exact version loaded.
+    case loaded(name: String)
 
     /// The badge, marked once the captain has changed reopened or loaded
     /// terms, so it never vouches for terms it no longer describes.
@@ -146,7 +146,7 @@ enum StandingDraftOrigin: Equatable {
         switch self {
         case .fresh, .unreachable: "Fresh draft"
         case .previous: "Previous line"
-        case .loaded: "Loaded strategy"
+        case .loaded(let name): "Loaded · \(name)"
         }
     }
 
@@ -172,8 +172,7 @@ enum StandingDraftOrigin: Equatable {
             let line = ports.count > 2 ? (ports + [ports[0]]).joined(separator: " → ") : ports.joined(separator: " ⇄ ")
             return "\(ship)’s last line, \(line), doesn’t call at \(here), so it can’t start here. This is a fresh draft with every option off."
         case .loaded(let name):
-            let named = name.map { "“\($0)”" } ?? "The strategy"
-            return "\(named) is loaded into this draft. Nothing is approved until you start it, and the live board is checked again."
+            return "“\(name)” is loaded into this draft. Nothing is approved until you start it, and the live board is checked again."
         }
     }
 
@@ -431,8 +430,8 @@ struct StandingDraftRouteStrip: View {
 
 /// Takes Escape in its own window while `active`, ahead of any key
 /// equivalent such as an enclosing panel's close key, and keeps a held key
-/// from repeating into that close once it has acted. A repeat never starts
-/// a claim, so a key held through a plate's cancel stops there. A plate
+/// from repeating into that close once it has acted. A repeat never acts,
+/// so a key held through a plate's cancel stops on the page. A plate
 /// asked above disables the desk, so `active` is false and the plate keeps
 /// Escape.
 struct StandingEscapeClaim: NSViewRepresentable {
@@ -490,13 +489,18 @@ final class StandingEscapeView: NSView {
             defer { holding = false }
             return holding
         }
-        if press.repeated { return holding }
+        // A repeat never acts, and while a page is open it never reaches
+        // the enclosing close either: a key held through a plate's cancel
+        // stops on the page.
+        if press.repeated { return holding || active }
         guard active, press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
         // A field being typed in keeps its text: an input method cancels
         // its own composition, and a first Escape only ends the edit.
         if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
             if editor.hasMarkedText() { return false }
             if !editor.string.isEmpty {
+                // Ends the edit; a field that won't let go keeps its text
+                // and the page, and Back stays in view.
                 holding = true
                 window.makeFirstResponder(nil)
                 return true
