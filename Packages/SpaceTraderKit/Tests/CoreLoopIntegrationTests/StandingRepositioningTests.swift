@@ -101,7 +101,8 @@ private func expectNoConsecutiveEmpties(_ state: GameState, sourceLocation: Sour
 private func expect(_ entry: OrderEntry?, follows preview: StandingFirstFlight, sourceLocation: SourceLocation = #_sourceLocation) {
     guard let entry else { Issue.record("No entry", sourceLocation: sourceLocation); return }
     switch preview {
-    case .load(let quote):
+    case .load(let choice):
+        let quote = choice.quote
         #expect(entry.kind == .departed && entry.emptyLeg == nil, sourceLocation: sourceLocation)
         if case .departed(_, let destination, let net)? = entry.flight {
             #expect(destination == quote.plan.destination && net == quote.net, sourceLocation: sourceLocation)
@@ -193,7 +194,7 @@ struct StandingRepositioningTests {
         #expect(hop.uncertainty.contains(.forecastOnly))
         // Recheck at the landing: the real board pays what the evidence saw.
         guard case .load(let onward) = previews[3] else { Issue.record("Flight 4 should pay"); return }
-        #expect(onward.plan.destination == vesta && onward.net == 624)
+        #expect(onward.quote.plan.destination == vesta && onward.quote.net == 624 && onward.weighing == nil)
         guard case .none(let shortfall, let why) = previews[5] else { Issue.record("Flight 6 has nothing"); return }
         #expect(why == .lastFlight(remaining: 1))
         #expect(shortfall == .noEligibleLoad(destination: ceres, budget: 3_000, fuelReserve: 0))
@@ -616,5 +617,200 @@ private extension StandingRepositionCheck {
     var isEmpty: Bool {
         if case .empty = self { return true }
         return false
+    }
+}
+
+/// `line` with the next leg weighed or not.
+private func weighing(_ line: StandingOrders, _ weighs: Bool) -> StandingOrders {
+    var terms = line
+    terms.weighsNextLeg = weighs
+    return terms
+}
+
+private extension OrderTestRun {
+    /// Approve `line` and fly it to the end, checking at every fresh berth
+    /// that the preview chooses what the departure then does. Returns each
+    /// berth's preview, the approval's first.
+    mutating func flyPreviewing(_ line: StandingOrders, sourceLocation: SourceLocation = #_sourceLocation) throws -> [StandingFirstFlight] {
+        var previews = [try planner.standingFirstFlight(line, from: state, catalog: catalog)]
+        try send(.schedule(.standing(line), ship: ship))
+        expect(orderEntries(state).first { $0.kind == .departed || $0.kind == .waiting || $0.kind == .stopped },
+               follows: previews[0], sourceLocation: sourceLocation)
+        for _ in 0..<400 {
+            guard let run = state.orders.active else { return previews }
+            if let flight = state.activeJourney, case .flying = run.phase {
+                var docked = state
+                _ = try docked.advanceTravel(to: flight.arrivesAt, catalog: catalog)
+                try engine.processOrder(run, after: flight, in: &docked, catalog: catalog)
+                let landed = docked.orders.latest?.id ?? 0
+                try send(.advanceTime(to: flight.arrivesAt))
+                guard docked.orders.active != nil else { continue }
+                let preview = try planner.standingFirstFlight(line, from: docked, catalog: catalog)
+                expect(state.orders.entries.first { $0.id == landed + 1 }, follows: preview, sourceLocation: sourceLocation)
+                previews.append(preview)
+            } else {
+                try send(.advanceTime(to: #require(state.schedule.nextBoundary)))
+            }
+        }
+        Issue.record("The orders did not end.", sourceLocation: sourceLocation)
+        return previews
+    }
+}
+
+/// The run's money adds up once: service in the summary, the account and
+/// the departures alike; cash with the wallet.
+private func expectBalanced(_ state: GameState, since wallet: Int, sourceLocation: SourceLocation = #_sourceLocation) throws {
+    let summary = try #require(state.orders.standing, sourceLocation: sourceLocation)
+    let totals = try #require(state.orders.account?.totals, sourceLocation: sourceLocation)
+    let departures = orderEntries(state).filter { $0.kind == .departed }
+    let paid = departures.compactMap(\.money?.service).reduce(0, +)
+    #expect(summary.serviceCost == paid && totals.service == paid, sourceLocation: sourceLocation)
+    #expect(totals.net == summary.net && totals.cashChange == summary.cashChange, sourceLocation: sourceLocation)
+    #expect(state.player.credits - wallet == summary.cashChange, sourceLocation: sourceLocation)
+    let landed = orderEntries(state).filter { $0.kind == .arrived }
+    #expect(summary.arrived == landed.count && totals.landings == landed.count, sourceLocation: sourceLocation)
+    let hops = summary.repositioning
+    #expect((hops?.departures ?? 0) == departures.filter { $0.emptyLeg != nil }.count, sourceLocation: sourceLocation)
+    #expect((hops?.landings ?? 0) == landed.filter { $0.emptyLeg != nil }.count, sourceLocation: sourceLocation)
+    #expect((hops?.landings ?? 0) == (summary.activity?.landings.empty ?? 0) || hops == nil, sourceLocation: sourceLocation)
+    #expect(try state.checkOrders(catalog: GameContent.newCareer.catalog) == (), sourceLocation: sourceLocation)
+    expectNoConsecutiveEmpties(state, sourceLocation: sourceLocation)
+}
+
+struct StandingRepositioningLookaheadTests {
+    /// Weighing the next leg and flying empty are separate permissions:
+    /// each on, off or both, on a circuit and a two-port line, opening
+    /// with and without an affordable paying load.
+    @Test(arguments: [false, true])
+    func weighingAndTheAllowanceAreIndependent(weighs: Bool) throws {
+        let start = try atCeres()
+        let wallet = start.state.player.credits
+        for (name, base) in [("circuit", roadmap()), ("opens empty", opensEmpty()), ("pair", callistoLine())] {
+            let budgeted = weighing(base, weighs)
+            var plain = weighing(base, weighs)
+            plain.repositionBudget = nil
+            var withHop = start, without = start
+            let hopped = try withHop.flyPreviewing(budgeted)
+            let waited = try without.flyPreviewing(plain)
+            try expectBalanced(withHop.state, since: wallet)
+            try expectBalanced(without.state, since: wallet)
+            // Weighing reads only paying loads: a weighed line weighs each
+            // load it flies with a flight after it, an unweighed one none.
+            for preview in hopped + waited {
+                guard case .load(let choice) = preview else { continue }
+                #expect((choice.weighing != nil) == weighs, "\(name)")
+            }
+            // Without the allowance nothing flies empty and nothing is kept.
+            #expect(without.state.orders.standing?.repositioning == nil, "\(name)")
+            #expect(orderEntries(without.state).allSatisfy { $0.emptyLeg == nil && !$0.message.contains("mpty") }, "\(name)")
+            #expect(!waited.contains { if case .empty = $0 { return true } else { return false } }, "\(name)")
+            #expect(!waited.contains { if case .none(_, .some) = $0 { return true } else { return false } }, "\(name)")
+            // With it, the runs agree until the first berth without a paying load.
+            let a = orderEntries(withHop.state).dropFirst(), b = orderEntries(without.state).dropFirst()
+            let split = try #require(a.firstIndex { $0.emptyLeg != nil }, "\(name) should fly empty")
+            #expect(a[..<split].map(\.message) == b[..<split].map(\.message), "\(name)")
+            #expect(b[split].kind == .waiting || b[split].kind == .stopped, "\(name)")
+            // The circuit opens on a paying load, the others with none
+            // affordable; every line meets both kinds of berth.
+            switch (name, hopped[0]) {
+            case ("circuit", .load), ("pair", .empty): break
+            case ("opens empty", .empty(let hop)): #expect(hop.cost == 378 && hop.onward.net == 740)
+            default: Issue.record("\(name) opened on \(hopped[0])")
+            }
+            #expect(hopped.contains { if case .load = $0 { return true } else { return false } }, "\(name)")
+            #expect(hopped.contains { if case .empty = $0 { return true } else { return false } }, "\(name)")
+        }
+    }
+
+    /// Weighing changes nothing about an empty hop: the same evidence,
+    /// cost and charge, and the hop itself is never weighed.
+    @Test func aWeighedLineQuotesTheSameEmptyHop() throws {
+        let game = try atCeres()
+        for base in [opensEmpty(), opensEmpty(trips: 2), opensEmpty(spend: 600)] {
+            let one = try planner.standingFirstFlight(weighing(base, false), from: game.state, catalog: game.catalog)
+            let two = try planner.standingFirstFlight(weighing(base, true), from: game.state, catalog: game.catalog)
+            guard case .empty(let a) = one, case .empty(let b) = two else {
+                #expect("\(one)" == "\(two)"); continue
+            }
+            #expect(a.leg == b.leg && a.cost == b.cost && a.charge == b.charge && a.outlay == b.outlay)
+            #expect(a.onward.destination == b.onward.destination && a.onward.net == b.onward.net)
+            #expect(a.onward.plan.offer?.id == b.onward.plan.offer?.id)
+        }
+        // And dispatch flies it on approval, serviced once.
+        var flown = game
+        flown.state.player.ownedShips[flown.ship]?.condition = 88
+        let repair = try flown.state.serviceQuote(for: flown.ship, catalog: flown.catalog).cost
+        guard case .empty(let hop) = try planner.standingFirstFlight(weighing(opensEmpty(), true), from: flown.state, catalog: flown.catalog) else {
+            Issue.record("A serviced weighed line should open empty"); return
+        }
+        #expect(hop.serviceCost == repair)
+        let wallet = flown.state.player.credits
+        try flown.send(.schedule(.standing(weighing(opensEmpty(), true)), ship: flown.ship))
+        #expect(flown.state.player.credits == wallet - hop.outlay && flown.state.orders.standing?.serviceCost == repair)
+        try flown.flyAll()
+        try expectBalanced(flown.state, since: wallet)
+        #expect(flown.state.orders.standing?.repositioning?.service == repair)
+    }
+
+    /// After an empty hop, a weighed line reloaded at the landing or in
+    /// flight finishes as it would have, never flying empty again first;
+    /// an allowance already spent, or too small, keeps it waiting.
+    @Test(arguments: [false, true])
+    func afterAHopReloadsAndASpentAllowanceAgree(weighs: Bool) throws {
+        let start = try atCeres()
+        let line = weighing(roadmap(), weighs)
+        var foreground = start
+        try foreground.send(.schedule(.standing(line), ship: foreground.ship))
+        let hop = try foreground.flyUntilEmptyHop()
+        let inFlight = foreground.state
+        // Docked at the landing, before the next look.
+        var landed = inFlight
+        _ = try landed.advanceTravel(to: hop.arrivesAt, catalog: start.catalog)
+        try engine.processOrder(try #require(landed.orders.active), after: hop, in: &landed, catalog: start.catalog)
+        try landed.checkOrders(catalog: start.catalog)
+        try foreground.send(.advanceTime(to: hop.arrivesAt))
+        try foreground.flyAll()
+        try expectBalanced(foreground.state, since: start.state.player.credits)
+        for saved in [inFlight, landed] {
+            var copy = try reconcile(saved, catalog: start.catalog, after: 0).state
+            var steps = 0
+            while copy.orders.active != nil {
+                copy = try reconcile(copy, catalog: start.catalog, after: 11 * 60).state
+                steps += 1
+                try #require(steps < 800)
+            }
+            #expect(copy.orders.standing == foreground.state.orders.standing)
+            #expect(copy.orders.entries == foreground.state.orders.entries && copy.player.credits == foreground.state.player.credits)
+        }
+        // The berth after the hop never offers a second one, reloaded or not.
+        let reloaded = try reconcile(landed, catalog: start.catalog, after: 0).state
+        for state in [landed, reloaded] {
+            switch try planner.standingFirstFlight(line, from: state, catalog: start.catalog) {
+            case .empty: Issue.record("A second hop in a row")
+            case .load(let choice): #expect((choice.weighing != nil) == weighs)
+            case .none(_, let why): #expect(why == .afterEmptyLeg)
+            }
+        }
+
+        // An allowance one credit short waits at Mars, as a plain line does.
+        let charge = try #require(foreground.state.orders.standing?.repositioning?.charged)
+        var short = start
+        let shortLine = weighing(roadmap(budget: charge - 1), weighs)
+        let previews = try short.flyPreviewing(shortLine)
+        #expect(short.state.orders.standing?.repositioning == nil)
+        #expect(previews.contains { $0.declined == .overAllowance(charge: charge, remaining: charge - 1) })
+        // Exactly enough: the hop flies and leaves nothing for another.
+        var exact = start
+        _ = try exact.flyPreviewing(weighing(roadmap(budget: charge), weighs))
+        #expect(exact.state.orders.standing?.repositionAllowanceLeft == 0)
+        #expect(exact.state.orders.standing?.repositioning?.departures == 1)
+        try expectBalanced(exact.state, since: start.state.player.credits)
+    }
+}
+
+private extension StandingFirstFlight {
+    var declined: RepositionDecline? {
+        if case .none(_, let why) = self { return why }
+        return nil
     }
 }

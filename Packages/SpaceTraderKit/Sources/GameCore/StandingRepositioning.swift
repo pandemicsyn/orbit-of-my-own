@@ -175,8 +175,10 @@ public enum StandingRepositionCheck: Sendable {
 /// What a standing line would fly first from this berth, as its dispatch
 /// chooses it.
 public enum StandingFirstFlight: Sendable {
-    /// A paying load qualifies: the first of `standingDepartures`.
-    case load(StandingQuote)
+    /// A paying load qualifies: the departure dispatch takes, chosen as
+    /// `standingChoice` chooses it (weighed when the line weighs the next
+    /// leg; otherwise the first of `standingDepartures`).
+    case load(StandingChoice)
     /// No paying load qualifies and the line takes this empty hop.
     case empty(EmptyLegQuote)
     /// Nothing to fly. The line waits for up to its `waitDays`, then
@@ -568,9 +570,11 @@ public extension GameTransferPlanner {
     /// Read-only. Throws when the line cannot start here at all.
     func standingFirstFlight(_ line: StandingOrders, from state: GameState, catalog: GameCatalog) throws -> StandingFirstFlight {
         let context: RepositionContext?
+        var flightsLeft = line.trips, until = state.currentTime.addingDays(TradeInstruction.maximumRouteDays)
         if let run = state.orders.active, run.standing == line, run.journey == nil, !state.isTravelling,
            let report = state.orders.standing, report.end == nil, report.terms == line {
             context = RepositionContext.running(run, report: report)
+            (flightsLeft, until) = (line.trips - run.index, run.issued.addingDays(TradeInstruction.maximumRouteDays))
         } else {
             if let goal = line.stopAtCash, state.player.credits >= goal {
                 throw CommandRejection(.invalidQuantity, "Already at the cash target. Clear it to keep trading.")
@@ -579,7 +583,9 @@ public extension GameTransferPlanner {
             context = RepositionContext.fresh(line, at: state.currentTime)
         }
         let search = try standingDepartures(line, from: state, catalog: catalog)
-        if let first = search.departures.first { return .load(try search.quote(first)) }
+        if !search.departures.isEmpty {
+            return .load(try standingChoice(search, from: state, catalog: catalog, flightsLeft: flightsLeft, until: until))
+        }
         guard let shortfall = search.shortfall else { throw CommandRejection.arithmetic }
         guard let context else { return .none(shortfall, declined: nil) }
         switch emptyLeg(line, context: context, search: search, from: state, catalog: catalog) {
