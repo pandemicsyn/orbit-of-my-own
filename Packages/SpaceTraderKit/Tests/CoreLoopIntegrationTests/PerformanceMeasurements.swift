@@ -168,6 +168,14 @@ struct PerformanceMeasurements {
             try? planner.nextStandingLoad(line, from: cleared.state, catalog: cleared.catalog).plan.destination
         }
         #expect(next != nil)
+        var weighed = line
+        weighed.weighsNextLeg = true
+        let choice = measure("standingChoice weighing the next leg") {
+            (try? planner.standingChoice(weighed, from: cleared.state, catalog: cleared.catalog)).map {
+                "\($0.quote.plan.destination.rawValue) \(String(describing: $0.weighing?.decision))"
+            }
+        }
+        #expect(choice != nil)
         // Without a held route this is the cheap early exit Orders takes.
         measure("stoppedPlan (none held)") { run.state.stoppedPlan(catalog: run.catalog, planner: planner) == nil }
         measure("routes ceres→mars all burns") {
@@ -252,6 +260,15 @@ struct PerformanceMeasurements {
         try line.send(.schedule(.standing(orders), ship: line.ship))
         let legs = try catchUp("offline standing 30 trips", line, seconds: 14 * day, runs: 3)
         print("PERF   (\(legs) arrivals settled offline)")
+        // The same mandate weighing each next leg.
+        var weighing = try Scenario.dockworker().run
+        try weighing.send(.schedule(.route([weighing.first()]), ship: weighing.ship))
+        try weighing.send(.advanceTime(to: #require(weighing.state.activeJourney).arrivesAt))
+        try weighing.send(.setPaused(false))
+        orders.weighsNextLeg = true
+        try weighing.send(.schedule(.standing(orders), ship: weighing.ship))
+        let weighed = try catchUp("offline standing 30 trips weighed", weighing, seconds: 14 * day, runs: 3)
+        print("PERF   (\(weighed) weighed arrivals settled offline)")
     }
 
     @discardableResult

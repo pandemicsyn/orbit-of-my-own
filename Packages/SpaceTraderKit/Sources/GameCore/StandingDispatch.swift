@@ -105,7 +105,7 @@ public struct StandingSearch: Sendable {
 
 public extension GameTransferPlanner {
     func nextStandingLoad(_ line: StandingOrders, from state: GameState, catalog: GameCatalog) throws -> StandingQuote {
-        try standingDepartures(line, from: state, catalog: catalog).best()
+        try standingChoice(line, from: state, catalog: catalog).quote
     }
 
     /// Every departure `line` may take from this dock now, ranked, with the
@@ -187,7 +187,8 @@ extension CoreLoopCommandHandler {
         do {
             let search = try planner.standingDepartures(terms, from: state, catalog: catalog)
             shortfall = search.shortfall
-            let quote = try search.best()
+            let quote = try planner.standingChoice(search, from: state, catalog: catalog,
+                                                   flightsLeft: terms.trips - run.index, until: end).quote
             let repair = try trial.serviceForDeparture(terms, ship: run.ship, catalog: catalog)
             try dispatch(quote.leg, ship: run.ship, in: &trial, catalog: catalog, enforceLimits: true)
             guard let flown = trial.activeJourney, flown.arrivesAt <= end else {
@@ -301,7 +302,14 @@ public extension GameTransferPlanner {
         if let goal = line.stopAtCash, state.player.credits >= goal {
             throw CommandRejection(.invalidQuantity, "Already at the cash target. Clear it to keep trading.")
         }
-        let first = try nextStandingLoad(line, from: state, catalog: catalog)
+        let choice = try standingChoice(line, from: state, catalog: catalog)
+        var preview = try standingPreview(line, first: choice.quote, from: state, catalog: catalog)
+        preview.weighing = choice.weighing
+        return preview
+    }
+
+    private func standingPreview(_ line: StandingOrders, first: StandingQuote, from state: GameState,
+                                 catalog: GameCatalog) throws -> StandingPreview {
         // A fixed line flies back after its first landing. One flight, or
         // open routing, ends or chooses its next port there instead.
         let returns = line.otherPort != nil && line.trips > 1

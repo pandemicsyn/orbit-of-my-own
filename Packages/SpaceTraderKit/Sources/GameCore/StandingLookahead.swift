@@ -1,8 +1,9 @@
 import Foundation
 
-// Developer-only two-leg comparison for a standing line. Nothing here is
-// read by live orders, the app, saves or MCP: a line still flies the first
-// of `standingDepartures`. See LOOKAHEAD.md.
+// Two-leg comparison for a standing line. The developer report reads it
+// directly. A live line reads it only when the captain set
+// `weighsNextLeg` (StandingNextLeg.swift); otherwise it still flies the
+// first of `standingDepartures`. See LOOKAHEAD.md.
 //
 // Leg one is the line's own search from the current dock, projected with
 // the walk orders fly (`project`), which already suppresses unpublished
@@ -147,38 +148,36 @@ public extension GameTransferPlanner {
             throw CommandRejection(.invalidQuantity, "Already at the cash target. Clear it to keep trading.")
         }
         let search = try standingDepartures(line, from: state, catalog: catalog)
+        return try standingLookahead(search, line: line, from: state, catalog: catalog, candidates: candidates, board: board)
+    }
+
+    /// The same comparison for a search already made at this dock, counted
+    /// as its one search there. `line` supplies the endings: its `trips`
+    /// counts this departure and those after it. Leg two always ranks with
+    /// the line's own one-leg order, never with this comparison.
+    internal func standingLookahead(_ search: StandingSearch, line: StandingOrders, from state: GameState,
+                                    catalog: GameCatalog, candidates: Int,
+                                    board: LookaheadBoard) throws -> StandingLookahead {
         var searches = 1, projections = 0
         let departures = search.departures
         guard !departures.isEmpty else {
             return StandingLookahead(line: line, board: board, start: state.currentTime, considered: 0, candidates: [],
                                      skipped: [], shortfall: search.shortfall, searches: searches, projections: projections)
         }
-        // The serviced hull the search checked, as the line pays before it leaves.
-        var serviced = state
-        serviced.orders = CaptainOrders()
-        if search.serviceCost > 0, let ship = serviced.player.boardedShip {
-            let repair = try serviced.serviceQuote(for: ship.id, catalog: catalog)
-            guard repair.cost == search.serviceCost else { throw CommandRejection.arithmetic }
-            _ = try serviced.service(repair, catalog: catalog)
-        }
+        let serviced = try Self.lookaheadStart(search, from: state, catalog: catalog)
         var results: [StandingLookahead.Candidate] = []
         var skipped: [(rank: Int, reason: String)] = []
-        // One candidate per destination and load, at its best-ranked burn,
-        // so a single job flown three ways does not fill the comparison.
-        var seen: Set<String> = []
-        let distinct = departures.enumerated().filter { _, plan in
-            let load = plan.offer?.id ?? (plan.cabin != nil ? "cabin" : plan.purchases.map(\.commodity.rawValue).sorted().joined(separator: "+"))
-            return seen.insert(plan.destination.rawValue + "|" + load).inserted
-        }.prefix(candidates)
-        for (index, plan) in distinct {
-            let rank = index + 1
-            let quote = try search.quote(plan)
+        for rank in Self.lookaheadRanks(departures, candidates: candidates) {
+            let quote = try search.quote(departures[rank - 1])
             guard quote.leg.departure == state.currentTime else {
                 skipped.append((rank, "Waits to depart; a line leaves now."))
                 continue
             }
             precondition(projections < LookaheadLimits.maximumProjections)
             projections += 1
+            // Debug builds give every temporary its own stack slot, so each
+            // deep call (the projection, the landing's search) is made from
+            // a small frame, with the bookkeeping in helpers around it.
             let trip: LegProjection
             do {
                 trip = try project(quote.leg, from: serviced, catalog: catalog)
@@ -186,69 +185,125 @@ public extension GameTransferPlanner {
                 skipped.append((rank, issue.message))
                 continue
             }
-            let arrival = trip.arrival
-            // The departure must cost what the line approved, once, within
-            // its cap and protected cash; the landing must reconcile.
-            let spent = trip.spend + search.serviceCost
-            guard spent == quote.spent, spent <= line.maximumSpend,
-                  state.player.credits - spent >= line.cashReserve,
-                  Int128(arrival.player.credits) == Int128(trip.startCredits) - Int128(trip.spend) + Int128(trip.receipt.proceeds)
-            else {
+            guard case let (first, stop)? = Self.lookaheadFirstLeg(rank: rank, quote: quote, trip: trip, serviceCost: search.serviceCost,
+                                                              line: line, from: state) else {
                 skipped.append((rank, "The projection does not match the quoted spend."))
                 continue
             }
-            let landing = LookaheadLanding(trip, line: line, serviceCost: search.serviceCost)
-            let first = StandingLookahead.FirstLeg(
-                rank: rank, plan: plan, destination: plan.destination, spent: spent, serviceCost: search.serviceCost,
-                forecastNet: quote.net, projectedNet: landing.net,
-                elapsedSeconds: trip.flight.arrivesAt.elapsedSeconds - state.currentTime.elapsedSeconds,
-                creditsAtArrival: landing.credits)
-            var then: StandingLookahead.Continuation
-            var searched = false
-            if let stop = landing.stop {
-                then = .stops(stop)
-            } else if let goal = line.stopAtCash, arrival.player.credits >= goal {
-                // The line checks its target before counting trips.
-                then = .cashGoal(credits: arrival.player.credits, goal: goal)
-            } else if line.trips <= 1 {
-                then = .tripLimit
-            } else {
-                precondition(searches < LookaheadLimits.maximumSearches)
-                searches += 1
-                searched = true
-                do {
-                    let dock = LookaheadScenario(arrival: arrival, now: state, catalog: catalog, board: board)
-                    let next = try standingDepartures(line, from: dock.state, catalog: dock.catalog)
-                    if let shortfall = next.shortfall {
-                        then = .missing(shortfall, waitDays: line.waitDays)
-                    } else if let pick = next.departures.first, let cost = next.spend(pick) {
-                        then = .next(.init(plan: pick, destination: pick.destination, spent: cost,
-                                           serviceCost: next.serviceCost, net: pick.forecast.net - next.serviceCost,
-                                           elapsedSeconds: pick.forecast.elapsedSeconds, eligible: next.departures.count))
-                    } else {
-                        then = .stops("The next departure is over the line's budget.")
-                    }
-                } catch let issue as CommandRejection {
-                    then = .stops(issue.message)
-                }
-            }
-            var net = Int128(landing.net), seconds = Int128(first.elapsedSeconds)
-            switch then {
-            case .next(let leg):
-                net += Int128(leg.net)
-                seconds += Int128(leg.elapsedSeconds)
-            case .missing(_, let days):
-                seconds += Int128(days) * Int128(CoreLoopCommandHandler.gameDaySeconds)
-            case .tripLimit, .cashGoal, .stops:
-                break
-            }
-            results.append(.init(first: first, then: then, searched: searched,
-                                 passengersPublished: LookaheadScenario.publishes(arrival.currentTime, now: state.currentTime),
-                                 totalNet: Int(clamping: net), totalSeconds: Int64(clamping: seconds)))
+            let (then, searched) = try lookaheadEnding(stop, after: trip, line: line, from: state, catalog: catalog,
+                                                       board: board, searches: &searches)
+            results.append(Self.lookaheadCandidate(first, then: then, searched: searched, after: trip, from: state))
         }
         return StandingLookahead(line: line, board: board, start: state.currentTime, considered: departures.count,
                                  candidates: results, skipped: skipped, shortfall: nil,
                                  searches: searches, projections: projections)
+    }
+}
+
+extension GameTransferPlanner {
+    /// The serviced hull the search checked, as the line pays before it leaves.
+    static func lookaheadStart(_ search: StandingSearch, from state: GameState, catalog: GameCatalog) throws -> GameState {
+        var serviced = state
+        serviced.orders = CaptainOrders()
+        if search.serviceCost > 0, let ship = serviced.player.boardedShip {
+            let repair = try serviced.serviceQuote(for: ship.id, catalog: catalog)
+            guard repair.cost == search.serviceCost else { throw CommandRejection.arithmetic }
+            _ = try serviced.service(repair, catalog: catalog)
+        }
+        return serviced
+    }
+
+    /// The first `candidates` places, counted from 1, that are a distinct
+    /// destination and load: one per load, at its best-ranked burn, so a
+    /// single job flown three ways does not fill the comparison.
+    static func lookaheadRanks(_ departures: [LoadPlan], candidates: Int) -> [Int] {
+        var seen: Set<String> = []
+        return Array(departures.indices.filter { seen.insert(lookaheadKey(departures[$0])).inserted }.prefix(candidates).map { $0 + 1 })
+    }
+
+    /// Leg one as projected, with why the line would stop at its landing.
+    /// Nil unless the departure costs what the line approved, once, within
+    /// its cap and protected cash, and the landing reconciles.
+    static func lookaheadFirstLeg(rank: Int, quote: StandingQuote, trip: LegProjection, serviceCost: Int,
+                                  line: StandingOrders, from state: GameState) -> (StandingLookahead.FirstLeg, stop: String?)? {
+        let arrival = trip.arrival
+        let spent = trip.spend + serviceCost
+        guard spent == quote.spent, spent <= line.maximumSpend,
+              state.player.credits - spent >= line.cashReserve,
+              Int128(arrival.player.credits) == Int128(trip.startCredits) - Int128(trip.spend) + Int128(trip.receipt.proceeds)
+        else { return nil }
+        let landing = LookaheadLanding(trip, line: line, serviceCost: serviceCost)
+        let first = StandingLookahead.FirstLeg(
+            rank: rank, plan: quote.plan, destination: quote.plan.destination, spent: spent, serviceCost: serviceCost,
+            forecastNet: quote.net, projectedNet: landing.net,
+            elapsedSeconds: trip.flight.arrivesAt.elapsedSeconds - state.currentTime.elapsedSeconds,
+            creditsAtArrival: landing.credits)
+        return (first, landing.stop)
+    }
+
+    /// What follows leg one's landing, and whether the line searched there.
+    func lookaheadEnding(_ stop: String?, after trip: LegProjection, line: StandingOrders, from state: GameState,
+                         catalog: GameCatalog, board: LookaheadBoard,
+                         searches: inout Int) throws -> (StandingLookahead.Continuation, searched: Bool) {
+        if let stop { return (.stops(stop), false) }
+        let credits = trip.arrival.player.credits
+        // The line checks its target before counting trips.
+        if let goal = line.stopAtCash, credits >= goal { return (.cashGoal(credits: credits, goal: goal), false) }
+        if line.trips <= 1 { return (.tripLimit, false) }
+        precondition(searches < LookaheadLimits.maximumSearches)
+        searches += 1
+        do {
+            let next = try lookaheadSearch(after: trip, line: line, from: state, catalog: catalog, board: board)
+            return (Self.lookaheadNext(next, line: line), true)
+        } catch let issue as CommandRejection {
+            return (.stops(issue.message), true)
+        }
+    }
+
+    /// The line's own search at the public estimate of the landing dock.
+    private func lookaheadSearch(after trip: LegProjection, line: StandingOrders, from state: GameState,
+                                 catalog: GameCatalog, board: LookaheadBoard) throws -> StandingSearch {
+        let dock = LookaheadScenario(arrival: trip.arrival, now: state, catalog: catalog, board: board)
+        return try standingDepartures(line, from: dock.state, catalog: dock.catalog)
+    }
+
+    static func lookaheadNext(_ next: StandingSearch, line: StandingOrders) -> StandingLookahead.Continuation {
+        if let shortfall = next.shortfall { return .missing(shortfall, waitDays: line.waitDays) }
+        guard let pick = next.departures.first, let cost = next.spend(pick) else {
+            return .stops("The next departure is over the line's budget.")
+        }
+        return .next(.init(plan: pick, destination: pick.destination, spent: cost,
+                           serviceCost: next.serviceCost, net: pick.forecast.net - next.serviceCost,
+                           elapsedSeconds: pick.forecast.elapsedSeconds, eligible: next.departures.count))
+    }
+
+    static func lookaheadCandidate(_ first: StandingLookahead.FirstLeg, then: StandingLookahead.Continuation, searched: Bool,
+                                   after trip: LegProjection, from state: GameState) -> StandingLookahead.Candidate {
+        var net = Int128(first.projectedNet), seconds = Int128(first.elapsedSeconds)
+        switch then {
+        case .next(let leg):
+            net += Int128(leg.net)
+            seconds += Int128(leg.elapsedSeconds)
+        case .missing(_, let days):
+            seconds += Int128(days) * Int128(CoreLoopCommandHandler.gameDaySeconds)
+        case .tripLimit, .cashGoal, .stops:
+            break
+        }
+        return .init(first: first, then: then, searched: searched,
+                     passengersPublished: LookaheadScenario.publishes(trip.arrival.currentTime, now: state.currentTime),
+                     totalNet: Int(clamping: net), totalSeconds: Int64(clamping: seconds))
+    }
+
+    /// One comparison slot per destination and load. A job flown with a
+    /// party is a different load from the same job flown alone.
+    static func lookaheadKey(_ plan: LoadPlan) -> String {
+        lookaheadKey(to: plan.destination, job: plan.offer?.id, cabin: plan.cabin != nil, goods: plan.purchases.map(\.commodity))
+    }
+
+    static func lookaheadKey(to destination: StationID, job: String?, cabin: Bool, goods: [CommodityID]) -> String {
+        let load = job.map { $0 + (cabin ? "+cabin" : "") }
+            ?? (cabin ? "cabin" : goods.map(\.rawValue).sorted().joined(separator: "+"))
+        return destination.rawValue + "|" + load
     }
 }
 

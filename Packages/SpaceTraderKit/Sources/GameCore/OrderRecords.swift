@@ -263,6 +263,9 @@ public enum StandingNext: Sendable {
 public struct StandingPreview: Sendable {
     public let first: StandingQuote
     public let next: StandingNext
+    /// Why `first` was chosen when the line weighs the next leg; nil when
+    /// it does not.
+    public internal(set) var weighing: StandingWeighing? = nil
 
     /// The forecast return, when there is one.
     public var returning: StandingQuote? {
