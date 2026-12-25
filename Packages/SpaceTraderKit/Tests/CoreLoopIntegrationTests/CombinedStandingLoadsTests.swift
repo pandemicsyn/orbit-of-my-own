@@ -182,9 +182,16 @@ struct CombinedStandingLoadsTests {
         #expect(Set(keys) == ["home", "work", "priority", "pace", "trips", "maximumSpend", "cashReserve",
                               "fuelReserve", "minimumNet", "waitDays", "service"])
         #expect(try JSONDecoder().decode(StandingOrders.self, from: data) == legacy)
-        #expect(try JSONEncoder().encode(toggled) == data)
-        let allowed = try JSONSerialization.jsonObject(with: JSONEncoder().encode(mixedLine(game))) as? [String: Any]
-        #expect(allowed?["combinedLoads"] as? Bool == true)
+        let sorted = JSONEncoder()
+        sorted.outputFormatting = .sortedKeys
+        #expect(try sorted.encode(toggled) == sorted.encode(legacy))
+        var allowed = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(mixedLine(game))) as? [String: Any])
+        #expect(allowed["combinesLoads"] as? Bool == true && allowed.count == keys.count + 1)
+        // An explicit refusal reads, compares and saves as the absent key.
+        allowed["combinesLoads"] = false
+        let refused = try JSONDecoder().decode(StandingOrders.self, from: JSONSerialization.data(withJSONObject: allowed))
+        #expect(refused == legacy)
+        #expect(try sorted.encode(refused) == sorted.encode(legacy))
         #expect(try JSONDecoder().decode(StandingOrders.self, from: JSONEncoder().encode(mixedLine(game))) == mixedLine(game))
 
         #expect(LoadScope.standing(legacy) == LoadScope(jobs: .ordinary, spot: true, cabins: .anyBerth, mixed: false, fuelReserve: 2))
@@ -201,10 +208,10 @@ struct CombinedStandingLoadsTests {
         let price = try #require(game.catalog.stations[ceres]?.services.propellantUnitPrice)
         #expect(criteria.rejection(of: pair, ship: ship, propellantPrice: price) == .workNotApproved)
         #expect(LoadCriteria.standing(mixedLine(game), budget: 6_000, service: 0).rejection(of: pair, ship: ship, propellantPrice: price) == nil)
-        #expect(!legacy.accepts(pair.forecast.manifest) && !legacy.work.accepts(pair.forecast.manifest))
+        #expect(!legacy.accepts(pair.forecast.manifest, in: game.catalog) && !legacy.work.accepts(pair.forecast.manifest))
         for plan in every(search) {
-            #expect(legacy.accepts(plan.forecast.manifest) == legacy.work.accepts(plan.forecast.manifest))
-            #expect(mixedLine(game).accepts(plan.forecast.manifest) == legacy.work.accepts(plan.forecast.manifest))
+            #expect(legacy.accepts(plan.forecast.manifest, in: game.catalog) == legacy.work.accepts(plan.forecast.manifest))
+            #expect(mixedLine(game).accepts(plan.forecast.manifest, in: game.catalog) == legacy.work.accepts(plan.forecast.manifest))
         }
 
         let before = game.state
@@ -213,9 +220,9 @@ struct CombinedStandingLoadsTests {
         let winner = try #require(search.departures.first)
         #expect(!flight.manifest.isCombined && flight.manifest == winner.forecast.manifest)
         #expect(before.player.credits - game.state.player.credits == (try search.best().spent))
-        #expect(!(try encoded(game.state)).contains("combinedLoads"))
+        #expect(!(try encoded(game.state)).contains("combinesLoads"))
         try fly(&game)
-        #expect(!(try encoded(game.state)).contains("combinedLoads"))
+        #expect(!(try encoded(game.state)).contains("combinesLoads"))
         #expect(game.state.ledger.combinedFlights == before.ledger.combinedFlights)
     }
 
@@ -246,13 +253,14 @@ struct CombinedStandingLoadsTests {
         #expect(game.state.activeJourney?.manifest.isCombined == true)
         _ = try game.state.restored(in: game.catalog)
         let save = try encoded(game.state)
-        #expect(save.contains("\"combinedLoads\":true"))
-        for forgery in [save.replacingOccurrences(of: "\"combinedLoads\":true", with: "\"combinedLoads\":false"),
-                        save.replacingOccurrences(of: ",\"combinedLoads\":true", with: "")
-                            .replacingOccurrences(of: "\"combinedLoads\":true,", with: "")] {
-            #expect(!forgery.contains("\"combinedLoads\":true"))
+        #expect(save.contains("\"combinesLoads\":true"))
+        for forgery in [save.replacingOccurrences(of: "\"combinesLoads\":true", with: "\"combinesLoads\":false"),
+                        save.replacingOccurrences(of: ",\"combinesLoads\":true", with: "")
+                            .replacingOccurrences(of: "\"combinesLoads\":true,", with: "")] {
+            #expect(!forgery.contains("\"combinesLoads\":true"))
             let state = try JSONDecoder().decode(GameState.self, from: Data(forgery.utf8))
-            #expect(throws: (any Error).self) { try state.restored(in: game.catalog) }
+            let issue = #expect(throws: CommandRejection.self) { try state.restored(in: game.catalog) }
+            #expect(issue?.message == "The captain’s standing orders do not match this ship or port.")
         }
     }
 
@@ -263,7 +271,7 @@ struct CombinedStandingLoadsTests {
         let pair = try #require(search.departures.first { $0.forecast.manifest.isCombined })
         let manifest = pair.forecast.manifest
         let job = try #require(manifest.contract)
-        #expect(terms.accepts(manifest) && StandingOrders.combined(manifest))
+        #expect(terms.accepts(manifest, in: game.catalog) && StandingOrders.combined(manifest))
         // The board's private charter is never paired, nor generated.
         let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: planner)
         #expect(desk.jobs.contains { $0.offer.lane.exclusiveCabin })
@@ -292,12 +300,12 @@ struct CombinedStandingLoadsTests {
         }
         for refused in [with(contract: event), with(contract: commission), with(contract: charter), with(cargo: extra),
                         with(sponsored: 1), with(sales: spot)] {
-            #expect(!terms.accepts(refused) && !StandingOrders.combined(refused))
+            #expect(!terms.accepts(refused, in: game.catalog) && !StandingOrders.combined(refused))
         }
         // Without its parties the job alone is ordinary mixed work, as before.
         let jobOnly = FlightManifest(cargo: manifest.cargo, contract: job, fuelValue: manifest.fuelValue,
                                      forecastSales: manifest.forecastSales)
-        #expect(!StandingOrders.combined(jobOnly) && terms.accepts(jobOnly) == terms.work.accepts(jobOnly))
+        #expect(!StandingOrders.combined(jobOnly) && terms.accepts(jobOnly, in: game.catalog) == terms.work.accepts(jobOnly))
     }
 
     @Test func spendingCapCashReserveAndFuelReserveHoldTheCombinedDepartureToTheLine() throws {
@@ -307,7 +315,11 @@ struct CombinedStandingLoadsTests {
         #expect(pair.forecast.manifest.isCombined)
         let cost = try #require(open.spend(pair))
 
-        // A cap a credit short of the pair refuses it on its spend.
+        // A cap of exactly its spend still flies it; a credit short refuses
+        // it, either unpriced for want of funds or on its spend.
+        var exact = mixedLine(game)
+        exact.maximumSpend = cost
+        #expect(try planner.standingDepartures(exact, from: game.state, catalog: game.catalog).departures.contains { same($0, pair) })
         var capped = mixedLine(game)
         capped.maximumSpend = cost - 1
         let short = try planner.standingDepartures(capped, from: game.state, catalog: game.catalog)
@@ -315,7 +327,10 @@ struct CombinedStandingLoadsTests {
         #expect(short.decision.rejected.filter { same($0.plan, pair) }.allSatisfy { $0.reason == .overBudget(spend: Int128(cost)) })
         #expect(short.departures.allSatisfy { (short.spend($0) ?? .max) <= capped.maximumSpend })
 
-        // Protected cash a credit short of the pair does the same.
+        // Protected cash does the same at the same boundary.
+        var funded = mixedLine(game)
+        funded.cashReserve = game.state.player.credits - cost
+        #expect(try planner.standingDepartures(funded, from: game.state, catalog: game.catalog).departures.contains { same($0, pair) })
         var reserved = mixedLine(game)
         reserved.cashReserve = game.state.player.credits - (cost - 1)
         let held = try planner.standingDepartures(reserved, from: game.state, catalog: game.catalog)
@@ -331,14 +346,14 @@ struct CombinedStandingLoadsTests {
         #expect(!dry.departures.contains { same($0, pair) || $0.forecast.quote.fuelRequired > ship.fuelCapacity - tank.fuelReserve })
         #expect(dry.decision.rejected.contains { $0.plan.forecast.manifest.isCombined && $0.reason == .fuelReserve })
 
-        // Whatever the capped line flies, it flies within its limits.
+        // The reserved line flies its own best departure, within its limits.
         let before = game.state.player.credits
+        let fallback = try #require(held.departures.first)
         try game.send(.schedule(.standing(reserved), ship: game.ship))
-        if let flight = game.state.activeJourney {
-            #expect(!flight.manifest.isCombined || flight.manifest != pair.forecast.manifest)
-            #expect(game.state.player.credits >= reserved.cashReserve)
-            #expect(before - game.state.player.credits <= cost - 1)
-        }
+        let flight = try #require(game.state.activeJourney)
+        #expect(flight.manifest == fallback.forecast.manifest && !same(fallback, pair))
+        #expect(game.state.player.credits >= reserved.cashReserve)
+        #expect(before - game.state.player.credits == held.spend(fallback))
     }
 
     @Test func theCashTargetPausesTheLineAfterTheCombinedLanding() throws {
@@ -392,10 +407,25 @@ struct CombinedStandingLoadsTests {
             }
             #expect(cabin.baggage <= loaded.passengerBaggageLimit(at: manta.now, catalog: manta.catalog))
         }
-        if let winner = search.departures.first, winner.forecast.manifest.isCombined {
-            try manta.send(.schedule(.standing(mixedLine(manta)), ship: manta.ship))
-            #expect(manta.state.activeJourney?.manifest == winner.forecast.manifest)
-        }
+        // Here the winner is a party with checked bags beside the job.
+        let winner = try #require(search.departures.first)
+        let offer = try #require(winner.offer)
+        let cabin = try #require(winner.cabin)
+        #expect(winner.forecast.manifest.isCombined && cabin.baggage > 0 && cabin.seats > 1)
+        let before = manta.state
+        try manta.send(.schedule(.standing(mixedLine(manta)), ship: manta.ship))
+        let flight = try #require(manta.state.activeJourney)
+        #expect(flight.manifest == winner.forecast.manifest && flight.manifest.sealedUnits == cabin.baggage)
+        #expect(before.player.credits - manta.state.player.credits == (try search.best().spent))
+        try fly(&manta)
+        let receipt = try #require(manta.state.ledger.latest)
+        #expect(receipt.id == flight.id && receipt.deliveredContract && !receipt.late)
+        #expect(receipt.freightPayment == offer.payout(at: flight.arrivesAt))
+        #expect(receipt.passengerFare == cabin.payout(at: flight.arrivesAt))
+        #expect(receipt.realizedNet == winner.forecast.net)
+        #expect(manta.state.ledger.paidTrips == before.ledger.paidTrips + 1)
+        #expect(manta.state.ledger.passengersCarried == before.ledger.passengersCarried + cabin.seats)
+        #expect(manta.state.player.boardedShip?.lots.isEmpty == true)
     }
 
     @Test func theSelectionIsStableAcrossRepeatedSearchesAndAReload() throws {

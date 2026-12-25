@@ -195,7 +195,7 @@ extension CoreLoopCommandHandler {
             }
             let cost = state.player.credits - trial.player.credits
             guard cost == quote.spent, cost <= terms.maximumSpend, trial.player.credits >= terms.cashReserve,
-                  repair == quote.serviceCost, terms.accepts(flown.manifest),
+                  repair == quote.serviceCost, terms.accepts(flown.manifest, in: catalog),
                   flown.manifest.forecastNet == quote.plan.forecast.net, quote.net >= terms.minimumNet else {
                 throw CommandRejection(.staleQuote, "The departure no longer meets your spending or profit limits.")
             }

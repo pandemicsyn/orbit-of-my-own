@@ -41,7 +41,8 @@ public struct StandingOrders: Codable, Equatable, Sendable {
     public var minimumNet: Int
     public var waitDays: Int
     public var service: Bool
-    /// Absent from saves before beta 25 and while the permission is off.
+    /// Saved as `combinesLoads` only while the permission is on; absent
+    /// from saves before beta 25.
     private var combinedLoads: Bool?
     /// With `.mixed` work only: also fly an ordinary job and public parties
     /// bound for the same port on one departure. Off by default.
@@ -72,11 +73,40 @@ public struct StandingOrders: Codable, Equatable, Sendable {
         self.combinesLoads = combinesLoads
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case home, otherPort, work, priority, pace, trips, maximumSpend, cashReserve, fuelReserve, minimumNet,
+             waitDays, service, stopAtCash
+        case combinedLoads = "combinesLoads"
+    }
+
+    /// The synthesized decoding, except that an explicit `false` reads as
+    /// the absent permission, so it compares and saves like an older line.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        home = try c.decode(StationID.self, forKey: .home)
+        otherPort = try c.decodeIfPresent(StationID.self, forKey: .otherPort)
+        work = try c.decode(Work.self, forKey: .work)
+        priority = try c.decode(TradePriority.self, forKey: .priority)
+        pace = try c.decode(Pace.self, forKey: .pace)
+        trips = try c.decode(Int.self, forKey: .trips)
+        maximumSpend = try c.decode(Int.self, forKey: .maximumSpend)
+        cashReserve = try c.decode(Int.self, forKey: .cashReserve)
+        fuelReserve = try c.decode(Int.self, forKey: .fuelReserve)
+        minimumNet = try c.decode(Int.self, forKey: .minimumNet)
+        waitDays = try c.decode(Int.self, forKey: .waitDays)
+        service = try c.decode(Bool.self, forKey: .service)
+        stopAtCash = try c.decodeIfPresent(Int.self, forKey: .stopAtCash)
+        combinesLoads = try c.decodeIfPresent(Bool.self, forKey: .combinedLoads) ?? false
+    }
+
     /// Whether a departure is work these terms approve: one kind of work,
     /// or, on a mixed line that combines loads, one ordinary job and public
     /// parties bound for the same port with nothing else aboard.
-    func accepts(_ manifest: FlightManifest) -> Bool {
-        work.accepts(manifest) || (combinesLoads && work == .mixed && Self.combined(manifest))
+    func accepts(_ manifest: FlightManifest, in catalog: GameCatalog) -> Bool {
+        if work.accepts(manifest) { return true }
+        guard combinesLoads, work == .mixed, Self.combined(manifest), let job = manifest.contract else { return false }
+        // Construction deliveries are never ordinary work, as `LoadScope` has it.
+        return catalog.construction(for: job.lane) == nil
     }
 
     /// No commission, story event, charter guest, through freight, spot
@@ -185,7 +215,7 @@ extension OrderRun {
                   flight.departedAt >= issued, flight.departedAt <= state.currentTime,
                   state.currentTime < flight.arrivesAt, flight.arrivesAt <= end,
                   line.destinations(from: origin)?.contains(flight.destination) ?? true,
-                  flight.projectedArrivalFuel >= line.fuelReserve, line.accepts(flight.manifest),
+                  flight.projectedArrivalFuel >= line.fuelReserve, line.accepts(flight.manifest, in: catalog),
                   Int128(flight.manifest.forecastNet) >= Int128(line.minimumNet) + Int128(state.orders.standing?.currentService ?? 0),
                   flight.manifest.forecastQuantity == flight.manifest.quantity else { throw issue }
         case .ready, .seekingLoad:
