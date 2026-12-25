@@ -208,14 +208,17 @@ public struct OrderEntry: Codable, Equatable, Sendable, Identifiable {
     public let reason: OrderReason?
     /// The departure or first arrival this entry records.
     public let flight: OrderFlight?
+    /// Set only on the departure and first arrival of a standing line's
+    /// empty hop, never on a paying or spot flight.
+    public let emptyLeg: EmptyLegEntry?
 
     enum CodingKeys: String, CodingKey {
-        case id, date, kind, message, credits, signal, realizedNet, usedAlternate, money, reason, flight
+        case id, date, kind, message, credits, signal, realizedNet, usedAlternate, money, reason, flight, emptyLeg
     }
 
     init(id: Int, date: GameTime, kind: Kind, message: String, credits: Int, signal: PriceWatch?,
          realizedNet: Int?, usedAlternate: Bool?, money: OrderMoney? = nil, reason: OrderReason? = nil,
-         flight: OrderFlight? = nil) {
+         flight: OrderFlight? = nil, emptyLeg: EmptyLegEntry? = nil) {
         self.id = id
         self.date = date
         self.kind = kind
@@ -227,6 +230,7 @@ public struct OrderEntry: Codable, Equatable, Sendable, Identifiable {
         self.money = money
         self.reason = reason
         self.flight = flight
+        self.emptyLeg = emptyLeg
     }
 
     /// Every beta 23 field reads as it always has. The records are
@@ -245,6 +249,7 @@ public struct OrderEntry: Codable, Equatable, Sendable, Identifiable {
         money = try c.decodeIfPresent(OrderMoney.self, forKey: .money)
         reason = (try? c.decodeIfPresent(OrderReason.self, forKey: .reason)) ?? nil
         flight = (try? c.decodeIfPresent(OrderFlight.self, forKey: .flight)) ?? nil
+        emptyLeg = try c.decodeIfPresent(EmptyLegEntry.self, forKey: .emptyLeg)
     }
 }
 
@@ -300,7 +305,7 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
     mutating func record(
         _ kind: OrderEntry.Kind, at date: GameTime, _ message: String,
         money: OrderMoney = OrderMoney(), reason: OrderReason? = nil, flight: OrderFlight? = nil,
-        signal: PriceWatch? = nil, realizedNet: Int? = nil
+        signal: PriceWatch? = nil, realizedNet: Int? = nil, emptyLeg: EmptyLegEntry? = nil
     ) {
         // Orders running from an older save start counting at this entry.
         if kind != .price && kind != .approved { openAccountIfNeeded() }
@@ -308,7 +313,7 @@ public struct CaptainOrders: Codable, Equatable, Sendable {
         let entry = OrderEntry(id: id, date: date, kind: kind, message: message,
                                credits: money.cash, signal: signal, realizedNet: realizedNet,
                                usedAlternate: kind == .departed ? active?.usedAlternate : nil,
-                               money: money.isZero ? nil : money, reason: reason, flight: flight)
+                               money: money.isZero ? nil : money, reason: reason, flight: flight, emptyLeg: emptyLeg)
         entries.insert(entry, at: 0)
         standing?.account(entry)
         if kind == .approved, let run = active {
@@ -676,7 +681,8 @@ public extension GameState {
               orders.readThrough >= 0,
               orders.entries.allSatisfy({ entry in entry.date >= .zero && entry.date <= currentTime &&
                   entry.id > 0 && entry.id < Int.max - 1_000 && entry.credits != Int.min &&
-                  (entry.money.map { $0.isValid && $0.cash == entry.credits } ?? true) }),
+                  (entry.money.map { $0.isValid && $0.cash == entry.credits } ?? true) &&
+                  (entry.emptyLeg.map { $0.isValid && (entry.kind == .departed || entry.kind == .arrived) } ?? true) }),
               orders.account?.check(orders) ?? true,
               zip(orders.entries, orders.entries.dropFirst()).allSatisfy({ $0.id > $1.id && $0.date >= $1.date }) else {
             throw CommandRejection(.invalidState, "The captain’s orders or market watches are inconsistent.")

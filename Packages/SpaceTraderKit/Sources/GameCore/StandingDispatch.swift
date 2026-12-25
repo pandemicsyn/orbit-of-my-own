@@ -195,12 +195,14 @@ extension CoreLoopCommandHandler {
         // Set when the search itself found nothing to fly: the typed cause
         // of a wait or stop, rather than its wording.
         var shortfall: StandingShortfall?
+        var found: StandingSearch?
         // Only the quote, dispatch and the run's accounting are tried here,
         // each refusal waiting or stopping as beta 23 did; the lifecycle
         // transition is outside, so a broken invariant fails the command.
         do {
             let search = try planner.standingDepartures(terms, from: state, catalog: catalog)
             shortfall = search.shortfall
+            found = search
             let quote = try planner.standingQuote(search, from: state, catalog: catalog,
                                                   flightsLeft: terms.trips - run.index, until: end)
             let repair = try trial.serviceForDeparture(terms, ship: run.ship, catalog: catalog)
@@ -221,6 +223,13 @@ extension CoreLoopCommandHandler {
             trial.orders.standing = summary
             (flight, candidate, service, spent) = (flown, quote, repair, cost)
         } catch let issue as CommandRejection {
+            // Only when the search itself found no paying load may a line
+            // with an allowance fly empty instead; see StandingRepositioning.
+            var declined = ""
+            if shortfall != nil, let search = found, terms.repositionBudget != nil {
+                guard let why = try repositionStanding(run, terms: terms, search: search, in: &state, catalog: catalog) else { return }
+                declined = " No empty hop: \(why.message)"
+            }
             let now = state.currentTime
             let start = run.waitingSince ?? now
             let cutoff = min(end, start.addingDays(terms.waitDays))
@@ -232,11 +241,11 @@ extension CoreLoopCommandHandler {
             if waits {
                 try state.orders.transitionActive { try $0.seekLoad(since: start, next: min(cutoff, now.addingDays(PassengerOffer.shiftDays))) }
                 if run.waitingSince == nil {
-                    state.orders.record(.waiting, at: now, "\(issue.message) Checking for up to \(terms.waitDays) days.", reason: why)
+                    state.orders.record(.waiting, at: now, "\(issue.message)\(declined) Checking for up to \(terms.waitDays) days.", reason: why)
                 }
                 return
             }
-            state.orders.stop(at: now, "\(issue.message) No departure charge.", reason: why)
+            state.orders.stop(at: now, "\(issue.message)\(declined) No departure charge.", reason: why)
             return
         }
         if let origin, flight.origin != origin || flight.destination != terms.nextPort(from: origin) {
@@ -275,6 +284,9 @@ extension CoreLoopCommandHandler {
         state.orders.standing?.currentService = 0
         let landed = state.currentTime
         state.orders.standing?.noteLanding(flight, run: run.index, at: landed)
+        if let hop = state.orders.standing?.repositioning?.last, hop.journey == flight.id, !hop.landed {
+            return try settleEmptyLeg(run, terms: terms, receipt: receipt, service: service, in: &state, catalog: catalog)
+        }
         var settled = state
         if flight.manifest.contract == nil && flight.manifest.passengers == nil {
             // The captain can sell later if a new shock puts the landing bid

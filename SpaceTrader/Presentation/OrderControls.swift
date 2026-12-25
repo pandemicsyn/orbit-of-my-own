@@ -66,7 +66,7 @@ struct OrderControls: View {
                             Rectangle().fill(PortPalette.seam).frame(width: 1, height: 20)
                         }
                         if let followGuide, let step = store.firstVoyage, orders.unread == 0,
-                           !state.isPaused, store.persistenceNotice == nil, !store.isReviewingOrders {
+                           !state.isPaused, !store.showsReturnNotice, !store.isReviewingOrders {
                             VoyageKey(step: step, compact: compact, action: followGuide)
                         } else {
                             Button { open(.desk) } label: {

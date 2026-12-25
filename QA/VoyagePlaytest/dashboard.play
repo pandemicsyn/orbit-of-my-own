@@ -1,0 +1,74 @@
+# The Mac menu bar dashboard (MenuBarDashboard) at its own fitting size, on the run's store:
+# docked, while a standing line runs, after waking with the game's real return notice, and
+# once the line has finished. Fresh seed-31 ownName Pipit at Ceres, day 12.
+# See README.md, "Menu bar dashboard" and "Reload, reopen and fixtures".
+size 1140x780
+waitfor #dock.jobs
+dashboard docked
+
+# The dashboard's Orders key opens this window's Orders desk.
+dashboard docked-orders orders
+snap orders-from-dashboard
+escape
+absent #orders.close
+
+# Standing orders need an empty hold: sell the starting 2 water and 1 machinery.
+press #dock.market
+press #exchange.commodity.water
+waitfor #exchange.commit
+press role=Button Sell
+waitfor label^=Sell 1 × Water
+press #exchange.commit
+press #exchange.commit
+press #exchange.commodity.machinery
+waitfor label^=Sell 1 × Machinery
+press #exchange.commit
+absent #exchange.commit
+state
+
+# A standing line through the game's own Orders desk (default terms, live forecast).
+press #orders.open
+waitfor #orders.close
+press Standing
+waitfor #standing.start
+wait 3
+snap standing-terms
+press #standing.start
+absent #orders.close
+state
+dashboard standing-approved
+
+# Running: game time moves only through `advance` (the run's clock never runs).
+advance 2
+state
+dashboard standing-running
+dashboard standing-orders orders
+snap standing-desk
+escape
+absent #orders.close
+
+# One hour away at the line's own pace (Overnight, 1 day per minute): the woken store
+# stays on screen with the game's real return notice, mid-line.
+wake 1
+state
+snap woken-running
+dashboard woken-running
+dashboard woken-running-orders orders
+snap woken-running-desk
+escape
+absent #orders.close
+
+# A day away: the line completes, and the return notice carries its receipt.
+wake 24
+state
+snap woken-finished
+dashboard woken-finished
+dashboard woken-finished-orders orders
+snap woken-finished-desk
+escape
+absent #orders.close
+
+# reopen keeps its two-load parity check; the finished line holds the clock.
+reopen 1
+state
+dashboard after-reopen

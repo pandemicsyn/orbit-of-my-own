@@ -3,13 +3,21 @@
 Click the orbit beside the clock. **Open game** brings a game window forward, restores a minimized one or opens a new one for the same captain. An unsigned captain sees **Open license office**. Time and saving begin with the signature.
 
 - Check the berth or destination, ship, balance, hold and fuel. On a [cabin flight](SHIPS_AND_STARLINERS.md#run-a-passenger-service) the heading shows the number of passengers aboard. A booking or pending order adds its deadline, progress and speed controls.
-- [**Standing orders**](ECONOMY_PLAN.md#standing-orders) show completed landings, the approved trip count and net earnings after service. Check the Orders log for the latest interruption or the next check for work.
+- [**Standing orders**](ECONOMY_PLAN.md#standing-orders) show landings against the flight limit and net earnings after service. The line below names the next port, explains a wait or tells you why the run ended. A newer price alert can take the place of a finished line.
 - **Orders** opens the game’s orders desk. An open desk holds the live quote. **Pause** also freezes time while away and through a relaunch.
 - Closing the last window leaves the orbit available. **Quit** exits the app. **Launch at login** is optional and uses macOS Login Items. Silent preview builds disable registration.
 
 The SwiftUI dashboard lives in a transient AppKit popover. It shares the main game’s store and never takes audio focus. When neither view is active, the store checkpoints once and stops ticking. The next visit accounts for elapsed time, including Mac sleep. At a berth with no orders, one real day is one game day. Travel and ordinary orders run at one game day per second while away. Standing orders retain their chosen pace. Overnight takes a minute per game day, Long run takes five. A 352-day crossing at Long run shows **29h 20m** on the running countdown. The [usual offline limits](Packages/SpaceTraderKit/Sources/GamePersistence/OfflineReconciler.swift) apply. Dock time is capped at 365 game days. A booked trip stops at arrival. Finished orders pause for a decision. An [interrupted route](ORBIT_CAMPAIGNS.md#orders-during-a-disruption) returns to dock pace, so deadlines and markets keep moving until the captain pauses.
 
 Open [**Captains**](CAPTAIN_SAVES.md) in the game with **⌥⌘K**, even if the main window is closed. Switching changes the captain shown in the dashboard and every game window. Inactive captains catch up when reopened unless paused.
+
+## Coming back to a line
+
+**While away** counts the work done during your absence. Its clock shows the game time that actually passed. If the captain reached a savings target an hour after you closed the window and paused there, the report ends at that landing.
+
+Read **Cash** for the change in your wallet. An outbound ship may already have bought fuel and cargo. **Net** counts settled flights and deducts service. A trip carrying both freight and passengers earns both payments and adds one landing.
+
+Choose **Orders** to inspect the whole run, including what happened before you left. The log keeps the totals when older receipts scroll off. Closing the report leaves the orders alone. If a save warning appears, read it first. The standing report waits behind it.
 
 ## Mac updates
 

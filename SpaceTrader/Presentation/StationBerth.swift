@@ -57,7 +57,7 @@ struct StationBerth: View {
                             .allowsHitTesting(false)
                     }
                 }
-                if feedback == nil && dock.store.persistenceNotice == nil {
+                if feedback == nil && !dock.store.showsReturnNotice {
                     location.padding(.top, layout.expanded ? 44 : 0)
                 } else if layout.roomForCaptain {
                     HStack {

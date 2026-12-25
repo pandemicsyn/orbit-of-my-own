@@ -13,16 +13,22 @@ struct ReturnReport {
     let expansion: String?
     let yards: String?
 
-    func notice(since saved: GameState, seconds: Int64, capped: Bool) -> StorePersistenceNotice? {
+    /// `standingReported`: a ``StandingWake`` already tells what the
+    /// standing line did, how long the captain was away and where the line
+    /// stands. The note then carries only the other news, and none at all
+    /// when there is nothing else.
+    func notice(since saved: GameState, seconds: Int64, capped: Bool, standingReported: Bool = false) -> StorePersistenceNotice? {
         guard seconds > 0,
               report.warrantsSummary || saved.isTravelling || saved.orders.active != nil ||
               report.contains(.boardRefreshed) || yards != nil || expansion != nil ||
               seconds >= CoreLoopCommandHandler.gameDaySeconds else { return nil }
-        return .offlineProgress(gameSeconds: seconds, wasCapped: capped, recap: offlineRecap(since: saved))
+        let recap = offlineRecap(since: saved, standingReported: standingReported)
+        if standingReported && recap == nil { return nil }
+        return .offlineProgress(gameSeconds: seconds, wasCapped: capped, recap: recap)
     }
 
     /// Describe changes at reconciliation, before the next dock tick or sale.
-    private func offlineRecap(since saved: GameState) -> String? {
+    private func offlineRecap(since saved: GameState, standingReported: Bool) -> String? {
         let award = state.supplyDecisions.first { !saved.supplyDecisions.contains($0) }.map { entry in
             (entry.route.map { $0.name + " won the contract." } ?? "A supplier decision is waiting.") + " See Wire → Awards."
         }
@@ -51,6 +57,10 @@ struct ReturnReport {
         let construction = projects.first { brief in
             brief.hasNewReport(since: saved)
         }?.announcement
+        if standingReported {
+            let rest = [qualifications, update, award, expansion, construction, yards, notice].compactMap { $0 }
+            return rest.isEmpty ? nil : rest.joined(separator: " ")
+        }
         if saved.orders.active != nil {
             let cash = state.player.credits - saved.player.credits
             let change = cash == 0 ? nil : "Cash \(cash > 0 ? "+" : "")\(cash.formatted()) cr."

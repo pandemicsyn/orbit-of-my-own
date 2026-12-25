@@ -1,6 +1,18 @@
-# Test the next leg
+# Look one stop ahead
 
-A developer-only comparison for [beta 24 #4](ROADMAP.md#beta-24--trading-systems-and-the-ships-console). It shows the departure a standing line would take now. It then compares a few other departures by the work each would leave at the next port. Live orders, the app, saves and MCP never call it. A line still flies the first result of `standingDepartures`.
+In [beta 25](ROADMAP.md#beta-25--smarter-idle-trading), a captain can ask a standing line to consider what comes after its next delivery. Leave this option off to keep comparing today's departures alone. Existing orders continue that way.
+
+Imagine that the best job out of Ceres pays more than the second choice. The second one leaves the ship near a good buyer. Would the extra trade justify taking less now? The planner compares up to four distinct choices. Multiple burns of the same load take one place. A job alone and the same job with passengers can take two places if the captain allows both.
+
+Only the first flight is booked. At each landing the captain checks the real market and the remaining instructions again. An attractive return can disappear. The line still observes the spending cap, both reserves and the minimum profit for each paid departure. A fixed route still visits the next named port.
+
+## How the game chooses
+
+1. Rank today's eligible departures. If one flight remains or there is only one distinct choice, use the ordinary pick.
+2. Project the first landing for each candidate. On the [conservative board](#what-it-compares), estimate one possible onward load. Count service once at each stop that needs it. No further search follows that load.
+3. Apply the captain's priority to the combined profit and time. If the ordinary pick has onward work, a rival with no continuation cannot displace it. A projected second arrival beyond the authorization earns no credit in the comparison. Keep the ordinary pick on a tie, when its first landing reaches the cash target, or if its projection fails.
+
+The game uses `GameTransferPlanner.standingChoice` for the departure. The preview's `weighing` explains what it compared, the alternative and any fallback. The [developer survey](#run-it) uses the same projections but flies the ordinary line, so its samples stay comparable with beta 24.
 
 ## Run it
 
@@ -71,6 +83,6 @@ In that last run, the line's own pick was best by two-leg net in 225 of 432 samp
 - The conservative board is a lower bound on season pay under the catalog's current rules, not on everything else. Projected markets can still differ from the real dock.
 - Two legs only, with no waits before leg one (a line leaves now) or permitted waits searched at leg two. Leg two is the line's own pick, not the best combination.
 - The report flies the standard mixed line from Ceres, either open or fixed with `--line`. It cannot choose `freight` or `passengers` work. `StandingLookaheadTests` covers missing second legs, service on both legs and fixed lines. A test shocks the buyer after the line buys. It shows that the refused spot sale keeps the cargo aboard and stops the line, with the same net and cash as the live order on a line without service. The test calls the landing rule directly, not through a whole comparison. The other two stops (cargo left aboard, settlement below the net floor) have no forcing test.
-- Nothing here changes live ranking, strategy, authority or saves. Using it for routing is part of the beta 25 strategy pass.
+- The survey measures opportunities at each stop along a fixed baseline. To see whether they paid off over a whole run, [replay the same opening](REPLAY.md#one-lap-with-the-pipit) twice, adding `"weighsNextLeg": true` to one set of standing terms. Compare the time flown, landings, net and reason for stopping.
 
 Tests: `swift test --package-path Packages/SpaceTraderKit --filter "StandingLookaheadTests|LookaheadSurveyTests"`. The report tests cover the `spot` refusal, the exact header terms and the measured line. They check that each sampled stop is the line's own reconciled landing, and that a landing which keeps its cargo ends the measurement.

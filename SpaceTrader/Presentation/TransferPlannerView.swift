@@ -380,9 +380,7 @@ struct TransferPlannerView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    if let notice = store.persistenceNotice {
-                        PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
-                    }
+                    if store.showsReturnNotice { ReturnNotices(store: store) }
                     destinationsStrip
                     if preview == nil, let review {
                         VoyagePlanPanel(store: store, review: review, compact: compact)

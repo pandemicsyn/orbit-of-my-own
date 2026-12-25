@@ -59,11 +59,15 @@ public struct StandingOrders: Codable, Equatable, Sendable {
     /// A snapshot of the authorized credit threshold. Later changes to the
     /// captain's target or the price list cannot rewrite a running mandate.
     public var stopAtCash: Int?
+    /// Credits the whole run may spend flying empty to the next port of a
+    /// fixed line when no paying load qualifies: see `StandingRepositioning`.
+    /// Nil, the default, never flies empty. Absent from saves while nil.
+    public var repositionBudget: Int?
 
     public init(home: StationID, otherPort: StationID? = nil, circuitStops: [StationID]? = nil, work: Work = .freight,
                 priority: TradePriority = .balanced, pace: Pace = .overnight, trips: Int = 12,
                 maximumSpend: Int, cashReserve: Int, fuelReserve: Int = 0, minimumNet: Int = 1,
-                waitDays: Int = 30, service: Bool = false, combinesLoads: Bool = false) {
+                waitDays: Int = 30, service: Bool = false, combinesLoads: Bool = false, repositionBudget: Int? = nil) {
         self.home = home
         self.otherPort = otherPort
         self.circuitStops = circuitStops
@@ -78,6 +82,7 @@ public struct StandingOrders: Codable, Equatable, Sendable {
         self.waitDays = waitDays
         self.service = service
         self.combinesLoads = combinesLoads
+        self.repositionBudget = repositionBudget
     }
 
     /// Whether a departure is work these terms approve: one kind of work,
@@ -175,6 +180,11 @@ public struct StandingOrders: Codable, Equatable, Sendable {
         guard !combinesLoads || work == .mixed else {
             throw CommandRejection(.invalidState, "Combined freight and passengers need mixed work.")
         }
+        if let repositionBudget {
+            guard repositionBudget > 0, routePorts != nil, trips >= 2 else {
+                throw CommandRejection(.invalidState, "An empty-leg allowance needs a positive budget on a fixed line or circuit of at least two flights.")
+            }
+        }
     }
 }
 
@@ -195,6 +205,9 @@ public struct StandingReport: Codable, Equatable, Sendable {
     /// The work flown and the last miss, counted by kind. Nil for a line
     /// approved before this record and ended without a landing or miss since.
     public internal(set) var activity: StandingActivity?
+    /// The line's empty hops and what they charged its allowance. Nil
+    /// until the first one; absent from saves while nil.
+    public internal(set) var repositioning: StandingRepositioning?
 
     mutating func account(_ entry: OrderEntry) {
         guard end == nil else { return }
@@ -216,7 +229,8 @@ public struct StandingReport: Codable, Equatable, Sendable {
         guard started >= .zero, started <= state.currentTime, (0...terms.trips).contains(arrived),
               (0...terms.trips).contains(waits), serviceCost >= 0, terms.service || serviceCost == 0,
               (0...max(0, serviceCost)).contains(currentService), currentService <= terms.maximumSpend,
-              net != Int.min, cashChange != Int.min, checkActivity(in: state) else { throw issue }
+              net != Int.min, cashChange != Int.min, checkActivity(in: state),
+              checkRepositioning(in: state) else { throw issue }
         if let end {
             guard end.date >= started, end.date <= state.currentTime, end.id > 0,
                   end.id <= (state.orders.latest?.id ?? 0), end.kind == .stopped || end.kind == .cancelled ||
@@ -262,8 +276,10 @@ extension OrderRun {
                   flight.departedAt >= issued, flight.departedAt <= state.currentTime,
                   state.currentTime < flight.arrivesAt, flight.arrivesAt <= end,
                   line.destinations(from: origin)?.contains(flight.destination) ?? true,
-                  flight.projectedArrivalFuel >= line.fuelReserve, line.accepts(flight.manifest, in: catalog),
-                  Int128(flight.manifest.forecastNet) >= Int128(line.minimumNet) + Int128(state.orders.standing?.currentService ?? 0),
+                  flight.projectedArrivalFuel >= line.fuelReserve,
+                  // The recorded empty hop, or an approved paying load.
+                  state.orders.standing?.fliesEmpty(flight, run: index) == true || (line.accepts(flight.manifest, in: catalog) &&
+                    Int128(flight.manifest.forecastNet) >= Int128(line.minimumNet) + Int128(state.orders.standing?.currentService ?? 0)),
                   flight.manifest.forecastQuantity == flight.manifest.quantity else { throw issue }
         case .ready, .seekingLoad:
             guard !state.isTravelling else { throw issue }

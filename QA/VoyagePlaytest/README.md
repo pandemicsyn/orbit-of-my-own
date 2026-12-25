@@ -45,7 +45,8 @@ printf 'state\nreload\nreopen 1\nsnap landed\n' > "$qa/landed.play"
   --out "$qa/pt/cand-landed" "$qa/landed.play"
 
 # The other bundled scripts run the same way against "$qa/main" or "$qa/cand":
-#   menu.play, viewport4k.play, controls.play, windows.play, captains.play, scroll.play
+#   menu.play, viewport4k.play, controls.play, windows.play, captains.play, scroll.play,
+#   dashboard.play (menu bar dashboard and `wake`)
 ```
 
 Use the harness from the newest copy (here `$qa/main`) for every run, also against an older
@@ -179,6 +180,19 @@ failing step stops the run and adds a `failure-stepN` snapshot.
   runs over the gap. Its result and notice are logged. A second store then loads that save
   with the clock held and must match. This is the real offline-progress path, compressed: no
   real time passes.
+- `wake HOURS` (1–8760) is `reopen HOURS` that keeps what you would see on return. The catch-up
+  store is launched as in `reopen` (the game's own speed, `OfflineReconciler` over the gap), but
+  with its uptime frozen, as in library mode, so its own-speed clock never moves game time. A
+  second store then loads that save with the clock held and must match it, as in `reopen`; that
+  second store is retired and the catch-up store, with its own `persistenceNotice` (for example
+  "While away · 60 game days. Run 4/12 · …"), is shown in every window. The notice is the
+  game's own, from that restore: nothing is copied, set or faked. `wake` is refused in library
+  mode. The shown store keeps the game's own rate (not 0), so countdowns read in wall time ("53m
+  24s left"), and its presentation clock (the top bar's time, transit countdowns, the orbit map)
+  runs ahead in real time while a flight or line is accelerated: the game reads that from the
+  system uptime, which cannot be injected. So game-window images after `wake` are not
+  reproducible run to run; dashboard images, game state, the save and `state.json` are.
+  `reload` or `reopen` after `wake` goes back to a held store.
 - `fixture NAME` saves, then copies the save file **byte for byte** to `--out/fixture-NAME/`:
   `save.json`, `drafts.json` (the run's voyage draft record, when the build has one) and a
   `FIXTURE` manifest (marker, sha256 and byte counts, schema, seed, name, callsign, game day,
@@ -288,7 +302,9 @@ One action per line. Blank lines and lines starting with `#` are ignored.
 | `advance DAYS` / `advance arrival` | **Not a UI action.** Advances game time through `GameStore`, by whole days or exactly to the booked arrival (stands in for waiting out a flight) |
 | `reload` | Save, retire the store, load a new one from the save file; must be unchanged (above) |
 | `reopen HOURS` | `reload` after HOURS of wall time away (offline catch-up), 1–8760 |
+| `wake HOURS` | `reopen`, but the catch-up store itself stays on screen with the game's real return notice ([below](#reload-reopen-and-fixtures)), 1–8760 |
 | `fixture NAME` | Export the save (and drafts) to `--out/fixture-NAME` for `--fixture` (letters, digits, `-`) |
+| `dashboard NAME [orders]` | Snapshot the game's real `MenuBarDashboard` on the run's store at its own fitting size (`NN-dashboard-NAME.png`, `.controls.txt`, `.state.json`); with `orders`, press its Orders key once and open the current window's Orders desk. [Menu bar dashboard](#menu-bar-dashboard) |
 
 `QUERY` forms: `#identifier`, `#identifier-prefix*`, `label=Exact`, `label^=Prefix`,
 `role=Button text`, or plain text (identifier, then exact label, then case-insensitive
@@ -391,6 +407,66 @@ again with a fresh view tree, so its navigation starts over. Observed on 1a5f53f
 | `axpress #probe.switch == 0` while 0 | refused before pressing |
 | `axpress #probe.stepper` | one press, reported false, no change: fails, no click |
 | `increment #probe.stepper == 9 units` | fails: reads 6 units |
+
+## Menu bar dashboard
+
+`dashboard NAME` shows the game's own `MenuBarDashboard` (the Mac menu bar panel), built with
+its usual initializer on the run's current store (in library mode, the library's), in a
+borderless off-screen window of its own at the view's fitting size, as `GameCompanion` sizes
+its popover. The run checks that the content and the image are exactly that size (356 points
+wide; the height follows the content) and writes `NN-dashboard-NAME.png` (2x on Retina),
+`.controls.txt` and `.state.json` like `snap`, then orders the window out and drops its view.
+The panel reports itself key while it is up, as the companion makes its popover key, so its
+controls draw active; the driver windows' key state does not change. `variant` applies to it
+too. The harness creates no status item, popover or `GameCompanion` (the test host app's own
+launch still puts its status item in the menu bar; see [Known limitations](#known-limitations)). Its `MacUpdates` gets no version and
+the run's own defaults suite and is never started, so there is no updater and no update row. The
+driver's windows, the selected window and their key state are not touched.
+
+`dashboard NAME orders` then makes exactly one accessibility press on the dashboard's
+`#menu.orders` key, never a click. Its action asks the harness to show the game with Orders,
+which the harness delivers as `GameCompanion` would to a game window: it closes the dashboard,
+then runs `press #orders.open` and `waitfor #orders.close` in the current driver window (or
+notes that its desk is already open). Unlike the companion, it does not first close a Sound or
+Captains panel in that window, so with one open the press fails as covered. The step fails if the dashboard asks for anything else
+(Open game, an update review), or for nothing. No other dashboard control (Pause, Open game,
+Launch at login, Quit) is ever pressed; in the `SILENT_PREVIEW` build the login switch is
+disabled, and only `SMAppService.mainApp.status` is read for the test host.
+
+`dashboard.play` (55 steps) sells the starting cargo, starts a standing line through the desk's
+Standing page (default terms: 12 flights, Overnight), and shows the dashboard docked, running,
+after `wake 1` and `wake 24`, and after `reopen 1`. One command, from a fresh archive of the
+branch that carries this harness. The `dashboard` and `wake` steps compile against any `--repo`
+from 922346c on (the initializers they use are unchanged since); `dashboard.play` itself expects
+this revision's Market and Standing page identifiers:
+
+```sh
+qa="$(mktemp -d -t orbit-qa)"
+mkdir "$qa/cand" && git -C "$repo" archive origin/orbit25/companion-check | tar -x -C "$qa/cand"
+PLAYTEST_INSTANCE=qa25bar PLAYTEST_JOBS=2 "$qa/cand/QA/VoyagePlaytest/run.sh" --repo "$qa/cand" \
+  --out "$qa/pt/dashboard" "$qa/cand/QA/VoyagePlaytest/dashboard.play"
+# $qa/pt/dashboard/NN-dashboard-*.png and .controls.txt are the dashboard; NN-woken-*.png
+# the game window with the return notice. A warm build takes about a minute.
+```
+
+Observed on 42ee72c with this harness:
+
+| Step | Observed |
+| --- | --- |
+| `dashboard docked` | 356x419 pt, 712x838 px: Docked, Real time, Day 12, Ceres; Mika Reyes; 2,000 cr; Orders "Plan a route or set a price alert"; `#menu.pause`, `#menu.open`, `#menu.quit`, `#menu.login` (disabled) |
+| `dashboard docked-orders orders` | press returned true; `#orders.open` pressed in window 1, desk open, reviewing orders |
+| `press #standing.start` | in flight Ceres → Vesta, job Gauge House, orders active |
+| `dashboard standing-running` (day 14) | 356x503 pt: In flight, Ceres → Vesta, ETA day 30, 11%, speed picker; Orders · 2 unread, "Standing · 0/12 landed · 0 cr" |
+| `wake 1` | +60 game days: "While away · 60 game days. Run 4/12 · 6 × Bearing Sets to Titan Stillwater. … 3 landings while away · Freight 4,092 cr · Spent 1,742 cr · +2,458 cr net after service. Cash +2,350 cr. …" on the transit screen |
+| `dashboard woken-running` | Vesta → Titan, "53m 24s left", 14%; "Standing · 3/12 landed · +2,458 cr"; its Orders key opens the desk |
+| `wake 24` | +456.15 game days: "Run 12/12 · Titan Stillwater. Standing orders complete. Net 1600 cr. 9 landings while away · … +16,416 cr net after service. Cash +17,607 cr." on the dock; paused |
+| `dashboard woken-finished` | 356x435 pt: Docked, Paused, Day 530, Titan Stillwater; 22,279 cr; Orders · 17 unread with the completion line; Resume |
+| `reopen 1` | +0.00 game days, no notice (the finished line pauses the clock); parity holds |
+
+A single `wake 12` instead of `wake 1` + `wake 24` lands on the same day 530.15 and 22,279 cr.
+`baseline.play`, `reload.play`, `windows.play` and `captains.play` pass unchanged with this
+harness. In library mode with two windows, `dashboard … orders` from window 2 opens window 2's
+desk and leaves window 1's closed.
 
 ## Two windows
 
@@ -578,6 +654,19 @@ from `git log -p -- QA/VoyagePlaytest/baseline.play` (the version before 81405d3
 
 ## Known limitations
 
+- `dashboard` is the dashboard's SwiftUI view in a plain window: the popover's arrow, chrome and
+  transient behaviour, the status item, `GameCompanion`'s clock hand-off (`startClock` on show,
+  `enterBackground` on close and on sleep, `wake` on wake) and its routing (preferring a window
+  that already reviews orders, `NSApp.activate`, `openWindow` when none is open) are not
+  exercised. The Orders request goes to the current driver window's own Orders key. The dashboard
+  is built per step, so it never stays open while other steps run. Its Hold and Fuel meters
+  ignore their children and have no role, so they are in the PNG but not in `.controls.txt`. If
+  `MenuBarDashboard(currentStore:updates:reviewUpdate:showGame:)` or
+  `MacUpdates(currentStore:version:defaults:)` changes, the harness stops compiling.
+- `wake` is not a Mac sleep: no `NSWorkspace` sleep or wake notification is posted and
+  `GameCompanion.suspend`/`wake` do not run. It is the relaunch-after-time-away path with the
+  first store kept, as described above.
+
 - SpriteKit/Metal views (dock scenery, orbit map, flight deck) render black in `cacheDisplay`
   snapshots. Their accessibility element (`Group "SKView"`) is still listed.
 - The tree depends on SwiftUI's private-but-stable behaviour of answering NSAccessibility
@@ -603,8 +692,8 @@ from `git log -p -- QA/VoyagePlaytest/baseline.play` (the version before 81405d3
   so `menu(_:willHighlightItem:)` hover effects are not exercised.
 - Two windows at most. Window 2 starts at 1140x780 and is not a window the game opened itself
   (no `openWindow`, no scene restoration). Window focus is simulated in-process, as above.
-- Library mode leaves out `GameCompanion`, so the menu bar dashboard and its "Captains…"
-  command are not exercised. Its uptime is frozen: a real library advances game time with real
+- Library mode leaves out `GameCompanion`, so its status item, popover and "Captains…"
+  command are not exercised (`dashboard` shows the dashboard view itself, in every mode). Its uptime is frozen: a real library advances game time with real
   time. Its careers have random seeds, so they cannot be exported as fixtures.
 - `press` treats a control that disappears within 1 s of a false press as pressed: no visible
   element with its role, identifier and label is left in the window or its sheet. A control
