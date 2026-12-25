@@ -22,7 +22,10 @@ extension CoreLoopCommandHandler {
             }
             state.orders.standing = StandingReport(terms: terms, ship: ship, started: state.currentTime)
             let stop = terms.stopAtCash.map { " Pause at \($0) cr." } ?? ""
-            message = "Standing orders · Up to \(terms.trips) flights. Spend ≤ \(terms.maximumSpend) cr per stop. Keep \(terms.cashReserve) cr." + stop
+            let circuit = terms.circuitStops == nil ? "" : " Circuit " + ((terms.routePorts ?? []) + [terms.home]).map {
+                catalog.stations[$0]?.displayName ?? $0.rawValue
+            }.joined(separator: " → ") + "."
+            message = "Standing orders · Up to \(terms.trips) flights. Spend ≤ \(terms.maximumSpend) cr per stop. Keep \(terms.cashReserve) cr." + circuit + stop
         case .purchase(let order):
             let vessel = try state.dockedShip(ship, at: order.station)
             guard let size = catalog.commodities[order.buy.item]?.cargoUnitsPerItem,

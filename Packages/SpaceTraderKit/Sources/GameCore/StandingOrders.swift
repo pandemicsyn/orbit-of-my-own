@@ -1,7 +1,9 @@
 import Foundation
 
 /// A bounded mandate for one captain aboard one ship. A two-port line must
-/// alternate. Open routing may choose any port, but never a story decision.
+/// alternate. A circuit flies its ports in the declared order and wraps back
+/// home, never skipping one. Open routing may choose any port, but never a
+/// story decision.
 public struct StandingOrders: Codable, Equatable, Sendable {
     public enum Work: String, Codable, CaseIterable, Sendable {
         case freight, market, passengers, mixed
@@ -29,8 +31,15 @@ public struct StandingOrders: Codable, Equatable, Sendable {
 
     public static let tripLimit = 365
     public static let waitLimit = 180
-    public let home: StationID
+    public static let circuitStopLimits = 2...5
+    /// The port of the first departure. Settable only by `starting(at:)`,
+    /// which rotates a fixed route or rebases open routing as a whole.
+    public internal(set) var home: StationID
     public var otherPort: StationID?
+    /// A circuit's ordered stops after `home`, 2–5 distinct ports, flown in
+    /// this order and then back home. Nil unless the line is a circuit;
+    /// never set together with `otherPort`. Absent from saves of other lines.
+    public var circuitStops: [StationID]?
     public var work: Work
     public var priority: TradePriority
     public var pace: Pace
@@ -48,12 +57,13 @@ public struct StandingOrders: Codable, Equatable, Sendable {
     /// captain's target or the price list cannot rewrite a running mandate.
     public var stopAtCash: Int?
 
-    public init(home: StationID, otherPort: StationID? = nil, work: Work = .freight,
+    public init(home: StationID, otherPort: StationID? = nil, circuitStops: [StationID]? = nil, work: Work = .freight,
                 priority: TradePriority = .balanced, pace: Pace = .overnight, trips: Int = 12,
                 maximumSpend: Int, cashReserve: Int, fuelReserve: Int = 0, minimumNet: Int = 1,
                 waitDays: Int = 30, service: Bool = false, combinesLoads: Bool = false) {
         self.home = home
         self.otherPort = otherPort
+        self.circuitStops = circuitStops
         self.work = work
         self.priority = priority
         self.pace = pace
@@ -87,11 +97,70 @@ public struct StandingOrders: Codable, Equatable, Sendable {
             manifest.forecastSales.allSatisfy { $0.kind == .contract }
     }
 
+    /// Every port of a fixed line in flying order, `home` first: both ports
+    /// of a two-port line, or a circuit's home and stops. Nil for open routing.
+    public var routePorts: [StationID]? {
+        if let circuitStops { return [home] + circuitStops }
+        return otherPort.map { [home, $0] }
+    }
+
+    /// The port a fixed line flies to from `port`, wrapping back to `home`.
+    /// Nil for open routing or a port off the route.
+    public func nextPort(from port: StationID) -> StationID? {
+        guard let route = routePorts, let index = route.firstIndex(of: port) else { return nil }
+        return route[(index + 1) % route.count]
+    }
+
+    /// The port the flight numbered `index` (from 0) leaves. Nil for open
+    /// routing after its first departure from `home`.
+    func origin(ofRun index: Int) -> StationID? {
+        guard let route = routePorts else { return index == 0 ? home : nil }
+        return route[index % route.count]
+    }
+
+    /// These exact terms, set to leave `port` first: a fixed route rotated
+    /// to begin there, in the same order, or open routing rebased there.
+    /// Nil when `port` is not on a fixed route.
+    public func starting(at port: StationID) -> StandingOrders? {
+        var copy = self
+        guard let route = routePorts else {
+            copy.home = port
+            return copy
+        }
+        guard let index = route.firstIndex(of: port) else { return nil }
+        let rotated = Array(route[index...] + route[..<index])
+        copy.home = rotated[0]
+        if circuitStops != nil {
+            copy.circuitStops = Array(rotated.dropFirst())
+        } else {
+            copy.otherPort = rotated[1]
+        }
+        return copy
+    }
+
+    /// Where the line may fly from `port`. A fixed line names exactly one
+    /// port; a circuit off its route names none, so it can never open up.
     func destinations(from port: StationID) -> [StationID]? {
-        otherPort.map { [port == home ? $0 : home] }
+        if circuitStops != nil { return nextPort(from: port).map { [$0] } ?? [] }
+        return otherPort.map { [port == home ? $0 : home] }
+    }
+
+    /// A preview or comparison counts from the first flight, which leaves
+    /// a circuit's `home`. Elsewhere on the route, rotate it with `starting(at:)`.
+    func checkCircuitStart(at port: StationID?) throws {
+        guard circuitStops == nil || port == home else {
+            throw CommandRejection(.wrongStation, "A circuit starts at its first port. Rotate it to start here.")
+        }
     }
 
     func validate(in catalog: GameCatalog) throws {
+        if let circuitStops {
+            let ports = [home] + circuitStops
+            guard otherPort == nil, Self.circuitStopLimits.contains(circuitStops.count),
+                  Set(ports).count == ports.count, ports.allSatisfy({ catalog.stations[$0] != nil }) else {
+                throw CommandRejection(.unavailableRoute, "Choose a circuit of three to six different ports.")
+            }
+        }
         guard catalog.stations[home] != nil, otherPort != home,
               otherPort.map({ catalog.stations[$0] != nil }) ?? true else {
             throw CommandRejection(.unavailableRoute, "Choose two different ports or allow open routing.")
@@ -173,9 +242,11 @@ extension OrderRun {
         if !approving {
             guard let progress = state.orders.standing, progress.end == nil, progress.terms == line else { throw issue }
         }
-        let expected = index.isMultiple(of: 2) ? line.home : line.otherPort
+        // A fixed line's run index names the port it leaves; open routing
+        // names only its first.
+        let expected = line.origin(ofRun: index)
         let origin = state.activeJourney?.origin ?? state.player.currentStation
-        guard let origin, (index > 0 && line.otherPort == nil) || origin == expected else { throw issue }
+        guard let origin, expected == nil || origin == expected else { throw issue }
         // `checkPhase` admits only ready, seeking a load, or flying as scheduled.
         switch phase {
         case .flying(let journey, _):

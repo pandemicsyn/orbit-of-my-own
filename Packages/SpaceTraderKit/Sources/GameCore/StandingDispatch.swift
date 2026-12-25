@@ -32,7 +32,7 @@ public struct StandingSearch: Sendable {
     private let propellantPrice: Int
     /// The boarded hull after any service, as the decision checked it.
     private let ship: ShipState
-    /// A two-port line's next port; nil for open routing.
+    /// A fixed line's next port; nil for open routing.
     private let destination: StationID?
     private let destinationName: String?
 
@@ -120,8 +120,9 @@ public extension GameTransferPlanner {
         guard ship.lots.isEmpty else {
             throw CommandRejection(.cargoFull, "Clear your hold first. Existing cargo is never sold automatically.")
         }
-        guard line.otherPort == nil || port == line.home || port == line.otherPort else {
-            throw CommandRejection(.wrongStation, "Start at one of the two approved ports.")
+        guard line.routePorts?.contains(port) ?? true else {
+            throw CommandRejection(.wrongStation, line.circuitStops == nil
+                ? "Start at one of the two approved ports." : "This port is not on the circuit.")
         }
         guard line.fuelReserve < ship.fuelCapacity else {
             throw CommandRejection(.insufficientFuel, "Reduce the arrival reserve to leave room for a burn.")
@@ -141,6 +142,13 @@ public extension GameTransferPlanner {
         let desk = FreightDesk(state: sample, catalog: catalog, planner: self, windows: false, destinations: destinations)
         let decision = desk.decide(.standing(line), criteria: .standing(line, budget: budget, service: service),
                                    priority: line.priority, ledger: state.ledger)
+        // A circuit never skips or reorders a stop: every departure it may
+        // take goes to the next port in its declared order. A running line
+        // that met any other stops at once with this reason, flying nowhere.
+        if line.circuitStops != nil, let next = line.nextPort(from: port),
+           decision.ranked.contains(where: { $0.destination != next }) {
+            throw CommandRejection(.invalidState, "A circuit departure must fly to its next stop.")
+        }
         return StandingSearch(line: line, serviceCost: service, budget: budget, decision: decision,
                               propellantPrice: station.services.propellantUnitPrice,
                               ship: sample.player.boardedShip ?? ship,
@@ -174,6 +182,12 @@ extension CoreLoopCommandHandler {
             break
         case .holdingDeparture, .holdingSale, .review:
             throw CommandRejection(.invalidState, "Standing orders cannot run from this phase.")
+        }
+        // A circuit leaves the port its run index names, or the state is
+        // inconsistent: fail the command rather than wait, stop or skip.
+        let origin = terms.circuitStops == nil ? nil : terms.origin(ofRun: run.index)
+        if let origin, state.isTravelling || state.player.currentStation != origin {
+            throw CommandRejection(.invalidState, "The circuit is not docked at its next stop.")
         }
         let end = run.issued.addingDays(TradeInstruction.maximumRouteDays)
         var trial = state
@@ -219,6 +233,9 @@ extension CoreLoopCommandHandler {
             }
             state.orders.stop(at: now, "\(issue.message) No departure charge.", reason: why)
             return
+        }
+        if let origin, flight.origin != origin || flight.destination != terms.nextPort(from: origin) {
+            throw CommandRejection(.invalidState, "A circuit departure must fly to its next stop.")
         }
         try trial.orders.transitionActive { try $0.depart(on: flight.id) }
         let destination = catalog.stations[flight.destination]?.displayName ?? flight.destination.rawValue
@@ -306,10 +323,12 @@ public extension GameTransferPlanner {
         if let goal = line.stopAtCash, state.player.credits >= goal {
             throw CommandRejection(.invalidQuantity, "Already at the cash target. Clear it to keep trading.")
         }
+        try line.checkCircuitStart(at: state.player.currentStation)
         let first = try nextStandingLoad(line, from: state, catalog: catalog)
-        // A fixed line flies back after its first landing. One flight, or
+        // A fixed line flies on after its first landing: back for a
+        // two-port line, to the next stop for a circuit. One flight, or
         // open routing, ends or chooses its next port there instead.
-        let returns = line.otherPort != nil && line.trips > 1
+        let returns = line.routePorts != nil && line.trips > 1
         let ends: StandingNext = line.trips > 1 ? .openRouting : .singleFlight
         guard returns || line.stopAtCash != nil else { return StandingPreview(first: first, next: ends) }
         let arrival: GameState
