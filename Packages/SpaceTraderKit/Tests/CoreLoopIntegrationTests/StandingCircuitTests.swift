@@ -300,7 +300,8 @@ struct StandingCircuitTests {
 }
 
 /// What beta 24's `OrderRun` decoder requires before anything else: a
-/// saved `instruction`.
+/// saved `instruction`, read with `c.decode(TradeInstruction.self,
+/// forKey: .instruction)` in 4a9b7bb's OrderLifecycle.swift.
 private struct Beta24RunShape: Decodable {
     let ship: ShipID
     let issued: GameTime

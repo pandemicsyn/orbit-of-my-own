@@ -390,7 +390,8 @@ extension OrderPhase {
     }
 }
 
-/// Saved in the beta 23 shape, so either build reads the other's saves.
+/// Saved in the beta 23 shape, so either build reads the other's saves,
+/// except a running circuit, which older builds refuse (below).
 /// Decoding maps the fields onto exactly one phase and refuses
 /// combinations no transition produces, rather than repairing them.
 ///
