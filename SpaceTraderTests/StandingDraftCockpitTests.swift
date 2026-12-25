@@ -256,6 +256,38 @@ struct StandingDraftCockpitTests {
         #expect(opening.terms.otherPort == nil && opening.terms.circuitStops == nil)
         #expect(StandingPermission.labels(opening.terms).isEmpty)
         #expect(StandingDraftOrigin.fresh.note(ship: "Pipit", port: ceres, catalog: store.catalog) == nil)
+        #expect(StandingDraftOrigin.fresh.badge(edited: true) == StandingDraftOrigin.fresh.badge)
+        // Reopened or loaded terms stop vouching for themselves once edited.
+        #expect(StandingDraftOrigin.previous.badge(edited: true).hasSuffix("· edited"))
+        #expect(StandingDraftOrigin.loaded(name: "Run").badge(edited: true).hasSuffix("· edited"))
+        #expect(!StandingDraftOrigin.previous.badge(edited: false).contains("edited"))
+    }
+
+    /// Escape held through a plate's cancel never repeats into leaving the
+    /// page: a repeat only finishes a press this view already took.
+    @Test func aHeldEscapeActsOnceAndNeverFromARepeat() {
+        let window = NSWindow(contentRect: CGRect(x: -8000, y: -8000, width: 200, height: 200),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let view = StandingEscapeView()
+        window.contentView = view
+        var left = 0
+        view.action = { left += 1 }
+        view.active = true
+        func press(up: Bool = false, repeated: Bool = false, code: UInt16 = 53) -> Bool {
+            view.claims(.init(code: code, up: up, repeated: repeated, modifiers: [], window: window.windowNumber))
+        }
+        // A press that started under a plate arrives here only as repeats.
+        #expect(!press(repeated: true) && left == 0, "A repeat never starts a claim")
+        #expect(!press(up: true) && left == 0)
+        // A fresh press acts once; its repeats and release are swallowed.
+        #expect(press() && left == 1)
+        #expect(press(repeated: true) && press(repeated: true) && left == 1)
+        #expect(press(up: true) && left == 1)
+        #expect(!press(code: 36), "Only Escape")
+        view.active = false
+        #expect(!press() && left == 1, "Inactive, Escape goes to whoever else wants it")
     }
 
     /// The ship's last line reopens with exactly its terms, rotated to leave
@@ -406,7 +438,7 @@ struct StandingDraftCockpitTests {
         let reading = try #require(["standing.bar.quote", "standing.bar.wait", "standing.bar.blocked"]
             .lazy.compactMap { desk.frame($0) }.first)
         #expect(visible.insetBy(dx: -1, dy: -1).contains(reading), "The price at \(reading) is outside \(visible)")
-        #expect(desk.host.fittingSize.width <= size.width + 1)
+        #expect(desk.window.contentLayoutRect.size == size, "The window kept the size under test")
         #expect(closes.count == 0)
     }
 
@@ -530,7 +562,9 @@ struct StandingDraftCockpitTests {
                 "\(desk.identifiers())")
         #expect(desk.enabled("standing.start") == true)
 
-        try desk.click("standing.start")
+        // The same unsettled click as above, now on a current forecast, signs.
+        desk.clickAt(point, settling: false)
+        desk.settle()
         #expect(store.state.orders.active?.standing == paired, "Exactly the loaded terms, approved in one step: \(String(describing: store.lastResult)) \(desk.identifiers())")
         #expect(!desk.has("game.dialog"), "No plate for a routine approval")
     }

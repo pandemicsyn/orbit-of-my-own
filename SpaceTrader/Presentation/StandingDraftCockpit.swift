@@ -112,6 +112,15 @@ enum StandingDraftOrigin: Equatable {
     /// A saved strategy, as loaded. Nil when its name could not be read back.
     case loaded(name: String?)
 
+    /// The badge, marked once the captain has changed reopened or loaded
+    /// terms, so it never vouches for terms it no longer describes.
+    func badge(edited: Bool) -> String {
+        switch self {
+        case .previous, .loaded: edited ? badge + " · edited" : badge
+        case .fresh, .unreachable: badge
+        }
+    }
+
     var badge: String {
         switch self {
         case .fresh, .unreachable: "Fresh draft"
@@ -401,8 +410,10 @@ struct StandingRouteStrip: View {
 
 /// Takes Escape in its own window while `active`, ahead of any key
 /// equivalent such as an enclosing panel's close key, and keeps a held key
-/// from repeating into that close once it has acted. A plate asked above
-/// disables the desk, so `active` is false and the plate keeps Escape.
+/// from repeating into that close once it has acted. A repeat never starts
+/// a claim, so a key held through a plate's cancel stops there. A plate
+/// asked above disables the desk, so `active` is false and the plate keeps
+/// Escape.
 struct StandingEscapeClaim: NSViewRepresentable {
     let active: Bool
     let action: () -> Void
@@ -458,8 +469,18 @@ final class StandingEscapeView: NSView {
             defer { holding = false }
             return holding
         }
-        if press.repeated && holding { return true }
+        if press.repeated { return holding }
         guard active, press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
+        // A field being typed in keeps its text: an input method cancels
+        // its own composition, and a first Escape only ends the edit.
+        if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
+            if editor.hasMarkedText() { return false }
+            if !editor.string.isEmpty {
+                holding = true
+                window.makeFirstResponder(nil)
+                return true
+            }
+        }
         holding = true
         action()
         return true

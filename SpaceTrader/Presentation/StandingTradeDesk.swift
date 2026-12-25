@@ -86,6 +86,8 @@ struct StandingTradeDesk: View {
     let approve: (TradeInstruction) -> Void
     @State private var line: StandingOrders
     @State private var origin: StandingDraftOrigin
+    /// The terms the draft opened or was loaded with, to mark later edits.
+    @State private var originTerms: StandingOrders
     /// Options a change of work switched off, named until dismissed.
     @State private var notes: [String] = []
     @State private var result: Preview?
@@ -126,6 +128,7 @@ struct StandingTradeDesk: View {
         let opening = StandingDraftOrigin.opening(store.state, catalog: store.catalog, port: port)
         _line = State(initialValue: opening.terms)
         _origin = State(initialValue: opening.origin)
+        _originTerms = State(initialValue: opening.terms)
     }
 
     private var catalog: GameCatalog { store.catalog }
@@ -214,7 +217,7 @@ struct StandingTradeDesk: View {
         HStack(alignment: .firstTextBaseline) {
             InstrumentLabel("Standing orders", tone: PortPalette.keyLight)
             Spacer(minLength: 6)
-            InstrumentLabel(origin.badge, tone: origin.tone)
+            InstrumentLabel(origin.badge(edited: line != originTerms), tone: origin.tone)
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .overlay { ClippedPlate(cut: 3).stroke(origin.tone.opacity(firm ? 1 : 0.6)) }
                 .accessibilityIdentifier("standing.origin.badge")
@@ -624,8 +627,11 @@ struct StandingTradeDesk: View {
     /// A strategy's whole terms become the draft, to review and reprice.
     /// Nothing is approved.
     private func load(_ terms: StandingOrders) {
-        let name = state.standingPresets.first { $0.orders.starting(at: port) == terms }?.name
+        // Named only when one saved strategy has exactly these terms.
+        let matches = state.standingPresets.filter { $0.orders.starting(at: port) == terms }
+        let name = matches.count == 1 ? matches[0].name : nil
         line = terms
+        originTerms = terms
         origin = .loaded(name: name)
         notes = []
         page = nil
