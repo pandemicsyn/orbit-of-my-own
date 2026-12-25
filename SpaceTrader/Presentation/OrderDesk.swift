@@ -557,6 +557,10 @@ struct OrderDesk: View {
                                 .foregroundStyle(PortPalette.secondaryInk).fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("orders.log.money.\(entry.id)")
                         }
+                        // An empty hop's landing: what the allowance has left.
+                        if entry.kind == .arrived, let mark = entry.emptyLeg {
+                            EmptyHopLogMark(mark: mark, key: "orders.log.emptyHop.\(entry.id)")
+                        }
                         if let signal = entry.signal {
                             Button("Review price target") { editingWatch = signal; page = .alerts }
                                 .buttonStyle(.console).font(.callout.bold()).foregroundStyle(PortPalette.keyLight)

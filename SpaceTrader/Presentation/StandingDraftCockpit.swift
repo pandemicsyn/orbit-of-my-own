@@ -18,12 +18,17 @@ enum StandingPermission: CaseIterable, Hashable {
     case combinesLoads
     /// Look one stop ahead (StandingLookaheadPanel.swift).
     case weighsNextLeg
+    /// Fly empty to the next port within a whole-run allowance
+    /// (StandingRepositioningPanel.swift). Its switch and amount are the
+    /// desk's `EmptyHopAllowanceControl`; this case names and clears it.
+    case repositions
 
     /// The switch's identifier.
     var id: String {
         switch self {
         case .combinesLoads: "standing.combine"
         case .weighsNextLeg: StandingLookaheadPanel.ID.toggle
+        case .repositions: EmptyHopAllowanceControl.ID.toggle
         }
     }
 
@@ -32,15 +37,23 @@ enum StandingPermission: CaseIterable, Hashable {
         switch self {
         case .combinesLoads: "Combine freight and passengers"
         case .weighsNextLeg: StandingLookaheadText.title
+        case .repositions: EmptyHopText.switchTitle
         }
     }
 
-    /// What it authorizes, in a few words, wherever terms are listed.
+    /// What it authorizes, in a few words, without an amount.
     var label: String {
         switch self {
         case .combinesLoads: "Freight and public passengers on one departure"
         case .weighsNextLeg: StandingLookaheadText.label
+        case .repositions: EmptyHopText.switchTitle
         }
+    }
+
+    /// What these terms authorize, wherever terms are listed. An allowance
+    /// names its amount, so a changed amount reads as a change.
+    func label(_ terms: StandingOrders) -> String {
+        self == .repositions ? EmptyHopText.permission(terms) ?? label : label
     }
 
     /// The switch's hover and VoiceOver explanation.
@@ -50,6 +63,8 @@ enum StandingPermission: CaseIterable, Hashable {
             "Off unless you switch it on. Lets one ordinary board job and public passengers bound for the same port share a departure when seats, bags, hold, deadlines, fuel and cash all fit. Private work, story choices and through cargo stay with you."
         case .weighsNextLeg:
             StandingLookaheadText.help
+        case .repositions:
+            "Off unless you switch it on and set an amount. " + EmptyHopText.rule + " " + EmptyHopText.charge
         }
     }
 
@@ -57,13 +72,17 @@ enum StandingPermission: CaseIterable, Hashable {
         switch self {
         case .combinesLoads: terms.combinesLoads
         case .weighsNextLeg: terms.weighsNextLeg
+        case .repositions: terms.repositionBudget != nil
         }
     }
 
+    /// Switching an allowance on needs an amount the captain sets in its
+    /// own control, so here it only ever switches off.
     func set(_ on: Bool, in terms: inout StandingOrders) {
         switch self {
         case .combinesLoads: terms.combinesLoads = on
         case .weighsNextLeg: terms.weighsNextLeg = on
+        case .repositions: if !on { terms.repositionBudget = nil }
         }
     }
 
@@ -73,22 +92,26 @@ enum StandingPermission: CaseIterable, Hashable {
         case .combinesLoads: terms.work == .mixed ? nil : "It applies only to \(StandingOrders.Work.mixed.title)."
         // Any work and any route, fixed or open.
         case .weighsNextLeg: nil
+        // Any work; a fixed route of at least two flights.
+        case .repositions: EmptyHopText.unavailable(terms)
         }
     }
 
     /// Every permission these terms grant, in words, for the library and
     /// the approval bar. Empty for beta 24 terms.
     static func labels(_ terms: StandingOrders) -> [String] {
-        allCases.filter { $0.isOn(terms) }.map(\.label)
+        allCases.filter { $0.isOn(terms) }.map { $0.label(terms) }
     }
 
-    /// Switches off what the terms' work no longer allows, and says so for
-    /// each. Nothing else changes; nothing is ever switched on.
+    /// Switches off what the terms' work, route or flights no longer
+    /// allow, and says so for each, naming any amount it drops. Nothing
+    /// else changes; nothing is ever switched on.
     static func clearIncompatible(_ terms: inout StandingOrders) -> [String] {
         allCases.compactMap { permission in
             guard permission.isOn(terms), let reason = permission.conflict(terms) else { return nil }
+            let amount = permission == .repositions ? terms.repositionBudget.map { " (\($0.credits))" } ?? "" : ""
             permission.set(false, in: &terms)
-            return "\(permission.title) is now off. \(reason)"
+            return "\(permission.title)\(amount) is now off. \(reason)"
         }
     }
 }
@@ -291,7 +314,7 @@ enum StandingForecastText {
                          detail: "About \(cash.credits) after this landing reaches your \(goal.credits) stop. Nothing is bought for you.")
         case .noReturn(let shortfall)?:
             return After(id: "standing.after.none", title: "No onward load from \(port) at today’s terms",
-                         detail: missing(shortfall) + " " + stopping(line, at: port), tone: .warning)
+                         detail: missing(shortfall) + " " + afterMiss(line, at: destination, catalog: catalog), tone: .warning)
         case .returnRefused(let issue)?:
             return After(id: "standing.after.blocked", title: "Blocked at \(port)", detail: issue.message, tone: .warning)
         case .singleFlight?:
@@ -310,6 +333,21 @@ enum StandingForecastText {
         case .belowFloor(let best, let floor): "The best nets \(best.netText), below your \(floor.credits) floor."
         case .noEligibleLoad(_, let budget, let reserve): "Nothing fits \(budget.credits) with \(reserve) fuel in reserve."
         }
+    }
+
+    /// What a line does at `port` with nothing paying there. With an
+    /// allowance and two flights still to fly, the engine may yet fly empty
+    /// on, which nothing here forecasts: so neither a stop nor a hop is promised.
+    static func afterMiss(_ line: StandingOrders, at port: StationID, catalog: GameCatalog) -> String {
+        let name = catalog.portName(port)
+        guard line.repositionBudget != nil, line.trips >= 3, let next = line.nextPort(from: port) else {
+            return stopping(line, at: name)
+        }
+        let otherwise = line.waitDays > 0
+            ? "otherwise it waits up to \(OrderTotalsText.count(line.waitDays, "day")) there, then stops."
+            : "otherwise it stops there."
+        return "It may fly empty to \(catalog.portName(next)) within the allowance if a paying load is in sight there on landing; "
+            + otherwise
     }
 
     static func stopping(_ line: StandingOrders, at port: String) -> String {

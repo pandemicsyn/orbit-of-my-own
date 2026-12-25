@@ -14,17 +14,17 @@ enum StandingLookaheadText {
     /// What the switch authorizes, wherever granted terms are listed.
     static let label = "Look one stop ahead (next load estimated, not booked ahead)"
     static let hint = "Weighs up to \(LookaheadLimits.maximumCandidates) departures by the work each may leave at the next port. "
-        + "Usually more total profit per line, often less per day."
+        + "A richer pair of flights can take longer, so it may earn more in all but less per day."
 
     /// The note under the switch for these terms.
     static func note(_ terms: StandingOrders) -> String {
         terms.trips > 1 ? hint
             : "With one flight there is nothing after it to weigh, so the line flies its usual pick. " + hint
     }
-    /// The beta 25 trial, as measured: a tradeoff, never a promise.
-    static let help = "Off by default. In a trial of 72 lines of 12 flights, looking ahead earned more total profit "
-        + "on 50 lines but less per day on 41. The next load is only an estimate from public information: "
-        + "the line books one flight at a time and checks again when it lands."
+    /// The tradeoff in the captain's terms, never a promise.
+    static let help = "Off by default. Picks a departure for the work it may leave at the next port, not just its own pay. "
+        + "That pair can take longer: more profit in all, but less per day. The next load is only an estimate from "
+        + "public information. Only the first job is booked; the line checks again when it lands."
     static let estimate = "Estimate · rechecked on landing"
 }
 

@@ -65,6 +65,9 @@ struct StandingStatus: View {
                     AccountLine(StandingLookaheadText.title, "On · next load estimated, not booked ahead")
                         .accessibilityIdentifier("standing.status.terms.lookahead")
                 }
+                // The allowance and what it has charged, once: a hop in
+                // flight is named on the "now" card above.
+                EmptyHopStatus(report: summary, catalog: catalog, showsFlying: false)
                 AccountLine("Spend up to", "\(line.maximumSpend.credits) per flight")
                     .accessibilityIdentifier("standing.status.terms.spend")
                 AccountLine("Keep cash", line.cashReserve.credits)
@@ -108,9 +111,17 @@ struct StandingStatus: View {
         let landed = debrief.report.arrived
         switch debrief.phase {
         case .flying(let flight, let origin, let destination, let arrives):
-            StandingNowCard(symbol: "arrow.up.right.circle.fill", tone: PortPalette.instrumentBlue,
-                            title: "Flight \(flight) · \(catalog.portName(origin)) → \(catalog.portName(destination))",
+            // The engine's record says whether this flight is the line's
+            // empty hop: flown for the load it expects onward, not for pay.
+            let empty = debrief.report.repositioning?.last.flatMap { $0.flight == flight && !$0.landed ? $0 : nil }
+            StandingNowCard(symbol: empty == nil ? "arrow.up.right.circle.fill" : "circle.dashed",
+                            tone: empty == nil ? PortPalette.instrumentBlue : PortPalette.brass,
+                            title: "Flight \(flight)\(empty == nil ? "" : " · empty") · \(catalog.portName(origin)) → \(catalog.portName(destination))",
                             detail: "Lands \(GameTimeText.stamp(arrives)).", port: destination, catalog: catalog) {
+                if let empty {
+                    Text("No paying load for this leg. Charged \(empty.charged.credits) of the allowance. Expects a paying load on to \(catalog.portName(empty.onwardDestination)), rechecked on landing; if it’s gone, the line waits or stops.")
+                        .orderHint().accessibilityIdentifier("standing.status.emptyHop")
+                }
                 Text(afterLanding(destination, flight: flight)).orderHint()
                     .accessibilityIdentifier("standing.status.next")
             }
@@ -147,7 +158,7 @@ struct StandingStatus: View {
             Text("Next on the route: \(catalog.portName(port)) → \(catalog.portName(next)).").orderHint()
                 .accessibilityIdentifier("standing.status.next")
         } else if debrief.line.routePorts == nil {
-            Text("Open routing picks the best paying port at each departure.").orderHint()
+            Text(StandingStatusText.openNext).orderHint()
                 .accessibilityIdentifier("standing.status.next")
         }
     }
@@ -155,14 +166,34 @@ struct StandingStatus: View {
     /// What follows this landing: the next leg of a fixed route, open
     /// routing's choice, or the end of the line.
     private func afterLanding(_ destination: StationID, flight: Int) -> String {
-        let line = debrief.line
+        let empty = debrief.report.repositioning?.last.map { $0.flight == flight && !$0.landed } ?? false
+        return StandingStatusText.afterLanding(debrief.line, at: destination, flight: flight, flyingEmpty: empty,
+                                               catalog: catalog)
+    }
+}
+
+/// The running line's next steps in words. Nothing here ranks ports or
+/// prices a load: it says what the engine may do, never what it will.
+enum StandingStatusText {
+    /// Open routing's next port: by priority, perhaps weighed, never simply
+    /// the best-paying one.
+    static let openNext = "Chooses each next port using your priority and limits."
+
+    /// What follows landing flight `flight` at `destination`.
+    static func afterLanding(_ line: StandingOrders, at destination: StationID, flight: Int, flyingEmpty: Bool,
+                             catalog: GameCatalog) -> String {
         let port = catalog.portName(destination)
         guard flight < line.trips else { return "The last approved flight: the line ends at \(port)." }
         let pause = line.stopAtCash.map { " Pauses there if cash reaches \($0.credits)." } ?? ""
-        if let next = line.nextPort(from: destination) {
-            return "Then \(port) → \(catalog.portName(next)), if a load fits your limits.\(pause)"
+        guard let next = line.nextPort(from: destination) else {
+            return "Then from \(port), the next port is chosen by your priority and limits.\(pause)"
         }
-        return "Then the best paying port from \(port), if a load fits your limits.\(pause)"
+        let leg = "\(port) → \(catalog.portName(next))"
+        // Never two empty hops in a row, and one needs a paying flight after it.
+        if line.repositionBudget != nil, !flyingEmpty, line.trips - flight >= 2 {
+            return "Then \(leg) with a load that fits your limits, or empty within the allowance if a paying load is in sight beyond.\(pause)"
+        }
+        return "Then \(leg), if a load fits your limits.\(pause)"
     }
 }
 
@@ -235,6 +266,7 @@ struct StandingDebriefPanel: View {
             } else if let gap = debrief.missGap {
                 StandingMissUnknown(gap: gap)
             }
+            EmptyHopStatus(report: report, catalog: catalog)
         }
         .padding(12)
         .background(PortPalette.deepSteel.opacity(0.62), in: ClippedPlate(cut: 10))

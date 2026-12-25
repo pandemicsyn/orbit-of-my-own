@@ -90,54 +90,53 @@ struct StandingRepositioningPanelTests {
 
     // MARK: The allowance control
 
-    @Test func theAllowanceStartsOffAndKeepsWhatWasTyped() throws {
+    @Test func theAllowanceStartsOffAndOffersOnlyWhatItShows() throws {
         var line = StandingOrders(home: ceres, otherPort: vesta, trips: 4, maximumSpend: 1_200, cashReserve: 100)
         #expect(line.repositionBudget == nil && EmptyHopText.permission(line) == nil, "Off unless switched on")
         #expect(EmptyHopText.unavailable(line) == nil)
-        var remembered: Int?
         #expect(EmptyHopAllowance.suggested(line) == 1_200, "Offers one departure's cap")
 
         // Typing while off changes nothing.
-        EmptyHopAllowance.set(900, line: &line, remembered: &remembered)
-        #expect(line.repositionBudget == nil && remembered == nil)
+        EmptyHopAllowance.set(900, line: &line)
+        #expect(line.repositionBudget == nil)
 
         // The cap as it is when switched on, not as it was.
         line.maximumSpend = 1_500
-        EmptyHopAllowance.switchOn(true, line: &line, remembered: &remembered)
+        EmptyHopAllowance.switchOn(true, line: &line)
         #expect(line.repositionBudget == 1_500)
-        EmptyHopAllowance.set(2_500, line: &line, remembered: &remembered)
+        EmptyHopAllowance.set(2_500, line: &line)
         #expect(line.repositionBudget == 2_500)
         #expect(try #require(EmptyHopText.permission(line)) == "Fly empty to the next port · up to 2,500 cr in all")
-        EmptyHopAllowance.switchOn(false, line: &line, remembered: &remembered)
-        #expect(line.repositionBudget == nil && remembered == 2_500)
-        EmptyHopAllowance.switchOn(true, line: &line, remembered: &remembered)
-        #expect(line.repositionBudget == 2_500, "Off and on again keeps the amount")
+        EmptyHopAllowance.switchOn(false, line: &line)
+        #expect(line.repositionBudget == nil)
+        // On again offers the cap in view, never an amount kept out of sight.
+        EmptyHopAllowance.switchOn(true, line: &line)
+        #expect(line.repositionBudget == 1_500, "No hidden amount comes back")
 
         // Never zero or past the field's limit; switching on twice is one switch.
-        EmptyHopAllowance.set(0, line: &line, remembered: &remembered)
+        EmptyHopAllowance.set(0, line: &line)
         #expect(line.repositionBudget == 1)
-        EmptyHopAllowance.set(5_000_000, line: &line, remembered: &remembered)
+        EmptyHopAllowance.set(5_000_000, line: &line)
         #expect(line.repositionBudget == EmptyHopAllowance.bounds.upperBound)
         // A larger amount from elsewhere stays until lowered.
         line.repositionBudget = 1_500_000
         #expect(EmptyHopAllowance.bounds(holding: 1_500_000) == 1...1_500_000)
-        EmptyHopAllowance.set(1_400_000, line: &line, remembered: &remembered)
+        EmptyHopAllowance.set(1_400_000, line: &line)
         #expect(line.repositionBudget == 1_400_000)
-        EmptyHopAllowance.set(700, line: &line, remembered: &remembered)
-        EmptyHopAllowance.switchOn(true, line: &line, remembered: &remembered)
+        EmptyHopAllowance.set(700, line: &line)
+        EmptyHopAllowance.switchOn(true, line: &line)
         #expect(line.repositionBudget == 700)
     }
 
     @Test func onlyAFixedLineOfTwoOrMoreFlightsMaySetIt() throws {
-        var remembered: Int? = 500
         var open = StandingOrders(home: ceres, trips: 6, maximumSpend: 500, cashReserve: 0)
         #expect(EmptyHopText.unavailable(open) == "Needs a fixed line or circuit.")
-        EmptyHopAllowance.switchOn(true, line: &open, remembered: &remembered)
+        EmptyHopAllowance.switchOn(true, line: &open)
         #expect(open.repositionBudget == nil)
 
         var single = StandingOrders(home: ceres, otherPort: vesta, trips: 1, maximumSpend: 500, cashReserve: 0)
         #expect(EmptyHopText.unavailable(single) == "Needs 2 or more flights.")
-        EmptyHopAllowance.switchOn(true, line: &single, remembered: &remembered)
+        EmptyHopAllowance.switchOn(true, line: &single)
         #expect(single.repositionBudget == nil)
         #expect(EmptyHopText.unavailable(opensEmpty(trips: 2)) == nil)
 
@@ -148,8 +147,8 @@ struct StandingRepositioningPanelTests {
         let ids = identifiers(EmptyHopAllowanceControl(line: .constant(stale)))
         #expect(ids.contains("standing.emptyHop.blocked") && ids.contains("standing.emptyHop.remove"))
         #expect(!ids.contains("standing.emptyHop.budget"))
-        EmptyHopAllowance.switchOn(false, line: &stale, remembered: &remembered)
-        #expect(stale.repositionBudget == nil && remembered == 2_000)
+        EmptyHopAllowance.switchOn(false, line: &stale)
+        #expect(stale.repositionBudget == nil)
 
         let on = identifiers(EmptyHopAllowanceControl(line: .constant(opensEmpty())))
         for id in ["standing.emptyHop", "standing.emptyHop.toggle", "standing.emptyHop.budget",
@@ -158,6 +157,113 @@ struct StandingRepositioningPanelTests {
         }
         let off = identifiers(EmptyHopAllowanceControl(line: .constant(opensEmpty(budget: nil))))
         #expect(off.contains("standing.emptyHop.off") && !off.contains("standing.emptyHop.budget"))
+    }
+
+    // MARK: The permission among the desk's options
+
+    /// Named with its amount wherever terms are listed, cleared with a note
+    /// naming that amount when the route or flight count rules it out, and
+    /// never switched on by anything but its own control.
+    @Test func thePermissionNamesItsAmountAndClearsWithANote() throws {
+        let permission = StandingPermission.repositions
+        #expect(StandingPermission.allCases.contains(permission) && permission.id == EmptyHopAllowanceControl.ID.toggle)
+        #expect(StandingPermission.labels(opensEmpty(budget: nil)).isEmpty, "No default permission")
+        #expect(StandingPermission.labels(opensEmpty()) == ["Fly empty to the next port · up to 2,000 cr in all"])
+        var none = opensEmpty(budget: nil)
+        permission.set(true, in: &none)
+        #expect(none.repositionBudget == nil, "Only the control, with an amount, switches it on")
+
+        // Two flights keep it; one clears it, once, with the amount named.
+        var terms = opensEmpty()
+        terms.trips = 2
+        #expect(StandingPermission.clearIncompatible(&terms).isEmpty && terms.repositionBudget == 2_000)
+        terms.trips = 1
+        #expect(StandingPermission.clearIncompatible(&terms)
+                == ["Fly empty to reposition (2,000 cr) is now off. Needs 2 or more flights."])
+        terms.trips = 2
+        #expect(StandingPermission.clearIncompatible(&terms).isEmpty && terms.repositionBudget == nil, "Not brought back")
+
+        // Open routing clears it and keeps every other term.
+        var open = opensEmpty()
+        open.circuitStops = nil
+        let before = open
+        #expect(StandingPermission.clearIncompatible(&open)
+                == ["Fly empty to reposition (2,000 cr) is now off. Needs a fixed line or circuit."])
+        var expected = before
+        expected.repositionBudget = nil
+        #expect(open == expected)
+    }
+
+    /// A strategy review names the allowance and its amount, so an
+    /// amount-only change is a change, once each way.
+    @Test func strategyReviewsNameTheAllowanceAndItsAmount() throws {
+        let catalog = try ready().catalog
+        func review(_ old: StandingOrders, _ new: StandingOrders) -> [StrategyText.ReviewRow] {
+            StrategyText.review(from: old, to: new, options: StandingPermission.labels(old), StandingPermission.labels(new),
+                                catalog: catalog)
+        }
+        let amount = review(opensEmpty(), opensEmpty(budget: 2_500))
+        #expect(amount.map(\.label) == ["Removes", "Adds"], "\(amount)")
+        #expect(amount.map(\.text) == ["Fly empty to the next port · up to 2,000 cr in all",
+                                       "Fly empty to the next port · up to 2,500 cr in all"])
+        let added = review(opensEmpty(budget: nil), opensEmpty())
+        #expect(added.map(\.label) == ["Adds"] && added.first?.text.contains("2,000 cr") == true)
+        let same = review(opensEmpty(), opensEmpty())
+        #expect(same.map(\.id) == ["strategies.replace.same"])
+        // Loading keeps a saved allowance at a berth on its route, rotated.
+        let rotated = try #require(opensEmpty().starting(at: mars))
+        #expect(rotated.repositionBudget == 2_000 && rotated.home == mars)
+    }
+
+    /// The route editor names the allowance a fixed route may use, and says
+    /// open routing removes it before it is applied.
+    @Test func theRouteEditorSaysWhatTheAllowanceChanges() throws {
+        let store = try ready()
+        let fixed = StandingRouteText.work(opensEmpty(), fixed: true)
+        #expect(fixed.contains("2,000 cr allowance") && fixed.contains("one empty hop to the next port"))
+        #expect(StandingRouteText.work(opensEmpty(), fixed: false) == StandingRouteText.work(opensEmpty(budget: nil), fixed: true))
+        #expect(!StandingRouteText.work(opensEmpty(budget: nil), fixed: true).contains("empty"))
+
+        let window = PanelWindow(StandingRouteEditor(line: opensEmpty(), catalog: store.catalog, narrow: false,
+                                                     apply: { _ in }, cancel: {}), size: CGSize(width: 1_075, height: 710))
+        defer { window.close() }
+        typealias ID = StandingRouteEditor.ID
+        #expect(window.has(ID.work) && !window.has(ID.emptyHopRemoved), "\(window.identifiers())")
+        try window.press(ID.routing(.open))
+        #expect(window.has(ID.emptyHopRemoved), "\(window.identifiers())")
+        #expect(window.label(ID.emptyHopRemoved)?.contains("2,000 cr") == true)
+    }
+
+    /// The running line's next steps never promise a load, an empty hop
+    /// or the best-paying port.
+    @Test func theRunningLineSaysWhatMayFollowALanding() throws {
+        let catalog = try ready().catalog
+        let line = opensEmpty()
+        #expect(StandingStatusText.afterLanding(line, at: mars, flight: 1, flyingEmpty: false, catalog: catalog)
+                .hasPrefix("Then Mars → Vesta with a load that fits your limits, or empty within the allowance"))
+        // After an empty hop, never another; nor when no paying flight would follow.
+        let plain = "Then Mars → Vesta, if a load fits your limits."
+        #expect(StandingStatusText.afterLanding(line, at: mars, flight: 1, flyingEmpty: true, catalog: catalog) == plain)
+        #expect(StandingStatusText.afterLanding(line, at: mars, flight: 5, flyingEmpty: false, catalog: catalog) == plain)
+        #expect(StandingStatusText.afterLanding(opensEmpty(budget: nil), at: mars, flight: 1, flyingEmpty: false,
+                                                catalog: catalog) == plain)
+        let open = StandingOrders(home: ceres, trips: 6, maximumSpend: 500, cashReserve: 0)
+        let next = StandingStatusText.afterLanding(open, at: mars, flight: 1, flyingEmpty: false, catalog: catalog)
+        #expect(next == "Then from Mars, the next port is chosen by your priority and limits." && !next.contains("best"))
+        #expect(!StandingStatusText.openNext.contains("best"))
+    }
+
+    /// After a paid first flight with no onward load, three flights or
+    /// more may still fly empty there; the desk promises neither a stop nor
+    /// a hop, and never looks a third leg out.
+    @Test func aMissedReturnPromisesNeitherAStopNorAHop() throws {
+        let catalog = try ready().catalog
+        let may = StandingForecastText.afterMiss(opensEmpty(trips: 3), at: mars, catalog: catalog)
+        #expect(may.hasPrefix("It may fly empty to Vesta") && may.contains("otherwise it waits up to 10 days there, then stops."), "\(may)")
+        // Two flights leave nothing to follow a hop; no allowance never hops.
+        #expect(StandingForecastText.afterMiss(opensEmpty(trips: 2), at: mars, catalog: catalog)
+                == StandingForecastText.stopping(opensEmpty(trips: 2), at: catalog.portName(mars)))
+        #expect(!StandingForecastText.afterMiss(opensEmpty(budget: nil), at: mars, catalog: catalog).contains("empty"))
     }
 
     // MARK: The fresh preview
@@ -217,6 +323,27 @@ struct StandingRepositioningPanelTests {
         #expect(EmptyHopText.decline(.lastFlight(remaining: 1))?.fix == "Add flights to allow one.")
     }
 
+    /// The allowance at the hop's exact charge flies it; a credit less
+    /// declines, naming both figures.
+    @Test func theAllowanceMustCoverTheWholeCharge() throws {
+        let store = try ready()
+        guard case .empty(let quote) = try first(opensEmpty(), store) else {
+            Issue.record("Expected an empty hop")
+            return
+        }
+        guard case .empty(let exact) = try first(opensEmpty(budget: quote.charge), store) else {
+            Issue.record("\(quote.charge) cr covers a \(quote.charge) cr hop")
+            return
+        }
+        #expect(exact.charge == quote.charge && exact.allowanceLeft == 0)
+        guard case .none(_, let declined?) = try first(opensEmpty(budget: quote.charge - 1), store),
+              case .overAllowance(let charge, let remaining) = declined else {
+            Issue.record("A credit short declines")
+            return
+        }
+        #expect(charge == quote.charge && remaining == quote.charge - 1)
+    }
+
     // MARK: The running line and its log
 
     @Test func theRunningLineShowsTheAllowanceLeftAndTheHopsCharge() throws {
@@ -243,7 +370,6 @@ struct StandingRepositioningPanelTests {
         let mark = try #require(entry.emptyLeg)
         #expect(entry.kind == .departed)
         #expect(mark.charged == quote.charge && mark.allowanceLeft == 2_000 - quote.charge && mark.cost == quote.cost)
-        #expect(identifiers(EmptyHopLogMark(mark: mark, landed: false)) == ["orders.log.emptyHop"])
 
         // Landed: the same charge, marked on the arrival as well.
         let flight = try #require(store.state.activeJourney)
@@ -254,7 +380,7 @@ struct StandingRepositioningPanelTests {
         #expect(EmptyHopText.lastHop(landed, ended: false) == (title: "Last empty hop", detail: "Charged \(quote.charge.credits)"))
         let arrival = try #require(store.state.orders.entries.last { $0.emptyLeg != nil && $0.kind == .arrived }?.emptyLeg)
         #expect(arrival == mark, "The arrival repeats the departure's figures")
-        #expect(identifiers(EmptyHopLogMark(mark: arrival, landed: true)) == ["orders.log.emptyHop"])
+        #expect(identifiers(EmptyHopLogMark(mark: arrival)) == ["orders.log.emptyHop"])
     }
 
     @Test func aHopCancelledInFlightStaysCharged() throws {
@@ -321,6 +447,260 @@ struct StandingRepositioningPanelTests {
         let report = try #require(store.state.orders.standing)
         measure(EmptyHopStatus(report: report, catalog: store.catalog), "status", tall: 30)
         let mark = try #require(store.state.orders.entries.last { $0.emptyLeg != nil }?.emptyLeg)
-        measure(EmptyHopLogMark(mark: mark, landed: false), "log mark", tall: 10)
+        measure(EmptyHopLogMark(mark: mark), "log mark", tall: 10)
+    }
+}
+
+/// A view in a key window off screen, read as an assistive client reads it
+/// and pressed or clicked as one does.
+@MainActor
+private struct PanelWindow {
+    let window: NSWindow
+    let host: NSHostingView<AnyView>
+
+    init(_ view: some View, size: CGSize) {
+        host = NSHostingView(rootView: AnyView(view.frame(width: size.width, height: size.height)
+            .gameDialogHost().environment(\.colorScheme, .dark)))
+        window = NSWindow(contentRect: CGRect(x: -8_000, y: -8_000, width: size.width, height: size.height),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.contentView = host
+        window.orderFrontRegardless()
+        window.makeKey()
+        settle()
+    }
+
+    func close() {
+        window.contentView = nil
+        window.close()
+    }
+
+    func settle(_ rounds: Int = 4) {
+        for _ in 0..<rounds { host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    }
+
+    @discardableResult
+    func wait(_ seconds: Double = 10, until done: () -> Bool) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while !done() && Date() < end {
+            try? await Task.sleep(for: .milliseconds(40))
+            settle(1)
+        }
+        return done()
+    }
+
+    private func withAccessibility<T>(_ body: () -> T) -> T {
+        let enhanced = "AXEnhancedUserInterface" as NSString
+        let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?
+            .takeUnretainedValue() ?? NSNumber(false)
+        let assign = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        NSApp.perform(assign, with: NSNumber(true), with: enhanced)
+        defer { NSApp.perform(assign, with: previous, with: enhanced) }
+        return body()
+    }
+
+    private static func read(_ object: NSObject, _ getter: String) -> Any? {
+        object.responds(to: NSSelectorFromString(getter)) ? object.value(forKey: getter) : nil
+    }
+
+    private func nodes() -> [NSObject] {
+        func walk(_ node: Any) -> [NSObject] {
+            guard let object = node as? NSObject else { return [] }
+            return [object] + ((Self.read(object, "accessibilityChildren") as? [Any]) ?? []).flatMap(walk)
+        }
+        return walk(host)
+    }
+
+    func identifiers() -> [String] {
+        withAccessibility { nodes().compactMap { Self.read($0, "accessibilityIdentifier") as? String } }
+    }
+
+    func has(_ id: String) -> Bool { identifiers().contains(id) }
+
+    func count(_ id: String) -> Int { identifiers().filter { $0 == id }.count }
+
+    private func element(_ id: String) -> NSObject? {
+        nodes().first { Self.read($0, "accessibilityIdentifier") as? String == id }
+    }
+
+    func frame(_ id: String) -> CGRect? {
+        withAccessibility { element(id).flatMap { (Self.read($0, "accessibilityFrame") as? NSValue)?.rectValue } }
+    }
+
+    var content: CGRect { window.convertToScreen(host.convert(host.bounds, to: nil)) }
+
+    /// Everything an assistive client reads for the element and inside it.
+    func label(_ id: String) -> String? {
+        func words(_ node: NSObject) -> [String] {
+            let own = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].map { Self.read(node, $0) }
+                .compactMap { ($0 as? String) ?? ($0 as? NSAttributedString)?.string }.filter { !$0.isEmpty }
+            let inner = ((Self.read(node, "accessibilityChildren") as? [Any]) ?? []).compactMap { $0 as? NSObject }.flatMap(words)
+            return own + inner
+        }
+        return withAccessibility { element(id).map { words($0).joined(separator: " ") } }
+    }
+
+    func enabled(_ id: String) -> Bool? {
+        withAccessibility { element(id).flatMap { Self.read($0, "isAccessibilityEnabled") as? Bool } }
+    }
+
+    /// Presses an element as an assistive client does, wherever it is scrolled.
+    func press(_ id: String) throws {
+        let target = try #require(withAccessibility { element(id) }, "No \(id) in \(identifiers())")
+        let action = NSSelectorFromString("accessibilityPerformPress")
+        try #require(target.responds(to: action), "\(id) cannot be pressed")
+        withAccessibility { _ = target.perform(action) }
+        settle()
+    }
+
+    /// A real click in the middle of the element labelled `text`.
+    func click(labelled text: String) throws {
+        let frame = try #require(withAccessibility {
+            nodes().first { Self.read($0, "accessibilityLabel") as? String == text }
+                .flatMap { (Self.read($0, "accessibilityFrame") as? NSValue)?.rectValue }
+        })
+        let point = window.convertPoint(fromScreen: CGPoint(x: frame.midX, y: frame.midY))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                                 timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: window.windowNumber, context: nil,
+                                                 eventNumber: 0, clickCount: 1, pressure: 1) else { continue }
+            window.sendEvent(event)
+        }
+        settle()
+    }
+}
+
+/// The allowance on the real Orders desk: the Pipit at Ceres on seed 31, a
+/// saved Ceres → Mars → Vesta circuit loaded as a strategy. Nothing pays to
+/// Mars, so the line can open only by waiting or, with the allowance on,
+/// by flying empty on the evidence of a load at Mars.
+@MainActor @Suite(.serialized)
+struct StandingRepositioningDeskTests {
+    private func ready() throws -> GameStore {
+        var scenario = GameContent.newCareer
+        scenario.initialState.worldSeed = 31
+        let store = GameStore(scenario: scenario, repository: nil, clock: WallClock(),
+                              gameSecondsPerRealSecond: 1, uptime: { 1_000 })
+        if store.needsLicense {
+            var license = try #require(store.catalog.registry?.draft())
+            license.origin = .ownName
+            try #require(store.send(.signLicense(license)).wasAccepted)
+        }
+        let port = try #require(store.state.player.currentStation)
+        let ship = try #require(store.state.player.activeShip)
+        for (good, quantity) in try #require(store.state.player.boardedShip).cargo where quantity > 0 {
+            try #require(store.send(.sell(commodity: good, quantity: quantity, station: port, ship: ship)).wasAccepted)
+        }
+        return store
+    }
+
+    private func circuit(budget: Int?) -> StandingOrders {
+        StandingOrders(home: ceres, circuitStops: [mars, vesta], work: .freight, trips: 6, maximumSpend: 3_000,
+                       cashReserve: 100, fuelReserve: 0, minimumNet: 1, waitDays: 10, service: true,
+                       repositionBudget: budget)
+    }
+
+    /// The Orders desk with `terms` saved as the only strategy and loaded.
+    private func desk(_ store: GameStore, loading terms: StandingOrders, size: CGSize) async throws -> PanelWindow {
+        try #require(store.send(.saveStandingPreset(terms, name: "Mars loop", replacing: nil)).wasAccepted)
+        let desk = PanelWindow(OrderDesk(store: store, request: .desk, close: {}), size: size)
+        try desk.click(labelled: "Standing")
+        #expect(await desk.wait { desk.has("standing.start") }, "\(desk.identifiers())")
+        // A fresh draft is open routing: the allowance can't be switched on.
+        #expect(desk.has(EmptyHopAllowanceControl.ID.toggle) && desk.has(EmptyHopAllowanceControl.ID.off))
+        #expect(desk.label(EmptyHopAllowanceControl.ID.off)?.contains("Needs a fixed line or circuit.") == true)
+        #expect(desk.enabled(EmptyHopAllowanceControl.ID.toggle) == false)
+        try desk.press("standing.strategies")
+        #expect(await desk.wait { desk.has("strategies.load") }, "\(desk.identifiers())")
+        try desk.press("strategies.load")
+        #expect(await desk.wait { desk.has("standing.bar.empty") || desk.has("standing.bar.wait") }, "\(desk.identifiers())")
+        return desk
+    }
+
+    /// Off in the loaded draft, the line can only wait. Switched on, the
+    /// desk shows the engine's own empty hop, names the allowance and its
+    /// amount by the start key, and starting flies exactly that hop.
+    @Test func switchingOnShowsAndFliesTheFreshEmptyHop() async throws {
+        let store = try ready()
+        let desk = try await desk(store, loading: circuit(budget: nil), size: CGSize(width: 1_075, height: 710))
+        defer { desk.close() }
+        typealias ID = EmptyHopAllowanceControl.ID
+        #expect(desk.has("standing.bar.wait") && !desk.has("standing.authorizes"), "\(desk.identifiers())")
+        #expect(desk.enabled(ID.toggle) == true && !desk.has(ID.budget))
+
+        try desk.press(ID.toggle)
+        #expect(await desk.wait { desk.has("standing.bar.empty") }, "\(desk.identifiers())")
+        var terms = circuit(budget: 3_000)
+        guard case .empty(let quote) = try store.transferPlanner.standingFirstFlight(terms, from: store.state,
+                                                                                     catalog: store.catalog) else {
+            Issue.record("Expected an empty hop")
+            return
+        }
+        #expect(desk.has(ID.budget) && desk.has("standing.emptyHop.preview"))
+        #expect(desk.label("standing.authorizes")?.contains("Fly empty to the next port · up to 3,000 cr in all") == true)
+        #expect(desk.label("standing.bar.empty")?.contains("Mars") == true)
+        #expect(desk.label("standing.bar.empty")?.contains(quote.charge.credits) == true)
+        #expect(desk.label("standing.emptyHop.preview.route")?.contains("No qualifying load for Ceres → Mars") == true)
+        for id in ["standing.emptyHop.preview", "standing.bar.empty", ID.toggle, ID.budget] {
+            #expect(desk.count(id) == 1, "\(id) once in \(desk.identifiers())")
+        }
+        // In view, inside the window.
+        for id in ["standing.start", "standing.bar.empty"] {
+            let frame = try #require(desk.frame(id))
+            #expect(desk.content.insetBy(dx: -1, dy: -1).contains(frame), "\(id) at \(frame)")
+        }
+
+        #expect(desk.enabled("standing.start") == true)
+        try desk.press("standing.start")
+        #expect(await desk.wait { store.state.activeJourney != nil }, "\(String(describing: store.lastResult))")
+        terms.repositionBudget = 3_000
+        #expect(store.state.orders.active?.standing == terms)
+        let record = try #require(store.state.orders.standing?.repositioning)
+        #expect(store.state.activeJourney?.destination == mars && record.charged == quote.charge && record.departures == 1)
+        // The running line: the "now" card names the hop, the allowance once.
+        #expect(await desk.wait { desk.has("standing.status.emptyHop") }, "\(desk.identifiers())")
+        #expect(desk.count("standing.emptyHop.status.allowance") == 1 && !desk.has("standing.emptyHop.status.last"))
+        let left = desk.label("standing.emptyHop.status.allowance") ?? ""
+        #expect(left.contains("\((3_000 - quote.charge).credits) of 3,000 cr left"), "\(left)")
+    }
+
+    /// One flight can't carry the allowance: stepping down to it clears it
+    /// with a note naming the amount, and stepping back up never restores
+    /// it. On the one-column desk, nothing runs past the window.
+    @Test func oneFlightClearsTheAllowanceWithANote() async throws {
+        let store = try ready()
+        let desk = try await desk(store, loading: circuit(budget: 2_000), size: CGSize(width: 600, height: 430))
+        defer { desk.close() }
+        typealias ID = EmptyHopAllowanceControl.ID
+        #expect(await desk.wait { desk.has("standing.bar.empty") }, "\(desk.identifiers())")
+        #expect(desk.label("standing.authorizes")?.contains("2,000 cr in all") == true)
+        for (id, frame) in [ID.toggle, ID.budget, "standing.emptyHop.preview", "standing.start"].compactMap({ id in desk.frame(id).map { (id, $0) } }) {
+            #expect(frame.width > 0 && frame.minX >= desk.content.minX - 1 && frame.maxX <= desk.content.maxX + 1, "\(id) at \(frame)")
+        }
+
+        for _ in 0..<5 { try desk.press("standing.trips.minus") }
+        #expect(await desk.wait { desk.has("standing.notes") }, "\(desk.identifiers())")
+        #expect(desk.label("standing.notes")?.contains("Fly empty to reposition (2,000 cr) is now off. Needs 2 or more flights.") == true)
+        #expect(!desk.has(ID.budget) && desk.label(ID.off)?.contains("Needs 2 or more flights.") == true)
+        #expect(desk.label("standing.authorizes")?.contains("Fly empty") != true)
+
+        try desk.press("standing.trips.plus")
+        #expect(await desk.wait { desk.has("standing.bar.wait") }, "\(desk.identifiers())")
+        #expect(!desk.has(ID.budget) && !desk.has("standing.bar.empty"), "Two flights again: still off")
+        #expect(store.state.orders.active == nil, "Nothing was approved")
+    }
+
+    /// An allowance too small for the hop: the line waits, and the desk
+    /// says why no hop flies and what to raise.
+    @Test func aShortAllowanceWaitsAndSaysWhy() async throws {
+        let store = try ready()
+        let desk = try await desk(store, loading: circuit(budget: 100), size: CGSize(width: 1_075, height: 710))
+        defer { desk.close() }
+        #expect(await desk.wait { desk.has("standing.emptyHop.declined") }, "\(desk.identifiers())")
+        #expect(desk.has("standing.bar.wait") && desk.has("standing.issue"))
+        #expect(desk.label("standing.emptyHop.declined.fix")?.contains("Raise the allowance.") == true)
+        #expect(desk.label("standing.authorizes")?.contains("100 cr in all") == true)
     }
 }

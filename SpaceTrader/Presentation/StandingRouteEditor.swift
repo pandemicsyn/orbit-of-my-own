@@ -211,6 +211,15 @@ enum StandingRouteText {
     }
 
     /// The line can also end sooner. Said once, beside the preview.
+    /// What each departure needs on this route. A fixed route with an
+    /// empty-leg allowance may fly one hop empty instead.
+    static func work(_ line: StandingOrders, fixed: Bool) -> String {
+        guard fixed, let budget = line.repositionBudget else {
+            return "Each departure still needs a load that clears your limits at that port's live quote."
+        }
+        return "Each departure needs a load that clears your limits at that port's live quote, or, within the \(budget.credits) allowance, one empty hop to the next port when a paying load is in sight there."
+    }
+
     static func sooner(_ line: StandingOrders) -> String {
         let wait = line.waitDays == 0 ? "a port has no qualifying work" : "a port has no qualifying work for \(days(line.waitDays))"
         return "It ends sooner if \(wait)" + (line.stopAtCash != nil ? " or cash reaches the target." : ".")
@@ -256,6 +265,8 @@ struct StandingRouteEditor: View {
         static let summary = "standing.route.summary"
         static let issue = "standing.route.issue"
         static let repairs = "standing.route.repairs"
+        static let work = "standing.route.work"
+        static let emptyHopRemoved = "standing.route.emptyHop.removed"
         static func add(_ port: StationID) -> String { "standing.route.add.\(port.rawValue)" }
         static func stop(_ port: StationID) -> String { "standing.route.stop.\(port.rawValue)" }
         static func up(_ port: StationID) -> String { "standing.route.up.\(port.rawValue)" }
@@ -822,9 +833,17 @@ private struct RoutePreview: View {
                 .foregroundStyle(endsAway ? PortPalette.keyLight : PortPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(StandingRouteEditor.ID.summary)
-            Text("Each departure still needs a load that clears your limits at that port's live quote. "
+            if let budget = line.repositionBudget, draft.routing == .open {
+                Label("Open routing removes the \(budget.credits) empty-leg allowance. Applying switches it off.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(PortPalette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(StandingRouteEditor.ID.emptyHopRemoved)
+            }
+            Text(StandingRouteText.work(line, fixed: draft.routing == .fixed) + " "
                  + StandingRouteText.sooner(line) + " Applying changes only this draft; nothing departs until you start the orders.")
                 .orderHint()
+                .accessibilityIdentifier(StandingRouteEditor.ID.work)
         }
     }
 
