@@ -297,7 +297,7 @@ struct StandingTradeDesk: View {
             .consoleHelp(reach.possible || on ? permission.help : reach.note)
         Text(reach.note)
             .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(on && !reach.possible ? PortPalette.warning : PortPalette.secondaryInk)
+            .foregroundStyle(on && !reach.possible ? PortPalette.instrumentBlue : PortPalette.secondaryInk)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier(permission.id + ".note")
     }

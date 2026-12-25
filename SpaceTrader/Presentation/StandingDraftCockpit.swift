@@ -90,7 +90,7 @@ struct StandingCombineFit: Equatable {
     func note(on: Bool) -> String {
         guard possible else {
             return on
-                ? "On in these terms, but \(ship) has no passenger seats, so no pair can board. It flies freight or cargo alone. Switch it off or board a hull with cabins."
+                ? "Allowed as is. \(ship) has no passenger seats, so only freight and market cargo fly; the option stays saved for a hull with cabins."
                 : "\(ship) has no passenger seats, so freight and passengers can’t share a departure."
         }
         return "\(seatCount(seats)) and \(hold) hold for cargo and bags. The job and every party must land at the same port before their deadlines; it counts as one landing."

@@ -350,7 +350,11 @@ struct StandingDraftCockpitTests {
         let seatless = StandingCombineFit(ship: mule.stockShip(id: try ship(store), serial: 1), catalog: store.catalog)
         #expect(!seatless.possible)
         #expect(seatless.note(on: false).contains("no passenger seats"))
-        #expect(seatless.note(on: true).contains("On in these terms") && seatless.note(on: true).contains("no pair can board"))
+        // Informational: approval is allowed as is, and the option is kept.
+        let kept = seatless.note(on: true)
+        #expect(kept.hasPrefix("Allowed as is.") && kept.contains("no passenger seats"), "\(kept)")
+        #expect(kept.contains("only freight and market cargo fly") && kept.contains("stays saved"), "\(kept)")
+        #expect(!kept.contains("Switch it off") && !kept.contains("must"), "\(kept)")
         let pipit = StandingCombineFit(ship: store.state.player.boardedShip, catalog: store.catalog)
         let seats = try #require(store.state.player.boardedShip.flatMap { store.catalog.hulls[$0.hull]?.passengerSeats })
         #expect(pipit.possible && pipit.note(on: false).hasPrefix(seatCount(seats)))
@@ -606,6 +610,15 @@ struct StandingDraftCockpitTests {
         let fit = StrategyFit(paired, port: ceres, state: state, catalog: seated.catalog)
         #expect(fit.limitation == "No seats · freight and market cargo only on Cicada 2")
         #expect(fit.loadable && fit.orders == paired && fit.cautions.isEmpty, "Information only: legal, unchanged, no caution")
+        // Read aloud, the note is the whole status, said once.
+        #expect(fit.standing == .limited)
+        #expect(fit.spokenStanding == "No seats · freight and market cargo only on Cicada 2")
+        // With a caution too, both are said, each once.
+        var short = paired
+        short.cashReserve = state.player.credits + 1
+        let both = StrategyFit(short, port: ceres, state: state, catalog: seated.catalog)
+        #expect(both.standing == .check)
+        #expect(both.spokenStanding == "Check, No seats · freight and market cargo only on Cicada 2")
         #expect(StrategyFit(mixed(otherPort: vesta, combines: false), port: ceres, state: state,
                             catalog: seated.catalog).limitation == nil, "Nothing saved that it can't use")
         #expect(StrategyFit(paired, port: ceres, state: seated.state, catalog: seated.catalog).limitation == nil,
@@ -635,7 +648,8 @@ struct StandingDraftCockpitTests {
         let note = desk.label("strategies.limitation") ?? desk.text("strategies.limitation") ?? ""
         #expect(note.contains("No seats · freight and market cargo only on Cicada 2"), "\(note)")
         let row = desk.text("strategies.row.\(preset.id)") ?? ""
-        #expect(row.contains("No seats ·") && !row.contains("Fits"), "\(row)")
+        #expect(row.hasSuffix(", No seats · freight and market cargo only on Cicada 2"), "\(row)")
+        #expect(row.components(separatedBy: "No seats").count == 2 && !row.contains("Fits"), "Said once: \(row)")
         let verdict = desk.label("strategies.verdict") ?? desk.text("strategies.verdict") ?? ""
         #expect(verdict.contains("without pairing") && !verdict.contains("Fits this berth and hull"), "\(verdict)")
         #expect(desk.enabled("strategies.load") == true)
