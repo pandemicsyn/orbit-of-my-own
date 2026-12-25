@@ -17,6 +17,15 @@ public struct StandingPreset: Codable, Equatable, Sendable, Identifiable {
     public static let limit = 8
     /// The longest name, in characters, after normalizing.
     public static let nameLength = 32
+    /// The newest Unicode version a name may use. Unicode properties come
+    /// from the Swift runtime and Foundation of the Mac reading the save,
+    /// not from the build: a character assigned in a later version is
+    /// unassigned on an older supported macOS, which would then refuse the
+    /// whole career. Swift's own tables reached Unicode 14.0 in Swift 5.7,
+    /// older than the runtime of macOS 15, the oldest supported release,
+    /// so a name within this version reads the same on every one. Raise it
+    /// only with the minimum macOS.
+    public static let unicodeVersion: Unicode.Version = (major: 14, minor: 0)
 
     /// The exact version of one preset a command was made from. A command
     /// naming any other version, or one that has been deleted, is refused
@@ -55,7 +64,16 @@ public struct StandingPreset: Codable, Equatable, Sendable, Identifiable {
     /// some scripts need. So are unassigned, private-use and noncharacter
     /// code points: only assigned characters keep a stable composed form
     /// and case folding across OS releases, which a restore relies on.
+    /// Characters newer than `unicodeVersion`, or unknown to this Mac, are
+    /// refused with their own explanation. A restore applies the same
+    /// rules, so every name saved under them loads on every supported Mac.
     public static func normalizedName(_ text: String) throws -> String {
+        // Checked first, so neither normalizing nor splitting on spaces
+        // reads a character this Mac or an older one may not know.
+        guard text.unicodeScalars.allSatisfy({ scalar in scalar.properties.age.map { $0 <= unicodeVersion } ?? false })
+        else {
+            throw CommandRejection(.invalidName, "This name uses a character some supported Macs can’t read, such as a newer emoji. Choose another.")
+        }
         let text = text.precomposedStringWithCanonicalMapping
         let words = text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
         let name = words.joined(separator: " ")
