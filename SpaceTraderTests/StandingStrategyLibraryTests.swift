@@ -411,6 +411,14 @@ struct StandingStrategyLibraryTests {
         #expect(fit.approval == nil)
     }
 
+    /// A cause no reserve can meet asks the engine nothing more.
+    @Test func anUnresolvableCauseAsksNothing() {
+        #expect(StrategyFit.canResolve([.fuel, .cash], tank: 20, credits: 0))
+        #expect(!StrategyFit.canResolve([.fuel], tank: 0, credits: 100))
+        #expect(!StrategyFit.canResolve([.cash], tank: 20, credits: -1))
+        #expect(StrategyFit.canResolve([.seats, .goal], tank: 0, credits: -1), "Only fuel and cash depend on them")
+    }
+
     /// Each cause is set right, and only it, to ask what else is refused.
     @Test func resolvingSetsRightOnlyTheNamedCauses() {
         var orders = terms(home: ceres, other: vesta)
@@ -534,7 +542,7 @@ struct StandingStrategyLibraryTests {
         #expect(asked == [try #require(saved.starting(at: ceres)), draft])
         #expect(rows.map(\.label) == ["Service", "Removes"])
         #expect(rows.last?.text == "Service within the cap")
-        let back = StrategyText.replaceReview(try save(draft, "Plain", in: store), with: saved.starting(at: ceres)!, port: ceres,
+        let back = StrategyText.replaceReview(try save(draft, "Plain", in: store), with: try #require(saved.starting(at: ceres)), port: ceres,
                                               permissions: desk, catalog: store.catalog)
         #expect(back.map(\.label) == ["Service", "Adds"])
     }
@@ -542,10 +550,36 @@ struct StandingStrategyLibraryTests {
     /// Every stored term is either in the route or in the listed facts, so
     /// a replace never calls different terms a match. A new field fails
     /// here until it is listed.
-    @Test func everyTermIsListed() {
-        let fields = Mirror(reflecting: terms(home: ceres, other: vesta)).children.compactMap(\.label).sorted()
+    @Test func everyTermIsListed() throws {
+        let store = try career()
+        let (third, _) = try others(store)
+        let base = terms(home: ceres, other: vesta)
+        let fields = Mirror(reflecting: base).children.compactMap(\.label).sorted()
         #expect(fields == ["cashReserve", "circuitStops", "fuelReserve", "home", "maximumSpend", "minimumNet", "otherPort",
                            "pace", "priority", "service", "stopAtCash", "trips", "waitDays", "work"])
+        // Each field, changed alone, shows as a change.
+        var edits: [String: StandingOrders] = [:]
+        func edit(_ field: String, _ change: (inout StandingOrders) -> Void) { var copy = base; change(&copy); edits[field] = copy }
+        edit("cashReserve") { $0.cashReserve += 1 }
+        edit("circuitStops") { $0.otherPort = nil; $0.circuitStops = [vesta, third] }
+        edit("fuelReserve") { $0.fuelReserve += 1 }
+        // Rotated: the same line, leaving Vesta first.
+        if let rotated = base.starting(at: vesta) { edits["home"] = rotated }
+        edit("maximumSpend") { $0.maximumSpend += 1 }
+        edit("minimumNet") { $0.minimumNet += 1 }
+        edit("otherPort") { $0.otherPort = third }
+        edit("pace") { $0.pace = .flight }
+        edit("priority") { $0.priority = .balanced }
+        edit("service") { $0.service.toggle() }
+        edit("stopAtCash") { $0.stopAtCash = nil }
+        edit("trips") { $0.trips += 1 }
+        edit("waitDays") { $0.waitDays += 1 }
+        edit("work") { $0.work = .freight }
+        #expect(edits.keys.sorted() == fields)
+        for (field, changed) in edits {
+            #expect(changed != base, "\(field) changed")
+            #expect(!StrategyText.changes(from: base, to: changed, catalog: store.catalog).isEmpty, "\(field) is listed")
+        }
     }
 
     // MARK: Running orders
@@ -626,18 +660,18 @@ struct StandingStrategyLibraryTests {
     }
 }
 
-/// On the narrow desk, a reveal scrolls the desk itself to the review
-/// column, which `ScrollViewProxy` can't do through `OrderColumns`.
-/// Never shown on screen.
+/// On the narrow desk, a reveal scrolls the desk itself, not a column, to
+/// the seam above the review column. Never shown on screen.
 @MainActor @Observable private final class ScrollRequest { var reveal = 0 }
 
-@MainActor private struct StackHarness: View {
+@MainActor private struct ColumnsHarness: View {
     let request: ScrollRequest
     var body: some View {
         StrategyColumns(narrow: true, reveal: request.reveal) {
             VStack(spacing: 0) { ForEach(0..<40, id: \.self) { Text("Row \($0)").frame(height: 30) } }
         } right: {
-            Text("Review")
+            // Tall enough that the reveal isn't clipped at the desk's end.
+            Text("Review").frame(height: 900, alignment: .top)
         }
         .frame(width: 600, height: 430)
     }
@@ -647,7 +681,7 @@ struct StandingStrategyLibraryTests {
 struct StrategyColumnsScrollTests {
     @Test func choosingARowOnTheNarrowDeskScrollsToTheReview() {
         let request = ScrollRequest()
-        let host = NSHostingView(rootView: StackHarness(request: request))
+        let host = NSHostingView(rootView: ColumnsHarness(request: request))
         // Offscreen: never ordered front, so no window appears.
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 430), styleMask: [.borderless],
                               backing: .buffered, defer: false)
@@ -672,8 +706,11 @@ struct StrategyColumnsScrollTests {
         #expect(offset { _ in true } == 0)
         #expect(scrolls(host).first?.frame.height == 430, "The desk, not a column")
         request.reveal += 1
-        #expect((offset { $0 > 400 } ?? 0) > 400, "The review is brought into view")
-        #expect(StrategyColumns<EmptyView, EmptyView>.rightTop(leftHeight: 1_216) == 1_234)
+        // The left column: 16 pt of padding over 40 rows of 30 pt.
+        let expected = StrategyColumns<EmptyView, EmptyView>.revealTop(leftHeight: 16 + 40 * 30)
+        #expect(expected == 1_233)
+        let landed = offset { abs($0 - expected) < 1 } ?? 0
+        #expect(abs(landed - expected) < 1, "Landed at \(landed), the seam is at \(expected)")
     }
 }
 

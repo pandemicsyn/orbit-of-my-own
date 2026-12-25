@@ -84,8 +84,7 @@ struct StrategyFit: Equatable {
             approval = nil
             return
         }
-        // A cause that can't be set right here leaves nothing to ask.
-        guard !(causes.contains(.fuel) && hull.tank <= 0), !(causes.contains(.cash) && credits < 0) else {
+        guard Self.canResolve(causes, tank: hull.tank, credits: credits) else {
             approval = nil
             return
         }
@@ -103,6 +102,13 @@ struct StrategyFit: Equatable {
         if orders.cashReserve > credits { causes.append(.cash) }
         if let goal = orders.stopAtCash, credits >= goal { causes.append(.goal) }
         return causes
+    }
+
+    /// Whether `resolving` can set every cause right. A tank or balance
+    /// below zero can't be met by any reserve, and asking the engine then
+    /// only repeats the caution.
+    static func canResolve(_ causes: [Cause], tank: Int, credits: Int) -> Bool {
+        !(causes.contains(.fuel) && tank <= 0) && !(causes.contains(.cash) && credits < 0)
     }
 
     /// The terms with each cause set right, only to ask the engine what
@@ -631,6 +637,12 @@ struct StandingStrategyLibrary: View {
                 .onKeyPress(keys: [.upArrow, .downArrow]) { press in
                     step(press.key == .downArrow ? 1 : -1) ? .handled : .ignored
                 }
+                // Return on a focused row shows its review, as a click does.
+                .onKeyPress(.return) {
+                    guard case .row(let id)? = focus, let preset = presets.first(where: { $0.id == id }) else { return .ignored }
+                    select(preset)
+                    return .handled
+                }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("strategies.list")
             }
@@ -957,7 +969,7 @@ struct StandingStrategyLibrary: View {
         let index = seen.flatMap { shown in presets.firstIndex { $0.id == shown.id } }
         let next = index.map { min(presets.count - 1, max(0, $0 + offset)) } ?? 0
         guard next != index else { return true }
-        // Stepping keeps the list in view; a press or Return on a row shows its review.
+        // Stepping keeps the list in view; a click, Space or Return on a row shows its review.
         select(presets[next], reveal: false)
         return true
     }
@@ -1026,7 +1038,7 @@ struct StandingStrategyLibrary: View {
 /// a scroll view of its own, so the desk scrolls by its measured offset.
 struct StrategyColumns<Left: View, Right: View>: View {
     let narrow: Bool
-    /// Changing it scrolls a narrow desk to the top of the right column.
+    /// Changing it scrolls a narrow desk to the seam above the right column.
     var reveal = 0
     @ViewBuilder let left: () -> Left
     @ViewBuilder let right: () -> Right
@@ -1037,14 +1049,17 @@ struct StrategyColumns<Left: View, Right: View>: View {
     /// Between the columns on a narrow desk.
     static var spacing: CGFloat { 17 }
 
-    /// Where the right column starts on a narrow desk: below the left
-    /// column, its spacing and the seam.
-    static func rightTop(leftHeight: CGFloat) -> CGFloat { leftHeight + spacing + 1 }
+    /// Where a reveal scrolls a narrow desk: the seam between the columns,
+    /// one spacing below the left column, so the review starts just under
+    /// the top edge with the seam still showing what it follows.
+    static func revealTop(leftHeight: CGFloat) -> CGFloat { leftHeight + spacing }
 
     var body: some View {
         GeometryReader { proxy in
             let pad: CGFloat = narrow ? 16 : proxy.size.width > 900 ? 20 : 14
             let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: Self.spacing)) : AnyLayout(HStackLayout(spacing: 0))
+            // The desk scrolls only when narrow; on a wide desk it is held
+            // to the window and each column scrolls instead.
             ScrollView(narrow ? .vertical : []) {
                 layout {
                     column(0, left(), top: pad, bottom: narrow ? 0 : pad, pad: pad)
@@ -1065,17 +1080,25 @@ struct StrategyColumns<Left: View, Right: View>: View {
         }
         .onChange(of: reveal) {
             guard narrow else { return }
-            let top = Self.rightTop(leftHeight: heights[0])
+            let top = Self.revealTop(leftHeight: heights[0])
             withAnimation(reduced ? nil : .easeOut(duration: 0.2)) { position.scrollTo(y: top) }
         }
     }
 
+    /// One column in its own scroll view. On a wide desk it scrolls; on a
+    /// narrow one it stands at its full height and the desk scrolls it.
     private func column(_ index: Int, _ content: some View, top: CGFloat, bottom: CGFloat, pad: CGFloat) -> some View {
         ScrollView(.vertical) {
             content
                 .padding(EdgeInsets(top: top, leading: pad, bottom: bottom, trailing: pad))
                 .frame(maxWidth: .infinity, alignment: .topLeading)
+                // Laid out at its natural height either way: measured here,
+                // it sizes the column on the narrow desk and places a
+                // reveal. Rounded up, so a fraction of a point never leaves
+                // it a scroll range.
                 .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { heights[index] = $0 }
+                // Only the column stops scrolling: a bounded box inside it
+                // still scrolls as before.
                 .environment(\.isScrollEnabled, scrollEnabled)
         }
         .environment(\.isScrollEnabled, scrollEnabled && !narrow)
