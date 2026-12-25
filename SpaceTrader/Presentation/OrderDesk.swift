@@ -271,7 +271,7 @@ struct OrderDesk: View {
                 case .standing(let line):
                     // Only this run's summary, never one an earlier line left.
                     if let debrief = StandingDebrief.running(state) {
-                        StandingStatus(debrief: debrief, figures: OrderFigures.current(state.orders), state: state, catalog: catalog)
+                        StandingStatus(debrief: debrief, figures: OrderFigures.current(state.orders), catalog: catalog)
                     } else {
                         if let figures = OrderFigures.current(state.orders) {
                             OrderTotalsPanel(figures: figures, running: true)
@@ -366,8 +366,8 @@ struct OrderDesk: View {
                         .accessibilityIdentifier("orders.last.title")
                     if last.kind == .stopped {
                         // The debrief names a known cause with its figures;
-                        // the log's words stand in only without one.
-                        if debrief?.pastMiss?.outcome != .ended { Text(last.message).font(.callout) }
+                        // the log's words stay whenever they say more.
+                        if !(debrief.map { $0.namesStop(catalog) } ?? false) { Text(last.message).font(.callout) }
                         if !state.isPaused { Text("Ship held at the berth. Dock time continues outside Orders.").orderHint() }
                         // A final stop's sale fell short: nothing is held for
                         // review, the choice is the captain's at this berth.
@@ -433,12 +433,12 @@ struct OrderDesk: View {
                     }
                     // One lit key: a sale waiting at this berth comes first,
                     // then reviewing the line that just ended, then a route.
-                    let selling = state.saleHeldAtBerth != nil
+                    let selling = berthSaleShown
                     let reviewing = state.orders.standing.map { $0.end != nil && $0.end?.id == last?.id } ?? false
                     if reviewing {
                         Button("Review standing orders") { page = .standing }
                             .buttonStyle(StationKeyStyle(primary: !selling)).accessibilityIdentifier("standing.again")
-                            .consoleHelp("Open Standing with this line’s terms to adjust and approve again. Nothing runs until you approve.")
+                            .consoleHelp("Open Standing to set up a new line from this berth. Nothing runs until you approve.")
                     }
                     Button("Plan a route") { startRoute(); page = .route }
                         .buttonStyle(StationKeyStyle(primary: state.orders.revision == nil && !reviewing && !selling))
@@ -452,10 +452,15 @@ struct OrderDesk: View {
     /// The spare cargo from the arrival held at this berth, still aboard:
     /// one action opens it in Ledger. Opening it sells nothing.
     @ViewBuilder private var berthSale: some View {
-        if let receipt = state.saleHeldAtBerth, let arrival = store.forecasts.arrival,
-           arrival.id == receipt.id, arrival.aboard > 0 {
+        if berthSaleShown, let arrival = store.forecasts.arrival {
             BerthSaleAction(aboard: arrival.aboard, open: openArrival ?? close)
         }
+    }
+
+    /// The berth sale's action is on the desk, and lit.
+    private var berthSaleShown: Bool {
+        guard let receipt = state.saleHeldAtBerth, let arrival = store.forecasts.arrival else { return false }
+        return arrival.id == receipt.id && arrival.aboard > 0
     }
 
     /// The last orders' figures, by source: see `LastOrderFigures`.
@@ -482,10 +487,10 @@ struct OrderDesk: View {
             if !(debriefed && standing != nil) {
                 AccountLine("Cash change", report.cashChange.netText, color: report.cashChange.netColor)
             }
-            if let standing {
+            if let standing, !debriefed {
                 AccountLine("Service included", standing.serviceCost.credits)
                 Text("Whole run. Net already deducts authorized service and counts settled cargo. Unsold cargo stays in the hold.").orderHint()
-            } else if report.net != nil {
+            } else if standing == nil, report.net != nil {
                 Text("Net deducts the cost of delivered goods and fuel burned. Cash counts payments and purchases.").orderHint()
             }
         case .partial(let figures):

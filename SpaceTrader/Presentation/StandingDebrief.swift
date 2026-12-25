@@ -116,6 +116,20 @@ struct StandingDebrief: Equatable {
         return !record.lastMissKnown
     }
 
+    /// Why the last miss is unknown, when it is.
+    enum MissGap: Equatable {
+        /// Waits before this record kept misses.
+        case older(waits: Int)
+        /// A newer build saved a miss this one cannot read.
+        case unreadable
+    }
+
+    var missGap: MissGap? {
+        guard missUnknown else { return nil }
+        guard let record = activity else { return .older(waits: report.waits) }
+        return record.earlierWaits > 0 ? .older(waits: record.earlierWaits) : .unreadable
+    }
+
     /// The miss still in progress, when the line waits now for that wait.
     var waitingMiss: StandingActivity.Miss? {
         guard case .seeking(_, let since, _, _) = phase, let miss = activity?.lastMiss,
@@ -127,6 +141,13 @@ struct StandingDebrief: Equatable {
     var pastMiss: StandingActivity.Miss? {
         guard let miss = activity?.lastMiss, miss.outcome != .waiting else { return nil }
         return miss
+    }
+
+    /// The miss that ended the line names its cause with figures, so the
+    /// log's words need not repeat it.
+    func namesStop(_ catalog: GameCatalog) -> Bool {
+        guard let miss = pastMiss, miss.outcome == .ended else { return false }
+        return StandingMissBrief(miss, line: line, end: nil, catalog: catalog).specific
     }
 
     /// The port a fixed route flies to next from `port`. Nil for open routing.
@@ -197,14 +218,17 @@ struct StandingMissBrief: Equatable {
     let figures: [Figure]
     let outcome: String
     let response: String
+    /// The cause names what fell short. False for a refusal only the log's
+    /// own words explain, which the desk then keeps on show.
+    let specific: Bool
 
-    init(_ miss: StandingActivity.Miss, line: StandingOrders, end: OrderEntry?, next: GameTime? = nil,
-         givesUp: GameTime? = nil, catalog: GameCatalog) {
+    init(_ miss: StandingActivity.Miss, line: StandingOrders, end: OrderEntry?, catalog: GameCatalog) {
         port = miss.port
         flight = miss.flight
         when = GameTimeText.stamp(miss.since)
         let checks = miss.looksComplete ? OrderTotalsText.count(miss.looks, "check") : "\(miss.looks)+ checks"
         var figures: [Figure] = []
+        var specific = true
         switch miss.reason {
         case .noDeparture(.belowFloor(let best, let floor)):
             cause = best > 0 ? "No departure cleared your profit floor." : "No departure from here would turn a profit."
@@ -218,19 +242,25 @@ struct StandingMissBrief: Equatable {
                 ?? "Nothing the line may carry fit its limits."
             figures = [Figure(label: "Budget for the load", value: budget.credits, warning: budget < line.maximumSpend),
                        Figure(label: "Spending cap", value: line.maximumSpend.credits),
-                       Figure(label: "Fuel kept on arrival", value: "\(reserve)")]
+                       Figure(label: "Fuel kept on arrival", value: "\(reserve) fuel")]
             if budget < line.maximumSpend {
-                response = "Cash above your \(line.cashReserve.credits) reserve set this budget, below the cap. Add cash or lower the reserve to fund larger loads."
+                // The engine's budget is the cap less service due, or the
+                // cash above the reserve, whichever is smaller.
+                response = line.service
+                    ? "Service due or cash above your \(line.cashReserve.credits) reserve held the budget below the cap. Service the hull by hand, add cash or lower the reserve."
+                    : "Cash above your \(line.cashReserve.credits) reserve set this budget, below the cap. Add cash or lower the reserve to fund larger loads."
             } else {
                 response = line.work == .mixed
                     ? "Raise the spending cap or lower the fuel reserve to reach more work."
                     : "Raise the spending cap, lower the fuel reserve or allow more kinds of work."
             }
         case .departureRefused(let reason):
-            (cause, response) = Self.refusal(reason)
+            (cause, response, specific) = Self.refusal(reason, service: line.service)
         case .saleRefused:
-            cause = "At landing, no buyer met your floor for the cargo. It stayed aboard."
+            // The engine's own words name why; the log keeps them.
+            cause = "At landing, the approved sale did not go through. The cargo stayed aboard."
             response = "Sell or keep that cargo yourself. Standing orders start only from a clear hold."
+            specific = false
         case .settledBelowFloor(let net, let floor):
             cause = "The landing settled below your profit floor."
             figures = [Figure(label: "Settled net · after service", value: net.netText, warning: true),
@@ -242,14 +272,13 @@ struct StandingMissBrief: Equatable {
         default:
             cause = "The line could not continue from here."
             response = "Review the line’s limits in Standing before starting again."
+            specific = false
         }
         self.figures = figures
+        self.specific = specific
         switch miss.outcome {
         case .waiting:
-            var text = "Still looking · \(checks) so far."
-            if let next { text += " Next check \(GameTimeText.stamp(next))." }
-            if let givesUp { text += " Gives up \(GameTimeText.stamp(givesUp))." }
-            outcome = text
+            outcome = "Still looking · \(checks) so far."
         case .departed(let date):
             let waited = date.elapsedSeconds - miss.since.elapsedSeconds
             outcome = waited >= 3_600
@@ -268,23 +297,27 @@ struct StandingMissBrief: Equatable {
         }
     }
 
-    /// A departure refused before anything was spent, by the engine's reason.
-    static func refusal(_ reason: CommandRejectionReason) -> (cause: String, response: String) {
+    /// A departure refused before anything was spent, by the engine's
+    /// reason. `specific` is false where only the log's words explain it.
+    static func refusal(_ reason: CommandRejectionReason, service: Bool) -> (cause: String, response: String, specific: Bool) {
         switch reason {
         case .insufficientCredits:
-            ("Not enough cash above your reserve to pay for the departure.", "Add cash or lower the cash reserve.")
+            service
+                ? ("Not enough cash above your reserve, or service due would pass the spending cap.",
+                   "Add cash, lower the cash reserve or service the hull by hand.", true)
+                : ("Not enough cash above your reserve to pay for the departure.", "Add cash or lower the cash reserve.", true)
         case .insufficientFuel, .tankFull:
-            ("The tank could not keep your fuel reserve for this flight.", "Refuel by hand or lower the fuel reserve.")
+            ("The tank could not keep your fuel reserve for this flight.", "Refuel by hand or lower the fuel reserve.", true)
         case .cargoFull, .insufficientCargo, .warehouseFull:
-            ("Cargo already in the hold blocked the departure.", "Sell or keep that cargo yourself, then start again.")
+            ("Cargo already in the hold blocked the departure.", "Sell or keep that cargo yourself, then start again.", true)
         case .deadlineMissed:
-            ("The next arrival would fall outside the line’s authorization.", "Approve a fresh line to keep trading.")
+            ("The next arrival would fall outside the line’s authorization.", "Approve a fresh line to keep trading.", true)
         case .staleQuote, .offerUnavailable, .insufficientStock, .ticketUnavailable:
-            ("The quote changed at departure, so nothing left.", "Allow waiting days so the line can look again, or check the board.")
+            ("The quote changed at departure, so nothing left.", "Check the board, then approve again with the limits that fit.", true)
         case .serviceUnavailable:
-            ("Service was unavailable before departure.", "Repair by hand, or turn standing service off.")
+            ("Service was unavailable before departure.", "Repair by hand, or turn standing service off.", true)
         default:
-            ("The departure was refused before anything was spent.", "Review the line’s limits in Standing before starting again.")
+            ("The departure was refused before anything was spent.", "Review the line’s limits in Standing before starting again.", false)
         }
     }
 }
@@ -301,17 +334,23 @@ enum StandingEnding {
         }
     }
 
-    static func detail(_ end: OrderEntry, report: StandingReport) -> String? {
+    static func detail(_ end: OrderEntry) -> String? {
         switch end.reason {
         case .cashTarget(let cash, let goal)?:
             "Cash reached \(cash.credits) against your \(goal.credits) target. Nothing was bought for you."
         case .cancelled(let inFlight)?:
-            inFlight ? "The flight already underway landed on its own terms, outside the line." : "Ended at the berth. Nothing more was bought or flown."
+            inFlight ? "The flight already underway finishes on its own terms, outside the line." : "Ended at the berth. Nothing more was bought or flown."
         case .flightsComplete?:
             "Every approved flight landed. The clock pauses for your next orders."
         default:
             nil
         }
+    }
+
+    static func cancelled(_ end: OrderEntry) -> Bool {
+        if end.kind == .cancelled { return true }
+        if case .cancelled? = end.reason { return true }
+        return false
     }
 
     static func tone(_ end: OrderEntry) -> Color {

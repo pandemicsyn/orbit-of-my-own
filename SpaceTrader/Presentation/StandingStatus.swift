@@ -11,7 +11,6 @@ struct StandingStatus: View {
     let debrief: StandingDebrief
     /// The same run's totals by kind, counted by the engine.
     var figures: OrderFigures?
-    let state: GameState
     let catalog: GameCatalog
 
     var body: some View {
@@ -39,8 +38,8 @@ struct StandingStatus: View {
             }
             if let miss = debrief.pastMiss {
                 StandingMissCard(title: "Last miss", brief: StandingMissBrief(miss, line: line, end: nil, catalog: catalog))
-            } else if debrief.missUnknown && debrief.waitingMiss == nil {
-                StandingMissUnknown(waits: summary.waits)
+            } else if let gap = debrief.missGap, debrief.waitingMiss == nil {
+                StandingMissUnknown(gap: gap)
             }
             if OrderFigures.standingUsesTotals(figures), let figures {
                 // Service is a line of its own and already out of net.
@@ -161,29 +160,34 @@ struct StandingDebriefPanel: View {
             HStack(alignment: .center, spacing: 12) {
                 ShipEmblem(ship: state.player.ownedShips[report.ship], catalog: catalog)
                 VStack(alignment: .leading, spacing: 4) {
-                    InstrumentLabel("Standing line debrief", tone: PortPalette.keyLight)
-                    Text(state.player.ownedShips[report.ship]?.displayName ?? "Ship").font(.title3.bold())
+                    VStack(alignment: .leading, spacing: 4) {
+                        InstrumentLabel("Standing line debrief", tone: PortPalette.keyLight)
+                        Text(state.player.ownedShips[report.ship]?.displayName ?? "Ship").font(.title3.bold())
+                    }
+                    .accessibilityElement(children: .combine)
                     if case .ended(let end) = debrief.phase {
                         Label(StandingEnding.title(end, port: endPort, catalog: catalog), systemImage: symbol(end))
                             .font(.callout.bold()).foregroundStyle(StandingEnding.tone(end))
+                            .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("standing.debrief.outcome")
                     }
                 }
                 Spacer(minLength: 0)
             }
-            .accessibilityElement(children: .combine)
-            StandingRouteStrip(line: line, catalog: catalog, at: endPort, next: nil)
+            StandingRouteStrip(line: line, catalog: catalog, at: endPort, next: nil, here: "ended here")
             let end: OrderEntry? = if case .ended(let entry) = debrief.phase { entry } else { nil }
             if let end {
                 let spent = end.date.elapsedSeconds - report.started.elapsedSeconds
                 AccountLine("Flights landed", "\(report.arrived) / \(line.trips) · \(GameTimeText.interval(spent))")
                     .accessibilityIdentifier("standing.debrief.flights")
-                if let detail = StandingEnding.detail(end, report: report) {
+                if let detail = StandingEnding.detail(end) {
                     Text(detail).orderHint()
                 }
             }
-            // What stopped the line comes first: it is what to act on.
-            if let miss = debrief.pastMiss, miss.outcome == .ended {
+            // What stopped the line comes first: it is what to act on. A
+            // cancellation ended it, not the wait it cut short.
+            let cancelled = end.map(StandingEnding.cancelled) ?? false
+            if let miss = debrief.pastMiss, miss.outcome == .ended, !cancelled {
                 StandingMissCard(title: "Why it ended", brief: StandingMissBrief(miss, line: line, end: end, catalog: catalog))
             }
             StandingProfitCash(report: report, running: false, explains: !explained)
@@ -193,10 +197,11 @@ struct StandingDebriefPanel: View {
                     StandingLandingLine(landing: landing, catalog: catalog)
                 }
             }
-            if let miss = debrief.pastMiss, miss.outcome != .ended {
-                StandingMissCard(title: "Last miss", brief: StandingMissBrief(miss, line: line, end: end, catalog: catalog))
-            } else if debrief.missUnknown {
-                StandingMissUnknown(waits: report.waits)
+            if let miss = debrief.pastMiss, miss.outcome != .ended || cancelled {
+                StandingMissCard(title: cancelled ? "While it waited" : "Last miss",
+                                 brief: StandingMissBrief(miss, line: line, end: end, catalog: catalog))
+            } else if let gap = debrief.missGap {
+                StandingMissUnknown(gap: gap)
             }
         }
         .padding(12)
@@ -231,6 +236,8 @@ struct StandingRouteStrip: View {
     let catalog: GameCatalog
     let at: StationID?
     let next: StationID?
+    /// What the lit port means: where the ship is, or where the line ended.
+    var here = "ship here"
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
@@ -254,12 +261,12 @@ struct StandingRouteStrip: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
-        .accessibilityIdentifier("standing.route")
+        .accessibilityIdentifier("standing.routeStrip")
     }
 
     private var spoken: String {
         var text = line.spokenRoute(in: catalog)
-        if let at { text += ". At \(catalog.portName(at))" }
+        if let at { text += ". \(here.prefix(1).uppercased() + here.dropFirst()): \(catalog.portName(at))" }
         if let next { text += ". Next \(catalog.portName(next))" }
         return text
     }
@@ -286,7 +293,7 @@ struct StandingRouteStrip: View {
                             .foregroundStyle(here ? PortPalette.keyLight : PortPalette.ink).lineLimit(1).fixedSize()
                     }
                 }
-                .help(catalog.portName(port) + (here ? " · ship here" : coming ? " · next stop" : ""))
+                .help(catalog.portName(port) + (here ? " · " + self.here : coming ? " · next stop" : ""))
             }
         }
     }
@@ -386,14 +393,21 @@ struct StandingWorkTally: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            InstrumentLabel("Work flown · \(OrderTotalsText.count(tally.total, "landing"))", tone: PortPalette.instrumentBlue)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 124), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
-                ForEach(StandingActivity.Load.allCases, id: \.self) { load in
-                    chip(load, count: tally[load])
+            let known = tally.total - tally.unknown
+            InstrumentLabel("Work flown · \(OrderTotalsText.count(tally.total, "landing"))"
+                            + (tally.unknown > 0 && known > 0 ? " · \(known) by load" : ""), tone: PortPalette.instrumentBlue)
+            // With no landing split by load, no chip claims a zero.
+            if known > 0 || tally.unknown == 0 {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 124), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
+                    ForEach(StandingActivity.Load.allCases, id: \.self) { load in
+                        chip(load, count: tally[load])
+                    }
                 }
             }
             if tally.unknown > 0 {
-                Text("\(OrderTotalsText.count(tally.unknown, "earlier landing")) flew before this record kept loads, so \(tally.unknown == 1 ? "it is" : "they are") counted in the total only.")
+                Text(tally.unknown == tally.total
+                     ? "\(tally.unknown == 1 ? "This landing" : "These landings") flew before this record kept loads, so what \(tally.unknown == 1 ? "it" : "they") carried is not split out."
+                     : "\(OrderTotalsText.count(tally.unknown, "earlier landing")) flew before this record kept loads, so \(tally.unknown == 1 ? "it is" : "they are") counted in the total only.")
                     .orderHint().accessibilityIdentifier("standing.work.unknown")
             }
         }
@@ -484,14 +498,23 @@ struct StandingMissCard: View {
     }
 }
 
-/// An older line waited before this build kept misses.
+/// The last miss is not known: an older line waited before this build
+/// kept misses, or a newer build saved one this build cannot read.
 struct StandingMissUnknown: View {
-    let waits: Int
+    let gap: StandingDebrief.MissGap
 
     var body: some View {
-        Label("\(OrderTotalsText.count(waits, "wait")) before this record kept misses. Their causes are in the log while it lasts.",
-              systemImage: "questionmark.circle")
+        Label(text, systemImage: "questionmark.circle")
             .orderHint()
             .accessibilityIdentifier("standing.miss.unknown")
+    }
+
+    private var text: String {
+        switch gap {
+        case .older(let waits):
+            "\(OrderTotalsText.count(waits, "wait")) came before this record kept misses. The log has their causes while it lasts."
+        case .unreadable:
+            "The last miss was saved by a newer build and can’t be read here."
+        }
     }
 }

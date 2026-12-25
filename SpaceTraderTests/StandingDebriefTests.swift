@@ -167,7 +167,7 @@ struct StandingDebriefTests {
         #expect(first.report == store.state.orders.standing && first.totals == store.state.orders.account?.totals)
         #expect(first.report.net == first.totals?.net && first.report.cashChange == first.totals?.cashChange)
         let shown = identifiers(store)
-        for id in ["standing.status", "standing.route", "standing.status.now", "standing.status.next", "standing.status.landed",
+        for id in ["standing.status", "standing.routeStrip", "standing.status.now", "standing.status.next", "standing.status.landed",
                    "standing.money.net", "standing.money.cash", "orders.cancel"] {
             #expect(shown.contains(id), "\(id): \(shown)")
         }
@@ -273,12 +273,12 @@ struct StandingDebriefTests {
             Issue.record("Expected a shortfall below the floor, got \(miss.reason)")
             return
         }
-        let brief = StandingMissBrief(miss, line: idle, end: nil, next: next, givesUp: givesUp, catalog: store.catalog)
+        let brief = StandingMissBrief(miss, line: idle, end: nil, catalog: store.catalog)
         #expect(brief.port == ceres && brief.flight == 1 && brief.when == GameTimeText.stamp(since))
         #expect(brief.figures.map(\.value) == [best.netText, floor.credits])
         #expect(brief.cause == "No departure cleared your profit floor.")
         #expect(brief.response.contains("lower the minimum net to \(best.credits)"))
-        #expect(brief.outcome.hasPrefix("Still looking · 1 check so far.") && brief.outcome.contains(GameTimeText.stamp(givesUp)))
+        #expect(brief.outcome == "Still looking · 1 check so far." && brief.specific)
         let shown = identifiers(store)
         #expect(shown.contains("standing.status.now") && shown.contains("standing.miss") && shown.contains("standing.miss.response"), "\(shown)")
 
@@ -293,6 +293,7 @@ struct StandingDebriefTests {
         let after = identifiers(store)
         #expect(after.contains("standing.debrief") && after.contains("standing.miss") && after.contains("standing.again"), "\(after)")
         #expect(StandingEnding.title(end, port: ceres, catalog: store.catalog) == "Stopped at Ceres")
+        #expect(ended.namesStop(store.catalog), "The figures say why, so the log's words are not repeated")
 
         try rotate(store)
         #expect(StandingDebrief.ended(store.state.orders)?.pastMiss == last, "Alerts never push the miss out")
@@ -323,6 +324,13 @@ struct StandingDebriefTests {
         #expect(starved.figures.first == .init(label: "Budget for the load", value: 400.credits, warning: true))
         #expect(starved.response.contains("lower the reserve"), "The cash reserve set the budget: \(starved.response)")
 
+        var serviced = idle
+        serviced.service = true
+        let due = StandingMissBrief(try variant(.noDeparture(.noEligibleLoad(destination: vesta, budget: 400, fuelReserve: 2))),
+                                    line: serviced, end: nil, catalog: catalog)
+        #expect(due.response.hasPrefix("Service due or cash above"), "Service can hold the budget below the cap: \(due.response)")
+        #expect(starved.figures.last?.value == "2 fuel")
+
         let capped = StandingMissBrief(try variant(.noDeparture(.noEligibleLoad(destination: nil, budget: 1_800, fuelReserve: 2))),
                                        line: idle, end: nil, catalog: catalog)
         #expect(capped.cause == "Nothing the line may carry fit its limits." && capped.response.hasPrefix("Raise the spending cap"))
@@ -330,8 +338,14 @@ struct StandingDebriefTests {
         let poor = StandingMissBrief(try variant(.departureRefused(.insufficientCredits)), line: idle, end: nil, catalog: catalog)
         #expect(poor.cause.contains("cash above your reserve") && poor.response == "Add cash or lower the cash reserve.")
 
+        #expect(StandingMissBrief(try variant(.departureRefused(.insufficientCredits)), line: serviced, end: nil, catalog: catalog)
+            .cause.contains("service due"))
+        let odd = StandingMissBrief(try variant(.departureRefused(.invalidState)), line: idle, end: nil, catalog: catalog)
+        #expect(!odd.specific, "Only the log's words explain it, so the desk keeps them")
+
         let unsold = StandingMissBrief(try variant(.saleRefused(.warehouseFull), outcome: .ended), line: idle, end: nil, catalog: catalog)
-        #expect(unsold.cause.contains("no buyer") && unsold.response.contains("clear hold") && unsold.outcome == "The line stopped at this landing.")
+        #expect(unsold.cause.contains("sale did not go through") && !unsold.specific)
+        #expect(unsold.response.contains("clear hold") && unsold.outcome == "The line stopped at this landing.")
 
         let thin = StandingMissBrief(try variant(.settledBelowFloor(net: 12, floor: 35), outcome: .ended), line: idle, end: nil, catalog: catalog)
         #expect(thin.figures.map(\.value) == [12.netText, 35.credits] && thin.figures.first?.warning == true)
@@ -349,7 +363,22 @@ struct StandingDebriefTests {
         let end = try #require(store.state.orders.standing?.end)
         let brief = StandingMissBrief(try #require(cancelled.pastMiss), line: idle, end: end, catalog: catalog)
         #expect(brief.outcome == "You cancelled the line while it waited here.")
-        #expect(StandingEnding.title(end, port: ceres, catalog: catalog) == "Cancelled by you")
+        #expect(StandingEnding.title(end, port: ceres, catalog: catalog) == "Cancelled by you" && StandingEnding.cancelled(end))
+        #expect(identifiers(store).contains("standing.miss"), "The wait it cut short is still shown")
+    }
+
+    /// Cancelled in flight: the flight finishes outside the line, and the
+    /// debrief says so rather than claiming it landed.
+    @Test func aLineCancelledInFlightSaysTheFlightFinishesOutsideIt() throws {
+        let store = try ready()
+        try start(store, line(trips: 2))
+        try #require(store.state.activeJourney != nil)
+        try #require(store.send(.cancelOrders).wasAccepted)
+        let debrief = try #require(StandingDebrief.ended(store.state.orders))
+        guard case .ended(let end) = debrief.phase else { Issue.record("Expected an ended line"); return }
+        #expect(end.reason == .cancelled(inFlight: true))
+        #expect(StandingEnding.detail(end) == "The flight already underway finishes on its own terms, outside the line.")
+        #expect(debrief.report.arrived == 0 && debrief.tally.total == 0)
     }
 
     // MARK: Older and partial records
@@ -369,11 +398,14 @@ struct StandingDebriefTests {
         let old = try #require(StandingDebrief.ended(beta24.orders))
         #expect(old.tally.unknown == 1 && old.tally.total == 1 && StandingActivity.Load.allCases.allSatisfy { old.tally[$0] == 0 })
         #expect(old.missUnknown == (old.report.waits > 0))
+        #expect(old.missGap == (old.report.waits > 0 ? .older(waits: old.report.waits) : nil))
         #expect(old.report.net == whole.report.net && old.report.cashChange == whole.report.cashChange, "The whole summary still counts")
         let loaded = try career(saved(beta24, store.catalog))
         try #require(loaded.state.orders.standing?.activity == nil, "The older save loads as it was")
         let shown = identifiers(loaded)
         #expect(shown.contains("standing.work.unknown") && shown.contains("standing.money.net"), "\(shown)")
+        #expect(!shown.contains(where: { $0.hasPrefix("standing.work.") && $0 != "standing.work.unknown" }),
+                "No chip claims a zero when no landing was split by load: \(shown)")
 
         // Begun mid-line: the earlier landing has no kind.
         let partial = try edited(store.state) { orders in
@@ -398,6 +430,7 @@ struct StandingDebriefTests {
         }
         let unread = try #require(StandingDebrief.ended(newer.orders))
         #expect(unread.activity?.lastMiss == nil && unread.missUnknown && unread.pastMiss == nil)
+        #expect(unread.missGap == .unreadable, "A miss it cannot read, not waits before the record")
     }
 
     // MARK: A long absence
@@ -434,25 +467,46 @@ struct StandingDebriefTests {
         #expect(circuit.spokenRoute(in: catalog) == "Circuit Ceres, Mars, Vesta, then back to Ceres")
         #expect(line(trips: 2).route(in: catalog) == "Ceres ⇄ Vesta")
         #expect(StandingOrders(home: ceres, maximumSpend: 500, cashReserve: 0).route(in: catalog) == "Any profitable destination")
+
+        // A running circuit flies its stops in order and wraps home.
+        let store = try ready()
+        try start(store, StandingOrders(home: ceres, circuitStops: [mars, vesta], work: .mixed, pace: .flight, trips: 6,
+                                        maximumSpend: 1_800, cashReserve: 250, fuelReserve: 2, minimumNet: 35, waitDays: 30))
+        let running = try #require(StandingDebrief.running(store.state))
+        guard case .flying(1, ceres, mars, _) = running.phase else { Issue.record("Expected Ceres → Mars, got \(running.phase)"); return }
+        #expect(running.nextPort(from: mars) == vesta && running.nextPort(from: vesta) == ceres && running.nextPort(from: ceres) == mars)
+        #expect(identifiers(store).contains("standing.status.next"))
     }
 
-    /// Running and debriefed, at the smallest wide desk and the one-column
-    /// floor, in large type.
+    /// Running and debriefed, in the left column of the smallest wide desk
+    /// and of the one-column floor, in large type: each panel's own width
+    /// for that column, measured without forcing it, never runs over.
     @Test(arguments: [CGSize(width: 1_075, height: 710), CGSize(width: 600, height: 430)])
     func theStandingPanelsFitSmallWindows(_ size: CGSize) throws {
+        // As `OrderDesk` and `OrderColumns` lay out at this size.
+        let full = size.width < 760 || size.height < 555
+        let desk = min(1_075, size.width - (full ? 0 : 42))
+        let narrow = desk < 710
+        let pad: CGFloat = narrow ? 16 : desk > 900 ? 20 : 14
+        let column = (narrow ? desk : desk * 0.426) - 2 * pad
         let store = try ready()
         try start(store, line(trips: 1, minimumNet: 1_000_000, waitDays: 6))
-        for phase in ["running", "ended"] {
-            if phase == "ended" { try flyOut(store) }
+        func measure(_ view: some View, _ name: String, tall: CGFloat = 100) {
             for type in [DynamicTypeSize.large, .accessibility2] {
-                let content = OrderDesk(store: store, request: .desk, close: {})
-                    .frame(width: size.width, height: size.height).environment(\.dynamicTypeSize, type)
-                    .environment(\.colorScheme, .dark)
-                let host = NSHostingView(rootView: content)
-                host.frame = CGRect(origin: .zero, size: size)
-                host.layoutSubtreeIfNeeded()
-                #expect(host.fittingSize.width <= size.width + 1, "\(phase) \(type)")
+                let host = NSHostingController(rootView: view.environment(\.dynamicTypeSize, type).environment(\.colorScheme, .dark))
+                let fit = host.sizeThatFits(in: CGSize(width: column, height: 100_000))
+                #expect(fit.width <= column + 1, "\(name) at \(type): \(fit.width) in \(column)")
+                #expect(fit.height > tall, "\(name) at \(type) laid out: \(fit)")
             }
         }
+        let running = try #require(StandingDebrief.running(store.state))
+        measure(StandingStatus(debrief: running, figures: OrderFigures.current(store.state.orders), catalog: store.catalog), "running")
+        try flyOut(store)
+        let ended = try #require(StandingDebrief.ended(store.state.orders))
+        measure(StandingDebriefPanel(debrief: ended, state: store.state, catalog: store.catalog), "ended")
+        let circuit = StandingOrders(home: ceres, circuitStops: [mars, vesta, StationID(rawValue: "station.earth-luna-gateway"),
+                                                                 StationID(rawValue: "station.venus-aerostat-exchange")],
+                                     maximumSpend: 500, cashReserve: 0)
+        measure(StandingRouteStrip(line: circuit, catalog: store.catalog, at: mars, next: vesta), "five-port circuit", tall: 40)
     }
 }
