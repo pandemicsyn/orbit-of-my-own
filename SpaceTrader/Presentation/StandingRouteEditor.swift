@@ -197,7 +197,7 @@ enum StandingRouteText {
     /// How the line counts and where it ends.
     static func ending(_ draft: StandingRouteDraft, line: StandingOrders, catalog: GameCatalog) -> String {
         let trips = line.trips
-        let counted = "Each landing counts as one of \(flights(trips))."
+        let counted = trips == 1 ? "The line flies 1 flight; its landing ends the orders." : "Each landing counts as one of \(flights(trips))."
         if draft.kind == .empty { return counted + " Add a port to see where each flight lands." }
         guard let last = draft.finalPort(trips: trips) else {
             return counted + " Open routing picks each next port after it lands, so the last flight can end at any port."
@@ -710,7 +710,8 @@ struct TileGrid: Layout {
     /// Four tiles across, for a proposal without a usable width.
     var idealWidth: CGFloat { minimum * 4 + spacing * 3 }
 
-    /// The width to lay out in: finite and not negative, whatever is proposed.
+    /// The width to lay out in: finite and not negative, whatever is
+    /// proposed. No usable width (nil, infinite, NaN) takes the ideal.
     func width(for proposed: CGFloat?) -> CGFloat {
         guard let proposed, proposed.isFinite else { return idealWidth }
         return max(0, proposed)

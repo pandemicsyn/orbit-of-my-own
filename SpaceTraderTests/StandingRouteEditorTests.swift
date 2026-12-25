@@ -254,6 +254,9 @@ struct StandingRouteEditorTests {
         let away = StandingRouteText.ending(draft, line: line(), catalog: catalog)
         #expect(away.contains("Each landing counts as one of 7 flights") && away.contains("Flight 7 ends at Mars, away from home"), "\(away)")
         #expect(draft.landings(at: vesta, trips: 1) == [], "Not reached in one flight")
+        var single = line()
+        single.trips = 1
+        #expect(StandingRouteText.ending(draft, line: single, catalog: catalog).hasPrefix("The line flies 1 flight;"))
 
         draft.remove(vesta)
         #expect(draft.landings(at: mars, trips: 4) == [1, 3] && draft.finalPort(trips: 4) == ceres)
@@ -297,8 +300,9 @@ struct StandingRouteEditorTests {
         #expect(grid.width(for: -5) == 0 && grid.width(for: 1e300) == 1e300)
     }
 
-    /// The real grid of port tiles, measured by SwiftUI with every kind of
-    /// proposal, including an infinite one: always a finite size.
+    /// The port grid's layout, holding nine badge tiles, measured by SwiftUI
+    /// with every kind of proposal, including an infinite one: always a
+    /// finite size.
     @Test func theGridMeasuresEveryProposal() {
         let measured = Measured()
         let proposals: [ProposedViewSize] = [.unspecified, .zero, .infinity, ProposedViewSize(width: .infinity, height: nil),
