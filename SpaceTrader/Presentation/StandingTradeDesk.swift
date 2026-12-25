@@ -76,6 +76,9 @@ struct StandingTradeDesk: View {
         let hour: Int64
         var quote: StandingQuote?
         var next: StandingNext?
+        /// The engine's look one stop ahead for this quote, in words; nil
+        /// unless the terms weigh the next leg.
+        var lookahead: LookaheadBrief?
         var issue: String?
         var canWait = false
         /// The engine's own approval check, as the command will run it.
@@ -307,6 +310,9 @@ struct StandingTradeDesk: View {
         case .combinesLoads:
             let fit = StandingCombineFit(ship: state.player.boardedShip, catalog: catalog)
             return (fit.possible, fit.note(on: permission.isOn(line)))
+        case .weighsNextLeg:
+            // Any hull, work and route; the last flight only has nothing to weigh.
+            return (true, StandingLookaheadText.note(line))
         }
     }
 
@@ -394,7 +400,7 @@ struct StandingTradeDesk: View {
                         .accessibilityIdentifier("standing.approval")
                 }
                 if let first = result.quote {
-                    firstFlight(first, next: result.next)
+                    firstFlight(first, next: result.next, lookahead: result.lookahead)
                 } else if let issue = result.issue {
                     Label(issue, systemImage: result.canWait ? "clock" : "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(PortPalette.warning)
@@ -411,7 +417,7 @@ struct StandingTradeDesk: View {
         }
     }
 
-    private func firstFlight(_ first: StandingQuote, next: StandingNext?) -> some View {
+    private func firstFlight(_ first: StandingQuote, next: StandingNext?, lookahead: LookaheadBrief?) -> some View {
         let destination = first.leg.destination
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 10) {
@@ -433,8 +439,15 @@ struct StandingTradeDesk: View {
                         .accessibilityIdentifier("standing.first.\(row.id)")
                 }
             }
-            if let after = StandingForecastText.after(next, line: line, destination: destination, catalog: catalog) {
-                afterFirst(after)
+            // A projected look ahead says what follows the landing itself,
+            // the possible next load included; otherwise it adds its reason.
+            if let lookahead, lookahead.chosen != nil {
+                StandingLookaheadPanel(brief: lookahead, catalog: catalog)
+            } else {
+                if let after = StandingForecastText.after(next, line: line, destination: destination, catalog: catalog) {
+                    afterFirst(after)
+                }
+                if let lookahead { StandingLookaheadPanel(brief: lookahead, catalog: catalog) }
             }
         }
     }
@@ -622,6 +635,7 @@ struct StandingTradeDesk: View {
             do {
                 let preview = try planner.standingPreview(draft, from: sample, catalog: network)
                 return Preview(terms: draft, decisions: decisions, hour: hour, quote: preview.first, next: preview.next,
+                               lookahead: LookaheadBrief(preview, line: draft, catalog: network),
                                approval: approval, unexplained: unexplained)
             } catch {
                 let reason = error as? CommandRejection

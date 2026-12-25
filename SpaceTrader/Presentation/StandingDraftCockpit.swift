@@ -16,20 +16,31 @@ import SwiftUI
 /// approval bar all read this list, so a new permission is one more case.
 enum StandingPermission: CaseIterable, Hashable {
     case combinesLoads
+    /// Look one stop ahead (StandingLookaheadPanel.swift).
+    case weighsNextLeg
 
     /// The switch's identifier.
     var id: String {
-        switch self { case .combinesLoads: "standing.combine" }
+        switch self {
+        case .combinesLoads: "standing.combine"
+        case .weighsNextLeg: StandingLookaheadPanel.ID.toggle
+        }
     }
 
     /// The switch's label.
     var title: String {
-        switch self { case .combinesLoads: "Combine freight and passengers" }
+        switch self {
+        case .combinesLoads: "Combine freight and passengers"
+        case .weighsNextLeg: StandingLookaheadText.title
+        }
     }
 
     /// What it authorizes, in a few words, wherever terms are listed.
     var label: String {
-        switch self { case .combinesLoads: "Freight and public passengers on one departure" }
+        switch self {
+        case .combinesLoads: "Freight and public passengers on one departure"
+        case .weighsNextLeg: StandingLookaheadText.label
+        }
     }
 
     /// The switch's hover and VoiceOver explanation.
@@ -37,21 +48,31 @@ enum StandingPermission: CaseIterable, Hashable {
         switch self {
         case .combinesLoads:
             "Off unless you switch it on. Lets one ordinary board job and public passengers bound for the same port share a departure when seats, bags, hold, deadlines, fuel and cash all fit. Private work, story choices and through cargo stay with you."
+        case .weighsNextLeg:
+            StandingLookaheadText.help
         }
     }
 
     func isOn(_ terms: StandingOrders) -> Bool {
-        switch self { case .combinesLoads: terms.combinesLoads }
+        switch self {
+        case .combinesLoads: terms.combinesLoads
+        case .weighsNextLeg: terms.weighsNextLeg
+        }
     }
 
     func set(_ on: Bool, in terms: inout StandingOrders) {
-        switch self { case .combinesLoads: terms.combinesLoads = on }
+        switch self {
+        case .combinesLoads: terms.combinesLoads = on
+        case .weighsNextLeg: terms.weighsNextLeg = on
+        }
     }
 
     /// Why these terms' work rules it out, or nil when it can apply.
     func conflict(_ terms: StandingOrders) -> String? {
         switch self {
         case .combinesLoads: terms.work == .mixed ? nil : "It applies only to \(StandingOrders.Work.mixed.title)."
+        // Any work and any route, fixed or open.
+        case .weighsNextLeg: nil
         }
     }
 

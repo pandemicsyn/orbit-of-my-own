@@ -61,6 +61,10 @@ struct StandingStatus: View {
                     AccountLine("Freight + pax together", line.combinesLoads ? "Allowed · same port" : "Off")
                         .accessibilityIdentifier("standing.status.terms.pairs")
                 }
+                if line.weighsNextLeg {
+                    AccountLine(StandingLookaheadText.title, "On · next load estimated, not booked ahead")
+                        .accessibilityIdentifier("standing.status.terms.lookahead")
+                }
                 AccountLine("Spend up to", "\(line.maximumSpend.credits) per flight")
                     .accessibilityIdentifier("standing.status.terms.spend")
                 AccountLine("Keep cash", line.cashReserve.credits)
