@@ -329,8 +329,10 @@ private func values(forKey key: String, in tree: Any) -> [Any] {
 /// wrote it; returns how many were dropped.
 private func removeActivity(from tree: inout Any) -> Int {
     if var dictionary = tree as? [String: Any] {
-        var removed = dictionary["terms"] != nil && dictionary["started"] != nil
-            && dictionary.removeValue(forKey: "activity") != nil ? 1 : 0
+        var removed = 0
+        if dictionary["terms"] != nil, dictionary["started"] != nil, dictionary.removeValue(forKey: "activity") != nil {
+            removed = 1
+        }
         for (key, value) in dictionary {
             var child = value
             let count = removeActivity(from: &child)
@@ -411,28 +413,37 @@ struct StandingCircuitSaveTests {
         }
     }
 
-    @Test func aRunningBeta24LineWithoutActivityRestoresAndResumes() throws {
+    @Test(arguments: [0, 1])
+    func aRunningBeta24LineWithoutActivityRestoresAndResumes(landedBeforeSave: Int) throws {
         let old = try JSONDecoder().decode(CaptainOrders.self, from: Data(Beta24Scenario.openInFlight.beta24.utf8))
         var game = try OrderTestRun.atMars()
         try game.send(.schedule(.standing(try #require(old.active?.standing)), ship: game.ship))
+        for _ in 0..<landedBeforeSave {
+            try game.send(.advanceTime(to: try #require(game.state.activeJourney).arrivesAt))
+        }
         try game.send(.setPaused(true))
-        // The same career as beta 24 saved it: its summary has no record.
+        #expect(game.state.orders.standing?.arrived == landedBeforeSave && game.state.activeJourney != nil)
+        // Its orders as beta 24 saved them: the summary has no record.
         let envelope = SaveEnvelope(savedAtUnixSeconds: 0, state: game.state, catalog: game.catalog)
         var tree = try JSONSerialization.jsonObject(with: JSONEncoder().encode(envelope))
         #expect(removeActivity(from: &tree) == 1)
         let restored = try JSONDecoder().decode(SaveEnvelope.self, from: JSONSerialization.data(withJSONObject: tree))
-        #expect(restored.state.orders == old)
+        var expected = game.state.orders
+        expected.standing?.activity = nil
+        #expect(restored.state.orders == expected && restored.state.orders.standing?.activity == nil)
+        if landedBeforeSave == 0 { #expect(restored.state.orders == old) }
         try restored.state.checkOrders(catalog: game.catalog)
         game.state = restored.state
         #expect(try game.sleep().state == game.state)
         try game.send(.setPaused(false))
         let flights = try #require(game.state.activeJourney.map { [$0] }) + game.fly()
         let summary = try #require(game.state.orders.standing)
-        #expect(summary.end?.reason == .flightsComplete(5) && summary.arrived == flights.count)
-        // Its record begins at the first landing after the restore.
+        #expect(summary.end?.reason == .flightsComplete(5) && summary.arrived == landedBeforeSave + flights.count)
+        // Its record begins at the first landing after the restore and
+        // counts the landings before it only as earlier ones.
         let record = try #require(summary.activity)
-        #expect(!record.fromApproval && record.earlierLandings == 0 && record.earlierWaits == 0)
-        #expect(record.landings.total == flights.count)
+        #expect(!record.fromApproval && record.earlierLandings == landedBeforeSave && record.earlierWaits == 0)
+        #expect(record.landings.total == flights.count && record.landingsComplete == (landedBeforeSave == 0))
     }
 
     @Test func malformedRunShapesAreRefusedAndOddCircuitsStillValidate() throws {
