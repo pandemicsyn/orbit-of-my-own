@@ -150,6 +150,26 @@ struct StandingDebrief: Equatable {
         return StandingMissBrief(miss, line: line, end: nil, catalog: catalog).specific
     }
 
+    /// Where an ended line finished: the miss it ended on, or its last landing.
+    var endPort: StationID? {
+        guard case .ended = phase else { return nil }
+        if let miss = activity?.lastMiss, miss.outcome == .ended { return miss.port }
+        return activity?.lastLanding?.port
+    }
+
+    /// The engine's totals stand for the same period as the line's summary,
+    /// so its net and cash are the summary's and need showing only once.
+    func sharesPeriod(_ figures: OrderFigures?) -> Bool {
+        guard let figures, figures.fromApproval, let totals, figures.totals == totals else { return false }
+        return totals.cashChange == report.cashChange && totals.net == report.net
+    }
+
+    /// Nothing flew, settled or moved money: no money panel belongs here.
+    var idle: Bool {
+        report.arrived == 0 && report.net == 0 && report.cashChange == 0 && report.serviceCost == 0
+            && !(totals?.moved ?? false)
+    }
+
     /// The port a fixed route flies to next from `port`. Nil for open routing.
     func nextPort(from port: StationID?) -> StationID? {
         port.flatMap { line.nextPort(from: $0) }
@@ -174,7 +194,7 @@ extension StandingActivity.Load {
         switch self {
         case .freight: "Freight"
         case .passengers: "Passengers"
-        case .freightAndPassengers: "Both"
+        case .freightAndPassengers: "Freight + pax"
         case .market: "Market"
         case .empty: "Empty"
         }
@@ -327,8 +347,8 @@ enum StandingEnding {
     static func title(_ end: OrderEntry, port: StationID?, catalog: GameCatalog) -> String {
         switch (end.kind, end.reason) {
         case (_, .flightsComplete(let count)?): "All \(OrderTotalsText.count(count, "flight")) flown"
+        case (_, .cancelled?), (.cancelled, _): "Cancelled by you"
         case (_, .cashTarget?): "Savings target reached"
-        case (.cancelled, _), (_, .cancelled?): "Cancelled by you"
         case (.stopped, _): port.map { "Stopped at \(catalog.portName($0))" } ?? "Stopped"
         default: "Line ended"
         }
@@ -340,10 +360,17 @@ enum StandingEnding {
             "Cash reached \(cash.credits) against your \(goal.credits) target. Nothing was bought for you."
         case .cancelled(let inFlight)?:
             inFlight ? "The flight already underway finishes on its own terms, outside the line." : "Ended at the berth. Nothing more was bought or flown."
-        case .flightsComplete?:
-            "Every approved flight landed. The clock pauses for your next orders."
         default:
             nil
+        }
+    }
+
+    static func symbol(_ end: OrderEntry) -> String {
+        switch (end.kind, end.reason) {
+        case (.stopped, _): "exclamationmark.triangle.fill"
+        case (_, .cancelled?), (.cancelled, _): "xmark.circle"
+        case (_, .cashTarget?): "banknote.fill"
+        default: "flag.checkered"
         }
     }
 
