@@ -112,7 +112,7 @@ struct StandingTradeDesk: View {
                     .accessibilityAction(.escape, back)
             case .strategies(let visit)?:
                 StandingStrategyLibrary(store: store, draft: line, port: port, narrow: narrow,
-                                        permissions: StandingPermission.labels, load: load, cancel: back)
+                                        permissions: StandingPermission.labels, load: load(_:from:), cancel: back)
                     .id(visit)
                     .accessibilityAction(.escape, back)
             case nil:
@@ -181,9 +181,10 @@ struct StandingTradeDesk: View {
 
     @ViewBuilder private var identity: some View {
         HStack(alignment: .firstTextBaseline) {
-            InstrumentLabel("Standing orders", tone: PortPalette.keyLight)
+            InstrumentLabel("Standing orders", tone: PortPalette.keyLight).fixedSize()
             Spacer(minLength: 6)
             InstrumentLabel(origin.badge(edited: line != originTerms), tone: origin.tone)
+                .lineLimit(1).truncationMode(.middle)
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .overlay { ClippedPlate(cut: 3).stroke(origin.tone.opacity(firm ? 1 : 0.6)) }
                 .accessibilityIdentifier("standing.origin.badge")
@@ -374,7 +375,7 @@ struct StandingTradeDesk: View {
         return StrategyFit.cautions(line, ship: ship?.displayName,
                                     seats: ship.flatMap { catalog.hulls[$0.hull]?.passengerSeats } ?? 0,
                                     tank: ship?.fuelCapacity, credits: state.player.credits,
-                                    running: state.orders.active != nil)
+                                    running: state.orders.active != nil, context: .draft)
     }
 
     @ViewBuilder private var forecastPanel: some View {
@@ -592,16 +593,15 @@ struct StandingTradeDesk: View {
 
     /// A strategy's whole terms become the draft, to review and reprice.
     /// Nothing is approved.
-    private func load(_ terms: StandingOrders) {
-        // Named only when one saved strategy has exactly these terms.
-        let matches = state.standingPresets.filter { $0.orders.starting(at: port) == terms }
-        let name = matches.count == 1 ? matches[0].name : nil
+    private func load(_ terms: StandingOrders, from preset: StandingPreset) {
+        // Named by the version loaded, even when another strategy has the
+        // same terms.
         line = terms
         originTerms = terms
-        origin = .loaded(name: name)
+        origin = .loaded(name: preset.name)
         notes = []
         page = nil
-        AccessibilityNotification.Announcement("\(name.map { "“\($0)”" } ?? "Strategy") loaded into the draft. Nothing is approved.").post()
+        AccessibilityNotification.Announcement("“\(preset.name)” loaded into the draft. Nothing is approved.").post()
     }
 
     private func forecast(_ draft: StandingOrders) async {

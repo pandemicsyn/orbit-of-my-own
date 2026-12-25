@@ -188,7 +188,8 @@ private struct OrdersWindow {
     func openStanding() async throws {
         try click(labelled: "Standing")
         #expect(await wait { has("standing.start") }, "\(identifiers())")
-        #expect(await wait { forecastShown }, "\(identifiers())")
+        // The first route search can be slow while other suites run.
+        #expect(await wait(20) { forecastShown }, "\(identifiers())")
     }
 
     var forecastShown: Bool {
@@ -550,6 +551,103 @@ struct StandingDraftCockpitTests {
         let names = [ceres, mars, vesta, ceres].map(store.catalog.portName).joined(separator: " → ")
         #expect(route.contains("Circuit · 3 ports") && route.contains(names), "\(route)")
         #expect(store.state.orders.active == nil, "Applying a route approves nothing")
+    }
+
+    /// Two strategies with the same terms each load under their own name,
+    /// on the badge and in the note, and approve nothing.
+    @Test func aLoadedStrategyKeepsItsOwnNameBesideATwin() async throws {
+        let store = try emptied()
+        let paired = mixed(trips: 2, otherPort: vesta)
+        try #require(store.send(.saveStandingPreset(paired, name: "Alpha run", replacing: nil)).wasAccepted)
+        try #require(store.send(.saveStandingPreset(paired, name: "Beta run", replacing: nil)).wasAccepted)
+        let alpha = try #require(store.state.standingPresets.first { $0.name == "Alpha run" })
+        let beta = try #require(store.state.standingPresets.first { $0.name == "Beta run" })
+        #expect(alpha.orders == beta.orders && alpha.id != beta.id)
+        // Tall enough that both rows are in view: this is about names, not sizes.
+        let desk = OrdersWindow(store: store, size: CGSize(width: 1_280, height: 1_000), closes: Closes())
+        defer { desk.close() }
+        try await desk.openStanding()
+        for preset in [beta, alpha, beta] {
+            try desk.click("standing.strategies")
+            _ = await desk.wait(1) { desk.frame("strategies.list") != nil }
+            try desk.click("strategies.row.\(preset.id)")
+            let reviewing = { desk.text("strategies.inspector.name") == preset.name }
+            #expect(await desk.wait(until: reviewing) && desk.enabled("strategies.load") == true,
+                    "\(String(describing: desk.text("strategies.inspector.name")))")
+            try desk.click("strategies.load")
+            #expect(desk.has("standing.start") && store.state.orders.active == nil, "Loading approves nothing")
+            let note = desk.label("standing.origin") ?? ""
+            #expect(note.contains("“\(preset.name)” is loaded"), "\(note)")
+            let badge = (desk.label("standing.origin.badge") ?? desk.text("standing.origin.badge") ?? "").lowercased()
+            #expect(badge.contains(preset.name.lowercased()) && !badge.contains("edited"), "\(badge)")
+        }
+    }
+
+    /// Pairing saved with a seated hull, read on a hull with no seats: the
+    /// library says it flies freight and market cargo alone, as information.
+    /// The terms stay legal and unchanged; Public cabins only stays blocked.
+    @Test func aSeatlessHullReadsSavedPairingAsALimitNotABlock() async throws {
+        let seated = try emptied()
+        let mule = try #require(seated.catalog.hulls[ShipHullID(rawValue: "hull.mule")])
+        let id = try ship(seated)
+        var state = seated.state
+        let pipit = try #require(state.player.ownedShips[id])
+        var stock = mule.stockShip(id: id, serial: 1)
+        stock.displayName = "Cicada 2"
+        state.player.ownedShips[id] = stock
+        #expect(state.player.boardedShip?.displayName == "Cicada 2" && pipit.displayName != "Cicada 2")
+        let paired = mixed(otherPort: vesta)
+
+        let fit = StrategyFit(paired, port: ceres, state: state, catalog: seated.catalog)
+        #expect(fit.limitation == "No seats · freight and market cargo only on Cicada 2")
+        #expect(fit.loadable && fit.orders == paired && fit.cautions.isEmpty, "Information only: legal, unchanged, no caution")
+        #expect(StrategyFit(mixed(otherPort: vesta, combines: false), port: ceres, state: state,
+                            catalog: seated.catalog).limitation == nil, "Nothing saved that it can't use")
+        #expect(StrategyFit(paired, port: ceres, state: seated.state, catalog: seated.catalog).limitation == nil,
+                "The seated hull can pair")
+        var cabins = paired
+        cabins.work = .passengers
+        cabins.combinesLoads = false
+        let blocked = StrategyFit(cabins, port: ceres, state: state, catalog: seated.catalog)
+        #expect(blocked.limitation == nil && !blocked.clear)
+        #expect(blocked.cautions.contains { $0.contains("no passenger seats") }, "Public cabins only stays blocked")
+
+        // The library row and review say it where the strategy is chosen.
+        let store = try reload(state, seated.catalog)
+        try #require(store.state.player.boardedShip?.displayName == "Cicada 2")
+        try #require(store.send(.saveStandingPreset(paired, name: "Berth shuttle", replacing: nil)).wasAccepted)
+        let preset = try #require(store.state.standingPresets.first)
+        let desk = OrdersWindow(store: store, size: CGSize(width: 1_075, height: 710), closes: Closes())
+        defer { desk.close() }
+        try await desk.openStanding()
+        try desk.click("standing.strategies")
+        #expect(await desk.wait { desk.has("strategies.limitation") }, "\(desk.identifiers())")
+        let note = desk.label("strategies.limitation") ?? desk.text("strategies.limitation") ?? ""
+        #expect(note.contains("No seats · freight and market cargo only on Cicada 2"), "\(note)")
+        let row = desk.text("strategies.row.\(preset.id)") ?? ""
+        #expect(row.contains("No seats ·") && !row.contains("Fits"), "\(row)")
+        let verdict = desk.label("strategies.verdict") ?? desk.text("strategies.verdict") ?? ""
+        #expect(verdict.contains("without pairing") && !verdict.contains("Fits this berth and hull"), "\(verdict)")
+        #expect(desk.enabled("strategies.load") == true)
+        #expect(store.state.standingPresets.first?.orders == paired, "Reading changes nothing")
+    }
+
+    /// On the desk a caution speaks of the draft itself; in the library, of
+    /// terms not yet loaded.
+    @Test func aCautionOnTheDeskNeverSaysAfterLoading() {
+        var terms = mixed()
+        terms.work = .passengers
+        terms.fuelReserve = 20
+        terms.cashReserve = 5_000
+        terms.stopAtCash = 900
+        let draft = StrategyFit.cautions(terms, ship: "Tug", seats: 0, tank: 20, credits: 1_000, running: true,
+                                         context: .draft)
+        let saved = StrategyFit.cautions(terms, ship: "Tug", seats: 0, tank: 20, credits: 1_000, running: true)
+        #expect(draft.count == 5 && saved.count == 5)
+        #expect(draft.allSatisfy { !$0.lowercased().contains("load") }, "\(draft)")
+        #expect(saved.contains { $0.contains("after loading") })
+        let none = StrategyFit.cautions(terms, ship: nil, seats: 0, tank: nil, credits: 1_000, running: false, context: .draft)
+        #expect(none.allSatisfy { !$0.lowercased().contains("load") }, "\(none)")
     }
 
     /// A loaded strategy only fills the draft: it says so, names what it

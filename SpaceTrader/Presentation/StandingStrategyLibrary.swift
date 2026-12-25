@@ -28,6 +28,9 @@ struct StrategyFit: Equatable {
     /// caution's cause set right: a refusal no caution explains, in the
     /// engine's words. Nil when nothing else stands in the way.
     let approval: String?
+    /// A saved permission this hull can't use, said as information only:
+    /// the terms stay legal and unchanged, and approval is not held back.
+    let limitation: String?
 
     var loadable: Bool { orders != nil }
     /// Nothing known stands in the way. The desk still reprices and checks
@@ -66,8 +69,10 @@ struct StrategyFit: Equatable {
         guard let orders = rotated else {
             cautions = []
             approval = nil
+            limitation = nil
             return
         }
+        limitation = Self.limitation(orders, pairing: StandingCombineFit(ship: state.player.boardedShip, catalog: catalog))
         let hull = state.player.boardedShip.map {
             Hull(name: $0.displayName, seats: catalog.hulls[$0.hull]?.passengerSeats ?? 0, tank: $0.fuelCapacity)
         }
@@ -90,6 +95,14 @@ struct StrategyFit: Equatable {
         }
         let resolved = Self.resolving(causes, in: orders, tank: hull.tank, credits: credits)
         approval = state.standingApprovalIssue(resolved, ship: ship, catalog: catalog)?.message
+    }
+
+    /// Pairing saved on All public work, on a hull with no passenger seats:
+    /// it flies freight and market cargo alone. Public cabins only is a
+    /// caution instead, since nothing at all could board.
+    static func limitation(_ orders: StandingOrders, pairing: StandingCombineFit) -> String? {
+        guard orders.work == .mixed, orders.combinesLoads, !pairing.possible else { return nil }
+        return "No seats · freight and market cargo only on \(pairing.ship)"
     }
 
     /// What would stop `orders` being approved for this hull and wallet.
@@ -127,32 +140,45 @@ struct StrategyFit: Equatable {
         return fixed
     }
 
+    /// Where a caution is read: in the library, about saved terms not yet
+    /// loaded, or on the desk, about the draft itself.
+    enum Context: Equatable {
+        case library
+        case draft
+    }
+
     /// A cause in the captain's terms, saying what to change.
-    static func text(_ cause: Cause, orders: StandingOrders, hull: Hull?, credits: Int) -> String {
+    static func text(_ cause: Cause, orders: StandingOrders, hull: Hull?, credits: Int,
+                     context: Context = .library) -> String {
         let ship = hull?.name ?? "This ship"
+        let after = context == .library ? " after loading" : ""
         switch cause {
         case .running:
-            return "Orders are running now. Loading only fills the draft: cancel the running orders before approving another line."
+            return context == .library
+                ? "Orders are running now. Loading only fills the draft: cancel the running orders before approving another line."
+                : "Orders are running now. Cancel the running orders before approving another line."
         case .noShip:
-            return "Board a ship to approve standing orders. You can still load and edit these terms."
+            return context == .library
+                ? "Board a ship to approve standing orders. You can still load and edit these terms."
+                : "Board a ship to approve standing orders. You can still edit these terms."
         case .seats:
-            return "Public cabins only, but \(ship) has no passenger seats. Choose other work after loading, or board a hull with cabins."
+            return "Public cabins only, but \(ship) has no passenger seats. Choose other work\(after), or board a hull with cabins."
         case .fuel:
             let tank = hull?.tank ?? 0
-            return "Keeps \(orders.fuelReserve) fuel on arrival, but \(ship) holds \(tank). Lower Keep fuel to \(max(0, tank - 1)) or less after loading."
+            return "Keeps \(orders.fuelReserve) fuel on arrival, but \(ship) holds \(tank). Lower Keep fuel to \(max(0, tank - 1)) or less\(after)."
         case .cash:
-            return "Keeps \(orders.cashReserve.credits) cash, more than your \(credits.credits). Lower Keep cash after loading."
+            return "Keeps \(orders.cashReserve.credits) cash, more than your \(credits.credits). Lower Keep cash\(after)."
         case .goal:
-            return "Pauses at \((orders.stopAtCash ?? 0).credits), and you already hold \(credits.credits). Clear the pause after loading to keep trading."
+            return "Pauses at \((orders.stopAtCash ?? 0).credits), and you already hold \(credits.credits). Clear the pause\(after) to keep trading."
         }
     }
 
     /// The cautions for one hull and wallet, in words.
     static func cautions(_ orders: StandingOrders, ship: String?, seats: Int, tank: Int?,
-                         credits: Int, running: Bool) -> [String] {
+                         credits: Int, running: Bool, context: Context = .library) -> [String] {
         let hull = ship.flatMap { name in tank.map { Hull(name: name, seats: seats, tank: $0) } }
         return causes(orders, hull: hull, credits: credits, running: running)
-            .map { text($0, orders: orders, hull: hull, credits: credits) }
+            .map { text($0, orders: orders, hull: hull, credits: credits, context: context) }
     }
 
     /// Why a fixed route can't be loaded here.
@@ -407,8 +433,10 @@ struct StandingStrategyLibrary: View {
     let narrow: Bool
     /// The desk's labels for what terms authorize, shown with them.
     let permissions: (StandingOrders) -> [String]
-    /// Receives whole saved terms, rotated to leave `port`, as a draft only.
-    let load: (StandingOrders) -> Void
+    /// Receives whole saved terms, rotated to leave `port`, as a draft only,
+    /// with the exact saved version they came from, so strategies with the
+    /// same terms keep their own names.
+    let load: (StandingOrders, StandingPreset) -> Void
     let cancel: () -> Void
     /// The desk binds Escape to its own way back; set when it doesn't.
     var handlesEscape = false
@@ -435,7 +463,7 @@ struct StandingStrategyLibrary: View {
     }
 
     init(store: GameStore, draft: StandingOrders, port: StationID, narrow: Bool,
-         permissions: @escaping (StandingOrders) -> [String], load: @escaping (StandingOrders) -> Void,
+         permissions: @escaping (StandingOrders) -> [String], load: @escaping (StandingOrders, StandingPreset) -> Void,
          cancel: @escaping () -> Void, handlesEscape: Bool = false) {
         self.store = store
         self.draft = draft
@@ -656,6 +684,7 @@ struct StandingStrategyLibrary: View {
         let status: (text: String, icon: String, tint: Color) =
             !fit.loadable ? ("Off route", "arrow.triangle.branch", PortPalette.warning) :
             !fit.cautions.isEmpty ? ("Check", "exclamationmark.triangle.fill", PortPalette.warning) :
+            fit.limitation != nil ? ("No seats", "info.circle.fill", PortPalette.instrumentBlue) :
             ("Fits", "checkmark.circle.fill", PortPalette.good)
         let plate = ClippedPlate(cut: 5)
         return Button { select(preset) } label: {
@@ -667,6 +696,10 @@ struct StandingStrategyLibrary: View {
                     Text(StrategyText.route(shown, catalog: catalog) + " · " + shown.work.title)
                         .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    if let limitation = fit.limitation {
+                        Text(limitation).font(.system(size: 12, weight: .semibold)).foregroundStyle(PortPalette.instrumentBlue)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 6)
                 HStack(spacing: 4) {
@@ -700,7 +733,7 @@ struct StandingStrategyLibrary: View {
         .focused($focus, equals: .row(preset.id))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(preset.name)
-        .accessibilityValue("\(StrategyText.route(shown, catalog: catalog)), \(shown.work.title), \(status.text)")
+        .accessibilityValue("\(StrategyText.route(shown, catalog: catalog)), \(shown.work.title), \(fit.limitation ?? status.text)")
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityIdentifier("strategies.row.\(preset.id)")
         .consoleHelp("Inspect “\(preset.name)”. Nothing loads until you press Load.")
@@ -817,10 +850,18 @@ struct StandingStrategyLibrary: View {
         }
         .font(.callout).foregroundStyle(PortPalette.warning)
         .fixedSize(horizontal: false, vertical: true)
+        if let limitation = fit.limitation {
+            Label(limitation, systemImage: "info.circle")
+                .font(.callout).foregroundStyle(PortPalette.instrumentBlue)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("strategies.limitation")
+        }
         if fit.loadable {
-            Text(fit.clear
-                 ? "Fits this berth and hull today. The desk prices it from the live board before you approve."
-                 : "You can load these terms to edit them. The desk checks them again before anything is approved.")
+            Text(!fit.clear
+                 ? "You can load these terms to edit them. The desk checks them again before anything is approved."
+                 : fit.limitation != nil
+                 ? "Fits this berth today, without pairing on this hull: the option stays saved. The desk prices it from the live board before you approve."
+                 : "Fits this berth and hull today. The desk prices it from the live board before you approve.")
                 .orderHint()
                 .accessibilityIdentifier("strategies.verdict")
         }
@@ -1017,7 +1058,8 @@ struct StandingStrategyLibrary: View {
 
     private func loadShown(_ preset: StandingPreset) {
         switch StrategyLibraryActions.load(preset, port: port, from: state, catalog: catalog) {
-        case .success(let orders): load(orders)
+        // `load` succeeds only when `preset` is still the live version.
+        case .success(let orders): load(orders, preset)
         case .failure(let refusal): show(Note(accepted: false, title: "Nothing loaded", message: refusal.message))
         }
     }
