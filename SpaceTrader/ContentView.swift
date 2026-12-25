@@ -148,8 +148,9 @@ struct ContentView: View {
                         showingSound = false
                         if request == .captains { openCaptains(); return }
                         showingCaptains = false
+                        // An open desk keeps its page and anything being edited.
                         guard orders == nil, !store.needsLicense else { return }
-                        presentOrders(.desk)
+                        presentOrders(request == .report ? .report : .desk)
                     }
                 }
             }

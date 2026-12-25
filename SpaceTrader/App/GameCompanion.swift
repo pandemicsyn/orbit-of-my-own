@@ -7,7 +7,8 @@ import SwiftUI
 @MainActor
 final class GameCompanion: NSObject, NSPopoverDelegate {
     static let gameID = "game"
-    enum Request { case orders, captains }
+    /// `report` opens Orders on the log, for the menu bar's standing row.
+    enum Request { case orders, report, captains }
     private let currentStore: () -> GameStore
     var store: GameStore { currentStore() }
     let updates: MacUpdates
@@ -78,9 +79,11 @@ final class GameCompanion: NSObject, NSPopoverDelegate {
         store.startClock()
         let dashboard = MenuBarDashboard(currentStore: currentStore, updates: updates, reviewUpdate: { [weak self] in
             self?.reviewUpdate()
-        }) { [weak self] orders in
+        }, showReport: { [weak self] in
+            self?.showGame(.report)
+        }, showGame: { [weak self] orders in
             self?.showGame(orders ? .orders : nil)
-        }
+        })
         let host = NSHostingController(rootView: dashboard)
         host.sizingOptions = [.preferredContentSize]
         panel.contentViewController = host
@@ -160,7 +163,7 @@ final class GameCompanion: NSObject, NSPopoverDelegate {
     private func focusGame(_ request: Request?) {
         let all = links.allObjects
         let desks = all.filter(\.reviewing)
-        let games = request == .orders && !desks.isEmpty ? desks : all
+        let games = (request == .orders || request == .report) && !desks.isEmpty ? desks : all
         let front = NSApp.orderedWindows.lazy.compactMap { window in
             games.first { $0.window === window }
         }.first ?? games.first

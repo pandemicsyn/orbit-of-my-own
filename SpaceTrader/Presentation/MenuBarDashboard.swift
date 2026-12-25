@@ -144,7 +144,7 @@ struct MenuBarStanding: Equatable {
 
     var spoken: String {
         let flights = "Standing orders, \(landed) of \(trips) flights landed"
-        return [flights, net.map { "net \($0.netText) after service" }, status].compactMap { $0 }.joined(separator: ". ")
+        return [flights, net.map { "total net \($0.netText) after service" }, status].compactMap { $0 }.joined(separator: ". ")
     }
 }
 
@@ -153,6 +153,9 @@ struct MenuBarDashboard: View {
     private var store: GameStore { currentStore() }
     let updates: MacUpdates
     let reviewUpdate: () -> Void
+    /// Orders on the log, for the standing row. Without it the row asks
+    /// for Orders as the log row does.
+    var showReport: (() -> Void)? = nil
     let showGame: (_ orders: Bool) -> Void
     private var state: GameState { store.state }
 
@@ -404,7 +407,7 @@ struct MenuBarDashboard: View {
     /// the line's net on the first line, the next port or the wait below.
     private func standing(_ line: MenuBarStanding) -> some View {
         let unread = state.orders.unread
-        return Button { showGame(true) } label: {
+        return Button { if let showReport { showReport() } else { showGame(true) } } label: {
             HStack(spacing: 10) {
                 Image(systemName: line.glyph)
                     .font(.system(size: 19, weight: .medium))
@@ -442,10 +445,9 @@ struct MenuBarDashboard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.console)
-        .help("Net counts settled flights after service. Review the line in the game.")
-        .accessibilityElement(children: .ignore)
+        .help("Total net counts the line's settled flights after service. Open its report in Orders.")
+        // The button's own element and press, with one spoken label.
         .accessibilityLabel(line.spoken + (unread > 0 ? ". \(unread) unread" : ""))
-        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("menu.orders")
     }
 

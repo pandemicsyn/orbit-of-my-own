@@ -207,25 +207,23 @@ struct StandingWakeTests {
         store.stopClock()
     }
 
-    /// The report's Orders key asks for the desk as every other Orders key
-    /// does, so it opens on the log while the line's news is unread, and
+    /// The report's Orders key asks for the line's log, read or not, and
     /// sets the report aside. Its Dismiss key clears only the report: the
     /// absence's other news and any warning keep their own plates.
-    @Test func theOrdersKeyOpensTheDeskAndDismissClearsOnlyTheReport() throws {
+    @Test func theOrdersKeyOpensTheLogAndDismissClearsOnlyTheReport() throws {
         let wall = Wall()
         let store = try approved(Career(), wall)
         defer { store.stopClock() }
         away(store, wall, days: 90)
         try #require(store.standingWake != nil)
-        #expect(store.state.orders.unread > 0, "The desk opens on the log")
         var requests: [String] = []
         let opener = OrdersOpener { request in
-            if case .desk = request { requests.append("desk") } else { requests.append("other") }
+            if case .report = request { requests.append("report") } else { requests.append("other") }
         }
         let window = PlateWindow(ReturnNotices(store: store).frame(width: 580).environment(\.openOrders, opener))
         defer { window.window.close() }
         #expect(window.press("wake.orders"))
-        #expect(requests == ["desk"] && store.standingWake == nil)
+        #expect(requests == ["report"] && store.standingWake == nil)
 
         away(store, wall, days: 30)
         try #require(store.standingWake != nil, "The line flew on while away again")
@@ -280,25 +278,103 @@ struct StandingWakeTests {
 
     // MARK: Fit
 
-    /// The berth gives the report one row when folded and a few lines
-    /// otherwise, at its narrowest full width and above.
-    @Test(arguments: [CGFloat(470), 580, 900])
-    func thePlateKeepsItsHeight(_ width: CGFloat) throws {
+    /// A return in the middle of a flight, with landings already counted.
+    private func midFlight(_ store: GameStore, _ wall: Wall) throws -> StandingWake {
+        for _ in 0..<90 {
+            away(store, wall, days: 2)
+            if let wake = store.standingWake, wake.figures.landings > 0, case .flying? = wake.stance { return wake }
+        }
+        Issue.record("No return found the line mid-flight")
+        throw CancellationError()
+    }
+
+    /// The plate takes the width it is given and never more, at the flight
+    /// telemetry's narrowest column and up: its keys stay inside it at full
+    /// size, it keeps its height, and VoiceOver hears both figures.
+    @Test(arguments: [CGFloat(200), 278, 310, 364, 410, 449, 470, 580, 900])
+    func thePlateFitsTheWidthItIsGiven(_ width: CGFloat) throws {
         let wall = Wall()
         let store = try approved(Career(), wall)
         defer { store.stopClock() }
-        away(store, wall, days: 120)
-        let wake = try #require(store.standingWake)
-        for condensed in [true, false] {
-            let plate = NSHostingView(rootView: StandingWakePlate(store: store, wake: wake, condensed: condensed)
-                .frame(width: width).environment(\.colorScheme, .dark))
-            let height = plate.fittingSize.height
-            #expect(height <= (condensed ? 54 : 100), "\(width) \(condensed): \(height)")
-            #expect(plate.fittingSize.width <= width + 1)
+        let wake = try midFlight(store, wall)
+        try #require(wake.figures.hasNet && wake.figures.cash != 0)
+        for condensed in [false, true] {
+            let form = StandingWakePlate.form(width: width, condensed: condensed)
+            let window = PlateWindow(StandingWakePlate(store: store, wake: wake, condensed: condensed).frame(width: width),
+                                     size: CGSize(width: width + 40, height: 260))
+            defer { window.window.close() }
+            let plate = try #require(window.frame("wake.report"))
+            let note = "\(width) \(form): \(plate)"
+            // Its stroke reaches half a point past each edge.
+            #expect(plate.width <= width + 1.5 && plate.minX >= -1 && plate.maxX <= window.host.bounds.width + 1, "\(note)")
+            #expect(window.host.bounds.width <= width + 40, "The plate widened its window: \(window.host.bounds) \(note)")
+            #expect(plate.height <= (form == .condensed ? 54 : form == .row ? 104 : 120), "\(note)")
+            for key in ["wake.orders", "wake.dismiss"] {
+                let frame = try #require(window.frame(key), "\(key) at \(note)")
+                #expect(frame.minX >= plate.minX - 0.5 && frame.maxX <= plate.maxX + 0.5, "\(key) \(frame) \(note)")
+                #expect(frame.minY >= plate.minY - 0.5 && frame.maxY <= plate.maxY + 0.5, "\(key) \(frame) \(note)")
+                #expect(frame.height >= 43.5 && frame.width >= 43.5, "\(key) \(frame) \(note)")
+            }
+            let spoken = try #require(window.label("wake.summary"))
+            #expect(spoken.contains("Cash \(wake.figures.cash.netText)") && spoken.contains("Net"), "\(spoken)")
+            #expect(spoken.contains("game day"), "\(spoken)")
         }
-        let row = NSHostingView(rootView: StandingWakePlate(store: store, wake: wake, condensed: true)
-            .frame(width: 200).environment(\.colorScheme, .dark))
-        #expect(row.fittingSize.width <= 201 && row.fittingSize.height <= 54, "A folded berth's single row")
+    }
+
+    /// The form follows the measured width; a caller can always ask for one row.
+    @Test func theFormFollowsTheWidth() {
+        #expect(StandingWakePlate.form(width: 0, condensed: false) == .condensed)
+        #expect(StandingWakePlate.form(width: 239, condensed: false) == .condensed)
+        #expect(StandingWakePlate.form(width: 278, condensed: false) == .stacked)
+        #expect(StandingWakePlate.form(width: 469, condensed: false) == .stacked)
+        #expect(StandingWakePlate.form(width: 470, condensed: false) == .row)
+        #expect(StandingWakePlate.form(width: 900, condensed: true) == .condensed)
+    }
+
+    /// A departure that has not landed moved cash only: the plate calls it
+    /// cash under every label, long or short, and never net.
+    @Test func cashIsNeverCalledNet() {
+        var figures = StandingWake.Figures()
+        figures.departures = 1
+        figures.spent = 900
+        figures.cash = -900
+        #expect(!figures.hasNet)
+        for money in [StandingWakeText.money(figures), StandingWakeText.shortMoney(figures)] {
+            #expect(money.count == 1 && money.first?.label == "Cash" && money.first?.value == -900)
+        }
+        figures.landings = 1
+        figures.settled = 1
+        figures.service = 40
+        figures.realizedNet = 300
+        let long = StandingWakeText.money(figures)
+        #expect(long.map(\.label) == ["Net after service", "Cash"])
+        #expect(StandingWakeText.shortMoney(figures).map(\.label) == ["Net", "Cash"])
+        #expect(long.map(\.value) == StandingWakeText.shortMoney(figures).map(\.value))
+    }
+
+    /// The flight console at the sizes a captain plays it: a report on a
+    /// return mid-flight stays inside the telemetry column and the window,
+    /// keeps its height, and its keys work.
+    @Test(arguments: [CGSize(width: 1_240, height: 850), CGSize(width: 840, height: 610)])
+    func anInFlightReportFitsTheFlightConsole(_ size: CGSize) throws {
+        let wall = Wall()
+        let store = try approved(Career(), wall)
+        defer { store.stopClock() }
+        _ = try midFlight(store, wall)
+        let window = PlateWindow(ContentView(store: store), size: size)
+        defer { window.window.close() }
+        try #require(window.find("flight.deck") != nil || store.state.activeJourney != nil)
+        let plate = try #require(window.frame("wake.report"))
+        let note = "\(size): \(plate)"
+        #expect(plate.minX >= 0 && plate.maxX <= size.width - 15.5, "\(note)")
+        if size.width >= 1_200 { #expect(plate.width <= 410 - 32, "Inside the telemetry column's padding: \(note)") }
+        #expect(plate.height <= 120, "\(note)")
+        for key in ["wake.orders", "wake.dismiss"] {
+            let frame = try #require(window.frame(key))
+            #expect(frame.minX >= plate.minX - 0.5 && frame.maxX <= plate.maxX + 0.5 && frame.maxX <= size.width, "\(key) \(frame) \(note)")
+        }
+        #expect(window.press("wake.dismiss"))
+        #expect(store.standingWake == nil)
     }
 
     // MARK: Words from typed causes
@@ -314,7 +390,8 @@ struct StandingWakeTests {
         #expect(StandingWakeText.reason(.cashTarget(cash: 42_000, goal: 40_000), catalog: catalog)
                 == "42,000 cr reached your 40,000 cr target")
         #expect(StandingWakeText.reason(.cancelled(inFlight: false), catalog: catalog) == nil)
-        #expect(StandingWakeText.elapsed(3 * 86_400) == "3 days" && StandingWakeText.elapsed(7_200) == "2 hours")
+        #expect(StandingWakeText.elapsed(3 * 86_400) == "3 game days" && StandingWakeText.elapsed(7_200) == "2 game hours")
+        #expect(StandingWakeText.shortReason(.noDeparture(.belowFloor(bestNet: 40, floor: 120))) == "best load under your floor")
     }
 
     /// A mixed landing is one landing of freight and cabin together.
@@ -361,6 +438,85 @@ struct StandingWakeTests {
         store.stopClock()
     }
 
+    /// Both Orders rows of the menu bar press as a pointer or VoiceOver
+    /// presses them: the standing row opens its report's log, or asks for
+    /// Orders where no report opener is given; the ordinary row asks for
+    /// Orders.
+    @Test func theMenuBarOrdersRowsPress() throws {
+        let wall = Wall()
+        let store = try approved(Career(), wall, trips: 4)
+        defer { store.stopClock() }
+        try #require(MenuBarStanding(state: store.state, catalog: store.catalog) != nil)
+        let suite = "dev.orb.wake25.menu.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var reports = 0
+        var games: [Bool] = []
+        let updates = MacUpdates(currentStore: { store }, version: nil, defaults: defaults)
+        let full = PlateWindow(MenuBarDashboard(currentStore: { store }, updates: updates, reviewUpdate: {},
+                                                showReport: { reports += 1 }, showGame: { games.append($0) }),
+                               size: CGSize(width: 420, height: 640))
+        #expect(full.press("menu.orders"))
+        #expect(reports == 1 && games.isEmpty)
+        #expect(full.label("menu.orders")?.hasPrefix("Standing orders, 0 of 4 flights landed") == true)
+        full.window.close()
+
+        let plain = PlateWindow(MenuBarDashboard(currentStore: { store }, updates: updates, reviewUpdate: {},
+                                                 showGame: { games.append($0) }),
+                                size: CGSize(width: 420, height: 640))
+        #expect(plain.press("menu.orders"))
+        #expect(games == [true] && reports == 1)
+        plain.window.close()
+
+        let idle = try self.store(Career(), Wall())
+        defer { idle.stopClock() }
+        #expect(MenuBarStanding(state: idle.state, catalog: idle.catalog) == nil)
+        let ordinary = PlateWindow(MenuBarDashboard(currentStore: { idle }, updates: updates, reviewUpdate: {},
+                                                    showReport: { reports += 1 }, showGame: { games.append($0) }),
+                                   size: CGSize(width: 420, height: 640))
+        defer { ordinary.window.close() }
+        #expect(ordinary.press("menu.orders"))
+        #expect(games == [true, true] && reports == 1, "The ordinary row asks for Orders as before")
+    }
+
+    /// A finished line whose news is read: the desk's own key still opens
+    /// on a new route, the report's opens on the line's log.
+    @Test func theReportOpensTheLogOnceItsNewsIsRead() throws {
+        let wall = Wall()
+        let store = try approved(Career(), wall, trips: 1)
+        defer { store.stopClock() }
+        try land(store)
+        try #require(store.state.orders.standing?.end != nil, "The line finished")
+        try #require(store.send(.readOrders).wasAccepted)
+        try #require(store.state.orders.unread == 0 && store.state.orders.active == nil && store.state.orders.revision == nil)
+        // The log page leads with the last orders' headline.
+        let entry = "orders.last.title"
+        let report = PlateWindow(OrderDesk(store: store, request: .report, close: {}), size: CGSize(width: 1_100, height: 900))
+        #expect(report.find(entry) != nil, "The report opens on the log")
+        report.window.close()
+        let desk = PlateWindow(OrderDesk(store: store, request: .desk, close: {}), size: CGSize(width: 1_100, height: 900))
+        #expect(desk.find(entry) == nil, "The desk keeps its usual page")
+        desk.window.close()
+    }
+
+    /// The console's status for the landing that ended the line reads for
+    /// the whole line, with the menu bar's total net, not the last leg's.
+    @Test func theStatusForALinesEndingCountsTheWholeLine() throws {
+        let wall = Wall()
+        let store = try approved(Career(), wall, trips: 2)
+        defer { store.stopClock() }
+        away(store, wall, days: 120)
+        let summary = try #require(store.state.orders.standing)
+        let end = try #require(summary.end)
+        try #require(store.state.orders.latest?.id == end.id && store.state.orders.unread > 0)
+        let window = PlateWindow(OrderControls(store: store, openGuide: {}), size: CGSize(width: 1_100, height: 60))
+        defer { window.window.close() }
+        let status = try #require(window.label("orders.status"))
+        let port = try #require(summary.activity?.lastLanding?.port)
+        let expected = "2/2 · \(StandingWakeText.ending(end)) · Total net \(summary.net.netText) · \(store.catalog.portName(port))"
+        #expect(status.contains(expected) && !status.contains(end.message), "\(status)")
+    }
+
     /// A fixed line names the port after the one it is bound for.
     @Test func aRunningLineNamesItsNextPort() throws {
         let wall = Wall()
@@ -380,44 +536,85 @@ private struct PlateWindow {
     let window: NSWindow
     let host: NSHostingView<AnyView>
 
-    init(_ view: some View) {
+    init(_ view: some View, size: CGSize = CGSize(width: 640, height: 240)) {
         host = NSHostingView(rootView: AnyView(view.environment(\.colorScheme, .dark)))
-        window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 640, height: 240), styleMask: [.titled],
+        window = Viewport(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled],
                           backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.animationBehavior = .none
         window.contentView = host
+        window.setContentSize(size)
         window.orderFrontRegardless()
-        for _ in 0..<4 { host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        for _ in 0..<6 { host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
     }
 
-    func press(_ identifier: String) -> Bool {
+    private func read(_ object: NSObject, _ getter: String) -> Any? {
+        object.responds(to: NSSelectorFromString(getter)) ? object.value(forKey: getter) : nil
+    }
+
+    /// SwiftUI builds its accessibility tree once an assistive client asks.
+    private func assisted<T>(_ body: () -> T) -> T {
         let enhanced = "AXEnhancedUserInterface" as NSString
         let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?
             .takeUnretainedValue() ?? NSNumber(false)
         let assign = NSSelectorFromString("accessibilitySetValue:forAttribute:")
         NSApp.perform(assign, with: NSNumber(true), with: enhanced)
         defer { NSApp.perform(assign, with: previous, with: enhanced) }
-        func read(_ object: NSObject, _ getter: String) -> Any? {
-            object.responds(to: NSSelectorFromString(getter)) ? object.value(forKey: getter) : nil
-        }
-        func find(_ node: Any) -> NSObject? {
+        return body()
+    }
+
+    func find(_ identifier: String) -> NSObject? { assisted { search(identifier) } }
+
+    private func search(_ identifier: String) -> NSObject? {
+        func walk(_ node: Any) -> NSObject? {
             guard let object = node as? NSObject else { return nil }
             if read(object, "accessibilityIdentifier") as? String == identifier { return object }
-            return ((read(object, "accessibilityChildren") as? [Any]) ?? []).lazy.compactMap(find).first
+            return ((read(object, "accessibilityChildren") as? [Any]) ?? []).lazy.compactMap(walk).first
         }
         for _ in 0..<20 {
-            if let target = find(host) {
-                // SwiftUI's nodes answer the AppKit accessibility press.
-                let press = NSSelectorFromString("accessibilityPerformPress")
-                guard target.responds(to: press) else { return false }
-                typealias Press = @convention(c) (AnyObject, ObjectiveC.Selector) -> Bool
-                let pressed = unsafeBitCast(target.method(for: press), to: Press.self)(target, press)
-                for _ in 0..<3 { host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
-                return pressed
-            }
+            if let found = walk(host) { return found }
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
-        return false
+        return nil
     }
+
+    /// An element's frame from the window content's top left.
+    func frame(_ identifier: String) -> CGRect? {
+        assisted { rect(identifier) }
+    }
+
+    private func rect(_ identifier: String) -> CGRect? {
+        guard let object = search(identifier), let value = read(object, "accessibilityFrame") as? NSValue else { return nil }
+        let screen = value.rectValue
+        let content = window.convertToScreen(host.convert(host.bounds, to: nil))
+        return CGRect(x: screen.minX - content.minX, y: content.maxY - screen.maxY, width: screen.width, height: screen.height)
+    }
+
+    func label(_ identifier: String) -> String? {
+        assisted {
+            search(identifier).flatMap { object in
+                // Text answers with its value, a labelled group with its label.
+                [read(object, "accessibilityLabel"), read(object, "accessibilityValue")]
+                    .compactMap { $0 as? String }.first { !$0.isEmpty }
+            }
+        }
+    }
+
+    func press(_ identifier: String) -> Bool {
+        assisted {
+            guard let target = search(identifier) else { return false }
+            // SwiftUI's nodes answer the AppKit accessibility press.
+            let press = NSSelectorFromString("accessibilityPerformPress")
+            guard target.responds(to: press) else { return false }
+            typealias Press = @convention(c) (AnyObject, ObjectiveC.Selector) -> Bool
+            let pressed = unsafeBitCast(target.method(for: press), to: Press.self)(target, press)
+            for _ in 0..<3 { host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            return pressed
+        }
+    }
+}
+
+/// A window that keeps the size it is given, off any screen's limits.
+private final class Viewport: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
