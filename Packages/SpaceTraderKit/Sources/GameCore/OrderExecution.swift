@@ -16,7 +16,8 @@ extension CoreLoopCommandHandler {
         let message: String
         switch instruction {
         case .standing(let terms):
-            state.orders.standing = StandingReport(terms: terms, ship: ship, started: state.currentTime)
+            state.orders.standing = StandingReport(terms: terms, ship: ship, started: state.currentTime,
+                                                   activity: StandingActivity(fromApproval: true))
             let stop = terms.stopAtCash.map { " Pause at \($0) cr." } ?? ""
             let circuit = terms.circuitStops == nil ? "" : " Circuit " + ((terms.routePorts ?? []) + [terms.home]).map {
                 catalog.stations[$0]?.displayName ?? $0.rawValue
