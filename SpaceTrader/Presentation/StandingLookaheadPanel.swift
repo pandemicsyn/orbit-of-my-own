@@ -1,34 +1,26 @@
 import GameCore
 import SwiftUI
 
-// Look one stop ahead (beta 25 #4) on the standing desk: the captain's
-// explicit choice, and a compact account of what the engine's capped
-// two-leg weighing decided for the first flight. Everything here reads a
+// Look one stop ahead (beta 25 #4) on the standing desk: the words for the
+// captain's explicit choice (`StandingPermission.weighsNextLeg`, off unless
+// set), and a compact account of what the engine's capped two-leg weighing
+// decided for the first flight. Everything here reads a
 // `StandingPreview` the desk already priced. Nothing here calls the planner,
 // books, signs or authorizes the possible next load: the line searches
 // again, with its ordinary ranking, when it docks.
 
-/// The captain's choice. Off unless the captain sets it, as the engine's
-/// `StandingOrders.weighsNextLeg` is.
-struct StandingLookaheadToggle: View {
-    @Binding var isOn: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle(StandingLookaheadText.title, isOn: $isOn)
-                .font(.body.weight(.medium)).toggleStyle(.console)
-                .accessibilityIdentifier(StandingLookaheadPanel.ID.toggle)
-                .consoleHelp(StandingLookaheadText.help)
-            Text(StandingLookaheadText.hint).orderHint()
-                .accessibilityIdentifier(StandingLookaheadPanel.ID.hint)
-        }
-    }
-}
-
 enum StandingLookaheadText {
     static let title = "Look one stop ahead"
+    /// What the switch authorizes, wherever granted terms are listed.
+    static let label = "Look one stop ahead · next load estimated, never booked"
     static let hint = "Weighs up to \(LookaheadLimits.maximumCandidates) departures by the work each may leave at the next port. "
-        + "Often more profit per line, sometimes less per day."
+        + "Usually more total profit per line, often less per day."
+
+    /// The note under the switch for these terms.
+    static func note(_ terms: StandingOrders) -> String {
+        terms.trips > 1 ? hint
+            : "With one flight there is nothing after it to weigh, so the line flies its usual pick. " + hint
+    }
     /// The beta 25 trial, as measured: a tradeoff, never a promise.
     static let help = "Off by default. In a trial of 72 lines of 12 flights, looking ahead earned more total profit "
         + "on 50 lines but less per day on 41. The next load is only an estimate from public information: "
@@ -38,8 +30,8 @@ enum StandingLookaheadText {
 
 /// What the line's look one stop ahead decided, in the desk's words.
 /// Built only from a priced preview; equal inputs give equal text.
-struct LookaheadBrief: Equatable {
-    enum Route: Equatable {
+struct LookaheadBrief: Equatable, Sendable {
+    enum Route: Equatable, Sendable {
         case open, twoPort, circuit
 
         init(_ line: StandingOrders) {
@@ -53,7 +45,7 @@ struct LookaheadBrief: Equatable {
     }
 
     /// One flight of a compared path, named for the desk.
-    struct Leg: Equatable {
+    struct Leg: Equatable, Sendable {
         let port: StationID
         let portName: String
         let load: String
@@ -62,10 +54,13 @@ struct LookaheadBrief: Equatable {
         let seconds: Int64
         let spent: Int
         let serviceCost: Int
+        /// The quote's own forecast net, after service. For a first flight
+        /// it can differ from the projection, which keeps a refused sale.
+        var forecast: Int? = nil
     }
 
     /// What follows a first landing, as the weighing counted it.
-    enum Ending: Equatable {
+    enum Ending: Equatable, Sendable {
         case next(Leg, eligible: Int)
         /// No flight is left after the landing.
         case lastFlight
@@ -76,7 +71,7 @@ struct LookaheadBrief: Equatable {
     }
 
     /// One departure with what may follow it, and its two-leg totals.
-    struct Path: Equatable {
+    struct Path: Equatable, Sendable {
         /// Its place in the line's own one-leg ranking, from 1.
         let rank: Int
         let first: Leg
@@ -93,10 +88,10 @@ struct LookaheadBrief: Equatable {
         }
     }
 
-    enum Tone: Equatable { case good, neutral, warning }
+    enum Tone: Equatable, Sendable { case good, neutral, warning }
 
     /// A row of the compact comparison.
-    struct Row: Equatable {
+    struct Row: Equatable, Sendable {
         let id: String
         let label: String
         let route: String
@@ -130,6 +125,8 @@ struct LookaheadBrief: Equatable {
     }
 
     /// The preview's own weighing. Nil when the line does not look ahead.
+    /// `line` must be the exact terms `preview` was priced for: they give
+    /// the route, priority and cap the words use.
     init?(_ preview: StandingPreview, line: StandingOrders, catalog: GameCatalog) {
         guard let weighing = preview.weighing else { return nil }
         self.init(decision: weighing.decision, chosen: weighing.flown.map { Path($0, catalog: catalog) },
@@ -140,13 +137,16 @@ struct LookaheadBrief: Equatable {
 
     // MARK: Words
 
+    /// Whether the flown departure is forecast to leave the line stopped or
+    /// without work at its landing, whatever the decision.
+    var strands: Bool { chosen?.then.strands == true }
+
     var tone: Tone {
+        if strands { return .warning }
         switch decision {
-        case .changed: .good
-        case .kept: chosen?.then.strands == true ? .warning : .neutral
-        case .fallback(.reachesTarget): .good
-        case .fallback(.unprojected), .fallback(.noComparableAlternative): .warning
-        case .fallback: .neutral
+        case .changed, .fallback(.reachesTarget): return .good
+        case .fallback(.unprojected): return .warning
+        case .kept, .fallback: return .neutral
         }
     }
 
@@ -158,20 +158,24 @@ struct LookaheadBrief: Equatable {
             return "Chose " + Self.contrast(chosen.first, over: other.first)
         case .kept:
             guard let chosen else { return "Kept the usual pick" }
-            return "Kept \(chosen.first.portName): best over two flights"
+            return chosen.next != nil ? "Kept \(chosen.first.portName): best over two flights"
+                : "Kept \(chosen.first.portName): best of those compared"
         case .fallback(.lastFlight): return "Last flight: nothing after it to weigh"
         case .fallback(.onlyChoice): return "One kind of departure here: nothing to weigh"
         case .fallback(.unprojected): return "Couldn’t project ahead: flying the usual pick"
         case .fallback(.reachesTarget): return "This landing should reach your cash target"
-        case .fallback(.noComparableAlternative): return "Usual pick: no alternative holds up past landing"
+        case .fallback(.noComparableAlternative):
+            return other == nil ? "Usual pick kept: no other departure could be projected"
+                : "Usual pick kept: the others would stop the line or run out of time"
         }
     }
 
     /// "Mars over Vesta", or the loads when both go to one port.
     private static func contrast(_ chosen: Leg, over other: Leg) -> String {
-        chosen.port == other.port
-            ? "\(chosen.load) over \(other.load) to \(chosen.portName)"
-            : "\(chosen.portName) over \(other.portName)"
+        guard chosen.port == other.port else { return "\(chosen.portName) over \(other.portName)" }
+        return chosen.load == other.load
+            ? "another \(chosen.load) to \(chosen.portName)"
+            : "\(chosen.load) over \(other.load) to \(chosen.portName)"
     }
 
     /// The chosen path against the other one compared, in plain deltas:
@@ -182,14 +186,15 @@ struct LookaheadBrief: Equatable {
         case .changed, .kept: break
         case .fallback: return nil
         }
-        let versus = decision == .kept ? "vs \(other.first.portName)" : "vs usual pick"
-        var parts = [(chosen.totalNet - other.totalNet).deltaText + " over two flights"]
+        let versus = decision == .kept ? "vs runner-up" : "vs usual pick"
+        var parts = [(chosen.totalNet - other.totalNet).deltaText + " in total"]
         let rate = chosen.ratePerDay - other.ratePerDay
         if showsRate, abs(rate) >= 0.05 {
             parts.append(Self.rate(abs(rate)) + (rate > 0 ? " cr more" : " cr less") + " per day")
         }
-        let days = Self.wholeDays(chosen.totalSeconds) - Self.wholeDays(other.totalSeconds)
-        if days != 0 { parts.append(OrderTotalsText.count(abs(Int(days)), "day") + (days > 0 ? " longer" : " shorter")) }
+        let gap = chosen.totalSeconds - other.totalSeconds
+        let days = Self.wholeDays(Int64(clamping: gap.magnitude))
+        if days != 0 { parts.append(OrderTotalsText.count(Int(clamping: days), "day") + (gap > 0 ? " longer" : " shorter")) }
         return versus + ": " + parts.joined(separator: " · ")
     }
 
@@ -237,7 +242,8 @@ struct LookaheadBrief: Equatable {
         case .fallback(.noComparableAlternative): otherLabel = "Set aside"
         case .fallback: return []
         }
-        return [row(chosen, id: StandingLookaheadPanel.ID.chosen, label: decision == .kept ? "Usual pick" : "Chosen"),
+        let chosenLabel = if case .changed = decision { "Chosen" } else { "Usual pick" }
+        return [row(chosen, id: StandingLookaheadPanel.ID.chosen, label: chosenLabel),
                 row(other, id: StandingLookaheadPanel.ID.other, label: otherLabel)]
     }
 
@@ -267,12 +273,12 @@ struct LookaheadBrief: Equatable {
     /// The finer print, revealed on request. The first is always the promise
     /// this is not.
     var notes: [String] {
-        var list = ["Only an estimate. Just the first flight is booked; nothing after it is signed or bought. "
+        var list = ["Only an estimate. Approving books just the first flight; nothing after it is signed or bought. "
                     + "The line rechecks the board when it lands."]
         if case .changed(let rank) = decision {
-            list.append("This is the line’s #\(rank) departure by its usual ranking, out of "
-                        + "\(OrderTotalsText.count(compared, "distinct departure")) compared (the limit is \(LookaheadLimits.maximumCandidates)).")
-        } else if compared > 0 {
+            list.append("It is #\(rank) in the line’s usual order, counting each burn; "
+                        + "\(OrderTotalsText.count(compared, "distinct departure")) were compared (the limit is \(LookaheadLimits.maximumCandidates)).")
+        } else if compared > 0, decision != .fallback(.unprojected) {
             list.append("Compared \(OrderTotalsText.count(compared, "distinct departure")) (the limit is \(LookaheadLimits.maximumCandidates)).")
         }
         switch decision {
@@ -296,6 +302,9 @@ struct LookaheadBrief: Equatable {
             list.append("Passenger listings for that landing are not published yet, so no cabin fares count there.")
         }
         if let chosen {
+            if let forecast = chosen.first.forecast, forecast != chosen.first.net {
+                list.append("Totals use the first landing as projected, \(chosen.first.net.netText); the quote above says \(forecast.netText).")
+            }
             if chosen.first.serviceCost > 0 {
                 list.append("Service of \(chosen.first.serviceCost.credits) is paid first and counted in the net and your \(maximumSpend.credits) cap.")
             }
@@ -356,7 +365,8 @@ extension LookaheadBrief.Path {
         self.init(rank: first.rank,
                   first: .init(port: first.destination, portName: catalog.portName(first.destination),
                                load: LookaheadBrief.load(first.plan, catalog: catalog), net: first.projectedNet,
-                               seconds: first.elapsedSeconds, spent: first.spent, serviceCost: first.serviceCost),
+                               seconds: first.elapsedSeconds, spent: first.spent, serviceCost: first.serviceCost,
+                               forecast: first.forecastNet),
                   then: .init(item.then, catalog: catalog), searched: item.searched,
                   passengersPublished: item.passengersPublished, totalNet: item.totalNet,
                   totalSeconds: item.totalSeconds, ratePerDay: item.ratePerDay)
@@ -383,7 +393,7 @@ private extension Int {
     /// A signed difference in credits: "+212 cr", "−40 cr", "±0 cr".
     var deltaText: String {
         if self == 0 { return "±0 cr" }
-        return self > 0 ? "+" + credits : "−" + magnitude.formatted() + " cr"
+        return netText
     }
 }
 
@@ -392,8 +402,8 @@ private extension Int {
 /// none, and the comparison. The fine print opens in place.
 struct StandingLookaheadPanel: View {
     enum ID {
+        /// The desk's switch; its note is `toggle + ".note"`.
         static let toggle = "standing.lookahead"
-        static let hint = "standing.lookahead.hint"
         static let panel = "standing.lookahead.panel"
         static let verdict = "standing.lookahead.verdict"
         static let estimate = "standing.lookahead.estimate"
@@ -416,7 +426,22 @@ struct StandingLookaheadPanel: View {
     var body: some View {
         let firm = contrast == .increased
         VStack(alignment: .leading, spacing: 7) {
-            verdict
+            if brief.chosen == nil {
+                // Nothing projected: one line, the reason and the fine print key.
+                HStack(alignment: .center, spacing: 6) {
+                    Image(systemName: icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(toneColor)
+                        .accessibilityHidden(true)
+                    Text(brief.headline)
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(PortPalette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel(Text("Look ahead: " + brief.headline))
+                        .accessibilityIdentifier(ID.verdict)
+                    Spacer(minLength: 4)
+                    detailsKey
+                }
+            } else {
+                verdict
+            }
             if let tradeoff = brief.tradeoff {
                 Text(tradeoff)
                     .font(.system(size: 13, weight: .medium))
@@ -435,7 +460,7 @@ struct StandingLookaheadPanel: View {
             }
             let rows = brief.rows
             if !rows.isEmpty { comparison(rows) }
-            detailsKey
+            if brief.chosen != nil { detailsKey }
             if details {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(brief.notes.enumerated()), id: \.offset) { _, note in
@@ -448,12 +473,12 @@ struct StandingLookaheadPanel: View {
                         .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
                     }
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(ID.notes)
                 .transition(reduceMotion ? .identity : .opacity)
             }
         }
-        .padding(10)
+        .padding(.horizontal, 10).padding(.vertical, brief.chosen == nil ? 4 : 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PortPalette.instrument.opacity(0.72), in: ClippedPlate(cut: 5))
         .overlay {
@@ -472,11 +497,12 @@ struct StandingLookaheadPanel: View {
     }
 
     private var icon: String {
-        switch brief.decision {
+        if brief.strands { return "exclamationmark.triangle" }
+        return switch brief.decision {
         case .changed: "arrow.triangle.branch"
         case .kept: "checkmark.circle"
         case .fallback(.reachesTarget): "flag.checkered"
-        case .fallback(.unprojected), .fallback(.noComparableAlternative): "exclamationmark.triangle"
+        case .fallback(.unprojected): "exclamationmark.triangle"
         case .fallback: "arrow.right.circle"
         }
     }
@@ -493,6 +519,7 @@ struct StandingLookaheadPanel: View {
                 if brief.chosen != nil {
                     ViewThatFits(in: .horizontal) {
                         InstrumentLabel(StandingLookaheadText.estimate).lineLimit(1).fixedSize()
+                        InstrumentLabel("Estimate · rechecked").lineLimit(1).fixedSize()
                         InstrumentLabel("Estimate").lineLimit(1).fixedSize()
                     }
                     .accessibilityElement(children: .ignore)
@@ -547,7 +574,7 @@ struct StandingLookaheadPanel: View {
             if reduceMotion { details.toggle() } else { withAnimation(.easeOut(duration: 0.12)) { details.toggle() } }
         } label: {
             HStack(spacing: 5) {
-                Text(details ? "Hide details" : "How sure is this?")
+                Text(details ? "Hide details" : brief.chosen == nil ? "Why?" : "How sure is this?")
                 Image(systemName: details ? "chevron.up" : "chevron.down").font(.caption.bold())
             }
             .font(.system(size: 13, weight: .semibold))
@@ -572,7 +599,7 @@ private struct NextFlightRow: View {
     var body: some View {
         HStack(spacing: 8) {
             WorldBadge(port: leg.port, catalog: catalog, size: 24)
-                .opacity(0.85)
+                .opacity(contrast == .increased ? 1 : 0.85)
                 .padding(3)
                 .overlay {
                     Circle().strokeBorder(contrast == .increased ? PortPalette.secondaryInk : PortPalette.emptyMeter,
