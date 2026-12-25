@@ -23,6 +23,25 @@ Set `SPACE_TRADER_PERFORMANCE_RUNS=15` for more repetitions. Without `SPACE_TRAD
 | `tick classification x600` | The state comparisons in the per-tick check the app added (a copy, without its report and passenger-shift checks) |
 | `offline …` | Catch-up at launch, wake or captain switch: a year idle, one leg, a 30-trip standing line |
 
+## Beta 25 · Standing orders
+
+The planner can [weigh the next leg](LOOKAHEAD.md). That can require another search at each of four projected arrivals. On an eight-core M3 with macOS 27.3 and Xcode 27.3, the release measurements above took a median **2.85 ms** to choose a departure and **12.72 ms** with lookahead. Reconciling thirty landings took **99 ms** and **350 ms** respectively. The choice tests run seven times and the thirty-flight tests run three times.
+
+The dock’s prices stay fixed while the planner tries different quantities for one candidate. The search now reuses that price list within the calculation. To see whether a purchase fits, it runs the clearing checks without copying the full career and writing a ledger entry for each trial. The actual purchase goes through normal settlement. There is no price cache across ticks, docks or careers.
+
+For a longer test, I recorded the same [Pipit opening](REPLAY.md#one-lap-with-the-pipit) on `27d98c7` and `e1c298b`. Both builds combined loads and weighed the next leg. The only engine changes between those commits are the two pricing changes. All recorded outcomes matched. Each time below is the median user CPU time for three separate runs of the release replay tool, including startup and writing the trace. I alternated which build ran first. Other tests ran on the machine at the same time.
+
+| Route | Landings | Before | After | Net on either build |
+| --- | ---: | ---: | ---: | ---: |
+| Open | 12 | 0.55 s | 0.45 s | 18,577 cr |
+| Open | 50 | 2.06 s | 1.49 s | 114,841 cr |
+| Open | 365 | 13.62 s | 10.26 s | 894,686 cr |
+| Ceres ↔ Vesta | 365 | 5.32 s | 3.95 s | 358,008 cr |
+
+To repeat, remove `circuitStops`. Use `otherPort` set to `"station.vesta-quiet-works"` for the fixed route only. Keep the same license, seed, opening sales, home, mixed work, balanced priority, combining and fuel reserve. Enable `service` and `weighsNextLeg`. Set `pace` to `"longRun"`, `trips` as above, `maximumSpend` to 5900, `cashReserve` to 200, `minimumNet` to 20 and `waitDays` to 45. After unpausing, reload with absences of 1, 58, 5500000 and 0 seconds in order.
+
+An absence that settles hundreds of flights can still delay the return to play. The 365-flight open case took 10.51 seconds of wall time on the newer build. This measures a whole replay process. Use the smaller in-process test for ordinary reconciliation and profile a long return before increasing the flight limit.
+
 ## Reference results
 
 Measured on an Apple M4 Pro (12 cores) with macOS 27.2.1, Xcode 27.3 and Swift 6.4.4 in Release on December 23, 2026. Times are medians in milliseconds. The base is `9fc3595`. Engine code didn't change, so its timings match within noise before and after. What changed is the thread that runs them.
