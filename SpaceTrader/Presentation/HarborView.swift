@@ -109,9 +109,8 @@ struct HarborView: View {
                     header(harbor)
                     navigation(harbor)
                 }
-                if let notice = store.persistenceNotice {
-                    PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
-                        .padding(.horizontal, 10)
+                if store.showsReturnNotice {
+                    ReturnNotices(store: store).padding(.horizontal, 10)
                 }
                 switch desk {
                 case .hangar: HangarView(harbor: harbor)

@@ -72,9 +72,7 @@ struct PassengerTransitView: View {
                     }
                 }
                 LicenseLine(record: store.state.captain, role: "Passenger")
-                if let notice = store.persistenceNotice {
-                    PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
-                }
+                if store.showsReturnNotice { ReturnNotices(store: store) }
                 if waiting {
                     countdown
                 } else {

@@ -103,9 +103,7 @@ struct TransitView: View {
                     Text("From \(store.catalog.stations[journey.origin]?.displayName ?? journey.origin.rawValue)")
                         .font(.callout).foregroundStyle(PortPalette.secondaryInk)
                 }
-                if let notice = store.persistenceNotice {
-                    PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
-                }
+                if store.showsReturnNotice { ReturnNotices(store: store) }
                 FlightProgress(
                     departure: journey.departedAt.elapsedSeconds, arrival: journey.arrivesAt.elapsedSeconds,
                     clock: store.mapClock,
@@ -168,7 +166,7 @@ struct TransitView: View {
     }
 
     private var timeHint: PortHint? {
-        guard store.state.orders.active == nil, store.persistenceNotice == nil else { return nil }
+        guard store.state.orders.active == nil, !store.showsReturnNotice else { return nil }
         return PortHint(.time, store.state.isPaused
             ? "Time is frozen. Use Resume to continue the flight, then choose ×100 to reach port sooner."
             : "Use ×100 to reach port sooner. Pause freezes time, even while you’re away.")

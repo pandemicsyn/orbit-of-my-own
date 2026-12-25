@@ -145,7 +145,7 @@ struct ArrivalBrief: View {
             .consoleHelp("Open itemized receipt")
             .accessibilityIdentifier("arrival.receipt")
             .portHint(dock.store.arrivalSummary?.arrivedAt == receipt.journey.arrivesAt &&
-                      dock.store.persistenceNotice == nil ? PortHint.arrival(report) : nil, automatic: .flight(receipt.id))
+                      !dock.store.showsReturnNotice ? PortHint.arrival(report) : nil, automatic: .flight(receipt.id))
             ForEach(dock.state.correspondence(for: receipt)) { run in
                 CampaignLink(run: run, catalog: dock.catalog) { openWire.campaign(run, dock: dock) }
             }

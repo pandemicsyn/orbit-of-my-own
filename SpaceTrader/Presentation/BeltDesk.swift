@@ -189,9 +189,7 @@ struct BeltDesk: View {
     @ViewBuilder
     private func terms(_ region: BeltRegion, _ claim: BeltClaim, _ forecast: BeltForecast) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let notice = store.persistenceNotice {
-                PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
-            }
+            if store.showsReturnNotice { ReturnNotices(store: store) }
             if let previous = state.beltReceipts.first, previous.shift.ship == state.player.activeShip,
                forecast.shift == nil || now < previous.shift.arrival.addingDays(1) {
                 SectionLabel("Shift settled", detail: previous.shift.name)

@@ -42,7 +42,7 @@ struct StationView: View {
                     plan: openPlanner, feedback: { feedback = $0 },
                     cabinOpen: tab == .cabin && !layout.counter, cabinIntent: navigation.cabin, cabinPicks: navigation.cabinPicks,
                     guideOpening: tab == .market && !navigation.ticket.reviewing && !layout.expanded &&
-                        store.persistenceNotice == nil,
+                        !store.showsReturnNotice,
                     guidedJob: tab == .jobs && store.firstVoyage != nil &&
                         navigation.selectedJob == store.state.firstDispatch(in: store.catalog)?.id ? navigation.selectedJob : nil
                 )
@@ -129,9 +129,10 @@ struct StationView: View {
             }
         }
         .overlay(alignment: layout.canExpand ? .topLeading : .top) {
-            if feedback == nil, let notice = store.persistenceNotice {
-                PersistenceNotice(notice: notice, dismiss: store.dismissPersistenceNotice)
-                    .frame(maxWidth: layout.canExpand ? 320 : 660)
+            if feedback == nil, store.showsReturnNotice {
+                // A report on return needs room for its figures and keys.
+                ReturnNotices(store: store, condensed: layout.folded)
+                    .frame(maxWidth: store.standingWake != nil ? 580 : layout.canExpand ? 320 : 660)
                     .padding(.horizontal, 8)
                     .padding(.trailing, layout.radioWidth + clearance)
                     .padding(.top, layout.expanded ? 52 : layout.folded ? 0 : 8)

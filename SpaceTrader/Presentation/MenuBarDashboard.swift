@@ -73,6 +73,78 @@ struct MenuBarReadout {
     }
 }
 
+/// A standing line at a glance: flights landed of those approved, the
+/// line's net after service, and the next port or why it waits. Read from
+/// the line's summary and phase, never projected or quoted.
+struct MenuBarStanding: Equatable {
+    enum Tone: Equatable { case running, waiting, stopped, finished }
+    let landed: Int
+    let trips: Int
+    /// The whole line's net after service; nil before it settled or paid.
+    let net: Int?
+    let status: String
+    let tone: Tone
+
+    init?(state: GameState, catalog: GameCatalog) {
+        let orders = state.orders
+        guard let summary = orders.standing else { return nil }
+        landed = summary.arrived
+        trips = summary.terms.trips
+        net = summary.arrived > 0 || summary.serviceCost > 0 ? summary.net : nil
+        let stance = StandingWake.stance(of: summary, in: state)
+        if summary.end == nil, let run = orders.active, run.standing == summary.terms {
+            let terms = summary.terms
+            switch stance {
+            case .flying(_, let to, let arrives)?:
+                let then = landed + 1 < trips ? terms.nextPort(from: to).map { " · then \(catalog.portName($0))" } ?? "" : ""
+                status = "→ \(catalog.portName(to)) · ETA \(GameTimeText.stamp(arrives))" + then
+                tone = .running
+            case .waiting(let port, _, let next, let reason)?:
+                let cause = reason.flatMap { StandingWakeText.reason($0, catalog: catalog) }
+                status = "Waiting at \(catalog.portName(port)) · " + (cause ?? "looks again \(GameTimeText.day(next))")
+                tone = .waiting
+            case .ready(let port)?:
+                let next = terms.nextPort(from: port).map { "next \(catalog.portName($0))" } ?? "choosing a load"
+                status = "At \(catalog.portName(port)) · \(next)"
+                tone = .running
+            case .ended?, nil:
+                status = "Standing orders running"
+                tone = .running
+            }
+        } else if orders.active == nil, let end = summary.end, orders.latest?.id == end.id,
+                  case .ended(_, let port)? = stance {
+            // The line's own ending is still the latest news: a price alert
+            // since then reads in its own words.
+            status = StandingWakeText.stance(.ended(end, at: port), catalog: catalog)
+            tone = end.kind == .stopped ? .stopped : .finished
+        } else {
+            return nil
+        }
+    }
+
+    var color: Color {
+        switch tone {
+        case .running, .finished: PortPalette.good
+        case .waiting: PortPalette.keyLight
+        case .stopped: PortPalette.warning
+        }
+    }
+
+    var glyph: String {
+        switch tone {
+        case .running: "point.topleft.down.to.point.bottomright.curvepath"
+        case .waiting: "hourglass"
+        case .stopped: "exclamationmark.triangle.fill"
+        case .finished: "checkmark.seal.fill"
+        }
+    }
+
+    var spoken: String {
+        let flights = "Standing orders, \(landed) of \(trips) flights landed"
+        return [flights, net.map { "net \($0.netText) after service" }, status].compactMap { $0 }.joined(separator: ". ")
+    }
+}
+
 struct MenuBarDashboard: View {
     let currentStore: () -> GameStore
     private var store: GameStore { currentStore() }
@@ -317,7 +389,64 @@ struct MenuBarDashboard: View {
         .background(PortPalette.deepSteel)
     }
 
-    private var orders: some View {
+    @ViewBuilder private var orders: some View {
+        if !store.isReviewingOrders, let line = MenuBarStanding(state: state, catalog: store.catalog) {
+            standing(line)
+        } else {
+            orderLog
+        }
+    }
+
+    /// The same row, footprint and target as the log row: progress pips and
+    /// the line's net on the first line, the next port or the wait below.
+    private func standing(_ line: MenuBarStanding) -> some View {
+        let unread = state.orders.unread
+        return Button { showGame(true) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: line.glyph)
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(line.tone == .running ? PortPalette.keyLight : line.color)
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 7) {
+                        Text("Standing \(line.landed)/\(line.trips)")
+                            .font(.system(size: 14, weight: .semibold)).fixedSize()
+                        ResourceGauge(value: line.landed, capacity: max(1, line.trips), color: line.color)
+                            .frame(width: 52)
+                        if unread > 0 {
+                            Text("\(unread)").font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .padding(.horizontal, 4).frame(minWidth: 17, minHeight: 17)
+                                .foregroundStyle(PortPalette.actionInk)
+                                .background(line.tone == .stopped ? PortPalette.warning : PortPalette.keyLight,
+                                            in: ClippedPlate(cut: 3))
+                        }
+                        Spacer(minLength: 4)
+                        if let net = line.net {
+                            Text(net.netText)
+                                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                .foregroundStyle(net.netColor)
+                                .lineLimit(1).minimumScaleFactor(0.75)
+                        }
+                    }
+                    Text(line.status)
+                        .font(.system(size: 13))
+                        .foregroundStyle(line.tone == .stopped ? PortPalette.warning : PortPalette.secondaryInk)
+                        .lineLimit(2).multilineTextAlignment(.leading)
+                }
+                Image(systemName: "chevron.right").foregroundStyle(PortPalette.secondaryInk)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.console)
+        .help("Net counts settled flights after service. Review the line in the game.")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(line.spoken + (unread > 0 ? ". \(unread) unread" : ""))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("menu.orders")
+    }
+
+    private var orderLog: some View {
         let unread = state.orders.unread
         let stopped = unread > 0 && state.orders.latest?.kind == .stopped
         return Button { showGame(true) } label: {
