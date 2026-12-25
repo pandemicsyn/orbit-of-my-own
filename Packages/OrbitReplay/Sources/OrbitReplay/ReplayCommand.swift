@@ -32,6 +32,8 @@ public enum ReplayCommand: Codable, Equatable, Sendable {
     case editVoyagePlan(itinerary: VoyageItinerary?, ship: ShipID, revision: Int)
     case flyVoyagePlan(ship: ShipID, revision: Int)
     case approveVoyagePlan(ship: ShipID, legs: Int, revision: Int)
+    case saveStandingPreset(orders: StandingOrders, name: String, replacing: StandingPreset.Version?)
+    case deleteStandingPreset(version: StandingPreset.Version)
     case sponsoredDeparture(destination: StationID, waitUntil: GameTime?, ship: ShipID)
     case sellArrivalCargo(journey: JourneyID, bids: [CargoSale]?, after: Int?)
     case surrender(commodity: CommodityID, quantity: Int, station: StationID, ship: ShipID)
@@ -96,6 +98,8 @@ public enum ReplayCommand: Codable, Equatable, Sendable {
         case .editVoyagePlan: "editVoyagePlan"
         case .flyVoyagePlan: "flyVoyagePlan"
         case .approveVoyagePlan: "approveVoyagePlan"
+        case .saveStandingPreset: "saveStandingPreset"
+        case .deleteStandingPreset: "deleteStandingPreset"
         case .sponsoredDeparture: "sponsoredDeparture"
         case .sellArrivalCargo: "sellArrivalCargo"
         case .surrender: "surrender"
@@ -150,6 +154,9 @@ public enum ReplayCommand: Codable, Equatable, Sendable {
             self = .editVoyagePlan(itinerary: itinerary, ship: ship, revision: revision)
         case .flyVoyagePlan(let ship, let revision): self = .flyVoyagePlan(ship: ship, revision: revision)
         case .approveVoyagePlan(let ship, let legs, let revision): self = .approveVoyagePlan(ship: ship, legs: legs, revision: revision)
+        case .saveStandingPreset(let orders, let name, let replacing):
+            self = .saveStandingPreset(orders: orders, name: name, replacing: replacing)
+        case .deleteStandingPreset(let version): self = .deleteStandingPreset(version: version)
         case .sponsoredDeparture(let destination, let waitUntil, let ship):
             self = .sponsoredDeparture(destination: destination, waitUntil: waitUntil, ship: ship)
         case .sellArrivalCargo(let journey, let bids, let after): self = .sellArrivalCargo(journey: journey, bids: bids, after: after)
@@ -203,6 +210,8 @@ public enum ReplayCommand: Codable, Equatable, Sendable {
         case .editVoyagePlan(let itinerary, let ship, let revision): .editVoyagePlan(itinerary, ship: ship, revision: revision)
         case .flyVoyagePlan(let ship, let revision): .flyVoyagePlan(ship: ship, revision: revision)
         case .approveVoyagePlan(let ship, let legs, let revision): .approveVoyagePlan(ship: ship, legs: legs, revision: revision)
+        case .saveStandingPreset(let orders, let name, let replacing): .saveStandingPreset(orders, name: name, replacing: replacing)
+        case .deleteStandingPreset(let version): .deleteStandingPreset(version)
         case .sponsoredDeparture(let destination, let waitUntil, let ship):
             .sponsoredDeparture(destination: destination, waitUntil: waitUntil, ship: ship)
         case .sellArrivalCargo(let journey, let bids, let after): .sellArrivalCargo(journey: journey, bids: bids, after: after)
