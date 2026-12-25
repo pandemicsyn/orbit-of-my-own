@@ -41,15 +41,9 @@ public struct StandingOrders: Codable, Equatable, Sendable {
     public var minimumNet: Int
     public var waitDays: Int
     public var service: Bool
-    /// Saved as `combinesLoads` only while the permission is on; absent
-    /// from saves before beta 25.
-    private var combinedLoads: Bool?
     /// With `.mixed` work only: also fly an ordinary job and public parties
     /// bound for the same port on one departure. Off by default.
-    public var combinesLoads: Bool {
-        get { combinedLoads ?? false }
-        set { combinedLoads = newValue ? true : nil }
-    }
+    @OrderPermission public var combinesLoads = false
     /// A snapshot of the authorized credit threshold. Later changes to the
     /// captain's target or the price list cannot rewrite a running mandate.
     public var stopAtCash: Int?
@@ -71,32 +65,6 @@ public struct StandingOrders: Codable, Equatable, Sendable {
         self.waitDays = waitDays
         self.service = service
         self.combinesLoads = combinesLoads
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case home, otherPort, work, priority, pace, trips, maximumSpend, cashReserve, fuelReserve, minimumNet,
-             waitDays, service, stopAtCash
-        case combinedLoads = "combinesLoads"
-    }
-
-    /// The synthesized decoding, except that an explicit `false` reads as
-    /// the absent permission, so it compares and saves like an older line.
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        home = try c.decode(StationID.self, forKey: .home)
-        otherPort = try c.decodeIfPresent(StationID.self, forKey: .otherPort)
-        work = try c.decode(Work.self, forKey: .work)
-        priority = try c.decode(TradePriority.self, forKey: .priority)
-        pace = try c.decode(Pace.self, forKey: .pace)
-        trips = try c.decode(Int.self, forKey: .trips)
-        maximumSpend = try c.decode(Int.self, forKey: .maximumSpend)
-        cashReserve = try c.decode(Int.self, forKey: .cashReserve)
-        fuelReserve = try c.decode(Int.self, forKey: .fuelReserve)
-        minimumNet = try c.decode(Int.self, forKey: .minimumNet)
-        waitDays = try c.decode(Int.self, forKey: .waitDays)
-        service = try c.decode(Bool.self, forKey: .service)
-        stopAtCash = try c.decodeIfPresent(Int.self, forKey: .stopAtCash)
-        combinesLoads = try c.decodeIfPresent(Bool.self, forKey: .combinedLoads) ?? false
     }
 
     /// Whether a departure is work these terms approve: one kind of work,
@@ -231,5 +199,39 @@ extension OrderRun {
         case .holdingDeparture, .holdingSale, .review:
             throw issue
         }
+    }
+}
+
+/// An opt-in permission on approved terms. It reads as off when its key is
+/// absent or false and is saved only while on, so terms written before it
+/// existed, or with it off, keep their exact save format. Any other value
+/// fails to decode.
+@propertyWrapper
+struct OrderPermission: Codable, Equatable, Sendable {
+    var wrappedValue: Bool
+
+    init(wrappedValue: Bool) { self.wrappedValue = wrappedValue }
+
+    init(from decoder: Decoder) throws {
+        wrappedValue = try decoder.singleValueContainer().decode(Bool.self)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(wrappedValue)
+    }
+}
+
+// Synthesized coding picks these over the generic members wherever the
+// wrapper is used, as for `OptionalSnapshot`.
+extension KeyedDecodingContainer {
+    func decode(_: OrderPermission.Type, forKey key: Key) throws -> OrderPermission {
+        OrderPermission(wrappedValue: try decodeIfPresent(Bool.self, forKey: key) ?? false)
+    }
+}
+
+extension KeyedEncodingContainer {
+    mutating func encode(_ permission: OrderPermission, forKey key: Key) throws {
+        if permission.wrappedValue { try encode(true, forKey: key) }
     }
 }
