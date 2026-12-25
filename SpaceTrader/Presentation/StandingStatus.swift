@@ -199,7 +199,7 @@ struct StandingDebriefPanel: View {
                 }
                 Spacer(minLength: 0)
             }
-            StandingRouteStrip(line: line, catalog: catalog, at: debrief.endPort, next: nil, here: "ended here")
+            StandingRouteStrip.ended(debrief, catalog: catalog)
             let end: OrderEntry? = if case .ended(let entry) = debrief.phase { entry } else { nil }
             if let end {
                 let spent = end.date.elapsedSeconds - report.started.elapsedSeconds
@@ -254,7 +254,37 @@ struct StandingRouteStrip: View {
     var here = "ship here"
     /// What the marked port means: the next stop, or the one it flies to.
     var coming = "next stop"
+    /// How the line ended, for an ended line; nil while it runs.
+    var ending: Ending?
     @Environment(\.colorSchemeContrast) private var contrast
+
+    enum Ending: Equatable {
+        /// Ended at a berth: `at` is where it stopped, when known.
+        case docked
+        /// Cancelled in flight: `at` is the port it last left, when known.
+        case inFlight
+    }
+
+    /// An ended line's strip: its last port lit, or the port it left when
+    /// it was cancelled in flight.
+    static func ended(_ debrief: StandingDebrief, catalog: GameCatalog) -> StandingRouteStrip {
+        var inFlight = false
+        if case .ended(let end) = debrief.phase, case .cancelled(inFlight: true)? = end.reason { inFlight = true }
+        return StandingRouteStrip(line: debrief.line, catalog: catalog, at: debrief.endPort, next: nil,
+                                  here: inFlight ? "departed" : "ended here", ending: inFlight ? .inFlight : .docked)
+    }
+
+    /// Open routing in words: where it is and where it may go while it
+    /// runs, where it stopped once it ended, never a departure to come.
+    var openRouting: String {
+        switch (ending, at) {
+        case (nil, let port?): "From \(catalog.portName(port)) to any profitable port"
+        case (.docked?, let port?): "Ended at \(catalog.portName(port))"
+        case (.inFlight?, let port?): "Cancelled in flight from \(catalog.portName(port))"
+        case (.inFlight?, nil): "Cancelled in flight"
+        case (.docked?, nil), (nil, nil): "Any profitable destination"
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -270,7 +300,7 @@ struct StandingRouteStrip: View {
             } else {
                 HStack(spacing: 8) {
                     if let at { WorldBadge(port: at, catalog: catalog, size: 30) }
-                    Text(at.map { "From \(catalog.portName($0)) to any profitable port" } ?? "Any profitable destination")
+                    Text(openRouting)
                         .font(.headline).fixedSize(horizontal: false, vertical: true)
                 }
             }

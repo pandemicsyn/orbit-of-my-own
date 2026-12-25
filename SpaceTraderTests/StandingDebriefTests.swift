@@ -568,6 +568,40 @@ struct StandingDebriefTests {
         #expect(spoken(seen, "standing.status.terms.pairs").joined().contains("Allowed · same port"), "Pairs approved, and said so")
     }
 
+    /// An open line that ended says where it stopped, not a departure to
+    /// come from there; one cancelled in flight says so, with or without
+    /// the port it left.
+    @Test func anEndedOpenLineSaysWhereItStopped() throws {
+        let open = StandingOrders(home: ceres, work: .mixed, pace: .flight, trips: 1, maximumSpend: 1_800, cashReserve: 250,
+                                  fuelReserve: 2, minimumNet: 35, waitDays: 30)
+        let store = try ready()
+        let catalog = store.catalog
+        try start(store, open)
+        let running = try #require(StandingDebrief.running(store.state))
+        #expect(StandingRouteStrip(line: open, catalog: catalog, at: ceres, next: nil).openRouting == "From Ceres to any profitable port")
+        try flyOut(store)
+        let ended = try #require(StandingDebrief.ended(store.state.orders))
+        let port = try #require(ended.endPort)
+        let strip = StandingRouteStrip.ended(ended, catalog: catalog)
+        #expect(strip.ending == .docked && strip.at == port)
+        #expect(strip.openRouting == "Ended at \(catalog.portName(port))", "\(strip.openRouting)")
+        #expect(!strip.openRouting.contains("profitable port"))
+
+        // Cancelled during its first flight: no port to name.
+        let cancelled = try ready()
+        try start(cancelled, open)
+        try #require(cancelled.state.activeJourney != nil, "Expected the open line underway: \(running.phase)")
+        try #require(cancelled.send(.cancelOrders).wasAccepted)
+        let midair = try #require(StandingDebrief.ended(cancelled.state.orders))
+        let unknown = StandingRouteStrip.ended(midair, catalog: catalog)
+        #expect(unknown.ending == .inFlight && unknown.here == "departed")
+        #expect(unknown.openRouting == (midair.endPort.map { "Cancelled in flight from \(catalog.portName($0))" } ?? "Cancelled in flight"))
+        #expect(StandingRouteStrip(line: open, catalog: catalog, at: vesta, next: nil, ending: .inFlight).openRouting
+            == "Cancelled in flight from Vesta")
+        #expect(StandingRouteStrip(line: open, catalog: catalog, at: nil, next: nil, ending: .docked).openRouting
+            == "Any profitable destination")
+    }
+
     /// Each load's chip shows its symbols, its whole name and its count,
     /// 1 to 365, in equal aligned columns: at the debrief's 395-point
     /// content width from the playtest, and in the columns of the smallest
