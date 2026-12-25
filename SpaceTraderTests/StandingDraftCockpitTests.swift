@@ -498,6 +498,37 @@ struct StandingDraftCockpitTests {
         #expect(desk.text("standing.trips") == "27" && store.state.orders.active == nil)
     }
 
+    /// A caution and the engine's refusal for the same cause are said once,
+    /// as the caution, and the engine's refusal still keeps the key shut.
+    @Test func aCautionSpeaksForItsRefusalAndTheEngineStillGuardsSigning() async throws {
+        let store = try emptied()
+        let desk = OrdersWindow(store: store, size: CGSize(width: 1_075, height: 710), closes: Closes())
+        defer { desk.close() }
+        try await desk.openStanding()
+        try desk.click("standing.cash")
+        (desk.window.firstResponder as? NSTextView)?.selectAll(nil)
+        desk.type([("9", 25), ("9", 25), ("9", 25), ("9", 25), ("9", 25), ("9", 25)])
+        let reserve = try #require(Int(desk.text("standing.cash") ?? ""))
+        #expect(reserve > store.state.player.credits)
+        #expect(await desk.wait { desk.has("standing.caution.0") && desk.has("standing.bar.blocked") },
+                "\(desk.identifiers())")
+        #expect(await desk.wait { !desk.has("standing.checking") })
+        let caution = desk.label("standing.caution.0") ?? desk.text("standing.caution.0") ?? ""
+        #expect(caution.contains("Keep cash"), "\(caution)")
+        // The engine refuses these terms, but only for the reason the
+        // caution already gives: no second warning in its words.
+        let ship = try #require(store.state.player.activeShip)
+        var terms = StandingDraftOrigin.opening(store.state, catalog: store.catalog, port: ceres).terms
+        terms.cashReserve = reserve
+        #expect(store.state.standingApprovalIssue(terms, ship: ship, catalog: store.catalog) != nil)
+        #expect(StrategyFit(terms, port: ceres, state: store.state, catalog: store.catalog).approval == nil)
+        #expect(!desk.has("standing.approval"), "\(desk.identifiers())")
+        #expect(desk.enabled("standing.start") == false)
+        try? desk.click("standing.start")
+        desk.settle()
+        #expect(store.state.orders.active == nil)
+    }
+
     /// A route applied in the editor changes only the route; a circuit is
     /// shown with every stop in order and the way home.
     @Test func anAppliedCircuitNamesEveryStopInOrder() async throws {
