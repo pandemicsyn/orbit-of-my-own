@@ -278,8 +278,9 @@ struct StandingDraftCockpitTests {
         func press(up: Bool = false, repeated: Bool = false, code: UInt16 = 53) -> Bool {
             view.claims(.init(code: code, up: up, repeated: repeated, modifiers: [], window: window.windowNumber))
         }
-        // A press that started under a plate arrives here only as repeats.
-        #expect(!press(repeated: true) && left == 0, "A repeat never starts a claim")
+        // A press that started under a plate arrives here only as repeats:
+        // they neither act nor reach the enclosing close.
+        #expect(press(repeated: true) && left == 0, "A repeat never acts, and stops on the page")
         #expect(!press(up: true) && left == 0)
         // A fresh press acts once; its repeats and release are swallowed.
         #expect(press() && left == 1)
@@ -288,6 +289,7 @@ struct StandingDraftCockpitTests {
         #expect(!press(code: 36), "Only Escape")
         view.active = false
         #expect(!press() && left == 1, "Inactive, Escape goes to whoever else wants it")
+        #expect(!press(repeated: true) && left == 1)
     }
 
     /// The ship's last line reopens with exactly its terms, rotated to leave

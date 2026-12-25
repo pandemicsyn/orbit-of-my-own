@@ -410,8 +410,8 @@ struct StandingDraftRouteStrip: View {
 
 /// Takes Escape in its own window while `active`, ahead of any key
 /// equivalent such as an enclosing panel's close key, and keeps a held key
-/// from repeating into that close once it has acted. A repeat never starts
-/// a claim, so a key held through a plate's cancel stops there. A plate
+/// from repeating into that close once it has acted. A repeat never acts,
+/// so a key held through a plate's cancel stops on the page. A plate
 /// asked above disables the desk, so `active` is false and the plate keeps
 /// Escape.
 struct StandingEscapeClaim: NSViewRepresentable {
@@ -469,15 +469,17 @@ final class StandingEscapeView: NSView {
             defer { holding = false }
             return holding
         }
-        if press.repeated { return holding }
+        // A repeat never acts, and while a page is open it never reaches
+        // the enclosing close either: a key held through a plate's cancel
+        // stops on the page.
+        if press.repeated { return holding || active }
         guard active, press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
         // A field being typed in keeps its text: an input method cancels
         // its own composition, and a first Escape only ends the edit.
         if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
             if editor.hasMarkedText() { return false }
-            if !editor.string.isEmpty {
+            if !editor.string.isEmpty, window.makeFirstResponder(nil) {
                 holding = true
-                window.makeFirstResponder(nil)
                 return true
             }
         }
