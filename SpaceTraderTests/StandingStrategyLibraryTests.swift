@@ -651,7 +651,11 @@ struct StandingStrategyLibraryTests {
 }
 
 /// On the narrow desk, a reveal scrolls the desk itself, not a column, to
-/// the seam above the review column. Never shown on screen.
+/// the seam above the review column. Never shown on screen. Reduce Motion
+/// is on, as a captain may set it, so the reveal lands at once: an offscreen
+/// window, or a locked screen, never draws the frames an animated scroll
+/// waits for. The animated path scrolls to the same place and is left to
+/// the on-screen playtest.
 @MainActor @Observable private final class ScrollRequest { var reveal = 0 }
 
 @MainActor private struct ColumnsHarness: View {
@@ -664,12 +668,13 @@ struct StandingStrategyLibraryTests {
             Text("Review").frame(height: 900, alignment: .top)
         }
         .frame(width: 600, height: 430)
+        .environment(\._accessibilityReduceMotion, true)
     }
 }
 
 @MainActor
 struct OrderColumnsRevealTests {
-    @Test func choosingARowOnTheNarrowDeskScrollsToTheReview() {
+    @Test func choosingARowOnTheNarrowDeskScrollsToTheReview() throws {
         let request = ScrollRequest()
         let host = NSHostingView(rootView: ColumnsHarness(request: request))
         // Offscreen: never ordered front, so no window appears.
@@ -680,26 +685,36 @@ struct OrderColumnsRevealTests {
         window.contentView = host
         defer { window.close() }
         func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
-        /// The desk's scroll offset once `done` holds, or at the deadline.
-        func offset(until done: (CGFloat) -> Bool) -> CGFloat? {
-            let deadline = Date().addingTimeInterval(3)
-            var last: CGFloat?
+        /// The desk: the outermost scroll view; each column has its own inside.
+        var desk: NSScrollView? { scrolls(host).first }
+        /// Lays out and runs the loop until `ready` holds, or `limit` passes.
+        func settle(within limit: TimeInterval, until ready: () -> Bool) -> Bool {
+            let deadline = Date().addingTimeInterval(limit)
             repeat {
                 host.layoutSubtreeIfNeeded()
+                if ready() { return true }
                 RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-                // The desk is the outermost scroll view; each column has its own inside.
-                last = scrolls(host).first?.contentView.bounds.origin.y
-                if let last, done(last) { return last }
             } while Date() < deadline
-            return last
+            return ready()
         }
-        #expect(offset { _ in true } == 0)
-        #expect(scrolls(host).first?.frame.height == 430, "The desk, not a column")
-        request.reveal += 1
         // The left column: 16 pt of padding over 40 rows of 30 pt.
-        let expected = OrderColumns<EmptyView, EmptyView>.revealTop(leftHeight: 16 + 40 * 30)
+        let left: CGFloat = 16 + 40 * 30
+        // Both columns measured and stacked: the left, the spacing, the seam,
+        // the spacing, then the review with its 16 pt bottom padding.
+        let spacing = OrderColumns<EmptyView, EmptyView>.spacing
+        let stacked = left + spacing + 1 + spacing + 900 + 16
+        let measured = settle(within: 5) { desk?.documentView?.frame.height == stacked }
+        try #require(measured, "Both columns measured: document \(desk?.documentView?.frame.height ?? -1), expected \(stacked)")
+        #expect(desk?.frame.height == 430, "The desk, not a column")
+        #expect(desk?.contentView.bounds.origin.y == 0)
+
+        request.reveal += 1
+        let expected = OrderColumns<EmptyView, EmptyView>.revealTop(leftHeight: left)
         #expect(expected == 1_233)
-        let landed = offset { abs($0 - expected) < 1 } ?? 0
+        // Without animation the reveal lands within a pass or two; an
+        // animated scroll offscreen takes seconds, so it fails here.
+        _ = settle(within: 1) { abs((desk?.contentView.bounds.origin.y ?? 0) - expected) < 1 }
+        let landed = desk?.contentView.bounds.origin.y ?? 0
         #expect(abs(landed - expected) < 1, "Landed at \(landed), the seam is at \(expected)")
     }
 }
