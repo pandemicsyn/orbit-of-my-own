@@ -20,12 +20,12 @@ from the checkout you develop in: each session gets its own folder from `mktemp`
 collides with another run or another checkout, and your tree is only read.
 
 ```sh
-repo=~/src/orbit-of-my-own                 # your checkout: only read, never changed
-git -C "$repo" fetch origin
+repo=~/src/orbit-of-my-own                 # your checkout: its working tree is never changed
+git -C "$repo" fetch origin                # (fetch only updates remote-tracking refs)
 qa="$(mktemp -d -t orbit-qa)"              # e.g. $TMPDIR/orbit-qa.Ab12Cd34, new each time
 export PLAYTEST_INSTANCE=qa25 PLAYTEST_JOBS=3   # own work folder and app container; 3 build jobs
 
-# Baseline: shipped main as published, harness included, extracted without .git:
+# Baseline: main as published (from beta 25 on it carries QA/), extracted without .git:
 mkdir "$qa/main" && git -C "$repo" archive origin/main | tar -x -C "$qa/main"
 "$qa/main/QA/VoyagePlaytest/run.sh" --repo "$qa/main" --out "$qa/pt/baseline" \
   "$qa/main/QA/VoyagePlaytest/baseline.play"
@@ -57,7 +57,9 @@ start rather than share a build or save. Evidence stays in `$qa`; remove that fo
 are done with it.
 
 The observed tables in this file record the revision each one names (922346c, f63d55d,
-c817466, 1a5f53f). Rerun the script on the build under test before comparing figures.
+c817466, 1a5f53f, 1928c94); scripts updated since show other strings (for example
+`windows.play` now expects "Joins: …" where 1a5f53f read "Joins your plan: …"). Rerun the
+script on the build under test before comparing figures.
 
 `$WORK` below is `$(getconf DARWIN_USER_TEMP_DIR)OrbitVoyagePlaytest`, one per user (normally
 the same folder as `$TMPDIR`). With `PLAYTEST_INSTANCE=NAME` (1–8 lowercase letters or digits,
@@ -142,7 +144,7 @@ are not compiled; `probe` then fails with a message.
   folder (in the isolated container's tmp) and a `dev.orb.vq.playtest.<run id>` defaults suite
   for guide hints and voyage drafts are removed at the end, or at the start of the next run
   if the host was stopped. The run checks that the folder holds exactly one captain file, its
-  own. The harness never uses `CaptainLibrary` and never writes `UserDefaults.standard` keys;
+  own. Outside `start library` the harness never uses `CaptainLibrary`, and it never writes `UserDefaults.standard` keys;
   `viewport` reads the game's interface scale setting from them. The app's own launch does
   create an empty `CaptainLibrary` inside the isolated container. Game controls a script
   changes through the UI (for example the sound mix's idle bleeps) save where the game saves
@@ -297,8 +299,8 @@ buttons and refuse disabled matches. "Visible" means inside the window: rows scr
 of an inner list but still inside the window frame are listed too. Use `controls` or a snapshot's `.controls.txt` to find ids,
 for example `#dock.jobs`, `#dock.cabin`, `#dock.plan`, `#orders.open`, `#job.load`,
 `#job.plan`, `#plan.fly`, `#plan.authorize`, `#cabin.review`, `#cabin.prompt`, `#cabin.party.ID`.
-Identifiers change with the game: `#plan.fly` replaced `#flight.depart` in c817466 (beta 23),
-and beta 24's Cabin review asks with `#cabin.prompt` instead of the `#cabin.confirm` panel.
+Identifiers change with the game: c817466 (beta 23) replaced `#flight.depart` with `#plan.fly`
+and removed the Cabin's `#cabin.confirm` panel, and beta 24 asks through the `#cabin.prompt` plate.
 
 ## Exact viewports
 
@@ -552,8 +554,9 @@ the script scrolls the plan first (`scroll 400 at 0.8 0.5`). The work menu then 
 
 ## Baseline evidence (beta 24, 1928c94)
 
-The bundled scripts follow the game's current identifiers. On main at v0.1.0-beta.24
-(1928c94) all eight pass with `PLAYTEST_INSTANCE=qa25 PLAYTEST_JOBS=3` from a fresh archive.
+The bundled scripts follow the game's current identifiers. With this harness, all eight pass
+against a fresh archive of v0.1.0-beta.24 (1928c94, which predates `QA/`), with
+`PLAYTEST_INSTANCE=qa25 PLAYTEST_JOBS=3`.
 `baseline.play` takes 58 steps (`** TEST EXECUTE SUCCEEDED **`, about 25 s with a warm build):
 
 | Step | Observed (1928c94) |
@@ -568,10 +571,10 @@ The bundled scripts follow the game's current identifiers. On main at v0.1.0-bet
 | Jobs → `#plan.fly` | Ceres → Mars, arrives day 51.06, job Relief engineer, 1 passenger, fuel 36 |
 | `advance arrival` | Mars, day 51.06, 3,102 cr, 1 machinery kept aboard |
 
-The script before beta 24 (922346c, 54 steps) used `#flight.depart` and the Cabin
+The script before c817466 (beta 23; 922346c, 54 steps) used `#flight.depart` and the Cabin
 `#cabin.confirm` panel, and showed the two gold Cabin buttons giving different flights
-(+432 cr Express with the passenger, -261 cr Standard without). Take it from this file's git
-history if you need to rerun it there.
+(+432 cr Express with the passenger, -261 cr Standard without). To rerun it there, take it
+from `git log -p -- QA/VoyagePlaytest/baseline.play` (the version before 81405d3).
 
 ## Known limitations
 
