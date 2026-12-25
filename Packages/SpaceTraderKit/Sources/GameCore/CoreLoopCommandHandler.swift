@@ -132,6 +132,10 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
                 return .scheduled
             case .editVoyagePlan(let itinerary, let ship, let revision):
                 return try next.editVoyagePlan(itinerary, ship: ship, revision: revision, catalog: catalog)
+            case .saveStandingPreset(let orders, let name, let replacing):
+                return try next.saveStandingPreset(orders, name: name, replacing: replacing, catalog: catalog)
+            case .deleteStandingPreset(let version):
+                return try next.deleteStandingPreset(version)
             case .flyVoyagePlan(let ship, let revision):
                 return try flyVoyagePlan(ship: ship, revision: revision, in: &next, catalog: catalog)
             case .approveVoyagePlan(let ship, let legs, let revision):

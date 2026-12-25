@@ -295,6 +295,20 @@ public struct GameState: Codable, Equatable, Sendable {
         get { savedPlanCounter ?? 0 }
         set { savedPlanCounter = newValue == 0 ? nil : newValue }
     }
+    // Absent until a captain saves a strategy.
+    private var savedStandingPresets: [StandingPreset]?
+    private var savedPresetCounter: Int?
+    /// Named standing orders kept with the career, in the order they were
+    /// first saved. They authorize nothing. See `StandingPreset`.
+    public internal(set) var standingPresets: [StandingPreset] {
+        get { savedStandingPresets ?? [] }
+        set { savedStandingPresets = newValue.isEmpty ? nil : newValue }
+    }
+    /// Never reused, so an id or revision names one preset or one version.
+    var presetCounter: Int {
+        get { savedPresetCounter ?? 0 }
+        set { savedPresetCounter = newValue == 0 ? nil : newValue }
+    }
 
     public init(
         currentTime: GameTime,
@@ -332,6 +346,7 @@ extension GameState {
         if let flight = copy.activeJourney { try copy.checkJourney(flight, catalog: catalog) }
         try copy.checkConsignments(catalog: catalog)
         try copy.checkVoyagePlans(catalog: catalog)
+        try copy.checkStandingPresets(catalog: catalog)
         try copy.checkCampaigns(catalog: catalog)
         try copy.checkSettlements(catalog: catalog)
         try copy.checkWarehouses(catalog: catalog)

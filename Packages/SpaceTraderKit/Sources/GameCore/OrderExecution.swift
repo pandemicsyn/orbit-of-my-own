@@ -427,7 +427,7 @@ extension GameCommand {
     var compatibleWithOrders: Bool {
         switch self {
         case .startBeltShift, .setPaused, .advanceTime, .cancelOrders, .setAsideHeldRoute, .watch, .removeWatch, .readOrders, .saveFor, .readCaptainLog, .sendPostcard,
-             .editVoyagePlan:
+             .editVoyagePlan, .saveStandingPreset, .deleteStandingPreset:
             true
         default:
             false

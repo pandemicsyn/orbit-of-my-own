@@ -50,6 +50,12 @@ public enum GameCommand: Equatable, Sendable {
     case flyVoyagePlan(ship: ShipID, revision: Int)
     /// Approve the first `legs` stops of the hull's saved plan as orders.
     case approveVoyagePlan(ship: ShipID, legs: Int, revision: Int)
+    /// Keep a named copy of standing orders with the career: a new preset
+    /// when `replacing` is nil, otherwise an overwrite, possibly renamed, of
+    /// exactly that version. Never approves, buys, signs or moves anything.
+    indirect case saveStandingPreset(StandingOrders, name: String, replacing: StandingPreset.Version?)
+    /// Delete exactly this version of a preset. Running orders keep their terms.
+    case deleteStandingPreset(StandingPreset.Version)
     case sponsoredDeparture(destination: StationID, waitUntil: GameTime?, ship: ShipID)
     /// Sell the docked arrival's spare cargo. Nil bids sell everything at
     /// live prices. Quoted bids must name the arrival's progress (`after`,
@@ -110,6 +116,8 @@ public enum CommandReceipt: Codable, Equatable, Sendable {
     case clockPaused(Bool)
     case scheduled
     case voyagePlanSaved(ship: ShipID, revision: Int)
+    case standingPresetSaved(StandingPreset.Version)
+    case standingPresetDeleted(id: Int)
     case ordersCancelled
     case watchUpdated
     case ordersRead

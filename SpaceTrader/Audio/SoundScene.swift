@@ -124,8 +124,9 @@ struct SoundScene: Equatable {
         switch receipt {
         case .bought, .sold, .soldManifest: return [STTrade]
         case .clockPaused(let paused): return [paused ? STPause : STResume]
-        case .surrendered, .freightReleased, .ordersCancelled, .refunded: return [STClose]
-        case .licenseSigned, .refueled, .outfitted, .serviced, .customized, .purchased, .booked, .scheduled, .watchUpdated:
+        case .surrendered, .freightReleased, .ordersCancelled, .refunded, .standingPresetDeleted: return [STClose]
+        case .licenseSigned, .refueled, .outfitted, .serviced, .customized, .purchased, .booked, .scheduled, .watchUpdated,
+             .standingPresetSaved:
             return [STConfirm]
         case .parked, .boarded, .targetChanged: return [STSelect]
         case .postcardSent: return [STTransmit]
