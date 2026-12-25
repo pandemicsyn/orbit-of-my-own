@@ -94,6 +94,9 @@ public struct StandingReport: Codable, Equatable, Sendable {
     var currentService = 0
     public internal(set) var waits = 0
     public internal(set) var end: OrderEntry?
+    /// The work flown and the last miss, counted by kind. Nil for a line
+    /// approved before this record and ended without a landing or miss since.
+    public internal(set) var activity: StandingActivity?
 
     mutating func account(_ entry: OrderEntry) {
         guard end == nil else { return }
@@ -103,7 +106,10 @@ public struct StandingReport: Codable, Equatable, Sendable {
             net = Int(clamping: Int128(net) + Int128(realized))
         }
         if entry.kind == .waiting { waits += 1 }
-        if entry.kind == .cancelled || entry.kind == .stopped || arrived == terms.trips { end = entry }
+        if entry.kind == .cancelled || entry.kind == .stopped || arrived == terms.trips {
+            end = entry
+            noteEnd()
+        }
     }
 
     func check(in state: GameState, catalog: GameCatalog) throws {
@@ -112,7 +118,7 @@ public struct StandingReport: Codable, Equatable, Sendable {
         guard started >= .zero, started <= state.currentTime, (0...terms.trips).contains(arrived),
               (0...terms.trips).contains(waits), serviceCost >= 0, terms.service || serviceCost == 0,
               (0...max(0, serviceCost)).contains(currentService), currentService <= terms.maximumSpend,
-              net != Int.min, cashChange != Int.min else { throw issue }
+              net != Int.min, cashChange != Int.min, checkActivity(in: state) else { throw issue }
         if let end {
             guard end.date >= started, end.date <= state.currentTime, end.id > 0,
                   end.id <= (state.orders.latest?.id ?? 0), end.kind == .stopped || end.kind == .cancelled ||

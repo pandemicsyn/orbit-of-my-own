@@ -210,7 +210,11 @@ extension CoreLoopCommandHandler {
             let start = run.waitingSince ?? now
             let cutoff = min(end, start.addingDays(terms.waitDays))
             let why: OrderReason = shortfall.map { .noDeparture($0) } ?? .departureRefused(issue.reason)
-            if now < cutoff && [.offerUnavailable, .staleQuote, .insufficientStock].contains(issue.reason) {
+            let waits = now < cutoff && [.offerUnavailable, .staleQuote, .insufficientStock].contains(issue.reason)
+            if let port = state.player.currentStation {
+                state.orders.standing?.noteMiss(why, since: start, at: now, port: port, run: run.index, waiting: waits)
+            }
+            if waits {
                 try state.orders.transitionActive { try $0.seekLoad(since: start, next: min(cutoff, now.addingDays(PassengerOffer.shiftDays))) }
                 if run.waitingSince == nil {
                     state.orders.record(.waiting, at: now, "\(issue.message) Checking for up to \(terms.waitDays) days.", reason: why)
@@ -231,6 +235,7 @@ extension CoreLoopCommandHandler {
                             "Run \(run.index + 1)/\(terms.trips) · \(cargo) to \(destination).\(repaired) Forecast \(candidate.net) cr.",
                             money: .departure(cash: -spent, service: service),
                             flight: .departed(flight.id, destination: flight.destination, forecastNet: candidate.net))
+        trial.orders.standing?.noteDeparture(at: state.currentTime)
         state = trial
     }
 
@@ -241,6 +246,8 @@ extension CoreLoopCommandHandler {
         let label = "Run \(run.index + 1)/\(terms.trips) · \(port)."
         let service = state.orders.standing?.currentService ?? 0
         state.orders.standing?.currentService = 0
+        let landed = state.currentTime
+        state.orders.standing?.noteLanding(flight, run: run.index, at: landed)
         var settled = state
         if flight.manifest.contract == nil && flight.manifest.passengers == nil {
             // The captain can sell later if a new shock puts the landing bid
@@ -255,6 +262,8 @@ extension CoreLoopCommandHandler {
             do {
                 try sellExtras(leg, ship: run.ship, in: &settled, catalog: catalog, enforceLimits: true)
             } catch let issue as CommandRejection {
+                state.orders.standing?.noteMiss(.saleRefused(issue.reason), since: landed, at: landed,
+                                                port: flight.destination, run: run.index, waiting: false)
                 state.orders.stop(at: state.currentTime, "\(label) \(issue.message) Cargo kept aboard.",
                                   money: .arrival(receipt), reason: .saleRefused(issue.reason),
                                   flight: .landed(flight.id), realizedNet: receipt.realizedNet)
@@ -270,8 +279,11 @@ extension CoreLoopCommandHandler {
         let cleared = state.player.boardedShip?.lots.isEmpty == true
         guard cleared, Int128(actual.realizedNet) >= Int128(terms.minimumNet) + Int128(service) else {
             let net = Int(clamping: Int128(actual.realizedNet) - Int128(service))
+            let why: OrderReason = cleared ? .settledBelowFloor(net: net, floor: terms.minimumNet) : .holdNotCleared
+            state.orders.standing?.noteMiss(why, since: landed, at: landed,
+                                            port: flight.destination, run: run.index, waiting: false)
             state.orders.stop(at: state.currentTime, "\(label) Settlement below the authorized floor. Review your hold.",
-                              money: money, reason: cleared ? .settledBelowFloor(net: net, floor: terms.minimumNet) : .holdNotCleared,
+                              money: money, reason: why,
                               flight: .landed(flight.id), realizedNet: actual.realizedNet)
             return
         }

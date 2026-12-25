@@ -20,7 +20,8 @@ extension CoreLoopCommandHandler {
             guard state.player.credits >= terms.cashReserve else {
                 throw CommandRejection(.insufficientCredits, "The cash reserve exceeds your balance.")
             }
-            state.orders.standing = StandingReport(terms: terms, ship: ship, started: state.currentTime)
+            state.orders.standing = StandingReport(terms: terms, ship: ship, started: state.currentTime,
+                                                   activity: StandingActivity(fromApproval: true))
             let stop = terms.stopAtCash.map { " Pause at \($0) cr." } ?? ""
             message = "Standing orders · Up to \(terms.trips) flights. Spend ≤ \(terms.maximumSpend) cr per stop. Keep \(terms.cashReserve) cr." + stop
         case .purchase(let order):
