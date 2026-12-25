@@ -624,9 +624,11 @@ struct StandingDebriefTests {
         for counts in [[.freightAndPassengers: 2, .market: 1], Dictionary(uniqueKeysWithValues: loads.map { ($0, 365) })]
             as [[StandingActivity.Load: Int]] {
             let tally = StandingDebrief.Tally(counts: counts, unknown: 0, total: counts.values.reduce(0, +))
-            let host = NSHostingView(rootView: StandingWorkTally(tally: tally).frame(width: width).environment(\.colorScheme, .dark))
-            let fit = host.fittingSize
+            // Measured unframed, at this width: it claims no more.
+            let fit = NSHostingController(rootView: StandingWorkTally(tally: tally).environment(\.colorScheme, .dark))
+                .sizeThatFits(in: CGSize(width: width, height: 10_000))
             #expect(fit.width <= width + 0.5, "\(counts.count) chips at \(width): \(fit)")
+            let host = NSHostingView(rootView: StandingWorkTally(tally: tally).frame(width: width).environment(\.colorScheme, .dark))
             let window = NSWindow(contentRect: CGRect(origin: .zero, size: CGSize(width: width, height: fit.height)),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -651,12 +653,12 @@ struct StandingDebriefTests {
                     ? (object.value(forKey: "accessibilityChildren") as? [Any]) ?? [] : []
                 return own + children.flatMap(frames)
             }
+            let flown = loads.filter { counts[$0] != nil }
             var chips = frames(host)
-            for _ in 0..<20 where chips.isEmpty {
+            for _ in 0..<20 where chips.count < flown.count {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.1))
                 chips = frames(host)
             }
-            let flown = loads.filter { counts[$0] != nil }
             #expect(chips.map(\.0) == flown.map { "standing.work.\($0.rawValue)" }, "\(chips.map(\.0))")
             let widest = flown.map { ideal(StandingWorkChip(load: $0, count: counts[$0] ?? 0)).width }.max() ?? 0
             let left = window.frame.minX
@@ -665,9 +667,22 @@ struct StandingDebriefTests {
                 #expect(frame.maxX <= left + width + 0.5 && frame.minX >= left - 0.5, "\(id) inside \(width): \(frame)")
                 #expect(abs(frame.width - (chips.first?.1.width ?? 0)) <= 1, "Equal columns, to the pixel: \(id) \(frame)")
             }
-            // Aligned: every chip starts on a column edge.
-            let edges = Set(chips.map { ($0.1.minX * 2).rounded() })
-            #expect(edges.count <= max(1, Int((width + 6) / (widest + 6))), "\(edges)")
+            // Aligned: each chip starts on its own column's edge, in order.
+            let columns = max(1, Int((width + 6) / (widest + 6)))
+            let cell = (width - 6 * CGFloat(columns - 1)) / CGFloat(columns)
+            for (index, chip) in chips.enumerated() {
+                let edge = left + CGFloat(index % columns) * (cell + 6)
+                #expect(abs(chip.1.minX - edge) <= 1, "\(chip.0) at column \(index % columns): \(chip.1.minX) for \(edge)")
+            }
+        }
+
+        // Any proposal measures to a finite size, a huge one included.
+        let all = StandingDebrief.Tally(counts: Dictionary(uniqueKeysWithValues: loads.map { ($0, 365) }), unknown: 0, total: 1_825)
+        let probe = NSHostingController(rootView: StandingWorkTally(tally: all))
+        for proposal in [CGSize(width: 1e300, height: 1e300), CGSize(width: CGFloat.greatestFiniteMagnitude, height: 10_000),
+                         CGSize(width: CGFloat.infinity, height: .infinity), .zero, CGSize(width: 1, height: 1)] {
+            let size = probe.sizeThatFits(in: proposal)
+            #expect(size.width.isFinite && size.height.isFinite && size.width >= 0 && size.height >= 0, "\(proposal): \(size)")
         }
     }
 

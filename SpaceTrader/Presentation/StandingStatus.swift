@@ -484,8 +484,8 @@ struct StandingWorkChip: View {
     var body: some View {
         HStack(spacing: 6) {
             HStack(spacing: 2) {
-                // One slot per glyph, so names line up from chip to chip.
-                ForEach(load.symbols, id: \.self) { Image(systemName: $0).frame(width: 17) }
+                // One slot per glyph, so one-glyph chips' names line up.
+                ForEach(load.symbols, id: \.self) { Image(systemName: $0).frame(minWidth: 17) }
             }
             .font(.system(size: 12, weight: .bold))
             .foregroundStyle(PortPalette.keyLight)
@@ -528,7 +528,7 @@ struct StandingChipColumns: Layout {
         // An infinite proposal asks for the ideal size, like none.
         let width = proposed.flatMap { $0.isFinite ? max(0, $0) : nil }
         let widest = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
-        let columns = width.map { max(1, Int(($0 + spacing) / (widest + spacing))) } ?? subviews.count
+        let columns = width.map { fitting($0, widest: widest) } ?? subviews.count
         // Never below the widest chip: a column too narrow for one reports
         // its true width rather than cut a name or a count.
         let cell = max(widest, width.map { ($0 - spacing * CGFloat(columns - 1)) / CGFloat(columns) } ?? 0)
@@ -537,6 +537,15 @@ struct StandingChipColumns: Layout {
                 .map { $0.sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
         }
         return Grid(columns: columns, cell: cell, rows: rows)
+    }
+
+    /// Columns that fit `width`, at least one, worked out before any
+    /// conversion to an integer, so a huge proposal caps rather than traps.
+    /// A hair of slack keeps the count this layout reported when it is
+    /// placed at that same width.
+    private func fitting(_ width: CGFloat, widest: CGFloat) -> Int {
+        let fit = ((width + spacing) / (widest + spacing) + 0.001).rounded(.down)
+        return Int(fit.isNaN ? 1 : min(max(fit, 1), 1_000))
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -633,6 +642,7 @@ struct StandingMissUnknown: View {
         Label(text, systemImage: "questionmark.circle")
             .orderHint()
             .accessibilityIdentifier("standing.miss.unknown")
+            .consoleHelp(help)
     }
 
     var text: String {
@@ -642,6 +652,13 @@ struct StandingMissUnknown: View {
             "\(OrderTotalsText.count(waits, "earlier wait")) · details unavailable. Check the order log for any remaining entries."
         case .unreadable:
             "The last miss was saved by a newer build and can’t be read here."
+        }
+    }
+
+    private var help: String {
+        switch gap {
+        case .older: "These waits came before this record kept misses. The order log may have rolled past them."
+        case .unreadable: "A newer build saved this miss in a form this one doesn’t know."
         }
     }
 }
