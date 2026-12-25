@@ -195,7 +195,7 @@ extension CoreLoopCommandHandler {
             }
             let cost = state.player.credits - trial.player.credits
             guard cost == quote.spent, cost <= terms.maximumSpend, trial.player.credits >= terms.cashReserve,
-                  repair == quote.serviceCost, terms.work.accepts(flown.manifest),
+                  repair == quote.serviceCost, terms.accepts(flown.manifest),
                   flown.manifest.forecastNet == quote.plan.forecast.net, quote.net >= terms.minimumNet else {
                 throw CommandRejection(.staleQuote, "The departure no longer meets your spending or profit limits.")
             }
@@ -222,9 +222,14 @@ extension CoreLoopCommandHandler {
         }
         try trial.orders.transitionActive { try $0.depart(on: flight.id) }
         let destination = catalog.stations[flight.destination]?.displayName ?? flight.destination.rawValue
-        let cargo = candidate.plan.purchases.map {
+        var cargo = candidate.plan.purchases.map {
             "\($0.quantity) × " + (catalog.commodities[$0.commodity]?.displayName ?? "cargo")
         }.first ?? "\(flight.manifest.passengerCount) passengers"
+        if let job = flight.manifest.contract, let party = flight.manifest.passengers {
+            // A combined departure names the job's goods and the parties.
+            let seats = party.booking.seats
+            cargo = "\(job.quantity) × \(catalog.commodities[job.commodity]?.displayName ?? "cargo") and \(seats) passenger\(seats == 1 ? "" : "s")"
+        }
         let repaired = service > 0 ? " Service \(service) cr." : ""
         trial.checkWatches(catalog: catalog)
         trial.orders.record(.departed, at: state.currentTime,
