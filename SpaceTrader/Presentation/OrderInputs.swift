@@ -27,7 +27,7 @@ struct OrderNumber: View {
             // A malformed entry says what it kept in the detail's place.
             if let cue = entry.cue {
                 Text(cue).foregroundStyle(PortPalette.warning).font(.system(size: 13, weight: .medium))
-                    .accessibilityIdentifier("\(key).cue")
+                    .lineLimit(1).minimumScaleFactor(0.85).accessibilityIdentifier("\(key).cue")
             } else if !detail.isEmpty {
                 Text(detail).foregroundStyle(PortPalette.secondaryInk).font(.system(size: 13, weight: .medium))
             }
@@ -54,8 +54,10 @@ struct OrderNumber: View {
             .frame(width: 75, height: 40)
             .instrumentWell(focused: focused)
             .accessibilityIdentifier(key)
+            .accessibilityHint(Text(entry.cue ?? ""))
             .onChange(of: focused) { _, editing in
-                if !editing { commit() }
+                // A cue lasts until the captain comes back to the field.
+                if editing { entry.dismissCue() } else { commit() }
             }
             .onChange(of: value) { _, new in
                 // A quote button can update the model while the field still
@@ -83,7 +85,11 @@ struct OrderNumber: View {
     private func commit() {
         let open = entry.editing
         apply(entry.commit(value: value, bounds: bounds))
-        if open, let cue = entry.cue { AccessibilityNotification.Announcement(cue).post() }
+        guard open, let cue = entry.cue else { return }
+        // High priority, so VoiceOver reading the next field doesn't cut it off.
+        var message = AttributedString(cue)
+        message.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(message).post()
     }
 
     /// Focus stays where it was: the field then shows the stepped value,
@@ -174,8 +180,16 @@ struct OrderNumberEntry: Equatable {
     }
 
     /// The bounds moved under the edit: the value the draft must now take.
+    /// An outside change arriving with them wins, as in `follow`; a typed
+    /// number now past the maximum shows the maximum, as in `edit`.
     mutating func rebound(value: Int, bounds: ClosedRange<Int>) -> Int? {
+        guard let text else { return nil }
+        guard value == asked else {
+            close()
+            return nil
+        }
         guard let signed = pending(value: value, bounds: bounds) else { return nil }
+        if case .number(let typed) = Self.read(text), typed > bounds.upperBound { self.text = String(signed) }
         asked = signed
         return signed
     }
@@ -204,6 +218,8 @@ struct OrderNumberEntry: Equatable {
         }
     }
 
+    mutating func dismissCue() { kept = nil }
+
     mutating func close() {
         text = nil
         original = nil
@@ -219,11 +235,13 @@ struct OrderNumberEntry: Equatable {
     }
 
     /// Reads `text` as a whole, nonnegative number: ASCII digits, grouped in
-    /// threes by commas or by spaces if at all, with an optional "cr", and
-    /// space around. Signs, decimals, letters, other digits and loose
-    /// grouping are malformed, never mashed into some other number.
-    static func read(_ text: String) -> Reading {
-        var body = text.trimmingCharacters(in: .whitespaces)
+    /// threes if at all, with an optional "cr", and space around. Groups are
+    /// marked by spaces, the locale's grouping separator, or a comma where
+    /// the comma isn't the decimal mark. Signs, decimals, letters, other
+    /// digits and loose grouping are malformed, never mashed into some
+    /// other number.
+    static func read(_ text: String, locale: Locale = .current) -> Reading {
+        var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return .empty }
         if body.lowercased().hasSuffix("cr") {
             body = String(body.dropLast(2)).trimmingCharacters(in: .whitespaces)
@@ -232,9 +250,14 @@ struct OrderNumberEntry: Equatable {
         let marks = Set(body.filter { !digit($0) })
         var digits = body
         if let mark = marks.first {
-            guard marks.count == 1, [",", " ", "\u{00A0}", "\u{202F}"].contains(mark) else { return .malformed }
+            let decimal = locale.decimalSeparator ?? "."
+            let grouping = ([",", " ", "\u{00A0}", "\u{202F}"] + [locale.groupingSeparator].compactMap { $0 })
+                .filter { $0 != decimal }
+            guard marks.count == 1, grouping.contains(String(mark)) else { return .malformed }
             let groups = body.split(separator: mark, omittingEmptySubsequences: false)
-            guard (1...3).contains(groups[0].count), groups.dropFirst().allSatisfy({ $0.count == 3 })
+            // No grouped number starts with 0: "0,500" is a decimal somewhere.
+            guard (1...3).contains(groups[0].count), groups[0].first != "0",
+                  groups.dropFirst().allSatisfy({ $0.count == 3 })
             else { return .malformed }
             digits = groups.joined()
         }

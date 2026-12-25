@@ -1058,20 +1058,39 @@ struct OrderNumberEntryTests {
     }
 
     @Test func onlyWholeNonnegativeNumbersAreRead() {
+        let us = Locale(identifier: "en_US")
         for (text, number) in [("1812", 1_812), ("1,812 cr", 1_812), ("1 812", 1_812), (" 0042 ", 42), ("12cr", 12),
-                               ("12 CR", 12), ("1,234,567", 1_234_567), ("000", 0), ("1\u{202F}812", 1_812)] {
-            #expect(OrderNumberEntry.read(text) == .number(number), "\(text)")
+                               ("12 CR", 12), ("1,234,567", 1_234_567), ("000", 0), ("1\u{202F}812", 1_812),
+                               ("1812\n", 1_812)] {
+            #expect(OrderNumberEntry.read(text, locale: us) == .number(number), "\(text)")
         }
-        for text in ["", "  "] { #expect(OrderNumberEntry.read(text) == .empty) }
+        for text in ["", "  ", "\n"] { #expect(OrderNumberEntry.read(text, locale: us) == .empty) }
         for text in ["125.50", "125.", "1O0", "-12", "+12", "1e3", "12,5", "1,8120", "18,12", ",812", "1,812,",
-                     "1, 812", "1  812", "1.812", "٣٤", "1\u{0301}2", "cr", "12 cr cr", "$12", "0x10", "½"] {
-            #expect(OrderNumberEntry.read(text) == .malformed, "\(text)")
+                     "1, 812", "1  812", "1.812", "٣٤", "1\u{0301}2", "cr", "12 cr cr", "$12", "0x10", "½",
+                     "0,500", "00,812", "1’812"] {
+            #expect(OrderNumberEntry.read(text, locale: us) == .malformed, "\(text)")
         }
         #expect(OrderNumberEntry.number("0", bounds: money) == 1, "Below the bound reads as the bound")
         #expect(OrderNumberEntry.number("125.50", bounds: money) == nil)
         #expect(OrderNumberEntry.number("12345678", bounds: money) == 999_999)
         #expect(OrderNumberEntry.number("99999999999999999999999", bounds: 0...Int.max) == Int.max)
         #expect(OrderNumberEntry.number(String(repeating: "0", count: 40) + "7", bounds: money) == 7)
+    }
+
+    /// Where the comma is the decimal mark it never groups, and the
+    /// locale's own grouping, as the app shows credits, reads.
+    @Test func groupingFollowsTheLocale() {
+        let german = Locale(identifier: "de_DE")
+        #expect(OrderNumberEntry.read("2,500", locale: german) == .malformed, "2,5 in Germany")
+        #expect(OrderNumberEntry.read("1.812", locale: german) == .number(1_812))
+        #expect(OrderNumberEntry.read("1 812 cr", locale: german) == .number(1_812))
+        #expect(OrderNumberEntry.read("12.5", locale: german) == .malformed)
+        let french = Locale(identifier: "fr_FR")
+        #expect(OrderNumberEntry.read("2,500", locale: french) == .malformed)
+        #expect(OrderNumberEntry.read(1_812.formatted(.number.locale(french)), locale: french) == .number(1_812))
+        let swiss = Locale(identifier: "de_CH")
+        #expect(OrderNumberEntry.read(1_812.formatted(.number.locale(swiss)), locale: swiss) == .number(1_812))
+        #expect(OrderNumberEntry.read("2,500", locale: Locale(identifier: "en_US")) == .number(2_500))
     }
 
     /// Each of the captain's mistakes keeps the value the edit opened with,
@@ -1153,6 +1172,7 @@ struct OrderNumberEntryTests {
         #expect(fuel.pending(value: 9, bounds: 0...5) == 5, "A tank shrinking under the edit")
         #expect(fuel.pending(value: 9, bounds: 0...20) == nil)
         #expect(fuel.rebound(value: 9, bounds: 0...5) == 5)
+        #expect(fuel.display(5) == "5", "Shown as the draft holds it")
         fuel.follow(5, bounds: 0...5)
         #expect(fuel.editing, "Rebounding is the edit's own change")
         #expect(fuel.commit(value: 5, bounds: 0...5) == nil)
@@ -1163,6 +1183,19 @@ struct OrderNumberEntryTests {
         #expect(tank.edit("", value: 2, bounds: 0...3) == nil)
         #expect(tank.rebound(value: 2, bounds: 0...1) == nil, "Unedited values are never clamped")
         #expect(tank.commit(value: 2, bounds: 0...1) == nil)
+    }
+
+    /// A new cargo resets the quantity and its capacity together: the reset
+    /// wins over digits typed for the old cargo, whichever handler runs first.
+    @Test func anOutsideChangeWithNewBoundsWins() {
+        var entry = OrderNumberEntry()
+        #expect(entry.edit("40", value: 10, bounds: 1...50) == 40)
+        #expect(entry.rebound(value: 1, bounds: 1...20) == nil)
+        #expect(!entry.editing && entry.display(1) == "1")
+        var other = OrderNumberEntry()
+        #expect(other.edit("40", value: 10, bounds: 1...50) == 40)
+        other.follow(1, bounds: 1...50)
+        #expect(other.rebound(value: 1, bounds: 1...20) == nil && !other.editing)
     }
 
     @Test func stepsAndStoredValuesAreSafeAtIntsExtremes() {
@@ -1278,8 +1311,9 @@ struct OrderNumberEntryTests {
         desk.returnKey()
         #expect(desk.draft.value == value && desk.draft.signed == expected)
         #expect(desk.text == String(value) && desk.cue == "Whole numbers · kept \(value)")
-        // Focus and leave again: the value holds and nothing is signed.
+        // Focus and leave again: the cue goes, the value holds and nothing is signed.
         try desk.focus()
+        #expect(desk.cue == nil && desk.text == String(value))
         desk.tab()
         #expect(desk.draft.value == value && desk.draft.signed == expected)
     }
@@ -1332,7 +1366,7 @@ struct OrderNumberEntryTests {
         defer { desk.close() }
         try desk.focus()
         desk.selectAll()
-        desk.paste("1,812 cr")
+        desk.paste("1 812 cr")
         #expect(desk.draft.value == 1_812 && desk.cue == nil)
         desk.returnKey()
         #expect(desk.draft.value == 1_812 && desk.text == "1812")
@@ -1365,7 +1399,7 @@ struct OrderNumberEntryTests {
         #expect(desk.draft.value == 900)
         desk.draft.bounds = 1...300
         desk.settle()
-        #expect(desk.draft.value == 300)
+        #expect(desk.draft.value == 300 && desk.text == "300")
         desk.tab()
         #expect(desk.draft.value == 300 && desk.draft.signed.last == 300)
     }
