@@ -365,7 +365,6 @@ struct StandingTradeDesk: View {
                     if active {
                         Rectangle().fill(PortPalette.brass).frame(height: firm ? 3 : 2).padding(.horizontal, 6)
                             .shadow(color: firm ? .clear : PortPalette.brass.opacity(0.7), radius: 2)
-                            .accessibilityHidden(true)
                     }
                 }
                 .contentShape(Rectangle())
@@ -373,9 +372,11 @@ struct StandingTradeDesk: View {
             .buttonStyle(.console)
             .focused($focus, equals: work)
             .accessibilityLabel(work.title)
+            // Voice Control answers to the words on the key as well.
+            .accessibilityInputLabels([Text(work.title), Text(text)])
             .accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityIdentifier(Self.id(work))
-            .consoleHelp("\(work.title)\(active ? ", selected" : ""). \(work.detail)")
+            .consoleHelp("\(work.title). \(work.detail)")
         }
 
         /// Always through `choose`, even for the work already chosen, as

@@ -455,8 +455,8 @@ struct StandingDraftCockpitTests {
 
     /// The four kinds of work are each a key on the desk, read in full and
     /// marked selected without colour, in one unclipped row in the desk's
-    /// column and in a small window.
-    @Test(arguments: [CGSize(width: 1_075, height: 710), CGSize(width: 600, height: 430)])
+    /// column, its narrowest two-column width and a small window.
+    @Test(arguments: [CGSize(width: 1_075, height: 710), CGSize(width: 720, height: 560), CGSize(width: 600, height: 430)])
     func everyKindOfWorkIsItsOwnKeyInOneRow(_ size: CGSize) async throws {
         let store = try emptied()
         let desk = OrdersWindow(store: store, size: size, closes: Closes())
