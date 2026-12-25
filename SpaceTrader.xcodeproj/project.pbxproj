@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2506E2000000000000000203 /* StandingWakeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2506E2000000000000000103 /* StandingWakeTests.swift */; };
+		2506E2000000000000000202 /* StandingWakePlate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2506E2000000000000000102 /* StandingWakePlate.swift */; };
+		2506E2000000000000000201 /* StandingWake.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2506E2000000000000000101 /* StandingWake.swift */; };
 		A00000000000000000000201 /* SpaceTraderApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000101 /* SpaceTraderApp.swift */; };
 		A00000000000000000000202 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000102 /* ContentView.swift */; };
 		A00000000000000000000203 /* SystemMapScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000103 /* SystemMapScene.swift */; };
@@ -185,6 +188,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		2506E2000000000000000103 /* StandingWakeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandingWakeTests.swift; sourceTree = "<group>"; };
+		2506E2000000000000000102 /* StandingWakePlate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandingWakePlate.swift; sourceTree = "<group>"; };
+		2506E2000000000000000101 /* StandingWake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandingWake.swift; sourceTree = "<group>"; };
 		A00000000000000000000101 /* SpaceTraderApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceTraderApp.swift; sourceTree = "<group>"; };
 		A00000000000000000000102 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A00000000000000000000103 /* SystemMapScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemMapScene.swift; sourceTree = "<group>"; };
@@ -415,6 +421,7 @@
 				43883BB248BF957535FDD3D0 /* AgentLinkTests.swift */,
 				CEBD2BE517034559AF151015 /* MacUpdateTests.swift */,
 				E00000000000000000000109 /* MenuBarTests.swift */,
+				2506E2000000000000000103 /* StandingWakeTests.swift */,
 				89F593DD2F9822CDDF320B69 /* BeltPresentationTests.swift */,
 				E24C0C7100000000000A0001 /* ConsoleControlTests.swift */,
 				A00000000000000000000165 /* CeresTests.swift */,
@@ -453,6 +460,7 @@
 				5D24A0000000000000A00006 /* VoyageProposerOptions.swift */,
 				5D24A0000000000000A00007 /* VoyageReview.swift */,
 				9FA419BA1794FDB62FF1D462 /* ReturnReport.swift */,
+				2506E2000000000000000101 /* StandingWake.swift */,
 				803C9BAE46A787D201622C6A /* CareerCheckpoints.swift */,
 				76EFAEDF047C9125296AD2E7 /* GameTimeline.swift */,
 				5AE1A146C66544DF8A70ADA9 /* CaptainLibrary.swift */,
@@ -528,6 +536,7 @@
 				C00000000000000000000183 /* OrderControls.swift */,
 				CEBD2BE517034559AF151014 /* UpdateSettings.swift */,
 				E00000000000000000000108 /* MenuBarDashboard.swift */,
+				2506E2000000000000000102 /* StandingWakePlate.swift */,
 				C00000000000000000000184 /* OrderDesk.swift */,
 				C00000000000000000000185 /* PlanAuthorizeBar.swift */,
 				5D1A0C0000000000000A0011 /* PlanStopControls.swift */,
@@ -738,6 +747,7 @@
 				5D24A0000000000000B00006 /* VoyageProposerOptions.swift in Sources */,
 				5D24A0000000000000B00007 /* VoyageReview.swift in Sources */,
 				FF043A8BC8FE89BCE3F88285 /* ReturnReport.swift in Sources */,
+				2506E2000000000000000201 /* StandingWake.swift in Sources */,
 				12D138A529C2A500F0B0D32F /* CareerCheckpoints.swift in Sources */,
 				944B47C0EAAED86C3661E18C /* GameTimeline.swift in Sources */,
 				E0434A15DFD34C3CBC7CC9D9 /* CaptainLibrary.swift in Sources */,
@@ -804,6 +814,7 @@
 				C00000000000000000000283 /* OrderControls.swift in Sources */,
 				CEBD2BE517034559AF151114 /* UpdateSettings.swift in Sources */,
 				E00000000000000000000208 /* MenuBarDashboard.swift in Sources */,
+				2506E2000000000000000202 /* StandingWakePlate.swift in Sources */,
 				C00000000000000000000284 /* OrderDesk.swift in Sources */,
 				C00000000000000000000285 /* PlanAuthorizeBar.swift in Sources */,
 				5D1A0C0000000000000B0011 /* PlanStopControls.swift in Sources */,
@@ -856,6 +867,7 @@
 				222BE944952D75EC29D2756E /* AgentLinkTests.swift in Sources */,
 				CEBD2BE517034559AF151115 /* MacUpdateTests.swift in Sources */,
 				E00000000000000000000209 /* MenuBarTests.swift in Sources */,
+				2506E2000000000000000203 /* StandingWakeTests.swift in Sources */,
 				D1F87E1FF60D1F2D0ED4BEFE /* BeltPresentationTests.swift in Sources */,
 				E24C0C7100000000000B0001 /* ConsoleControlTests.swift in Sources */,
 				A00000000000000000000265 /* CeresTests.swift in Sources */,

@@ -67,6 +67,13 @@ final class GameStore {
     var lastEvents: [GameEvent] { lastReport.arrivals }
     private(set) var arrivalSummary: StoreArrivalSummary?
     var persistenceNotice: StorePersistenceNotice? { checkpoints.notice }
+    /// What a standing line did while away, kept apart from the save notice
+    /// so a failed write or a later warning never replaces it. Cleared by
+    /// the captain, or by a later absence once the line moved on in play.
+    private(set) var standingWake: StandingWake?
+    /// A report on return or a save notice is on screen: hints and guides
+    /// that share its place wait.
+    var showsReturnNotice: Bool { persistenceNotice != nil || standingWake != nil }
     var needsLicense: Bool { state.needsLicense(in: catalog) }
     var isReviewingOrders: Bool { !timeline.reviews.isEmpty }
     var isClockRunning: Bool { timeline.running(state.schedule) }
@@ -450,6 +457,12 @@ final class GameStore {
         checkpoints.notice = nil
     }
 
+    /// The captain set aside the report on return, or opened Orders from
+    /// it. Other news and any save or load warning keep their own plates.
+    func dismissStandingWake() {
+        standingWake = nil
+    }
+
     func dismissArrivalSummary() {
         arrivalSummary = nil
     }
@@ -484,6 +497,7 @@ final class GameStore {
         agentLink.revoke()
         guide.retire()
         retired = true
+        standingWake = nil
         timeline.foreground = false
         timeline.reviews.removeAll()
         resetClock(at: timeline.uptime())
@@ -510,10 +524,26 @@ final class GameStore {
             let recap = ReturnReport(state: state, catalog: catalog, report: lastReport, projects: projects,
                                      expansion: worksNews(since: envelope.state),
                                      yards: shipyardNews(since: envelope.state.currentTime))
-            if let notice = recap.notice(since: envelope.state, seconds: summary.advancedGameSeconds, capped: summary.wasCapped) {
+            // Each reconciliation counts only its own span, so silent returns
+            // before a game window add up without counting a flight twice.
+            let wake = StandingWake.after(envelope.state, to: state, totals: lastReport.orderTotals,
+                                          seconds: summary.advancedGameSeconds, capped: summary.wasCapped,
+                                          continuing: standingWake)
+            standingWake = wake
+            // The report speaks for the line once it is up to date with it.
+            let reported = wake.map { $0.summary == state.orders.standing } ?? false
+            let notice = recap.notice(since: envelope.state, seconds: summary.advancedGameSeconds, capped: summary.wasCapped,
+                                      standingReported: reported)
+            if notice != nil || reported {
                 // Several silent reconciliations can precede a game window.
                 pendingSoundSummary = pendingSoundSummary || lastReport.warrantsSummary
+            }
+            if let notice {
                 checkpoints.notice = notice
+            } else if reported, wake?.absences == 1, case .offlineProgress = checkpoints.notice {
+                // A note from an earlier return the captain already had in
+                // play: this report replaces it. Warnings stay.
+                checkpoints.notice = nil
             }
         }
         sound?.restore(self)
