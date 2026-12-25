@@ -212,8 +212,8 @@ struct StandingStrategyLibraryTests {
     }
 
     @Test func nameChecksMatchTheEngine() {
-        #expect(StrategyName.key("Ｓｈｕｔｔｌｅ") == StrategyName.key("shuttle"), "Width and case don’t tell names apart")
-        #expect(StrategyName.key("Shu\u{200D}ttle") == StrategyName.key("Shuttle"))
+        #expect(StandingPreset.nameKey("Ｓｈｕｔｔｌｅ") == StandingPreset.nameKey("shuttle"), "Width and case don’t tell names apart")
+        #expect(StandingPreset.nameKey("Shu\u{200D}ttle") == StandingPreset.nameKey("Shuttle"))
         #expect(StrategyName.length("  a   b ") == 3)
         #expect((try? StrategyName.check("  Ceres  run ", among: []).get()) == "Ceres run")
     }
@@ -332,6 +332,7 @@ struct StandingStrategyLibraryTests {
     /// own explanation in place of the engine's generic one.
     @Test func anIncompatibleStrategyStillLoadsToEdit() throws {
         let store = try career()
+        try clearHold(store)
         let tank = try #require(store.state.player.boardedShip?.fuelCapacity)
         var thirsty = terms(home: ceres, other: vesta)
         thirsty.fuelReserve = tank + 5
@@ -340,10 +341,9 @@ struct StandingStrategyLibraryTests {
         let fit = StrategyFit(preset.orders, port: ceres, state: store.state, catalog: store.catalog)
         #expect(fit.loadable && !fit.clear)
         #expect(fit.cautions.contains { $0.contains("Keep fuel") })
-        // The engine says only that the terms don't match; the caution says why.
+        // The engine refuses the terms; the caution says why, once.
         let ship = try #require(store.state.player.activeShip)
-        // Cargo aboard is the engine's own, distinct refusal: shown as it is.
-        #expect(store.state.standingApprovalIssue(preset.orders, ship: ship, catalog: store.catalog)?.message == StrategyFit.genericMismatch)
+        #expect(store.state.standingApprovalIssue(preset.orders, ship: ship, catalog: store.catalog) != nil)
         #expect(fit.approval == nil)
         let loaded = try StrategyLibraryActions.load(preset, port: ceres, from: store.state, catalog: store.catalog).get()
         #expect(loaded.fuelReserve == tank + 5, "Exact terms; the desk decides")
@@ -382,6 +382,61 @@ struct StandingStrategyLibraryTests {
         #expect(fit.approval == nil)
     }
 
+    /// A caution never hides an engine refusal it doesn't explain: with
+    /// cargo aboard as well as too much fuel kept, both are shown.
+    @Test func aCautionNeverHidesAnotherEngineRefusal() throws {
+        let store = try career()
+        try #require(store.state.player.boardedShip?.lots.isEmpty == false, "The new career starts with cargo aboard")
+        let tank = try #require(store.state.player.boardedShip?.fuelCapacity)
+        var thirsty = terms(home: ceres, other: vesta)
+        thirsty.stopAtCash = nil
+        thirsty.cashReserve = 0
+        thirsty.fuelReserve = tank
+        let fit = StrategyFit(thirsty, port: ceres, state: store.state, catalog: store.catalog)
+        #expect(fit.cautions.count == 1 && fit.cautions[0].contains("Keep fuel"))
+        #expect(fit.approval?.contains("Clear the hold first") == true)
+    }
+
+    /// A cash goal already reached is explained, not repeated.
+    @Test func aReachedGoalIsExplainedOnce() throws {
+        let store = try career()
+        try clearHold(store)
+        var done = terms(home: ceres, other: vesta)
+        done.cashReserve = 0
+        done.stopAtCash = 1
+        let fit = StrategyFit(done, port: ceres, state: store.state, catalog: store.catalog)
+        #expect(fit.cautions.count == 1 && fit.cautions[0].contains("Clear the pause"))
+        let ship = try #require(store.state.player.activeShip)
+        #expect(store.state.standingApprovalIssue(fit.orders!, ship: ship, catalog: store.catalog)?.reason == .invalidQuantity)
+        #expect(fit.approval == nil)
+    }
+
+    /// A cause no reserve can meet asks the engine nothing more.
+    @Test func anUnresolvableCauseAsksNothing() {
+        #expect(StrategyFit.canResolve([.fuel, .cash], tank: 20, credits: 0))
+        #expect(!StrategyFit.canResolve([.fuel], tank: 0, credits: 100))
+        #expect(!StrategyFit.canResolve([.cash], tank: 20, credits: -1))
+        #expect(StrategyFit.canResolve([.seats, .goal], tank: 0, credits: -1), "Only fuel and cash depend on them")
+    }
+
+    /// Each cause is set right, and only it, to ask what else is refused.
+    @Test func resolvingSetsRightOnlyTheNamedCauses() {
+        var orders = terms(home: ceres, other: vesta)
+        orders.work = .passengers
+        orders.fuelReserve = 50
+        orders.cashReserve = 9_000
+        orders.stopAtCash = 100
+        let hull = StrategyFit.Hull(name: "Tug", seats: 0, tank: 20)
+        let causes = StrategyFit.causes(orders, hull: hull, credits: 1_000, running: false)
+        #expect(causes == [.seats, .fuel, .cash, .goal])
+        let fixed = StrategyFit.resolving(causes, in: orders, tank: 20, credits: 1_000)
+        #expect(fixed.work == .mixed && fixed.fuelReserve == 19 && fixed.cashReserve == 1_000 && fixed.stopAtCash == nil)
+        #expect(fixed.trips == orders.trips && fixed.maximumSpend == orders.maximumSpend && fixed.routePorts == orders.routePorts)
+        #expect(StrategyFit.resolving([.fuel], in: orders, tank: 20, credits: 1_000).work == .passengers)
+        #expect(StrategyFit.causes(orders, hull: hull, credits: 1_000, running: true).first == .running)
+        #expect(StrategyFit.causes(orders, hull: nil, credits: 1_000, running: false) == [.noShip])
+    }
+
     /// An engine refusal no caution explains is shown in its own words.
     @Test func anUnexplainedRefusalIsShownAsTheEngineSaysIt() throws {
         let store = try career()
@@ -414,6 +469,147 @@ struct StandingStrategyLibraryTests {
         let changes = StrategyText.changes(from: circuit, to: draft, catalog: catalog)
         #expect(changes.map(\.label) == ["Flights", "Service"])
         #expect(StrategyText.changes(from: circuit, to: circuit, catalog: catalog).isEmpty)
+    }
+
+    // MARK: Options in a replace review
+
+    /// The desk's labels, shaped like the options it will offer.
+    private func options(_ orders: StandingOrders, combined: Int? = nil, nextLeg: Bool = false, empty: Int? = nil) -> [String] {
+        (combined.map { ["Combined budget \($0.credits) across both legs"] } ?? [])
+            + (nextLeg ? ["Buy for the next leg before landing"] : [])
+            + (empty.map { ["Fly empty up to \($0.credits) to reach work"] } ?? [])
+    }
+
+    /// Only the options differ, as when a field this summary doesn't list
+    /// changes: the review names what goes and what comes, never a match.
+    @Test func aReplaceReviewNamesOptionsRemovedAndAdded() throws {
+        let store = try career()
+        let line = terms(home: ceres, other: vesta)
+        let saved = options(line, combined: 6_000, nextLeg: true)
+
+        let toNone = StrategyText.review(from: line, to: line, options: saved, [], catalog: store.catalog)
+        #expect(toNone.filter { $0.label == "Removes" }.map(\.text) == saved)
+        #expect(toNone.contains { $0.id == "strategies.replace.options.none" && $0.warning })
+        #expect(!toNone.contains { $0.id == "strategies.replace.same" })
+        #expect(!toNone.contains { $0.label == "Adds" })
+
+        let fromNone = StrategyText.review(from: line, to: line, options: [], options(line, empty: 2_500), catalog: store.catalog)
+        #expect(fromNone.map(\.label) == ["Adds"])
+        #expect(fromNone[0].text == "Fly empty up to 2,500 cr to reach work")
+
+        // A changed allowance: the old figure goes and the new one comes.
+        let raised = StrategyText.review(from: line, to: line, options: options(line, combined: 6_000, nextLeg: true),
+                                         options(line, combined: 9_000, nextLeg: true), catalog: store.catalog)
+        #expect(raised.map(\.label) == ["Removes", "Adds"])
+        #expect(raised[0].text.contains("6,000") && raised[1].text.contains("9,000"))
+        #expect(!raised.contains { $0.text.contains("Buy for the next leg") }, "An unchanged option isn't listed")
+    }
+
+    @Test func aReplaceReviewListsTermsBeforeOptionsAndMatchesOnlyWhenIdentical() throws {
+        let store = try career()
+        let line = terms(home: ceres, other: vesta)
+        var draft = line
+        draft.trips = 4
+        let rows = StrategyText.review(from: line, to: draft, options: options(line, nextLeg: true), options(draft, combined: 5_000),
+                                       catalog: store.catalog)
+        #expect(rows.map(\.label) == ["Flights", "Removes", "Adds"])
+        let same = StrategyText.review(from: line, to: line, options: options(line, nextLeg: true), options(line, nextLeg: true),
+                                       catalog: store.catalog)
+        #expect(same.map(\.id) == ["strategies.replace.same"])
+        let diff = StrategyText.optionChanges(was: ["A", "A", "B"], now: ["A", "C"])
+        #expect(diff.removed == ["A", "B"] && diff.added == ["C"], "Counted, not just compared as sets")
+    }
+
+    /// The plate's rows read the saved terms and the draft each through the
+    /// desk's closure, in that order: an option only the saved copy has is
+    /// removed, one only the draft has is added.
+    @Test func theReplacePlateReadsSavedThenDraftThroughTheDesk() throws {
+        let store = try career()
+        let (third, fourth) = try others(store)
+        // Saved at Vesta; reviewed at Ceres, rotated as Load would.
+        var saved = terms(home: vesta, circuit: [third, ceres, fourth])
+        saved.service = true
+        let preset = try save(saved, "Loop", in: store)
+        var draft = try #require(saved.starting(at: ceres))
+        draft.service = false
+        var asked: [StandingOrders] = []
+        let desk: (StandingOrders) -> [String] = { orders in
+            asked.append(orders)
+            return orders.service ? ["Combined budget \(orders.maximumSpend.credits) across legs", "Service within the cap"]
+                : ["Combined budget \(orders.maximumSpend.credits) across legs"]
+        }
+        let rows = StrategyText.replaceReview(preset, with: draft, port: ceres, permissions: desk, catalog: store.catalog)
+        #expect(asked == [try #require(saved.starting(at: ceres)), draft])
+        #expect(rows.map(\.label) == ["Service", "Removes"])
+        #expect(rows.last?.text == "Service within the cap")
+        let back = StrategyText.replaceReview(try save(draft, "Plain", in: store), with: try #require(saved.starting(at: ceres)), port: ceres,
+                                              permissions: desk, catalog: store.catalog)
+        #expect(back.map(\.label) == ["Service", "Adds"])
+    }
+
+    /// Every stored term is either in the route or in the listed facts, so
+    /// a replace never calls different terms a match. A new field fails
+    /// here until it is listed.
+    @Test func everyTermIsListed() throws {
+        let store = try career()
+        let (third, _) = try others(store)
+        let base = terms(home: ceres, other: vesta)
+        let fields = Mirror(reflecting: base).children.compactMap(\.label).sorted()
+        #expect(fields == ["cashReserve", "circuitStops", "fuelReserve", "home", "maximumSpend", "minimumNet", "otherPort",
+                           "pace", "priority", "service", "stopAtCash", "trips", "waitDays", "work"])
+        // Each field, changed alone, shows as a change.
+        var edits: [String: StandingOrders] = [:]
+        func edit(_ field: String, _ change: (inout StandingOrders) -> Void) { var copy = base; change(&copy); edits[field] = copy }
+        edit("cashReserve") { $0.cashReserve += 1 }
+        edit("circuitStops") { $0.otherPort = nil; $0.circuitStops = [vesta, third] }
+        edit("fuelReserve") { $0.fuelReserve += 1 }
+        // Rotated: the same line, leaving Vesta first.
+        if let rotated = base.starting(at: vesta) { edits["home"] = rotated }
+        edit("maximumSpend") { $0.maximumSpend += 1 }
+        edit("minimumNet") { $0.minimumNet += 1 }
+        edit("otherPort") { $0.otherPort = third }
+        edit("pace") { $0.pace = .flight }
+        edit("priority") { $0.priority = .balanced }
+        edit("service") { $0.service.toggle() }
+        edit("stopAtCash") { $0.stopAtCash = nil }
+        edit("trips") { $0.trips += 1 }
+        edit("waitDays") { $0.waitDays += 1 }
+        edit("work") { $0.work = .freight }
+        #expect(edits.keys.sorted() == fields)
+        for (field, changed) in edits {
+            #expect(changed != base, "\(field) changed")
+            #expect(!StrategyText.changes(from: base, to: changed, catalog: store.catalog).isEmpty, "\(field) is listed")
+        }
+    }
+
+    // MARK: Running orders
+
+    /// With orders running, the library saves and deletes without touching
+    /// them, and the engine's blanket refusal is the running caution.
+    @Test func runningOrdersAreNeverTouched() throws {
+        let store = try career()
+        try clearHold(store)
+        let ship = try #require(store.state.player.activeShip)
+        let line = StandingOrders(home: ceres, otherPort: vesta, work: .mixed, priority: .balanced, pace: .flight, trips: 1,
+                                  maximumSpend: 1_800, cashReserve: 250, fuelReserve: 2, minimumNet: 35, waitDays: 180, service: true)
+        _ = try store.transferPlanner.standingPreview(line, from: store.state, catalog: store.catalog)
+        try #require(store.send(.schedule(.standing(line), ship: ship)).wasAccepted)
+        let running = try #require(store.state.orders.active)
+        let before = store.state.orders
+
+        let fit = StrategyFit(line, port: ceres, state: store.state, catalog: store.catalog)
+        #expect(fit.cautions.first?.contains("Orders are running") == true)
+        #expect(fit.approval == nil)
+        #expect(fit.loadable, "Loading still only fills the draft")
+
+        let preset = try save(line, "Running copy", in: store)
+        var other = line
+        other.trips = 2
+        _ = try StrategyLibraryActions.replace(StrategyChange(kind: .replace, preset: preset, draft: other), in: store).get()
+        let live = try #require(store.state.standingPreset(id: preset.id))
+        _ = try StrategyLibraryActions.delete(StrategyChange(kind: .delete, preset: live, draft: other), in: store).get()
+        #expect(store.state.orders.active == running)
+        #expect(store.state.orders == before)
     }
 
     // MARK: The view
@@ -464,9 +660,64 @@ struct StandingStrategyLibraryTests {
     }
 }
 
+/// On the narrow desk, a reveal scrolls the desk itself, not a column, to
+/// the seam above the review column. Never shown on screen.
+@MainActor @Observable private final class ScrollRequest { var reveal = 0 }
+
+@MainActor private struct ColumnsHarness: View {
+    let request: ScrollRequest
+    var body: some View {
+        StrategyColumns(narrow: true, reveal: request.reveal) {
+            VStack(spacing: 0) { ForEach(0..<40, id: \.self) { Text("Row \($0)").frame(height: 30) } }
+        } right: {
+            // Tall enough that the reveal isn't clipped at the desk's end.
+            Text("Review").frame(height: 900, alignment: .top)
+        }
+        .frame(width: 600, height: 430)
+    }
+}
+
+@MainActor
+struct StrategyColumnsScrollTests {
+    @Test func choosingARowOnTheNarrowDeskScrollsToTheReview() {
+        let request = ScrollRequest()
+        let host = NSHostingView(rootView: ColumnsHarness(request: request))
+        // Offscreen: never ordered front, so no window appears.
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 430), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.contentView = host
+        defer { window.close() }
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        /// The desk's scroll offset once `done` holds, or at the deadline.
+        func offset(until done: (CGFloat) -> Bool) -> CGFloat? {
+            let deadline = Date().addingTimeInterval(3)
+            var last: CGFloat?
+            repeat {
+                host.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+                // The desk is the outermost scroll view; each column has its own inside.
+                last = scrolls(host).first?.contentView.bounds.origin.y
+                if let last, done(last) { return last }
+            } while Date() < deadline
+            return last
+        }
+        #expect(offset { _ in true } == 0)
+        #expect(scrolls(host).first?.frame.height == 430, "The desk, not a column")
+        request.reveal += 1
+        // The left column: 16 pt of padding over 40 rows of 30 pt.
+        let expected = StrategyColumns<EmptyView, EmptyView>.revealTop(leftHeight: 16 + 40 * 30)
+        #expect(expected == 1_233)
+        let landed = offset { abs($0 - expected) < 1 } ?? 0
+        #expect(abs(landed - expected) < 1, "Landed at \(landed), the seam is at \(expected)")
+    }
+}
+
 private extension Result {
     var failure: Failure? {
         if case .failure(let failure) = self { return failure }
         return nil
     }
 }
+

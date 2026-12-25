@@ -24,8 +24,9 @@ struct StrategyFit: Equatable {
     let offRoute: [StationID]?
     /// Plain reasons approval would fail here, each saying what to change.
     let cautions: [String]
-    /// The engine's own advisory approval check, when it refuses for a
-    /// reason no caution already explains.
+    /// The engine's own advisory approval check for these terms with every
+    /// caution's cause set right: a refusal no caution explains, in the
+    /// engine's words. Nil when nothing else stands in the way.
     let approval: String?
 
     var loadable: Bool { orders != nil }
@@ -33,10 +34,32 @@ struct StrategyFit: Equatable {
     /// again before approval.
     var clear: Bool { orders != nil && cautions.isEmpty && approval == nil }
 
+    /// What a caution is about.
+    enum Cause: Equatable {
+        /// Orders are running. The engine refuses every approval while they
+        /// do, before any other check.
+        case running
+        case noShip
+        /// Public cabins only, on a hull without passenger seats.
+        case seats
+        /// The fuel kept on arrival fills or exceeds the tank.
+        case fuel
+        /// The cash kept back exceeds the balance.
+        case cash
+        /// The cash goal is already reached.
+        case goal
+    }
+
+    /// The boarded hull, as the cautions read it.
+    struct Hull: Equatable {
+        let name: String
+        let seats: Int
+        let tank: Int
+    }
+
     /// `checkApproval` also runs the engine's advisory check, which reads
     /// the whole state: use it for the strategy under review, not each row.
     init(_ terms: StandingOrders, port: StationID, state: GameState, catalog: GameCatalog, checkApproval: Bool = true) {
-        let ship = state.player.boardedShip
         let rotated = terms.starting(at: port)
         orders = rotated
         offRoute = rotated == nil ? terms.routePorts : nil
@@ -45,52 +68,91 @@ struct StrategyFit: Equatable {
             approval = nil
             return
         }
-        let seats = ship.flatMap { catalog.hulls[$0.hull]?.passengerSeats } ?? 0
-        cautions = Self.cautions(orders, ship: ship?.displayName, seats: seats, tank: ship?.fuelCapacity,
-                                 credits: state.player.credits, running: state.orders.active != nil)
-        guard checkApproval, let id = state.player.activeShip, ship != nil,
-              let issue = state.standingApprovalIssue(orders, ship: id, catalog: catalog) else {
+        let hull = state.player.boardedShip.map {
+            Hull(name: $0.displayName, seats: catalog.hulls[$0.hull]?.passengerSeats ?? 0, tank: $0.fuelCapacity)
+        }
+        let credits = state.player.credits, running = state.orders.active != nil
+        let causes = Self.causes(orders, hull: hull, credits: credits, running: running)
+        cautions = causes.map { Self.text($0, orders: orders, hull: hull, credits: credits) }
+        // Running orders refuse every approval first and hide every other
+        // check, and with no hull there is nothing to check against: the
+        // caution says so. Otherwise ask the engine about the terms with
+        // each named cause set right, so what it still refuses is a reason
+        // of its own, shown as it says it, and what the cautions explain
+        // isn't said twice.
+        guard checkApproval, !running, let hull, let ship = state.player.activeShip else {
             approval = nil
             return
         }
-        // The engine's catch-all for a ship or port mismatch, its refusal
-        // while orders run, and its cash checks add nothing to a caution
-        // that already names the cause.
-        let credits = state.player.credits
-        let covered = !cautions.isEmpty && (issue.message == Self.genericMismatch || state.orders.active != nil
-            || (issue.reason == .insufficientCredits && orders.cashReserve > credits)
-            || (issue.reason == .invalidQuantity && orders.stopAtCash.map { credits >= $0 } == true))
-        approval = covered ? nil : issue.message
+        guard Self.canResolve(causes, tank: hull.tank, credits: credits) else {
+            approval = nil
+            return
+        }
+        let resolved = Self.resolving(causes, in: orders, tank: hull.tank, credits: credits)
+        approval = state.standingApprovalIssue(resolved, ship: ship, catalog: catalog)?.message
     }
 
-    /// The engine's wording when standing terms don't fit the hull or port.
-    static let genericMismatch = "The captain’s standing orders do not match this ship or port."
+    /// What would stop `orders` being approved for this hull and wallet.
+    /// Advisory: approval checks everything again.
+    static func causes(_ orders: StandingOrders, hull: Hull?, credits: Int, running: Bool) -> [Cause] {
+        var causes: [Cause] = running ? [.running] : []
+        guard let hull else { return causes + [.noShip] }
+        if orders.work == .passengers && hull.seats <= 0 { causes.append(.seats) }
+        if orders.fuelReserve >= hull.tank { causes.append(.fuel) }
+        if orders.cashReserve > credits { causes.append(.cash) }
+        if let goal = orders.stopAtCash, credits >= goal { causes.append(.goal) }
+        return causes
+    }
 
-    /// What would stop `orders` being approved for this hull and wallet,
-    /// in the captain's terms. Advisory: approval checks everything again.
+    /// Whether `resolving` can set every cause right. A tank or balance
+    /// below zero can't be met by any reserve, and asking the engine then
+    /// only repeats the caution.
+    static func canResolve(_ causes: [Cause], tank: Int, credits: Int) -> Bool {
+        !(causes.contains(.fuel) && tank <= 0) && !(causes.contains(.cash) && credits < 0)
+    }
+
+    /// The terms with each cause set right, only to ask the engine what
+    /// else it would refuse. Never loaded or shown as terms.
+    static func resolving(_ causes: [Cause], in orders: StandingOrders, tank: Int, credits: Int) -> StandingOrders {
+        var fixed = orders
+        for cause in causes {
+            switch cause {
+            case .seats: fixed.work = .mixed
+            case .fuel: fixed.fuelReserve = max(0, tank - 1)
+            case .cash: fixed.cashReserve = max(0, credits)
+            case .goal: fixed.stopAtCash = nil
+            case .running, .noShip: break
+            }
+        }
+        return fixed
+    }
+
+    /// A cause in the captain's terms, saying what to change.
+    static func text(_ cause: Cause, orders: StandingOrders, hull: Hull?, credits: Int) -> String {
+        let ship = hull?.name ?? "This ship"
+        switch cause {
+        case .running:
+            return "Orders are running now. Loading only fills the draft: cancel the running orders before approving another line."
+        case .noShip:
+            return "Board a ship to approve standing orders. You can still load and edit these terms."
+        case .seats:
+            return "Public cabins only, but \(ship) has no passenger seats. Choose other work after loading, or board a hull with cabins."
+        case .fuel:
+            let tank = hull?.tank ?? 0
+            return "Keeps \(orders.fuelReserve) fuel on arrival, but \(ship) holds \(tank). Lower Keep fuel to \(max(0, tank - 1)) or less after loading."
+        case .cash:
+            return "Keeps \(orders.cashReserve.credits) cash, more than your \(credits.credits). Lower Keep cash after loading."
+        case .goal:
+            return "Pauses at \((orders.stopAtCash ?? 0).credits), and you already hold \(credits.credits). Clear the pause after loading to keep trading."
+        }
+    }
+
+    /// The cautions for one hull and wallet, in words.
     static func cautions(_ orders: StandingOrders, ship: String?, seats: Int, tank: Int?,
                          credits: Int, running: Bool) -> [String] {
-        var notes: [String] = []
-        if running {
-            notes.append("Orders are running now. Loading only fills the draft: cancel the running orders before approving another line.")
-        }
-        guard let ship, let tank else {
-            notes.append("Board a ship to approve standing orders. You can still load and edit these terms.")
-            return notes
-        }
-        if orders.work == .passengers && seats <= 0 {
-            notes.append("Public cabins only, but \(ship) has no passenger seats. Choose other work after loading, or board a hull with cabins.")
-        }
-        if orders.fuelReserve >= tank {
-            notes.append("Keeps \(orders.fuelReserve) fuel on arrival, but \(ship) holds \(tank). Lower Keep fuel to \(max(0, tank - 1)) or less after loading.")
-        }
-        if orders.cashReserve > credits {
-            notes.append("Keeps \(orders.cashReserve.credits) cash, more than your \(credits.credits). Lower Keep cash after loading.")
-        }
-        if let goal = orders.stopAtCash, credits >= goal {
-            notes.append("Pauses at \(goal.credits), and you already hold \(credits.credits). Clear the pause after loading to keep trading.")
-        }
-        return notes
+        let hull = ship.flatMap { name in tank.map { Hull(name: name, seats: seats, tank: $0) } }
+        return causes(orders, hull: hull, credits: credits, running: running)
+            .map { text($0, orders: orders, hull: hull, credits: credits) }
     }
 
     /// Why a fixed route can't be loaded here.
@@ -104,8 +166,8 @@ struct StrategyFit: Equatable {
 
 // MARK: Names
 
-/// The library's own reading of a name, matching the engine's rules so a
-/// key can say why it is off before it is pressed. The engine checks again.
+/// A name read by the engine's own rules, so a key can say why it is off
+/// before it is pressed. The engine checks again when saving.
 enum StrategyName {
     /// The normalized name, or why it can't be used.
     static func check(_ text: String, among presets: [StandingPreset], except id: Int? = nil) -> Result<String, StrategyRefusal> {
@@ -114,16 +176,11 @@ enum StrategyName {
             return .failure(StrategyRefusal((error as? CommandRejection)?.message
                 ?? "Name the strategy with 1–\(StandingPreset.nameLength) characters, including a letter or number."))
         }
-        if let taken = presets.first(where: { $0.id != id && key($0.name) == key(name) }) {
+        let key = StandingPreset.nameKey(name)
+        if let taken = presets.first(where: { $0.id != id && StandingPreset.nameKey($0.name) == key }) {
             return .failure(StrategyRefusal("“\(taken.name)” is already saved. Choose another name, or select it and use Replace."))
         }
         return .success(name)
-    }
-
-    /// Case, character width and invisible joiners don't tell names apart.
-    static func key(_ name: String) -> String {
-        String(String.UnicodeScalarView(name.unicodeScalars.filter { $0 != "\u{200C}" && $0 != "\u{200D}" }))
-            .folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
     }
 
     /// Characters the engine would count, for the length readout.
@@ -278,6 +335,62 @@ enum StrategyText {
         }
         return rows.map { (label: $0.0, was: $0.1, now: $0.2) }
     }
+
+    /// Option labels the draft drops and adds, each in its own order. A
+    /// label in both, as many times as in both, is unchanged; a changed
+    /// allowance reads as its old label removed and its new one added.
+    static func optionChanges(was: [String], now: [String]) -> (removed: [String], added: [String]) {
+        var added = now
+        var removed: [String] = []
+        for label in was {
+            if let match = added.firstIndex(of: label) { added.remove(at: match) } else { removed.append(label) }
+        }
+        return (removed, added)
+    }
+
+    /// One line of a replace review.
+    struct ReviewRow: Equatable, Identifiable {
+        let id: String
+        let label: String
+        let text: String
+        var warning = false
+    }
+
+    /// The review a replace shows: the saved terms as loaded at `port`
+    /// against the draft, each read through the desk's option labels.
+    static func replaceReview(_ preset: StandingPreset, with draft: StandingOrders, port: StationID,
+                              permissions: (StandingOrders) -> [String], catalog: GameCatalog) -> [ReviewRow] {
+        let saved = preset.orders.starting(at: port) ?? preset.orders
+        return review(from: saved, to: draft, options: permissions(saved), permissions(draft), catalog: catalog)
+    }
+
+    /// What replacing `old` with `new` changes: every listed term, then
+    /// every option removed and added, by the desk's own labels for each.
+    /// Says the draft matches only when the terms are identical.
+    static func review(from old: StandingOrders, to new: StandingOrders, options was: [String], _ now: [String],
+                       catalog: GameCatalog) -> [ReviewRow] {
+        var rows = changes(from: old, to: new, catalog: catalog).enumerated().map { index, change in
+            ReviewRow(id: "strategies.replace.change.\(index)", label: change.label, text: "\(change.was) → \(change.now)")
+        }
+        let options = optionChanges(was: was, now: now)
+        rows += options.removed.enumerated().map { index, label in
+            ReviewRow(id: "strategies.replace.option.removed.\(index)", label: "Removes", text: label, warning: true)
+        }
+        rows += options.added.enumerated().map { index, label in
+            ReviewRow(id: "strategies.replace.option.added.\(index)", label: "Adds", text: label)
+        }
+        if !was.isEmpty && now.isEmpty {
+            rows.append(ReviewRow(id: "strategies.replace.options.none", label: "Options",
+                                  text: "None in the draft. Every saved option is removed.", warning: true))
+        }
+        if rows.isEmpty {
+            rows.append(old == new
+                ? ReviewRow(id: "strategies.replace.same", label: "Terms", text: "The draft matches these terms and options.")
+                : ReviewRow(id: "strategies.replace.other", label: "Other terms",
+                            text: "The draft differs in terms not listed here. Replacing saves the draft exactly.", warning: true))
+        }
+        return rows
+    }
 }
 
 // MARK: Library
@@ -305,6 +418,8 @@ struct StandingStrategyLibrary: View {
     @State private var name = ""
     @State private var note: Note?
     @State private var change: StrategyChange?
+    /// Counts choices that bring the review into view on a narrow desk.
+    @State private var reveal = 0
     @FocusState private var focus: Focus?
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorSchemeContrast) private var contrast
@@ -339,21 +454,19 @@ struct StandingStrategyLibrary: View {
     private var firm: Bool { contrast == .increased }
 
     var body: some View {
-        ScrollViewReader { scroller in
-            OrderColumns(narrow: narrow) {
-                VStack(alignment: .leading, spacing: 16) {
-                    header
-                    if let note { banner(note) }
-                    draftCard
-                    library(scroller)
-                }
-            } right: {
-                inspector.id("strategies.inspector")
-            }
-        }
+        StrategyColumns(narrow: narrow, reveal: reveal) { columns } right: { inspector }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("strategies.library")
         .gameDialog(item: $change) { request in dialog(request) }
+    }
+
+    private var columns: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            header
+            if let note { banner(note) }
+            draftCard
+            library
+        }
     }
 
     // MARK: Header
@@ -429,7 +542,7 @@ struct StandingStrategyLibrary: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("strategies.draft.route")
             summary(draft, key: "strategies.draft")
-            authority(draft, key: "strategies.draft.permissions")
+            options(draft, title: "Options", key: "strategies.draft.permissions")
             if let twin {
                 Label("Same terms as “\(twin.name)”.", systemImage: "equal.circle")
                     .orderHint().accessibilityIdentifier("strategies.draft.match")
@@ -503,7 +616,7 @@ struct StandingStrategyLibrary: View {
 
     // MARK: List
 
-    private func library(_ scroller: ScrollViewProxy) -> some View {
+    private var library: some View {
         VStack(alignment: .leading, spacing: 8) {
             InstrumentLabel("Saved strategies", tone: PortPalette.keyLight)
             if presets.isEmpty {
@@ -519,10 +632,16 @@ struct StandingStrategyLibrary: View {
                 .accessibilityIdentifier("strategies.empty")
             } else {
                 VStack(spacing: 6) {
-                    ForEach(presets) { preset in row(preset, scroller) }
+                    ForEach(presets) { preset in row(preset) }
                 }
                 .onKeyPress(keys: [.upArrow, .downArrow]) { press in
-                    step(press.key == .downArrow ? 1 : -1, scroller) ? .handled : .ignored
+                    step(press.key == .downArrow ? 1 : -1) ? .handled : .ignored
+                }
+                // Return on a focused row shows its review, as a click does.
+                .onKeyPress(.return) {
+                    guard case .row(let id)? = focus, let preset = presets.first(where: { $0.id == id }) else { return .ignored }
+                    select(preset)
+                    return .handled
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("strategies.list")
@@ -530,7 +649,7 @@ struct StandingStrategyLibrary: View {
         }
     }
 
-    private func row(_ preset: StandingPreset, _ scroller: ScrollViewProxy) -> some View {
+    private func row(_ preset: StandingPreset) -> some View {
         let active = seen?.id == preset.id
         let fit = StrategyFit(preset.orders, port: port, state: state, catalog: catalog, checkApproval: false)
         let shown = fit.orders ?? preset.orders
@@ -539,7 +658,7 @@ struct StandingStrategyLibrary: View {
             !fit.cautions.isEmpty ? ("Check", "exclamationmark.triangle.fill", PortPalette.warning) :
             ("Fits", "checkmark.circle.fill", PortPalette.good)
         let plate = ClippedPlate(cut: 5)
-        return Button { select(preset, scroller) } label: {
+        return Button { select(preset) } label: {
             HStack(alignment: .center, spacing: 11) {
                 WorldBadge(port: shown.home, catalog: catalog, size: 34)
                 VStack(alignment: .leading, spacing: 2) {
@@ -675,7 +794,7 @@ struct StandingStrategyLibrary: View {
                 .accessibilityIdentifier("strategies.inspector.route")
             StrategyTermGrid(orders: shown, narrow: narrow)
                 .accessibilityIdentifier("strategies.inspector.terms")
-            authority(shown, key: "strategies.inspector.permissions")
+            options(shown, title: "Saved options", key: "strategies.inspector.permissions")
             verdict(fit)
             actions(preset, fit: fit, current: current)
         }
@@ -761,14 +880,16 @@ struct StandingStrategyLibrary: View {
             .accessibilityIdentifier(key + ".terms")
     }
 
-    @ViewBuilder private func authority(_ orders: StandingOrders, key: String) -> some View {
+    /// The desk's labels for the options these terms set. Options, not
+    /// authority: nothing here is approved until the desk approves it.
+    @ViewBuilder private func options(_ orders: StandingOrders, title: String, key: String) -> some View {
         let labels = permissions(orders)
         if !labels.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
-                InstrumentLabel("Authorizes")
+                InstrumentLabel(title)
                 ForEach(Array(labels.enumerated()), id: \.offset) { _, label in
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        Image(systemName: "checkmark.seal").font(.system(size: 11, weight: .bold))
+                        Image(systemName: "smallcircle.filled.circle").font(.system(size: 10, weight: .bold))
                             .foregroundStyle(PortPalette.instrumentBlue).accessibilityHidden(true)
                         Text(label).font(.system(size: 13, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                     }
@@ -815,14 +936,10 @@ struct StandingStrategyLibrary: View {
                     ])
                 }
         case .replace:
-            let changes = StrategyText.changes(from: shown, to: request.draft, catalog: catalog)
-            var rows = changes.enumerated().map { index, change in
-                DecisionRow(change.label, "\(change.was) → \(change.now)", id: "strategies.replace.change.\(index)")
-            }
-            if rows.isEmpty { rows.append(DecisionRow("Terms", "The draft matches these terms.", id: "strategies.replace.same")) }
-            rows += permissions(request.draft).enumerated().map { index, label in
-                DecisionRow(index == 0 ? "Authorizes" : "", label, id: "strategies.replace.permission.\(index)")
-            }
+            // The desk's own option labels for both, so a change only an
+            // option shows is never read as a match.
+            var rows = StrategyText.replaceReview(preset, with: request.draft, port: port, permissions: permissions, catalog: catalog)
+                .map { DecisionRow($0.label, $0.text, tone: $0.warning ? .warning : .plain, id: $0.id) }
             rows.append(DecisionRow("Can’t undo", "The saved terms are overwritten. The name stays “\(preset.name)”.",
                                     tone: .warning, id: "strategies.replace.final"))
             return GameDialog("Replace “\(preset.name)” with the current draft?", department: department, reading: reading,
@@ -840,21 +957,20 @@ struct StandingStrategyLibrary: View {
 
     // MARK: Actions
 
-    private func select(_ preset: StandingPreset, _ scroller: ScrollViewProxy) {
+    private func select(_ preset: StandingPreset, reveal shows: Bool = true) {
         seen = preset
         if focus != .row(preset.id) { focus = .row(preset.id) }
-        if narrow {
-            withAnimation(reduced ? nil : .easeOut(duration: 0.2)) { scroller.scrollTo("strategies.inspector", anchor: .top) }
-        }
+        if narrow && shows { reveal &+= 1 }
     }
 
     /// Arrow keys move the selection along the list, held at either end.
-    private func step(_ offset: Int, _ scroller: ScrollViewProxy) -> Bool {
+    private func step(_ offset: Int) -> Bool {
         guard !presets.isEmpty else { return false }
         let index = seen.flatMap { shown in presets.firstIndex { $0.id == shown.id } }
         let next = index.map { min(presets.count - 1, max(0, $0 + offset)) } ?? 0
         guard next != index else { return true }
-        select(presets[next], scroller)
+        // Stepping keeps the list in view; a click, Space or Return on a row shows its review.
+        select(presets[next], reveal: false)
         return true
     }
 
@@ -909,6 +1025,86 @@ struct StandingStrategyLibrary: View {
     private func show(_ next: Note) {
         withAnimation(reduced ? nil : .easeOut(duration: 0.15)) { note = next }
         AccessibilityNotification.Announcement(next.title + ". " + next.message).post()
+    }
+}
+
+// MARK: Columns
+
+/// `OrderColumns`, able to bring its right column into view on a narrow
+/// desk. The same tree at every width: crossing the width moves the
+/// columns and switches which scroll view scrolls, so the name being
+/// typed, focus and an open plate survive a resize. `ScrollViewProxy`
+/// can't reach the desk's scroll view from inside a column, which sits in
+/// a scroll view of its own, so the desk scrolls by its measured offset.
+struct StrategyColumns<Left: View, Right: View>: View {
+    let narrow: Bool
+    /// Changing it scrolls a narrow desk to the seam above the right column.
+    var reveal = 0
+    @ViewBuilder let left: () -> Left
+    @ViewBuilder let right: () -> Right
+    @State private var heights: [CGFloat] = [0, 0]
+    @State private var position = ScrollPosition(edge: .top)
+    @Environment(\.isScrollEnabled) private var scrollEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    /// Between the columns on a narrow desk.
+    static var spacing: CGFloat { 17 }
+
+    /// Where a reveal scrolls a narrow desk: the seam between the columns,
+    /// one spacing below the left column, so the review starts just under
+    /// the top edge with the seam still showing what it follows.
+    static func revealTop(leftHeight: CGFloat) -> CGFloat { leftHeight + spacing }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let pad: CGFloat = narrow ? 16 : proxy.size.width > 900 ? 20 : 14
+            let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: Self.spacing)) : AnyLayout(HStackLayout(spacing: 0))
+            // The desk scrolls only when narrow; on a wide desk it is held
+            // to the window and each column scrolls instead.
+            ScrollView(narrow ? .vertical : []) {
+                layout {
+                    column(0, left(), top: pad, bottom: narrow ? 0 : pad, pad: pad)
+                        .frame(width: narrow ? nil : proxy.size.width * 0.426)
+                    Rectangle().fill(PortPalette.seam)
+                        .frame(width: narrow ? nil : 1, height: narrow ? 1 : nil)
+                        .padding(.horizontal, narrow ? pad : 0)
+                        .accessibilityHidden(true)
+                    column(1, right(), top: narrow ? 0 : pad, bottom: pad, pad: pad)
+                        .background(PortPalette.deepSteel.opacity(narrow ? 0 : 0.77))
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(height: narrow ? nil : proxy.size.height, alignment: .topLeading)
+            }
+            .scrollPosition($position)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .onChange(of: reveal) {
+            guard narrow else { return }
+            let top = Self.revealTop(leftHeight: heights[0])
+            withAnimation(reduced ? nil : .easeOut(duration: 0.2)) { position.scrollTo(y: top) }
+        }
+    }
+
+    /// One column in its own scroll view. On a wide desk it scrolls; on a
+    /// narrow one it stands at its full height and the desk scrolls it.
+    private func column(_ index: Int, _ content: some View, top: CGFloat, bottom: CGFloat, pad: CGFloat) -> some View {
+        ScrollView(.vertical) {
+            content
+                .padding(EdgeInsets(top: top, leading: pad, bottom: bottom, trailing: pad))
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                // Laid out at its natural height either way: measured here,
+                // it sizes the column on the narrow desk and places a
+                // reveal. Rounded up, so a fraction of a point never leaves
+                // it a scroll range.
+                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { heights[index] = $0 }
+                // Only the column stops scrolling: a bounded box inside it
+                // still scrolls as before.
+                .environment(\.isScrollEnabled, scrollEnabled)
+        }
+        .environment(\.isScrollEnabled, scrollEnabled && !narrow)
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: narrow ? heights[index] : nil)
+        .frame(maxWidth: .infinity, maxHeight: narrow ? nil : .infinity, alignment: .topLeading)
     }
 }
 
