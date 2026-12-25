@@ -194,9 +194,10 @@ private extension GameState {
                     "Zero\u{200B}width", "Bell\u{7}", "Right\u{202E}left"] {
             game.refuse(.saveStandingPreset(line, name: bad, replacing: nil), .invalidName)
         }
-        // Unassigned, private-use and noncharacter code points, and a mark
-        // with no letter, are refused: only assigned characters keep a
-        // stable composed form across OS releases.
+        // Unassigned (or newer than Unicode 14.0), private-use and
+        // noncharacter code points, and a mark with no letter, are refused:
+        // only assigned characters keep a stable composed form across OS
+        // releases.
         for unstable in ["a\u{0378}", "\u{E000}x", "\u{FFFF}a", "\u{0301}", "-\u{0301}", "x\u{10FFFF}"] {
             game.refuse(.saveStandingPreset(line, name: unstable, replacing: nil), .invalidName)
         }
@@ -209,7 +210,7 @@ private extension GameState {
         #expect(melting.properties.age.map { $0 == StandingPreset.unicodeVersion } == true)
         let face = try game.keep(line, "Melting \u{1FAE0}")
         #expect(game.state.standingPreset(id: face.id)?.name == "Melting \u{1FAE0}")
-        for newer in ["Shaking \u{1FAE8}", "Tired \u{1FAE9}", "\u{1FAEA} later", "Ok a\u{0378}"] {
+        for newer in ["Shaking \u{1FAE8}", "Tired \u{1FAE9}", "\u{1FAEA} later", "Ok a\u{0378}", "Apple \u{F8FF}"] {
             let reply = engine.transition(for: .saveStandingPreset(line, name: newer, replacing: nil), from: game.state,
                                           catalog: game.catalog)
             #expect(reply.rejection == CommandRejection(.invalidName,

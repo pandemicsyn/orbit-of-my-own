@@ -22,9 +22,10 @@ public struct StandingPreset: Codable, Equatable, Sendable, Identifiable {
     /// not from the build: a character assigned in a later version is
     /// unassigned on an older supported macOS, which would then refuse the
     /// whole career. Swift's own tables reached Unicode 14.0 in Swift 5.7,
-    /// older than the runtime of macOS 15, the oldest supported release,
-    /// so a name within this version reads the same on every one. Raise it
-    /// only with the minimum macOS.
+    /// older than macOS 15's runtime, and that release's Foundation, which
+    /// composes, splits and folds names, already supports Emoji 15.1. So a
+    /// name within this version reads the same on every supported Mac.
+    /// Raise it only with the minimum macOS.
     public static let unicodeVersion: Unicode.Version = (major: 14, minor: 0)
 
     /// The exact version of one preset a command was made from. A command
@@ -70,8 +71,12 @@ public struct StandingPreset: Codable, Equatable, Sendable, Identifiable {
     public static func normalizedName(_ text: String) throws -> String {
         // Checked first, so neither normalizing nor splitting on spaces
         // reads a character this Mac or an older one may not know.
-        guard text.unicodeScalars.allSatisfy({ scalar in scalar.properties.age.map { $0 <= unicodeVersion } ?? false })
-        else {
+        // Private-use characters, such as the Apple logo, are blank or
+        // different on other Macs too.
+        guard text.unicodeScalars.allSatisfy({ scalar in
+            scalar.properties.generalCategory != .privateUse
+                && scalar.properties.age.map { $0 <= unicodeVersion } ?? false
+        }) else {
             throw CommandRejection(.invalidName, "This name uses a character some supported Macs can’t read, such as a newer emoji. Choose another.")
         }
         let text = text.precomposedStringWithCanonicalMapping
