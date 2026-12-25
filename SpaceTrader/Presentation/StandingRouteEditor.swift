@@ -16,7 +16,8 @@ struct StandingRouteDraft: Equatable {
     }
 
     enum Kind: Equatable {
-        case open, pair, circuit
+        /// A fixed line with no port after home yet: not appliable.
+        case open, empty, pair, circuit
     }
 
     /// The most ports after home: a circuit of six.
@@ -35,6 +36,9 @@ struct StandingRouteDraft: Equatable {
         original = line
         var notes: [String] = []
         let source = line.circuitStops ?? line.otherPort.map { [$0] } ?? []
+        if let circuit = line.circuitStops, !StandingOrders.circuitStopLimits.contains(circuit.count) {
+            notes.append("A circuit needs two to five ports after home; this one named \(circuit.count).")
+        }
         if line.circuitStops != nil, let other = line.otherPort {
             notes.append("A second return port, \(catalog.portName(other)), was set beside the circuit and is not kept.")
         }
@@ -64,6 +68,7 @@ struct StandingRouteDraft: Equatable {
 
     var kind: Kind {
         guard routing == .fixed else { return .open }
+        if stops.isEmpty { return .empty }
         return stops.count == 1 ? .pair : .circuit
     }
 
@@ -105,7 +110,7 @@ struct StandingRouteDraft: Equatable {
     }
 
     func canMove(_ port: StationID, by offset: Int) -> Bool {
-        guard routing == .fixed, let index = stops.firstIndex(of: port) else { return false }
+        guard routing == .fixed, abs(offset) == 1, let index = stops.firstIndex(of: port) else { return false }
         return stops.indices.contains(index + offset)
     }
 
@@ -136,6 +141,8 @@ struct StandingRouteDraft: Equatable {
         guard issue(in: catalog) == nil else { return nil }
         var line = original
         switch kind {
+        case .empty:
+            return nil
         case .open:
             line.otherPort = nil
             line.circuitStops = nil
@@ -156,7 +163,7 @@ struct StandingRouteDraft: Equatable {
     /// The flights, from 1, that land at `port` within `trips`. Home is
     /// landed by each flight that completes a lap. Nil for open routing.
     func landings(at port: StationID, trips: Int) -> [Int]? {
-        guard routing == .fixed, let position = ports.firstIndex(of: port) else { return nil }
+        guard routing == .fixed, !stops.isEmpty, let position = ports.firstIndex(of: port) else { return nil }
         let count = ports.count
         let first = position == 0 ? count : position
         return Array(stride(from: first, through: max(0, trips), by: count))
@@ -164,7 +171,7 @@ struct StandingRouteDraft: Equatable {
 
     /// Where flight number `trips` lands. Nil for open routing.
     func finalPort(trips: Int) -> StationID? {
-        guard routing == .fixed, trips > 0 else { return nil }
+        guard routing == .fixed, !stops.isEmpty, trips > 0 else { return nil }
         return ports[trips % ports.count]
     }
 }
@@ -188,6 +195,7 @@ enum StandingRouteText {
     static func ending(_ draft: StandingRouteDraft, line: StandingOrders, catalog: GameCatalog) -> String {
         let trips = line.trips
         let counted = "Each landing counts as one of \(flights(trips))."
+        if draft.kind == .empty { return counted + " Add a port to see where each flight lands." }
         guard let last = draft.finalPort(trips: trips) else {
             return counted + " Open routing picks each next port after it lands, so the last flight can end at any port."
         }
@@ -218,6 +226,8 @@ struct StandingRouteEditor: View {
     @State private var draft: StandingRouteDraft
     /// The stop most recently added, lit briefly in the manifest.
     @State private var added: StationID?
+    /// Counts additions, so adding the same port again relights it.
+    @State private var flash = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(line: StandingOrders, catalog: GameCatalog, narrow: Bool,
@@ -260,13 +270,13 @@ struct StandingRouteEditor: View {
                 VStack(alignment: .leading, spacing: 14) {
                     portGrid
                     DockRule()
-                    RoutePreview(draft: draft, line: line, catalog: catalog)
+                    RoutePreview(draft: draft, line: draft.original, catalog: catalog)
                 }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(ID.editor)
-        .task(id: added) {
+        .task(id: flash) {
             guard added != nil else { return }
             do { try await Task.sleep(for: .seconds(1.4)) } catch { return }
             withAnimation(motion) { added = nil }
@@ -288,7 +298,7 @@ struct StandingRouteEditor: View {
             BackKey(destination: "Standing orders", handlesEscape: false, action: cancel)
                 .layoutPriority(1)
                 .accessibilityIdentifier(ID.cancel)
-                .accessibilityHint(Text("Discard route changes and return to standing orders."))
+                .accessibilityHint(Text("Discard route changes and return to standing orders. Escape also goes back."))
             Spacer(minLength: 0)
             ViewThatFits(in: .horizontal) {
                 title(detail: true)
@@ -313,7 +323,7 @@ struct StandingRouteEditor: View {
             } label: {
                 Label("Apply route", systemImage: "checkmark").labelStyle(.titleAndIcon).fixedSize()
             }
-            .buttonStyle(StationKeyStyle(primary: true, height: 40, expand: false))
+            .buttonStyle(StationKeyStyle(primary: true, height: 44, expand: false))
             .disabled(issue != nil)
             .keyboardShortcut(issue == nil ? KeyboardShortcut(.return, modifiers: .command) : nil)
             .accessibilityIdentifier(ID.apply)
@@ -331,7 +341,6 @@ struct StandingRouteEditor: View {
             VStack(alignment: .leading, spacing: 1) {
                 InstrumentLabel("Route editor", tone: PortPalette.secondaryInk)
                 Text(routeName).font(.system(size: 15, weight: .bold)).lineLimit(1)
-                    .accessibilityIdentifier(ID.summary + ".title")
             }
             if detail {
                 Text(kindLabel).font(.system(size: 12, weight: .semibold, design: .monospaced))
@@ -347,6 +356,7 @@ struct StandingRouteEditor: View {
     private var routeName: String {
         switch draft.kind {
         case .open: return catalog.portName(draft.home) + " → any port"
+        case .empty: return catalog.portName(draft.home) + " · no ports yet"
         case .pair: return draft.ports.map(catalog.portName).joined(separator: " ⇄ ")
         case .circuit: return (draft.ports + [draft.home]).map(catalog.portName).joined(separator: " → ")
         }
@@ -355,6 +365,7 @@ struct StandingRouteEditor: View {
     private var kindLabel: String {
         switch draft.kind {
         case .open: "OPEN"
+        case .empty: "FIXED LINE"
         case .pair: "2 PORTS"
         case .circuit: "\(draft.ports.count)-PORT CIRCUIT"
         }
@@ -396,10 +407,10 @@ struct StandingRouteEditor: View {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                ManifestHome(draft: draft, line: line, catalog: catalog)
+                ManifestHome(draft: draft, catalog: catalog)
                 if draft.routing == .fixed {
                     ForEach(Array(draft.stops.enumerated()), id: \.element) { index, port in
-                        ManifestStop(draft: draft, port: port, number: index + 2, trips: line.trips, catalog: catalog,
+                        ManifestStop(draft: draft, port: port, number: index + 2, trips: draft.original.trips, catalog: catalog,
                                      lit: added == port, edit: edit)
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .leading)))
                     }
@@ -407,7 +418,7 @@ struct StandingRouteEditor: View {
                         Text("No ports after home yet. Choose one or more from the port grid.")
                             .orderHint().padding(.vertical, 8).padding(.leading, 42)
                     } else {
-                        ManifestWrap(draft: draft, trips: line.trips, catalog: catalog)
+                        ManifestWrap(draft: draft, trips: draft.original.trips, catalog: catalog)
                     }
                 } else {
                     Text("No fixed ports. Each next port is chosen after landing, from today's public work.")
@@ -439,11 +450,14 @@ struct StandingRouteEditor: View {
                  : draft.isFull ? "Six ports is the longest line. Remove a stop to choose another."
                  : "Choose a port to add it after the last stop, before the return home.")
                 .orderHint()
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 160), spacing: 8)], spacing: 8) {
+            // Every port is built at once, so each keeps its identifier
+            // below the fold of a narrow desk.
+            TileGrid(minimum: 104, spacing: 8) {
                 ForEach(catalog.orderPorts, id: \.self) { port in
                     PortTile(port: port, draft: draft, catalog: catalog) {
                         edit { _ = $0.add(port, in: catalog) }
                         added = port
+                        flash += 1
                     }
                 }
             }
@@ -476,7 +490,6 @@ private struct RouteNumber: View {
 
 private struct ManifestHome: View {
     let draft: StandingRouteDraft
-    let line: StandingOrders
     let catalog: GameCatalog
 
     var body: some View {
@@ -567,7 +580,7 @@ private struct ManifestStop: View {
         Button { edit(change) } label: {
             Image(systemName: symbol).font(.system(size: 13, weight: .bold)).frame(width: 26)
         }
-        .buttonStyle(StationKeyStyle(height: 36, expand: false))
+        .buttonStyle(StationKeyStyle(height: 40, expand: false))
         .disabled(!enabled)
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
@@ -682,6 +695,47 @@ private struct PortTile: View {
         if available { return "Add \(name) after the last stop, before the return home." }
         if draft.routing == .open { return "Choose Fixed line to add ports." }
         return "Six ports is the longest line. Remove a stop to add \(name)."
+    }
+}
+
+/// Equal tiles in as many columns of at least `minimum` as the width takes,
+/// each row as tall as its tallest tile. Not lazy: nine ports at most.
+private struct TileGrid: Layout {
+    let minimum: CGFloat
+    let spacing: CGFloat
+
+    private func columns(_ width: CGFloat) -> (count: Int, width: CGFloat) {
+        let count = max(1, Int((width + spacing) / (minimum + spacing)))
+        return (count, max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count)))
+    }
+
+    private func rows(_ subviews: Subviews, count: Int, width: CGFloat) -> [CGFloat] {
+        stride(from: 0, to: subviews.count, by: count).map { start in
+            subviews[start..<min(start + count, subviews.count)]
+                .map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? (minimum * 4 + spacing * 3)
+        let (count, tile) = columns(width)
+        let heights = rows(subviews, count: count, width: tile)
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(0, heights.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (count, tile) = columns(bounds.width)
+        let heights = rows(subviews, count: count, width: tile)
+        var y = bounds.minY
+        for (row, height) in heights.enumerated() {
+            for column in 0..<count {
+                let index = row * count + column
+                guard index < subviews.count else { break }
+                let x = bounds.minX + CGFloat(column) * (tile + spacing)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: tile, height: height))
+            }
+            y += height + spacing
+        }
     }
 }
 

@@ -83,7 +83,13 @@ struct StandingRouteEditorTests {
         #expect(homeOnly.applied(in: catalog) == nil && homeOnly.issue(in: catalog) != nil)
 
         let long = StandingRouteDraft(line: line(circuit: [mars, vesta, earth, venus, mercury, titan]), catalog: catalog)
-        #expect(long.stops == [mars, vesta, earth, venus, mercury] && long.repairs.count == 1)
+        #expect(long.stops == [mars, vesta, earth, venus, mercury] && long.repairs.count == 2, "\(long.repairs)")
+
+        // A one-port circuit opens as the two-port line it can only be, and says so.
+        let single = StandingRouteDraft(line: line(circuit: [mars]), catalog: catalog)
+        #expect(single.kind == .pair && single.repairs.count == 1 && single.changed(in: catalog))
+        let none = StandingRouteDraft(line: line(circuit: []), catalog: catalog)
+        #expect(none.kind == .empty && none.repairs.count == 1 && none.applied(in: catalog) == nil)
     }
 
     // MARK: Editing
@@ -93,7 +99,10 @@ struct StandingRouteEditorTests {
         var added = draft.add(mars, in: catalog)
         #expect(!added, "Open routing takes no ports")
         draft.choose(.fixed)
-        #expect(draft.issue(in: catalog) != nil && draft.applied(in: catalog) == nil, "A fixed line needs a port")
+        #expect(draft.kind == .empty && draft.issue(in: catalog) != nil && draft.applied(in: catalog) == nil, "A fixed line needs a port")
+        #expect(draft.finalPort(trips: 7) == nil && draft.landings(at: ceres, trips: 7) == nil)
+        let empty = StandingRouteText.ending(draft, line: line(), catalog: catalog)
+        #expect(empty.contains("Add a port") && !empty.contains("lap"), "\(empty)")
         added = draft.add(ceres, in: catalog)
         #expect(!added, "Home is never a stop")
         added = draft.add(mars, in: catalog)
@@ -121,7 +130,7 @@ struct StandingRouteEditorTests {
         done = draft.move(ceres, by: 1) || draft.remove(ceres)
         #expect(!done, "Home is locked")
         done = draft.move(vesta, by: 2)
-        #expect(!done, "One place at a time")
+        #expect(!done && !draft.canMove(mars, by: 2), "One place at a time")
         #expect(draft.stops == [mars, vesta, earth], "Refused edits change nothing")
         done = draft.move(earth, by: -1)
         #expect(done && draft.stops == [mars, earth, vesta])
@@ -276,6 +285,31 @@ struct StandingRouteEditorTests {
         return found
     }
 
+    /// Each named element's screen frame, as an assistive client reads it.
+    private func frames(_ host: NSView) -> [(String, CGRect)] {
+        elements(host).compactMap { id, element in
+            guard element.responds(to: NSSelectorFromString("accessibilityFrame")),
+                  let frame = (element.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue else { return nil }
+            return (id, frame)
+        }
+    }
+
+    /// Every route control lies within the window's width, and the two
+    /// action keys within its height: nothing is clipped at either side.
+    private func expectInside(_ host: NSView, _ window: NSWindow, _ label: String) {
+        let content = window.convertToScreen(host.convert(host.bounds, to: nil))
+        let named = frames(host).filter { $0.0.hasPrefix("standing.route.") && $0.0 != StandingRouteEditor.ID.editor }
+        #expect(named.count > 20, "\(label): \(named.count) frames")
+        for (id, frame) in named {
+            #expect(frame.width > 0 && frame.minX >= content.minX - 1 && frame.maxX <= content.maxX + 1,
+                    "\(id) at \(frame) leaves \(content) at \(label)")
+        }
+        for id in [StandingRouteEditor.ID.apply, StandingRouteEditor.ID.cancel] {
+            let frame = named.first { $0.0 == id }?.1 ?? .zero
+            #expect(content.insetBy(dx: -1, dy: -1).contains(frame) && frame.height >= 40, "\(id) at \(frame), \(label)")
+        }
+    }
+
     private func press(_ id: String, in host: NSView) throws {
         let element = try #require(elements(host).first { $0.0 == id }?.1, "No \(id)")
         let action = NSSelectorFromString("accessibilityPerformPress")
@@ -290,8 +324,9 @@ struct StandingRouteEditorTests {
     }
 
     /// Every port and action has its own identifier at the desk's largest
-    /// and smallest sizes, and nothing is wider than the desk.
-    @Test(arguments: [(CGSize(width: 1_075, height: 710), false), (CGSize(width: 600, height: 430), true)])
+    /// and smallest sizes, and the narrowest wide desk, inside the window.
+    @Test(arguments: [(CGSize(width: 1_075, height: 710), false), (CGSize(width: 710, height: 560), false),
+                      (CGSize(width: 600, height: 430), true)])
     func everyPortAndActionIsNamedOnce(_ size: CGSize, _ narrow: Bool) throws {
         let (window, host) = window(editor(line(circuit: [mars, vesta]), narrow: narrow, outcome: Outcome()), size: size)
         defer { window.close() }
@@ -305,18 +340,19 @@ struct StandingRouteEditorTests {
         for id in expected { #expect(ids.contains(id), "Missing \(id) at \(size)") }
         let named = ids.filter { $0.hasPrefix("standing.route.") }
         #expect(Set(named).count == named.count, "Duplicate identifiers: \(named)")
-        #expect(host.fittingSize.width <= size.width + 1)
+        expectInside(host, window, "\(size)")
     }
 
-    /// Large text takes the narrow desk; it still fits the window's width.
+    /// Orders takes the narrow desk at accessibility text sizes. The
+    /// longest circuit, its stacked title and every key stay inside it.
     @Test(arguments: [DynamicTypeSize.large, .accessibility2])
-    func largeTextFitsTheNarrowDesk(_ type: DynamicTypeSize) {
+    func theLongestCircuitFitsTheNarrowDesk(_ type: DynamicTypeSize) {
         let full = line(circuit: [mars, vesta, earth, venus, mercury])
         let view = editor(full, narrow: true, outcome: Outcome()).environment(\.dynamicTypeSize, type)
         let (window, host) = window(view, size: CGSize(width: 600, height: 430))
         defer { window.close() }
-        #expect(host.fittingSize.width <= 601)
         #expect(elements(host).contains { $0.0 == StandingRouteEditor.ID.remove(mercury) })
+        expectInside(host, window, "\(type)")
     }
 
     /// Edits stay inside the editor until Apply hands back one complete line.
