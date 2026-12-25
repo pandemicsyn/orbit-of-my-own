@@ -26,6 +26,30 @@ private final class Outcome {
     var cancelled = 0
 }
 
+/// Sizes a probe layout read from its child.
+@MainActor
+private final class Measured {
+    var sizes: [CGSize] = []
+}
+
+/// Asks its one child for its size under each proposal, as a parent may.
+private struct MeasureEach: Layout {
+    let proposals: [ProposedViewSize]
+    let measured: Measured
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        for each in proposals {
+            let size = subviews.first?.sizeThatFits(each) ?? .zero
+            MainActor.assumeIsolated { measured.sizes.append(size) }
+        }
+        return proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 /// The route editor's draft rules, its hand-back and the editor on screen
 /// at the Orders desk's widest and narrowest sizes.
 @MainActor @Suite(.serialized)
@@ -131,6 +155,10 @@ struct StandingRouteEditorTests {
         #expect(!done, "Home is locked")
         done = draft.move(vesta, by: 2)
         #expect(!done && !draft.canMove(mars, by: 2), "One place at a time")
+        for offset in [Int.min, Int.max, 0] {
+            done = draft.move(vesta, by: offset)
+            #expect(!done && !draft.canMove(vesta, by: offset), "Offset \(offset) is refused without trapping")
+        }
         #expect(draft.stops == [mars, vesta, earth], "Refused edits change nothing")
         done = draft.move(earth, by: -1)
         #expect(done && draft.stops == [mars, earth, vesta])
@@ -238,6 +266,61 @@ struct StandingRouteEditorTests {
         #expect(StandingRouteText.ending(draft, line: line(), catalog: catalog).contains("can end at any port"))
         #expect(StandingRouteText.landings([2, 5, 8, 11]) == "Flights 2 · 5 · 8 …" && StandingRouteText.landings([3]) == "Flight 3")
         #expect(StandingRouteText.landsHere([2]) == "Flight 2 lands here" && StandingRouteText.landsHere([1, 3]) == "Flights 1 · 3 land here")
+
+        // An out-of-range count is never enumerated past the engine's limit.
+        draft.choose(.fixed)
+        let many = draft.landings(at: mars, trips: Int.max) ?? []
+        #expect(many.count == (StandingOrders.tripLimit + 1) / 2 && many.last ?? 0 <= StandingOrders.tripLimit)
+        #expect(draft.landings(at: mars, trips: Int.min) == [] && draft.finalPort(trips: Int.min) == nil)
+
+        var once = line()
+        once.waitDays = 1
+        #expect(StandingRouteText.sooner(once) == "It ends sooner if a port has no qualifying work for 1 day or cash reaches the target.")
+        once.waitDays = 0
+        once.stopAtCash = nil
+        #expect(StandingRouteText.sooner(once) == "It ends sooner if a port has no qualifying work.")
+    }
+
+    // MARK: Port grid layout
+
+    /// Columns stay between one and the number of tiles for any width,
+    /// converted to an integer only once bounded.
+    @Test func theGridCountsColumnsForAnyWidth() {
+        let grid = TileGrid(minimum: 104, spacing: 8)
+        #expect(grid.columns(600, tiles: 9).count == 5 && grid.columns(0, tiles: 9).count == 1)
+        #expect(grid.columns(.greatestFiniteMagnitude, tiles: 9).count == 9)
+        #expect(grid.columns(.infinity, tiles: 9).count == 9 && grid.columns(.nan, tiles: 9).count == 1)
+        #expect(grid.columns(600, tiles: 0).count == 1)
+        for proposed in [nil, CGFloat.infinity, -.infinity, .nan] as [CGFloat?] {
+            #expect(grid.width(for: proposed) == grid.idealWidth)
+        }
+        #expect(grid.width(for: -5) == 0 && grid.width(for: 1e300) == 1e300)
+    }
+
+    /// The real grid of port tiles, measured by SwiftUI with every kind of
+    /// proposal, including an infinite one: always a finite size.
+    @Test func theGridMeasuresEveryProposal() {
+        let measured = Measured()
+        let proposals: [ProposedViewSize] = [.unspecified, .zero, .infinity, ProposedViewSize(width: .infinity, height: nil),
+                                             ProposedViewSize(width: 1e300, height: nil), ProposedViewSize(width: 600, height: 430)]
+        let layout = MeasureEach(proposals: proposals, measured: measured)
+        let probe = layout {
+            TileGrid(minimum: 104, spacing: 8) {
+                ForEach(catalog.orderPorts, id: \.self) { port in
+                    WorldBadge(port: port, catalog: catalog, size: 44).frame(maxWidth: .infinity, minHeight: 104)
+                }
+            }
+        }
+        let host = NSHostingView(rootView: probe.frame(width: 600, height: 430))
+        host.frame = CGRect(x: 0, y: 0, width: 600, height: 430)
+        host.layoutSubtreeIfNeeded()
+        #expect(measured.sizes.count >= proposals.count, "\(measured.sizes)")
+        for size in measured.sizes {
+            #expect(size.width.isFinite && size.height.isFinite && size.width >= 0 && size.height >= 0, "\(size)")
+        }
+        // Nine 104-point tiles: 5 across at 600, 9 across at a huge width.
+        #expect(measured.sizes.contains { $0.width == 600 && $0.height == 104 * 2 + 8 })
+        #expect(measured.sizes.contains { $0.width == 1e300 && $0.height == 104 })
     }
 
     // MARK: On screen

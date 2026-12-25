@@ -102,16 +102,17 @@ struct StandingRouteDraft: Equatable {
     /// Moves a stop one place earlier (-1) or later (+1). Home never moves.
     @discardableResult
     mutating func move(_ port: StationID, by offset: Int) -> Bool {
-        guard routing == .fixed, abs(offset) == 1, let index = stops.firstIndex(of: port) else { return false }
-        let target = index + offset
-        guard stops.indices.contains(target) else { return false }
+        guard let (index, target) = step(port, by: offset) else { return false }
         stops.swapAt(index, target)
         return true
     }
 
-    func canMove(_ port: StationID, by offset: Int) -> Bool {
-        guard routing == .fixed, abs(offset) == 1, let index = stops.firstIndex(of: port) else { return false }
-        return stops.indices.contains(index + offset)
+    func canMove(_ port: StationID, by offset: Int) -> Bool { step(port, by: offset) != nil }
+
+    /// A stop's index and the one a single step reaches, if both are stops.
+    private func step(_ port: StationID, by offset: Int) -> (Int, Int)? {
+        guard routing == .fixed, offset == 1 || offset == -1, let index = stops.firstIndex(of: port) else { return nil }
+        return stops.indices.contains(index + offset) ? (index, index + offset) : nil
     }
 
     /// The same ports flown the other way round from home.
@@ -160,13 +161,14 @@ struct StandingRouteDraft: Equatable {
         applied(in: catalog).map { $0 != original } ?? true
     }
 
-    /// The flights, from 1, that land at `port` within `trips`. Home is
-    /// landed by each flight that completes a lap. Nil for open routing.
+    /// The flights, from 1, that land at `port` within `trips`, counted no
+    /// further than the engine's trip limit. Home is landed by each flight
+    /// that completes a lap. Nil for open routing.
     func landings(at port: StationID, trips: Int) -> [Int]? {
         guard routing == .fixed, !stops.isEmpty, let position = ports.firstIndex(of: port) else { return nil }
         let count = ports.count
         let first = position == 0 ? count : position
-        return Array(stride(from: first, through: max(0, trips), by: count))
+        return Array(stride(from: first, through: min(max(0, trips), StandingOrders.tripLimit), by: count))
     }
 
     /// Where flight number `trips` lands. Nil for open routing.
@@ -179,6 +181,7 @@ struct StandingRouteDraft: Equatable {
 /// What the route means for the line's flights, in the captain's words.
 enum StandingRouteText {
     static func flights(_ count: Int) -> String { count == 1 ? "1 flight" : "\(count) flights" }
+    static func days(_ count: Int) -> String { count == 1 ? "1 day" : "\(count) days" }
 
     static func landings(_ flights: [Int]) -> String {
         guard !flights.isEmpty else { return "" }
@@ -209,7 +212,7 @@ enum StandingRouteText {
 
     /// The line can also end sooner. Said once, beside the preview.
     static func sooner(_ line: StandingOrders) -> String {
-        let wait = line.waitDays == 0 ? "a port has no qualifying work" : "a port has no qualifying work for \(line.waitDays) days"
+        let wait = line.waitDays == 0 ? "a port has no qualifying work" : "a port has no qualifying work for \(days(line.waitDays))"
         return "It ends sooner if \(wait)" + (line.stopAtCash != nil ? " or cash reaches the target." : ".")
     }
 }
@@ -700,31 +703,45 @@ private struct PortTile: View {
 
 /// Equal tiles in as many columns of at least `minimum` as the width takes,
 /// each row as tall as its tallest tile. Not lazy: nine ports at most.
-private struct TileGrid: Layout {
+struct TileGrid: Layout {
     let minimum: CGFloat
     let spacing: CGFloat
 
-    private func columns(_ width: CGFloat) -> (count: Int, width: CGFloat) {
-        let count = max(1, Int((width + spacing) / (minimum + spacing)))
+    /// Four tiles across, for a proposal without a usable width.
+    var idealWidth: CGFloat { minimum * 4 + spacing * 3 }
+
+    /// The width to lay out in: finite and not negative, whatever is proposed.
+    func width(for proposed: CGFloat?) -> CGFloat {
+        guard let proposed, proposed.isFinite else { return idealWidth }
+        return max(0, proposed)
+    }
+
+    /// At least one column and never more than there are tiles, worked out
+    /// before any conversion to an integer.
+    func columns(_ width: CGFloat, tiles: Int) -> (count: Int, width: CGFloat) {
+        let fit = ((width + spacing) / (minimum + spacing)).rounded(.down)
+        let count = Int(fit.isNaN ? 1 : min(max(fit, 1), CGFloat(max(1, tiles))))
         return (count, max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count)))
     }
 
     private func rows(_ subviews: Subviews, count: Int, width: CGFloat) -> [CGFloat] {
         stride(from: 0, to: subviews.count, by: count).map { start in
-            subviews[start..<min(start + count, subviews.count)]
-                .map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+            subviews[start..<min(start + count, subviews.count)].map {
+                let height = $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+                return height.isFinite ? max(0, height) : 0
+            }.max() ?? 0
         }
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? (minimum * 4 + spacing * 3)
-        let (count, tile) = columns(width)
+        let width = width(for: proposal.width)
+        let (count, tile) = columns(width, tiles: subviews.count)
         let heights = rows(subviews, count: count, width: tile)
         return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(0, heights.count - 1)))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let (count, tile) = columns(bounds.width)
+        let (count, tile) = columns(width(for: bounds.width), tiles: subviews.count)
         let heights = rows(subviews, count: count, width: tile)
         var y = bounds.minY
         for (row, height) in heights.enumerated() {
