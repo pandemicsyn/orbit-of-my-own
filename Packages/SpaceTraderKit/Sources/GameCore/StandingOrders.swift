@@ -50,6 +50,9 @@ public struct StandingOrders: Codable, Equatable, Sendable {
     public var minimumNet: Int
     public var waitDays: Int
     public var service: Bool
+    /// With `.mixed` work only: also fly an ordinary job and public parties
+    /// bound for the same port on one departure. Off by default.
+    @OrderPermission public var combinesLoads = false
     /// A snapshot of the authorized credit threshold. Later changes to the
     /// captain's target or the price list cannot rewrite a running mandate.
     public var stopAtCash: Int?
@@ -57,7 +60,7 @@ public struct StandingOrders: Codable, Equatable, Sendable {
     public init(home: StationID, otherPort: StationID? = nil, circuitStops: [StationID]? = nil, work: Work = .freight,
                 priority: TradePriority = .balanced, pace: Pace = .overnight, trips: Int = 12,
                 maximumSpend: Int, cashReserve: Int, fuelReserve: Int = 0, minimumNet: Int = 1,
-                waitDays: Int = 30, service: Bool = false) {
+                waitDays: Int = 30, service: Bool = false, combinesLoads: Bool = false) {
         self.home = home
         self.otherPort = otherPort
         self.circuitStops = circuitStops
@@ -71,6 +74,26 @@ public struct StandingOrders: Codable, Equatable, Sendable {
         self.minimumNet = minimumNet
         self.waitDays = waitDays
         self.service = service
+        self.combinesLoads = combinesLoads
+    }
+
+    /// Whether a departure is work these terms approve: one kind of work,
+    /// or, on a mixed line that combines loads, one ordinary job and public
+    /// parties bound for the same port with nothing else aboard. Any job
+    /// must be ordinary, as `LoadScope` offers them.
+    func accepts(_ manifest: FlightManifest, in catalog: GameCatalog) -> Bool {
+        if let job = manifest.contract, !LoadScope.ordinary(job, catalog: catalog) { return false }
+        return work.accepts(manifest) || (combinesLoads && work == .mixed && Self.combined(manifest))
+    }
+
+    /// No commission, story event, charter guest, through freight, spot
+    /// goods or sale: only the job's own cargo beside the parties.
+    static func combined(_ manifest: FlightManifest) -> Bool {
+        guard !manifest.sponsored, let offer = manifest.contract, let party = manifest.passengers else { return false }
+        return offer.commission == nil && offer.eventID == nil && offer.lane.passenger == nil &&
+            party.booking.origin == offer.origin && party.booking.destination == offer.destination &&
+            manifest.quantity == offer.quantity && manifest.cargo.allSatisfy { $0.commodity == offer.commodity } &&
+            manifest.forecastSales.allSatisfy { $0.kind == .contract }
     }
 
     /// Every port of a fixed line in flying order, `home` first: both ports
@@ -145,6 +168,9 @@ public struct StandingOrders: Codable, Equatable, Sendable {
               maximumSpend > 0, minimumNet > 0, cashReserve >= 0, fuelReserve >= 0,
               stopAtCash.map({ $0 > 0 }) ?? true, priority != .spot else {
             throw CommandRejection(.invalidQuantity, "Check trip count, wait, spending cap, minimum profit and reserves.")
+        }
+        guard !combinesLoads || work == .mixed else {
+            throw CommandRejection(.invalidState, "Combined freight and passengers need mixed work.")
         }
     }
 }
@@ -233,7 +259,7 @@ extension OrderRun {
                   flight.departedAt >= issued, flight.departedAt <= state.currentTime,
                   state.currentTime < flight.arrivesAt, flight.arrivesAt <= end,
                   line.destinations(from: origin)?.contains(flight.destination) ?? true,
-                  flight.projectedArrivalFuel >= line.fuelReserve, line.work.accepts(flight.manifest),
+                  flight.projectedArrivalFuel >= line.fuelReserve, line.accepts(flight.manifest, in: catalog),
                   Int128(flight.manifest.forecastNet) >= Int128(line.minimumNet) + Int128(state.orders.standing?.currentService ?? 0),
                   flight.manifest.forecastQuantity == flight.manifest.quantity else { throw issue }
         case .ready, .seekingLoad:
@@ -249,5 +275,39 @@ extension OrderRun {
         case .holdingDeparture, .holdingSale, .review:
             throw issue
         }
+    }
+}
+
+/// An opt-in permission on approved terms. It reads as off when its key is
+/// absent or false and is saved only while on, so terms written before it
+/// existed, or with it off, keep their exact save format. Any other value
+/// fails to decode.
+@propertyWrapper
+struct OrderPermission: Codable, Equatable, Sendable {
+    var wrappedValue: Bool
+
+    init(wrappedValue: Bool) { self.wrappedValue = wrappedValue }
+
+    init(from decoder: Decoder) throws {
+        wrappedValue = try decoder.singleValueContainer().decode(Bool.self)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(wrappedValue)
+    }
+}
+
+// Synthesized coding picks these over the generic members wherever the
+// wrapper is used, as for `OptionalSnapshot`.
+extension KeyedDecodingContainer {
+    func decode(_: OrderPermission.Type, forKey key: Key) throws -> OrderPermission {
+        OrderPermission(wrappedValue: try decodeIfPresent(Bool.self, forKey: key) ?? false)
+    }
+}
+
+extension KeyedEncodingContainer {
+    mutating func encode(_ permission: OrderPermission, forKey key: Key) throws {
+        if permission.wrappedValue { try encode(true, forKey: key) }
     }
 }

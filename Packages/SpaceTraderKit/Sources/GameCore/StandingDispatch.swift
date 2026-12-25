@@ -209,7 +209,7 @@ extension CoreLoopCommandHandler {
             }
             let cost = state.player.credits - trial.player.credits
             guard cost == quote.spent, cost <= terms.maximumSpend, trial.player.credits >= terms.cashReserve,
-                  repair == quote.serviceCost, terms.work.accepts(flown.manifest),
+                  repair == quote.serviceCost, terms.accepts(flown.manifest, in: catalog),
                   flown.manifest.forecastNet == quote.plan.forecast.net, quote.net >= terms.minimumNet else {
                 throw CommandRejection(.staleQuote, "The departure no longer meets your spending or profit limits.")
             }
@@ -243,9 +243,14 @@ extension CoreLoopCommandHandler {
         }
         try trial.orders.transitionActive { try $0.depart(on: flight.id) }
         let destination = catalog.stations[flight.destination]?.displayName ?? flight.destination.rawValue
-        let cargo = candidate.plan.purchases.map {
+        var cargo = candidate.plan.purchases.map {
             "\($0.quantity) × " + (catalog.commodities[$0.commodity]?.displayName ?? "cargo")
-        }.first ?? "\(flight.manifest.passengerCount) passengers"
+        }.first ?? Self.travelers(flight.manifest.passengerCount)
+        if let job = flight.manifest.contract, let party = flight.manifest.passengers {
+            // A combined departure names the job's goods and the parties.
+            let goods = catalog.commodities[job.commodity]?.displayName ?? "cargo"
+            cargo = "\(job.quantity) × \(goods) and \(Self.travelers(party.booking.seats))"
+        }
         let repaired = service > 0 ? " Service \(service) cr." : ""
         trial.checkWatches(catalog: catalog)
         trial.orders.record(.departed, at: state.currentTime,
@@ -254,6 +259,10 @@ extension CoreLoopCommandHandler {
                             flight: .departed(flight.id, destination: flight.destination, forecastNet: candidate.net))
         trial.orders.standing?.noteDeparture(at: state.currentTime)
         state = trial
+    }
+
+    private static func travelers(_ count: Int) -> String {
+        count == 1 ? "1 passenger" : "\(count) passengers"
     }
 
     private func settleStanding(_ run: OrderRun, terms: StandingOrders, receipt: VoyageReceipt,
