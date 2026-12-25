@@ -10,6 +10,9 @@ struct OrderNumber: View {
     var step = 1
     let key: String
     let set: (Int) -> Void
+    /// Called once the captain settles on a value: a stepper key, Return or
+    /// leaving the field, never each keystroke, so "12" passes "1" quietly.
+    var settle: ((Int) -> Void)? = nil
     @FocusState private var focused: Bool
     @State private var entry = OrderNumberEntry()
 
@@ -84,7 +87,9 @@ struct OrderNumber: View {
 
     private func commit() {
         let open = entry.editing
-        apply(entry.commit(value: value, bounds: bounds))
+        let signed = entry.commit(value: value, bounds: bounds)
+        apply(signed)
+        if open { settle?(signed ?? value) }
         guard open, let cue = entry.cue else { return }
         // High priority, so VoiceOver reading the next field doesn't cut it off.
         var message = AttributedString(cue)
@@ -96,7 +101,9 @@ struct OrderNumber: View {
     /// and no end of editing can report stale text after the step.
     private func change(by delta: Int) {
         entry.close()
-        set(OrderNumberEntry.stepped(value, by: delta, bounds: bounds))
+        let stepped = OrderNumberEntry.stepped(value, by: delta, bounds: bounds)
+        set(stepped)
+        settle?(stepped)
     }
 }
 

@@ -210,7 +210,6 @@ enum StandingRouteText {
         return [counted, lap, end].joined(separator: " ")
     }
 
-    /// The line can also end sooner. Said once, beside the preview.
     /// What each departure needs on this route. A fixed route with an
     /// empty-leg allowance may fly one hop empty instead.
     static func work(_ line: StandingOrders, fixed: Bool) -> String {
@@ -220,6 +219,7 @@ enum StandingRouteText {
         return "Each departure needs a load that clears your limits at that port's live quote, or, within the \(budget.credits) allowance, one empty hop to the next port when a paying load is in sight there."
     }
 
+    /// The line can also end sooner. Said once, beside the preview.
     static func sooner(_ line: StandingOrders) -> String {
         let wait = line.waitDays == 0 ? "a port has no qualifying work" : "a port has no qualifying work for \(days(line.waitDays))"
         return "It ends sooner if \(wait)" + (line.stopAtCash != nil ? " or cash reaches the target." : ".")
@@ -840,7 +840,7 @@ private struct RoutePreview: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier(StandingRouteEditor.ID.emptyHopRemoved)
             }
-            Text(StandingRouteText.work(line, fixed: draft.routing == .fixed) + " "
+            Text(StandingRouteText.work(line, fixed: draft.routing == .fixed && draft.kind != .empty) + " "
                  + StandingRouteText.sooner(line) + " Applying changes only this draft; nothing departs until you start the orders.")
                 .orderHint()
                 .accessibilityIdentifier(StandingRouteEditor.ID.work)

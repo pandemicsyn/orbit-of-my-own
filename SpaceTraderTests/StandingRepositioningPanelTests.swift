@@ -237,20 +237,36 @@ struct StandingRepositioningPanelTests {
     /// The running line's next steps never promise a load, an empty hop
     /// or the best-paying port.
     @Test func theRunningLineSaysWhatMayFollowALanding() throws {
-        let catalog = try ready().catalog
+        let store = try ready()
+        let catalog = store.catalog
         let line = opensEmpty()
-        #expect(StandingStatusText.afterLanding(line, at: mars, flight: 1, flyingEmpty: false, catalog: catalog)
-                .hasPrefix("Then Mars → Vesta with a load that fits your limits, or empty within the allowance"))
-        // After an empty hop, never another; nor when no paying flight would follow.
+        func after(_ line: StandingOrders, flight: Int, flyingEmpty: Bool = false, left: Int? = 2_000) -> String {
+            StandingStatusText.afterLanding(line, at: mars, flight: flight, flyingEmpty: flyingEmpty, allowanceLeft: left,
+                                            catalog: catalog)
+        }
+        #expect(after(line, flight: 1).hasPrefix("Then Mars → Vesta with a load that fits your limits, or empty within the allowance"))
+        // After an empty hop, never another; nor when no paying flight
+        // would follow, nor with nothing left to spend.
         let plain = "Then Mars → Vesta, if a load fits your limits."
-        #expect(StandingStatusText.afterLanding(line, at: mars, flight: 1, flyingEmpty: true, catalog: catalog) == plain)
-        #expect(StandingStatusText.afterLanding(line, at: mars, flight: 5, flyingEmpty: false, catalog: catalog) == plain)
-        #expect(StandingStatusText.afterLanding(opensEmpty(budget: nil), at: mars, flight: 1, flyingEmpty: false,
-                                                catalog: catalog) == plain)
+        #expect(after(line, flight: 1, flyingEmpty: true) == plain)
+        #expect(after(line, flight: 5) == plain)
+        #expect(after(line, flight: 1, left: 0) == plain)
+        #expect(after(opensEmpty(budget: nil), flight: 1, left: nil) == plain)
         let open = StandingOrders(home: ceres, trips: 6, maximumSpend: 500, cashReserve: 0)
-        let next = StandingStatusText.afterLanding(open, at: mars, flight: 1, flyingEmpty: false, catalog: catalog)
+        let next = after(open, flight: 1, left: nil)
         #expect(next == "Then from Mars, the next port is chosen by your priority and limits." && !next.contains("best"))
         #expect(!StandingStatusText.openNext.contains("best"))
+
+        // A line waiting at its berth: with allowance left, the wait may
+        // also end on an empty hop; without one, only a load ends it.
+        let ship = try #require(store.state.player.activeShip)
+        try #require(store.send(.schedule(.standing(opensEmpty(budget: 100)), ship: ship)).wasAccepted)
+        let waiting = try #require(store.state.orders.standing)
+        #expect(store.state.activeJourney == nil && waiting.repositioning == nil, "Too little allowance: it waits")
+        #expect(StandingStatusText.waiting(waiting, at: ceres, landed: 0, catalog: catalog)
+                .hasSuffix("or until a paying load is in sight at Mars for an empty hop within the allowance."))
+        #expect(StandingStatusText.waiting(waiting, at: ceres, landed: 5, catalog: catalog)
+                == "No departure fits your limits yet. Nothing is bought, signed or boarded until one does.")
     }
 
     /// After a paid first flight with no onward load, three flights or
@@ -381,6 +397,8 @@ struct StandingRepositioningPanelTests {
         let arrival = try #require(store.state.orders.entries.last { $0.emptyLeg != nil && $0.kind == .arrived }?.emptyLeg)
         #expect(arrival == mark, "The arrival repeats the departure's figures")
         #expect(identifiers(EmptyHopLogMark(mark: arrival)) == ["orders.log.emptyHop"])
+        // The landing names what is left, not the charge a second time.
+        #expect(EmptyHopText.landed(arrival) == "\((2_000 - quote.charge).credits) left · charged at departure")
     }
 
     @Test func aHopCancelledInFlightStaysCharged() throws {
@@ -560,6 +578,35 @@ private struct PanelWindow {
             nodes().first { Self.read($0, "accessibilityLabel") as? String == text }
                 .flatMap { (Self.read($0, "accessibilityFrame") as? NSValue)?.rectValue }
         })
+        try click(at: frame)
+    }
+
+    /// A real click in the middle of the element with this identifier.
+    func click(_ id: String) throws {
+        try click(at: try #require(frame(id), "No \(id) in \(identifiers())"))
+    }
+
+    /// The field's text as an assistive client reads it.
+    func text(_ id: String) -> String? {
+        withAccessibility { element(id).flatMap { Self.read($0, "accessibilityValue") as? String } }
+    }
+
+    /// Keys typed into whatever has focus, each its own press.
+    func type(_ keys: [(String, UInt16)]) {
+        for (characters, code) in keys {
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                                                   timestamp: ProcessInfo.processInfo.systemUptime,
+                                                   windowNumber: window.windowNumber, context: nil, characters: characters,
+                                                   charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+                else { continue }
+                window.sendEvent(event)
+            }
+            settle()
+        }
+    }
+
+    private func click(at frame: CGRect) throws {
         let point = window.convertPoint(fromScreen: CGPoint(x: frame.midX, y: frame.midY))
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
@@ -689,7 +736,37 @@ struct StandingRepositioningDeskTests {
         try desk.press("standing.trips.plus")
         #expect(await desk.wait { desk.has("standing.bar.wait") }, "\(desk.identifiers())")
         #expect(!desk.has(ID.budget) && !desk.has("standing.bar.empty"), "Two flights again: still off")
+        // Switched on again on purpose, at the amount it shows: the "now
+        // off" note no longer holds and goes.
+        try desk.press(ID.toggle)
+        #expect(await desk.wait { desk.has(ID.budget) && !desk.has("standing.notes") }, "\(desk.identifiers())")
+        #expect(desk.label("standing.authorizes")?.contains("up to 3,000 cr in all") == true)
         #expect(store.state.orders.active == nil, "Nothing was approved")
+    }
+
+    /// Typing "12" flights passes through "1" without clearing the
+    /// allowance; settling on one flight clears it with the note.
+    @Test func typingAFlightCountClearsOnlyWhatItSettlesOn() async throws {
+        let store = try ready()
+        let desk = try await desk(store, loading: circuit(budget: 2_000), size: CGSize(width: 1_075, height: 710))
+        defer { desk.close() }
+        typealias ID = EmptyHopAllowanceControl.ID
+        #expect(await desk.wait { desk.has("standing.bar.empty") }, "\(desk.identifiers())")
+        try desk.click("standing.trips")
+        (desk.window.firstResponder as? NSTextView)?.selectAll(nil)
+        desk.type([("1", 18), ("2", 19)])
+        #expect(desk.text("standing.trips") == "12")
+        desk.type([("\r", 36)])
+        #expect(await desk.wait { desk.has("standing.bar.empty") }, "\(desk.identifiers())")
+        #expect(desk.has(ID.budget) && !desk.has("standing.notes"), "\(desk.identifiers())")
+        #expect(desk.label("standing.authorizes")?.contains("up to 2,000 cr in all") == true)
+
+        try desk.click("standing.trips")
+        (desk.window.firstResponder as? NSTextView)?.selectAll(nil)
+        desk.type([("1", 18), ("\r", 36)])
+        #expect(await desk.wait { desk.has("standing.notes") }, "\(desk.identifiers())")
+        #expect(desk.label("standing.notes")?.contains("Fly empty to reposition (2,000 cr) is now off.") == true)
+        #expect(!desk.has(ID.budget) && store.state.orders.active == nil)
     }
 
     /// An allowance too small for the hop: the line waits, and the desk

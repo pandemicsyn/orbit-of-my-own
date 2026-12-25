@@ -293,6 +293,11 @@ struct StandingTradeDesk: View {
         // An amount as well as a switch; it says itself why a route or
         // flight count rules it out.
         EmptyHopAllowanceControl(line: $line)
+            .onChange(of: line.repositionBudget != nil) { _, on in
+                // Switched back on: its "now off" note no longer holds.
+                guard on else { return }
+                withAnimation(motion) { notes.removeAll { $0.hasPrefix(StandingPermission.repositions.title) } }
+            }
     }
 
     /// A switch that can't start on where the hull rules it out. Terms that
@@ -368,7 +373,8 @@ struct StandingTradeDesk: View {
 
     @ViewBuilder private var fields: some View {
         OrderNumber(title: "Flights", detail: "Each landing counts", value: line.trips,
-                    bounds: 1...StandingOrders.tripLimit, key: "standing.trips") { setTrips($0) }
+                    bounds: 1...StandingOrders.tripLimit, key: "standing.trips",
+                    set: { line.trips = $0 }, settle: setTrips)
         OrderNumber(title: "Spend up to", detail: "Load, fuel and service · cr", value: line.maximumSpend,
                     bounds: 1...999_999, step: 100, key: "standing.spend") { line.maximumSpend = $0 }
         OrderNumber(title: "Keep cash", detail: "Never spend this · cr", value: line.cashReserve,
@@ -505,7 +511,7 @@ struct StandingTradeDesk: View {
                     if !granted.isEmpty {
                         Label("Authorizes · " + granted.joined(separator: " · "), systemImage: "checkmark.seal")
                             .font(.system(size: 12, weight: .semibold)).foregroundStyle(PortPalette.instrumentBlue)
-                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(narrow ? 3 : 2).fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("standing.authorizes")
                     }
                 }
@@ -593,7 +599,7 @@ struct StandingTradeDesk: View {
         }
         if let blocked = cautions.first ?? result.approval { return blocked }
         if result.quote == nil, let empty = result.empty {
-            return "Approve, and fly empty to \(catalog.portName(empty.destination)) now. \(empty.charge.credits) of the allowance is charged at departure and never refunded. The next load is an estimate; nothing onward is booked."
+            return "Approve, and fly empty to \(catalog.portName(empty.destination)). \(empty.charge.credits) of the allowance is charged at departure and never refunded. The next load is an estimate; nothing onward is booked."
         }
         guard result.quote != nil || result.canWait else {
             return "No qualifying departure. Check the forecast and adjust the limits."
@@ -607,8 +613,9 @@ struct StandingTradeDesk: View {
         change { $0.work = choice }
     }
 
-    /// Fewer than two flights can't carry an empty-leg allowance: it is
-    /// switched off, with a note, and never comes back by itself.
+    /// Fewer than two flights can't carry an empty-leg allowance: once the
+    /// captain settles on such a count, it is switched off, with a note,
+    /// and never comes back by itself. Digits on the way to "12" don't.
     private func setTrips(_ trips: Int) {
         change { $0.trips = trips }
     }

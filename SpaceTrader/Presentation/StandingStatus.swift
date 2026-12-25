@@ -136,8 +136,8 @@ struct StandingStatus: View {
                     StandingMissCard(title: "Why it waits", brief: StandingMissBrief(miss, line: line, end: nil, catalog: catalog),
                                      embedded: true)
                 } else {
-                    Text("No departure fits your limits yet. Nothing is bought, signed or boarded until one does.")
-                        .orderHint()
+                    Text(StandingStatusText.waiting(debrief.report, at: port, landed: landed, catalog: catalog))
+                        .orderHint().accessibilityIdentifier("standing.status.waiting")
                 }
                 nextLeg(from: port)
             }
@@ -168,7 +168,7 @@ struct StandingStatus: View {
     private func afterLanding(_ destination: StationID, flight: Int) -> String {
         let empty = debrief.report.repositioning?.last.map { $0.flight == flight && !$0.landed } ?? false
         return StandingStatusText.afterLanding(debrief.line, at: destination, flight: flight, flyingEmpty: empty,
-                                               catalog: catalog)
+                                               allowanceLeft: debrief.report.repositionAllowanceLeft, catalog: catalog)
     }
 }
 
@@ -179,9 +179,28 @@ enum StandingStatusText {
     /// the best-paying one.
     static let openNext = "Chooses each next port using your priority and limits."
 
+    /// Whether, after `landed` flights, the next departure may be an empty
+    /// hop: a fixed route, allowance left, no empty hop just flown, and a
+    /// paying flight still approved after it. "May", never "will".
+    static func mayFlyEmpty(_ line: StandingOrders, landed: Int, afterEmpty: Bool, allowanceLeft: Int?) -> Bool {
+        line.repositionBudget != nil && line.routePorts != nil && (allowanceLeft ?? 0) > 0 && !afterEmpty
+            && line.trips - landed >= 2
+    }
+
+    /// The waiting line with no miss to explain: what may still open it.
+    static func waiting(_ report: StandingReport, at port: StationID?, landed: Int, catalog: GameCatalog) -> String {
+        let plain = "No departure fits your limits yet. Nothing is bought, signed or boarded until one does."
+        let afterEmpty = report.repositioning?.last?.flight == landed
+        guard let port, let next = report.terms.nextPort(from: port),
+              mayFlyEmpty(report.terms, landed: landed, afterEmpty: afterEmpty, allowanceLeft: report.repositionAllowanceLeft)
+        else { return plain }
+        return "No departure fits your limits yet. Nothing is bought, signed or boarded until one does, "
+            + "or until a paying load is in sight at \(catalog.portName(next)) for an empty hop within the allowance."
+    }
+
     /// What follows landing flight `flight` at `destination`.
     static func afterLanding(_ line: StandingOrders, at destination: StationID, flight: Int, flyingEmpty: Bool,
-                             catalog: GameCatalog) -> String {
+                             allowanceLeft: Int?, catalog: GameCatalog) -> String {
         let port = catalog.portName(destination)
         guard flight < line.trips else { return "The last approved flight: the line ends at \(port)." }
         let pause = line.stopAtCash.map { " Pauses there if cash reaches \($0.credits)." } ?? ""
@@ -190,7 +209,7 @@ enum StandingStatusText {
         }
         let leg = "\(port) → \(catalog.portName(next))"
         // Never two empty hops in a row, and one needs a paying flight after it.
-        if line.repositionBudget != nil, !flyingEmpty, line.trips - flight >= 2 {
+        if mayFlyEmpty(line, landed: flight, afterEmpty: flyingEmpty, allowanceLeft: allowanceLeft) {
             return "Then \(leg) with a load that fits your limits, or empty within the allowance if a paying load is in sight beyond.\(pause)"
         }
         return "Then \(leg), if a load fits your limits.\(pause)"

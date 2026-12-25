@@ -23,7 +23,7 @@ enum StandingLookaheadText {
     }
     /// The tradeoff in the captain's terms, never a promise.
     static let help = "Off by default. Picks a departure for the work it may leave at the next port, not just its own pay. "
-        + "That pair can take longer: more profit in all, but less per day. The next load is only an estimate from "
+        + "That pair can take longer, so it may earn more in all but less per day. The next load is only an estimate from "
         + "public information. Only the first job is booked; the line checks again when it lands."
     static let estimate = "Estimate · rechecked on landing"
 }

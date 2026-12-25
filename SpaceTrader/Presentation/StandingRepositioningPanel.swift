@@ -36,6 +36,11 @@ enum EmptyHopText {
     static let rule = "Only when nothing pays, only to the next port, and only with a paying load in sight there. Never two in a row."
     static let off = "Off. With nothing paying, the line waits or stops."
     static let charge = "Charged at departure: the larger of cash paid and the hop’s full cost. Never refunded."
+    /// A landed hop's log mark: what is left, the charge already taken.
+    static func landed(_ mark: EmptyLegEntry) -> String {
+        "\(mark.allowanceLeft.credits) left · charged at departure"
+    }
+
     /// The money rule in a few words, beside the amount.
     static let money = "Each hop is charged at departure and never refunded."
 
@@ -511,7 +516,8 @@ struct EmptyHopStatus: View {
 }
 
 /// The allowance an empty hop's landing leaves, on its log entry. The
-/// departure's own entry already names the charge and what is left.
+/// departure's own entry already names the charge, so the landing says
+/// only what is left, and that nothing more was charged.
 struct EmptyHopLogMark: View {
     let mark: EmptyLegEntry
     var key = "orders.log.emptyHop"
@@ -526,7 +532,7 @@ struct EmptyHopLogMark: View {
         .background(PortPalette.brass.opacity(0.08), in: ClippedPlate(cut: 4))
         .overlay { ClippedPlate(cut: 4).stroke(PortPalette.brass.opacity(contrast == .increased ? 0.9 : 0.35)) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(EmptyHopText.title): charged \(mark.charged.credits), \(mark.allowanceLeft.credits) left")
+        .accessibilityLabel("\(EmptyHopText.title): \(EmptyHopText.landed(mark))")
         .accessibilityIdentifier(key)
         .consoleHelp(EmptyHopText.charge)
     }
@@ -534,7 +540,7 @@ struct EmptyHopLogMark: View {
     @ViewBuilder private var parts: some View {
         Label(EmptyHopText.title, systemImage: "circle.dashed")
             .font(.system(size: 12, weight: .bold)).foregroundStyle(PortPalette.brass).lineLimit(1).fixedSize()
-        Text("charged \(mark.charged.credits) · \(mark.allowanceLeft.credits) left")
+        Text(EmptyHopText.landed(mark))
             .font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(PortPalette.ink)
             .fixedSize(horizontal: false, vertical: true)
     }
