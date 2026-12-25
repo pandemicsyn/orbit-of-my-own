@@ -94,18 +94,20 @@ struct StandingRepositioningPanelTests {
         var line = StandingOrders(home: ceres, otherPort: vesta, trips: 4, maximumSpend: 1_200, cashReserve: 100)
         #expect(line.repositionBudget == nil && EmptyHopText.permission(line) == nil, "Off unless switched on")
         #expect(EmptyHopText.unavailable(line) == nil)
-        var remembered = EmptyHopAllowance.suggested(line)
-        #expect(remembered == 1_200, "Offers one departure's cap")
+        var remembered: Int?
+        #expect(EmptyHopAllowance.suggested(line) == 1_200, "Offers one departure's cap")
 
         // Typing while off changes nothing.
         EmptyHopAllowance.set(900, line: &line, remembered: &remembered)
-        #expect(line.repositionBudget == nil && remembered == 1_200)
+        #expect(line.repositionBudget == nil && remembered == nil)
 
+        // The cap as it is when switched on, not as it was.
+        line.maximumSpend = 1_500
         EmptyHopAllowance.switchOn(true, line: &line, remembered: &remembered)
-        #expect(line.repositionBudget == 1_200)
+        #expect(line.repositionBudget == 1_500)
         EmptyHopAllowance.set(2_500, line: &line, remembered: &remembered)
         #expect(line.repositionBudget == 2_500)
-        EmptyHopText.permission(line).map { #expect($0.contains("2,500")) }
+        #expect(try #require(EmptyHopText.permission(line)) == "Fly empty to the next port · up to 2,500 cr in all")
         EmptyHopAllowance.switchOn(false, line: &line, remembered: &remembered)
         #expect(line.repositionBudget == nil && remembered == 2_500)
         EmptyHopAllowance.switchOn(true, line: &line, remembered: &remembered)
@@ -116,13 +118,18 @@ struct StandingRepositioningPanelTests {
         #expect(line.repositionBudget == 1)
         EmptyHopAllowance.set(5_000_000, line: &line, remembered: &remembered)
         #expect(line.repositionBudget == EmptyHopAllowance.bounds.upperBound)
+        // A larger amount from elsewhere stays until lowered.
+        line.repositionBudget = 1_500_000
+        #expect(EmptyHopAllowance.bounds(holding: 1_500_000) == 1...1_500_000)
+        EmptyHopAllowance.set(1_400_000, line: &line, remembered: &remembered)
+        #expect(line.repositionBudget == 1_400_000)
         EmptyHopAllowance.set(700, line: &line, remembered: &remembered)
         EmptyHopAllowance.switchOn(true, line: &line, remembered: &remembered)
         #expect(line.repositionBudget == 700)
     }
 
     @Test func onlyAFixedLineOfTwoOrMoreFlightsMaySetIt() throws {
-        var remembered = 500
+        var remembered: Int? = 500
         var open = StandingOrders(home: ceres, trips: 6, maximumSpend: 500, cashReserve: 0)
         #expect(EmptyHopText.unavailable(open) == "Needs a fixed line or circuit.")
         EmptyHopAllowance.switchOn(true, line: &open, remembered: &remembered)
@@ -174,7 +181,8 @@ struct StandingRepositioningPanelTests {
         // Freight-only work: a later passenger shift can't touch the evidence.
         #expect(EmptyHopText.caveats(figures.uncertainty, work: .freight) == [.forecastOnly])
         #expect(EmptyHopText.caveats([.forecastOnly, .passengersUnpublished], work: .mixed).count == 2)
-        #expect(!figures.breakdown.contains("fees") || figures.fees > 0, "No zero fees")
+        #expect(figures.fees == 0 && figures.service == 0 && figures.fuelPumped == 0)
+        #expect(figures.breakdown == "Fuel \(quote.fuelBurned.credits) · all from the tank", "No zero fees or service")
 
         let ids = identifiers(EmptyHopFirstFlight(first: .empty(quote), line: terms, catalog: store.catalog))
         for id in ["standing.emptyHop.preview", "standing.emptyHop.preview.route", "standing.emptyHop.preview.cash",
@@ -197,7 +205,8 @@ struct StandingRepositioningPanelTests {
         #expect(note.cause == declined.message && note.fix == "Raise the allowance.")
         let ids = identifiers(EmptyHopFirstFlight(first: .none(.belowFloor(bestNet: 0, floor: 1), declined: declined),
                                                   line: opensEmpty(budget: 1), catalog: store.catalog))
-        #expect(ids.contains("standing.emptyHop.declined"))
+        #expect(ids.contains("standing.emptyHop.declined") && ids.contains("standing.emptyHop.declined.cause")
+                    && ids.contains("standing.emptyHop.declined.fix"))
 
         // With no allowance there is nothing to explain.
         guard case .none(_, nil) = try first(opensEmpty(budget: nil), store) else {
@@ -227,10 +236,50 @@ struct StandingRepositioningPanelTests {
         let ids = identifiers(EmptyHopStatus(report: report, catalog: store.catalog))
         #expect(ids.contains("standing.emptyHop.status.allowance") && ids.contains("standing.emptyHop.status.last"))
 
+        let leg = try #require(record.last)
+        #expect(EmptyHopText.lastHop(leg, ended: false).title == "Flying empty")
+
         let entry = try #require(store.state.orders.entries.last { $0.emptyLeg != nil })
         let mark = try #require(entry.emptyLeg)
+        #expect(entry.kind == .departed)
         #expect(mark.charged == quote.charge && mark.allowanceLeft == 2_000 - quote.charge && mark.cost == quote.cost)
-        #expect(identifiers(EmptyHopLogMark(mark: mark, landed: entry.kind == .arrived)) == ["orders.log.emptyHop"])
+        #expect(identifiers(EmptyHopLogMark(mark: mark, landed: false)) == ["orders.log.emptyHop"])
+
+        // Landed: the same charge, marked on the arrival as well.
+        let flight = try #require(store.state.activeJourney)
+        try #require(store.send(.advanceTime(to: flight.arrivesAt)).wasAccepted)
+        let after = try #require(store.state.orders.standing)
+        let landed = try #require(after.repositioning?.last)
+        #expect(landed.landed && landed.charged == quote.charge && after.repositionAllowanceLeft == 2_000 - quote.charge)
+        #expect(EmptyHopText.lastHop(landed, ended: false) == (title: "Last empty hop", detail: "Charged \(quote.charge.credits)"))
+        let arrival = try #require(store.state.orders.entries.last { $0.emptyLeg != nil && $0.kind == .arrived }?.emptyLeg)
+        #expect(arrival == mark, "The arrival repeats the departure's figures")
+        #expect(identifiers(EmptyHopLogMark(mark: arrival, landed: true)) == ["orders.log.emptyHop"])
+    }
+
+    @Test func aHopCancelledInFlightStaysCharged() throws {
+        let store = try ready()
+        let ship = try #require(store.state.player.activeShip)
+        try #require(store.send(.schedule(.standing(opensEmpty()), ship: ship)).wasAccepted)
+        let charged = try #require(store.state.orders.standing?.repositioning?.charged)
+        try #require(store.send(.cancelOrders).wasAccepted)
+        let report = try #require(store.state.orders.standing)
+        let leg = try #require(report.repositioning?.last)
+        #expect(report.end != nil && !leg.landed && report.repositionAllowanceLeft == 2_000 - charged)
+        let hop = EmptyHopText.lastHop(leg, ended: true)
+        #expect(hop.title == "Cancelled during an empty hop" && hop.detail.hasSuffix("not refunded"))
+        #expect(identifiers(EmptyHopStatus(report: report, catalog: store.catalog)).contains("standing.emptyHop.status.last"))
+    }
+
+    @Test func aLineThatNeverFliesEmptyShowsTheAllowanceUnused() throws {
+        let store = try ready()
+        let ship = try #require(store.state.player.activeShip)
+        // Too small for the hop: the line waits instead.
+        try #require(store.send(.schedule(.standing(opensEmpty(budget: 1)), ship: ship)).wasAccepted)
+        let report = try #require(store.state.orders.standing)
+        #expect(report.repositioning == nil && report.repositionAllowanceLeft == 1)
+        let ids = identifiers(EmptyHopStatus(report: report, catalog: store.catalog))
+        #expect(ids.contains("standing.emptyHop.status.unused") && !ids.contains("standing.emptyHop.status.last"))
     }
 
     // MARK: Layout

@@ -17,7 +17,8 @@ enum EmptyHopText {
     static let title = "Empty-leg allowance"
 
     /// Why the allowance cannot be set on these terms, nil when it can.
-    /// The engine checks the same terms again when it approves them.
+    /// A pre-check only, kept in step with `StandingOrders.validate`, which
+    /// checks the same terms again when the engine approves them.
     static func unavailable(_ line: StandingOrders) -> String? {
         if line.routePorts == nil { return "Needs a fixed line or circuit." }
         if line.trips < 2 { return "Needs 2 or more flights." }
@@ -26,7 +27,7 @@ enum EmptyHopText {
 
     /// The desk's option label for these terms, nil when they never fly empty.
     static func permission(_ line: StandingOrders) -> String? {
-        line.repositionBudget.map { "Fly empty to the next port · up to \($0.credits) a run" }
+        line.repositionBudget.map { "Fly empty to the next port · up to \($0.credits) in all" }
     }
 
     /// What the allowance does, for the control and its help.
@@ -53,16 +54,26 @@ enum EmptyHopText {
         pumped == 0 ? "\(burned.credits) · all from the tank" : "\(burned.credits) · \(pumped.credits) pumped here"
     }
 
-    /// The paying load the evidence found, in a few words.
+    /// The paying load the evidence found, in a few words: the job, the
+    /// first good bought and how many more, and any passengers.
     static func load(_ plan: LoadPlan, catalog: GameCatalog) -> String {
         var parts: [String] = []
-        if let job = plan.offer {
-            parts.append("\(job.quantity) × \(catalog.good(job.commodity)) job")
-        } else if let buy = plan.purchases.first {
-            parts.append("\(buy.quantity) × \(catalog.good(buy.commodity))")
+        if let job = plan.offer { parts.append("\(job.quantity) × \(catalog.good(job.commodity)) job") }
+        if let buy = plan.purchases.first {
+            let more = plan.purchases.count - 1
+            parts.append("\(buy.quantity) × \(catalog.good(buy.commodity))" + (more > 0 ? " and \(more) more" : ""))
         }
         if let cabin = plan.cabin { parts.append(cabin.seatLabel) }
         return parts.isEmpty ? "Paying load" : parts.joined(separator: " + ")
+    }
+
+    /// The latest hop of a line, as its status names it. A hop not landed
+    /// on an ended line was cancelled in flight: it stays charged.
+    static func lastHop(_ leg: StandingRepositioning.Leg, ended: Bool) -> (title: String, detail: String) {
+        let charged = "Charged \(leg.charged.credits)"
+        if leg.landed { return ("Last empty hop", charged) }
+        if ended { return ("Cancelled during an empty hop", charged + " · not refunded") }
+        return ("Flying empty", charged)
     }
 
     static func commodity(_ plan: LoadPlan) -> CommodityID? {
@@ -99,14 +110,9 @@ enum EmptyHopText {
 struct EmptyHopAllowanceControl: View {
     @Binding var line: StandingOrders
     var key = "standing.emptyHop"
-    /// The amount the switch restores, as last set.
-    @State private var remembered: Int
-
-    init(line: Binding<StandingOrders>, key: String = "standing.emptyHop") {
-        _line = line
-        self.key = key
-        _remembered = State(initialValue: EmptyHopAllowance.suggested(line.wrappedValue))
-    }
+    /// The amount the switch restores, as last set here; nil offers the
+    /// line's own suggestion when it is switched on.
+    @State private var remembered: Int?
 
     var body: some View {
         let blocked = EmptyHopText.unavailable(line)
@@ -140,7 +146,7 @@ struct EmptyHopAllowanceControl: View {
                     }
                 } else {
                     OrderNumber(title: EmptyHopText.title, detail: "Whole run · cr", value: budget,
-                                bounds: EmptyHopAllowance.bounds, step: 100, key: "\(key).budget") { amount in
+                                bounds: EmptyHopAllowance.bounds(holding: budget), step: 100, key: "\(key).budget") { amount in
                         EmptyHopAllowance.set(amount, line: &line, remembered: &remembered)
                     }
                     Text(EmptyHopText.rule).orderHint().accessibilityIdentifier("\(key).rule")
@@ -159,24 +165,31 @@ struct EmptyHopAllowanceControl: View {
 enum EmptyHopAllowance {
     static let bounds = 1...999_999
 
-    /// The first amount offered: one departure's spending cap.
-    static func suggested(_ line: StandingOrders) -> Int {
-        min(bounds.upperBound, max(bounds.lowerBound, line.repositionBudget ?? line.maximumSpend))
+    /// The field's range: a larger amount loaded from elsewhere stays in
+    /// range until the captain lowers it.
+    static func bounds(holding amount: Int) -> ClosedRange<Int> {
+        bounds.lowerBound...max(bounds.upperBound, amount)
     }
 
-    static func switchOn(_ on: Bool, line: inout StandingOrders, remembered: inout Int) {
+    /// The first amount offered: one departure's spending cap as it is now.
+    static func suggested(_ line: StandingOrders) -> Int {
+        min(bounds.upperBound, max(bounds.lowerBound, line.maximumSpend))
+    }
+
+    static func switchOn(_ on: Bool, line: inout StandingOrders, remembered: inout Int?) {
         if on {
             guard line.repositionBudget == nil, EmptyHopText.unavailable(line) == nil else { return }
-            line.repositionBudget = min(bounds.upperBound, max(bounds.lowerBound, remembered))
+            line.repositionBudget = remembered.map { max(bounds.lowerBound, $0) } ?? suggested(line)
         } else if let budget = line.repositionBudget {
             remembered = budget
             line.repositionBudget = nil
         }
     }
 
-    static func set(_ amount: Int, line: inout StandingOrders, remembered: inout Int) {
-        guard line.repositionBudget != nil else { return }
-        let clamped = min(bounds.upperBound, max(bounds.lowerBound, amount))
+    static func set(_ amount: Int, line: inout StandingOrders, remembered: inout Int?) {
+        guard let budget = line.repositionBudget else { return }
+        let range = bounds(holding: budget)
+        let clamped = min(range.upperBound, max(range.lowerBound, amount))
         line.repositionBudget = clamped
         remembered = clamped
     }
@@ -202,10 +215,8 @@ struct EmptyHopFigures: Equatable {
     /// The run's whole allowance, for the gauge.
     let budget: Int
     let onwardDestination: StationID
-    let onwardDeparts: GameTime
     let onwardNet: Int
     let onwardAfterEmpty: Int
-    let eligible: Int
     let uncertainty: [RepositionUncertainty]
 
     init(_ quote: EmptyLegQuote, budget: Int?) {
@@ -222,10 +233,8 @@ struct EmptyHopFigures: Equatable {
         allowanceLeft = quote.allowanceLeft
         self.budget = max(budget ?? quote.allowance, quote.allowance)
         onwardDestination = quote.onward.destination
-        onwardDeparts = quote.onward.departs
         onwardNet = quote.onward.net
         onwardAfterEmpty = quote.onward.netAfterEmpty
-        eligible = quote.onward.eligible
         uncertainty = quote.uncertainty
     }
 
@@ -310,7 +319,7 @@ struct EmptyHopPreview: View {
     }
 
     @ViewBuilder private func tiles(_ figures: EmptyHopFigures) -> some View {
-        EmptyHopTile(label: "Cash now", value: figures.cashNow.credits, tone: PortPalette.ink, id: "\(key).cash",
+        EmptyHopTile(label: "Cash now", value: (-figures.cashNow).netText, tone: (-figures.cashNow).netColor, id: "\(key).cash",
                      help: "Paid at departure: fuel pumped here, fees and service.")
         EmptyHopTile(label: "Hop cost", value: (-figures.netCost).netText, tone: (-figures.netCost).netColor,
                      id: "\(key).cost",
@@ -338,7 +347,7 @@ struct EmptyHopPreview: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(figures.onwardAfterEmpty.netText)
                         .font(.system(size: 16, weight: .heavy, design: .monospaced))
-                        .foregroundStyle(figures.onwardAfterEmpty.netColor).lineLimit(1).minimumScaleFactor(0.75)
+                        .foregroundStyle(figures.onwardAfterEmpty.netColor).lineLimit(1)
                     Text("after the hop").font(.system(size: 12, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
                 }
                 .fixedSize()
@@ -426,16 +435,18 @@ struct EmptyHopDeclined: View {
     var body: some View {
         if let note = EmptyHopText.decline(decline) {
             VStack(alignment: .leading, spacing: 4) {
-                InstrumentLabel("No empty hop", tone: PortPalette.warning)
+                InstrumentLabel("No empty hop", tone: PortPalette.warning).accessibilityHidden(true)
                 Label(note.cause, systemImage: "circle.dashed")
                     .font(.callout.weight(.semibold)).foregroundStyle(PortPalette.warning)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("No empty hop. \(note.cause)")
+                    .accessibilityIdentifier("\(key).cause")
                 Label(note.fix, systemImage: "arrow.turn.down.right")
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(PortPalette.keyLight)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("\(key).fix")
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier(key)
         }
     }
@@ -456,13 +467,16 @@ struct EmptyHopStatus: View {
             VStack(alignment: .leading, spacing: 6) {
                 EmptyHopAllowanceMeter(charged: nil, left: left, budget: budget, key: "\(key).allowance")
                 if let record = report.repositioning, let last = record.last {
+                    let hop = EmptyHopText.lastHop(last, ended: report.end != nil)
+                    let flying = !last.landed && report.end == nil
                     HStack(spacing: 8) {
                         WorldBadge(port: last.destination, catalog: catalog, size: 24)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("\(last.landed ? "Last empty hop" : report.end == nil ? "Flying empty" : "Empty hop cut short") · flight \(last.flight) · "
+                            Text("\(hop.title) · flight \(last.flight) · "
                                  + "\(catalog.portName(last.origin)) → \(catalog.portName(last.destination))")
                                 .font(.callout.bold()).fixedSize(horizontal: false, vertical: true)
-                            Text("Charged \(last.charged.credits) · expects paid work on to \(catalog.portName(last.onwardDestination))"
+                            Text(hop.detail
+                                 + (flying ? " · expects paid work on to \(catalog.portName(last.onwardDestination))" : "")
                                  + (record.departures > 1 ? " · \(OrderTotalsText.count(record.departures, "hop")) in all" : ""))
                                 .orderHint()
                         }
@@ -484,6 +498,7 @@ struct EmptyHopLogMark: View {
     let mark: EmptyLegEntry
     let landed: Bool
     var key = "orders.log.emptyHop"
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -492,7 +507,7 @@ struct EmptyHopLogMark: View {
         }
         .padding(.horizontal, 7).padding(.vertical, 4)
         .background(PortPalette.brass.opacity(0.08), in: ClippedPlate(cut: 4))
-        .overlay { ClippedPlate(cut: 4).stroke(PortPalette.brass.opacity(0.35)) }
+        .overlay { ClippedPlate(cut: 4).stroke(PortPalette.brass.opacity(contrast == .increased ? 0.9 : 0.35)) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(landed ? "Empty hop landed" : "Empty hop"). Cost \(mark.cost.credits). "
                             + "Charged \(mark.charged.credits), \(mark.allowanceLeft.credits) left")
