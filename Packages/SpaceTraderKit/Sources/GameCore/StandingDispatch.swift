@@ -298,6 +298,7 @@ extension CoreLoopCommandHandler {
             if funded {
                 let receipt = state.orders.latest
                 state.orders.standing?.end = receipt
+                state.orders.standing?.noteEnd()
             }
             state.orders.finish()
         } else {

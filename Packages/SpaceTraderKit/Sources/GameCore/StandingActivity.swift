@@ -85,7 +85,8 @@ public struct StandingActivity: Codable, Equatable, Sendable {
         public let port: StationID
         public let load: Load
         public let passengers: Int
-        /// Cargo units aboard, signed or not.
+        /// Items of goods in the manifest, signed or not. A sponsored crate
+        /// and passengers' baggage are not goods.
         public let cargo: Int
     }
 
@@ -114,12 +115,18 @@ public struct StandingActivity: Codable, Equatable, Sendable {
         /// Looks made during this wait, the first included. A wait already
         /// underway when this record began counts from its first look here.
         public internal(set) var looks: Int
+        /// The first look this record counted: `since`, unless the wait
+        /// began before this record did.
+        public let firstLook: GameTime
         /// Where the line was docked.
         public let port: StationID
         /// The run number the miss concerns: the flight that could not
         /// leave, or the landing that could not settle.
         public let flight: Int
         public internal(set) var outcome: Outcome
+
+        /// Every look of this wait is in `looks`.
+        public var looksComplete: Bool { firstLook == since }
 
         /// The departure search's shortfall, when that was the cause.
         public var shortfall: StandingShortfall? {
@@ -149,6 +156,9 @@ public struct StandingActivity: Codable, Equatable, Sendable {
     public internal(set) var landings = Landings()
     public internal(set) var lastLanding: Landing?
     public internal(set) var lastMiss: Miss?
+    /// A miss was saved that this build cannot read, such as one with a
+    /// newer reason. Cleared by the next miss.
+    fileprivate(set) var unreadableMiss: Bool?
 
     init(fromApproval: Bool, earlierLandings: Int = 0, earlierWaits: Int = 0) {
         self.fromApproval = fromApproval
@@ -162,15 +172,16 @@ public struct StandingActivity: Codable, Equatable, Sendable {
     /// `lastMiss` is the line's last miss, or there has been none. False
     /// only when the line waited before this record began and has not
     /// missed since.
-    public var lastMissKnown: Bool { lastMiss != nil || earlierWaits == 0 }
+    public var lastMissKnown: Bool { lastMiss != nil || (earlierWaits == 0 && unreadableMiss != true) }
 
     enum CodingKeys: String, CodingKey {
-        case fromApproval, earlierLandings, earlierWaits, landings, lastLanding, lastMiss
+        case fromApproval, earlierLandings, earlierWaits, landings, lastLanding, lastMiss, unreadableMiss
     }
 
-    /// A landing or miss this build cannot read, such as a newer kind of
-    /// load or reason, reads as unknown rather than refusing the save. The
-    /// counts must still read and are checked against the summary.
+    /// A last landing or miss this build cannot read, such as one with a
+    /// newer reason, reads as unknown rather than refusing the save. The
+    /// counts must still read and add up to the summary's landings, so a
+    /// newer kind of load needs its counter mapped onto these five.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         fromApproval = try c.decode(Bool.self, forKey: .fromApproval)
@@ -179,6 +190,9 @@ public struct StandingActivity: Codable, Equatable, Sendable {
         landings = try c.decode(Landings.self, forKey: .landings)
         lastLanding = (try? c.decodeIfPresent(Landing.self, forKey: .lastLanding)) ?? nil
         lastMiss = (try? c.decodeIfPresent(Miss.self, forKey: .lastMiss)) ?? nil
+        let saved = try c.decodeIfPresent(Bool.self, forKey: .unreadableMiss) ?? false
+        let unread = c.contains(.lastMiss) && lastMiss == nil
+        unreadableMiss = unread || saved ? true : nil
     }
 }
 
@@ -216,9 +230,10 @@ extension StandingReport {
             miss.outcome = outcome
             record.lastMiss = miss
         } else {
-            record.lastMiss = .init(reason: reason, since: since, checked: date, looks: 1, port: port,
-                                    flight: run + 1, outcome: outcome)
+            record.lastMiss = .init(reason: reason, since: since, checked: date, looks: 1, firstLook: date,
+                                    port: port, flight: run + 1, outcome: outcome)
         }
+        record.unreadableMiss = nil
         activity = record
     }
 
@@ -229,8 +244,8 @@ extension StandingReport {
         activity = record
     }
 
-    /// The summary's `end` was just set: a wait in progress ended with the
-    /// line, as a cancellation does.
+    /// The summary's `end` was just set, by an entry or at the cash target:
+    /// a wait in progress ended with the line, as a cancellation does.
     mutating func noteEnd() {
         guard end != nil, activity?.lastMiss?.outcome == .waiting else { return }
         activity?.lastMiss?.outcome = .ended
@@ -241,8 +256,7 @@ extension StandingReport {
     /// orders and is refused like any other inconsistent summary.
     func checkActivity(in state: GameState) -> Bool {
         guard let record = activity else { return true }
-        let counts = [record.landings.freight, record.landings.passengers, record.landings.freightAndPassengers,
-                      record.landings.market, record.landings.empty]
+        let counts = StandingActivity.Load.allCases.map { record.landings[$0] }
         guard (0...arrived).contains(record.earlierLandings), (0...waits).contains(record.earlierWaits),
               !record.fromApproval || (record.earlierLandings == 0 && record.earlierWaits == 0),
               counts.allSatisfy({ $0 >= 0 }),
@@ -263,7 +277,7 @@ extension StandingReport {
                   landing.date >= started, landing.date <= latest else { return false }
         }
         guard let miss = record.lastMiss else { return true }
-        guard miss.since >= started, miss.since <= miss.checked, miss.checked <= latest,
+        guard miss.since >= started, miss.since <= miss.firstLook, miss.firstLook <= miss.checked, miss.checked <= latest,
               (1...StandingOrders.waitLimit + 1).contains(miss.looks),
               (1...terms.trips).contains(miss.flight) else { return false }
         if let landing = record.lastLanding, landing.flight == miss.flight {

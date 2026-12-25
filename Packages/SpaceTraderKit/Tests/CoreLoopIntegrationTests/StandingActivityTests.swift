@@ -189,7 +189,7 @@ struct StandingActivityTests {
         #expect(first.reason == .noDeparture(.belowFloor(bestNet: 911, floor: 1_000_000)))
         #expect(first.shortfall == .belowFloor(bestNet: 911, floor: 1_000_000) && !first.atLanding)
         #expect(first.since == start && first.checked == start && first.looks == 1)
-        #expect(first.port == ceres && first.flight == 1 && first.outcome == .waiting)
+        #expect(first.port == ceres && first.flight == 1 && first.outcome == .waiting && first.looksComplete)
 
         try game.send(.advanceTime(to: start.addingDays(20)))
         let later = try #require(game.state.orders.standing?.activity?.lastMiss)
@@ -278,7 +278,67 @@ struct StandingActivityTests {
         #expect(game.state.orders.standing == summary)
     }
 
+    /// A line that reaches its cash target ends with its landing counted,
+    /// and a wait on a later run is that run's, after a known landing.
+    @Test func aCashTargetEndAndALaterWaitKeepTheirRecords() throws {
+        // A wallet set by hand: the orders are checked, not the account history.
+        let start = try ownName()
+        var rich = start.state
+        rich.player.credits = 24_999
+        var target = line()
+        target.stopAtCash = 25_000
+        func apply(_ command: GameCommand) throws {
+            let reply = engine.transition(for: command, from: rich, catalog: start.catalog)
+            if case .rejected(let issue) = reply.result { throw issue }
+            rich = reply.state
+            try rich.checkOrders(catalog: start.catalog)
+        }
+        try apply(.schedule(.standing(target), ship: start.ship))
+        try apply(.advanceTime(to: #require(rich.activeJourney).arrivesAt))
+        let summary = try #require(rich.orders.standing)
+        #expect(summary.end?.reason == .cashTarget(cash: 26_036, goal: 25_000))
+        #expect(summary.activity?.landings.total == 1 && summary.activity?.lastMiss == nil)
+        // Paused at the target: a save round trip and later days change nothing.
+        let copy = try JSONDecoder().decode(GameState.self, from: JSONEncoder().encode(rich))
+        #expect(copy.orders.standing == summary)
+        try apply(.setPaused(false))
+        try apply(.advanceTime(to: rich.currentTime.addingDays(30)))
+        #expect(rich.orders.standing == summary)
+
+        // 827 cr out to Vesta; with 500 cr to spend there, the best return nets 566.
+        var game = try ownName()
+        var short = line(minimumNet: 800)
+        short.maximumSpend = 500
+        try game.send(.schedule(.standing(short), ship: game.ship))
+        let out = try #require(game.state.activeJourney)
+        try game.send(.advanceTime(to: out.arrivesAt))
+        let record = try #require(game.state.orders.standing?.activity)
+        #expect(record.lastLanding?.journey == out.id && record.lastLanding?.flight == 1)
+        let miss = try #require(record.lastMiss)
+        #expect(miss.port == vesta && miss.flight == 2 && miss.outcome == .waiting && miss.since == out.arrivesAt)
+        #expect(miss.shortfall == .belowFloor(bestNet: 566, floor: 800))
+        try game.coldLoad(seconds: 0)
+        #expect(game.state.orders.standing?.activity == record)
+    }
+
     // MARK: Older saves
+
+    /// Approved while paused, saved before the update, flown after it: a
+    /// record from the first landing that still knows every landing.
+    @Test func aBeta24LineApprovedWhilePausedCountsEveryLanding() throws {
+        var game = try ownName()
+        try game.send(.setPaused(true))
+        try game.send(.schedule(.standing(line(trips: 2)), ship: game.ship))
+        #expect(game.state.activeJourney == nil && game.state.orders.standing?.activity?.fromApproval == true)
+        game.state = try asBeta24(game.state, catalog: game.catalog)
+        try game.send(.setPaused(false))
+        while game.state.orders.active != nil {
+            try game.send(.advanceTime(to: #require(game.state.schedule.nextBoundary)))
+        }
+        let record = try #require(game.state.orders.standing?.activity)
+        #expect(!record.fromApproval && record.landingsComplete && record.lastMissKnown)
+        #expect(record.landings.total == 2 && game.state.orders.standing?.arrived == 2)
+    }
 
     /// A beta 24 save at approval, underway and ended: each loads, flies
     /// exactly as the current build does, and says what it cannot know.
@@ -339,6 +399,7 @@ struct StandingActivityTests {
         #expect(!record.fromApproval && record.earlierWaits == 1 && record.earlierLandings == 0 && record.landingsComplete)
         let miss = try #require(record.lastMiss)
         #expect(miss.since == start && miss.looks == 1 && miss.outcome == .waiting && record.lastMissKnown)
+        #expect(!miss.looksComplete && miss.firstLook == start.addingDays(PassengerOffer.shiftDays), "Earlier looks are not counted")
         #expect(old.orders.standing?.waits == 1)
     }
 
@@ -411,6 +472,10 @@ struct StandingActivityTests {
                 record["lastMiss"] = waiting.orders.standing?.activity?.lastMiss.map(encode)
             } }),
             ("ended while the line runs", waiting, miss { $0["outcome"] = ["ended": [:] as JSON] }),
+            ("departed in the future", waiting, miss { $0["outcome"] = ["departed": ["_0": ["elapsedSeconds": Int64.max]]] }),
+            ("a first look after the latest", waiting, miss { $0["firstLook"] = ["elapsedSeconds": waiting.currentTime.elapsedSeconds + 1] }),
+            ("more earlier waits than waits", waiting, { try activity(&$0) { $0["earlierWaits"] = 2 } }),
+            ("earlier waits at approval", waiting, { try activity(&$0) { $0["earlierWaits"] = 1 } }),
         ]
         for (name, state, edit) in refused {
             let issue = #expect(throws: CommandRejection.self, "\(name)") { try tampered(state, catalog: catalog, edit) }
@@ -420,7 +485,10 @@ struct StandingActivityTests {
         // A newer build's kind of landing or miss reads as unknown, not a
         // refused save; its counts still have to add up.
         let newer = try tampered(waiting, catalog: catalog, miss { $0["reason"] = ["emptyBudgetSpent": ["_0": 3]] })
-        #expect(newer.orders.standing?.activity?.lastMiss == nil)
+        #expect(newer.orders.standing?.activity?.lastMiss == nil && newer.orders.standing?.activity?.lastMissKnown == false)
+        // Still unknown after another save, until the line misses again.
+        let resaved = try tampered(newer, catalog: catalog) { _ in }
+        #expect(resaved.orders.standing?.activity?.lastMissKnown == false)
         let unknown = try tampered(underway, catalog: catalog, landing { $0["load"] = "teleported" })
         #expect(unknown.orders.standing?.activity?.lastLanding == nil && unknown.orders.standing?.activity?.landings.total == 1)
     }
