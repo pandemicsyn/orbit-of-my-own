@@ -155,6 +155,8 @@ Use a disposable **Under My Own Name** career at Ceres with seed 31. Pause on da
 2. Repeat from that berth. Replace the spending cap with 952 cr, the cash reserve with 600 cr, the minimum net with 115 cr and the flight count with 7. Click out of a field, use a stepper, then undo that step. The readouts and the signed values should still agree. Check the price alert and limit buy fields the same way.
 3. In a fresh draft increase the flight count to 13. Open a second window and buy one water. Back in the first window, keep the 13 and refuse approval while the hold is occupied. Sell the water in the second window. The first should reprice the departure against 2,413 cr without losing the draft.
 4. Leave the captain paused with queued orders overnight. Resume once. Compare a single long absence, several short ones and foreground travel. At a refusal the fast clock ends, so spend the remaining wall time at the dock rate. Compare the ship, markets, passengers, cash, receipts, order journal and current game time.
+5. In another fresh draft type `125.50` into the spending cap, `-12` into minimum net and `1O0` with a letter O into the cash reserve. Press Return after each. Check the warning and the actual saved terms. They should keep 1,812 cr, 50 cr and 483 cr respectively.
+6. Choose **Accounts → Career → Cicada** and save for the ship. The target is 4,150 cr including working cash. On the same starting save, queue the default standing line with only the savings stop enabled. Resume and save after one game day, during the first flight. Reopen eight hours later. The ship should be paused at Ceres with 4,704 cr, two completed flights and 1,839 cr net. The captain should still own only the Pipit.
 
 ## Captain checks
 

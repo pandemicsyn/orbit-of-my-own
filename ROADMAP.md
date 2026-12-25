@@ -27,6 +27,7 @@ Build a fortune, acquire every ship and keep a reason to take the next trip. Tra
 9. **Beta 22 · Apple silicon Mac.** Adapt the station and flight displays to large windows and full screen.
 10. **Beta 23 · [Plan one voyage](#beta-23--plan-one-voyage).** Carry freight through a passenger stop, compare the return, repair an interrupted trip and follow changing demand.
 11. **Beta 24 · [Trading systems and the ship’s console](#beta-24--trading-systems-and-the-ships-console).** Review commitments at each stop, see why a line paused and follow its earnings across a long absence. Keep decisions in the game window.
+12. **Beta 25 · [Smarter idle trading](#beta-25--smarter-idle-trading).** Give one ship a circuit, decide which loads it can carry together and keep a set of instructions for the next run.
 
 Use a signed Mac prerelease for each milestone. Verify existing careers across the upgrade, including pauses, scheduled trips and installed packs. Leave one captain in charge of every voyage.
 
@@ -152,7 +153,7 @@ Two paid deliveries to the same port earn 5% more base pay on regular jobs bound
 
 **Scheduled trading is playable.** Open **Orders** (⌘O) or approve a [voyage](VOYAGE_MANIFESTS.md) in Flight. Review up to six stops on the ship you’re aboard. Choose how many legs to approve. Plan a delay, take the next efficient window or find the last departure that still meets a job's deadline. Check the projected arrival at each stop. Set a cargo and fuel budget, a unit price ceiling and a minimum arrival reserve. You can also choose the quantities to sell at each port and set a minimum total for that sale. A job becomes binding at launch.
 
-- **Standing** checks fresh public work at each landing. Choose two ports or open routing, allowed work, priority, service, per-flight limits and a clock suitable for a long absence. The order log keeps totals after old receipts rotate out.
+- **Standing** checks fresh public work at each landing. Pick an open route, a two-port line or a circuit of up to six ports. Choose the work, priority, service, limits and pace. Save the instructions for another day. The order log keeps totals after old receipts rotate out.
 - **Limit buy** checks an entire purchase at the local port through an expiry of up to 365 game days. The last unit must fit the unit ceiling and the total must fit the cash cap.
 - **Alerts** lets you watch up to fourteen asks and bids across all ports. Each watch fires once. In-game reports keep the first crossing even if the price recovers while away.
 - **Pause** (⌘P) freezes simulation time through backgrounding and relaunch. Reviewing orders holds the foreground clock. Completed routes and limit buys pause for a decision. An interrupted route returns to dock time. The **Log** explains the outcome. Cancelling outstanding instructions leaves any signed flight intact. Parked ships stay put.
