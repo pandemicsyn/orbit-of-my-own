@@ -577,7 +577,7 @@ struct StandingDebriefTests {
         let store = try ready()
         let catalog = store.catalog
         try start(store, open)
-        let running = try #require(StandingDebrief.running(store.state))
+        try #require(StandingDebrief.running(store.state) != nil)
         #expect(StandingRouteStrip(line: open, catalog: catalog, at: ceres, next: nil).openRouting == "From Ceres to any profitable port")
         try flyOut(store)
         let ended = try #require(StandingDebrief.ended(store.state.orders))
@@ -590,16 +590,19 @@ struct StandingDebriefTests {
         // Cancelled during its first flight: no port to name.
         let cancelled = try ready()
         try start(cancelled, open)
-        try #require(cancelled.state.activeJourney != nil, "Expected the open line underway: \(running.phase)")
+        try #require(cancelled.state.activeJourney != nil, "Expected the open line underway")
         try #require(cancelled.send(.cancelOrders).wasAccepted)
         let midair = try #require(StandingDebrief.ended(cancelled.state.orders))
         let unknown = StandingRouteStrip.ended(midair, catalog: catalog)
         #expect(unknown.ending == .inFlight && unknown.here == "departed")
-        #expect(unknown.openRouting == (midair.endPort.map { "Cancelled in flight from \(catalog.portName($0))" } ?? "Cancelled in flight"))
+        #expect(midair.endPort == nil && unknown.openRouting == "Cancelled in flight", "\(unknown.openRouting)")
         #expect(StandingRouteStrip(line: open, catalog: catalog, at: vesta, next: nil, ending: .inFlight).openRouting
             == "Cancelled in flight from Vesta")
-        #expect(StandingRouteStrip(line: open, catalog: catalog, at: nil, next: nil, ending: .docked).openRouting
-            == "Any profitable destination")
+        #expect(StandingRouteStrip(line: open, catalog: catalog, at: nil, next: nil, ending: .docked).openRouting == "Line ended")
+        #expect(StandingRouteStrip(line: open, catalog: catalog, at: nil, next: nil).openRouting == "Any profitable destination")
+        // Spoken as shown, on the debrief itself.
+        let panel = elements(of: StandingDebriefPanel(debrief: ended, state: store.state, catalog: catalog))
+        #expect(spoken(panel, "standing.routeStrip") == ["Open routing. Ended at \(catalog.portName(port))"], "\(spoken(panel, "standing.routeStrip"))")
     }
 
     /// Each load's chip shows its symbols, its whole name and its count,

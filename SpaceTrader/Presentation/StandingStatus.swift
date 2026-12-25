@@ -282,7 +282,8 @@ struct StandingRouteStrip: View {
         case (.docked?, let port?): "Ended at \(catalog.portName(port))"
         case (.inFlight?, let port?): "Cancelled in flight from \(catalog.portName(port))"
         case (.inFlight?, nil): "Cancelled in flight"
-        case (.docked?, nil), (nil, nil): "Any profitable destination"
+        case (.docked?, nil): "Line ended"
+        case (nil, nil): "Any profitable destination"
         }
     }
 
@@ -311,6 +312,8 @@ struct StandingRouteStrip: View {
     }
 
     private var spoken: String {
+        // An ended open line says what it shows: where it stopped.
+        if ending != nil, line.routePorts == nil { return "Open routing. " + openRouting }
         var text = line.spokenRoute(in: catalog)
         if let at { text += ". \(here.prefix(1).uppercased() + here.dropFirst()): \(catalog.portName(at))" }
         if let next { text += ". \(coming.prefix(1).uppercased() + coming.dropFirst()): \(catalog.portName(next))" }
