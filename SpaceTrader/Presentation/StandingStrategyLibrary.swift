@@ -28,9 +28,13 @@ struct StrategyFit: Equatable {
     /// caution's cause set right: a refusal no caution explains, in the
     /// engine's words. Nil when nothing else stands in the way.
     let approval: String?
-    /// A saved permission this hull can't use, said as information only:
-    /// the terms stay legal and unchanged, and approval is not held back.
-    let limitation: String?
+    /// The boarded hull, by name, when it can't use a saved permission:
+    /// information only. The terms stay legal and unchanged, and approval
+    /// is not held back. Nil with no ship boarded: the caution says so.
+    let limitedShip: String?
+
+    /// The limitation in full, for the review.
+    var limitation: String? { limitedShip.map { "No seats · freight and market cargo only on \($0)" } }
 
     var loadable: Bool { orders != nil }
     /// Nothing known stands in the way. The desk still reprices and checks
@@ -69,10 +73,12 @@ struct StrategyFit: Equatable {
         guard let orders = rotated else {
             cautions = []
             approval = nil
-            limitation = nil
+            limitedShip = nil
             return
         }
-        limitation = Self.limitation(orders, pairing: StandingCombineFit(ship: state.player.boardedShip, catalog: catalog))
+        limitedShip = state.player.boardedShip.flatMap {
+            Self.limitedShip(orders, pairing: StandingCombineFit(ship: $0, catalog: catalog))
+        }
         let hull = state.player.boardedShip.map {
             Hull(name: $0.displayName, seats: catalog.hulls[$0.hull]?.passengerSeats ?? 0, tank: $0.fuelCapacity)
         }
@@ -100,9 +106,9 @@ struct StrategyFit: Equatable {
     /// Pairing saved on All public work, on a hull with no passenger seats:
     /// it flies freight and market cargo alone. Public cabins only is a
     /// caution instead, since nothing at all could board.
-    static func limitation(_ orders: StandingOrders, pairing: StandingCombineFit) -> String? {
+    static func limitedShip(_ orders: StandingOrders, pairing: StandingCombineFit) -> String? {
         guard orders.work == .mixed, orders.combinesLoads, !pairing.possible else { return nil }
-        return "No seats · freight and market cargo only on \(pairing.ship)"
+        return pairing.ship
     }
 
     /// What would stop `orders` being approved for this hull and wallet.
@@ -556,7 +562,7 @@ struct StandingStrategyLibrary: View {
         let full = presets.count >= StandingPreset.limit
         let typed = !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let canSave = !full && typed && (try? check.get()) != nil
-        let twin = presets.first { $0.orders.starting(at: port) == draft }
+        let twins = presets.filter { $0.orders.starting(at: port) == draft }.map { "“\($0.name)”" }
         return VStack(alignment: .leading, spacing: 12) {
             InstrumentLabel("Current draft", tone: PortPalette.instrumentBlue)
             HStack(alignment: .center, spacing: 12) {
@@ -571,8 +577,9 @@ struct StandingStrategyLibrary: View {
             .accessibilityIdentifier("strategies.draft.route")
             summary(draft, key: "strategies.draft")
             options(draft, title: "Options", key: "strategies.draft.permissions")
-            if let twin {
-                Label("Same terms as “\(twin.name)”.", systemImage: "equal.circle")
+            if let first = twins.first {
+                Label("Same terms as " + (twins.count == 1 ? first : twins.count == 2 ? "\(first) and \(twins[1])"
+                                          : "\(first) and \(twins.count - 1) others") + ".", systemImage: "equal.circle")
                     .orderHint().accessibilityIdentifier("strategies.draft.match")
             }
             DockRule()
@@ -696,8 +703,9 @@ struct StandingStrategyLibrary: View {
                     Text(StrategyText.route(shown, catalog: catalog) + " · " + shown.work.title)
                         .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    if let limitation = fit.limitation {
-                        Text(limitation).font(.system(size: 12, weight: .semibold)).foregroundStyle(PortPalette.instrumentBlue)
+                    if let ship = fit.limitedShip {
+                        // Beside the "No seats" chip: what it flies instead.
+                        Text("Freight and market cargo only on \(ship)").font(.system(size: 12, weight: .semibold)).foregroundStyle(PortPalette.instrumentBlue)
                             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -733,7 +741,7 @@ struct StandingStrategyLibrary: View {
         .focused($focus, equals: .row(preset.id))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(preset.name)
-        .accessibilityValue("\(StrategyText.route(shown, catalog: catalog)), \(shown.work.title), \(fit.limitation ?? status.text)")
+        .accessibilityValue("\(StrategyText.route(shown, catalog: catalog)), \(shown.work.title), \(status.text)" + (fit.limitation.map { ", \($0)" } ?? ""))
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityIdentifier("strategies.row.\(preset.id)")
         .consoleHelp("Inspect “\(preset.name)”. Nothing loads until you press Load.")

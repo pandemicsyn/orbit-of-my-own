@@ -477,8 +477,11 @@ final class StandingEscapeView: NSView {
         // its own composition, and a first Escape only ends the edit.
         if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
             if editor.hasMarkedText() { return false }
-            if !editor.string.isEmpty, window.makeFirstResponder(nil) {
+            if !editor.string.isEmpty {
+                // Ends the edit; a field that won't let go keeps its text
+                // and the page, and Back stays in view.
                 holding = true
+                window.makeFirstResponder(nil)
                 return true
             }
         }

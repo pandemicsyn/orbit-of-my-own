@@ -567,9 +567,14 @@ struct StandingDraftCockpitTests {
         let desk = OrdersWindow(store: store, size: CGSize(width: 1_280, height: 1_000), closes: Closes())
         defer { desk.close() }
         try await desk.openStanding()
-        for preset in [beta, alpha, beta] {
+        for (visit, preset) in [beta, alpha, beta].enumerated() {
             try desk.click("standing.strategies")
             _ = await desk.wait(1) { desk.frame("strategies.list") != nil }
+            if visit > 0 {
+                // The draft's twins are all named, not just the first.
+                let match = desk.label("strategies.draft.match") ?? desk.text("strategies.draft.match") ?? ""
+                #expect(match.contains("“Alpha run”") && match.contains("“Beta run”"), "\(match)")
+            }
             try desk.click("strategies.row.\(preset.id)")
             let reviewing = { desk.text("strategies.inspector.name") == preset.name }
             #expect(await desk.wait(until: reviewing) && desk.enabled("strategies.load") == true,
@@ -611,6 +616,11 @@ struct StandingDraftCockpitTests {
         let blocked = StrategyFit(cabins, port: ceres, state: state, catalog: seated.catalog)
         #expect(blocked.limitation == nil && !blocked.clear)
         #expect(blocked.cautions.contains { $0.contains("no passenger seats") }, "Public cabins only stays blocked")
+        var aground = state
+        aground.player.activeShip = nil
+        let unboarded = StrategyFit(paired, port: ceres, state: aground, catalog: seated.catalog)
+        #expect(unboarded.limitation == nil && unboarded.cautions.contains { $0.contains("Board a ship") },
+                "No hull, no seat limit to name")
 
         // The library row and review say it where the strategy is chosen.
         let store = try reload(state, seated.catalog)
