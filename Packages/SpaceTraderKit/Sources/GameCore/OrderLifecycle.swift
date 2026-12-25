@@ -390,7 +390,8 @@ extension OrderPhase {
     }
 }
 
-/// Saved in the beta 23 shape, so either build reads the other's saves.
+/// Saved in the beta 23 shape, so either build reads the other's saves,
+/// except a running circuit, which older builds refuse (below).
 /// Decoding maps the fields onto exactly one phase and refuses
 /// combinations no transition produces, rather than repairing them.
 ///
@@ -398,17 +399,37 @@ extension OrderPhase {
 /// on its own it decodes as ready or holding its departure. Only its place
 /// as `CaptainOrders.revision` marks it held; any other container that
 /// stores held runs must promote them the same way.
+///
+/// A standing circuit is saved under `circuitInstruction` instead of the
+/// required `instruction`, so a build that predates circuits refuses the
+/// save rather than reading the line as open routing. Every other order
+/// keeps its exact beta 24 shape. Exactly one of the two keys is present,
+/// and each holds only its own kind of instruction.
 extension OrderRun: Codable {
     private enum CodingKeys: String, CodingKey {
-        case ship, issued, instruction, index, journey, waitingSince, retryDeparture, usedAlternate, retrySale,
-             closedAtIssue, followsPlan, heldAfterLanding, stopReason, stoppedAt
+        case ship, issued, instruction, circuitInstruction, index, journey, waitingSince, retryDeparture, usedAlternate,
+             retrySale, closedAtIssue, followsPlan, heldAfterLanding, stopReason, stoppedAt
+    }
+
+    private static func isCircuit(_ instruction: TradeInstruction) -> Bool {
+        if case .standing(let terms) = instruction { return terms.circuitStops != nil }
+        return false
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         ship = try c.decode(ShipID.self, forKey: .ship)
         issued = try c.decode(GameTime.self, forKey: .issued)
-        instruction = try c.decode(TradeInstruction.self, forKey: .instruction)
+        let key: CodingKeys = c.contains(.circuitInstruction) ? .circuitInstruction : .instruction
+        guard !(c.contains(.instruction) && c.contains(.circuitInstruction)) else {
+            throw DecodingError.dataCorruptedError(forKey: .circuitInstruction, in: c,
+                                                   debugDescription: "Orders saved with both an instruction and a circuit.")
+        }
+        instruction = try c.decode(TradeInstruction.self, forKey: key)
+        guard Self.isCircuit(instruction) == (key == .circuitInstruction) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: c,
+                                                   debugDescription: "A circuit must be saved as a circuit instruction, and only a circuit.")
+        }
         index = try c.decode(Int.self, forKey: .index)
         closedAtIssue = try c.decodeIfPresent([ConsignmentID].self, forKey: .closedAtIssue)
         let plan = try c.decodeIfPresent(Bool.self, forKey: .followsPlan)
@@ -443,7 +464,7 @@ extension OrderRun: Codable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(ship, forKey: .ship)
         try c.encode(issued, forKey: .issued)
-        try c.encode(instruction, forKey: .instruction)
+        try c.encode(instruction, forKey: Self.isCircuit(instruction) ? .circuitInstruction : .instruction)
         try c.encode(index, forKey: .index)
         let fields = phase.savedFields
         try c.encodeIfPresent(fields.journey, forKey: .journey)
