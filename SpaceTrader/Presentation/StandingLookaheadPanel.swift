@@ -12,7 +12,7 @@ import SwiftUI
 enum StandingLookaheadText {
     static let title = "Look one stop ahead"
     /// What the switch authorizes, wherever granted terms are listed.
-    static let label = "Look one stop ahead · next load estimated, never booked"
+    static let label = "Look one stop ahead (next load estimated, not booked ahead)"
     static let hint = "Weighs up to \(LookaheadLimits.maximumCandidates) departures by the work each may leave at the next port. "
         + "Usually more total profit per line, often less per day."
 
@@ -158,8 +158,10 @@ struct LookaheadBrief: Equatable, Sendable {
             return "Chose " + Self.contrast(chosen.first, over: other.first)
         case .kept:
             guard let chosen else { return "Kept the usual pick" }
-            return chosen.next != nil ? "Kept \(chosen.first.portName): best over two flights"
-                : "Kept \(chosen.first.portName): best of those compared"
+            // Name the load where the port alone can't tell the paths apart.
+            let shared = route == .twoPort || other?.first.port == chosen.first.port
+            let kept = shared ? "the usual \(chosen.first.load) to \(chosen.first.portName)" : chosen.first.portName
+            return "Kept \(kept): " + (chosen.next != nil ? "best over two flights" : "best of those compared")
         case .fallback(.lastFlight): return "Last flight: nothing after it to weigh"
         case .fallback(.onlyChoice): return "One kind of departure here: nothing to weigh"
         case .fallback(.unprojected): return "Couldn’t project ahead: flying the usual pick"
@@ -273,12 +275,12 @@ struct LookaheadBrief: Equatable, Sendable {
     /// The finer print, revealed on request. The first is always the promise
     /// this is not.
     var notes: [String] {
-        var list = ["Only an estimate. Approving books just the first flight; nothing after it is signed or bought. "
-                    + "The line rechecks the board when it lands."]
+        var list = ["Only an estimate. Approving books only the first flight now; nothing after it is signed or bought. "
+                    + "Each later flight is chosen when the ship lands, from the board then."]
         if case .changed(let rank) = decision {
             list.append("It is #\(rank) in the line’s usual order, counting each burn; "
                         + "\(OrderTotalsText.count(compared, "distinct departure")) were compared (the limit is \(LookaheadLimits.maximumCandidates)).")
-        } else if compared > 0, decision != .fallback(.unprojected) {
+        } else if compared > 0, decision != .fallback(.unprojected), decision != .fallback(.reachesTarget) {
             list.append("Compared \(OrderTotalsText.count(compared, "distinct departure")) (the limit is \(LookaheadLimits.maximumCandidates)).")
         }
         switch decision {
@@ -390,7 +392,7 @@ extension LookaheadBrief.Ending {
 }
 
 private extension Int {
-    /// A signed difference in credits: "+212 cr", "−40 cr", "±0 cr".
+    /// A signed difference in credits: "+212 cr", "-40 cr", "±0 cr".
     var deltaText: String {
         if self == 0 { return "±0 cr" }
         return netText
@@ -516,16 +518,15 @@ struct StandingLookaheadPanel: View {
                     .accessibilityHidden(true)
                 InstrumentLabel("Look ahead", tone: PortPalette.instrumentBlue).accessibilityHidden(true)
                 Spacer(minLength: 4)
-                if brief.chosen != nil {
-                    ViewThatFits(in: .horizontal) {
-                        InstrumentLabel(StandingLookaheadText.estimate).lineLimit(1).fixedSize()
-                        InstrumentLabel("Estimate · rechecked").lineLimit(1).fixedSize()
-                        InstrumentLabel("Estimate").lineLimit(1).fixedSize()
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(StandingLookaheadText.estimate))
-                    .accessibilityIdentifier(ID.estimate)
+                // Shown only with a projected path, so always an estimate.
+                ViewThatFits(in: .horizontal) {
+                    InstrumentLabel(StandingLookaheadText.estimate).lineLimit(1).fixedSize()
+                    InstrumentLabel("Estimate · rechecked").lineLimit(1).fixedSize()
+                    InstrumentLabel("Estimate").lineLimit(1).fixedSize()
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(StandingLookaheadText.estimate))
+                .accessibilityIdentifier(ID.estimate)
             }
             Text(brief.headline)
                 .font(.system(size: 14, weight: .semibold)).foregroundStyle(PortPalette.ink)
@@ -580,7 +581,7 @@ struct StandingLookaheadPanel: View {
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(PortPalette.brass)
             .padding(.horizontal, 6)
-            .frame(minHeight: 28)
+            .frame(minHeight: 36)
         }
         .buttonStyle(.console)
         .accessibilityIdentifier(ID.details)

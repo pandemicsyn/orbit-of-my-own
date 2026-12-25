@@ -122,7 +122,7 @@ struct StandingLookaheadPanelTests {
         let next = try #require(chosen.next)
         #expect(next.port == weighing.possibleNext?.destination && next.net == weighing.possibleNext?.net)
         #expect(brief.ending == nil)
-        #expect(brief.notes.first?.hasPrefix("Only an estimate. Approving books just the first flight") == true)
+        #expect(brief.notes.first?.hasPrefix("Only an estimate. Approving books only the first flight now") == true)
         #expect(brief.notes.contains { $0.hasPrefix("It is #\(rank) in the line’s usual order") })
         #expect(brief.notes.contains { $0.hasPrefix("Totals use the first landing as projected") }
                 == (flown.first.projectedNet != flown.first.forecastNet))
@@ -137,6 +137,7 @@ struct StandingLookaheadPanelTests {
     /// return, so the desk can show it once, in the look-ahead display.
     @Test func aFixedLinesPossibleNextIsThePreviewsReturn() throws {
         let state = try docked(seed: 17, days: 100)
+        var checked = 0
         for priority in [TradePriority.perTrip, .balanced, .daily] {
             for port in [vesta, mars] {
                 let terms = try line(state, priority: priority, otherPort: port)
@@ -148,8 +149,10 @@ struct StandingLookaheadPanelTests {
                 #expect(next.port == back.leg.destination && next.net == back.net && next.spent == back.spent,
                         "\(priority) \(port)")
                 #expect(brief.chosen?.first.port == preview.first.leg.destination)
+                checked += 1
             }
         }
+        #expect(checked > 0, "No fixed line here had a possible next flight to compare")
     }
 
     @Test func aLineThatDoesNotLookAheadHasNoBrief() throws {
@@ -187,6 +190,7 @@ struct StandingLookaheadPanelTests {
         #expect(goal == terms.stopAtCash && credits >= goal)
         #expect(brief.ending == "Landing near \(credits.credits) reaches your \(goal.credits) target: the line pauses at \(chosen.first.portName).")
         #expect(brief.rows.isEmpty && brief.tradeoff == nil)
+        #expect(!brief.notes.contains { $0.hasPrefix("Compared") }, "Nothing was ranked at the target")
     }
 
     // MARK: Every ending in words
@@ -282,7 +286,9 @@ struct StandingLookaheadPanelTests {
         // One flight on the kept side: no claim about two.
         let alone = brief(.kept, chosen: path(rank: 1, leg(vesta, "Water job", net: 600, days: 40), then: .lastFlight),
                           other: usual)
-        #expect(alone.headline == "Kept \(catalog.portName(vesta)): best of those compared")
+        #expect(alone.headline == "Kept the usual Water job to \(catalog.portName(vesta)): best of those compared")
+        #expect(brief(.kept, chosen: usual, other: alone.chosen, route: .twoPort).headline
+                == "Kept the usual Water job to \(catalog.portName(vesta)): best over two flights")
         // A chosen path that strands the line warns, whatever won.
         let stuck = brief(.changed(rank: 2), chosen: path(rank: 2, leg(mars, "Iron Ore job", net: 900, days: 40),
                                                          then: .stops("Cargo would remain aboard at the landing.")), other: usual)
@@ -308,7 +314,7 @@ struct StandingLookaheadPanelTests {
         let brief = brief(.changed(rank: 2), chosen: chosen, other: path(rank: 1, leg(vesta, "Water job", net: 100, days: 20), then: .lastFlight),
                           uncertainties: [.projectedLanding, .forecastSecondLoad, .unpublishedParties])
         #expect(brief.notes == [
-            "Only an estimate. Approving books just the first flight; nothing after it is signed or bought. The line rechecks the board when it lands.",
+            "Only an estimate. Approving books only the first flight now; nothing after it is signed or bought. Each later flight is chosen when the ship lands, from the board then.",
             "It is #2 in the line’s usual order, counting each burn; 4 distinct departures were compared (the limit is 4).",
             "The first landing is projected with news published today.",
             "Next-port freight assumes the lowest seasonal pay the rules allow.",
@@ -675,7 +681,8 @@ struct StandingLookaheadDeskTests {
         let before = try #require(desk.label("standing.bar.quote"))
         #expect(before.contains(store.catalog.portName(usual.first.leg.destination)), "\(before)")
 
-        // The switch's rocker sits beside its label, not at the row's centre.
+        // Pressed as an assistive client does: in testing, a click at the
+        // row's centre landed between the label and the rocker.
         try desk.press(ID.toggle)
         #expect(store.state.orders.active == nil && store.state.activeJourney == nil, "Switching books nothing")
         #expect(await desk.wait { desk.has(ID.panel) && desk.has("standing.bar.quote") }, "\(desk.identifiers())")
@@ -713,7 +720,7 @@ struct StandingLookaheadDeskTests {
         #expect(store.state.voyagePlans.isEmpty)
         // The running line names the approved choice among its limits.
         #expect(await desk.wait { desk.has("standing.status.terms.lookahead") }, "\(desk.identifiers())")
-        #expect(desk.label("standing.status.terms.lookahead")?.contains("never booked") == true)
+        #expect(desk.label("standing.status.terms.lookahead")?.contains("not booked ahead") == true)
     }
 
     /// The one-column desk: the switch and the whole display are named

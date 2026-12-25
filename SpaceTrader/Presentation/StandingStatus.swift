@@ -62,7 +62,7 @@ struct StandingStatus: View {
                         .accessibilityIdentifier("standing.status.terms.pairs")
                 }
                 if line.weighsNextLeg {
-                    AccountLine(StandingLookaheadText.title, "On · next load estimated, never booked")
+                    AccountLine(StandingLookaheadText.title, "On · next load estimated, not booked ahead")
                         .accessibilityIdentifier("standing.status.terms.lookahead")
                 }
                 AccountLine("Spend up to", "\(line.maximumSpend.credits) per flight")
