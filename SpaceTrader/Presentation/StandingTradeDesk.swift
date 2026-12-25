@@ -379,13 +379,16 @@ struct StandingTradeDesk: View {
     }
 
     /// The seat caution already says public cabins only can't fly this
-    /// hull, so the forecast's own refusal for it is not said again.
+    /// hull, so the forecast's own refusal for it is not said again. Only
+    /// when the engine's check with every cause set right can run, so any
+    /// other refusal still shows as `standing.approval`.
     private var seatsCautioned: Bool {
         guard let ship = state.player.boardedShip else { return false }
         let hull = StrategyFit.Hull(name: ship.displayName, seats: catalog.hulls[ship.hull]?.passengerSeats ?? 0,
                                     tank: ship.fuelCapacity)
-        return StrategyFit.causes(line, hull: hull, credits: state.player.credits,
-                                  running: state.orders.active != nil).contains(.seats)
+        let credits = state.player.credits
+        let causes = StrategyFit.causes(line, hull: hull, credits: credits, running: state.orders.active != nil)
+        return causes.contains(.seats) && StrategyFit.canResolve(causes, tank: hull.tank, credits: credits)
     }
 
     @ViewBuilder private var forecastPanel: some View {
