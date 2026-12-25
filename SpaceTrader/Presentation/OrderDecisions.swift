@@ -424,6 +424,14 @@ enum LastOrderFigures: Equatable {
     }
 }
 
+extension OrderTotals {
+    /// Anything flew, settled or moved money: a wait alone does not.
+    var moved: Bool {
+        departures > 0 || landings > 0 || settled > 0 || spent != 0 || service != 0 || freight != 0 || fares != 0
+            || spot != 0 || cashChange != 0 || realizedNet != 0
+    }
+}
+
 enum OrderTotalsText {
     /// "1 flight", "36 flights".
     static func count(_ value: Int, _ noun: String) -> String { "\(value) \(noun)\(value == 1 ? "" : "s")" }
@@ -470,6 +478,9 @@ struct OrderTotalsPanel: View {
     let figures: OrderFigures
     /// "So far" while the orders run.
     var running = false
+    /// The same period's cash change and net are already on screen, with
+    /// these ids: only the breakdown is listed here.
+    var wholeShown = false
 
     var body: some View {
         let totals = figures.totals
@@ -477,17 +488,19 @@ struct OrderTotalsPanel: View {
             InstrumentLabel(figures.fromApproval ? (running ? "So far · since approval" : "Since approval")
                             : "Counted since the update · earlier legs not included",
                             tone: figures.fromApproval ? PortPalette.instrumentBlue : PortPalette.brass)
-            if totals.freight != 0 || totals.fares != 0 {
-                AccountLine("Payments · freight and fares", totals.payments.credits)
-            }
+            // Freight pay and fares apart, even when one landing paid both.
+            if totals.freight != 0 { AccountLine("Freight pay", totals.freight.credits).accessibilityIdentifier("orders.totals.freight") }
+            if totals.fares != 0 { AccountLine("Passenger fares", totals.fares.credits).accessibilityIdentifier("orders.totals.fares") }
             if totals.spot != 0 { AccountLine("Spot sales", totals.spot.credits) }
             AccountLine("Loads, fuel and fees", (-totals.spent).netText, color: totals.spent > 0 ? PortPalette.secondaryInk : PortPalette.ink)
             if totals.service != 0 { AccountLine("Service", (-totals.service).netText, color: PortPalette.secondaryInk) }
-            AccountLine("Cash change", totals.cashChange.netText, color: totals.cashChange.netColor)
-                .accessibilityIdentifier("orders.totals.cash")
-            if totals.settled > 0 {
-                AccountLine(totals.service != 0 ? "Earned net · after service" : "Earned net", totals.net.netText, color: totals.net.netColor)
-                    .accessibilityIdentifier("orders.totals.net")
+            if !wholeShown {
+                AccountLine("Cash change", totals.cashChange.netText, color: totals.cashChange.netColor)
+                    .accessibilityIdentifier("orders.totals.cash")
+                if totals.settled > 0 {
+                    AccountLine(totals.service != 0 ? "Earned net · after service" : "Earned net", totals.net.netText, color: totals.net.netColor)
+                        .accessibilityIdentifier("orders.totals.net")
+                }
             }
             Text(OrderTotalsText.note(totals)).orderHint()
         }
