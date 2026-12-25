@@ -18,7 +18,8 @@ extension CoreLoopCommandHandler {
         case .standing(let terms):
             state.orders.standing = StandingReport(terms: terms, ship: ship, started: state.currentTime,
                                                    activity: StandingActivity(fromApproval: true))
-            let stop = terms.stopAtCash.map { " Pause at \($0) cr." } ?? ""
+            let stop = (terms.repositionBudget.map { " Fly empty for up to \($0) cr in all." } ?? "")
+                + (terms.stopAtCash.map { " Pause at \($0) cr." } ?? "")
             let circuit = terms.circuitStops == nil ? "" : " Circuit " + ((terms.routePorts ?? []) + [terms.home]).map {
                 catalog.stations[$0]?.displayName ?? $0.rawValue
             }.joined(separator: " → ") + "."
