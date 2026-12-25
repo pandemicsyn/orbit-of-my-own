@@ -55,12 +55,14 @@ enum EmptyHopText {
     }
 
     /// The paying load the evidence found, in a few words: the job, the
-    /// first good bought and how many more, and any passengers.
+    /// first other good bought and how many more, and any passengers.
     static func load(_ plan: LoadPlan, catalog: GameCatalog) -> String {
         var parts: [String] = []
         if let job = plan.offer { parts.append("\(job.quantity) × \(catalog.good(job.commodity)) job") }
-        if let buy = plan.purchases.first {
-            let more = plan.purchases.count - 1
+        // Units bought to fill the job are the job's own cargo.
+        let goods = plan.purchases.filter { $0.commodity != plan.offer?.commodity }
+        if let buy = goods.first {
+            let more = goods.count - 1
             parts.append("\(buy.quantity) × \(catalog.good(buy.commodity))" + (more > 0 ? " and \(more) more" : ""))
         }
         if let cabin = plan.cabin { parts.append(cabin.seatLabel) }
