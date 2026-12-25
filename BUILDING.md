@@ -168,6 +168,15 @@ Use a fresh copy of that paused Pipit at Ceres for each check. Set **3 flights**
 
 Try the same combined route with six flights and the Cicada savings target. The Pipit should stop after two landings at Mars with 5,799 cr. The captain should still own only the Pipit. Separately, open the strategy in two windows. Replace it in one while a deletion prompt is open in the other. The old deletion must be refused and the revised terms must remain available for review.
 
+### Check the empty-flight allowance
+
+Use a fresh copy of the same paused Pipit. Choose **Freight** and **Overnight**. Allow 6 flights, 3,000 cr per departure, 100 cr cash in reserve, 0 fuel in reserve, a minimum net of 1 cr and 10 days to wait. Enable service. Leave lookahead off.
+
+1. Add Mars, then Vesta. Switch on **Fly empty to reposition**. Set the allowance to 378 cr and check that the first flight is empty to Mars. The 378 cr comes from fuel in the tank. The estimate for the pair is +362 cr. Queue, reload and resume. Check that the allowance falls to zero at departure while the wallet holds at 2,415 cr. Reload during flight and verify the same charge appears just once.
+2. Try 377 cr instead. The desk should explain the one-credit shortfall. With time to wait, the line waits at Ceres without spending. With no days to wait, starting should be disabled.
+3. Reverse those stops to Vesta, then Mars. Compare [286 cr, 285 cr and no allowance](REPLAY.md#pay-for-an-empty-flight). Check the log at the third landing. It separates an empty flight from service and cargo for the next job even when the captain departs immediately.
+4. Save a strategy with an allowance. Change only the amount and check the replacement review. Loading should restore that amount without approving a run. Type 12 into **Flights** and press Return. The allowance should survive. Settle on 1 or apply open routing and check that the desk explains why it switched the allowance off. Changing back should leave it off.
+
 ## Captain checks
 
 Use a temporary saves directory for [captain library tests](SpaceTraderTests/CaptainLibraryTests.swift). Sign two captains with similar names and pause the first. Cancel a deletion, delete the active captain and relaunch. Check that the license office waits for a choice, the original is still paused and you can delete the last save without it returning at next launch.

@@ -164,7 +164,9 @@ Keep the same captain and clock steps from [One lap with the Pipit](#one-lap-wit
 }
 ```
 
-After delivering water and silicon wafers, the Pipit has 4,603 cr and no qualifying job from Mars to Ceres. The empty return consumes 286 cr of fuel from the tank. Both the departure and arrival entries identify the same empty flight. The wallet stays at 4,603 cr and the remaining allowance falls to zero. Flight four earns 624 cr after service. The pilot lands on Mars again on flight five, waits ten days and stops. There is no room for a paying flight after a sixth empty leg.
+After delivering water and silicon wafers, the Pipit has 4,603 cr and no qualifying job from Mars to Ceres. The empty return consumes 286 cr of fuel from the tank. At departure the allowance falls to zero and the wallet stays at 4,603 cr. Both log entries for flight three show zero cash movement. Its landing records a loss of 286 cr.
+
+The moment the ship reaches Ceres it can leave again. If you see **4,176 cr** after that landing, open **Orders → Log**. Flight four has already spent 427 cr, including 190 cr for service. It earns 624 cr net after service. The pilot lands on Mars again on flight five, waits ten days and stops. There is no room for a paying flight after a sixth empty leg.
 
 Expect **five landings**, including one empty flight, **2,992 cr net** and a **6,333 cr balance**. Run again with 285 cr of allowance, then with the `repositionBudget` field removed. Both runs should stop at Mars after two landings with 1,618 cr net and a 4,603 cr balance. Only the first should report that the allowance fell short.
 
