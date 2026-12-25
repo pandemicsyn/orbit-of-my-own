@@ -16,6 +16,12 @@ struct StandingPresetReplayTests {
         try recorder.send(.signLicense(license))
         let ship = try #require(recorder.state.player.activeShip)
         try recorder.send(.sell(commodity: machinery, quantity: 1, station: ceres, ship: ship))
+        // Standing orders start from an empty hold.
+        let hold = try #require(recorder.state.player.boardedShip).cargo
+        for item in hold.keys.sorted(by: { $0.rawValue < $1.rawValue }) where hold[item, default: 0] > 0 {
+            try recorder.send(.sell(commodity: item, quantity: hold[item, default: 0], station: ceres, ship: ship))
+        }
+        #expect(recorder.state.player.boardedShip?.lots.isEmpty == true)
         let before = recorder.state
         var line = StandingOrders(home: ceres, work: .mixed, trips: 6, maximumSpend: 2_000, cashReserve: 100)
         line.stopAtCash = before.player.credits + 10_000
@@ -35,6 +41,17 @@ struct StandingPresetReplayTests {
         #expect(recorder.state.standingPresets.map(\.name) == ["Ceres short"])
         #expect(recorder.state.standingPresets.first?.orders == shorter)
         #expect(recorder.state.player.credits == before.player.credits && recorder.state.player.ownedShips == before.player.ownedShips)
+        // Approve the loaded preset, then edit presets while it runs.
+        let loaded = try #require(recorder.state.standingPresets.first)
+        let approval = try recorder.send(.schedule(.standing(loaded.orders), ship: ship), note: "Approve the loaded strategy")
+        guard case .accepted = approval.result else { Issue.record("Expected approval: \(approval.result)"); return }
+        let running = recorder.state.orders
+        #expect(running.active?.standing == shorter && running.standing?.terms == shorter)
+        try recorder.send(.saveStandingPreset(line, name: "Ceres long", replacing: loaded.version), note: "Overwrite while running")
+        try recorder.send(.saveStandingPreset(line, name: "Ceres other", replacing: nil))
+        #expect(recorder.state.orders == running)
+        try recorder.reload(away: 8 * 3_600, note: "Overnight: the approved terms fly")
+        #expect(recorder.state.orders.standing?.terms == shorter)
 
         let data = try recorder.trace(label: "test").encoded()
         let trace = try ReplayTrace.decode(data)
@@ -48,7 +65,8 @@ struct StandingPresetReplayTests {
             if case .command(let command) = step.action { return command.name }
             return nil
         }
-        #expect(names.filter { $0 == "saveStandingPreset" }.count == 4)
+        #expect(names.filter { $0 == "saveStandingPreset" }.count == 6)
+        #expect(names.contains("schedule"))
         #expect(names.filter { $0 == "deleteStandingPreset" }.count == 2)
     }
 

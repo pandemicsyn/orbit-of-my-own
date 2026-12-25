@@ -16,18 +16,7 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
     ) -> CommandTransition {
         var events: [GameEvent] = []
         var transition = transaction(from: state) { next in
-            try next.checkLocations(catalog: catalog)
-            if next.needsLicense(in: catalog) {
-                guard case .signLicense = command else {
-                    throw CommandRejection(.invalidState, "Sign your merchant license before starting the clock.")
-                }
-            }
-            if next.orders.active != nil {
-                try next.checkOrders(catalog: catalog)
-                guard command.compatibleWithOrders else {
-                    throw CommandRejection(.invalidState, "Cancel the active orders before changing ship or cargo.")
-                }
-            }
+            try next.admit(command, catalog: catalog)
             switch command {
             case .reviewSupply:
                 try next.reviewSupply(catalog: catalog)
@@ -331,6 +320,26 @@ public struct CoreLoopCommandHandler: GameCommandHandling {
             return .unavailableRoute
         case .inconsistentShip, .invalidCatalog, .invalidState:
             return .invalidState
+        }
+    }
+}
+
+extension GameState {
+    /// The checks every command passes before it runs: a consistent berth
+    /// and flight, a signed license, and running orders that are intact
+    /// and allow this command.
+    func admit(_ command: GameCommand, catalog: GameCatalog) throws {
+        try checkLocations(catalog: catalog)
+        if needsLicense(in: catalog) {
+            guard case .signLicense = command else {
+                throw CommandRejection(.invalidState, "Sign your merchant license before starting the clock.")
+            }
+        }
+        if orders.active != nil {
+            try checkOrders(catalog: catalog)
+            guard command.compatibleWithOrders else {
+                throw CommandRejection(.invalidState, "Cancel the active orders before changing ship or cargo.")
+            }
         }
     }
 }

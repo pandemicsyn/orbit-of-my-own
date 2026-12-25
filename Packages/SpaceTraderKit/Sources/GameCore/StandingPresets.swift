@@ -49,25 +49,48 @@ public struct StandingPreset: Codable, Equatable, Sendable, Identifiable {
 
     /// The name a preset is stored under: surrounding space trimmed, inner
     /// runs of spaces and line breaks collapsed to one space, in canonical
-    /// composed form. Throws `.invalidName` unless it has 1–32 characters
-    /// including a letter or digit, and no control or format characters
-    /// (zero-width and direction marks are refused, not collapsed).
+    /// composed form. Throws `.invalidName` unless it has 1–32 Unicode
+    /// scalars including a letter or digit. Control and format characters
+    /// are refused, not collapsed, except the zero-width joiners emoji and
+    /// some scripts need. So are unassigned, private-use and noncharacter
+    /// code points: only assigned characters keep a stable composed form
+    /// and case folding across OS releases, which a restore relies on.
     public static func normalizedName(_ text: String) throws -> String {
         let text = text.precomposedStringWithCanonicalMapping
         let words = text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
         let name = words.joined(separator: " ")
-        guard !text.unicodeScalars.contains(where: { $0.properties.generalCategory == .format }),
-              (1...nameLength).contains(name.count), name.utf8.count <= 4 * nameLength,
-              name.rangeOfCharacter(from: .alphanumerics) != nil,
-              name.rangeOfCharacter(from: .controlCharacters) == nil else {
+        let scalars = name.unicodeScalars
+        guard (1...nameLength).contains(scalars.count),
+              !text.unicodeScalars.contains(where: { scalar in
+                  switch scalar.properties.generalCategory {
+                  // Tabs and line breaks collapse with other spacing.
+                  case .control: !CharacterSet.whitespacesAndNewlines.contains(scalar)
+                  case .unassigned, .privateUse, .surrogate: true
+                  case .format: !joiners.contains(scalar)
+                  default: scalar.properties.isNoncharacterCodePoint
+                  }
+              }),
+              scalars.contains(where: { scalar in
+                  switch scalar.properties.generalCategory {
+                  case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+                       .decimalNumber, .letterNumber, .otherNumber: true
+                  default: false
+                  }
+              }) else {
             throw CommandRejection(.invalidName, "Name the strategy with 1–\(nameLength) characters, including a letter or number.")
         }
         return name
     }
 
-    /// Two names that differ only in case or character width are the same.
+    /// Zero-width joiner and non-joiner: kept in names, ignored when
+    /// comparing them.
+    private static let joiners: Set<Unicode.Scalar> = ["\u{200C}", "\u{200D}"]
+
+    /// Two names that differ only in case, character width or invisible
+    /// joiners are the same.
     static func nameKey(_ name: String) -> String {
-        name.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
+        String(String.UnicodeScalarView(name.unicodeScalars.filter { !joiners.contains($0) }))
+            .folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
     }
 }
 
@@ -75,28 +98,21 @@ extension GameState {
     /// The preset with this id, at whatever revision is saved now.
     public func standingPreset(id: Int) -> StandingPreset? { standingPresets.first { $0.id == id } }
 
-    /// Whether `orders` could be approved for `ship` right now: the checks
-    /// `.schedule(.standing(orders), ship:)` runs before it flies, buys or
-    /// signs anything, without running it. Nil when they pass. Advisory:
-    /// prices, berths and work can change before approval, which checks
-    /// again. It never changes `orders` to fit.
+    /// Whether `orders` could be approved for `ship` right now: the same
+    /// admission and approval checks `.schedule(.standing(orders), ship:)`
+    /// runs before it flies, buys or signs anything, without running it.
+    /// Nil when they pass. Advisory: prices, berths and work can change
+    /// before approval, which checks again, and the first look for a load
+    /// runs only on approval. It never changes `orders` to fit.
     public func standingApprovalIssue(_ orders: StandingOrders, ship: ShipID, catalog: GameCatalog) -> CommandRejection? {
-        guard self.orders.active == nil else {
-            return CommandRejection(.invalidState, "Cancel the active orders before approving another strategy.")
-        }
         let run = OrderRun(ship: ship, issued: currentTime, instruction: .standing(orders))
         do {
-            try run.check(in: self, catalog: catalog, approving: true)
+            try admit(.schedule(.standing(orders), ship: ship), catalog: catalog)
+            try checkStandingApproval(run, terms: orders, catalog: catalog)
+            return nil
         } catch {
             return (error as? CommandRejection) ?? .arithmetic
         }
-        if player.ownedShips[ship]?.consignments.isEmpty == false {
-            return CommandRejection(.invalidState, "Signed through freight is aboard. Approve an explicit route or fly it by hand before standing orders.")
-        }
-        guard player.credits >= orders.cashReserve else {
-            return CommandRejection(.insufficientCredits, "The cash reserve exceeds your balance.")
-        }
-        return nil
     }
 
     /// Save `orders` under `name`: a new preset when `replacing` is nil,
@@ -132,7 +148,7 @@ extension GameState {
         if let index { presets[index] = preset } else { presets.append(preset) }
         presetCounter = revision
         standingPresets = presets
-        return .standingPresetSaved(preset.version)
+        return .standingPresetSaved(version: preset.version)
     }
 
     /// Delete exactly the version the captain saw. Running orders keep

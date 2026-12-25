@@ -116,7 +116,7 @@ public enum CommandReceipt: Codable, Equatable, Sendable {
     case clockPaused(Bool)
     case scheduled
     case voyagePlanSaved(ship: ShipID, revision: Int)
-    case standingPresetSaved(StandingPreset.Version)
+    case standingPresetSaved(version: StandingPreset.Version)
     case standingPresetDeleted(id: Int)
     case ordersCancelled
     case watchUpdated

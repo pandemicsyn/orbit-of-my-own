@@ -194,6 +194,19 @@ private extension GameState {
                     "Zero\u{200B}width", "Bell\u{7}", "Right\u{202E}left"] {
             game.refuse(.saveStandingPreset(line, name: bad, replacing: nil), .invalidName)
         }
+        // Unassigned, private-use and noncharacter code points, and a mark
+        // with no letter, are refused: only assigned characters keep a
+        // stable composed form across OS releases.
+        for unstable in ["a\u{0378}", "\u{E000}x", "\u{FFFF}a", "\u{0301}", "-\u{0301}", "x\u{10FFFF}"] {
+            game.refuse(.saveStandingPreset(line, name: unstable, replacing: nil), .invalidName)
+        }
+        // Joiners stay in emoji and scripts that need them, and never make
+        // a second name that looks the same.
+        let astronaut = try game.keep(line, "Astronaut \u{1F469}\u{200D}\u{1F680}")
+        #expect(game.state.standingPreset(id: astronaut.id)?.name.unicodeScalars.contains("\u{200D}") == true)
+        try game.keep(line, "ab")
+        game.refuse(.saveStandingPreset(line, name: "a\u{200D}b", replacing: nil), .invalidName)
+        game.refuse(.saveStandingPreset(line, name: "a\u{200C}b", replacing: nil), .invalidName)
         let longest = String(repeating: "é", count: StandingPreset.nameLength)
         try game.keep(line, longest)
         // Duplicates, ignoring case, width and spacing, are refused.
@@ -222,6 +235,12 @@ private extension GameState {
         try game.send(.deleteStandingPreset(replaced))
         let room = try game.keep(game.line, "Room again")
         try game.send(.deleteStandingPreset(room))
+        // The last revision a save may take restores.
+        game.state.presetCounter = Int.max - 3
+        let last = try game.keep(game.line, "Last revision")
+        #expect(last.revision == Int.max - 2 && last.id == Int.max - 2)
+        #expect(try game.reloaded() == game.state)
+        try game.send(.deleteStandingPreset(last))
         // A counter at its bound refuses another save without changing anything.
         game.state.presetCounter = Int.max - 2
         game.refuse(.saveStandingPreset(game.line, name: "Overflow", replacing: nil), .invalidState)
@@ -331,6 +350,7 @@ private extension GameState {
         var tight = line
         tight.fuelReserve = min(tank, muleTank)
         #expect(!agrees(tight, ship: second) || muleTank > tank)
+        // Whatever the stock hull's tank and berth allow, advice and approval agree.
         _ = agrees(line, ship: second)
         // The parked Pipit can't take orders from here.
         #expect(game.state.standingApprovalIssue(line, ship: pipit, catalog: game.catalog)?.reason == .unknownShip)
@@ -356,7 +376,24 @@ private extension GameState {
         // With orders running, the advisory check says so.
         try game.send(.schedule(.standing(line), ship: pipit))
         #expect(game.state.orders.active?.standing == line)
-        #expect(game.state.standingApprovalIssue(line, ship: pipit, catalog: game.catalog)?.reason == .invalidState)
+        #expect(!agrees(line, ship: pipit))
+        #expect(game.state.standingApprovalIssue(line, ship: pipit, catalog: game.catalog)
+            == CommandRejection(.invalidState, "Cancel the active orders before changing ship or cargo."))
+    }
+
+    @Test func nothingIsSavedBeforeTheLicenseIsSigned() throws {
+        var game = try OrderTestRun()
+        game.state = GameContent.newCareer.initialState
+        let line = StandingOrders(home: ceres, maximumSpend: 500, cashReserve: 0)
+        #expect(game.state.needsLicense(in: game.catalog))
+        game.refuse(.saveStandingPreset(line, name: "Too early", replacing: nil), .invalidState)
+        game.refuse(.deleteStandingPreset(.init(id: 1, revision: 1)), .invalidState)
+        if let ship = game.state.player.activeShip {
+            let issue = game.state.standingApprovalIssue(line, ship: ship, catalog: game.catalog)
+            #expect(issue == CommandRejection(.invalidState, "Sign your merchant license before starting the clock."))
+            let reply = engine.transition(for: .schedule(.standing(line), ship: ship), from: game.state, catalog: game.catalog)
+            #expect(reply.rejection == issue)
+        }
     }
 
     @Test func oldSavesLoadAndCorruptedPresetsAreRefused() throws {
@@ -372,9 +409,30 @@ private extension GameState {
         try game.keep(b, "Bravo")
         #expect(try game.reloaded() == game.state)
 
+        enum Refusal { case malformed, terms(CommandRejectionReason), unreadable }
+        // Each case must fail on the check it names, not on another.
         func refuses(_ label: String, _ change: @escaping (inout [String: Any]) -> Void,
                      location: SourceLocation = #_sourceLocation) {
-            #expect(throws: (any Error).self, "\(label)", sourceLocation: location) { try game.restoreEdited(change) }
+            refuses(label, .malformed, change, location: location)
+        }
+        func refuses(_ label: String, _ kind: Refusal, _ change: @escaping (inout [String: Any]) -> Void,
+                     location: SourceLocation = #_sourceLocation) {
+            do {
+                _ = try game.restoreEdited(change)
+                Issue.record("\(label): restored", sourceLocation: location)
+            } catch let rejection as CommandRejection {
+                switch kind {
+                case .malformed:
+                    #expect(rejection == CommandRejection(.invalidState, "A saved strategy is malformed."), "\(label)",
+                            sourceLocation: location)
+                case .terms(let reason): #expect(rejection.reason == reason, "\(label)", sourceLocation: location)
+                case .unreadable: Issue.record("\(label): \(rejection)", sourceLocation: location)
+                }
+            } catch is DecodingError {
+                guard case .unreadable = kind else { Issue.record("\(label): unreadable", sourceLocation: location); return }
+            } catch {
+                Issue.record("\(label): \(error)", sourceLocation: location)
+            }
         }
         func editPresets(_ change: @escaping (inout [[String: Any]]) -> Void) -> (inout [String: Any]) -> Void {
             { state in
@@ -403,19 +461,23 @@ private extension GameState {
         refuses("empty name", editPresets { $0[0]["name"] = "" })
         refuses("unnormalized name", editPresets { $0[0]["name"] = " Alpha" })
         refuses("decomposed name", editPresets { $0[0]["name"] = "Cafe\u{301}" })
+        refuses("format character", editPresets { $0[0]["name"] = "Al\u{200B}pha" })
+        refuses("unassigned", editPresets { $0[0]["name"] = "Alpha\u{0378}" })
+        refuses("joiner duplicate", editPresets { $0[1]["name"] = "Al\u{200D}pha" })
         refuses("long name", editPresets { $0[0]["name"] = String(repeating: "a", count: 33) })
         refuses("duplicate name", editPresets { $0[1]["name"] = "ALPHA" })
-        refuses("missing name", editPresets { $0[0].removeValue(forKey: "name") })
+        refuses("missing name", .unreadable, editPresets { $0[0].removeValue(forKey: "name") })
         refuses("future save", editPresets { $0[0]["saved"] = ["elapsedSeconds": Int64.max] })
         refuses("negative save", editPresets { $0[0]["saved"] = ["elapsedSeconds": -1] })
-        refuses("no trips", editOrders(0) { $0["trips"] = 0 })
-        refuses("unknown home", editOrders(1) { $0["home"] = "station.nowhere" })
-        refuses("spot priority", editOrders(0) { $0["priority"] = "spot" })
-        refuses("zero goal", editOrders(0) { $0["stopAtCash"] = 0 })
-        refuses("missing field", editOrders(0) { $0.removeValue(forKey: "maximumSpend") })
-        refuses("unknown work", editOrders(0) { $0["work"] = "smuggling" })
-        refuses("not a list") { $0["savedStandingPresets"] = ["id": 1] }
-        refuses("nine presets", editPresets { presets in
+        refuses("no trips", .terms(.invalidQuantity), editOrders(0) { $0["trips"] = 0 })
+        refuses("unknown home", .terms(.unavailableRoute), editOrders(1) { $0["home"] = "station.nowhere" })
+        refuses("spot priority", .terms(.invalidQuantity), editOrders(0) { $0["priority"] = "spot" })
+        refuses("zero goal", .terms(.invalidQuantity), editOrders(0) { $0["stopAtCash"] = 0 })
+        refuses("missing field", .unreadable, editOrders(0) { $0.removeValue(forKey: "maximumSpend") })
+        refuses("unknown work", .unreadable, editOrders(0) { $0["work"] = "smuggling" })
+        refuses("not a list", .unreadable) { $0["savedStandingPresets"] = ["id": 1] }
+        refuses("nine presets") { state in
+            var presets = state["savedStandingPresets"] as? [[String: Any]] ?? []
             for index in 3...9 {
                 var extra = presets[0]
                 extra["id"] = index
@@ -423,7 +485,9 @@ private extension GameState {
                 extra["name"] = "Extra \(index)"
                 presets.append(extra)
             }
-        })
+            state["savedStandingPresets"] = presets
+            state["savedPresetCounter"] = 9
+        }
         // Nine presets fail only on the bound: eight of the same shape load.
         let eight = try game.restoreEdited { state in
             var presets = state["savedStandingPresets"] as? [[String: Any]] ?? []
