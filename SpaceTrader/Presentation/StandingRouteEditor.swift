@@ -1,0 +1,779 @@
+import GameCore
+import SpaceAudio
+import SwiftUI
+
+/// The route of one standing line, edited on a copy. Home stays first and
+/// locked. Open routing names no ports; a fixed line names one more port
+/// for a two-port line or two to five for a circuit, never both. Only
+/// `otherPort` and `circuitStops` of the original ever change.
+struct StandingRouteDraft: Equatable {
+    enum Routing: String, CaseIterable, Hashable {
+        case open, fixed
+
+        var title: String {
+            switch self { case .open: "Open routing"; case .fixed: "Fixed line" }
+        }
+    }
+
+    enum Kind: Equatable {
+        case open, pair, circuit
+    }
+
+    /// The most ports after home: a circuit of six.
+    static let maximumStops = StandingOrders.circuitStopLimits.upperBound
+
+    let original: StandingOrders
+    private(set) var routing: Routing
+    /// Ports after home, in flying order. Kept while open routing is
+    /// chosen, so switching back restores them as the captain left them.
+    private(set) var stops: [StationID]
+    /// What could not be carried over from the line as it arrived, named
+    /// for the captain. Empty for every line the engine accepts.
+    let repairs: [String]
+
+    init(line: StandingOrders, catalog: GameCatalog) {
+        original = line
+        var notes: [String] = []
+        let source = line.circuitStops ?? line.otherPort.map { [$0] } ?? []
+        if line.circuitStops != nil, let other = line.otherPort {
+            notes.append("A second return port, \(catalog.portName(other)), was set beside the circuit and is not kept.")
+        }
+        var kept: [StationID] = []
+        for port in source {
+            if port == line.home {
+                notes.append("\(catalog.portName(port)) is home and always flies first, so it is not repeated.")
+            } else if catalog.stations[port] == nil {
+                notes.append("An unknown port was removed.")
+            } else if kept.contains(port) {
+                notes.append("\(catalog.portName(port)) was listed twice; the first visit is kept.")
+            } else if kept.count == Self.maximumStops {
+                notes.append("\(catalog.portName(port)) is past the six-port limit and was removed.")
+            } else {
+                kept.append(port)
+            }
+        }
+        stops = kept
+        routing = line.circuitStops != nil || line.otherPort != nil ? .fixed : .open
+        repairs = notes
+    }
+
+    var home: StationID { original.home }
+
+    /// Every port in flying order, home first. Home alone for open routing.
+    var ports: [StationID] { routing == .open ? [home] : [home] + stops }
+
+    var kind: Kind {
+        guard routing == .fixed else { return .open }
+        return stops.count == 1 ? .pair : .circuit
+    }
+
+    var isFull: Bool { stops.count >= Self.maximumStops }
+
+    /// The port's place in flying order, home as 1. Nil when off the route.
+    func position(of port: StationID) -> Int? {
+        ports.firstIndex(of: port).map { $0 + 1 }
+    }
+
+    func canAdd(_ port: StationID, in catalog: GameCatalog) -> Bool {
+        routing == .fixed && port != home && !stops.contains(port) && !isFull && catalog.stations[port] != nil
+    }
+
+    /// Appends one port at the end of the line, before the return home.
+    /// Nothing else moves; a port that cannot be added changes nothing.
+    @discardableResult
+    mutating func add(_ port: StationID, in catalog: GameCatalog) -> Bool {
+        guard canAdd(port, in: catalog) else { return false }
+        stops.append(port)
+        return true
+    }
+
+    @discardableResult
+    mutating func remove(_ port: StationID) -> Bool {
+        guard routing == .fixed, let index = stops.firstIndex(of: port) else { return false }
+        stops.remove(at: index)
+        return true
+    }
+
+    /// Moves a stop one place earlier (-1) or later (+1). Home never moves.
+    @discardableResult
+    mutating func move(_ port: StationID, by offset: Int) -> Bool {
+        guard routing == .fixed, abs(offset) == 1, let index = stops.firstIndex(of: port) else { return false }
+        let target = index + offset
+        guard stops.indices.contains(target) else { return false }
+        stops.swapAt(index, target)
+        return true
+    }
+
+    func canMove(_ port: StationID, by offset: Int) -> Bool {
+        guard routing == .fixed, let index = stops.firstIndex(of: port) else { return false }
+        return stops.indices.contains(index + offset)
+    }
+
+    /// The same ports flown the other way round from home.
+    mutating func reverse() {
+        guard routing == .fixed else { return }
+        stops.reverse()
+    }
+
+    mutating func choose(_ routing: Routing) {
+        self.routing = routing
+    }
+
+    /// Why these terms cannot be applied, or nil.
+    func issue(in catalog: GameCatalog) -> String? {
+        guard catalog.stations[home] != nil else { return "This line's home port is unknown. Cancel and start a new draft." }
+        guard routing == .fixed else { return nil }
+        if stops.isEmpty { return "Add at least one port, or choose open routing." }
+        guard stops.count <= Self.maximumStops, Set(ports).count == ports.count,
+              stops.allSatisfy({ catalog.stations[$0] != nil }) else {
+            return "Choose two to six different ports."
+        }
+        return nil
+    }
+
+    /// The original line with only its route replaced. Nil when invalid.
+    func applied(in catalog: GameCatalog) -> StandingOrders? {
+        guard issue(in: catalog) == nil else { return nil }
+        var line = original
+        switch kind {
+        case .open:
+            line.otherPort = nil
+            line.circuitStops = nil
+        case .pair:
+            line.otherPort = stops[0]
+            line.circuitStops = nil
+        case .circuit:
+            line.otherPort = nil
+            line.circuitStops = stops
+        }
+        return line
+    }
+
+    func changed(in catalog: GameCatalog) -> Bool {
+        applied(in: catalog).map { $0 != original } ?? true
+    }
+
+    /// The flights, from 1, that land at `port` within `trips`. Home is
+    /// landed by each flight that completes a lap. Nil for open routing.
+    func landings(at port: StationID, trips: Int) -> [Int]? {
+        guard routing == .fixed, let position = ports.firstIndex(of: port) else { return nil }
+        let count = ports.count
+        let first = position == 0 ? count : position
+        return Array(stride(from: first, through: max(0, trips), by: count))
+    }
+
+    /// Where flight number `trips` lands. Nil for open routing.
+    func finalPort(trips: Int) -> StationID? {
+        guard routing == .fixed, trips > 0 else { return nil }
+        return ports[trips % ports.count]
+    }
+}
+
+/// What the route means for the line's flights, in the captain's words.
+enum StandingRouteText {
+    static func flights(_ count: Int) -> String { count == 1 ? "1 flight" : "\(count) flights" }
+
+    static func landings(_ flights: [Int]) -> String {
+        guard !flights.isEmpty else { return "" }
+        let shown = flights.prefix(3).map(String.init).joined(separator: " · ")
+        return (flights.count == 1 ? "Flight " : "Flights ") + shown + (flights.count > 3 ? " …" : "")
+    }
+
+    /// "Flight 2 lands here", "Flights 1 · 4 land here".
+    static func landsHere(_ flights: [Int]) -> String {
+        landings(flights) + (flights.count == 1 ? " lands here" : " land here")
+    }
+
+    /// How the line counts and where it ends.
+    static func ending(_ draft: StandingRouteDraft, line: StandingOrders, catalog: GameCatalog) -> String {
+        let trips = line.trips
+        let counted = "Each landing counts as one of \(flights(trips))."
+        guard let last = draft.finalPort(trips: trips) else {
+            return counted + " Open routing picks each next port after it lands, so the last flight can end at any port."
+        }
+        let laps = draft.ports.count
+        let lap = draft.kind == .pair ? "One round trip is 2 flights." : "One lap is \(flights(laps))."
+        let end = last == draft.home
+            ? "Flight \(trips) lands back at \(catalog.portName(last))."
+            : "Flight \(trips) ends at \(catalog.portName(last)), away from home. The ship stays there when the orders end."
+        return [counted, lap, end].joined(separator: " ")
+    }
+
+    /// The line can also end sooner. Said once, beside the preview.
+    static func sooner(_ line: StandingOrders) -> String {
+        let wait = line.waitDays == 0 ? "a port has no qualifying work" : "a port has no qualifying work for \(line.waitDays) days"
+        return "It ends sooner if \(wait)" + (line.stopAtCash != nil ? " or cash reaches the target." : ".")
+    }
+}
+
+/// Edits only the route of a standing line, on a local copy. Back discards
+/// the copy; Apply hands back the whole line with its route replaced.
+/// Nothing here approves, departs, saves or changes the game.
+struct StandingRouteEditor: View {
+    let line: StandingOrders
+    let catalog: GameCatalog
+    let narrow: Bool
+    let apply: (StandingOrders) -> Void
+    let cancel: () -> Void
+    @State private var draft: StandingRouteDraft
+    /// The stop most recently added, lit briefly in the manifest.
+    @State private var added: StationID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(line: StandingOrders, catalog: GameCatalog, narrow: Bool,
+         apply: @escaping (StandingOrders) -> Void, cancel: @escaping () -> Void) {
+        self.line = line
+        self.catalog = catalog
+        self.narrow = narrow
+        self.apply = apply
+        self.cancel = cancel
+        _draft = State(initialValue: StandingRouteDraft(line: line, catalog: catalog))
+    }
+
+    /// Stable names for UI automation, shared with the tests.
+    enum ID {
+        static let editor = "standing.route.editor"
+        static let cancel = "standing.route.cancel"
+        static let apply = "standing.route.apply"
+        static let routing = "standing.route.mode"
+        static func routing(_ choice: StandingRouteDraft.Routing) -> String { "standing.route.mode.\(choice.rawValue)" }
+        static let home = "standing.route.home"
+        static let wrap = "standing.route.wrap"
+        static let reverse = "standing.route.reverse"
+        static let summary = "standing.route.summary"
+        static let issue = "standing.route.issue"
+        static let repairs = "standing.route.repairs"
+        static func add(_ port: StationID) -> String { "standing.route.add.\(port.rawValue)" }
+        static func stop(_ port: StationID) -> String { "standing.route.stop.\(port.rawValue)" }
+        static func up(_ port: StationID) -> String { "standing.route.up.\(port.rawValue)" }
+        static func down(_ port: StationID) -> String { "standing.route.down.\(port.rawValue)" }
+        static func remove(_ port: StationID) -> String { "standing.route.remove.\(port.rawValue)" }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            actionBar
+            DockRule()
+            OrderColumns(narrow: narrow) {
+                manifest
+            } right: {
+                VStack(alignment: .leading, spacing: 14) {
+                    portGrid
+                    DockRule()
+                    RoutePreview(draft: draft, line: line, catalog: catalog)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(ID.editor)
+        .task(id: added) {
+            guard added != nil else { return }
+            do { try await Task.sleep(for: .seconds(1.4)) } catch { return }
+            withAnimation(motion) { added = nil }
+        }
+    }
+
+    private var motion: Animation? { reduceMotion ? nil : .easeOut(duration: 0.16) }
+
+    private func edit(_ change: (inout StandingRouteDraft) -> Void) {
+        withAnimation(motion) { change(&draft) }
+    }
+
+    // MARK: Action bar
+
+    private var actionBar: some View {
+        let issue = draft.issue(in: catalog)
+        let changed = draft.changed(in: catalog)
+        return HStack(spacing: 12) {
+            BackKey(destination: "Standing orders", handlesEscape: false, action: cancel)
+                .layoutPriority(1)
+                .accessibilityIdentifier(ID.cancel)
+                .accessibilityHint(Text("Discard route changes and return to standing orders."))
+            Spacer(minLength: 0)
+            ViewThatFits(in: .horizontal) {
+                title(detail: true)
+                title(detail: false)
+                // A long circuit beside both keys on a narrow desk: the
+                // manifest below names every port.
+                VStack(alignment: .leading, spacing: 1) {
+                    InstrumentLabel("Route editor", tone: PortPalette.secondaryInk)
+                    Text(kindLabel.capitalized).font(.system(size: 15, weight: .bold)).lineLimit(1)
+                }
+                .fixedSize()
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Route editor, \(routeName)")
+            }
+            Spacer(minLength: 0)
+            if changed && issue == nil && !narrow {
+                InstrumentLabel("Edited", tone: PortPalette.keyLight).accessibilityHidden(true)
+            }
+            Button {
+                guard let result = draft.applied(in: catalog) else { return }
+                apply(result)
+            } label: {
+                Label("Apply route", systemImage: "checkmark").labelStyle(.titleAndIcon).fixedSize()
+            }
+            .buttonStyle(StationKeyStyle(primary: true, height: 40, expand: false))
+            .disabled(issue != nil)
+            .keyboardShortcut(issue == nil ? KeyboardShortcut(.return, modifiers: .command) : nil)
+            .accessibilityIdentifier(ID.apply)
+            .accessibilityValue(changed ? "Edited" : "Unchanged")
+            .consoleHelp(issue ?? "Use this route in the standing orders draft. Nothing departs until you start the orders. · ⌘Return")
+        }
+        .padding(.horizontal, narrow ? 10 : 16).padding(.vertical, 6)
+        .background(PortPalette.deepSteel.opacity(0.6))
+    }
+
+    private func title(detail: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: draft.kind == .open ? "point.3.filled.connected.trianglepath.dotted" : "arrow.triangle.2.circlepath")
+                .foregroundStyle(PortPalette.instrumentBlue).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                InstrumentLabel("Route editor", tone: PortPalette.secondaryInk)
+                Text(routeName).font(.system(size: 15, weight: .bold)).lineLimit(1)
+                    .accessibilityIdentifier(ID.summary + ".title")
+            }
+            if detail {
+                Text(kindLabel).font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(PortPalette.secondaryInk)
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .overlay { ClippedPlate(cut: 3).stroke(PortPalette.seam) }
+            }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+
+    private var routeName: String {
+        switch draft.kind {
+        case .open: return catalog.portName(draft.home) + " → any port"
+        case .pair: return draft.ports.map(catalog.portName).joined(separator: " ⇄ ")
+        case .circuit: return (draft.ports + [draft.home]).map(catalog.portName).joined(separator: " → ")
+        }
+    }
+
+    private var kindLabel: String {
+        switch draft.kind {
+        case .open: "OPEN"
+        case .pair: "2 PORTS"
+        case .circuit: "\(draft.ports.count)-PORT CIRCUIT"
+        }
+    }
+
+    // MARK: Manifest
+
+    private var manifest: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            InstrumentLabel("Routing", tone: PortPalette.keyLight)
+            Selector("Routing", choices: StandingRouteDraft.Routing.allCases,
+                     selection: Binding(get: { draft.routing }, set: { choice in edit { $0.choose(choice) } }),
+                     key: { ID.routing($0) }) { $0.title }
+                .accessibilityIdentifier(ID.routing)
+            Text(draft.routing == .open
+                 ? "After each landing, the line flies to whichever port has the best qualifying work."
+                 : "A two-port line alternates. Three to six ports fly in this order, then back home. A blocked stop waits; it is never skipped.")
+                .orderHint()
+            if !draft.repairs.isEmpty {
+                Label {
+                    Text("Adjusted on opening: " + draft.repairs.joined(separator: " "))
+                } icon: { Image(systemName: "wrench.adjustable") }
+                    .font(.callout).foregroundStyle(PortPalette.keyLight)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier(ID.repairs)
+            }
+            DockRule()
+            HStack(alignment: .firstTextBaseline) {
+                InstrumentLabel("Route manifest", tone: PortPalette.instrumentBlue)
+                Spacer(minLength: 4)
+                if draft.routing == .fixed && draft.stops.count > 1 {
+                    Button { edit { $0.reverse() } } label: {
+                        Label("Reverse", systemImage: "arrow.left.arrow.right").font(.system(size: 13, weight: .semibold))
+                    }
+                    .buttonStyle(StationKeyStyle(height: 32, expand: false))
+                    .accessibilityIdentifier(ID.reverse)
+                    .consoleHelp("Fly the same ports the other way round. Home stays first.")
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                ManifestHome(draft: draft, line: line, catalog: catalog)
+                if draft.routing == .fixed {
+                    ForEach(Array(draft.stops.enumerated()), id: \.element) { index, port in
+                        ManifestStop(draft: draft, port: port, number: index + 2, trips: line.trips, catalog: catalog,
+                                     lit: added == port, edit: edit)
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .leading)))
+                    }
+                    if draft.stops.isEmpty {
+                        Text("No ports after home yet. Choose one or more from the port grid.")
+                            .orderHint().padding(.vertical, 8).padding(.leading, 42)
+                    } else {
+                        ManifestWrap(draft: draft, trips: line.trips, catalog: catalog)
+                    }
+                } else {
+                    Text("No fixed ports. Each next port is chosen after landing, from today's public work.")
+                        .orderHint().padding(.vertical, 8).padding(.leading, 42)
+                }
+            }
+            if let issue = draft.issue(in: catalog) {
+                Label(issue, systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(PortPalette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier(ID.issue)
+            }
+        }
+    }
+
+    // MARK: Port grid
+
+    private var portGrid: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                InstrumentLabel("Ports", tone: PortPalette.keyLight)
+                Spacer(minLength: 4)
+                Text(gridStatus).font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(draft.isFull ? PortPalette.keyLight : PortPalette.secondaryInk)
+            }
+            Text(draft.routing == .open
+                 ? "Choose Fixed line to name the ports this ship flies."
+                 : draft.isFull ? "Six ports is the longest line. Remove a stop to choose another."
+                 : "Choose a port to add it after the last stop, before the return home.")
+                .orderHint()
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 160), spacing: 8)], spacing: 8) {
+                ForEach(catalog.orderPorts, id: \.self) { port in
+                    PortTile(port: port, draft: draft, catalog: catalog) {
+                        edit { _ = $0.add(port, in: catalog) }
+                        added = port
+                    }
+                }
+            }
+        }
+    }
+
+    private var gridStatus: String {
+        guard draft.routing == .fixed else { return "OPEN ROUTING" }
+        return "\(draft.ports.count) / \(StandingRouteDraft.maximumStops + 1) PORTS"
+    }
+}
+
+// MARK: - Manifest rows
+
+/// The number plate that leads each manifest row.
+private struct RouteNumber: View {
+    let text: String
+    var tone: Color = PortPalette.instrumentBlue
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13, weight: .heavy, design: .monospaced))
+            .foregroundStyle(tone)
+            .frame(width: 28, height: 28)
+            .background(PortPalette.deepSteel, in: ClippedPlate(cut: 4))
+            .overlay { ClippedPlate(cut: 4).stroke(tone.opacity(0.55)) }
+            .accessibilityHidden(true)
+    }
+}
+
+private struct ManifestHome: View {
+    let draft: StandingRouteDraft
+    let line: StandingOrders
+    let catalog: GameCatalog
+
+    var body: some View {
+        HStack(spacing: 10) {
+            RouteNumber(text: "1", tone: PortPalette.keyLight)
+            WorldBadge(port: draft.home, catalog: catalog, size: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(catalog.portName(draft.home)).font(.system(size: 15, weight: .semibold))
+                Text(draft.routing == .open ? "Home · first departure" : "Home · flight 1 departs here")
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(PortPalette.secondaryInk)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Image(systemName: "lock.fill").font(.system(size: 13)).foregroundStyle(PortPalette.keyLight.opacity(0.8))
+                .frame(width: 40, height: 40)
+                .help("Home is where the line starts. Start standing orders at another berth to change it.")
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(PortPalette.brass.opacity(0.07), in: ClippedPlate(cut: 6))
+        .overlay { ClippedPlate(cut: 6).stroke(PortPalette.brass.opacity(0.35)) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Port 1, \(catalog.portName(draft.home)), home, locked")
+        .accessibilityIdentifier(StandingRouteEditor.ID.home)
+    }
+}
+
+private struct ManifestStop: View {
+    let draft: StandingRouteDraft
+    let port: StationID
+    let number: Int
+    let trips: Int
+    let catalog: GameCatalog
+    let lit: Bool
+    let edit: ((inout StandingRouteDraft) -> Void) -> Void
+
+    var body: some View {
+        let name = catalog.portName(port)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                identity(name)
+                Spacer(minLength: 4)
+                keys(name)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                identity(name)
+                HStack { Spacer(minLength: 0); keys(name) }
+            }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background((lit ? PortPalette.instrumentBlue.opacity(0.14) : PortPalette.keyBase.opacity(0.55)), in: ClippedPlate(cut: 6))
+        .overlay { ClippedPlate(cut: 6).stroke(lit ? PortPalette.instrumentBlue.opacity(0.8) : PortPalette.seam) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(StandingRouteEditor.ID.stop(port))
+    }
+
+    private var landings: [Int] { draft.landings(at: port, trips: trips) ?? [] }
+
+    private func identity(_ name: String) -> some View {
+        HStack(spacing: 10) {
+            RouteNumber(text: "\(number)")
+            WorldBadge(port: port, catalog: catalog, size: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                Text(landings.isEmpty ? "Not reached in \(StandingRouteText.flights(trips))" : StandingRouteText.landsHere(landings))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(landings.isEmpty ? PortPalette.warning : PortPalette.secondaryInk)
+                    .lineLimit(1)
+            }
+            .fixedSize()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Port \(number), \(name). " + (landings.isEmpty ? "Not reached in \(StandingRouteText.flights(trips))." : StandingRouteText.landsHere(landings) + "."))
+    }
+
+    private func keys(_ name: String) -> some View {
+        HStack(spacing: 4) {
+            key("chevron.up", label: "Move \(name) earlier", id: StandingRouteEditor.ID.up(port),
+                enabled: draft.canMove(port, by: -1)) { _ = $0.move(port, by: -1) }
+            key("chevron.down", label: "Move \(name) later", id: StandingRouteEditor.ID.down(port),
+                enabled: draft.canMove(port, by: 1)) { _ = $0.move(port, by: 1) }
+            key("xmark", label: "Remove \(name)", id: StandingRouteEditor.ID.remove(port), enabled: true) { _ = $0.remove(port) }
+        }
+        .fixedSize()
+    }
+
+    private func key(_ symbol: String, label: String, id: String, enabled: Bool,
+                     change: @escaping (inout StandingRouteDraft) -> Void) -> some View {
+        Button { edit(change) } label: {
+            Image(systemName: symbol).font(.system(size: 13, weight: .bold)).frame(width: 26)
+        }
+        .buttonStyle(StationKeyStyle(height: 36, expand: false))
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+        .help(label)
+    }
+}
+
+/// The return home that closes every fixed line: drawn, never a stop.
+private struct ManifestWrap: View {
+    let draft: StandingRouteDraft
+    let trips: Int
+    let catalog: GameCatalog
+
+    var body: some View {
+        let home = catalog.portName(draft.home)
+        let landings = draft.landings(at: draft.home, trips: trips) ?? []
+        let detail = landings.isEmpty
+            ? "Not reached in \(StandingRouteText.flights(trips))"
+            : StandingRouteText.landings(landings) + (draft.kind == .pair ? " · then out again" : " · then the loop repeats")
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.uturn.backward")
+                .font(.system(size: 13, weight: .heavy)).foregroundStyle(PortPalette.keyLight)
+                .frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Back to \(home)").font(.system(size: 15, weight: .semibold))
+                Text(detail).font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(landings.isEmpty ? PortPalette.warning : PortPalette.secondaryInk)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .overlay {
+            ClippedPlate(cut: 6).stroke(PortPalette.keyLight.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Then back to \(home). \(detail).")
+        .accessibilityIdentifier(StandingRouteEditor.ID.wrap)
+    }
+}
+
+// MARK: - Port grid
+
+/// A port to choose: its picture, short name and distance from the Sun.
+/// On the route it shows its number; home shows its lock.
+private struct PortTile: View {
+    let port: StationID
+    let draft: StandingRouteDraft
+    let catalog: GameCatalog
+    let add: () -> Void
+
+    var body: some View {
+        let name = catalog.portName(port)
+        let position = draft.position(of: port)
+        let home = port == draft.home
+        let available = draft.canAdd(port, in: catalog)
+        let onRoute = position != nil && (home || draft.routing == .fixed)
+        Button(action: add) {
+            VStack(spacing: 5) {
+                WorldBadge(port: port, catalog: catalog, size: 44)
+                    .frame(width: 44, height: 44)
+                Text(name).font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(subtitle).font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(PortPalette.secondaryInk).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .padding(.top, 10).padding(.bottom, 8).padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: 104)
+            .overlay(alignment: .topTrailing) { marker(position: onRoute ? position : nil, home: home, available: available) }
+        }
+        .buttonStyle(RouteTileStyle(onRoute: onRoute, home: home, dim: !available && !onRoute))
+        .disabled(!available)
+        .accessibilityLabel(label(name, position: onRoute ? position : nil, home: home, available: available))
+        .accessibilityAddTraits(onRoute ? .isSelected : [])
+        .accessibilityIdentifier(StandingRouteEditor.ID.add(port))
+        .help(help(name, position: onRoute ? position : nil, home: home, available: available))
+    }
+
+    private var subtitle: String {
+        guard let station = catalog.stations[port] else { return "" }
+        if let distance = catalog.bodies[station.body]?.orbit.semiMajorAxisAU, distance.isFinite {
+            return distance.formatted(.number.precision(.fractionLength(distance < 10 ? 2 : 1))) + " AU"
+        }
+        return station.displayName
+    }
+
+    @ViewBuilder private func marker(position: Int?, home: Bool, available: Bool) -> some View {
+        if home {
+            Image(systemName: "lock.fill").font(.system(size: 10, weight: .bold))
+                .foregroundStyle(PortPalette.keyLight).padding(6)
+        } else if let position {
+            Text("\(position)").font(.system(size: 12, weight: .heavy, design: .monospaced))
+                .foregroundStyle(PortPalette.actionInk)
+                .frame(minWidth: 20, minHeight: 20)
+                .background(PortPalette.instrumentBlue, in: ClippedPlate(cut: 3))
+                .padding(5)
+        } else if available {
+            Image(systemName: "plus").font(.system(size: 11, weight: .bold))
+                .foregroundStyle(PortPalette.instrumentBlue.opacity(0.8)).padding(6)
+        }
+    }
+
+    private func label(_ name: String, position: Int?, home: Bool, available: Bool) -> String {
+        if home { return "\(name), home port, always first" }
+        if let position { return "\(name), port \(position) on this route" }
+        if available { return "Add \(name) as port \(draft.ports.count + 1)" }
+        return name
+    }
+
+    private func help(_ name: String, position: Int?, home: Bool, available: Bool) -> String {
+        if home { return "\(name) is home. Every fixed line starts here and returns here." }
+        if let position { return "\(name) is port \(position). Move or remove it in the route manifest." }
+        if available { return "Add \(name) after the last stop, before the return home." }
+        if draft.routing == .open { return "Choose Fixed line to add ports." }
+        return "Six ports is the longest line. Remove a stop to add \(name)."
+    }
+}
+
+/// A port key: lit by the pointer and keyboard like every console key,
+/// outlined when on the route, dimmed only when it cannot be chosen.
+private struct RouteTileStyle: ButtonStyle {
+    let onRoute: Bool
+    let home: Bool
+    let dim: Bool
+    @Environment(\.consoleSound) private var console
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed && enabled
+        let plate = ClippedPlate(cut: 7)
+        let edge = home ? PortPalette.keyLight.opacity(0.7) : onRoute ? PortPalette.instrumentBlue : PortPalette.seam
+        configuration.label
+            .foregroundStyle(PortPalette.ink)
+            .background {
+                plate.fill(LinearGradient(colors: onRoute ? [PortPalette.selected, PortPalette.deepSteel]
+                                                         : [PortPalette.keyBase, PortPalette.deepSteel],
+                                          startPoint: .top, endPoint: .bottom))
+            }
+            .overlay { plate.stroke(edge, lineWidth: onRoute || contrast == .increased ? 2 : 1) }
+            .contentShape(Rectangle())
+            .modifier(ConsoleLight(pressed: pressed))
+            .offset(y: pressed && !reduceMotion ? 1 : 0)
+            .opacity(dim ? 0.45 : pressed ? 0.8 : 1)
+            .onChange(of: pressed) { if pressed { console(STKey) } }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: pressed)
+    }
+}
+
+// MARK: - Preview
+
+/// The order the ports are flown in and how the line counts. A plan of
+/// ports, never a promise of work.
+private struct RoutePreview: View {
+    let draft: StandingRouteDraft
+    let line: StandingOrders
+    let catalog: GameCatalog
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .firstTextBaseline) {
+                InstrumentLabel("Route preview", tone: PortPalette.instrumentBlue)
+                Spacer(minLength: 4)
+                Text("NOT BOOKED WORK").font(.system(size: 10, weight: .bold, design: .monospaced)).tracking(0.6)
+                    .foregroundStyle(PortPalette.secondaryInk)
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .overlay { ClippedPlate(cut: 2).stroke(PortPalette.seam) }
+            }
+            if draft.routing == .fixed && !draft.stops.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    strip(size: 30)
+                    strip(size: 22)
+                    Text(lap).font(.system(size: 14, weight: .semibold))
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Flying order: " + lap)
+            }
+            Text(StandingRouteText.ending(draft, line: line, catalog: catalog))
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(endsAway ? PortPalette.keyLight : PortPalette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(StandingRouteEditor.ID.summary)
+            Text("Each departure still needs a load that clears your limits at that port's live quote. "
+                 + StandingRouteText.sooner(line) + " Applying changes only this draft; nothing departs until you start the orders.")
+                .orderHint()
+        }
+    }
+
+    private var endsAway: Bool { draft.finalPort(trips: line.trips).map { $0 != draft.home } ?? false }
+
+    private var lap: String { (draft.ports + [draft.home]).map(catalog.portName).joined(separator: " → ") }
+
+    private func strip(size: CGFloat) -> some View {
+        HStack(spacing: 5) {
+            ForEach(Array((draft.ports + [draft.home]).enumerated()), id: \.offset) { index, port in
+                if index > 0 {
+                    Image(systemName: index == draft.ports.count ? "arrow.uturn.right" : "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(index == draft.ports.count ? PortPalette.keyLight : PortPalette.secondaryInk)
+                }
+                VStack(spacing: 3) {
+                    WorldBadge(port: port, catalog: catalog, size: size).frame(width: size, height: size)
+                    Text(catalog.portName(port)).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize()
+                }
+            }
+        }
+        .fixedSize()
+    }
+}

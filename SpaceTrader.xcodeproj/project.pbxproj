@@ -27,6 +27,7 @@
 		5D1A0C0000000000000B0004 /* VoyagePlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D1A0C0000000000000A0004 /* VoyagePlanTests.swift */; };
 		24D1A1000000000000B00004 /* GameDialogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D1A1000000000000A00004 /* GameDialogTests.swift */; };
 		24D1A2400000000000B0D002 /* OrderDeskTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D1A2400000000000A0D002 /* OrderDeskTests.swift */; };
+		25E0A2500000000000B0E002 /* StandingRouteEditorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25E0A2500000000000A0E002 /* StandingRouteEditorTests.swift */; };
 		24D1A2400000000000B0D0F1 /* HarborResizeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D1A2400000000000A0D0F1 /* HarborResizeTests.swift */; };
 		5D1A0C0000000000000B0005 /* ItineraryFlightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D1A0C0000000000000A0005 /* ItineraryFlightTests.swift */; };
 		7B24A0000000000000000B01 /* HeldCargoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B24A0000000000000000A01 /* HeldCargoTests.swift */; };
@@ -102,6 +103,7 @@
 		2FA9AFD584E93FD31F33CDC1 /* FlightDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB3418E9B2490FEBDD2E63BF /* FlightDisplay.swift */; };
 		404E35A1F008950905958AC1 /* CareerDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D8F7DEA09C71ACD11739AB /* CareerDesk.swift */; };
 		FF6CD2502CBE873E52357F97 /* StandingTradeDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75D9D315F62EA7E6C169A592 /* StandingTradeDesk.swift */; };
+		25E0A2500000000000B0E001 /* StandingRouteEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25E0A2500000000000A0E001 /* StandingRouteEditor.swift */; };
 		49F19C4AAC739A19D435675B /* SupplyChainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBAE10AD5606F261CD5E4464 /* SupplyChainView.swift */; };
 		BD8DB87E76FA3AB129C39B00 /* SupplyRegister.swift in Sources */ = {isa = PBXBuildFile; fileRef = 212AF60C2A067F3EDC992287 /* SupplyRegister.swift */; };
 		6ECB365CE1C84471916D6F17 /* CampaignInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 041616DF58574AAB880F581E /* CampaignInbox.swift */; };
@@ -198,6 +200,7 @@
 		5D1A0C0000000000000A0004 /* VoyagePlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyagePlanTests.swift; sourceTree = "<group>"; };
 		24D1A1000000000000A00004 /* GameDialogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameDialogTests.swift; sourceTree = "<group>"; };
 		24D1A2400000000000A0D002 /* OrderDeskTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderDeskTests.swift; sourceTree = "<group>"; };
+		25E0A2500000000000A0E002 /* StandingRouteEditorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandingRouteEditorTests.swift; sourceTree = "<group>"; };
 		24D1A2400000000000A0D0F1 /* HarborResizeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HarborResizeTests.swift; sourceTree = "<group>"; };
 		5D1A0C0000000000000A0005 /* ItineraryFlightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItineraryFlightTests.swift; sourceTree = "<group>"; };
 		7B24A0000000000000000A01 /* HeldCargoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeldCargoTests.swift; sourceTree = "<group>"; };
@@ -270,6 +273,7 @@
 		CB3418E9B2490FEBDD2E63BF /* FlightDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightDisplay.swift; sourceTree = "<group>"; };
 		62D8F7DEA09C71ACD11739AB /* CareerDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CareerDesk.swift; sourceTree = "<group>"; };
 		75D9D315F62EA7E6C169A592 /* StandingTradeDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandingTradeDesk.swift; sourceTree = "<group>"; };
+		25E0A2500000000000A0E001 /* StandingRouteEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandingRouteEditor.swift; sourceTree = "<group>"; };
 		EBAE10AD5606F261CD5E4464 /* SupplyChainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupplyChainView.swift; sourceTree = "<group>"; };
 		212AF60C2A067F3EDC992287 /* SupplyRegister.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupplyRegister.swift; sourceTree = "<group>"; };
 		041616DF58574AAB880F581E /* CampaignInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignInbox.swift; sourceTree = "<group>"; };
@@ -409,6 +413,7 @@
 				5D1A0C0000000000000A0004 /* VoyagePlanTests.swift */,
 				24D1A1000000000000A00004 /* GameDialogTests.swift */,
 				24D1A2400000000000A0D002 /* OrderDeskTests.swift */,
+				25E0A2500000000000A0E002 /* StandingRouteEditorTests.swift */,
 				24D1A2400000000000A0D0F1 /* HarborResizeTests.swift */,
 				5D1A0C0000000000000A0005 /* ItineraryFlightTests.swift */,
 				7B24A0000000000000000A01 /* HeldCargoTests.swift */,
@@ -499,6 +504,7 @@
 				CB3418E9B2490FEBDD2E63BF /* FlightDisplay.swift */,
 				62D8F7DEA09C71ACD11739AB /* CareerDesk.swift */,
 				75D9D315F62EA7E6C169A592 /* StandingTradeDesk.swift */,
+				25E0A2500000000000A0E001 /* StandingRouteEditor.swift */,
 				EBAE10AD5606F261CD5E4464 /* SupplyChainView.swift */,
 				212AF60C2A067F3EDC992287 /* SupplyRegister.swift */,
 				041616DF58574AAB880F581E /* CampaignInbox.swift */,
@@ -771,6 +777,7 @@
 				2FA9AFD584E93FD31F33CDC1 /* FlightDisplay.swift in Sources */,
 				404E35A1F008950905958AC1 /* CareerDesk.swift in Sources */,
 				FF6CD2502CBE873E52357F97 /* StandingTradeDesk.swift in Sources */,
+				25E0A2500000000000B0E001 /* StandingRouteEditor.swift in Sources */,
 				49F19C4AAC739A19D435675B /* SupplyChainView.swift in Sources */,
 				BD8DB87E76FA3AB129C39B00 /* SupplyRegister.swift in Sources */,
 				6ECB365CE1C84471916D6F17 /* CampaignInbox.swift in Sources */,
@@ -839,6 +846,7 @@
 				5D1A0C0000000000000B0004 /* VoyagePlanTests.swift in Sources */,
 				24D1A1000000000000B00004 /* GameDialogTests.swift in Sources */,
 				24D1A2400000000000B0D002 /* OrderDeskTests.swift in Sources */,
+				25E0A2500000000000B0E002 /* StandingRouteEditorTests.swift in Sources */,
 				24D1A2400000000000B0D0F1 /* HarborResizeTests.swift in Sources */,
 				5D1A0C0000000000000B0005 /* ItineraryFlightTests.swift in Sources */,
 				7B24A0000000000000000B01 /* HeldCargoTests.swift in Sources */,
