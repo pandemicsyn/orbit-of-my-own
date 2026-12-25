@@ -537,18 +537,37 @@ private struct StandingDeskKey: Hashable {
 /// crossing the width moves the columns and switches which scroll view
 /// scrolls, so nothing inside is rebuilt. A plate a column asked, a stop
 /// being edited and the terms under review all survive a resize.
+///
+/// A desk that passes `reveal` can bring the right column into view on a
+/// narrow desk by changing it. `ScrollViewProxy` can't reach the desk's
+/// scroll view from inside a column, which sits in a scroll view of its
+/// own, so the desk scrolls by its measured offset. Without `reveal`
+/// nothing about scrolling changes.
 struct OrderColumns<Left: View, Right: View>: View {
     let narrow: Bool
+    /// Nil keeps the desk's scrolling as it always was. Pass a counter, and
+    /// keep passing one, to scroll a narrow desk to the seam above the
+    /// right column each time it changes.
+    var reveal: Int? = nil
     @ViewBuilder let left: () -> Left
     @ViewBuilder let right: () -> Right
     /// Each column's full height, for the narrow desk to stack them.
     @State private var heights: [CGFloat] = [0, 0]
+    @State private var position = ScrollPosition(edge: .top)
     @Environment(\.isScrollEnabled) private var scrollEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    /// Between the columns on a narrow desk.
+    static var spacing: CGFloat { 17 }
+
+    /// Where a reveal scrolls a narrow desk: the seam between the columns,
+    /// one spacing below the left column, so the right column starts just
+    /// under the top edge with the seam still showing what it follows.
+    static func revealTop(leftHeight: CGFloat) -> CGFloat { leftHeight + spacing }
 
     var body: some View {
         GeometryReader { proxy in
             let pad: CGFloat = narrow ? 16 : proxy.size.width > 900 ? 20 : 14
-            let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 17)) : AnyLayout(HStackLayout(spacing: 0))
+            let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: Self.spacing)) : AnyLayout(HStackLayout(spacing: 0))
             // The desk scrolls only when narrow; on a wide desk it is held
             // to the window and each column scrolls instead.
             ScrollView(narrow ? .vertical : []) {
@@ -564,8 +583,26 @@ struct OrderColumns<Left: View, Right: View>: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .frame(height: narrow ? nil : proxy.size.height, alignment: .topLeading)
             }
+            .modifier(RevealPosition(position: $position, active: reveal != nil))
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
+        }
+        .onChange(of: reveal) {
+            guard narrow, reveal != nil else { return }
+            let top = Self.revealTop(leftHeight: heights[0])
+            withAnimation(reduced ? nil : .easeOut(duration: 0.2)) { position.scrollTo(y: top) }
+        }
+    }
+
+    /// Tracks the desk's scroll position only for a desk that reveals, so
+    /// every other desk scrolls exactly as before. Fixed for each desk:
+    /// one that reveals always passes `reveal`.
+    private struct RevealPosition: ViewModifier {
+        @Binding var position: ScrollPosition
+        let active: Bool
+
+        func body(content: Content) -> some View {
+            if active { content.scrollPosition($position) } else { content }
         }
     }
 

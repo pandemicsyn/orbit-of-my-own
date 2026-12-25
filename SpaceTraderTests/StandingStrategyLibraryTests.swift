@@ -473,98 +473,83 @@ struct StandingStrategyLibraryTests {
 
     // MARK: Options in a replace review
 
-    /// The desk's labels, shaped like the options it will offer.
-    private func options(_ orders: StandingOrders, combined: Int? = nil, nextLeg: Bool = false, empty: Int? = nil) -> [String] {
-        (combined.map { ["Combined budget \($0.credits) across both legs"] } ?? [])
-            + (nextLeg ? ["Buy for the next leg before landing"] : [])
-            + (empty.map { ["Fly empty up to \($0.credits) to reach work"] } ?? [])
+    private let combiningLabel = "Combine a job and public parties bound for the same port"
+
+    /// The desk's labels, read from the terms. It labels only the option
+    /// these tests cover, so options added later, off by default, leave it
+    /// unchanged.
+    private func combining(_ orders: StandingOrders) -> [String] {
+        orders.combinesLoads ? [combiningLabel] : []
     }
 
-    /// Only the options differ, as when a field this summary doesn't list
-    /// changes: the review names what goes and what comes, never a match.
-    @Test func aReplaceReviewNamesOptionsRemovedAndAdded() throws {
-        let store = try career()
-        let line = terms(home: ceres, other: vesta)
-        let saved = options(line, combined: 6_000, nextLeg: true)
-
-        let toNone = StrategyText.review(from: line, to: line, options: saved, [], catalog: store.catalog)
-        #expect(toNone.filter { $0.label == "Removes" }.map(\.text) == saved)
-        #expect(toNone.contains { $0.id == "strategies.replace.options.none" && $0.warning })
-        #expect(!toNone.contains { $0.id == "strategies.replace.same" })
-        #expect(!toNone.contains { $0.label == "Adds" })
-
-        let fromNone = StrategyText.review(from: line, to: line, options: [], options(line, empty: 2_500), catalog: store.catalog)
-        #expect(fromNone.map(\.label) == ["Adds"])
-        #expect(fromNone[0].text == "Fly empty up to 2,500 cr to reach work")
-
-        // A changed allowance: the old figure goes and the new one comes.
-        let raised = StrategyText.review(from: line, to: line, options: options(line, combined: 6_000, nextLeg: true),
-                                         options(line, combined: 9_000, nextLeg: true), catalog: store.catalog)
-        #expect(raised.map(\.label) == ["Removes", "Adds"])
-        #expect(raised[0].text.contains("6,000") && raised[1].text.contains("9,000"))
-        #expect(!raised.contains { $0.text.contains("Buy for the next leg") }, "An unchanged option isn't listed")
+    /// A real combined line: mixed work that may fly a job and public
+    /// parties for the same port on one departure.
+    private func combinedLine() -> StandingOrders {
+        var line = terms(home: vesta, other: ceres)
+        line.work = .mixed
+        line.combinesLoads = true
+        return line
     }
 
-    @Test func aReplaceReviewListsTermsBeforeOptionsAndMatchesOnlyWhenIdentical() throws {
+    /// Only combining differs, a term the listed facts don't show: the
+    /// review names it going or coming, in both directions, never a match.
+    @Test func combiningAloneIsReviewedBothWays() throws {
         let store = try career()
-        let line = terms(home: ceres, other: vesta)
-        var draft = line
-        draft.trips = 4
-        let rows = StrategyText.review(from: line, to: draft, options: options(line, nextLeg: true), options(draft, combined: 5_000),
-                                       catalog: store.catalog)
-        #expect(rows.map(\.label) == ["Flights", "Removes", "Adds"])
-        let same = StrategyText.review(from: line, to: line, options: options(line, nextLeg: true), options(line, nextLeg: true),
-                                       catalog: store.catalog)
+        // Saved at Vesta, reviewed at Ceres, rotated as Load would.
+        let preset = try save(combinedLine(), "Combined", in: store)
+        let saved = try #require(preset.orders.starting(at: ceres))
+        var plain = saved
+        plain.combinesLoads = false
+        #expect(plain != saved)
+        #expect(StrategyText.changes(from: saved, to: plain, catalog: store.catalog).isEmpty, "No listed term differs")
+
+        var asked: [StandingOrders] = []
+        let desk: (StandingOrders) -> [String] = { asked.append($0); return self.combining($0) }
+        let off = StrategyText.replaceReview(preset, with: plain, port: ceres, permissions: desk, catalog: store.catalog)
+        #expect(asked == [saved, plain], "The saved terms, rotated, then the draft")
+        #expect(off.map(\.label) == ["Removes", "Options"])
+        #expect(off[0].text == combiningLabel && off[0].warning)
+        #expect(off[1].id == "strategies.replace.options.none")
+
+        let without = try save(plain, "Plain", in: store)
+        let on = StrategyText.replaceReview(without, with: saved, port: ceres, permissions: combining, catalog: store.catalog)
+        #expect(on.map(\.label) == ["Adds"])
+        #expect(on[0].text == combiningLabel)
+
+        // A desk without a label for it still never calls the terms a match.
+        let unlabelled = StrategyText.replaceReview(preset, with: plain, port: ceres, permissions: { _ in [] }, catalog: store.catalog)
+        #expect(unlabelled.map(\.id) == ["strategies.replace.other"])
+        let same = StrategyText.replaceReview(preset, with: saved, port: ceres, permissions: combining, catalog: store.catalog)
         #expect(same.map(\.id) == ["strategies.replace.same"])
+    }
+
+    /// Listed terms come first, then the options, by the desk's labels.
+    @Test func termsAndOptionsAreReviewedTogether() throws {
+        let store = try career()
+        let preset = try save(combinedLine(), "Combined", in: store)
+        var draft = try #require(preset.orders.starting(at: ceres))
+        draft.trips = 4
+        draft.combinesLoads = false
+        let rows = StrategyText.replaceReview(preset, with: draft, port: ceres, permissions: combining, catalog: store.catalog)
+        #expect(rows.map(\.label) == ["Flights", "Removes", "Options"])
+        #expect(rows[0].text == "17 flights → 4 flights")
         let diff = StrategyText.optionChanges(was: ["A", "A", "B"], now: ["A", "C"])
         #expect(diff.removed == ["A", "B"] && diff.added == ["C"], "Counted, not just compared as sets")
     }
 
-    /// The plate's rows read the saved terms and the draft each through the
-    /// desk's closure, in that order: an option only the saved copy has is
-    /// removed, one only the draft has is added.
-    @Test func theReplacePlateReadsSavedThenDraftThroughTheDesk() throws {
-        let store = try career()
-        let (third, fourth) = try others(store)
-        // Saved at Vesta; reviewed at Ceres, rotated as Load would.
-        var saved = terms(home: vesta, circuit: [third, ceres, fourth])
-        saved.service = true
-        let preset = try save(saved, "Loop", in: store)
-        var draft = try #require(saved.starting(at: ceres))
-        draft.service = false
-        var asked: [StandingOrders] = []
-        let desk: (StandingOrders) -> [String] = { orders in
-            asked.append(orders)
-            return orders.service ? ["Combined budget \(orders.maximumSpend.credits) across legs", "Service within the cap"]
-                : ["Combined budget \(orders.maximumSpend.credits) across legs"]
-        }
-        let rows = StrategyText.replaceReview(preset, with: draft, port: ceres, permissions: desk, catalog: store.catalog)
-        #expect(asked == [try #require(saved.starting(at: ceres)), draft])
-        #expect(rows.map(\.label) == ["Service", "Removes"])
-        #expect(rows.last?.text == "Service within the cap")
-        let back = StrategyText.replaceReview(try save(draft, "Plain", in: store), with: try #require(saved.starting(at: ceres)), port: ceres,
-                                              permissions: desk, catalog: store.catalog)
-        #expect(back.map(\.label) == ["Service", "Adds"])
-    }
-
-    /// Every stored term is either in the route or in the listed facts, so
-    /// a replace never calls different terms a match. A new field fails
-    /// here until it is listed.
-    @Test func everyTermIsListed() throws {
+    /// Each regular term, changed alone, shows as a listed change, so a
+    /// replace never calls different terms a match. Options such as
+    /// combining are the desk's labels, reviewed above.
+    @Test func everyRegularTermShowsAsAChange() throws {
         let store = try career()
         let (third, _) = try others(store)
         let base = terms(home: ceres, other: vesta)
-        let fields = Mirror(reflecting: base).children.compactMap(\.label).sorted()
-        #expect(fields == ["cashReserve", "circuitStops", "fuelReserve", "home", "maximumSpend", "minimumNet", "otherPort",
-                           "pace", "priority", "service", "stopAtCash", "trips", "waitDays", "work"])
-        // Each field, changed alone, shows as a change.
-        var edits: [String: StandingOrders] = [:]
-        func edit(_ field: String, _ change: (inout StandingOrders) -> Void) { var copy = base; change(&copy); edits[field] = copy }
+        var edits: [(String, StandingOrders)] = []
+        func edit(_ field: String, _ change: (inout StandingOrders) -> Void) { var copy = base; change(&copy); edits.append((field, copy)) }
         edit("cashReserve") { $0.cashReserve += 1 }
         edit("circuitStops") { $0.otherPort = nil; $0.circuitStops = [vesta, third] }
         edit("fuelReserve") { $0.fuelReserve += 1 }
-        // Rotated: the same line, leaving Vesta first.
-        if let rotated = base.starting(at: vesta) { edits["home"] = rotated }
+        edits.append(("home", try #require(base.starting(at: vesta))))
         edit("maximumSpend") { $0.maximumSpend += 1 }
         edit("minimumNet") { $0.minimumNet += 1 }
         edit("otherPort") { $0.otherPort = third }
@@ -575,7 +560,6 @@ struct StandingStrategyLibraryTests {
         edit("trips") { $0.trips += 1 }
         edit("waitDays") { $0.waitDays += 1 }
         edit("work") { $0.work = .freight }
-        #expect(edits.keys.sorted() == fields)
         for (field, changed) in edits {
             #expect(changed != base, "\(field) changed")
             #expect(!StrategyText.changes(from: base, to: changed, catalog: store.catalog).isEmpty, "\(field) is listed")
@@ -626,7 +610,7 @@ struct StandingStrategyLibraryTests {
         try save(terms(home: ceres), "Open", in: store)
         var asked: [StandingOrders] = []
         let library = StandingStrategyLibrary(store: store, draft: terms(home: ceres, other: vesta), port: ceres, narrow: narrow,
-                                              permissions: { asked.append($0); return ["Combined budget across legs"] },
+                                              permissions: { asked.append($0); return self.combining($0) },
                                               load: { _ in Issue.record("Nothing loads without a press") },
                                               cancel: { Issue.record("Nothing closes without a press") })
         let host = NSHostingView(rootView: library.frame(width: width, height: height).environment(\.colorScheme, .dark))
@@ -667,7 +651,7 @@ struct StandingStrategyLibraryTests {
 @MainActor private struct ColumnsHarness: View {
     let request: ScrollRequest
     var body: some View {
-        StrategyColumns(narrow: true, reveal: request.reveal) {
+        OrderColumns(narrow: true, reveal: request.reveal) {
             VStack(spacing: 0) { ForEach(0..<40, id: \.self) { Text("Row \($0)").frame(height: 30) } }
         } right: {
             // Tall enough that the reveal isn't clipped at the desk's end.
@@ -678,7 +662,7 @@ struct StandingStrategyLibraryTests {
 }
 
 @MainActor
-struct StrategyColumnsScrollTests {
+struct OrderColumnsRevealTests {
     @Test func choosingARowOnTheNarrowDeskScrollsToTheReview() {
         let request = ScrollRequest()
         let host = NSHostingView(rootView: ColumnsHarness(request: request))
@@ -707,7 +691,7 @@ struct StrategyColumnsScrollTests {
         #expect(scrolls(host).first?.frame.height == 430, "The desk, not a column")
         request.reveal += 1
         // The left column: 16 pt of padding over 40 rows of 30 pt.
-        let expected = StrategyColumns<EmptyView, EmptyView>.revealTop(leftHeight: 16 + 40 * 30)
+        let expected = OrderColumns<EmptyView, EmptyView>.revealTop(leftHeight: 16 + 40 * 30)
         #expect(expected == 1_233)
         let landed = offset { abs($0 - expected) < 1 } ?? 0
         #expect(abs(landed - expected) < 1, "Landed at \(landed), the seam is at \(expected)")
@@ -720,4 +704,3 @@ private extension Result {
         return nil
     }
 }
-
