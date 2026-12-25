@@ -194,11 +194,28 @@ private extension GameState {
                     "Zero\u{200B}width", "Bell\u{7}", "Right\u{202E}left"] {
             game.refuse(.saveStandingPreset(line, name: bad, replacing: nil), .invalidName)
         }
-        // Unassigned, private-use and noncharacter code points, and a mark
-        // with no letter, are refused: only assigned characters keep a
-        // stable composed form across OS releases.
+        // Unassigned (or newer than Unicode 14.0), private-use and
+        // noncharacter code points, and a mark with no letter, are refused:
+        // only assigned characters keep a stable composed form across OS
+        // releases.
         for unstable in ["a\u{0378}", "\u{E000}x", "\u{FFFF}a", "\u{0301}", "-\u{0301}", "x\u{10FFFF}"] {
             game.refuse(.saveStandingPreset(line, name: unstable, replacing: nil), .invalidName)
+        }
+        // Names keep to characters every supported Mac knows. Unicode 14.0
+        // is the newest version a name may use: its melting face saves, the
+        // shaking face (15.0) and later emoji are refused with their own
+        // reason, whether or not this Mac's runtime knows them.
+        #expect(StandingPreset.unicodeVersion == (major: 14, minor: 0))
+        let melting = try #require(Unicode.Scalar(0x1FAE0))
+        #expect(melting.properties.age.map { $0 == StandingPreset.unicodeVersion } == true)
+        let face = try game.keep(line, "Melting \u{1FAE0}")
+        #expect(game.state.standingPreset(id: face.id)?.name == "Melting \u{1FAE0}")
+        for newer in ["Shaking \u{1FAE8}", "Tired \u{1FAE9}", "\u{1FAEA} later", "Ok a\u{0378}", "Apple \u{F8FF}"] {
+            let reply = engine.transition(for: .saveStandingPreset(line, name: newer, replacing: nil), from: game.state,
+                                          catalog: game.catalog)
+            #expect(reply.rejection == CommandRejection(.invalidName,
+                "This name uses a character some supported Macs can’t read, such as a newer emoji. Choose another."))
+            #expect(reply.state == game.state)
         }
         // Joiners stay in emoji and scripts that need them, and never make
         // a second name that looks the same.
@@ -463,6 +480,14 @@ private extension GameState {
         refuses("decomposed name", editPresets { $0[0]["name"] = "Cafe\u{301}" })
         refuses("format character", editPresets { $0[0]["name"] = "Al\u{200B}pha" })
         refuses("unassigned", editPresets { $0[0]["name"] = "Alpha\u{0378}" })
+        refuses("newer than Unicode 14", editPresets { $0[0]["name"] = "Alpha \u{1FAE8}" })
+        // A name within Unicode 14.0, emoji included, restores.
+        let melting = try game.restoreEdited { state in
+            var presets = state["savedStandingPresets"] as? [[String: Any]] ?? []
+            presets[0]["name"] = "Alpha \u{1FAE0}"
+            state["savedStandingPresets"] = presets
+        }
+        #expect(melting.standingPresets.first?.name == "Alpha \u{1FAE0}")
         refuses("joiner duplicate", editPresets { $0[1]["name"] = "Al\u{200D}pha" })
         refuses("long name", editPresets { $0[0]["name"] = String(repeating: "a", count: 33) })
         refuses("duplicate name", editPresets { $0[1]["name"] = "ALPHA" })
