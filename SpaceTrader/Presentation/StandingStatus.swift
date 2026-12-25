@@ -203,7 +203,7 @@ struct StandingDebriefPanel: View {
                 }
                 Spacer(minLength: 0)
             }
-            StandingRouteStrip(line: line, catalog: catalog, at: debrief.endPort, next: nil, here: "ended here")
+            StandingRouteStrip.ended(debrief, catalog: catalog)
             let end: OrderEntry? = if case .ended(let entry) = debrief.phase { entry } else { nil }
             if let end {
                 let spent = end.date.elapsedSeconds - report.started.elapsedSeconds
@@ -258,7 +258,38 @@ struct StandingRouteStrip: View {
     var here = "ship here"
     /// What the marked port means: the next stop, or the one it flies to.
     var coming = "next stop"
+    /// How the line ended, for an ended line; nil while it runs.
+    var ending: Ending?
     @Environment(\.colorSchemeContrast) private var contrast
+
+    enum Ending: Equatable {
+        /// Ended at a berth: `at` is where it stopped, when known.
+        case docked
+        /// Cancelled in flight: `at` is the port it last left, when known.
+        case inFlight
+    }
+
+    /// An ended line's strip: its last port lit, or the port it left when
+    /// it was cancelled in flight.
+    static func ended(_ debrief: StandingDebrief, catalog: GameCatalog) -> StandingRouteStrip {
+        var inFlight = false
+        if case .ended(let end) = debrief.phase, case .cancelled(inFlight: true)? = end.reason { inFlight = true }
+        return StandingRouteStrip(line: debrief.line, catalog: catalog, at: debrief.endPort, next: nil,
+                                  here: inFlight ? "departed" : "ended here", ending: inFlight ? .inFlight : .docked)
+    }
+
+    /// Open routing in words: where it is and where it may go while it
+    /// runs, where it stopped once it ended, never a departure to come.
+    var openRouting: String {
+        switch (ending, at) {
+        case (nil, let port?): "From \(catalog.portName(port)) to any profitable port"
+        case (.docked?, let port?): "Ended at \(catalog.portName(port))"
+        case (.inFlight?, let port?): "Cancelled in flight from \(catalog.portName(port))"
+        case (.inFlight?, nil): "Cancelled in flight"
+        case (.docked?, nil): "Line ended"
+        case (nil, nil): "Any profitable destination"
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -274,7 +305,7 @@ struct StandingRouteStrip: View {
             } else {
                 HStack(spacing: 8) {
                     if let at { WorldBadge(port: at, catalog: catalog, size: 30) }
-                    Text(at.map { "From \(catalog.portName($0)) to any profitable port" } ?? "Any profitable destination")
+                    Text(openRouting)
                         .font(.headline).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -285,6 +316,8 @@ struct StandingRouteStrip: View {
     }
 
     private var spoken: String {
+        // An ended open line says what it shows: where it stopped.
+        if ending != nil, line.routePorts == nil { return "Open routing. " + openRouting }
         var text = line.spokenRoute(in: catalog)
         if let at { text += ". \(here.prefix(1).uppercased() + here.dropFirst()): \(catalog.portName(at))" }
         if let next { text += ". \(coming.prefix(1).uppercased() + coming.dropFirst()): \(catalog.portName(next))" }
@@ -430,10 +463,10 @@ struct StandingWorkTally: View {
                             + (tally.unknown > 0 && known > 0 ? " · \(known) by load" : ""), tone: PortPalette.instrumentBlue)
             // With no landing split by load, no chip claims a zero.
             if known > 0 {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 124), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
+                StandingChipColumns(spacing: 6) {
                     // Only the loads flown: a kind never carried adds no chip.
                     ForEach(StandingActivity.Load.allCases.filter { tally[$0] > 0 }, id: \.self) { load in
-                        chip(load, count: tally[load])
+                        StandingWorkChip(load: load, count: tally[load])
                     }
                 }
             }
@@ -446,26 +479,103 @@ struct StandingWorkTally: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("standing.work")
     }
+}
 
-    private func chip(_ load: StandingActivity.Load, count: Int) -> some View {
+/// One kind of load and how many landings carried it: the load's own
+/// symbols, its whole short name and a count with room for three digits,
+/// never shrunk or cut.
+struct StandingWorkChip: View {
+    let load: StandingActivity.Load
+    let count: Int
+
+    var body: some View {
         HStack(spacing: 6) {
-            HStack(spacing: 1) {
-                ForEach(load.symbols, id: \.self) { Image(systemName: $0) }
+            HStack(spacing: 2) {
+                // One slot per glyph, so one-glyph chips' names line up.
+                ForEach(load.symbols, id: \.self) { Image(systemName: $0).frame(minWidth: 17) }
             }
             .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(count > 0 ? PortPalette.keyLight : PortPalette.secondaryInk)
-            Text(load.short).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
-            Spacer(minLength: 2)
-            Text("\(count)").font(.system(size: 14, weight: .bold, design: .monospaced))
-                .foregroundStyle(count > 0 ? PortPalette.ink : PortPalette.secondaryInk)
+            .foregroundStyle(PortPalette.keyLight)
+            .fixedSize()
+            Text(load.short).font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize()
+            Spacer(minLength: 4)
+            // Room for 365 whatever the count, so chips keep one width.
+            ZStack(alignment: .trailing) {
+                Text("888").hidden()
+                Text("\(count)").foregroundStyle(PortPalette.ink)
+            }
+            .font(.system(size: 14, weight: .bold, design: .monospaced))
+            .fixedSize()
         }
         .padding(.horizontal, 8).frame(minHeight: 30)
-        .background(count > 0 ? PortPalette.selected.opacity(0.55) : PortPalette.instrument, in: ClippedPlate(cut: 4))
+        .background(PortPalette.selected.opacity(0.55), in: ClippedPlate(cut: 4))
         .overlay { ClippedPlate(cut: 4).stroke(PortPalette.seam) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(load.title), \(count)")
         .accessibilityIdentifier("standing.work.\(load.rawValue)")
         .consoleHelp(load.help)
+    }
+}
+
+/// Chips in equal, aligned columns, each at least as wide as the widest
+/// chip needs: as many columns as fit, down to one, so a chip is never
+/// narrowed below its own name and count.
+struct StandingChipColumns: Layout {
+    var spacing: CGFloat = 6
+
+    private struct Grid {
+        let columns: Int
+        let cell: CGFloat
+        let rows: [CGFloat]
+    }
+
+    /// Columns at least as wide as the widest chip, as many as the width
+    /// holds, sharing it equally; unproposed, one row at the chips' width.
+    private func grid(_ proposed: CGFloat?, _ subviews: Subviews) -> Grid {
+        // An infinite proposal asks for the ideal size, like none.
+        let width = proposed.flatMap { $0.isFinite ? max(0, $0) : nil }
+        let widest = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let columns = width.map { fitting($0, widest: widest) } ?? subviews.count
+        // Never below the widest chip: a column too narrow for one reports
+        // its true width rather than cut a name or a count.
+        let cell = max(widest, width.map { ($0 - spacing * CGFloat(columns - 1)) / CGFloat(columns) } ?? 0)
+        let rows = stride(from: 0, to: subviews.count, by: columns).map { start in
+            subviews[start..<min(start + columns, subviews.count)]
+                .map { $0.sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
+        }
+        return Grid(columns: columns, cell: cell, rows: rows)
+    }
+
+    /// Columns that fit `width`, at least one, worked out before any
+    /// conversion to an integer, so a huge proposal caps rather than traps.
+    /// A hair of slack keeps the count this layout reported when it is
+    /// placed at that same width.
+    private func fitting(_ width: CGFloat, widest: CGFloat) -> Int {
+        let fit = ((width + spacing) / (widest + spacing) + 0.001).rounded(.down)
+        return Int(fit.isNaN ? 1 : min(max(fit, 1), 1_000))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let grid = grid(proposal.width, subviews)
+        let used = grid.cell * CGFloat(grid.columns) + spacing * CGFloat(grid.columns - 1)
+        let width = max(used, proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 0)
+        return CGSize(width: width, height: grid.rows.reduce(0, +) + spacing * CGFloat(grid.rows.count - 1))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let grid = grid(bounds.width, subviews)
+        var y = bounds.minY
+        for (row, height) in grid.rows.enumerated() {
+            for column in 0..<grid.columns {
+                let index = row * grid.columns + column
+                guard index < subviews.count else { break }
+                subviews[index].place(at: CGPoint(x: bounds.minX + CGFloat(column) * (grid.cell + spacing), y: y),
+                                      proposal: ProposedViewSize(width: grid.cell, height: height))
+            }
+            y += height + spacing
+        }
     }
 }
 
@@ -539,14 +649,23 @@ struct StandingMissUnknown: View {
         Label(text, systemImage: "questionmark.circle")
             .orderHint()
             .accessibilityIdentifier("standing.miss.unknown")
+            .consoleHelp(help)
     }
 
-    private var text: String {
+    var text: String {
         switch gap {
         case .older(let waits):
-            "\(OrderTotalsText.count(waits, "wait")) came before this record kept misses. The log has their causes while it lasts."
+            // The log may have rolled past them: it is only somewhere to look.
+            "\(OrderTotalsText.count(waits, "earlier wait")) · details unavailable. Check the order log for any remaining entries."
         case .unreadable:
             "The last miss was saved by a newer build and can’t be read here."
+        }
+    }
+
+    private var help: String {
+        switch gap {
+        case .older: "These waits came before this record kept misses. The order log may have rolled past them."
+        case .unreadable: "A newer build saved this miss in a form this one doesn’t know."
         }
     }
 }

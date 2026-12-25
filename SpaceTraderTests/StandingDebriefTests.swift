@@ -127,7 +127,11 @@ struct StandingDebriefTests {
     }
 
     private func elements(_ store: GameStore) -> [(id: String, words: String)] {
-        let host = NSHostingView(rootView: AnyView(OrderDesk(store: store, request: .desk, close: {}).environment(\.colorScheme, .dark)))
+        elements(of: OrderDesk(store: store, request: .desk, close: {}))
+    }
+
+    private func elements(of view: some View) -> [(id: String, words: String)] {
+        let host = NSHostingView(rootView: AnyView(view.environment(\.colorScheme, .dark)))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1_440, height: 1_800), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -502,6 +506,17 @@ struct StandingDebriefTests {
         let unread = try #require(StandingDebrief.ended(newer.orders))
         #expect(unread.activity?.lastMiss == nil && unread.missUnknown && unread.pastMiss == nil)
         #expect(unread.missGap == .unreadable, "A miss it cannot read, not waits before the record")
+
+        // Waits before the record: counted, briefly, and the log only as a place to look.
+        #expect(StandingMissUnknown(gap: .older(waits: 1)).text
+            == "1 earlier wait · details unavailable. Check the order log for any remaining entries.")
+        #expect(StandingMissUnknown(gap: .older(waits: 3)).text.hasPrefix("3 earlier waits · details unavailable."))
+        let waited = try edited(beta24) { try standing(&$0) { $0["waits"] = 2 } }
+        let gap = try #require(StandingDebrief.ended(waited.orders))
+        try #require(gap.missGap == .older(waits: 2))
+        let gapSeen = elements(of: StandingDebriefPanel(debrief: gap, state: waited, catalog: store.catalog))
+        #expect(spoken(gapSeen, "standing.miss.unknown").joined().contains("2 earlier waits · details unavailable"),
+                "\(spoken(gapSeen, "standing.miss.unknown"))")
     }
 
     // MARK: A long absence
@@ -551,6 +566,127 @@ struct StandingDebriefTests {
         let seen = elements(store)
         #expect(seen.contains { $0.id == "standing.status.next" })
         #expect(spoken(seen, "standing.status.terms.pairs").joined().contains("Allowed · same port"), "Pairs approved, and said so")
+    }
+
+    /// An open line that ended says where it stopped, not a departure to
+    /// come from there; one cancelled in flight says so, with or without
+    /// the port it left.
+    @Test func anEndedOpenLineSaysWhereItStopped() throws {
+        let open = StandingOrders(home: ceres, work: .mixed, pace: .flight, trips: 1, maximumSpend: 1_800, cashReserve: 250,
+                                  fuelReserve: 2, minimumNet: 35, waitDays: 30)
+        let store = try ready()
+        let catalog = store.catalog
+        try start(store, open)
+        try #require(StandingDebrief.running(store.state) != nil)
+        #expect(StandingRouteStrip(line: open, catalog: catalog, at: ceres, next: nil).openRouting == "From Ceres to any profitable port")
+        try flyOut(store)
+        let ended = try #require(StandingDebrief.ended(store.state.orders))
+        let port = try #require(ended.endPort)
+        let strip = StandingRouteStrip.ended(ended, catalog: catalog)
+        #expect(strip.ending == .docked && strip.at == port)
+        #expect(strip.openRouting == "Ended at \(catalog.portName(port))", "\(strip.openRouting)")
+        #expect(!strip.openRouting.contains("profitable port"))
+
+        // Cancelled during its first flight: no port to name.
+        let cancelled = try ready()
+        try start(cancelled, open)
+        try #require(cancelled.state.activeJourney != nil, "Expected the open line underway")
+        try #require(cancelled.send(.cancelOrders).wasAccepted)
+        let midair = try #require(StandingDebrief.ended(cancelled.state.orders))
+        let unknown = StandingRouteStrip.ended(midair, catalog: catalog)
+        #expect(unknown.ending == .inFlight && unknown.here == "departed")
+        #expect(midair.endPort == nil && unknown.openRouting == "Cancelled in flight", "\(unknown.openRouting)")
+        #expect(StandingRouteStrip(line: open, catalog: catalog, at: vesta, next: nil, ending: .inFlight).openRouting
+            == "Cancelled in flight from Vesta")
+        #expect(StandingRouteStrip(line: open, catalog: catalog, at: nil, next: nil, ending: .docked).openRouting == "Line ended")
+        #expect(StandingRouteStrip(line: open, catalog: catalog, at: nil, next: nil).openRouting == "Any profitable destination")
+        // Spoken as shown, on the debrief itself.
+        let panel = elements(of: StandingDebriefPanel(debrief: ended, state: store.state, catalog: catalog))
+        #expect(spoken(panel, "standing.routeStrip") == ["Open routing. Ended at \(catalog.portName(port))"], "\(spoken(panel, "standing.routeStrip"))")
+    }
+
+    /// Each load's chip shows its symbols, its whole name and its count,
+    /// 1 to 365, in equal aligned columns: at the debrief's 395-point
+    /// content width from the playtest, and in the columns of the smallest
+    /// wide desk and of the one-column floor.
+    @Test(arguments: [395, 376, 544] as [CGFloat])
+    func everyLoadChipShowsItsWholeNameAndCount(_ width: CGFloat) throws {
+        let loads = StandingActivity.Load.allCases
+        /// The least a chip needs: its glyphs, name and count, no stretch.
+        func ideal(_ view: some View) -> CGSize {
+            NSHostingView(rootView: view.environment(\.colorScheme, .dark)).fittingSize
+        }
+        // The count's room is the same for 1 and 365: chips keep one width.
+        for load in loads {
+            #expect(ideal(StandingWorkChip(load: load, count: 1)) == ideal(StandingWorkChip(load: load, count: 365)), "\(load)")
+        }
+        #expect(StandingActivity.Load.freightAndPassengers.symbols.count == 2, "A mixed load shows both its symbols")
+        let mixed = ideal(StandingWorkChip(load: .freightAndPassengers, count: 365)).width
+        #expect(mixed > 120 && mixed < 200, "A real measure, not a stretch: \(mixed)")
+
+        for counts in [[.freightAndPassengers: 2, .market: 1], Dictionary(uniqueKeysWithValues: loads.map { ($0, 365) })]
+            as [[StandingActivity.Load: Int]] {
+            let tally = StandingDebrief.Tally(counts: counts, unknown: 0, total: counts.values.reduce(0, +))
+            // Measured unframed, at this width: it claims no more.
+            let fit = NSHostingController(rootView: StandingWorkTally(tally: tally).environment(\.colorScheme, .dark))
+                .sizeThatFits(in: CGSize(width: width, height: 10_000))
+            #expect(fit.width <= width + 0.5, "\(counts.count) chips at \(width): \(fit)")
+            let host = NSHostingView(rootView: StandingWorkTally(tally: tally).frame(width: width).environment(\.colorScheme, .dark))
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: CGSize(width: width, height: fit.height)),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
+            window.contentView = host
+            window.orderFrontRegardless()
+            defer { window.close() }
+            for _ in 0..<3 { host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            // Read as an assistive client would, as `elements` does.
+            let enhanced = "AXEnhancedUserInterface" as NSString
+            let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?
+                .takeUnretainedValue() ?? NSNumber(false)
+            let assign = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+            NSApp.perform(assign, with: NSNumber(true), with: enhanced)
+            defer { NSApp.perform(assign, with: previous, with: enhanced) }
+            func frames(_ node: Any) -> [(String, CGRect)] {
+                guard let object = node as? NSObject else { return [] }
+                let id = object.responds(to: NSSelectorFromString("accessibilityIdentifier"))
+                    ? object.value(forKey: "accessibilityIdentifier") as? String : nil
+                let own: [(String, CGRect)] = id.flatMap { $0.hasPrefix("standing.work.") ? [($0, (object.value(forKey: "accessibilityFrame") as? CGRect) ?? .zero)] : nil } ?? []
+                let children = object.responds(to: NSSelectorFromString("accessibilityChildren"))
+                    ? (object.value(forKey: "accessibilityChildren") as? [Any]) ?? [] : []
+                return own + children.flatMap(frames)
+            }
+            let flown = loads.filter { counts[$0] != nil }
+            var chips = frames(host)
+            for _ in 0..<20 where chips.count < flown.count {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                chips = frames(host)
+            }
+            #expect(chips.map(\.0) == flown.map { "standing.work.\($0.rawValue)" }, "\(chips.map(\.0))")
+            let widest = flown.map { ideal(StandingWorkChip(load: $0, count: counts[$0] ?? 0)).width }.max() ?? 0
+            let left = window.frame.minX
+            for (id, frame) in chips {
+                #expect(frame.width >= widest - 0.5, "\(id) at \(width): \(frame.width) for \(widest)")
+                #expect(frame.maxX <= left + width + 0.5 && frame.minX >= left - 0.5, "\(id) inside \(width): \(frame)")
+                #expect(abs(frame.width - (chips.first?.1.width ?? 0)) <= 1, "Equal columns, to the pixel: \(id) \(frame)")
+            }
+            // Aligned: each chip starts on its own column's edge, in order.
+            let columns = max(1, Int((width + 6) / (widest + 6)))
+            let cell = (width - 6 * CGFloat(columns - 1)) / CGFloat(columns)
+            for (index, chip) in chips.enumerated() {
+                let edge = left + CGFloat(index % columns) * (cell + 6)
+                #expect(abs(chip.1.minX - edge) <= 1, "\(chip.0) at column \(index % columns): \(chip.1.minX) for \(edge)")
+            }
+        }
+
+        // Any proposal measures to a finite size, a huge one included.
+        let all = StandingDebrief.Tally(counts: Dictionary(uniqueKeysWithValues: loads.map { ($0, 365) }), unknown: 0, total: 1_825)
+        let probe = NSHostingController(rootView: StandingWorkTally(tally: all))
+        for proposal in [CGSize(width: 1e300, height: 1e300), CGSize(width: CGFloat.greatestFiniteMagnitude, height: 10_000),
+                         CGSize(width: CGFloat.infinity, height: .infinity), .zero, CGSize(width: 1, height: 1)] {
+            let size = probe.sizeThatFits(in: proposal)
+            #expect(size.width.isFinite && size.height.isFinite && size.width >= 0 && size.height >= 0, "\(proposal): \(size)")
+        }
     }
 
     /// Running and debriefed, in the left column of the smallest wide desk
