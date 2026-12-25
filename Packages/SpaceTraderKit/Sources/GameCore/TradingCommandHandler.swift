@@ -40,7 +40,9 @@ extension GameState {
         _ side: OrderSide, _ commodity: CommodityID, _ quantity: Int,
         at station: StationID, ship shipID: ShipID, catalog: GameCatalog, book: MarketPricing? = nil
     ) throws -> OrderQuote {
-        var (ship, order) = try filling(side, commodity, quantity, at: station, ship: shipID, catalog: catalog, book: book)
+        let filled = try filling(side, commodity, quantity, at: station, ship: shipID, catalog: catalog, book: book)
+        var ship = filled.ship
+        let order = filled.order
         switch side {
         case .buy:
             player.credits -= order.total

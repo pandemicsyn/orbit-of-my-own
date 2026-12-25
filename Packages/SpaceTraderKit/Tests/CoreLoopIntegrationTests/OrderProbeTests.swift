@@ -107,6 +107,12 @@ private func dockedStates() throws -> [(String, GameState, GameCatalog)] {
                 let expected = Result(catching: { try plain.clear(side, item, quantity, at: station, ship: ship, catalog: catalog) })
                 let actual = Result(catching: { try priced.clear(side, item, quantity, at: station, ship: ship, catalog: catalog, book: book) })
                 #expect((try? actual.get()) == (try? expected.get()), "\(label) \(side) \(item.rawValue) ×\(quantity)")
+                // The same refusal, word for word.
+                func refusal(_ result: Result<OrderQuote, any Error>) -> CommandRejection? {
+                    guard case .failure(let error) = result else { return nil }
+                    return error as? CommandRejection ?? .arithmetic
+                }
+                #expect(refusal(actual) == refusal(expected), "\(label) \(side) \(item.rawValue) ×\(quantity)")
                 #expect(priced == plain, "\(label) \(side) \(item.rawValue) ×\(quantity)")
             }
         }

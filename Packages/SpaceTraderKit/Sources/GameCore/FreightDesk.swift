@@ -263,12 +263,12 @@ public struct FreightDesk: Sendable {
                 // Every spot load buys its one good from `state` itself, so
                 // each prices that good here with the same book.
                 if books[good] == nil { books[good] = try? state.pricing(at: origin, for: good, catalog: catalog) }
-                let book = books[good]
+                let dockBook = books[good]
                 // The burn keeps the reserve. With a reserve, the wallet must
                 // also cover the goods and the propellant that keeps it.
                 func priced(_ quantity: Int) -> LoadPlan? {
                     guard let plan = try? state.loadPlan(for: flight, buying: [good: quantity], catalog: catalog,
-                                                         planner: planner, selling: [good], book: book,
+                                                         planner: planner, selling: [good], book: dockBook,
                                                          spotArrivals: &arrivals),
                           let spend = plan.departureSpend(ship: ship, reserve: reserve, propellantPrice: propellant),
                           reserve == 0 || spend <= Int128(state.player.credits) else { return nil }
