@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import GameContent
+import GamePersistence
 import GameCore
 import OrbitalMechanics
 import SwiftUI
@@ -543,8 +544,16 @@ private struct LookaheadOrders {
         withAccessibility { element(id).flatMap { (Self.read($0, "accessibilityFrame") as? NSValue)?.rectValue } }
     }
 
+    /// What an assistive client reads for the element and everything in it:
+    /// static text speaks its value or title rather than a label.
     func label(_ id: String) -> String? {
-        withAccessibility { element(id).flatMap { Self.read($0, "accessibilityLabel") as? String } }
+        func words(_ node: NSObject) -> [String] {
+            let own = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].map { Self.read(node, $0) }
+                .compactMap { ($0 as? String) ?? ($0 as? NSAttributedString)?.string }.filter { !$0.isEmpty }
+            let inner = ((Self.read(node, "accessibilityChildren") as? [Any]) ?? []).compactMap { $0 as? NSObject }.flatMap(words)
+            return own + inner
+        }
+        return withAccessibility { element(id).map { words($0).joined(separator: " ") } }
     }
 
     func enabled(_ id: String) -> Bool? {
@@ -659,21 +668,22 @@ struct StandingLookaheadDeskTests {
         try await desk.openStanding()
         typealias ID = StandingLookaheadPanel.ID
         #expect(desk.has(ID.toggle) && desk.has(ID.toggle + ".note"), "\(desk.identifiers())")
-        #expect(desk.label(ID.toggle + ".note") == StandingLookaheadText.hint)
+        #expect(desk.label(ID.toggle + ".note")?.contains(StandingLookaheadText.hint) == true)
         #expect(!desk.has(ID.panel) && !desk.has("standing.authorizes"), "Off in a fresh draft")
         #expect(await desk.wait { desk.has("standing.bar.quote") })
         let usual = try store.transferPlanner.standingPreview(plain, from: store.state, catalog: store.catalog)
         let before = try #require(desk.label("standing.bar.quote"))
-        #expect(before.contains(store.catalog.portName(usual.first.leg.destination)), before)
+        #expect(before.contains(store.catalog.portName(usual.first.leg.destination)), "\(before)")
 
-        try desk.click(ID.toggle)
+        // The switch's rocker sits beside its label, not at the row's centre.
+        try desk.press(ID.toggle)
         #expect(store.state.orders.active == nil && store.state.activeJourney == nil, "Switching books nothing")
         #expect(await desk.wait { desk.has(ID.panel) && desk.has("standing.bar.quote") }, "\(desk.identifiers())")
         #expect(desk.label("standing.authorizes")?.contains(StandingLookaheadText.label) == true)
         let chosen = try #require(brief.chosen)
         let after = try #require(desk.label("standing.bar.quote"))
-        #expect(after.contains(store.catalog.portName(chosen.first.port)), after)
-        #expect(desk.label(ID.verdict) == "Look ahead: " + brief.headline)
+        #expect(after.contains(store.catalog.portName(chosen.first.port)), "\(after)")
+        #expect(desk.label(ID.verdict)?.hasPrefix("Look ahead: " + brief.headline) == true, "\(desk.label(ID.verdict) ?? "")")
         for id in [ID.estimate, ID.tradeoff, ID.next, ID.compare, ID.chosen, ID.other, ID.details] {
             #expect(desk.identifiers().filter { $0 == id }.count == 1, "\(id) in \(desk.identifiers())")
         }
@@ -685,9 +695,10 @@ struct StandingLookaheadDeskTests {
         }
         let panel = try #require(desk.frame(ID.panel))
         #expect(panel.height < 240, "\(panel)")
-        try desk.click(ID.details)
+        // Below the right column's fold: pressed as an assistive client would.
+        try desk.press(ID.details)
         #expect(desk.has(ID.notes))
-        try desk.click(ID.details)
+        try desk.press(ID.details)
         #expect(!desk.has(ID.notes))
 
         // Exactly these terms, one departure, nothing after it booked.
@@ -700,6 +711,9 @@ struct StandingLookaheadDeskTests {
         #expect(journey.destination == chosen.first.port && journey.manifest == expected.first.plan.forecast.manifest)
         #expect(credits - store.state.player.credits == expected.first.spent)
         #expect(store.state.voyagePlans.isEmpty)
+        // The running line names the approved choice among its limits.
+        #expect(await desk.wait { desk.has("standing.status.terms.lookahead") }, "\(desk.identifiers())")
+        #expect(desk.label("standing.status.terms.lookahead")?.contains("never booked") == true)
     }
 
     /// The one-column desk: the switch and the whole display are named
