@@ -43,28 +43,45 @@ visual on hover; they only show a help tooltip.
 
 ## Run
 
-From the checkout of the integrated candidate, on an unlocked GUI session you
-are willing to let the test host take focus in for a few seconds:
+Optional, and never part of a normal test run: nothing compiles this file
+unless you append it yourself, and only in a throwaway copy. It is the one
+QA check that asks for activation, so run it by hand, on an unlocked GUI
+session you are willing to let the test host take focus in for a few
+seconds. Never in the checkout you develop in, and never alongside a game you
+are playing (the host is a separate `dev.orb.activecheck.*` app with its own
+container, but it does take focus).
+
+Each run starts from a fresh temporary copy made with `mktemp`, so it never
+edits your tree and never shares a path with another run; Derived Data lives
+inside that copy.
 
 ```sh
-cp SpaceTraderTests/GameDialogTests.swift /tmp/GameDialogTests.swift.orig
+repo=~/src/orbit-of-my-own            # your checkout: only read, never changed
+rev=origin/main                       # the candidate to check
+git -C "$repo" fetch origin
+copy="$(mktemp -d -t orbit-activecheck)"
+git -C "$repo" archive "$rev" | tar -x -C "$copy"
+cd "$copy"
 cat QA/ActiveClick/ActiveClickCheck.swift >> SpaceTraderTests/GameDialogTests.swift
-# Only if the candidate still has two file-private `Asked` test classes:
-python3 - <<'PY'
-import re
-p = 'SpaceTraderTests/GameDialogTests.swift'; s = open(p).read()
-m = '// MARK: - Hangar, shipyard, starliner and ship plans'
-if s.count('private final class Asked<') > 1:
-    i = s.index(m); s = s[:i] + re.sub(r'\bAsked\b', 'HangarAsked', s[i:]); open(p, 'w').write(s)
-PY
 xcodebuild -project SpaceTrader.xcodeproj -scheme SpaceTrader -configuration Debug \
-  -destination 'platform=macOS,arch=arm64' -derivedDataPath "${TMPDIR%/}/OrbitActiveCheckDD" -jobs 3 \
+  -destination 'platform=macOS,arch=arm64' -derivedDataPath "$copy/DerivedData" -jobs 3 \
   'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) SILENT_PREVIEW ORBIT_ACTIVE_CHECK' \
   'PRODUCT_BUNDLE_IDENTIFIER=dev.orb.activecheck.$(PRODUCT_NAME:rfc1034identifier)' \
+  ORBIT_RELEASE_VERSION= \
   '-only-testing:SpaceTraderTests/GameDialogTests/activeCheckDestructiveClickActsOnceInAnActiveKeyWindow()' test
 cat ~/Library/Containers/dev.orb.activecheck.An-Orbit-of-My-Own/Data/tmp/ActiveClickCheck/result.txt
-cp /tmp/GameDialogTests.swift.orig SpaceTraderTests/GameDialogTests.swift   # restore
+cd - && rm -rf "$copy"                # the copy is the only thing changed
 ```
+
+`rev` can be any branch, tag or commit that has `QA/ActiveClick`; for an older
+revision, append the file from a newer copy instead. Since beta 24 the test
+file has a single `Asked` helper class (the hangar's is `HangarQuestion`), so
+the appended extension compiles as is; no renaming step is needed.
+`ORBIT_RELEASE_VERSION=` keeps the updater off even if that variable is
+exported in your shell. Run one active check at a time: they share the
+`dev.orb.activecheck.An-Orbit-of-My-Own` container, and each run rewrites its
+`result.txt` from `STARTED`. Reading that file is the only access to the
+container; macOS may ask once whether Terminal may read another app's data.
 
 Keep the trailing `()` in `-only-testing`: that is how xcodebuild selects a
 Swift Testing function.

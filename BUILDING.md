@@ -140,6 +140,13 @@ xcodebuild -project SpaceTrader.xcodeproj -scheme SpaceTrader \
   'PRODUCT_BUNDLE_IDENTIFIER=dev.orb.qa.$(PRODUCT_NAME:rfc1034identifier)' test
 ```
 
+## Native QA tools
+
+Two opt-in tools live in [`QA/`](QA), outside every build target. Each works on a fresh temporary copy and never changes your checkout.
+
+- The [voyage playtest harness](QA/VoyagePlaytest/README.md) drives the real game UI from a plaintext script. Its test host is silent, sandboxed, off-screen and inactive, with its own bundle ID and container. It returns screenshots, controls and state, and needs no permissions. Start with `baseline.play` on a fresh archive of main.
+- The [active-window click check](QA/ActiveClick/README.md) is the only check that asks for activation. Run it by hand, in a throwaway copy, on an unlocked session.
+
 ## Captain checks
 
 Use a temporary saves directory for [captain library tests](SpaceTraderTests/CaptainLibraryTests.swift). Sign two captains with similar names and pause the first. Cancel a deletion, delete the active captain and relaunch. Check that the license office waits for a choice, the original is still paused and you can delete the last save without it returning at next launch.

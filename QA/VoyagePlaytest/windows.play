@@ -1,4 +1,4 @@
-# Two game windows on one store (1a5f53f and later): a Cabin boarding decision stays open in
+# Two game windows on one store (shipped beta 24, 1928c94, and later): a Cabin boarding decision stays open in
 # window 1 while window 2 buys the job's cargo and inserts a stop into the plan.
 waitfor #dock.jobs
 press #dock.cabin
@@ -30,13 +30,14 @@ expect #cabin.prompt
 window 2
 press #plan.confirm
 waitfor #plan.stop.2
-value #plan.stop.1.schedule == Economy · leaves now · ETA Day 37 · 15:33
+value #plan.stop.1.schedule == Economy · leaves now
+value #plan.stop.1.eta == Arrives Day 37 · 15:33
 snap w2-plan
 
 # Window 1's open decision now describes the changed plan. Cancel leaves it as window 2 made it.
 window 1
 expect #cabin.prompt
-value #cabin.prompt.impact == Joins your plan: Ceres → Vesta → Mars.
+value #cabin.prompt.impact == Joins: Ceres → Vesta → Mars.
 snap w1-decision-after
 press #cabin.prompt.cancel
 absent #cabin.prompt

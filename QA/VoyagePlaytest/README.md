@@ -1,6 +1,7 @@
 # Voyage playtest harness (opt-in, native Mac)
 
-A small QA tool for the [Plan one voyage](../../ROADMAP.md#next-up--plan-one-voyage) work. It drives the
+A QA tool for native Mac playtests, first built for [Plan one voyage](../../ROADMAP.md#beta-23--plan-one-voyage)
+and kept for later betas. It drives the
 real game UI (`ContentView` in an `NSHostingView`) from a plaintext action list, and records
 screenshots, visible controls and voyage state at each `snap`. It can also save and reload the
 career through the game's own save path, export that save as a small synthetic fixture, and
@@ -8,59 +9,55 @@ start a later run, on another revision, from such a fixture.
 
 Nothing here is in a build target. `run.sh` copies a source tree to a temporary folder, adds
 `VoyagePlaytest.swift` to the `SpaceTraderTests` target **in that copy only**, and runs just
-that suite with `xcodebuild test`. The source tree you point it at is never modified.
+that suite with `xcodebuild test`. The source tree you point it at is never modified. The
+test host runs silent, sandboxed, off-screen and inactive; it needs no permission and never
+touches the player's saves ([Opt-in and isolation](#opt-in-and-isolation)).
 
 ## Run
 
-Apple silicon Mac, Xcode 26 or newer.
+Apple silicon Mac, Xcode 26 or newer. Work from fresh copies in a new temporary folder, not
+from the checkout you develop in: each session gets its own folder from `mktemp`, so nothing
+collides with another run or another checkout, and your tree is only read.
 
 ```sh
-# Get the harness into a scratch folder (any location outside the build you test):
-git -C ~/src/orbit-of-my-own fetch origin voyage/qa-922346c
-git -C ~/src/orbit-of-my-own archive FETCH_HEAD QA/VoyagePlaytest | tar -x -C ~/scratch
+repo=~/src/orbit-of-my-own                 # your checkout: only read, never changed
+git -C "$repo" fetch origin
+qa="$(mktemp -d -t orbit-qa)"              # e.g. $TMPDIR/orbit-qa.Ab12Cd34, new each time
+export PLAYTEST_INSTANCE=qa25 PLAYTEST_JOBS=3   # own work folder and app container; 3 build jobs
 
-# Baseline: the harness's own commit (922346c + this folder), extracted the same way:
-mkdir -p ~/scratch/base && git -C ~/src/orbit-of-my-own archive FETCH_HEAD | tar -x -C ~/scratch/base
-~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/base --out ~/scratch/pt/base \
-  ~/scratch/QA/VoyagePlaytest/baseline.play
+# Baseline: shipped main as published, harness included, extracted without .git:
+mkdir "$qa/main" && git -C "$repo" archive origin/main | tar -x -C "$qa/main"
+"$qa/main/QA/VoyagePlaytest/run.sh" --repo "$qa/main" --out "$qa/pt/baseline" \
+  "$qa/main/QA/VoyagePlaytest/baseline.play"
 
-# A changed build (uncommitted changes included) with your own action list:
-~/scratch/QA/VoyagePlaytest/run.sh --repo ~/src/orbit-of-my-own --out ~/scratch/pt/fix1 \
-  ~/scratch/my-journey.play
+# A candidate branch, or your working tree with uncommitted changes (rsync-copied, .git and
+# QA/ left out; the tree itself is not touched), with your own action list:
+mkdir "$qa/cand" && git -C "$repo" archive origin/SOME-BRANCH | tar -x -C "$qa/cand"
+"$qa/main/QA/VoyagePlaytest/run.sh" --repo "$qa/cand" --out "$qa/pt/cand" "$qa/my-journey.play"
+"$qa/main/QA/VoyagePlaytest/run.sh" --repo "$repo" --out "$qa/pt/wip" "$qa/my-journey.play"
 
-# Reload, fixture export and offline reopen (reload.play), then carry the in-flight
-# fixture into another revision, here the shared-plan branch f63d55d:
-~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/base --out ~/scratch/pt/reload \
-  ~/scratch/QA/VoyagePlaytest/reload.play
-mkdir -p ~/scratch/f63 && git -C ~/src/orbit-of-my-own archive f63d55d1b1258993633f6c0b26b4e478fd6b175c | tar -x -C ~/scratch/f63
-printf 'state\nreload\nreopen 1\nsnap landed\n' > ~/scratch/landed.play
-~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/f63 --fixture ~/scratch/pt/reload/fixture-in-flight \
-  --out ~/scratch/pt/f63-landed ~/scratch/landed.play
+# Reload, fixture export and offline reopen, then carry the in-flight fixture into the
+# candidate (any other revision works the same way):
+"$qa/main/QA/VoyagePlaytest/run.sh" --repo "$qa/main" --out "$qa/pt/reload" \
+  "$qa/main/QA/VoyagePlaytest/reload.play"
+printf 'state\nreload\nreopen 1\nsnap landed\n' > "$qa/landed.play"
+"$qa/main/QA/VoyagePlaytest/run.sh" --repo "$qa/cand" --fixture "$qa/pt/reload/fixture-in-flight" \
+  --out "$qa/pt/cand-landed" "$qa/landed.play"
 
-# Menus (menu.play) on the itinerary branch c817466:
-mkdir -p ~/scratch/c81 && git -C ~/src/orbit-of-my-own fetch origin voyage/itinerary-922346c
-git -C ~/src/orbit-of-my-own archive c8174669e82ea3bf371a899e22cc8dccfcddad60 | tar -x -C ~/scratch/c81
-~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/c81 --out ~/scratch/pt/menu \
-  ~/scratch/QA/VoyagePlaytest/menu.play
-
-# Exact 4K Cabin decision (viewport4k.play) and console switches/steppers (controls.play) on
-# beta 24 (1a5f53f), in a work folder and app container of their own, with 3 build jobs:
-mkdir -p ~/scratch/b24 && git -C ~/src/orbit-of-my-own archive 1a5f53f209d8b2ee87af7873940a5ba1522d389a | tar -x -C ~/scratch/b24
-PLAYTEST_INSTANCE=b24 PLAYTEST_JOBS=3 ~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/b24 \
-  --out ~/scratch/pt/4k ~/scratch/QA/VoyagePlaytest/viewport4k.play
-PLAYTEST_INSTANCE=b24 PLAYTEST_JOBS=3 ~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/b24 \
-  --out ~/scratch/pt/controls ~/scratch/QA/VoyagePlaytest/controls.play
-
-# Two windows on one store (windows.play) and the real captain library (captains.play):
-PLAYTEST_INSTANCE=b24 PLAYTEST_JOBS=3 ~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/b24 \
-  --out ~/scratch/pt/windows ~/scratch/QA/VoyagePlaytest/windows.play
-PLAYTEST_INSTANCE=b24 PLAYTEST_JOBS=3 ~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/b24 \
-  --out ~/scratch/pt/captains ~/scratch/QA/VoyagePlaytest/captains.play
-
-# Scrolling the frontmost panel (scroll.play) in a 600x540 window:
-PLAYTEST_INSTANCE=b24 PLAYTEST_JOBS=3 ~/scratch/QA/VoyagePlaytest/run.sh --repo ~/scratch/b24 \
-  --out ~/scratch/pt/scroll ~/scratch/QA/VoyagePlaytest/scroll.play
+# The other bundled scripts run the same way against "$qa/main" or "$qa/cand":
+#   menu.play, viewport4k.play, controls.play, windows.play, captains.play, scroll.play
 ```
+
+Use the harness from the newest copy (here `$qa/main`) for every run, also against an older
+`--repo`: the harness adapts to the source it builds ([conditions](#build-conditions) below)
+and leaves out `QA/` of the tree it copies. Archives of tags work too
+(`git -C "$repo" archive v0.1.0-beta.24`). Pick a `PLAYTEST_INSTANCE` per checkout or
+parallel session; two sessions with the same name share one lock, so the second refuses to
+start rather than share a build or save. Evidence stays in `$qa`; remove that folder when you
+are done with it.
+
+The observed tables in this file record the revision each one names (922346c, f63d55d,
+c817466, 1a5f53f). Rerun the script on the build under test before comparing figures.
 
 `$WORK` below is `$(getconf DARWIN_USER_TEMP_DIR)OrbitVoyagePlaytest`, one per user (normally
 the same folder as `$TMPDIR`). With `PLAYTEST_INSTANCE=NAME` (1–8 lowercase letters or digits,
@@ -102,11 +99,14 @@ xcodebuild -project SpaceTrader.xcodeproj -scheme SpaceTrader -configuration Deb
 #   [_FIXTURE, _FIXTURE_MANIFEST, _FIXTURE_DRAFTS: base64, from --fixture]
 ```
 
+### Build conditions
+
 `ORBIT_QA_VOYAGE_DRAFTS` is added when the copied `SpaceTrader/App/GameStore.swift` takes
-`drafts: VoyageDraftArchive?` (the shared voyage plan, f63d55d and later). With it, the harness
-gives the store a `VoyageDraftArchive` like `CaptainLibrary` does, checks drafts across
-`reload`, and exports and imports the draft record. Without it, as on 922346c, that code is
-not compiled. The condition comes from the source being built, never from the harness side.
+`drafts: VoyageDraftArchive?` (the separate shared-plan record, from f63d55d until c817466 removed it). With
+it, the harness gives the store a `VoyageDraftArchive` like `CaptainLibrary` does, checks drafts
+across `reload`, and exports and imports the draft record. Without it, as on 922346c and again
+from c817466 on (the plan is part of the save itself; beta 24 and main), that code is not
+compiled and the plan travels in `save.json`. The condition comes from the source being built, never from the harness side.
 In the same way, `ORBIT_QA_INTERFACE_SCALE` is added when `ContentView.swift` has
 `enum InterfaceScale` with `factor(in window: CGSize)` (`viewport` then reports the game's
 interface scale), and `ORBIT_QA_CONSOLE_CONTROLS` when the game has `ConsoleStepper` and
@@ -296,7 +296,9 @@ elements, so `waitfor`/`expect` can still match covered text; `press` and `tap` 
 buttons and refuse disabled matches. "Visible" means inside the window: rows scrolled out
 of an inner list but still inside the window frame are listed too. Use `controls` or a snapshot's `.controls.txt` to find ids,
 for example `#dock.jobs`, `#dock.cabin`, `#dock.plan`, `#orders.open`, `#job.load`,
-`#job.plan`, `#flight.depart`, `#cabin.review`, `#cabin.confirm`, `#cabin.party.N`.
+`#job.plan`, `#plan.fly`, `#plan.authorize`, `#cabin.review`, `#cabin.prompt`, `#cabin.party.ID`.
+Identifiers change with the game: `#plan.fly` replaced `#flight.depart` in c817466 (beta 23),
+and beta 24's Cabin review asks with `#cabin.prompt` instead of the `#cabin.confirm` panel.
 
 ## Exact viewports
 
@@ -494,7 +496,7 @@ Observed on 1a5f53f at 600x540 (`scroll.play`, 31 steps, all `frontmost`):
 | boarding decision up, `scroll 200 at 0.5 0.84` on its footer keys (one-line script) | fails: "no scrollable view at that point (2 scroll views there)"; the covered list stays put |
 | `scroll 200 at 0.5 0.5 frontmst` | refused: "scroll at needs exactly X Y (then optionally 'frontmost')"; `Frontmost` is accepted |
 | sheet closed, Wire page, `scroll 300 at 0.5 0.61` | article column 409x448, hit-tested |
-| `baseline.play` (922346c) `scroll 300 at 0.8 0.6` | now the quote column under the point (455x574, y=300 of 947, hit-tested; the snapshot shows the departure summary). Before, the smallest containing view moved (y=81 of 81) and the quote stayed put. The script passes as before (54 steps) |
+| `baseline.play` (922346c version) `scroll 300 at 0.8 0.6` | now the quote column under the point (455x574, y=300 of 947, hit-tested; the snapshot shows the departure summary). Before, the smallest containing view moved (y=81 of 81) and the quote stayed put. The script passes as before (54 steps) |
 
 `press Surprises` there reported false and the segment read 1 afterwards; it was not clicked.
 
@@ -542,25 +544,34 @@ extend to Titan by identifier, then at 1140×1100 add the Mars → Vesta passeng
 | `menu #plan.insert.1 -> Pluto` | fails, listing the 7 items |
 
 At 1140×780 the plan's work menus sit under the fixed footer (the plan's scroll view has only
-a few points of travel), so `menu.play` resizes first.
+a few points of travel), so `menu.play` resizes first. On beta 24 (1928c94) inserting a stop asks
+"Insert Mars?" (`#plan.confirm`) before it changes the plan, the Titan extension still applies at
+once, and the opened Mars → Vesta leg puts its work menu under the footer even at 1140×1100, so
+the script scrolls the plan first (`scroll 400 at 0.8 0.5`). The work menu then also lists
+"boards next shift" variants (`#plan.stop.2.work.cabin.shift`). The script passes, 27 steps.
 
-## Baseline evidence (922346c)
+## Baseline evidence (beta 24, 1928c94)
 
-`baseline.play` passes on 922346c (54 steps, `** TEST SUCCEEDED **`, about 35 s with a warm build):
+The bundled scripts follow the game's current identifiers. On main at v0.1.0-beta.24
+(1928c94) all eight pass with `PLAYTEST_INSTANCE=qa25 PLAYTEST_JOBS=3` from a fresh archive.
+`baseline.play` takes 58 steps (`** TEST EXECUTE SUCCEEDED **`, about 25 s with a warm build):
 
-| Step | Observed |
+| Step | Observed (1928c94) |
 | --- | --- |
-| Start | Ceres, day 12, 2,000 cr, Pipit, fuel 70/82, hold 8/16 (2 water, 1 machinery) |
-| Jobs → Jo Ibarra → `#job.load` "Buy 4 Water · 63 cr" | 1,937 cr, 6 water, hold 16/16; button becomes "Plan delivery to Mars" |
-| `#job.plan` | Flight planner, Economy, "Sign & depart, +365 cr est. · 36 fuel left" |
-| Cabin | Default party Rafi Haddad → Vesta, "+446 cr" |
-| Cabin `#cabin.review` | Board & depart panel, Express, **+432 cr**, passenger included |
-| Cabin `#dock.plan` | Generic planner to Vesta, Standard, **-261 cr est.**, no passenger fare — the two gold Cabin buttons give different flights (ROADMAP P0 item 1) |
-| Orders → Escape | Orders opens over the dock (clock held), Escape closes it |
-| `tap`, `key cmd+2`, `click … in #dock.cabin` | Synthesized click, shortcut and relative click switch tabs |
-| 1600x1000 | Jobs layout at the wide size |
-| Jobs → `#flight.depart` | Signed: Ceres → Mars, arrives day 51.06, job Relief engineer, 1 passenger, fuel 36 |
-| `advance arrival` | Mars, day 51, Arrival: 1,040 cr job paid, proceeds 1,165, costs 573, trip net +592; 1 machinery kept aboard |
+| Start | Ceres, day 12, 2,000 cr, Pipit, fuel 70/82, 2 water, 1 machinery |
+| Jobs → Jo Ibarra → `#job.load` "Buy 4 Water · 63 cr" | 1,937 cr, 6 water; button becomes "Plan delivery to Mars" |
+| `#job.plan` | Flight with the voyage plan Ceres → Mars, `#plan.fly` "Fly to Mars now, Nothing to buy first" |
+| `scroll 300 at 0.8 0.6` | the plan column, 455x515, y=300 of 992, hit-tested |
+| Cabin `#cabin.review` | boarding decision `#cabin.prompt` "Add Rafi Haddad for Vesta?"; Cancel closes it |
+| Cabin `#dock.plan` | the same decision first (a suggested passenger needs an explicit choice); `#cabin.prompt.skip` opens Flight without him |
+| Orders → Escape, `tap`, `key cmd+2`, `click … in #dock.cabin`, 1600x1000 | as on 922346c |
+| Jobs → `#plan.fly` | Ceres → Mars, arrives day 51.06, job Relief engineer, 1 passenger, fuel 36 |
+| `advance arrival` | Mars, day 51.06, 3,102 cr, 1 machinery kept aboard |
+
+The script before beta 24 (922346c, 54 steps) used `#flight.depart` and the Cabin
+`#cabin.confirm` panel, and showed the two gold Cabin buttons giving different flights
+(+432 cr Express with the passenger, -261 cr Standard without). Take it from this file's git
+history if you need to rerun it there.
 
 ## Known limitations
 
@@ -647,7 +658,9 @@ a few points of travel), so `menu.play` resizes first.
   lines are kept as `log-streamed.txt`, and `ERROR.txt` says which case it was. Snapshot names
   keep ASCII letters, digits, `-` and `_` only.
 
-Clean up everything (both folders hold only harness data) with:
+Clean up an instance when you no longer need its warm build (both folders hold only harness
+data; check that no run of that instance is active first, and remove only the names you used).
+Deleting a container may make macOS ask whether Terminal may change another app's data:
 
 ```sh
 rm -rf "$(getconf DARWIN_USER_TEMP_DIR)OrbitVoyagePlaytest" ~/Library/Containers/dev.orb.vq.An-Orbit-of-My-Own

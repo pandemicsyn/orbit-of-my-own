@@ -267,7 +267,10 @@ if grep -rqsE '^struct[[:space:]]+ConsoleStepper[^[:alnum:]_]' "$src/SpaceTrader
    grep -rqsE '^struct[[:space:]]+ConsoleToggleStyle[^[:alnum:]_]' "$src/SpaceTrader"; then
   conditions="$conditions ORBIT_QA_CONSOLE_CONTROLS"
 fi
-source_label="$(git -C "$repo" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
+# Only the tree's own .git counts: an archive extracted inside another checkout is "unknown",
+# not that checkout's HEAD.
+source_label=unknown
+[ ! -e "$repo/.git" ] || source_label="$(git -C "$repo" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
 if [ "$source_label" != unknown ] && \
    [ -n "$(git --no-optional-locks -c core.fsmonitor=false -C "$repo" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
   source_label="$source_label+changes"

@@ -1,4 +1,4 @@
-# Scrolling the frontmost panel (1a5f53f and later) in a 600x540 window: a dialog in the game
+# Scrolling the frontmost panel (shipped beta 24, 1928c94, and later) in a 600x540 window: a dialog in the game
 # viewport and a Wire library sheet both cover a larger scrollable page. `scroll` hit-tests the
 # point, so the panel on top moves, not the covered list under it; `frontmost` forbids the
 # smallest-by-area fallback.
@@ -35,10 +35,10 @@ scroll -300 at 0.5 0.61 frontmost
 # Surprises is short at day 12 (one-time event only): nothing to scroll there. A `scroll`
 # now fails (see README) instead of moving the Wire page under the sheet.
 press Surprises
-value Surprises == 1
+waitfor #wire.surprise.locked
 snap library-surprises
-press Close library
-absent Surprises
+press #wire.library.close
+absent #wire.library.workspace
 
 # The Wire page again: the article column, hit-tested.
 scroll 300 at 0.5 0.61 frontmost

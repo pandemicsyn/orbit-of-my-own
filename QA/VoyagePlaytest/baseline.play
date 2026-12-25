@@ -1,4 +1,5 @@
-# Baseline voyage journey (922346c). Fresh seed-31 ownName Pipit at Ceres, day 12.
+# Baseline voyage journey (beta 24 and later; 922346c had #flight.depart and #cabin.confirm).
+# Fresh seed-31 ownName Pipit at Ceres, day 12.
 # One action per line; see README.md for the vocabulary.
 size 1140x780
 waitfor #dock.jobs
@@ -16,22 +17,26 @@ snap jobs-loaded
 
 # Plan the delivery for the loaded job, scroll the quote, back out.
 press #job.plan
-waitfor #flight.depart
+waitfor #plan.fly
 snap flight-job
 scroll 300 at 0.8 0.6
 snap flight-job-scrolled
 back
 
-# Cabin: the default party and both gold buttons.
+# Cabin: the default party. Both the review key and Flight ask about the suggested passenger.
 press #dock.cabin
 waitfor #cabin.review
 snap cabin
 press #cabin.review
-waitfor #cabin.confirm
-snap cabin-review-flight
-back
+waitfor #cabin.prompt
+snap cabin-review-prompt
+press #cabin.prompt.cancel
+absent #cabin.prompt
 press #dock.plan
-waitfor #flight.depart
+waitfor #cabin.prompt
+snap cabin-plan-prompt
+press #cabin.prompt.skip
+waitfor #plan.fly
 snap cabin-plan-flight
 back
 
@@ -60,8 +65,8 @@ size 1140x780
 press #dock.jobs
 press Jo Ibarra
 press #job.plan
-waitfor #flight.depart
-press #flight.depart
+waitfor #plan.fly
+press #plan.fly
 wait 1
 state
 snap departed

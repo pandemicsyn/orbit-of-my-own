@@ -1,5 +1,6 @@
-# Reload, fixture export and offline reopen. Works on 922346c and on revisions with
-# the shared voyage plan. Starts like baseline.play: a fresh seed-31 Pipit at Ceres.
+# Reload, fixture export and offline reopen. Starts like baseline.play: a fresh seed-31
+# Pipit at Ceres. The depart key is #plan.fly from c817466 (beta 23) on; before that it was
+# #flight.depart (922346c, f63d55d).
 waitfor #dock.jobs
 press #dock.jobs
 press Jo Ibarra
@@ -17,8 +18,8 @@ fixture docked-loaded
 press #dock.jobs
 press Jo Ibarra
 press #job.plan
-waitfor #flight.depart
-press #flight.depart
+waitfor #plan.fly
+press #plan.fly
 wait 1
 state
 reload
