@@ -908,9 +908,9 @@ private struct NumberWindow {
         return window.firstResponder === editor
     }
 
-    /// A real mouse click in the middle of the element with this
-    /// accessibility identifier, as on the stepper keys.
-    func click(_ id: String) throws {
+    /// The element with this accessibility identifier, as an assistive
+    /// client reads it: SwiftUI builds the tree only for one.
+    private func element<Result>(_ id: String, _ use: (NSObject?, (NSObject, String) -> Any?) -> Result) -> Result {
         let enhanced = "AXEnhancedUserInterface" as NSString
         let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?
             .takeUnretainedValue() ?? NSNumber(false)
@@ -925,12 +925,30 @@ private struct NumberWindow {
             if read(object, "accessibilityIdentifier") as? String == id { return object }
             return ((read(object, "accessibilityChildren") as? [Any]) ?? []).lazy.compactMap(find).first
         }
-        var element: NSObject?
-        for _ in 0..<20 where element == nil {
-            element = find(host)
-            if element == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        var found = find(host)
+        for _ in 0..<5 where found == nil {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            found = find(host)
         }
-        let frame = try #require((element.flatMap { read($0, "accessibilityFrame") } as? NSValue)?.rectValue)
+        return use(found, read)
+    }
+
+    /// The cue under the title after a malformed entry, nil when none shows.
+    var cue: String? {
+        element("probe.number.cue") { found, read in
+            found.flatMap { object in
+                [read(object, "accessibilityValue"), read(object, "accessibilityLabel")]
+                    .compactMap { $0 as? String }.first { !$0.isEmpty }
+            }
+        }
+    }
+
+    /// A real mouse click in the middle of the element with this
+    /// accessibility identifier, as on the stepper keys.
+    func click(_ id: String) throws {
+        let frame = try #require(element(id) { found, read in
+            (found.flatMap { read($0, "accessibilityFrame") } as? NSValue)?.rectValue
+        })
         let point = window.convertPoint(fromScreen: CGPoint(x: frame.midX, y: frame.midY))
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
@@ -939,6 +957,12 @@ private struct NumberWindow {
                                                         eventNumber: 0, clickCount: 1, pressure: 1))
             window.sendEvent(event)
         }
+        settle()
+    }
+
+    /// Pastes over the selection, as Edit > Paste would.
+    func paste(_ text: String) {
+        (field?.currentEditor() as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
         settle()
     }
 
@@ -954,10 +978,11 @@ private struct NumberWindow {
         settle()
     }
 
-    func type(_ digits: String) {
+    /// Types each character as its own key press.
+    func type(_ keys: String) {
         let codes: [Character: UInt16] = ["0": 29, "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26,
-                                          "8": 28, "9": 25]
-        for digit in digits { press(String(digit), codes[digit] ?? 0) }
+                                          "8": 28, "9": 25, ".": 47, "-": 27, "O": 31, ",": 43, " ": 49, "e": 14]
+        for key in keys { press(String(key), codes[key] ?? 0) }
     }
 
     func returnKey() { press("\r", 36) }
@@ -1003,9 +1028,11 @@ struct OrderNumberEntryTests {
             value = signed ?? value
         }
         #expect(value == 483, "A reserve cleared for retyping is never 0")
-        // Text without digits counts as cleared.
+        // A unit alone keeps the value too, and says so.
         #expect(reserve.edit("cr", value: value, bounds: 0...999_999) == nil)
         #expect(reserve.commit(value: value, bounds: 0...999_999) == nil)
+        #expect(reserve.cue == "Whole numbers · kept 483")
+        #expect(entry.cue == nil, "Clearing alone needs no cue")
     }
 
     @Test func aValidEditSignsExactlyWhatWasTyped() {
@@ -1030,18 +1057,80 @@ struct OrderNumberEntryTests {
         }
     }
 
-    @Test func parsingIsForgivingButNeverInventsANumber() {
-        #expect(OrderNumberEntry.number("1,812 cr", bounds: money) == 1_812)
-        #expect(OrderNumberEntry.number(" 0042 ", bounds: money) == 42)
-        #expect(OrderNumberEntry.number("000", bounds: 0...9) == 0)
+    @Test func onlyWholeNonnegativeNumbersAreRead() {
+        let us = Locale(identifier: "en_US")
+        for (text, number) in [("1812", 1_812), ("1,812 cr", 1_812), ("1 812", 1_812), (" 0042 ", 42), ("12cr", 12),
+                               ("12 CR", 12), ("1,234,567", 1_234_567), ("000", 0), ("1\u{202F}812", 1_812),
+                               ("1812\n", 1_812)] {
+            #expect(OrderNumberEntry.read(text, locale: us) == .number(number), "\(text)")
+        }
+        for text in ["", "  ", "\n"] { #expect(OrderNumberEntry.read(text, locale: us) == .empty) }
+        for text in ["125.50", "125.", "1O0", "-12", "+12", "1e3", "12,5", "1,8120", "18,12", ",812", "1,812,",
+                     "1, 812", "1  812", "1.812", "٣٤", "1\u{0301}2", "cr", "12 cr cr", "$12", "0x10", "½",
+                     "0,500", "00,812", "1’812"] {
+            #expect(OrderNumberEntry.read(text, locale: us) == .malformed, "\(text)")
+        }
         #expect(OrderNumberEntry.number("0", bounds: money) == 1, "Below the bound reads as the bound")
-        #expect(OrderNumberEntry.number("", bounds: money) == nil)
-        #expect(OrderNumberEntry.number("٣٤", bounds: money) == nil, "Only ASCII digits")
-        // Over-long entries read as over the maximum, never as their first digits.
-        #expect(OrderNumberEntry.digits("12345678", bounds: money) == "1234567")
+        #expect(OrderNumberEntry.number("125.50", bounds: money) == nil)
         #expect(OrderNumberEntry.number("12345678", bounds: money) == 999_999)
         #expect(OrderNumberEntry.number("99999999999999999999999", bounds: 0...Int.max) == Int.max)
         #expect(OrderNumberEntry.number(String(repeating: "0", count: 40) + "7", bounds: money) == 7)
+    }
+
+    /// Where the comma is the decimal mark it never groups, and the
+    /// locale's own grouping, as the app shows credits, reads.
+    @Test func groupingFollowsTheLocale() {
+        let german = Locale(identifier: "de_DE")
+        #expect(OrderNumberEntry.read("2,500", locale: german) == .malformed, "2,5 in Germany")
+        #expect(OrderNumberEntry.read("1.812", locale: german) == .number(1_812))
+        #expect(OrderNumberEntry.read("1 812 cr", locale: german) == .number(1_812))
+        #expect(OrderNumberEntry.read("12.5", locale: german) == .malformed)
+        let french = Locale(identifier: "fr_FR")
+        #expect(OrderNumberEntry.read("2,500", locale: french) == .malformed)
+        #expect(OrderNumberEntry.read(1_812.formatted(.number.locale(french)), locale: french) == .number(1_812))
+        let swiss = Locale(identifier: "de_CH")
+        #expect(OrderNumberEntry.read(1_812.formatted(.number.locale(swiss)), locale: swiss) == .number(1_812))
+        #expect(OrderNumberEntry.read("2,500", locale: Locale(identifier: "en_US")) == .number(2_500))
+    }
+
+    /// Each of the captain's mistakes keeps the value the edit opened with,
+    /// however many digits follow, until corrected.
+    @Test(arguments: [("125.50", 1_812, 1...999_999, [1, 12, 125, 1_812]), ("1O0", 483, 0...999_999, [1, 483]),
+                      ("-12", 50, 1...999_999, [Int]())])
+    func aMalformedEditKeepsTheValueItOpenedWith(_ typed: String, _ value: Int, _ bounds: ClosedRange<Int>,
+                                                 _ expected: [Int]) {
+        var entry = OrderNumberEntry()
+        var draft = value
+        var signed: [Int] = []
+        #expect(entry.edit("", value: draft, bounds: bounds) == nil)
+        for count in 1...typed.count {
+            if let new = entry.edit(String(typed.prefix(count)), value: draft, bounds: bounds) { signed.append(new); draft = new }
+            entry.follow(draft, bounds: bounds)
+        }
+        #expect(signed == expected && draft == value)
+        #expect(entry.display(draft) == typed, "The mistake stays visible while editing")
+        #expect(entry.cue == "Whole numbers · kept \(value)")
+        #expect(entry.commit(value: draft, bounds: bounds) == nil)
+        #expect(entry.display(draft) == String(value) && entry.cue == "Whole numbers · kept \(value)")
+        #expect(entry.commit(value: draft, bounds: bounds) == nil, "Focus leaving after Return")
+        #expect(entry.cue == "Whole numbers · kept \(value)")
+        // Correcting it reads again, and drops the cue.
+        #expect(entry.edit("75", value: draft, bounds: bounds) == 75)
+        #expect(entry.cue == nil)
+    }
+
+    @Test func theCueLastsUntilTheNextChange() {
+        var entry = OrderNumberEntry()
+        _ = entry.edit("9.5", value: 40, bounds: money)
+        _ = entry.commit(value: 40, bounds: money)
+        #expect(entry.cue != nil)
+        #expect(entry.edit("40", value: 40, bounds: money) == nil, "An echo of the value isn't a change")
+        #expect(entry.cue != nil)
+        entry.follow(65, bounds: money)
+        #expect(entry.cue == nil, "A step or a quote clears it")
+        _ = entry.edit("x", value: 65, bounds: money)
+        entry.close()
+        #expect(entry.cue == nil && !entry.editing)
     }
 
     /// Two keystrokes before a redraw: the second edit sees a stale value,
@@ -1083,6 +1172,7 @@ struct OrderNumberEntryTests {
         #expect(fuel.pending(value: 9, bounds: 0...5) == 5, "A tank shrinking under the edit")
         #expect(fuel.pending(value: 9, bounds: 0...20) == nil)
         #expect(fuel.rebound(value: 9, bounds: 0...5) == 5)
+        #expect(fuel.display(5) == "5", "Shown as the draft holds it")
         fuel.follow(5, bounds: 0...5)
         #expect(fuel.editing, "Rebounding is the edit's own change")
         #expect(fuel.commit(value: 5, bounds: 0...5) == nil)
@@ -1093,6 +1183,19 @@ struct OrderNumberEntryTests {
         #expect(tank.edit("", value: 2, bounds: 0...3) == nil)
         #expect(tank.rebound(value: 2, bounds: 0...1) == nil, "Unedited values are never clamped")
         #expect(tank.commit(value: 2, bounds: 0...1) == nil)
+    }
+
+    /// A new cargo resets the quantity and its capacity together: the reset
+    /// wins over digits typed for the old cargo, whichever handler runs first.
+    @Test func anOutsideChangeWithNewBoundsWins() {
+        var entry = OrderNumberEntry()
+        #expect(entry.edit("40", value: 10, bounds: 1...50) == 40)
+        #expect(entry.rebound(value: 1, bounds: 1...20) == nil)
+        #expect(!entry.editing && entry.display(1) == "1")
+        var other = OrderNumberEntry()
+        #expect(other.edit("40", value: 10, bounds: 1...50) == 40)
+        other.follow(1, bounds: 1...50)
+        #expect(other.rebound(value: 1, bounds: 1...20) == nil && !other.editing)
     }
 
     @Test func stepsAndStoredValuesAreSafeAtIntsExtremes() {
@@ -1193,6 +1296,89 @@ struct OrderNumberEntryTests {
         #expect(desk.draft.value == 34 && desk.draft.signed == [75, 9, 34])
     }
 
+    /// The second black-box script: select all, type a mistake, Return.
+    @Test(arguments: [("125.50", 1_812, 1...999_999, [1, 12, 125, 1_812]), ("1O0", 483, 0...999_999, [1, 483]),
+                      ("-12", 50, 1...999_999, [Int]())])
+    func aMalformedEntryRevertsOnReturn(_ typed: String, _ value: Int, _ bounds: ClosedRange<Int>,
+                                        _ expected: [Int]) throws {
+        let desk = NumberWindow(value, bounds)
+        defer { desk.close() }
+        try desk.focus()
+        desk.selectAll()
+        desk.type(typed)
+        #expect(desk.text == typed && desk.draft.value == value)
+        #expect(desk.cue == "Whole numbers · kept \(value)")
+        desk.returnKey()
+        #expect(desk.draft.value == value && desk.draft.signed == expected)
+        #expect(desk.text == String(value) && desk.cue == "Whole numbers · kept \(value)")
+        // Focus and leave again: the cue goes, the value holds and nothing is signed.
+        try desk.focus()
+        #expect(desk.cue == nil && desk.text == String(value))
+        desk.tab()
+        #expect(desk.draft.value == value && desk.draft.signed == expected)
+    }
+
+    @Test func aMalformedEntryRevertsWhenFocusMoves() throws {
+        let desk = NumberWindow(1_812, money)
+        defer { desk.close() }
+        try desk.focus()
+        desk.selectAll()
+        desk.type("12.5")
+        desk.tab()
+        #expect(!desk.editing && desk.draft.value == 1_812 && desk.text == "1812")
+        #expect(desk.cue == "Whole numbers · kept 1812")
+        // Back in, a valid number signs and clears the cue.
+        try desk.focus()
+        desk.selectAll()
+        desk.type("952")
+        #expect(desk.draft.value == 952 && desk.cue == nil)
+        desk.returnKey()
+        #expect(desk.draft.value == 952 && desk.text == "952")
+    }
+
+    @Test func correctingAMistakeReadsAgain() throws {
+        let desk = NumberWindow(1_812, money)
+        defer { desk.close() }
+        try desk.focus()
+        desk.selectAll()
+        desk.type("125.50")
+        #expect(desk.draft.value == 1_812)
+        for _ in 0..<3 { desk.backspace() }
+        #expect(desk.text == "125" && desk.draft.value == 125 && desk.cue == nil)
+        desk.returnKey()
+        #expect(desk.draft.value == 125 && desk.draft.signed == [1, 12, 125, 1_812, 125])
+    }
+
+    @Test func aStepAfterAMistakeStepsFromTheKeptValue() throws {
+        let desk = NumberWindow(50, money)
+        defer { desk.close() }
+        try desk.focus()
+        desk.selectAll()
+        desk.type("-12")
+        try desk.click("probe.number.plus")
+        #expect(desk.draft.value == 75 && desk.text == "75" && desk.cue == nil)
+        desk.returnKey()
+        #expect(desk.draft.signed == [75])
+    }
+
+    @Test func groupedPastesAreRead() throws {
+        let desk = NumberWindow(483, money)
+        defer { desk.close() }
+        try desk.focus()
+        desk.selectAll()
+        desk.paste("1 812 cr")
+        #expect(desk.draft.value == 1_812 && desk.cue == nil)
+        desk.returnKey()
+        #expect(desk.draft.value == 1_812 && desk.text == "1812")
+        try desk.focus()
+        desk.selectAll()
+        desk.paste("1.812,50")
+        #expect(desk.draft.value == 1_812)
+        desk.returnKey()
+        #expect(desk.draft.value == 1_812 && desk.cue == "Whole numbers · kept 1812")
+        #expect(desk.draft.signed == [1_812])
+    }
+
     @Test func anOutsideChangeWhileFocusedShowsAndKeepsTheNewValue() throws {
         let desk = NumberWindow(1_812, money)
         defer { desk.close() }
@@ -1213,7 +1399,7 @@ struct OrderNumberEntryTests {
         #expect(desk.draft.value == 900)
         desk.draft.bounds = 1...300
         desk.settle()
-        #expect(desk.draft.value == 300)
+        #expect(desk.draft.value == 300 && desk.text == "300")
         desk.tab()
         #expect(desk.draft.value == 300 && desk.draft.signed.last == 300)
     }

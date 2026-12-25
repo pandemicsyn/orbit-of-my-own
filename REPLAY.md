@@ -20,6 +20,12 @@ The script prints one report per trace and then a summary. It exits with 0 when 
 
 **Reading a beta 23 to beta 24 comparison.** Expect exit 1 on the complete suite. The three traces without trading orders should still match. In `scheduled-route` and `limit-buy`, look for a new `savedOrders.account` at approval and new payment, flight or reason fields on later entries and notices. These additions change the order and whole-state digests. Use `--states` to check that the wallet, cargo, journeys, receipts, time and every other simulation result still agree. Investigate any other change. For an exact repeatability check on a clean beta 24 checkout, run `script/replay-compare.sh --baseline HEAD --candidate HEAD`.
 
+### Checking a beta 24 career in beta 25
+
+Run `script/replay-compare.sh --baseline 1928c94 --states` to compare the bundled scenarios with the published beta 24 engine. These five scenarios leave standing orders untouched. All five should still agree. For a standing line, also record a [custom run](#hand-written-steps) in beta 24 and replay the same trace in the new build. Include a checkpoint taken in flight and one taken while waiting for a load.
+
+Inspect `savedOrders.standing.activity` separately. A new approval records the breakdown from flight one. An older line starts recording at the next event. A restored summary may count landings that predate its first classified flight. The extra record changes the order and whole-state digests. A single-passenger departure also reads “1 passenger” in the log and notices. Compare the original terms, flight records and the other sections of the state at **every** step. The stop, ship, dates, cargo, fares, fuel, markets and cash should agree exactly.
+
 ### Against the beta 23 engine
 
 The default baseline is `9fc3595dcc4c9a9debecadaa5df54223d76de2c8`. That is the Beta 24 roadmap commit, made before any beta 24 engine change. The script copies `Packages/SpaceTraderKit` at that commit out of git with `git archive`. It touches no branch, worktree or checkout. A ref that has its own `Packages/OrbitReplay` is built with that replay package, which keeps the replay sources in step with that engine's commands. A ref without one, such as 9fc3595, is built with the replay package from the commit that added it. That commit's engine is the beta 23 engine, so the baseline keeps compiling after later commits update the command mirror for beta 24. Before that commit exists, this checkout's replay package is used through `ORBIT_REPLAY_ENGINE`. Choose another source with `--replay-source <ref>`. The script warns when the replay sources it builds for a ref come from a different engine than that ref's, and when the baseline and candidate build different replay-tool sources, since a difference could then come from the tool rather than the engine.
@@ -104,6 +110,44 @@ Each command goes through `CoreLoopCommandHandler` exactly once. A rejected comm
 ```
 
 `scenario` is `newCareer` or `coreLoop`. `worldSeed` and `wallClock` are optional. The default wall clock is 2026-12-23 00:00 UTC. The file and every step are read exactly. A field this build does not read, such as a misspelled option, is refused rather than ignored.
+
+### One lap with the Pipit
+
+Save the following as `pipit.json` and pass it to `record --steps pipit.json`. Use `replay --states` on the resulting trace to inspect the order summary after each return.
+
+```json
+{
+  "format": "orbit-replay-steps", "version": 1,
+  "title": "One lap with the Pipit", "scenario": "newCareer", "worldSeed": 31,
+  "steps": [
+    {"command": {"signLicense": {"license": {"name": "Rey Okafor", "callsign": "REPLAY-1",
+      "portrait": "f3", "home": "station.ceres-mining-one", "origin": "ownName"}}}},
+    {"command": {"sell": {"commodity": "commodity.machinery", "quantity": 1,
+      "station": "station.ceres-mining-one", "ship": "ship.player.1"}}},
+    {"command": {"sell": {"commodity": "commodity.water", "quantity": 2,
+      "station": "station.ceres-mining-one", "ship": "ship.player.1"}}},
+    {"command": {"setPaused": {"paused": true}}},
+    {"command": {"schedule": {"ship": "ship.player.1", "instruction": {"standing": {"_0": {
+      "home": "station.ceres-mining-one",
+      "circuitStops": ["station.vesta-quiet-works", "station.mars-arcadia-exchange"],
+      "work": "mixed", "combinesLoads": true, "priority": "balanced",
+      "pace": "overnight", "trips": 3, "maximumSpend": 1812, "cashReserve": 483,
+      "fuelReserve": 2, "minimumNet": 50, "waitDays": 0, "service": false
+    }}}}}},
+    {"reload": {"awaySeconds": 1800}},
+    {"command": {"setPaused": {"paused": false}}},
+    {"reload": {"awaySeconds": 1800}},
+    {"reload": {"awaySeconds": 7200}},
+    {"reload": {"awaySeconds": 0}}
+  ]
+}
+```
+
+The first half hour passes on pause. The wallet still holds 2,415 cr. After resuming, the next half hour takes the Pipit to Vesta and partway to Mars. The following absence takes it back to Ceres. The last reload must leave the balance, receipts and completed orders unchanged.
+
+The beta 25 reference run earned 2,515 cr in freight, 1,196 cr in fares and 1,472 cr in market sales. The two passengers rode with freight on separate flights. The return carried machinery. Check for three landings, 3,210 cr net and 6,514 cr in the wallet. The 4,099 cr increase in cash exceeds profit because the captain burned fuel already in the tank.
+
+To try the same run without passengers riding with freight, remove `"combinesLoads": true,`. Leave a disabled optional permission out of hand-written steps. The replay reader checks that each key survives encoding and the engine omits disabled permissions. Keep fields like `"service": false` that are always written.
 
 ## What a trace contains
 

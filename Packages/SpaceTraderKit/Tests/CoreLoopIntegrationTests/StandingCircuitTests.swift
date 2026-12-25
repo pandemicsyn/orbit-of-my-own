@@ -325,6 +325,31 @@ private func values(forKey key: String, in tree: Any) -> [Any] {
     return (tree as? [Any])?.flatMap { values(forKey: key, in: $0) } ?? []
 }
 
+/// Drop each standing summary's `activity` from a saved tree, as beta 24
+/// wrote it; returns how many were dropped.
+private func removeActivity(from tree: inout Any) -> Int {
+    if var dictionary = tree as? [String: Any] {
+        var removed = 0
+        if dictionary["terms"] != nil, dictionary["started"] != nil, dictionary.removeValue(forKey: "activity") != nil {
+            removed = 1
+        }
+        for (key, value) in dictionary {
+            var child = value
+            let count = removeActivity(from: &child)
+            if count > 0 { dictionary[key] = child; removed += count }
+        }
+        tree = dictionary
+        return removed
+    }
+    if var array = tree as? [Any] {
+        var removed = 0
+        for index in array.indices { removed += removeActivity(from: &array[index]) }
+        tree = array
+        return removed
+    }
+    return 0
+}
+
 struct StandingCircuitSaveTests {
     @Test func aRunningCircuitSavesSoBeta24RefusesItAndThisBuildResumesIt() throws {
         var game = try OrderTestRun.atMars()
@@ -358,15 +383,68 @@ struct StandingCircuitSaveTests {
         for scenario in Beta24Scenario.allCases {
             let old = Data(scenario.beta24.utf8)
             let read = try JSONDecoder().decode(CaptainOrders.self, from: old)
-            // Built afresh by this build, the same orders save beta 24's bytes.
-            let built = try scenario.orders()
-            #expect(read == built)
-            #expect(try encoder.encode(built) == old)
+            // Beta 24's own bytes read and save back unchanged, with no record.
             #expect(try encoder.encode(read) == old)
+            #expect(read.standing?.activity == nil)
             let run = try #require(values(forKey: "active", in: JSONSerialization.jsonObject(with: old)).first as? [String: Any])
             #expect(run["instruction"] != nil && run["circuitInstruction"] == nil)
             _ = try JSONDecoder().decode(Beta24RunShape.self, from: JSONSerialization.data(withJSONObject: run))
+            // Built afresh by this build, a standing approval also opens its
+            // empty activity record. Everything else, the running order
+            // included, is beta 24's to the byte.
+            var built = try scenario.orders()
+            let fresh = try #require(JSONSerialization.jsonObject(with: encoder.encode(built)) as? [String: Any])
+            if read.standing == nil {
+                #expect(built.standing == nil)
+            } else {
+                #expect(built.standing?.activity == StandingActivity(fromApproval: true))
+                built.standing?.activity = nil
+            }
+            #expect(built == read)
+            #expect(try encoder.encode(built) == old)
+            let oldTree = try #require(JSONSerialization.jsonObject(with: old) as? [String: Any])
+            var trimmed = fresh
+            if var standing = trimmed["standing"] as? [String: Any] {
+                #expect(standing.removeValue(forKey: "activity") != nil)
+                trimmed["standing"] = standing
+            }
+            #expect(NSDictionary(dictionary: trimmed).isEqual(to: oldTree))
+            #expect(NSDictionary(dictionary: try #require(fresh["active"] as? [String: Any])).isEqual(to: run))
         }
+    }
+
+    @Test(arguments: [0, 1])
+    func aRunningBeta24LineWithoutActivityRestoresAndResumes(landedBeforeSave: Int) throws {
+        let old = try JSONDecoder().decode(CaptainOrders.self, from: Data(Beta24Scenario.openInFlight.beta24.utf8))
+        var game = try OrderTestRun.atMars()
+        try game.send(.schedule(.standing(try #require(old.active?.standing)), ship: game.ship))
+        for _ in 0..<landedBeforeSave {
+            try game.send(.advanceTime(to: try #require(game.state.activeJourney).arrivesAt))
+        }
+        try game.send(.setPaused(true))
+        #expect(game.state.orders.standing?.arrived == landedBeforeSave && game.state.activeJourney != nil)
+        // Saved without the summary's record, as beta 24 shapes it; before a
+        // landing these are exactly the beta 24 fixture's orders (below).
+        let envelope = SaveEnvelope(savedAtUnixSeconds: 0, state: game.state, catalog: game.catalog)
+        var tree = try JSONSerialization.jsonObject(with: JSONEncoder().encode(envelope))
+        #expect(removeActivity(from: &tree) == 1)
+        let restored = try JSONDecoder().decode(SaveEnvelope.self, from: JSONSerialization.data(withJSONObject: tree))
+        var expected = game.state.orders
+        expected.standing?.activity = nil
+        #expect(restored.state.orders == expected && restored.state.orders.standing?.activity == nil)
+        if landedBeforeSave == 0 { #expect(restored.state.orders == old) }
+        try restored.state.checkOrders(catalog: game.catalog)
+        game.state = restored.state
+        #expect(try game.sleep().state == game.state)
+        try game.send(.setPaused(false))
+        let flights = try #require(game.state.activeJourney.map { [$0] }) + game.fly()
+        let summary = try #require(game.state.orders.standing)
+        #expect(summary.end?.reason == .flightsComplete(5) && summary.arrived == landedBeforeSave + flights.count)
+        // Its record begins at the first landing after the restore and
+        // counts the landings before it only as earlier ones.
+        let record = try #require(summary.activity)
+        #expect(!record.fromApproval && record.earlierLandings == landedBeforeSave && record.earlierWaits == 0)
+        #expect(record.landings.total == flights.count && record.landingsComplete == (landedBeforeSave == 0))
     }
 
     @Test func malformedRunShapesAreRefusedAndOddCircuitsStillValidate() throws {

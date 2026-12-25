@@ -86,15 +86,22 @@ and look for a cryopump buyer on the return. To carry the gases yourself,
 earn the tank endorsement and look for a Narwhal at Callisto or Titan.
 The larger Leviathan is built at Neptune.
 
-With an empty hold, open [**Orders → Standing**](ECONOMY_PLAN.md#standing-orders)
-to fly a regular line or choose a profitable load at each stop. Set the work,
-clock, spending limit, minimum profit and reserve cash. Your captain can keep
-trading while you’re away. A failed sale leaves the cargo aboard.
+With an empty hold, open [**Orders → Standing**](ECONOMY_PLAN.md#standing-orders).
+Let your captain follow the best offer, fly between two ports or run a circuit
+of up to six. Try Ceres → Vesta → Mars → Ceres. Set **3 flights** for one lap.
+If the ship has a spare berth, you can let a paying passenger ride with a
+freight delivery to the same port.
+
+Set a spending cap, a minimum profit and cash and fuel reserves. Save those
+instructions as a strategy to reuse later. Loading one gives you a fresh
+quote. Only approving the orders lets your captain trade while you’re away.
+A failed sale leaves the cargo aboard.
 
 Repeated deliveries can fill a buyer’s warehouse and draw competing haulers.
 Check [why the pay changed](ECONOMY_PLAN.md#competing-for-public-freight)
 in **Jobs**. Open routing can take you farther afield as the rates change.
-Choose two ports to keep working the same circuit.
+On a fixed route, a bad offer can leave you waiting at the dock.
+Check **Orders → Log** to see what flew and why a run stopped.
 
 The game saves as you play. Use **Save now** (⌘S) to take an extra checkpoint
 or **Pause** (⌘P) to freeze time, even while away. On Mac, close the game

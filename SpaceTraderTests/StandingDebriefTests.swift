@@ -1,0 +1,512 @@
+import AppKit
+import Foundation
+import GameContent
+import GameCore
+import GamePersistence
+import SwiftUI
+import Testing
+@testable import SpaceTrader
+
+private struct WallClock: UnixWallClock {
+    var seconds: Int64 = 0
+    func nowUnixSeconds() -> Int64 { seconds }
+}
+
+private final class SavedCareer: GameSaveRepository, @unchecked Sendable {
+    var saved: SaveEnvelope?
+    init(_ saved: SaveEnvelope? = nil) { self.saved = saved }
+    func load() throws -> SaveLoadResult { saved.map { .loaded($0) } ?? .missing }
+    func archiveRejectedSave() throws {}
+    func save(_ envelope: SaveEnvelope) throws { saved = envelope }
+}
+
+private typealias JSON = [String: Any]
+
+private let ceres = StationID(rawValue: "station.ceres-mining-one")
+private let vesta = StationID(rawValue: "station.vesta-quiet-works")
+private let mars = StationID(rawValue: "station.mars-arcadia-exchange")
+private let water = CommodityID(rawValue: "commodity.water")
+/// The order log's length, `CaptainOrders.historyLimit`.
+private let orderLog = 48
+
+/// The standing line on the Orders desk, running and debriefed, on real
+/// order records. Seed 31 under the captain's own name: the Pipit at Ceres
+/// with an empty hold once its starting cargo is sold.
+@MainActor @Suite(.serialized)
+struct StandingDebriefTests {
+    private func career(_ saved: SaveEnvelope? = nil, offline seconds: Int64 = 0) throws -> GameStore {
+        var scenario = GameContent.newCareer
+        scenario.initialState.worldSeed = 31
+        let store = GameStore(scenario: scenario, repository: SavedCareer(saved), clock: WallClock(seconds: seconds),
+                              gameSecondsPerRealSecond: 1, uptime: { 1_000 })
+        if store.needsLicense {
+            var license = try #require(store.catalog.registry?.draft())
+            license.origin = .ownName
+            try #require(store.send(.signLicense(license)).wasAccepted)
+        }
+        return store
+    }
+
+    private func ready() throws -> GameStore {
+        let store = try career()
+        let port = try #require(store.state.player.currentStation)
+        for (good, quantity) in try #require(store.state.player.boardedShip).cargo where quantity > 0 {
+            try #require(store.send(.sell(commodity: good, quantity: quantity, station: port, ship: try ship(store))).wasAccepted)
+        }
+        return store
+    }
+
+    private func ship(_ store: GameStore) throws -> ShipID { try #require(store.state.player.activeShip) }
+
+    private func line(trips: Int, minimumNet: Int = 35, waitDays: Int = 180) -> StandingOrders {
+        StandingOrders(home: ceres, otherPort: vesta, work: .mixed, priority: .balanced, pace: .flight, trips: trips,
+                       maximumSpend: 1_800, cashReserve: 250, fuelReserve: 2, minimumNet: minimumNet, waitDays: waitDays)
+    }
+
+    private func start(_ store: GameStore, _ terms: StandingOrders) throws {
+        try #require(store.send(.schedule(.standing(terms), ship: try ship(store))).wasAccepted)
+        if store.state.isPaused { try #require(store.send(.setPaused(false)).wasAccepted) }
+    }
+
+    private func land(_ store: GameStore) throws {
+        let flight = try #require(store.state.activeJourney)
+        try #require(store.send(.advanceTime(to: flight.arrivesAt)).wasAccepted)
+    }
+
+    /// Fly or wait until the line ends.
+    private func flyOut(_ store: GameStore) throws {
+        var steps = 0
+        while store.state.orders.active != nil {
+            if store.state.activeJourney != nil { try land(store) }
+            else { try #require(store.send(.advanceTime(to: try #require(store.state.schedule.nextBoundary))).wasAccepted) }
+            if store.state.isPaused, store.state.orders.active != nil { try #require(store.send(.setPaused(false)).wasAccepted) }
+            steps += 1
+            try #require(steps < 400)
+        }
+    }
+
+    /// Price alerts that fire at once, enough to fill the 48-entry log.
+    private func rotate(_ store: GameStore) throws {
+        let alert = PriceWatch(station: ceres, item: water, side: .buy, target: 1_000_000)
+        for _ in 0..<orderLog { try #require(store.send(.watch(alert)).wasAccepted) }
+        try #require(store.state.orders.entries.allSatisfy { $0.kind == .price })
+    }
+
+    private func saved(_ state: GameState, _ catalog: GameCatalog) -> SaveEnvelope {
+        SaveEnvelope(savedAtUnixSeconds: 0, state: state, catalog: catalog)
+    }
+
+    private func reload(_ store: GameStore) throws -> GameStore {
+        let copy = try JSONDecoder().decode(SaveEnvelope.self, from: JSONEncoder().encode(saved(store.state, store.catalog)))
+        return try career(copy)
+    }
+
+    /// `state` with its saved orders edited as JSON, decoded without the
+    /// load checks: what the desk reads, not what the engine would accept.
+    private func edited(_ state: GameState, _ edit: (inout JSON) throws -> Void) throws -> GameState {
+        var root = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? JSON)
+        var orders = try #require(root["savedOrders"] as? JSON)
+        try edit(&orders)
+        root["savedOrders"] = orders
+        return try JSONDecoder().decode(GameState.self, from: JSONSerialization.data(withJSONObject: root))
+    }
+
+    private func standing(_ orders: inout JSON, _ edit: (inout JSON) throws -> Void) throws {
+        var report = try #require(orders["standing"] as? JSON)
+        try edit(&report)
+        orders["standing"] = report
+    }
+
+    /// The desk's identifiers, read as an assistive client would.
+    private func identifiers(_ store: GameStore) -> [String] {
+        let host = NSHostingView(rootView: AnyView(OrderDesk(store: store, request: .desk, close: {}).environment(\.colorScheme, .dark)))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1_440, height: 1_800), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        for _ in 0..<4 { host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.06)) }
+        let enhanced = "AXEnhancedUserInterface" as NSString
+        let previous = NSApp.perform(NSSelectorFromString("accessibilityAttributeValue:"), with: enhanced)?
+            .takeUnretainedValue() ?? NSNumber(false)
+        let assign = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        NSApp.perform(assign, with: NSNumber(true), with: enhanced)
+        defer { NSApp.perform(assign, with: previous, with: enhanced) }
+        func read(_ object: NSObject, _ getter: String) -> Any? {
+            object.responds(to: NSSelectorFromString(getter)) ? object.value(forKey: getter) : nil
+        }
+        func walk(_ node: Any) -> [String] {
+            guard let object = node as? NSObject else { return [] }
+            let own = (read(object, "accessibilityIdentifier") as? String).map { [$0] } ?? []
+            return own + ((read(object, "accessibilityChildren") as? [Any]) ?? []).flatMap(walk)
+        }
+        var found: [String] = []
+        for _ in 0..<20 where found.isEmpty {
+            found = walk(host)
+            if found.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        }
+        return found
+    }
+
+    // MARK: Running
+
+    /// The running line names its flight, where it is on the route and the
+    /// next leg, with its own whole net and cash. A summary for another
+    /// approval, even with the same terms, is never read as this line's.
+    @Test func theRunningLineShowsItsOwnFlightAndWhatComesNext() throws {
+        let store = try ready()
+        try start(store, line(trips: 2))
+        let first = try #require(StandingDebrief.running(store.state))
+        guard case .flying(let flight, let origin, let destination, let arrives) = first.phase else {
+            Issue.record("Expected the first flight underway, got \(first.phase)")
+            return
+        }
+        #expect(flight == 1 && origin == ceres && destination == vesta && arrives == store.state.activeJourney?.arrivesAt)
+        #expect(first.report == store.state.orders.standing && first.totals == store.state.orders.account?.totals)
+        #expect(first.report.net == first.totals?.net && first.report.cashChange == first.totals?.cashChange)
+        let shown = identifiers(store)
+        for id in ["standing.status", "standing.routeStrip", "standing.status.now", "standing.status.next", "standing.status.landed",
+                   "standing.money.net", "standing.money.cash", "orders.cancel"] {
+            #expect(shown.contains(id), "\(id): \(shown)")
+        }
+        #expect(!shown.contains("standing.debrief") && !shown.contains("standing.again"), "\(shown)")
+
+        try land(store)
+        try #require(store.state.orders.active != nil)
+        let second = try #require(StandingDebrief.running(store.state))
+        #expect(second.report.arrived == 1 && second.tally.total == 1 && second.tally.unknown == 0)
+        #expect(StandingActivity.Load.allCases.reduce(0) { $0 + second.tally[$1] } == 1, "One landing, counted once")
+        #expect(second.activity?.lastLanding?.port == vesta && second.activity?.lastLanding?.flight == 1)
+        switch second.phase {
+        case .flying(let flight, let origin, let destination, _):
+            #expect(flight == 2 && origin == vesta && destination == ceres)
+        case .seeking(let port, _, _, _), .ready(let port):
+            #expect(port == vesta && second.nextPort(from: port) == ceres)
+        case .ended:
+            Issue.record("The line is still running")
+        }
+        #expect(identifiers(store).contains("standing.lastLanding"))
+
+        // The same terms under another approval: the summary is not this run's.
+        let other = try edited(store.state) { orders in
+            try standing(&orders) { $0["started"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(GameTime.zero)) }
+        }
+        #expect(other.orders.standing?.terms == other.orders.active?.standing)
+        #expect(StandingDebrief.running(other) == nil && OrderFigures.liveSummary(other.orders) == nil)
+    }
+
+    // MARK: Identity of the last orders
+
+    /// The debrief stands for the last orders only: proven by the latest
+    /// news, or by the kept account once alerts rotate the log. A later
+    /// order, running or ended, rotated out or not, rules it out.
+    @Test func theDebriefBelongsOnlyToTheLastOrders() throws {
+        let store = try ready()
+        try start(store, line(trips: 1))
+        try flyOut(store)
+        let debrief = try #require(StandingDebrief.ended(store.state.orders))
+        let end = try #require(store.state.orders.standing?.end)
+        #expect(debrief.phase == .ended(end) && !debrief.isRunning)
+        #expect(debrief.totals == store.state.orders.account?.totals && debrief.tally.total == 1)
+        #expect(StandingEnding.title(end, port: vesta, catalog: store.catalog) == "All 1 flight flown")
+        let shown = identifiers(store)
+        for id in ["orders.last.title", "standing.debrief", "standing.debrief.outcome", "standing.debrief.flights",
+                   "standing.work", "standing.money.net", "standing.money.cash", "standing.lastLanding", "standing.again"] {
+            #expect(shown.contains(id), "\(id): \(shown)")
+        }
+        #expect(shown.filter { $0 == "standing.debrief" }.count == 1)
+
+        // Alerts rotate every order entry out: the kept account still proves it.
+        try rotate(store)
+        #expect(StandingDebrief.ended(store.state.orders) == debrief)
+        let rotated = identifiers(store)
+        #expect(rotated.contains("orders.last.rotated") && rotated.contains("standing.debrief") && rotated.contains("standing.work"), "\(rotated)")
+        #expect(!rotated.contains("orders.last.title") && !rotated.contains("standing.again"), "\(rotated)")
+        let reloaded = try reload(store)
+        #expect(StandingDebrief.ended(reloaded.state.orders) == debrief, "The same debrief after a reload")
+
+        // No account to prove it once the log is gone: nothing is claimed.
+        let unproven = try edited(store.state) { $0["account"] = nil }
+        #expect(StandingDebrief.ended(unproven.orders) == nil)
+
+        // A later limit buy, running, filled, then rotated out.
+        try #require(reloaded.send(.setPaused(true)).wasAccepted)
+        let now = reloaded.state.currentTime
+        let buy = LimitOrder(station: try #require(reloaded.state.player.currentStation),
+                             buy: PurchaseLimit(item: water, quantity: 1, unitCeiling: 999_999),
+                             maximumSpend: 999_999, through: now.addingDays(5))
+        try #require(reloaded.send(.schedule(.purchase(buy), ship: try ship(reloaded))).wasAccepted)
+        #expect(StandingDebrief.ended(reloaded.state.orders) == nil && StandingDebrief.running(reloaded.state) == nil)
+        try #require(reloaded.send(.setPaused(false)).wasAccepted)
+        if reloaded.state.orders.active != nil {
+            try #require(reloaded.send(.advanceTime(to: now.addingDays(1))).wasAccepted)
+        }
+        try #require(reloaded.state.orders.active == nil && reloaded.state.orders.standing?.end != nil)
+        #expect(StandingDebrief.ended(reloaded.state.orders) == nil, "The old line's summary is kept, not the last orders")
+        #expect(!identifiers(reloaded).contains("standing.debrief"))
+        try rotate(reloaded)
+        #expect(StandingDebrief.ended(reloaded.state.orders) == nil)
+        #expect(!identifiers(reloaded).contains("standing.debrief"))
+    }
+
+    // MARK: The last miss
+
+    /// A floor no departure meets: the line waits, says why with the
+    /// engine's best net and floor, and what would change it. The stop that
+    /// ends the wait keeps the same miss after alerts fill the log and
+    /// through a reload.
+    @Test func aMissKeepsWhereWhenWhyAndWhatToChangeAfterTheLogFills() throws {
+        let store = try ready()
+        let idle = line(trips: 2, minimumNet: 1_000_000, waitDays: 30)
+        try start(store, idle)
+        let waiting = try #require(StandingDebrief.running(store.state))
+        guard case .seeking(let port, let since, let next, let givesUp) = waiting.phase else {
+            Issue.record("Expected a wait, got \(waiting.phase)")
+            return
+        }
+        #expect(port == ceres && givesUp == since.addingDays(30) && next > since)
+        let miss = try #require(waiting.waitingMiss)
+        #expect(waiting.pastMiss == nil && !waiting.missUnknown)
+        guard case .noDeparture(.belowFloor(let best, let floor)) = miss.reason else {
+            Issue.record("Expected a shortfall below the floor, got \(miss.reason)")
+            return
+        }
+        let brief = StandingMissBrief(miss, line: idle, end: nil, catalog: store.catalog)
+        #expect(brief.port == ceres && brief.flight == 1 && brief.when == GameTimeText.stamp(since))
+        #expect(brief.figures.map(\.value) == [best.netText, floor.credits])
+        #expect(brief.cause == "No departure cleared your profit floor.")
+        #expect(brief.response.contains("lower the minimum net to \(best.credits)"))
+        #expect(brief.outcome == "Still looking · 1 check so far." && brief.specific)
+        let shown = identifiers(store)
+        #expect(shown.contains("standing.status.now") && shown.contains("standing.miss") && shown.contains("standing.miss.response"), "\(shown)")
+
+        try flyOut(store)
+        let ended = try #require(StandingDebrief.ended(store.state.orders))
+        let last = try #require(ended.pastMiss)
+        #expect(last.since == since && last.outcome == .ended && last.reason == miss.reason)
+        let end = try #require(store.state.orders.standing?.end)
+        let stopped = StandingMissBrief(last, line: idle, end: end, catalog: store.catalog)
+        #expect(stopped.outcome.hasSuffix("then stopped."), "\(stopped.outcome)")
+        #expect(stopped.cause == brief.cause && stopped.response == brief.response && stopped.figures == brief.figures)
+        let after = identifiers(store)
+        #expect(after.contains("standing.debrief") && after.contains("standing.miss") && after.contains("standing.again"), "\(after)")
+        #expect(StandingEnding.title(end, port: ceres, catalog: store.catalog) == "Stopped at Ceres")
+        #expect(ended.namesStop(store.catalog), "The figures say why, so the log's words are not repeated")
+
+        try rotate(store)
+        #expect(StandingDebrief.ended(store.state.orders)?.pastMiss == last, "Alerts never push the miss out")
+        #expect(identifiers(store).contains("standing.miss"))
+        let reloaded = try reload(store)
+        #expect(StandingDebrief.ended(reloaded.state.orders)?.pastMiss == last)
+    }
+
+    /// Each typed cause reads with its own figures and a practical
+    /// response; a departure says when it left and how long it waited.
+    @Test func eachCauseNamesItsFiguresAndAResponse() throws {
+        let store = try ready()
+        let idle = line(trips: 2, minimumNet: 1_000_000, waitDays: 30)
+        try start(store, idle)
+        let real = try #require(store.state.orders.standing?.activity?.lastMiss)
+        let catalog = store.catalog
+
+        func variant(_ reason: OrderReason, outcome: StandingActivity.Miss.Outcome? = nil) throws -> StandingActivity.Miss {
+            var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(real)) as? JSON)
+            json["reason"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(reason))
+            if let outcome { json["outcome"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(outcome)) }
+            return try JSONDecoder().decode(StandingActivity.Miss.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+
+        let starved = StandingMissBrief(try variant(.noDeparture(.noEligibleLoad(destination: vesta, budget: 400, fuelReserve: 2))),
+                                        line: idle, end: nil, catalog: catalog)
+        #expect(starved.cause == "Nothing the line may carry to Vesta fit its limits.")
+        #expect(starved.figures.first == .init(label: "Budget for the load", value: 400.credits, warning: true))
+        #expect(starved.response.contains("lower the reserve"), "The cash reserve set the budget: \(starved.response)")
+
+        var serviced = idle
+        serviced.service = true
+        let due = StandingMissBrief(try variant(.noDeparture(.noEligibleLoad(destination: vesta, budget: 400, fuelReserve: 2))),
+                                    line: serviced, end: nil, catalog: catalog)
+        #expect(due.response.hasPrefix("Service due or cash above"), "Service can hold the budget below the cap: \(due.response)")
+        #expect(starved.figures.last?.value == "2 fuel")
+
+        let capped = StandingMissBrief(try variant(.noDeparture(.noEligibleLoad(destination: nil, budget: 1_800, fuelReserve: 2))),
+                                       line: idle, end: nil, catalog: catalog)
+        #expect(capped.cause == "Nothing the line may carry fit its limits." && capped.response.hasPrefix("Raise the spending cap"))
+
+        let poor = StandingMissBrief(try variant(.departureRefused(.insufficientCredits)), line: idle, end: nil, catalog: catalog)
+        #expect(poor.cause.contains("cash above your reserve") && poor.response == "Add cash or lower the cash reserve.")
+
+        #expect(StandingMissBrief(try variant(.departureRefused(.insufficientCredits)), line: serviced, end: nil, catalog: catalog)
+            .cause.contains("service due"))
+        let odd = StandingMissBrief(try variant(.departureRefused(.invalidState)), line: idle, end: nil, catalog: catalog)
+        #expect(!odd.specific, "Only the log's words explain it, so the desk keeps them")
+
+        let unsold = StandingMissBrief(try variant(.saleRefused(.warehouseFull), outcome: .ended), line: idle, end: nil, catalog: catalog)
+        #expect(unsold.cause.contains("sale did not go through") && !unsold.specific)
+        #expect(unsold.response.contains("clear hold") && unsold.outcome == "The line stopped at this landing.")
+
+        let thin = StandingMissBrief(try variant(.settledBelowFloor(net: 12, floor: 35), outcome: .ended), line: idle, end: nil, catalog: catalog)
+        #expect(thin.figures.map(\.value) == [12.netText, 35.credits] && thin.figures.first?.warning == true)
+
+        let full = StandingMissBrief(try variant(.holdNotCleared, outcome: .ended), line: idle, end: nil, catalog: catalog)
+        #expect(full.cause == "Cargo stayed in the hold after landing.")
+
+        let left = real.since.addingDays(2)
+        let resolved = StandingMissBrief(try variant(real.reason, outcome: .departed(left)), line: idle, end: nil, catalog: catalog)
+        #expect(resolved.outcome == "Found a qualifying load and left \(GameTimeText.stamp(left)), after 2d 0h and 1 check.")
+
+        // Cancelled while it waited: the miss ends with the line, so said.
+        try #require(store.send(.cancelOrders).wasAccepted)
+        let cancelled = try #require(StandingDebrief.ended(store.state.orders))
+        let end = try #require(store.state.orders.standing?.end)
+        let brief = StandingMissBrief(try #require(cancelled.pastMiss), line: idle, end: end, catalog: catalog)
+        #expect(brief.outcome == "You cancelled the line while it waited here.")
+        #expect(StandingEnding.title(end, port: ceres, catalog: catalog) == "Cancelled by you" && StandingEnding.cancelled(end))
+        #expect(identifiers(store).contains("standing.miss"), "The wait it cut short is still shown")
+    }
+
+    /// Cancelled in flight: the flight finishes outside the line, and the
+    /// debrief says so rather than claiming it landed.
+    @Test func aLineCancelledInFlightSaysTheFlightFinishesOutsideIt() throws {
+        let store = try ready()
+        try start(store, line(trips: 2))
+        try #require(store.state.activeJourney != nil)
+        try #require(store.send(.cancelOrders).wasAccepted)
+        let debrief = try #require(StandingDebrief.ended(store.state.orders))
+        guard case .ended(let end) = debrief.phase else { Issue.record("Expected an ended line"); return }
+        #expect(end.reason == .cancelled(inFlight: true))
+        #expect(StandingEnding.detail(end) == "The flight already underway finishes on its own terms, outside the line.")
+        #expect(debrief.report.arrived == 0 && debrief.tally.total == 0)
+    }
+
+    // MARK: Older and partial records
+
+    /// A line from before this record, a record begun mid-line and a miss
+    /// this build cannot read: each is labelled as unknown, never shown as
+    /// zero flights of a kind or as no miss.
+    @Test func olderAndPartialRecordsAreLabelledNotZeroed() throws {
+        let store = try ready()
+        try start(store, line(trips: 1))
+        try flyOut(store)
+        let whole = try #require(StandingDebrief.ended(store.state.orders))
+        #expect(whole.tally.unknown == 0 && !whole.missUnknown)
+
+        // As beta 24 saved it: no activity at all.
+        let beta24 = try edited(store.state) { try standing(&$0) { $0["activity"] = nil } }
+        let old = try #require(StandingDebrief.ended(beta24.orders))
+        #expect(old.tally.unknown == 1 && old.tally.total == 1 && StandingActivity.Load.allCases.allSatisfy { old.tally[$0] == 0 })
+        #expect(old.missUnknown == (old.report.waits > 0))
+        #expect(old.missGap == (old.report.waits > 0 ? .older(waits: old.report.waits) : nil))
+        #expect(old.report.net == whole.report.net && old.report.cashChange == whole.report.cashChange, "The whole summary still counts")
+        let loaded = try career(saved(beta24, store.catalog))
+        try #require(loaded.state.orders.standing?.activity == nil, "The older save loads as it was")
+        let shown = identifiers(loaded)
+        #expect(shown.contains("standing.work.unknown") && shown.contains("standing.money.net"), "\(shown)")
+        #expect(!shown.contains(where: { $0.hasPrefix("standing.work.") && $0 != "standing.work.unknown" }),
+                "No chip claims a zero when no landing was split by load: \(shown)")
+
+        // Begun mid-line: the earlier landing has no kind.
+        let partial = try edited(store.state) { orders in
+            try standing(&orders) { report in
+                var record = try #require(report["activity"] as? JSON)
+                record["fromApproval"] = false
+                record["earlierLandings"] = 1
+                record["landings"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(StandingActivity.Landings()))
+                report["activity"] = record
+            }
+        }
+        let mid = try #require(StandingDebrief.ended(partial.orders))
+        #expect(mid.tally.unknown == 1 && mid.tally.total == 1)
+
+        // A miss a newer build wrote: unknown, not none.
+        let newer = try edited(store.state) { orders in
+            try standing(&orders) { report in
+                var record = try #require(report["activity"] as? JSON)
+                record["lastMiss"] = ["reason": ["fromTheFuture": [:]]]
+                report["activity"] = record
+            }
+        }
+        let unread = try #require(StandingDebrief.ended(newer.orders))
+        #expect(unread.activity?.lastMiss == nil && unread.missUnknown && unread.pastMiss == nil)
+        #expect(unread.missGap == .unreadable, "A miss it cannot read, not waits before the record")
+    }
+
+    // MARK: A long absence
+
+    /// A line left running while the Mac was away catches up on load. Its
+    /// debrief counts every landing once, in the line's own totals, and
+    /// reads the same after alerts fill the log and another reload.
+    @Test func aLongAbsenceKeepsTheSameReportAcrossReloads() throws {
+        let store = try ready()
+        try start(store, line(trips: 3))
+        try #require(store.state.orders.active != nil && !store.state.isPaused)
+        let away = try career(saved(store.state, store.catalog), offline: 6 * 3_600)
+        #expect(away.state.currentTime > store.state.currentTime, "Time passed while away")
+        try flyOut(away)
+        let debrief = try #require(StandingDebrief.ended(away.state.orders))
+        let report = debrief.report
+        #expect(report.arrived > 0 && debrief.tally.total == report.arrived && debrief.tally.unknown == 0)
+        #expect(StandingActivity.Load.allCases.reduce(0) { $0 + debrief.tally[$1] } == report.arrived)
+        let totals = try #require(debrief.totals)
+        #expect(totals.landings == report.arrived && totals.net == report.net && totals.cashChange == report.cashChange)
+        #expect(totals.service == report.serviceCost)
+
+        try rotate(away)
+        let again = try reload(away)
+        #expect(StandingDebrief.ended(again.state.orders) == debrief)
+    }
+
+    // MARK: Words and layout
+
+    @Test func theRouteNamesACircuitInFlyingOrder() throws {
+        let catalog = try career().catalog
+        let circuit = StandingOrders(home: ceres, circuitStops: [mars, vesta], maximumSpend: 500, cashReserve: 0)
+        #expect(circuit.route(in: catalog) == "Ceres → Mars → Vesta → Ceres")
+        #expect(circuit.spokenRoute(in: catalog) == "Circuit Ceres, Mars, Vesta, then back to Ceres")
+        #expect(line(trips: 2).route(in: catalog) == "Ceres ⇄ Vesta")
+        #expect(StandingOrders(home: ceres, maximumSpend: 500, cashReserve: 0).route(in: catalog) == "Any profitable destination")
+
+        // A running circuit flies its stops in order and wraps home.
+        let store = try ready()
+        try start(store, StandingOrders(home: ceres, circuitStops: [mars, vesta], work: .mixed, pace: .flight, trips: 6,
+                                        maximumSpend: 1_800, cashReserve: 250, fuelReserve: 2, minimumNet: 35, waitDays: 30))
+        let running = try #require(StandingDebrief.running(store.state))
+        guard case .flying(1, ceres, mars, _) = running.phase else { Issue.record("Expected Ceres → Mars, got \(running.phase)"); return }
+        #expect(running.nextPort(from: mars) == vesta && running.nextPort(from: vesta) == ceres && running.nextPort(from: ceres) == mars)
+        #expect(identifiers(store).contains("standing.status.next"))
+    }
+
+    /// Running and debriefed, in the left column of the smallest wide desk
+    /// and of the one-column floor, in large type: each panel's own width
+    /// for that column, measured without forcing it, never runs over.
+    @Test(arguments: [CGSize(width: 1_075, height: 710), CGSize(width: 600, height: 430)])
+    func theStandingPanelsFitSmallWindows(_ size: CGSize) throws {
+        // As `OrderDesk` and `OrderColumns` lay out at this size.
+        let full = size.width < 760 || size.height < 555
+        let desk = min(1_075, size.width - (full ? 0 : 42))
+        let narrow = desk < 710
+        let pad: CGFloat = narrow ? 16 : desk > 900 ? 20 : 14
+        let column = (narrow ? desk : desk * 0.426) - 2 * pad
+        let store = try ready()
+        try start(store, line(trips: 1, minimumNet: 1_000_000, waitDays: 6))
+        func measure(_ view: some View, _ name: String, tall: CGFloat = 100) {
+            for type in [DynamicTypeSize.large, .accessibility2] {
+                let host = NSHostingController(rootView: view.environment(\.dynamicTypeSize, type).environment(\.colorScheme, .dark))
+                let fit = host.sizeThatFits(in: CGSize(width: column, height: 100_000))
+                #expect(fit.width <= column + 1, "\(name) at \(type): \(fit.width) in \(column)")
+                #expect(fit.height > tall, "\(name) at \(type) laid out: \(fit)")
+            }
+        }
+        let running = try #require(StandingDebrief.running(store.state))
+        measure(StandingStatus(debrief: running, figures: OrderFigures.current(store.state.orders), catalog: store.catalog), "running")
+        try flyOut(store)
+        let ended = try #require(StandingDebrief.ended(store.state.orders))
+        measure(StandingDebriefPanel(debrief: ended, state: store.state, catalog: store.catalog), "ended")
+        let circuit = StandingOrders(home: ceres, circuitStops: [mars, vesta, StationID(rawValue: "station.earth-luna-gateway"),
+                                                                 StationID(rawValue: "station.venus-aerostat-exchange")],
+                                     maximumSpend: 500, cashReserve: 0)
+        measure(StandingRouteStrip(line: circuit, catalog: store.catalog, at: mars, next: vesta), "five-port circuit", tall: 40)
+    }
+}

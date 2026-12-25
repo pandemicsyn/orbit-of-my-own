@@ -105,7 +105,7 @@ public struct StandingSearch: Sendable {
 
 public extension GameTransferPlanner {
     func nextStandingLoad(_ line: StandingOrders, from state: GameState, catalog: GameCatalog) throws -> StandingQuote {
-        try standingDepartures(line, from: state, catalog: catalog).best()
+        try standingChoice(line, from: state, catalog: catalog).quote
     }
 
     /// Every departure `line` may take from this dock now, ranked, with the
@@ -203,7 +203,8 @@ extension CoreLoopCommandHandler {
             let search = try planner.standingDepartures(terms, from: state, catalog: catalog)
             shortfall = search.shortfall
             found = search
-            let quote = try search.best()
+            let quote = try planner.standingQuote(search, from: state, catalog: catalog,
+                                                  flightsLeft: terms.trips - run.index, until: end)
             let repair = try trial.serviceForDeparture(terms, ship: run.ship, catalog: catalog)
             try dispatch(quote.leg, ship: run.ship, in: &trial, catalog: catalog, enforceLimits: true)
             guard let flown = trial.activeJourney, flown.arrivesAt <= end else {
@@ -353,7 +354,14 @@ public extension GameTransferPlanner {
             throw CommandRejection(.invalidQuantity, "Already at the cash target. Clear it to keep trading.")
         }
         try line.checkCircuitStart(at: state.player.currentStation)
-        let first = try nextStandingLoad(line, from: state, catalog: catalog)
+        let choice = try standingChoice(line, from: state, catalog: catalog)
+        var preview = try standingPreview(line, first: choice.quote, from: state, catalog: catalog)
+        preview.weighing = choice.weighing
+        return preview
+    }
+
+    private func standingPreview(_ line: StandingOrders, first: StandingQuote, from state: GameState,
+                                 catalog: GameCatalog) throws -> StandingPreview {
         // A fixed line flies on after its first landing: back for a
         // two-port line, to the next stop for a circuit. One flight, or
         // open routing, ends or chooses its next port there instead.
@@ -387,7 +395,7 @@ public extension GameTransferPlanner {
         }
         guard returns else { return StandingPreview(first: first, next: ends) }
         do {
-            let search = try standingDepartures(line, from: arrival, catalog: catalog)
+            let search = try standingReturnSearch(line, at: arrival, from: state, catalog: catalog)
             if let shortfall = search.shortfall { return StandingPreview(first: first, next: .noReturn(shortfall)) }
             return StandingPreview(first: first, next: .returning(try search.best()))
         } catch {

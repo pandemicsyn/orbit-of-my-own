@@ -24,7 +24,11 @@ struct OrderNumber: View {
     private var caption: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.system(size: 15, weight: .semibold))
-            if !detail.isEmpty {
+            // A malformed entry says what it kept in the detail's place.
+            if let cue = entry.cue {
+                Text(cue).foregroundStyle(PortPalette.warning).font(.system(size: 13, weight: .medium))
+                    .lineLimit(1).minimumScaleFactor(0.85).accessibilityIdentifier("\(key).cue")
+            } else if !detail.isEmpty {
                 Text(detail).foregroundStyle(PortPalette.secondaryInk).font(.system(size: 13, weight: .medium))
             }
         }
@@ -50,8 +54,10 @@ struct OrderNumber: View {
             .frame(width: 75, height: 40)
             .instrumentWell(focused: focused)
             .accessibilityIdentifier(key)
+            .accessibilityHint(Text(entry.cue ?? ""))
             .onChange(of: focused) { _, editing in
-                if !editing { apply(entry.commit(value: value, bounds: bounds)) }
+                // A cue lasts until the captain comes back to the field.
+                if editing { entry.dismissCue() } else { commit() }
             }
             .onChange(of: value) { _, new in
                 // A quote button can update the model while the field still
@@ -60,7 +66,7 @@ struct OrderNumber: View {
             }
             .onChange(of: bounds) { _, new in apply(entry.rebound(value: value, bounds: new)) }
             .onSubmit {
-                apply(entry.commit(value: value, bounds: bounds))
+                commit()
                 focused = false
             }
             Button { change(by: step) } label: { Image(systemName: "plus").frame(width: 30) }
@@ -76,6 +82,16 @@ struct OrderNumber: View {
         if let new { set(new) }
     }
 
+    private func commit() {
+        let open = entry.editing
+        apply(entry.commit(value: value, bounds: bounds))
+        guard open, let cue = entry.cue else { return }
+        // High priority, so VoiceOver reading the next field doesn't cut it off.
+        var message = AttributedString(cue)
+        message.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(message).post()
+    }
+
     /// Focus stays where it was: the field then shows the stepped value,
     /// and no end of editing can report stale text after the step.
     private func change(by delta: Int) {
@@ -87,28 +103,51 @@ struct OrderNumber: View {
 /// The keyboard half of an `OrderNumber`: the text the field shows and the
 /// value, if any, each change asks the draft to take. Focus alone never
 /// changes the value; only typed text does, and the draft always holds what
-/// committing the current text would sign.
+/// committing the current text would sign. Only a whole, nonnegative number
+/// is read: anything else keeps the value the edit opened with and says so.
 struct OrderNumberEntry: Equatable {
-    /// The captain's text while an edit is open; nil shows the value.
+    /// What a field's text says.
+    enum Reading: Equatable {
+        /// Nothing yet: a replacement is still to be typed.
+        case empty
+        /// A whole number, saturating at Int.max, before clamping to bounds.
+        case number(Int)
+        /// Not a whole, nonnegative number: a sign, a decimal, a letter.
+        case malformed
+    }
+
+    /// The captain's text while an edit is open, as typed; nil shows the value.
     private(set) var text: String?
-    /// The value when the edit opened, kept while the text has no digits.
+    /// The value when the edit opened, kept while the text isn't a number.
     private(set) var original: Int?
     /// The value this edit last asked the draft to take. Edits compare with
     /// it, not with a value captured at the last redraw, so two keystrokes
     /// before a redraw still each reach the draft.
     private(set) var asked: Int?
+    /// The value a malformed edit kept when it closed, until the next change.
+    private(set) var kept: Int?
 
     var editing: Bool { text != nil }
 
     func display(_ value: Int) -> String { text ?? String(value) }
 
-    /// What committing now would sign, nil when no edit is open. Text with
-    /// no digits keeps the value the edit opened with, as it was, so
-    /// clearing the field to type a replacement never authorizes the lower
-    /// bound or moves a stored value.
+    /// A short note while the text is malformed, or after a malformed edit
+    /// closed: the field still holds the value it opened with.
+    var cue: String? {
+        if let text, Self.read(text) == .malformed, let original { return Self.cue(original) }
+        return kept.map(Self.cue)
+    }
+
+    static func cue(_ kept: Int) -> String { "Whole numbers · kept \(kept)" }
+
+    /// What committing now would sign, nil when no edit is open. Empty or
+    /// malformed text keeps the value the edit opened with, as it was, so
+    /// clearing the field or a stray character never authorizes the lower
+    /// bound, a different number or moves a stored value.
     func target(value: Int, bounds: ClosedRange<Int>) -> Int? {
         guard let text else { return nil }
-        return Self.number(text, bounds: bounds) ?? original ?? value
+        if case .number(let number) = Self.read(text) { return Self.clamp(number, bounds) }
+        return original ?? value
     }
 
     /// The target when the draft doesn't hold it yet, as when bounds move
@@ -126,42 +165,66 @@ struct OrderNumberEntry: Equatable {
             original = value
             asked = value
         }
-        var digits = Self.digits(input, bounds: bounds)
+        kept = nil
         // Past the maximum, more digits only make it bigger: show the
         // maximum the draft takes. Short of the minimum, keep the digits, so
         // 100 can be typed past 1 and 10.
-        if Self.exceeds(digits, bounds) { digits = String(bounds.upperBound) }
-        text = digits
+        if case .number(let number) = Self.read(input), number > bounds.upperBound {
+            text = String(bounds.upperBound)
+        } else {
+            text = input
+        }
         guard let signed = target(value: value, bounds: bounds), signed != asked else { return nil }
         asked = signed
         return signed
     }
 
     /// The bounds moved under the edit: the value the draft must now take.
+    /// An outside change arriving with them wins, as in `follow`; a typed
+    /// number now past the maximum shows the maximum, as in `edit`.
     mutating func rebound(value: Int, bounds: ClosedRange<Int>) -> Int? {
+        guard let text else { return nil }
+        guard value == asked else {
+            close()
+            return nil
+        }
         guard let signed = pending(value: value, bounds: bounds) else { return nil }
+        if case .number(let typed) = Self.read(text), typed > bounds.upperBound { self.text = String(signed) }
         asked = signed
         return signed
     }
 
     /// Focus left or Return was pressed: close the edit, returning a value
     /// the draft must still take, which is nil unless bounds moved under it.
+    /// Malformed text gives way to the value it kept, with the cue.
     mutating func commit(value: Int, bounds: ClosedRange<Int>) -> Int? {
+        // Return, then focus leaving, commits twice; the cue outlives both.
+        guard let text else { return nil }
         let signed = pending(value: value, bounds: bounds)
+        let malformed = Self.read(text) == .malformed
+        let opened = original
         close()
+        if malformed { kept = opened }
         return signed
     }
 
     /// The value changed. Our own edits keep the text; anything else, a
-    /// stepper or a quote, replaces it with the new value.
+    /// stepper or a quote, replaces it with the new value and its cue.
     mutating func follow(_ value: Int, bounds: ClosedRange<Int>) {
-        if editing, value != asked { close() }
+        if editing {
+            if value != asked { close() }
+        } else if kept != nil, kept != value {
+            kept = nil
+        }
     }
+
+    mutating func dismissCue() { kept = nil }
 
     mutating func close() {
         text = nil
         original = nil
         asked = nil
+        kept = nil
     }
 
     /// `value` moved by `delta` into `bounds`, without overflowing at Int's
@@ -171,29 +234,42 @@ struct OrderNumberEntry: Equatable {
         return clamp(overflow ? (delta < 0 ? Int.min : Int.max) : sum, bounds)
     }
 
-    /// The ASCII digits of `input`; grouping, spaces, units and other
-    /// characters drop out. One digit more than the upper bound has is kept,
-    /// so an over-long entry reads as over the maximum, never as a new
-    /// number from its first digits.
-    static func digits(_ input: String, bounds: ClosedRange<Int>) -> String {
-        let all = input.filter { $0.isASCII && $0.isWholeNumber }
-        let significant = all.drop { $0 == "0" }
-        let limit = String(max(0, bounds.upperBound)).count + 1
-        return significant.count > limit ? String(significant.prefix(limit)) : all
-    }
-
-    /// Whether `digits` spell a number past the upper bound.
-    private static func exceeds(_ digits: String, _ bounds: ClosedRange<Int>) -> Bool {
+    /// Reads `text` as a whole, nonnegative number: ASCII digits, grouped in
+    /// threes if at all, with an optional "cr", and space around. Groups are
+    /// marked by spaces, the locale's grouping separator, or a comma where
+    /// the comma isn't the decimal mark. Signs, decimals, letters, other
+    /// digits and loose grouping are malformed, never mashed into some
+    /// other number.
+    static func read(_ text: String, locale: Locale = .current) -> Reading {
+        var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return .empty }
+        if body.lowercased().hasSuffix("cr") {
+            body = String(body.dropLast(2)).trimmingCharacters(in: .whitespaces)
+        }
+        let digit = { (character: Character) in character.isASCII && character.isWholeNumber }
+        let marks = Set(body.filter { !digit($0) })
+        var digits = body
+        if let mark = marks.first {
+            let decimal = locale.decimalSeparator ?? "."
+            let grouping = ([",", " ", "\u{00A0}", "\u{202F}"] + [locale.groupingSeparator].compactMap { $0 })
+                .filter { $0 != decimal }
+            guard marks.count == 1, grouping.contains(String(mark)) else { return .malformed }
+            let groups = body.split(separator: mark, omittingEmptySubsequences: false)
+            // No grouped number starts with 0: "0,500" is a decimal somewhere.
+            guard (1...3).contains(groups[0].count), groups[0].first != "0",
+                  groups.dropFirst().allSatisfy({ $0.count == 3 })
+            else { return .malformed }
+            digits = groups.joined()
+        }
+        guard !digits.isEmpty, digits.allSatisfy(digit) else { return .malformed }
         let significant = digits.drop { $0 == "0" }
-        return !significant.isEmpty && (Int(significant).map { $0 > bounds.upperBound } ?? true)
+        return .number(significant.isEmpty ? 0 : Int(significant) ?? Int.max)
     }
 
-    /// The number `text`'s digits spell, in `bounds`; nil when there are none.
+    /// The number `text` spells, in `bounds`; nil when it's empty or malformed.
     static func number(_ text: String, bounds: ClosedRange<Int>) -> Int? {
-        let digits = digits(text, bounds: bounds)
-        guard !digits.isEmpty else { return nil }
-        let significant = digits.drop { $0 == "0" }
-        return clamp(significant.isEmpty ? 0 : Int(significant) ?? Int.max, bounds)
+        guard case .number(let number) = read(text) else { return nil }
+        return clamp(number, bounds)
     }
 
     private static func clamp(_ value: Int, _ bounds: ClosedRange<Int>) -> Int {

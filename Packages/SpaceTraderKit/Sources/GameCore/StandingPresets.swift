@@ -17,6 +17,16 @@ public struct StandingPreset: Codable, Equatable, Sendable, Identifiable {
     public static let limit = 8
     /// The longest name, in characters, after normalizing.
     public static let nameLength = 32
+    /// The newest Unicode version a name may use. Unicode properties come
+    /// from the Swift runtime and Foundation of the Mac reading the save,
+    /// not from the build: a character assigned in a later version is
+    /// unassigned on an older supported macOS, which would then refuse the
+    /// whole career. Swift's own tables reached Unicode 14.0 in Swift 5.7,
+    /// older than macOS 15's runtime, and that release's Foundation, which
+    /// composes, splits and folds names, already supports Emoji 15.1. So a
+    /// name within this version reads the same on every supported Mac.
+    /// Raise it only with the minimum macOS.
+    public static let unicodeVersion: Unicode.Version = (major: 14, minor: 0)
 
     /// The exact version of one preset a command was made from. A command
     /// naming any other version, or one that has been deleted, is refused
@@ -55,7 +65,20 @@ public struct StandingPreset: Codable, Equatable, Sendable, Identifiable {
     /// some scripts need. So are unassigned, private-use and noncharacter
     /// code points: only assigned characters keep a stable composed form
     /// and case folding across OS releases, which a restore relies on.
+    /// Characters newer than `unicodeVersion`, or unknown to this Mac, are
+    /// refused with their own explanation. A restore applies the same
+    /// rules, so every name saved under them loads on every supported Mac.
     public static func normalizedName(_ text: String) throws -> String {
+        // Checked first, so neither normalizing nor splitting on spaces
+        // reads a character this Mac or an older one may not know.
+        // Private-use characters, such as the Apple logo, are blank or
+        // different on other Macs too.
+        guard text.unicodeScalars.allSatisfy({ scalar in
+            scalar.properties.generalCategory != .privateUse
+                && scalar.properties.age.map { $0 <= unicodeVersion } ?? false
+        }) else {
+            throw CommandRejection(.invalidName, "This name uses a character some supported Macs can’t read, such as a newer emoji. Choose another.")
+        }
         let text = text.precomposedStringWithCanonicalMapping
         let words = text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
         let name = words.joined(separator: " ")
@@ -87,8 +110,9 @@ public struct StandingPreset: Codable, Equatable, Sendable, Identifiable {
     private static let joiners: Set<Unicode.Scalar> = ["\u{200C}", "\u{200D}"]
 
     /// Two names that differ only in case, character width or invisible
-    /// joiners are the same.
-    static func nameKey(_ name: String) -> String {
+    /// joiners are the same: equal keys name the same preset. Compare keys
+    /// of normalized names, as `normalizedName(_:)` returns them.
+    public static func nameKey(_ name: String) -> String {
         String(String.UnicodeScalarView(name.unicodeScalars.filter { !joiners.contains($0) }))
             .folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
     }
