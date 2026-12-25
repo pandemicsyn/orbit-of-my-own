@@ -158,6 +158,16 @@ Use a disposable **Under My Own Name** career at Ceres with seed 31. Pause on da
 5. In another fresh draft type `125.50` into the spending cap, `-12` into minimum net and `1O0` with a letter O into the cash reserve. Press Return after each. Check the warning and the actual saved terms. They should keep 1,812 cr, 50 cr and 483 cr respectively.
 6. Choose **Accounts → Career → Cicada** and save for the ship. The target is 4,150 cr including working cash. On the same starting save, queue the default standing line with only the savings stop enabled. Resume and save after one game day, during the first flight. Reopen eight hours later. The ship should be paused at Ceres with 4,704 cr, two completed flights and 1,839 cr net. The captain should still own only the Pipit.
 
+### Fly the same line three ways
+
+Use a fresh copy of that paused Pipit at Ceres for each check. Set **3 flights**, **0 days to wait**, **All public work**, **Mix**, and **Overnight**. Keep the default cap and reserves, leave servicing off and add Vesta, then Mars, to a fixed route. Leave the other options off except where specified.
+
+1. Run one lap. Deliver water to Vesta and silicon wafers to Mars, then bring machinery back to Ceres. The wallet should end at 5,318 cr with 2,014 cr net.
+2. Allow freight and passengers to travel together. Vesta should show 1,130 cr in freight and 656 cr in fares. Watch the ship depart, reload partway through and let it finish. The [reference lap](REPLAY.md#one-lap-with-the-pipit) earns 3,210 cr net and finishes with 6,514 cr. Check that there are three landings, two with passengers, and 1,196 cr in fares.
+3. Save the combined instructions as **Ice Patrol**, change the flight count and switch sharing off. Cancel a replacement and load the saved version. It should restore the three flights and sharing without spending a credit. Approve, resume and return six real hours later. Compare the journal, ship, cargo, markets and clock with the previous run.
+
+Try the same combined route with six flights and the Cicada savings target. The Pipit should stop after two landings at Mars with 5,799 cr. The captain should still own only the Pipit. Separately, open the strategy in two windows. Replace it in one while a deletion prompt is open in the other. The old deletion must be refused and the revised terms must remain available for review.
+
 ## Captain checks
 
 Use a temporary saves directory for [captain library tests](SpaceTraderTests/CaptainLibraryTests.swift). Sign two captains with similar names and pause the first. Cancel a deletion, delete the active captain and relaunch. Check that the license office waits for a choice, the original is still paused and you can delete the last save without it returning at next launch.
