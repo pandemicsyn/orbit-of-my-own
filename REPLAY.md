@@ -105,6 +105,44 @@ Each command goes through `CoreLoopCommandHandler` exactly once. A rejected comm
 
 `scenario` is `newCareer` or `coreLoop`. `worldSeed` and `wallClock` are optional. The default wall clock is 2026-12-23 00:00 UTC. The file and every step are read exactly. A field this build does not read, such as a misspelled option, is refused rather than ignored.
 
+### One lap with the Pipit
+
+Save the following as `pipit.json` and pass it to `record --steps pipit.json`. Use `replay --states` on the resulting trace to inspect the order summary after each return.
+
+```json
+{
+  "format": "orbit-replay-steps", "version": 1,
+  "title": "One lap with the Pipit", "scenario": "newCareer", "worldSeed": 31,
+  "steps": [
+    {"command": {"signLicense": {"license": {"name": "Rey Okafor", "callsign": "REPLAY-1",
+      "portrait": "f3", "home": "station.ceres-mining-one", "origin": "ownName"}}}},
+    {"command": {"sell": {"commodity": "commodity.machinery", "quantity": 1,
+      "station": "station.ceres-mining-one", "ship": "ship.player.1"}}},
+    {"command": {"sell": {"commodity": "commodity.water", "quantity": 2,
+      "station": "station.ceres-mining-one", "ship": "ship.player.1"}}},
+    {"command": {"setPaused": {"paused": true}}},
+    {"command": {"schedule": {"ship": "ship.player.1", "instruction": {"standing": {"_0": {
+      "home": "station.ceres-mining-one",
+      "circuitStops": ["station.vesta-quiet-works", "station.mars-arcadia-exchange"],
+      "work": "mixed", "combinesLoads": true, "priority": "balanced",
+      "pace": "overnight", "trips": 3, "maximumSpend": 1812, "cashReserve": 483,
+      "fuelReserve": 2, "minimumNet": 50, "waitDays": 0, "service": false
+    }}}}}},
+    {"reload": {"awaySeconds": 1800}},
+    {"command": {"setPaused": {"paused": false}}},
+    {"reload": {"awaySeconds": 1800}},
+    {"reload": {"awaySeconds": 7200}},
+    {"reload": {"awaySeconds": 0}}
+  ]
+}
+```
+
+The first half hour passes on pause. The wallet still holds 2,415 cr. After resuming, the next half hour takes the Pipit to Vesta and partway to Mars. The following absence takes it back to Ceres. The last reload must leave the balance, receipts and completed orders unchanged.
+
+The beta 25 reference run earned 2,515 cr in freight, 1,196 cr in fares and 1,472 cr in market sales. The two passengers rode with freight on separate flights. The return carried machinery. Check for three landings, 3,210 cr net and 6,514 cr in the wallet. The 4,099 cr increase in cash exceeds profit because the captain burned fuel already in the tank.
+
+To try the same run without passengers riding with freight, remove `"combinesLoads": true,`. Leave a disabled optional permission out of hand-written steps. The replay reader checks that each key survives encoding and the engine omits disabled permissions. Keep fields like `"service": false` that are always written.
+
 ## What a trace contains
 
 A trace is canonical JSON with `"format": "orbit-replay-trace", "version": 1`.
