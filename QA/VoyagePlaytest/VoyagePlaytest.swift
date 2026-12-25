@@ -229,18 +229,19 @@ private final class PlaytestSession {
 
     /// The same construction as CaptainLibrary's, with the seed fixed at 31 and a
     /// game clock that never runs on its own unless `rate` is nil (offline catch-up).
-    private func makeStore(rate: Int64?) -> GameStore {
+    /// `uptime` (set only by `wake`) replaces the system uptime, as library mode freezes it.
+    private func makeStore(rate: Int64?, uptime: (() -> TimeInterval)? = nil) -> GameStore {
         var scenario = GameContent.newCareer
         scenario.initialState.worldSeed = Fixture.seed
         #if ORBIT_QA_VOYAGE_DRAFTS
         let game = GameStore(scenario: scenario, repository: nil, clock: clock,
                              guide: PortGuide(defaults: defaults, captain: slot.id), captainSlot: slot,
                              drafts: defaults.map { VoyageDraftArchive(defaults: $0, captain: slot.id) },
-                             gameSecondsPerRealSecond: rate)
+                             gameSecondsPerRealSecond: rate, uptime: uptime ?? { ProcessInfo.processInfo.systemUptime })
         #else
         let game = GameStore(scenario: scenario, repository: nil, clock: clock,
                              guide: PortGuide(defaults: defaults, captain: slot.id), captainSlot: slot,
-                             gameSecondsPerRealSecond: rate)
+                             gameSecondsPerRealSecond: rate, uptime: uptime ?? { ProcessInfo.processInfo.systemUptime })
         #endif
         let files = files, slot = slot
         game.registerCaptain = { try files.create($0, in: slot) }
@@ -249,10 +250,10 @@ private final class PlaytestSession {
 
     /// The game's launch path: the selected captain's save from CaptainFiles,
     /// reconciled against the wall clock and checkpointed. Never signs.
-    private func launch(rate: Int64?) throws -> GameStore {
+    private func launch(rate: Int64?, uptime: (() -> TimeInterval)? = nil) throws -> GameStore {
         let (selected, saved) = try files.startup()
         guard selected == slot, let saved else { throw PlaytestError("the run's captain is not the selected save") }
-        let game = makeStore(rate: rate)
+        let game = makeStore(rate: rate, uptime: uptime)
         do {
             _ = try game.restoreCaptain(saved, repository: files.repository(for: slot), atLaunch: true)
         } catch {
@@ -436,7 +437,10 @@ private final class PlaytestSession {
     /// `reload`: checkpoint, retire this store, and launch a new one from the save
     /// at the same wall time; nothing may change. `reopen HOURS`: the same, after
     /// HOURS of wall time away, caught up with the game's own offline rates.
-    private func reload(awayHours: Int?) async throws {
+    /// `wake HOURS`: `reopen`, but the catch-up store itself (its uptime frozen, so its
+    /// own-speed clock never runs) stays on screen with its real return notice, once
+    /// a second load of its save at the held clock has matched it.
+    private func reload(awayHours: Int?, wake: Bool = false) async throws {
         try checkpoint()
         let before = store.state
         let guide = store.guide.enabled
@@ -445,22 +449,27 @@ private final class PlaytestSession {
         #endif
         store.retire()
         var expected = before
+        var woken: GameStore?
         if let hours = awayHours {
             clock.set(clock.nowUnixSeconds() + Int64(hours) * 3_600)
-            // The catch-up store is never shown, so its clock never starts.
-            let away = try launch(rate: nil)
+            // `reopen`: the catch-up store is never shown, so its clock never starts.
+            let frozen: (() -> TimeInterval)? = wake ? { [frozen = ProcessInfo.processInfo.systemUptime] in frozen } : nil
+            let away = try launch(rate: nil, uptime: frozen)
             expected = away.state
             let days = Double(away.state.currentTime.elapsedSeconds - before.currentTime.elapsedSeconds) / 86_400
             note(String(format: "  %dh away: +%.2f game days · ", hours, days) + (away.persistenceNotice?.message ?? "no notice"))
-            away.retire()
+            if wake { woken = away } else { away.retire() }
         }
-        let next = try launch(rate: 0)
+        let next: GameStore
+        do { next = try launch(rate: 0) } catch { woken?.retire(); throw error }
         guard next.state == expected else {
+            woken?.retire()
             next.retire()
             throw PlaytestError("the reloaded game differs from the checkpoint · was \(summary(expected)) · now \(summary(next.state))")
         }
         guard let was = before.captain, let now = next.state.captain, now.license == was.license,
               now.issued == was.issued, next.state.worldSeed == before.worldSeed else {
+            woken?.retire()
             next.retire()
             throw PlaytestError("the reloaded captain is not the same career")
         }
@@ -479,16 +488,25 @@ private final class PlaytestSession {
         }
         note("  voyage drafts after reload: \(next.voyage.drafts.count)")
         #endif
-        store = next
-        next.startClock() // As CaptainLibrary.replace does; at rate 0 game time stays put.
+        if let woken {
+            // The parity load has matched; the woken store, attached to the same save, is shown.
+            next.retire()
+            store = woken
+            note("  woke: the catch-up store is shown (frozen uptime) · " + (woken.persistenceNotice?.message ?? "no notice"))
+        } else {
+            store = next
+        }
+        store.startClock() // As CaptainLibrary.replace does; at rate 0 (or frozen uptime) game time stays put.
         #if ORBIT_QA_CONSOLE_CONTROLS
         if probe != nil { probe = nil; note("  the control probe closed: the reloaded game is shown") }
         #endif
-        for open in windows { open.host.rootView = view(for: next) }
+        for open in windows { open.host.rootView = view(for: store) }
         #if ORBIT_QA_VOYAGE_DRAFTS
-        note(awayHours == nil ? "  reloaded from the save; state, guide and drafts unchanged" : "  reopened from the save")
+        note(awayHours == nil ? "  reloaded from the save; state, guide and drafts unchanged"
+             : wake ? "  woken from the save; a second load matched" : "  reopened from the save")
         #else
-        note(awayHours == nil ? "  reloaded from the save; state and guide unchanged" : "  reopened from the save")
+        note(awayHours == nil ? "  reloaded from the save; state and guide unchanged"
+             : wake ? "  woken from the save; a second load matched" : "  reopened from the save")
         #endif
         await pause(settle + 0.6)
     }
@@ -861,13 +879,16 @@ private final class PlaytestSession {
             await pause(settle)
         case "snap", "snapshot":
             await snapshot(rest.isEmpty ? "snap" : rest)
+        case "dashboard":
+            return try await dashboardAction(rest)
         case "controls", "dump":
             note(controlList(filter: rest.isEmpty ? nil : rest))
         case "menu":
             try await chooseFromMenu(rest)
         case "state":
             note(stateSummary())
-        case "reload" where library != nil, "reopen" where library != nil, "fixture" where library != nil:
+        case "reload" where library != nil, "reopen" where library != nil, "wake" where library != nil,
+             "fixture" where library != nil:
             return fail("\(verb) is not available in library mode (it restores the run's own seed-31 save; switch captains through the Captains panel instead)")
         case "reload":
             guard rest.isEmpty else { return fail("reload takes no arguments") }
@@ -875,6 +896,9 @@ private final class PlaytestSession {
         case "reopen":
             guard let hours = Int(rest), (1...8_760).contains(hours) else { return fail("reopen needs whole HOURS, 1-8760") }
             try await reload(awayHours: hours)
+        case "wake":
+            guard let hours = Int(rest), (1...8_760).contains(hours) else { return fail("wake needs whole HOURS, 1-8760") }
+            try await reload(awayHours: hours, wake: true)
         case "fixture":
             try exportFixture(rest)
         case "guide":
@@ -1000,6 +1024,108 @@ private final class PlaytestSession {
         #else
         return fail("this revision has no ConsoleStepper/ConsoleToggleStyle to probe")
         #endif
+    }
+
+    // MARK: Menu bar dashboard
+
+    /// `dashboard NAME [orders]`: the game's real MenuBarDashboard on the run's store, in a
+    /// borderless off-screen window of its own at the view's fitting size (GameCompanion sizes
+    /// its popover the same way). No status item, popover or GameCompanion; its MacUpdates has
+    /// no version and is never started, so there is no updater. Snapshotted as `dashboard-NAME`
+    /// like `snap`, then closed. The driver's windows, their key state and the current window
+    /// are not changed. With `orders`: exactly one accessibility press on `#menu.orders` (no
+    /// other dashboard control is ever pressed); the request it makes is delivered as `press
+    /// #orders.open` in the current driver window, and that window's Orders desk must open.
+    private func dashboardAction(_ rest: String) async throws -> Bool {
+        let words = rest.split(separator: " ").map(String.init)
+        guard (1...2).contains(words.count), words.count == 1 || words[1].lowercased() == "orders" else {
+            return fail("dashboard takes NAME, optionally followed by `orders`")
+        }
+        #if ORBIT_QA_CONSOLE_CONTROLS
+        guard probe == nil else { return fail("close the probe (`probe game`) before showing the dashboard") }
+        #endif
+        guard let defaults else { return fail("the run's defaults suite is not open") }
+        let game: GameStore = store
+        var requests: [Bool] = []
+        var reviews = 0
+        let dashboard = MenuBarDashboard(currentStore: { game },
+                                         updates: MacUpdates(currentStore: { game }, version: nil, defaults: defaults),
+                                         reviewUpdate: { reviews += 1 }, showGame: { requests.append($0) })
+        let panelHost = NSHostingView(rootView: AnyView(PlaytestRoot(variants: variants, content: dashboard)))
+        var size = panelHost.fittingSize
+        let panel = PlaytestWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
+                                   backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        // Key, as the companion makes its popover key; the driver windows' own key state is not touched.
+        panel.isDriverTarget = true
+        panel.number = 3
+        panel.exactContentSize = size
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.contentView = panelHost
+        panel.setFrameOrigin(offscreenOrigin(number: 3))
+        panel.orderBack(nil)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: panel)
+        await pause(settle + 0.4)
+        // Follow the view if it grew once its images and fonts loaded, as the popover's
+        // preferred content size would.
+        if panelHost.fittingSize != size {
+            note("  dashboard refitted from \(Int(size.width))x\(Int(size.height))")
+            size = panelHost.fittingSize
+            panel.exactContentSize = size
+            panel.setContentSize(size)
+            await pause(settle)
+        }
+        let driver = (window: window, host: host, viewport: viewport)
+        window = panel
+        host = panelHost
+        viewport = nil
+        var ok = true
+        do {
+            let scale = panel.backingScaleFactor
+            let rep = panelHost.bitmapImageRepForCachingDisplay(in: panelHost.bounds)
+            let pixels = (Int((size.width * scale).rounded()), Int((size.height * scale).rounded()))
+            note("  dashboard \(Int(size.width))x\(Int(size.height)) pt (fitting size)" + String(format: ", backing ×%.1f", scale)
+                 + " = \(rep?.pixelsWide ?? 0)x\(rep?.pixelsHigh ?? 0) px")
+            if panelHost.bounds.size != size || rep?.pixelsWide != pixels.0 || rep?.pixelsHigh != pixels.1 {
+                ok = fail("the dashboard is \(Int(panelHost.bounds.width))x\(Int(panelHost.bounds.height)) pt, "
+                          + "\(rep?.pixelsWide ?? 0)x\(rep?.pixelsHigh ?? 0) px; expected \(Int(size.width))x\(Int(size.height)) pt, \(pixels.0)x\(pixels.1) px")
+            }
+            await snapshot("dashboard-" + words[0])
+            if words.count == 2 {
+                let key = try find("#menu.orders", controlsFirst: true)
+                guard key.identifier == "menu.orders", key.role.hasSuffix("Button"), key.enabled else {
+                    throw PlaytestError("\(key.describe) is not an enabled #menu.orders key")
+                }
+                let returned = key.node.accessibilityPerformPress?() ?? false
+                note("  one accessibility press on \(key.describe) returned \(returned); no click fallback")
+                let deadline = Date().addingTimeInterval(timeout)
+                while returned, requests.isEmpty, Date() < deadline, !Task.isCancelled { await pause(0.1) }
+                if requests.isEmpty { throw PlaytestError("the Orders key press made no request (the press returned \(returned))") }
+            }
+        } catch {
+            ok = fail("dashboard: \(error)")
+        }
+        // As the companion closes its popover before it acts on a request.
+        window = driver.window
+        host = driver.host
+        viewport = driver.viewport
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: panel)
+        panel.orderOut(nil)
+        panel.contentView = nil
+        guard ok else { return false }
+        guard reviews == 0 else { return fail("the dashboard asked to review an update") }
+        guard requests == (words.count == 2 ? [true] : []) else {
+            return fail("the dashboard asked to show the game \(requests.map { $0 ? "with Orders" : "without Orders" })")
+        }
+        guard words.count == 2 else { return true }
+        note("  the dashboard asked for Orders; delivering it to window \(window.number)")
+        if let close = try? find("#orders.close"), close.enabled {
+            note("  this window's Orders desk is already open")
+            return true
+        }
+        guard try await perform("press #orders.open"), try await perform("waitfor #orders.close") else { return false }
+        note("  Orders desk open in window \(window.number) · reviewing orders \(store.isReviewingOrders)")
+        return true
     }
 
     // MARK: Windows and captains
@@ -1792,7 +1918,7 @@ private final class PlaytestWindow: NSWindow {
     /// Set only by `viewport`: AppKit then keeps the requested frame instead of fitting
     /// it to a display. `nil` (the default, and after `size`) keeps AppKit's behaviour.
     var exactContentSize: NSSize?
-    /// The driver's window number (1 or 2).
+    /// The driver's window number (1 or 2; 3 for the `dashboard` panel, which is never a driver window).
     var number = 1
     /// With two windows, only the one the driver acts on reports itself key.
     var isDriverTarget = true
