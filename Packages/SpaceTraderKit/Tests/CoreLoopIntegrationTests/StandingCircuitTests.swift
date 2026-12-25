@@ -13,6 +13,21 @@ private let vesta = StationID(rawValue: "station.vesta-quiet-works")
 private let earth = StationID(rawValue: "station.earth-luna-gateway")
 private let titan = StationID(rawValue: "station.titan-stillwater")
 
+private let mismatch = "The captain’s standing orders do not match this ship or port."
+
+/// Fails unless `body` throws the rejection with `message`.
+private func expectRejection(_ message: String, sourceLocation: SourceLocation = #_sourceLocation,
+                             _ body: () throws -> Void) {
+    do {
+        try body()
+        Issue.record("Expected: \(message)", sourceLocation: sourceLocation)
+    } catch let issue as CommandRejection {
+        #expect(issue.message == message, sourceLocation: sourceLocation)
+    } catch {
+        Issue.record(error, sourceLocation: sourceLocation)
+    }
+}
+
 private extension OrderTestRun {
     /// Docked at Mars with an empty hold after the opening delivery.
     static func atMars() throws -> OrderTestRun {
@@ -117,8 +132,10 @@ struct StandingCircuitTests {
         var both = start
         both.otherPort = vesta
         bad.append(both)
+        both.otherPort = mars
+        bad.append(both)
         for line in bad {
-            #expect(throws: CommandRejection.self) { try line.validate(in: catalog) }
+            expectRejection("Choose a circuit of three to six different ports.") { try line.validate(in: catalog) }
             #expect(throws: CommandRejection.self) { try planner.standingPreview(line, from: game.state, catalog: catalog) }
             game.reject(.schedule(.standing(line), ship: game.ship))
         }
@@ -178,10 +195,10 @@ struct StandingCircuitTests {
         // another leg, cannot be restored.
         var diverted = game.state
         diverted.activeJourney?.destination = mars
-        #expect(throws: CommandRejection.self) { try diverted.checkOrders(catalog: game.catalog) }
+        expectRejection(mismatch) { try diverted.checkOrders(catalog: game.catalog) }
         var skipped = try game.withRunIndex(2)
         skipped.orders.standing?.arrived = 2
-        #expect(throws: CommandRejection.self) { try skipped.checkOrders(catalog: game.catalog) }
+        expectRejection(mismatch) { try skipped.checkOrders(catalog: game.catalog) }
         try game.send(.setPaused(false))
         let flights = try game.fly()
         #expect(flights.map(\.destination) == [mars, vesta])
@@ -209,17 +226,27 @@ struct StandingCircuitTests {
         #expect(try planner.nextStandingLoad(open, from: game.state, catalog: game.catalog).plan.destination != ceres)
         let search = try planner.standingDepartures(line, from: game.state, catalog: game.catalog)
         #expect(search.departures.isEmpty)
-        if case .noEligibleLoad(let destination, _, _)? = search.shortfall { #expect(destination == ceres) }
+        // Loads to Ceres still exist, but every one loses money there.
+        if case .belowFloor(let best, let floor)? = search.shortfall { #expect(best < floor) } else {
+            Issue.record("Expected only loss-making loads to Ceres, got \(String(describing: search.shortfall))")
+        }
         // A reload while seeking keeps the stop; one moved off it is refused.
         let reloaded = try game.sleep(60)
         try reloaded.state.checkOrders(catalog: game.catalog)
         #expect(reloaded.state.orders.active?.index == 1 && reloaded.state.player.currentStation == vesta)
         var moved = game.state
         moved.player.currentStation = mars
-        #expect(throws: CommandRejection.self) { try moved.checkOrders(catalog: game.catalog) }
+        expectRejection(mismatch) { try moved.checkOrders(catalog: game.catalog) }
         var tampered = game
         tampered.state = moved
         tampered.reject(.advanceTime(to: try #require(moved.schedule.nextBoundary)))
+        // Executed directly, the run refuses to search, wait or fly elsewhere.
+        let seeking = try #require(moved.orders.active)
+        var executed = moved
+        executed.currentTime = try #require(seeking.nextCheck)
+        expectRejection("The circuit is not docked at its next stop.") {
+            try engine.processOrder(seeking, after: nil, in: &executed, catalog: game.catalog)
+        }
 
         let flights = try game.fly()
         #expect(flights.isEmpty)

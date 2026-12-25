@@ -32,7 +32,7 @@ public struct StandingSearch: Sendable {
     private let propellantPrice: Int
     /// The boarded hull after any service, as the decision checked it.
     private let ship: ShipState
-    /// A two-port line's next port; nil for open routing.
+    /// A fixed line's next port; nil for open routing.
     private let destination: StationID?
     private let destinationName: String?
 
@@ -143,7 +143,8 @@ public extension GameTransferPlanner {
         let decision = desk.decide(.standing(line), criteria: .standing(line, budget: budget, service: service),
                                    priority: line.priority, ledger: state.ledger)
         // A circuit never skips or reorders a stop: every departure it may
-        // take goes to the next port in its declared order.
+        // take goes to the next port in its declared order. A running line
+        // that met any other stops at once with this reason, flying nowhere.
         if line.circuitStops != nil, let next = line.nextPort(from: port),
            decision.ranked.contains(where: { $0.destination != next }) {
             throw CommandRejection(.invalidState, "A circuit departure must fly to its next stop.")

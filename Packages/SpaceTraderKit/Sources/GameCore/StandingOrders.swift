@@ -130,16 +130,16 @@ public struct StandingOrders: Codable, Equatable, Sendable {
     }
 
     func validate(in catalog: GameCatalog) throws {
-        guard catalog.stations[home] != nil, otherPort != home,
-              otherPort.map({ catalog.stations[$0] != nil }) ?? true else {
-            throw CommandRejection(.unavailableRoute, "Choose two different ports or allow open routing.")
-        }
         if let circuitStops {
             let ports = [home] + circuitStops
             guard otherPort == nil, Self.circuitStopLimits.contains(circuitStops.count),
                   Set(ports).count == ports.count, ports.allSatisfy({ catalog.stations[$0] != nil }) else {
                 throw CommandRejection(.unavailableRoute, "Choose a circuit of three to six different ports.")
             }
+        }
+        guard catalog.stations[home] != nil, otherPort != home,
+              otherPort.map({ catalog.stations[$0] != nil }) ?? true else {
+            throw CommandRejection(.unavailableRoute, "Choose two different ports or allow open routing.")
         }
         guard (1...Self.tripLimit).contains(trips), (0...Self.waitLimit).contains(waitDays),
               maximumSpend > 0, minimumNet > 0, cashReserve >= 0, fuelReserve >= 0,
