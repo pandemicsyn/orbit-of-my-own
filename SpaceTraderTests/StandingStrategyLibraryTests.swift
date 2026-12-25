@@ -1,0 +1,389 @@
+import AppKit
+import Foundation
+import GameContent
+import GameCore
+import GamePersistence
+import SwiftUI
+import Testing
+@testable import SpaceTrader
+
+private struct StillClock: UnixWallClock {
+    func nowUnixSeconds() -> Int64 { 0 }
+}
+
+private final class MemoryCareer: GameSaveRepository, @unchecked Sendable {
+    var saved: SaveEnvelope?
+    init(_ saved: SaveEnvelope? = nil) { self.saved = saved }
+    func load() throws -> SaveLoadResult { saved.map { .loaded($0) } ?? .missing }
+    func archiveRejectedSave() throws {}
+    func save(_ envelope: SaveEnvelope) throws { saved = envelope }
+}
+
+private let ceres = StationID(rawValue: "station.ceres-mining-one")
+private let vesta = StationID(rawValue: "station.vesta-quiet-works")
+
+/// The saved strategy library: loading hands back whole terms rotated to
+/// the berth, every change acts only on the version reviewed, and nothing
+/// in it approves or touches running orders.
+@MainActor
+struct StandingStrategyLibraryTests {
+    // MARK: Fixtures
+
+    /// A fresh signed career docked at Ceres, saved only in memory.
+    private func career(repository: MemoryCareer = MemoryCareer()) throws -> GameStore {
+        var scenario = GameContent.newCareer
+        scenario.initialState.worldSeed = 31
+        let store = GameStore(scenario: scenario, repository: repository, clock: StillClock(),
+                              gameSecondsPerRealSecond: 1, uptime: { 1_000 })
+        if store.needsLicense {
+            var license = try #require(store.catalog.registry?.draft())
+            license.origin = .ownName
+            try #require(store.send(.signLicense(license)).wasAccepted)
+        }
+        try #require(store.state.player.currentStation == ceres)
+        return store
+    }
+
+    /// Two more ports for a circuit, neither Ceres nor Vesta.
+    private func others(_ store: GameStore) throws -> (StationID, StationID) {
+        let ports = store.catalog.orderPorts.filter { $0 != ceres && $0 != vesta }
+        try #require(ports.count >= 2)
+        return (ports[0], ports[1])
+    }
+
+    /// Every term set away from its default, so a dropped field shows.
+    private func terms(home: StationID, other: StationID? = nil, circuit: [StationID]? = nil) -> StandingOrders {
+        var orders = StandingOrders(home: home, otherPort: other, circuitStops: circuit, work: .market, priority: .daily,
+                                    pace: .longRun, trips: 17, maximumSpend: 4_321, cashReserve: 321, fuelReserve: 3,
+                                    minimumNet: 77, waitDays: 9, service: true)
+        orders.stopAtCash = 987_654
+        return orders
+    }
+
+    @discardableResult
+    private func save(_ orders: StandingOrders, _ name: String, in store: GameStore) throws -> StandingPreset {
+        let version = try StrategyLibraryActions.save(orders, name: name, in: store).get()
+        return try #require(store.state.standingPreset(id: version.id))
+    }
+
+    /// Everything a library action must never touch.
+    private struct Untouched: Equatable {
+        let orders: CaptainOrders
+        let player: PlayerState
+        let journey: ActiveJourney?
+        let time: GameTime
+
+        @MainActor init(_ store: GameStore) {
+            orders = store.state.orders
+            player = store.state.player
+            journey = store.state.activeJourney
+            time = store.state.currentTime
+        }
+    }
+
+    private func expectSameTerms(_ loaded: StandingOrders, _ saved: StandingOrders) {
+        #expect(loaded.work == saved.work)
+        #expect(loaded.priority == saved.priority)
+        #expect(loaded.pace == saved.pace)
+        #expect(loaded.trips == saved.trips)
+        #expect(loaded.maximumSpend == saved.maximumSpend)
+        #expect(loaded.cashReserve == saved.cashReserve)
+        #expect(loaded.fuelReserve == saved.fuelReserve)
+        #expect(loaded.minimumNet == saved.minimumNet)
+        #expect(loaded.waitDays == saved.waitDays)
+        #expect(loaded.service == saved.service)
+        #expect(loaded.stopAtCash == saved.stopAtCash)
+    }
+
+    // MARK: Loading rotates whole terms
+
+    @Test func aCircuitLoadsRotatedToTheBerthWithEveryTermKept() throws {
+        let store = try career()
+        let (third, fourth) = try others(store)
+        // Saved from Vesta's point of view: Vesta → Third → Ceres → Fourth.
+        let saved = terms(home: vesta, circuit: [third, ceres, fourth])
+        let preset = try save(saved, "Belt loop", in: store)
+        let loaded = try StrategyLibraryActions.load(preset, port: ceres, from: store.state, catalog: store.catalog).get()
+        #expect(loaded.home == ceres)
+        #expect(loaded.circuitStops == [fourth, vesta, third], "Same order, never a skipped or reordered stop")
+        #expect(loaded.otherPort == nil)
+        #expect(loaded == saved.starting(at: ceres))
+        expectSameTerms(loaded, saved)
+        #expect(store.state.standingPreset(id: preset.id) == preset, "Loading saves nothing")
+    }
+
+    @Test func aTwoPortLineLoadsFromEitherEnd() throws {
+        let store = try career()
+        let saved = terms(home: vesta, other: ceres)
+        let preset = try save(saved, "Vesta run", in: store)
+        let loaded = try StrategyLibraryActions.load(preset, port: ceres, from: store.state, catalog: store.catalog).get()
+        #expect(loaded.home == ceres && loaded.otherPort == vesta && loaded.circuitStops == nil)
+        expectSameTerms(loaded, saved)
+    }
+
+    @Test func openRoutingLoadsRebasedHere() throws {
+        let store = try career()
+        let (third, _) = try others(store)
+        let saved = terms(home: third)
+        let preset = try save(saved, "Anywhere", in: store)
+        let loaded = try StrategyLibraryActions.load(preset, port: ceres, from: store.state, catalog: store.catalog).get()
+        #expect(loaded.home == ceres && loaded.otherPort == nil && loaded.circuitStops == nil)
+        expectSameTerms(loaded, saved)
+    }
+
+    /// A fixed route that doesn't call here is refused, never opened up
+    /// into open routing or reordered to fit.
+    @Test func anOffRouteLoopIsNeverLoadedAsOpenRouting() throws {
+        let store = try career()
+        let (third, fourth) = try others(store)
+        let preset = try save(terms(home: vesta, circuit: [third, fourth]), "Far loop", in: store)
+        let fit = StrategyFit(preset.orders, port: ceres, state: store.state, catalog: store.catalog)
+        #expect(fit.orders == nil && !fit.loadable && !fit.clear)
+        #expect(fit.offRoute == [vesta, third, fourth])
+        let refusal = try #require(StrategyLibraryActions.load(preset, port: ceres, from: store.state, catalog: store.catalog).failure)
+        #expect(refusal.message.contains("doesn’t call at"))
+        #expect(refusal.message.contains("never loaded as open routing"))
+        let line = try save(terms(home: vesta, other: third), "Far line", in: store)
+        #expect(StrategyLibraryActions.load(line, port: ceres, from: store.state, catalog: store.catalog).failure != nil)
+    }
+
+    @Test func aChangedOrDeletedVersionLoadsNothing() throws {
+        let store = try career()
+        let old = try save(terms(home: ceres, other: vesta), "Shuttle", in: store)
+        // Another window saves new terms over it.
+        var newer = terms(home: ceres, other: vesta)
+        newer.trips = 3
+        try #require(store.send(.saveStandingPreset(newer, name: "Shuttle", replacing: old.version)).wasAccepted)
+        let stale = try #require(StrategyLibraryActions.load(old, port: ceres, from: store.state, catalog: store.catalog).failure)
+        #expect(stale.message.contains("changed in another window"))
+        let live = try #require(store.state.standingPreset(id: old.id))
+        try #require(store.send(.deleteStandingPreset(live.version)).wasAccepted)
+        let gone = try #require(StrategyLibraryActions.load(live, port: ceres, from: store.state, catalog: store.catalog).failure)
+        #expect(gone.message.contains("deleted"))
+    }
+
+    // MARK: Saving
+
+    @Test func savingKeepsTheDraftExactlyAndApprovesNothing() throws {
+        let store = try career()
+        let before = Untouched(store)
+        let draft = terms(home: ceres, other: vesta)
+        let preset = try save(draft, "  Night   shuttle ", in: store)
+        #expect(preset.name == "Night shuttle")
+        #expect(preset.orders == draft)
+        #expect(store.state.standingPresets.count == 1)
+        #expect(Untouched(store) == before, "No orders, flight, purchase or clock change")
+        #expect(store.state.orders.active == nil)
+    }
+
+    @Test func aNameAlreadySavedIsNeverOverwritten() throws {
+        let store = try career()
+        let first = try save(terms(home: ceres, other: vesta), "Shuttle", in: store)
+        var other = terms(home: ceres)
+        other.trips = 2
+        let refusal = try #require(StrategyLibraryActions.save(other, name: "SHUTTLE", in: store).failure)
+        #expect(refusal.message.contains("“Shuttle” is already saved"))
+        #expect(store.state.standingPresets == [first])
+        // The engine refuses it as well when asked directly.
+        #expect(!store.send(.saveStandingPreset(other, name: "shuttle", replacing: nil)).wasAccepted)
+        #expect(store.state.standingPresets == [first])
+    }
+
+    @Test func badNamesAndAFullLibraryAreRefused() throws {
+        let store = try career()
+        let draft = terms(home: ceres, other: vesta)
+        for bad in ["", "   ", "!!!", String(repeating: "a", count: StandingPreset.nameLength + 1)] {
+            #expect(StrategyLibraryActions.save(draft, name: bad, in: store).failure != nil, "“\(bad)”")
+        }
+        #expect(store.state.standingPresets.isEmpty)
+        for index in 1...StandingPreset.limit { try save(draft, "Line \(index)", in: store) }
+        let full = try #require(StrategyLibraryActions.save(draft, name: "One more", in: store).failure)
+        #expect(full.message.contains("holds \(StandingPreset.limit)"))
+        #expect(store.state.standingPresets.count == StandingPreset.limit)
+    }
+
+    @Test func nameChecksMatchTheEngine() {
+        #expect(StrategyName.key("Ｓｈｕｔｔｌｅ") == StrategyName.key("shuttle"), "Width and case don’t tell names apart")
+        #expect(StrategyName.key("Shu\u{200D}ttle") == StrategyName.key("Shuttle"))
+        #expect(StrategyName.length("  a   b ") == 3)
+        #expect((try? StrategyName.check("  Ceres  run ", among: []).get()) == "Ceres run")
+    }
+
+    // MARK: Replacing and deleting the version reviewed
+
+    @Test func replacingKeepsIdentityAndNameAndSavesTheDraft() throws {
+        let store = try career()
+        let preset = try save(terms(home: ceres, other: vesta), "Shuttle", in: store)
+        let before = Untouched(store)
+        var draft = terms(home: ceres)
+        draft.trips = 5
+        let request = StrategyChange(kind: .replace, preset: preset, draft: draft)
+        let version = try StrategyLibraryActions.replace(request, in: store).get()
+        let live = try #require(store.state.standingPreset(id: preset.id))
+        #expect(version.id == preset.id && version.revision > preset.revision)
+        #expect(live.name == "Shuttle" && live.orders == draft)
+        #expect(Untouched(store) == before)
+    }
+
+    /// A confirmation built for one version never overwrites or deletes a
+    /// newer one, and a refusal is final: nothing is retried.
+    @Test func anOldConfirmationNeverTouchesANewerVersion() throws {
+        let store = try career()
+        let preset = try save(terms(home: ceres, other: vesta), "Shuttle", in: store)
+        var draft = terms(home: ceres)
+        draft.trips = 4
+        let replace = StrategyChange(kind: .replace, preset: preset, draft: draft)
+        let delete = StrategyChange(kind: .delete, preset: preset, draft: draft)
+        #expect(replace.isCurrent(in: store.state) && delete.isCurrent(in: store.state))
+        // Another window saves over it while both plates are up.
+        var elsewhere = terms(home: vesta, other: ceres)
+        elsewhere.trips = 9
+        try #require(store.send(.saveStandingPreset(elsewhere, name: "Shuttle", replacing: preset.version)).wasAccepted)
+        let newer = try #require(store.state.standingPreset(id: preset.id))
+        #expect(!replace.isCurrent(in: store.state) && !delete.isCurrent(in: store.state))
+
+        let replaced = try #require(StrategyLibraryActions.replace(replace, in: store).failure)
+        #expect(replaced.message.contains("changed in another window") && replaced.message.contains("Nothing was replaced"))
+        let deleted = try #require(StrategyLibraryActions.delete(delete, in: store).failure)
+        #expect(deleted.message.contains("Nothing was deleted"))
+        #expect(store.state.standingPresets == [newer], "The newer version is untouched")
+
+        // The engine refuses the frozen version on its own, too.
+        let direct = store.send(.deleteStandingPreset(preset.version))
+        guard case .rejected(let reason) = direct else { Issue.record("A stale delete was accepted"); return }
+        #expect(reason.reason == .staleQuote)
+        #expect(store.state.standingPresets == [newer])
+    }
+
+    @Test func deletingRemovesOnlyThatStrategy() throws {
+        let store = try career()
+        let keep = try save(terms(home: ceres, other: vesta), "Keep", in: store)
+        let drop = try save(terms(home: ceres), "Drop", in: store)
+        let before = Untouched(store)
+        let id = try StrategyLibraryActions.delete(StrategyChange(kind: .delete, preset: drop, draft: drop.orders), in: store).get()
+        #expect(id == drop.id)
+        #expect(store.state.standingPresets == [keep])
+        #expect(Untouched(store) == before)
+        // Asking again for the deleted version says so and changes nothing.
+        let again = try #require(StrategyLibraryActions.delete(StrategyChange(kind: .delete, preset: drop, draft: drop.orders), in: store).failure)
+        #expect(again.message.contains("already deleted"))
+        #expect(store.state.standingPresets == [keep])
+    }
+
+    @Test func aMismatchedKindChangesNothing() throws {
+        let store = try career()
+        let preset = try save(terms(home: ceres, other: vesta), "Shuttle", in: store)
+        let delete = StrategyChange(kind: .delete, preset: preset, draft: terms(home: ceres))
+        #expect(StrategyLibraryActions.replace(delete, in: store).failure != nil)
+        let replace = StrategyChange(kind: .replace, preset: preset, draft: terms(home: ceres))
+        #expect(StrategyLibraryActions.delete(replace, in: store).failure != nil)
+        #expect(store.state.standingPresets == [preset])
+    }
+
+    // MARK: Fit and cautions
+
+    @Test func cautionsNameTheCauseTheEngineCallsAMismatch() {
+        let passengers = StandingOrders(home: ceres, otherPort: vesta, work: .passengers, maximumSpend: 500, cashReserve: 0)
+        let seatless = StrategyFit.cautions(passengers, ship: "Tug", seats: 0, tank: 20, credits: 1_000, running: false)
+        #expect(seatless.count == 1 && seatless[0].contains("no passenger seats"))
+        #expect(StrategyFit.cautions(passengers, ship: "Liner", seats: 4, tank: 20, credits: 1_000, running: false).isEmpty)
+
+        var fuel = passengers
+        fuel.work = .freight
+        fuel.fuelReserve = 20
+        let tank = StrategyFit.cautions(fuel, ship: "Tug", seats: 0, tank: 20, credits: 1_000, running: false)
+        #expect(tank.count == 1 && tank[0].contains("holds 20") && tank[0].contains("19 or less"))
+
+        var cash = fuel
+        cash.fuelReserve = 0
+        cash.cashReserve = 5_000
+        cash.stopAtCash = 900
+        let wallet = StrategyFit.cautions(cash, ship: "Tug", seats: 0, tank: 20, credits: 1_000, running: true)
+        #expect(wallet.count == 3)
+        #expect(wallet.contains { $0.contains("Orders are running") })
+        #expect(wallet.contains { $0.contains("Keep cash") })
+        #expect(wallet.contains { $0.contains("Clear the pause") })
+        #expect(StrategyFit.cautions(cash, ship: nil, seats: 0, tank: nil, credits: 1_000, running: false)
+            .contains { $0.contains("Board a ship") })
+    }
+
+    /// A fuel reserve the hull can't hold still loads for editing, with its
+    /// own explanation in place of the engine's generic one.
+    @Test func anIncompatibleStrategyStillLoadsToEdit() throws {
+        let store = try career()
+        let tank = try #require(store.state.player.boardedShip?.fuelCapacity)
+        var thirsty = terms(home: ceres, other: vesta)
+        thirsty.fuelReserve = tank + 5
+        thirsty.stopAtCash = nil
+        let preset = try save(thirsty, "Thirsty", in: store)
+        let fit = StrategyFit(preset.orders, port: ceres, state: store.state, catalog: store.catalog)
+        #expect(fit.loadable && !fit.clear)
+        #expect(fit.cautions.contains { $0.contains("Keep fuel") })
+        #expect(fit.approval != StrategyFit.genericMismatch)
+        let loaded = try StrategyLibraryActions.load(preset, port: ceres, from: store.state, catalog: store.catalog).get()
+        #expect(loaded.fuelReserve == tank + 5, "Exact terms; the desk decides")
+        #expect(store.state.orders.active == nil)
+    }
+
+    // MARK: Words
+
+    @Test func routesReadInFlyingOrder() throws {
+        let store = try career()
+        let catalog = store.catalog
+        let (third, _) = try others(store)
+        let circuit = terms(home: ceres, circuit: [vesta, third])
+        let text = StrategyText.route(circuit, catalog: catalog)
+        #expect(text == [ceres, vesta, third, ceres].map(catalog.portName).joined(separator: " → "))
+        #expect(StrategyText.route(terms(home: ceres, other: vesta), catalog: catalog).contains("⇄"))
+        #expect(StrategyText.route(terms(home: ceres), catalog: catalog).hasPrefix("Open from"))
+        let facts = StrategyText.facts(circuit)
+        #expect(facts.map(\.id) == ["work", "priority", "pace", "flights", "spend", "cash", "fuel", "net", "wait", "service", "goal"])
+        var draft = circuit
+        draft.trips = 2
+        draft.service = false
+        let changes = StrategyText.changes(from: circuit, to: draft, catalog: catalog)
+        #expect(changes.map(\.label) == ["Flights", "Service"])
+        #expect(StrategyText.changes(from: circuit, to: circuit, catalog: catalog).isEmpty)
+    }
+
+    // MARK: The view
+
+    /// The library at the desk's full and narrow sizes, with long names and
+    /// every kind of route, builds without a window and fits its width.
+    @Test(arguments: [(CGFloat(1_075), CGFloat(710), false), (600, 430, true)])
+    func libraryLaysOutAtDeskSizes(_ width: CGFloat, _ height: CGFloat, _ narrow: Bool) throws {
+        let store = try career()
+        let (third, fourth) = try others(store)
+        try save(terms(home: ceres, circuit: [vesta, third, fourth]), "Long loop with a long name 1234", in: store)
+        try save(terms(home: vesta, circuit: [third, fourth]), "Off route", in: store)
+        try save(terms(home: ceres), "Open", in: store)
+        var asked: [StandingOrders] = []
+        let library = StandingStrategyLibrary(store: store, draft: terms(home: ceres, other: vesta), port: ceres, narrow: narrow,
+                                              permissions: { asked.append($0); return ["Combined budget across legs"] },
+                                              load: { _ in Issue.record("Nothing loads without a press") },
+                                              cancel: { Issue.record("Nothing closes without a press") })
+        let host = NSHostingView(rootView: library.frame(width: width, height: height).environment(\.colorScheme, .dark))
+        host.frame = CGRect(x: 0, y: 0, width: width, height: height)
+        host.layoutSubtreeIfNeeded()
+        #expect(host.fittingSize.width <= width + 0.5)
+        #expect(!asked.isEmpty, "The desk’s labels are shown with the terms")
+        #expect(store.state.orders.active == nil)
+    }
+
+    /// Long values wrap to more rows rather than widening a narrow column.
+    @Test func termGridFitsANarrowColumn() {
+        var orders = terms(home: ceres, other: vesta)
+        orders.maximumSpend = 999_999
+        orders.stopAtCash = 999_999_999
+        let size = NSHostingController(rootView: StrategyTermGrid(orders: orders, narrow: true).environment(\.colorScheme, .dark))
+            .sizeThatFits(in: CGSize(width: 300, height: 10_000))
+        #expect(size.width <= 300.5)
+    }
+}
+
+private extension Result {
+    var failure: Failure? {
+        if case .failure(let failure) = self { return failure }
+        return nil
+    }
+}
