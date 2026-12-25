@@ -1,0 +1,75 @@
+# Escape on the Standing desk's pages through the application (orbit25/cockpit d040a74 and
+# later). `appescape` sends Escape down and up through NSApp.sendEvent, so the desk's local
+# event monitor (StandingEscapeClaim) sees it first, as with a keyboard. `escape` (window
+# key equivalents first) would close Orders instead. Fresh seed-31 ownName Pipit at Ceres.
+size 1140x780
+waitfor #dock.jobs
+
+# Standing orders need an empty hold: sell the starting 2 water and 1 machinery.
+press #dock.market
+press #exchange.commodity.water
+waitfor #exchange.commit
+press role=Button Sell
+waitfor label^=Sell 1 × Water
+press #exchange.commit
+press #exchange.commit
+press #exchange.commodity.machinery
+waitfor label^=Sell 1 × Machinery
+press #exchange.commit
+absent #exchange.commit
+
+press #orders.open
+waitfor #orders.close
+press Standing
+waitfor #standing.start
+state
+
+# Route editor: Escape goes back to the draft and Orders stays open.
+press #standing.route
+waitfor #standing.route.editor
+absent #standing.start
+snap route-editor
+# (`escape` here instead reports "key equivalent handled" and closes Orders with the editor.)
+appescape
+waitfor #standing.start
+absent #standing.route.editor
+expect #orders.close
+
+# Strategy library: save the draft so there is a row, ask to delete it, and let Escape close
+# only that plate; the next Escape goes back to the draft. Nothing is deleted.
+press #standing.strategies
+waitfor #strategies.library
+press #strategies.name
+type Ceres loop
+press #strategies.save
+waitfor #strategies.delete
+press #strategies.delete
+waitfor #strategies.delete.keep
+snap library-delete-plate
+appescape
+wait 1
+absent #strategies.delete.keep
+expect #strategies.library
+expect #strategies.delete
+expect #orders.close
+appescape
+waitfor #standing.start
+absent #strategies.library
+expect #orders.close
+# The saved strategy is still there: nothing was deleted.
+expect label=Strategies · 1
+
+# The library's own back key does the same.
+press #standing.strategies
+waitfor #strategies.back
+press #strategies.back
+waitfor #standing.start
+absent #strategies.library
+expect #orders.close
+
+# On the draft, Escape closes Orders as before. Nothing ran.
+appescape
+wait 1
+absent #orders.close
+state
+snap closed

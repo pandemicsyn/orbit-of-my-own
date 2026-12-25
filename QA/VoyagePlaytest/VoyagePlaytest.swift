@@ -862,6 +862,10 @@ private final class PlaytestSession {
         case "escape":
             try key("escape")
             await pause(settle)
+        case "appescape":
+            guard rest.isEmpty else { return fail("appescape takes no arguments") }
+            try appEscape()
+            await pause(settle)
         case "back":
             let keys = elements().filter { $0.enabled && $0.role.hasSuffix("Button") }
             guard let found = keys.first(where: { $0.label.hasPrefix("Back to ") })
@@ -1735,6 +1739,34 @@ private final class PlaytestSession {
             throw PlaytestError("a menu control has keyboard focus and `key \(spec)` would open it; use `menu QUERY` to list or choose its items")
         }
         send(keyCode: code, characters: characters, modifiers: flags)
+    }
+
+    /// `appescape`: Escape down and up through `NSApp.sendEvent`, the way the keyboard reaches
+    /// the app, so local event monitors (`NSEvent.addLocalMonitorForEvents`) see it before any
+    /// key equivalent. Both events name the harness window (or its sheet) and are dispatched in
+    /// this process only: nothing is posted to the system, no other app is reached and the app
+    /// stays inactive. Refused when AppKit's key window is another window, which would get it,
+    /// and while a second driver window is open: an Escape no monitor takes goes through
+    /// AppKit's app-wide key-equivalent pass, which could then answer in the other window.
+    private func appEscape() throws {
+        let target: NSWindow = window.attachedSheet ?? window
+        guard windows.count == 1 else {
+            throw PlaytestError("appescape needs a single driver window; close window 2 first (`window 2 close`)")
+        }
+        if let key = NSApp.keyWindow, key !== target {
+            throw PlaytestError("appescape: the app's key window is \(type(of: key)) #\(key.windowNumber), not the harness \(target === window ? "window" : "sheet"); NSApp would deliver Escape there")
+        }
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                                               timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: target.windowNumber, context: nil,
+                                               characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                               isARepeat: false, keyCode: 53) else {
+                throw PlaytestError("appescape: could not make the Escape event")
+            }
+            NSApp.sendEvent(event)
+        }
+        note("  Escape down and up through NSApp.sendEvent to the harness \(target === window ? "window \(window.number)" : "sheet") (app key window: \(NSApp.keyWindow.map { $0 === target ? "this one" : "#\($0.windowNumber)" } ?? "none"))")
     }
 
     private func send(keyCode: UInt16, characters: String, modifiers: NSEvent.ModifierFlags) {
