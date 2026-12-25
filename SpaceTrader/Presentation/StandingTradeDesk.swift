@@ -428,7 +428,7 @@ struct StandingTradeDesk: View {
             .consoleHelp(reach.possible || on ? permission.help : reach.note)
         Text(reach.note)
             .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(on && !reach.possible ? PortPalette.warning : PortPalette.secondaryInk)
+            .foregroundStyle(on && !reach.possible ? PortPalette.instrumentBlue : PortPalette.secondaryInk)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier(permission.id + ".note")
     }
@@ -516,6 +516,19 @@ struct StandingTradeDesk: View {
                                     running: state.orders.active != nil, context: .draft)
     }
 
+    /// The seat caution already says public cabins only can't fly this
+    /// hull, so the forecast's own refusal for it is not said again. Only
+    /// when the engine's check with every cause set right can run, so any
+    /// other refusal still shows as `standing.approval`.
+    private var seatsCautioned: Bool {
+        guard let ship = state.player.boardedShip else { return false }
+        let hull = StrategyFit.Hull(name: ship.displayName, seats: catalog.hulls[ship.hull]?.passengerSeats ?? 0,
+                                    tank: ship.fuelCapacity)
+        let credits = state.player.credits
+        let causes = StrategyFit.causes(line, hull: hull, credits: credits, running: state.orders.active != nil)
+        return causes.contains(.seats) && StrategyFit.canResolve(causes, tank: hull.tank, credits: credits)
+    }
+
     @ViewBuilder private var forecastPanel: some View {
         let notes = cautions
         ForEach(Array(notes.enumerated()), id: \.offset) { index, text in
@@ -536,7 +549,7 @@ struct StandingTradeDesk: View {
                     firstFlight(first, next: result.next, lookahead: result.lookahead)
                 } else if let empty = result.empty {
                     EmptyHopPreview(quote: empty, budget: line.repositionBudget, work: line.work, catalog: catalog)
-                } else if let issue = result.issue {
+                } else if let issue = result.issue, !seatsCautioned {
                     Label(issue, systemImage: result.canWait ? "clock" : "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(PortPalette.warning)
                         .fixedSize(horizontal: false, vertical: true)

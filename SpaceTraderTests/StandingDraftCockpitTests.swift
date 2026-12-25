@@ -361,7 +361,14 @@ struct StandingDraftCockpitTests {
         let seatless = StandingCombineFit(ship: mule.stockShip(id: try ship(store), serial: 1), catalog: store.catalog)
         #expect(!seatless.possible)
         #expect(seatless.note(on: false).contains("no passenger seats"))
-        #expect(seatless.note(on: true).contains("On in these terms") && seatless.note(on: true).contains("no pair can board"))
+        // Informational: approval is allowed as is, and the option is kept.
+        let kept = seatless.note(on: true)
+        #expect(kept.hasPrefix("Pairing can stay on; it doesn’t hold back approval.") && kept.contains("no passenger seats"), "\(kept)")
+        #expect(kept.contains("only freight and market cargo fly") && kept.contains("stays in these terms"), "\(kept)")
+        #expect(!kept.contains("Switch it off") && !kept.contains("must"), "\(kept)")
+        // No ship boarded: no seat count to claim.
+        let none = StandingCombineFit(ship: nil, catalog: store.catalog)
+        #expect(!none.possible && !none.note(on: true).contains("seats") && none.note(on: true).contains("Board a ship"))
         let pipit = StandingCombineFit(ship: store.state.player.boardedShip, catalog: store.catalog)
         let seats = try #require(store.state.player.boardedShip.flatMap { store.catalog.hulls[$0.hull]?.passengerSeats })
         #expect(pipit.possible && pipit.note(on: false).hasPrefix(seatCount(seats)))
@@ -697,6 +704,15 @@ struct StandingDraftCockpitTests {
         let fit = StrategyFit(paired, port: ceres, state: state, catalog: seated.catalog)
         #expect(fit.limitation == "No seats · freight and market cargo only on Cicada 2")
         #expect(fit.loadable && fit.orders == paired && fit.cautions.isEmpty, "Information only: legal, unchanged, no caution")
+        // Read aloud, the note is the whole status, said once.
+        #expect(fit.standing == .limited)
+        #expect(fit.spokenStanding == "No seats · freight and market cargo only on Cicada 2")
+        // With a caution too, both are said, each once.
+        var short = paired
+        short.cashReserve = state.player.credits + 1
+        let both = StrategyFit(short, port: ceres, state: state, catalog: seated.catalog)
+        #expect(both.standing == .check)
+        #expect(both.spokenStanding == "Check, No seats · freight and market cargo only on Cicada 2")
         #expect(StrategyFit(mixed(otherPort: vesta, combines: false), port: ceres, state: state,
                             catalog: seated.catalog).limitation == nil, "Nothing saved that it can't use")
         #expect(StrategyFit(paired, port: ceres, state: seated.state, catalog: seated.catalog).limitation == nil,
@@ -726,11 +742,51 @@ struct StandingDraftCockpitTests {
         let note = desk.label("strategies.limitation") ?? desk.text("strategies.limitation") ?? ""
         #expect(note.contains("No seats · freight and market cargo only on Cicada 2"), "\(note)")
         let row = desk.text("strategies.row.\(preset.id)") ?? ""
-        #expect(row.contains("No seats ·") && !row.contains("Fits"), "\(row)")
+        #expect(row.hasSuffix(", No seats · freight and market cargo only on Cicada 2"), "\(row)")
+        #expect(row.components(separatedBy: "No seats").count == 2 && !row.contains("Fits"), "Said once: \(row)")
         let verdict = desk.label("strategies.verdict") ?? desk.text("strategies.verdict") ?? ""
         #expect(verdict.contains("without pairing") && !verdict.contains("Fits this berth and hull"), "\(verdict)")
         #expect(desk.enabled("strategies.load") == true)
         #expect(store.state.standingPresets.first?.orders == paired, "Reading changes nothing")
+    }
+
+    /// Public cabins only on a seatless hull is said once, by its caution:
+    /// the forecast's own refusal for the same cause isn't repeated, and the
+    /// start key stays shut.
+    @Test func aSeatlessCabinsOnlyLineSaysWhyOnce() async throws {
+        let seated = try emptied()
+        let mule = try #require(seated.catalog.hulls[ShipHullID(rawValue: "hull.mule")])
+        let id = try ship(seated)
+        var state = seated.state
+        var stock = mule.stockShip(id: id, serial: 1)
+        stock.displayName = "Cicada 2"
+        state.player.ownedShips[id] = stock
+        let store = try reload(state, seated.catalog)
+        try #require(store.state.player.boardedShip?.displayName == "Cicada 2")
+        var cabins = mixed(otherPort: vesta, combines: false)
+        cabins.work = .passengers
+        // The forecast refuses these terms on its own, too.
+        #expect(throws: (any Error).self) {
+            try store.transferPlanner.standingPreview(cabins, from: store.state, catalog: store.catalog)
+        }
+        try #require(store.send(.saveStandingPreset(cabins, name: "Cabins only", replacing: nil)).wasAccepted)
+        let desk = OrdersWindow(store: store, size: CGSize(width: 1_075, height: 710), closes: Closes())
+        defer { desk.close() }
+        try await desk.openStanding()
+        try desk.click("standing.strategies")
+        #expect(await desk.wait { desk.enabled("strategies.load") == true })
+        try desk.click("strategies.load")
+        #expect(await desk.wait { desk.has("standing.bar.blocked") && !desk.has("standing.checking") },
+                "\(desk.identifiers())")
+        let caution = desk.label("standing.caution.0") ?? desk.text("standing.caution.0") ?? ""
+        #expect(caution == "Public cabins only, but Cicada 2 has no passenger seats. Choose other work, or board a hull with cabins.",
+                "\(caution)")
+        #expect(!desk.has("standing.caution.1"))
+        #expect(!desk.has("standing.issue") && !desk.has("standing.approval"), "Said once: \(desk.identifiers())")
+        #expect(desk.enabled("standing.start") == false)
+        try? desk.click("standing.start")
+        desk.settle()
+        #expect(store.state.orders.active == nil)
     }
 
     /// On the desk a caution speaks of the draft itself; in the library, of

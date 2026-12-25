@@ -36,6 +36,31 @@ struct StrategyFit: Equatable {
     /// The limitation in full, for the review.
     var limitation: String? { limitedShip.map { "No seats · freight and market cargo only on \($0)" } }
 
+    /// How a row stands at this berth, most pressing first.
+    enum Standing: Equatable {
+        case offRoute
+        /// A caution stands in the way; a limitation may also apply.
+        case check
+        /// Nothing stands in the way, but a saved permission can't be used.
+        case limited
+        case fits
+    }
+
+    var standing: Standing {
+        !loadable ? .offRoute : !cautions.isEmpty ? .check : limitedShip != nil ? .limited : .fits
+    }
+
+    /// The row's status read aloud: the limitation alone when it is the
+    /// whole status, otherwise the status with any limitation after it.
+    var spokenStanding: String {
+        switch standing {
+        case .offRoute: "Off route"
+        case .check: "Check" + (limitation.map { ", " + $0 } ?? "")
+        case .limited: limitation ?? "No seats"
+        case .fits: "Fits"
+        }
+    }
+
     var loadable: Bool { orders != nil }
     /// Nothing known stands in the way. The desk still reprices and checks
     /// again before approval.
@@ -688,11 +713,12 @@ struct StandingStrategyLibrary: View {
         let active = seen?.id == preset.id
         let fit = StrategyFit(preset.orders, port: port, state: state, catalog: catalog, checkApproval: false)
         let shown = fit.orders ?? preset.orders
-        let status: (text: String, icon: String, tint: Color) =
-            !fit.loadable ? ("Off route", "arrow.triangle.branch", PortPalette.warning) :
-            !fit.cautions.isEmpty ? ("Check", "exclamationmark.triangle.fill", PortPalette.warning) :
-            fit.limitation != nil ? ("No seats", "info.circle.fill", PortPalette.instrumentBlue) :
-            ("Fits", "checkmark.circle.fill", PortPalette.good)
+        let status: (text: String, icon: String, tint: Color) = switch fit.standing {
+        case .offRoute: ("Off route", "arrow.triangle.branch", PortPalette.warning)
+        case .check: ("Check", "exclamationmark.triangle.fill", PortPalette.warning)
+        case .limited: ("No seats", "info.circle.fill", PortPalette.instrumentBlue)
+        case .fits: ("Fits", "checkmark.circle.fill", PortPalette.good)
+        }
         let plate = ClippedPlate(cut: 5)
         return Button { select(preset) } label: {
             HStack(alignment: .center, spacing: 11) {
@@ -741,7 +767,7 @@ struct StandingStrategyLibrary: View {
         .focused($focus, equals: .row(preset.id))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(preset.name)
-        .accessibilityValue("\(StrategyText.route(shown, catalog: catalog)), \(shown.work.title), \(status.text)" + (fit.limitation.map { ", \($0)" } ?? ""))
+        .accessibilityValue("\(StrategyText.route(shown, catalog: catalog)), \(shown.work.title), \(fit.spokenStanding)")
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityIdentifier("strategies.row.\(preset.id)")
         .consoleHelp("Inspect “\(preset.name)”. Nothing loads until you press Load.")
