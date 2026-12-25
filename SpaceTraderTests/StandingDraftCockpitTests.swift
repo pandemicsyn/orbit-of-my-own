@@ -358,13 +358,13 @@ struct StandingDraftCockpitTests {
         let store = try emptied()
         let mule = try #require(store.catalog.hulls[ShipHullID(rawValue: "hull.mule")])
         #expect(mule.passengerSeats == 0)
-        let seatless = StandingCombineFit(ship: mule.stockShip(id: try ship(store), serial: 1), catalog: store.catalog)
+        let muleShip = mule.stockShip(id: try ship(store), serial: 1)
+        let seatless = StandingCombineFit(ship: muleShip, catalog: store.catalog)
         #expect(!seatless.possible)
         #expect(seatless.note(on: false).contains("no passenger seats"))
         // Informational: approval is allowed as is, and the option is kept.
         let kept = seatless.note(on: true)
-        #expect(kept.hasPrefix("Pairing can stay on; it doesn’t hold back approval.") && kept.contains("no passenger seats"), "\(kept)")
-        #expect(kept.contains("only freight and market cargo fly") && kept.contains("stays in these terms"), "\(kept)")
+        #expect(kept == "Pairing can stay on. \(muleShip.displayName) has no passenger seats, so it will take only freight and market cargo.", "\(kept)")
         #expect(!kept.contains("Switch it off") && !kept.contains("must"), "\(kept)")
         // No ship boarded: no seat count to claim.
         let none = StandingCombineFit(ship: nil, catalog: store.catalog)
