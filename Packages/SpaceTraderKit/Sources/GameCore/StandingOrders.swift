@@ -79,12 +79,11 @@ public struct StandingOrders: Codable, Equatable, Sendable {
 
     /// Whether a departure is work these terms approve: one kind of work,
     /// or, on a mixed line that combines loads, one ordinary job and public
-    /// parties bound for the same port with nothing else aboard.
+    /// parties bound for the same port with nothing else aboard. Any job
+    /// must be ordinary, as `LoadScope` offers them.
     func accepts(_ manifest: FlightManifest, in catalog: GameCatalog) -> Bool {
-        if work.accepts(manifest) { return true }
-        guard combinesLoads, work == .mixed, Self.combined(manifest), let job = manifest.contract else { return false }
-        // Construction deliveries are never ordinary work, as `LoadScope` has it.
-        return catalog.construction(for: job.lane) == nil
+        if let job = manifest.contract, !LoadScope.ordinary(job, catalog: catalog) { return false }
+        return work.accepts(manifest) || (combinesLoads && work == .mixed && Self.combined(manifest))
     }
 
     /// No commission, story event, charter guest, through freight, spot

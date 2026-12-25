@@ -241,11 +241,11 @@ extension CoreLoopCommandHandler {
         let destination = catalog.stations[flight.destination]?.displayName ?? flight.destination.rawValue
         var cargo = candidate.plan.purchases.map {
             "\($0.quantity) × " + (catalog.commodities[$0.commodity]?.displayName ?? "cargo")
-        }.first ?? "\(flight.manifest.passengerCount) passengers"
+        }.first ?? Self.travelers(flight.manifest.passengerCount)
         if let job = flight.manifest.contract, let party = flight.manifest.passengers {
             // A combined departure names the job's goods and the parties.
-            let seats = party.booking.seats
-            cargo = "\(job.quantity) × \(catalog.commodities[job.commodity]?.displayName ?? "cargo") and \(seats) passenger\(seats == 1 ? "" : "s")"
+            let goods = catalog.commodities[job.commodity]?.displayName ?? "cargo"
+            cargo = "\(job.quantity) × \(goods) and \(Self.travelers(party.booking.seats))"
         }
         let repaired = service > 0 ? " Service \(service) cr." : ""
         trial.checkWatches(catalog: catalog)
@@ -254,6 +254,10 @@ extension CoreLoopCommandHandler {
                             money: .departure(cash: -spent, service: service),
                             flight: .departed(flight.id, destination: flight.destination, forecastNet: candidate.net))
         state = trial
+    }
+
+    private static func travelers(_ count: Int) -> String {
+        count == 1 ? "1 passenger" : "\(count) passengers"
     }
 
     private func settleStanding(_ run: OrderRun, terms: StandingOrders, receipt: VoyageReceipt,

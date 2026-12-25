@@ -77,10 +77,16 @@ public struct LoadScope: Equatable, Sendable {
         switch jobs {
         case .none: return false
         case .all: return true
-        case .ordinary:
-            return offer.eventID == nil && offer.commission == nil && offer.lane.passenger == nil &&
-                catalog.construction(for: offer.lane) == nil
+        case .ordinary: return Self.ordinary(offer, catalog: catalog)
         }
+    }
+
+    /// Ordinary public freight: no story event, commission, passenger
+    /// charter or construction delivery. Standing orders hold every job
+    /// they fly, offered or restored, to this.
+    static func ordinary(_ offer: FreightOffer, catalog: GameCatalog) -> Bool {
+        offer.eventID == nil && offer.commission == nil && offer.lane.passenger == nil &&
+            catalog.construction(for: offer.lane) == nil
     }
 }
 
