@@ -577,6 +577,8 @@ struct OrderColumns<Left: View, Right: View>: View {
                     Rectangle().fill(PortPalette.seam)
                         .frame(width: narrow ? nil : 1, height: narrow ? 1 : nil)
                         .padding(.horizontal, narrow ? pad : 0)
+                        // Decoration, kept out of VoiceOver on a desk that reveals.
+                        .accessibilityHidden(reveal != nil)
                     column(1, right(), top: narrow ? 0 : pad, bottom: pad, pad: pad)
                         .background(PortPalette.deepSteel.opacity(narrow ? 0 : 0.77))
                 }
@@ -614,7 +616,8 @@ struct OrderColumns<Left: View, Right: View>: View {
                 .padding(EdgeInsets(top: top, leading: pad, bottom: bottom, trailing: pad))
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 // Laid out at its natural height either way: measured
-                // here, it sizes the column on the narrow desk. Rounded up,
+                // here, it sizes the column on the narrow desk and places a
+                // reveal. Rounded up,
                 // so a fraction of a point never leaves it a scroll range.
                 .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { heights[index] = $0 }
                 // Only the column stops scrolling: a bounded box inside it,

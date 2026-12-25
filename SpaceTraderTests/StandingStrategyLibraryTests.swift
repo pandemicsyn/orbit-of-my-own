@@ -475,8 +475,9 @@ struct StandingStrategyLibraryTests {
 
     private let combiningLabel = "Combine a job and public parties bound for the same port"
 
-    /// The desk's labels, read from the terms. It labels only the option
-    /// these tests cover, so options added later, off by default, leave it
+    /// The desk's labels, read from the terms. The wording is this test's
+    /// own until a desk labels combining. It labels only the option these
+    /// tests cover, so options added later, off by default, leave it
     /// unchanged.
     private func combining(_ orders: StandingOrders) -> [String] {
         orders.combinesLoads ? [combiningLabel] : []
@@ -560,6 +561,11 @@ struct StandingStrategyLibraryTests {
         edit("trips") { $0.trips += 1 }
         edit("waitDays") { $0.waitDays += 1 }
         edit("work") { $0.work = .freight }
+        // Every term the saved form stores is edited above. Permissions that
+        // are off, such as combining, and nil options aren't stored, so new
+        // default-off permissions don't change this; a new regular term does.
+        let stored = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(base)) as? [String: Any])
+        #expect(Set(stored.keys).union(["circuitStops"]) == Set(edits.map(\.0)))
         for (field, changed) in edits {
             #expect(changed != base, "\(field) changed")
             #expect(!StrategyText.changes(from: base, to: changed, catalog: store.catalog).isEmpty, "\(field) is listed")
