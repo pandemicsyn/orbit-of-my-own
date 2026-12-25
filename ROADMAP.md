@@ -54,9 +54,21 @@ Use a signed Mac prerelease for each milestone. Verify existing careers across t
 
 **Replay and window checks.** Across 355 comparisons with beta 23, all 2,786 replay steps agreed on gameplay. The only changes were the additional order records. In the Mac game, 50 alerts displaced every entry from a 36-flight run without losing its totals. When Vesta’s bid fell below the minimum, Orders still linked to the spare cargo after a reload. Selling the last unit in Ledger removed that link and paid only for that unit. The [window checks](BUILDING.md#in-game-decisions) cover repeated Escape, resizing during a decision and a second window editing the same route.
 
-## After beta 24
+## Beta 25 · Smarter idle trading
 
-- **Beta 25 · Smarter idle trading.** Let a captain explicitly approve combined loads, reusable strategies and repeating circuits. Weigh the return journey, explain missed opportunities overnight and limit the cost of repositioning. Protect cash, fuel, signed work and the ports on a fixed line.
+**The captain's question.** “If I leave the Pipit at Ceres tonight, what will she earn, where will she be and why might she stop?” Give one captain better instructions for one ship. Keep beta 24 orders on their original terms. Every new permission starts off. Loading a saved strategy opens a draft for review.
+
+1. **Share the hold and the cabin.** Let a captain explicitly allow ordinary freight and paying passengers on the same departure to the same port. Check berths, bags, mass, deadlines, fuel, fees and available cash together. Show both payments and count one landing. Leave private work, story decisions and through cargo to the captain.
+2. **Run a circuit.** Let the captain set an ordered loop of three to six distinct ports alongside open routing and two-port lines. Try Ceres → Mars → Vesta → Ceres. Set a finite flight count or a savings stop. Do not skip an inconvenient port. Preserve the next stop on pause, reload and a long absence.
+3. **Save a strategy.** Keep named sets of instructions with the career. Cover priorities, allowed work, route, pace, service and spending limits. Show why a saved circuit cannot run from this berth or in this ship. Editing or deleting a template cannot change an approved run. Reprice before starting.
+4. **Look one stop ahead.** Make the [two-leg comparison](LOOKAHEAD.md) an explicit choice. Compare at most four eligible departures using public information. Explain the payoff and the uncertainty of a possible follow-on load. Recheck at the dock. Never authorize that second job on a forecast.
+5. **Put a price on flying empty.** A captain may set a separate budget for repositioning along a fixed route when no paying load qualifies. Require evidence of a paying continuation, protect the per-flight cap and both reserves, count the flight and deduct its real cost. No consecutive empty hops. With no such permission, wait or stop.
+6. **Report back.** On return, separate profit from cash, show the work flown and identify missed work or the reason a line stopped. Give the captain a way to inspect the outcome in Orders. Keep the important facts after the log fills. Use the same ship, port and cargo visuals as the rest of the console.
+
+**Release checks.** Replay existing orders on identical starting saves. Compare the new strategies across origins, different markets and ships. Check one long absence against foreground flights, save and resume. Include a missed bid, a blocked return, a ship without seats, a half-finished circuit, a cash target, a changed quote and an exhausted repositioning budget. Exercise the actual Mac controls, menu bar, resizing and keyboard navigation. Keep old careers loadable and reject inconsistent instructions before any purchase.
+
+## After beta 25
+
 - **Beta 26 · Career and reputation.** Give manufacturers recurring commissions, regional fitting privileges and a memory of past work. Add customer stories and milestones for collectors.
 - **Beta 27 · Ship diversity.** Test paying work for the [express courier, heavy freighter and deep-range packet](SHIP_PROGRESSION.md#next-hulls). Compare large upgrades, including solar sails, by the flights needed to cover the price.
 - **Beta 28 · Regional navigation.** Try local connections around Jupiter and a remote supply depot. Evaluate [Ganymede, Titania and Triton](#possible-next-ports) against the trade and recovery checks below.
