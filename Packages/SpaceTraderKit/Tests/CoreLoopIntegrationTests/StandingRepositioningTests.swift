@@ -591,6 +591,46 @@ struct StandingRepositioningTests {
         var forgot = docked
         forgot.orders.standing?.repositioning = nil
         refusesRestore(forgot)
+        // A landed hop cannot be moved to an earlier flight that left the
+        // same port, which would let the next berth fly empty again.
+        var pair = try atCeres()
+        try pair.send(.schedule(.standing(callistoLine()), ship: pair.ship))
+        try pair.send(.advanceTime(to: pair.flyUntilEmptyHop().arrivesAt))
+        try pair.send(.advanceTime(to: pair.state.schedule.nextBoundary ?? pair.now))
+        try pair.send(.advanceTime(to: pair.flyUntilEmptyHop().arrivesAt))
+        let paired = pair.state
+        #expect(paired.orders.standing?.activity?.lastLanding?.journey == paired.orders.standing?.repositioning?.last?.journey)
+        try paired.checkOrders(catalog: pair.catalog)
+        let second = try #require(paired.orders.standing?.repositioning?.last)
+        #expect(second.flight > 2 && second.landed)
+        refusesRestore(edited(paired) { $0.last = $0.last.map { leg in
+            .init(journey: leg.journey, flight: leg.flight - 2, origin: leg.origin, destination: leg.destination,
+                  departed: leg.departed, arrives: leg.arrives, fuelBurned: leg.fuelBurned, fees: leg.fees,
+                  service: leg.service, outlay: leg.outlay, charged: leg.charged,
+                  onwardDestination: leg.onwardDestination, onwardNet: leg.onwardNet, landed: leg.landed)
+        } })
+        // Nor can a hop's cash be rewritten to charge the allowance less
+        // than the log recorded, or past the per-departure cap.
+        var dry = try atCeres()
+        dry.state.player.ownedShips[dry.ship]?.fuel = 0
+        try dry.send(.schedule(.standing(opensEmpty(budget: 5_000, fuel: 3)), ship: dry.ship))
+        let pumped = dry.state
+        let leg = try #require(pumped.orders.standing?.repositioning?.last)
+        #expect(leg.outlay > leg.cost)
+        try pumped.checkOrders(catalog: dry.catalog)
+        func cheaper(outlay: Int) -> GameState {
+            edited(pumped) { record in
+                record.outlay = outlay
+                record.charged = max(leg.cost, outlay)
+                record.last = .init(journey: leg.journey, flight: leg.flight, origin: leg.origin, destination: leg.destination,
+                                    departed: leg.departed, arrives: leg.arrives, fuelBurned: leg.fuelBurned, fees: leg.fees,
+                                    service: leg.service, outlay: outlay, charged: max(leg.cost, outlay),
+                                    onwardDestination: leg.onwardDestination, onwardNet: leg.onwardNet, landed: false)
+            }
+        }
+        refusesRestore(cheaper(outlay: leg.service))
+        refusesRestore(cheaper(outlay: 3_001))
+
         // A log entry can only mark an empty hop's departure or landing.
         #expect(throws: (any Error).self) {
             _ = try restoredEditing(docked, catalog: game.catalog) { orders in

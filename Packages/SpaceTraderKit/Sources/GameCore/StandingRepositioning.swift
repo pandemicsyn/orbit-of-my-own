@@ -302,11 +302,27 @@ extension StandingReport {
               terms.origin(ofRun: leg.flight - 1) == leg.origin, terms.nextPort(from: leg.origin) == leg.destination,
               terms.nextPort(from: leg.destination) == leg.onwardDestination,
               leg.fuelBurned >= 0, leg.fees >= 0, leg.service >= 0, leg.outlay >= leg.service,
+              leg.outlay <= terms.maximumSpend,
               leg.charged == max(leg.cost, leg.outlay), leg.charged <= r.charged, leg.cost <= r.cost,
               leg.outlay <= r.outlay, leg.service <= r.service,
               Int128(leg.onwardNet) - Int128(leg.cost) >= Int128(terms.minimumNet),
               // The last hop's landing is the latest the line counted.
               leg.landed == (r.landings == r.departures) else { return false }
+        // Cross-checks against what the log and the activity still hold of
+        // the hop; neither is the authority, but neither may disagree.
+        let marks = state.orders.entries.filter { $0.emptyLeg?.journey == leg.journey }
+        for entry in marks {
+            guard let mark = entry.emptyLeg, mark.cost == leg.cost, mark.outlay == leg.outlay, mark.charged == leg.charged,
+                  Int128(mark.allowanceLeft) == Int128(budget) - Int128(r.charged),
+                  entry.kind == .departed || leg.landed else { return false }
+        }
+        if let landing = activity?.lastLanding {
+            if landing.journey == leg.journey {
+                guard leg.landed, landing.flight == leg.flight, landing.load == .empty else { return false }
+            } else if leg.landed, landing.flight <= leg.flight {
+                return false
+            }
+        }
         if leg.landed {
             return leg.flight <= arrived && leg.arrives <= (end?.date ?? state.currentTime)
         }
@@ -317,7 +333,9 @@ extension StandingReport {
         }
         guard let run = state.orders.active, run.journey == leg.journey, run.index == leg.flight - 1,
               currentService == leg.service, let flight = state.activeJourney else { return false }
+        // The fuel pumped for the hop is among this port's purchases.
         return fliesEmpty(flight, run: run.index)
+            && Int128(leg.outlay) - Int128(leg.service) <= Int128(flight.manifest.fuelPurchases)
     }
 }
 
@@ -459,7 +477,10 @@ private extension GameTransferPlanner {
         } catch {
             return .failure(.noFlight((error as? CommandRejection) ?? .arithmetic))
         }
-        guard service == search.serviceCost, service <= line.maximumSpend else {
+        guard service == search.serviceCost else {
+            return .failure(.noFlight(CommandRejection(.staleQuote, "The service quote changed.")))
+        }
+        guard service <= line.maximumSpend else {
             return .failure(.overCap(outlay: service, cap: line.maximumSpend))
         }
         let available = serviced.player.credits - line.cashReserve
