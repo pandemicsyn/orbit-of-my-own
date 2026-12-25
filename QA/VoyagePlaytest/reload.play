@@ -1,0 +1,32 @@
+# Reload, fixture export and offline reopen. Starts like baseline.play: a fresh seed-31
+# Pipit at Ceres. The depart key is #plan.fly from c817466 (beta 23) on; before that it was
+# #flight.depart (922346c, f63d55d).
+waitfor #dock.jobs
+press #dock.jobs
+press Jo Ibarra
+press #job.load
+waitfor Hold, 16 of 16
+snap loaded
+
+# Checkpoint, retire the store and launch a new one from the save. Nothing may change.
+reload
+waitfor #dock.jobs
+snap reloaded
+fixture docked-loaded
+
+# Sign and depart, then reload in flight and export that too.
+press #dock.jobs
+press Jo Ibarra
+press #job.plan
+waitfor #plan.fly
+press #plan.fly
+wait 1
+state
+reload
+state
+fixture in-flight
+
+# One hour of wall time away: the game's offline catch-up lands the flight.
+reopen 1
+wait 1
+snap reopened

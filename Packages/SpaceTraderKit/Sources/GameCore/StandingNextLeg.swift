@@ -55,7 +55,8 @@ public enum NextLegUncertainty: Equatable, Sendable {
 /// Why the line chose its departure when it weighs the next leg.
 public struct StandingWeighing: Sendable {
     public let decision: NextLegDecision
-    /// Departures projected for the comparison, the flown one included.
+    /// Departures the comparison projected, the line's own pick included
+    /// when it projected.
     public let compared: Int
     /// Flights the line has left, this one included.
     public let flightsLeft: Int
@@ -160,6 +161,26 @@ extension GameTransferPlanner {
     }
 }
 
+extension GameTransferPlanner {
+    /// Only the quote of `standingChoice`. The whole choice, comparison
+    /// included, lives in this frame and not under the departure after it.
+    func standingQuote(_ search: StandingSearch, from state: GameState, catalog: GameCatalog,
+                       flightsLeft: Int, until: GameTime) throws -> StandingQuote {
+        try standingChoice(search, from: state, catalog: catalog, flightsLeft: flightsLeft, until: until).quote
+    }
+
+    /// The search a preview reads after the first landing. A line that
+    /// weighs the next leg reads the same public estimate of that dock as
+    /// its comparison, never the board the world seed would draw there;
+    /// any other line reads the projected landing, as it always has.
+    func standingReturnSearch(_ line: StandingOrders, at arrival: GameState, from state: GameState,
+                              catalog: GameCatalog) throws -> StandingSearch {
+        guard line.weighsNextLeg else { return try standingDepartures(line, from: arrival, catalog: catalog) }
+        let dock = LookaheadScenario(arrival: arrival, now: state, catalog: catalog, board: .conservative)
+        return try standingDepartures(line, from: dock.state, catalog: dock.catalog)
+    }
+}
+
 private extension StandingOrders {
     /// The endings follow the run, not a fresh approval.
     func flying(_ flightsLeft: Int) -> StandingOrders {
@@ -204,6 +225,16 @@ extension StandingWeighing {
                       priority: TradePriority, ledger: VoyageLedger, now: GameTime, until: GameTime,
                       flightsLeft: Int) -> StandingWeighing {
         let compared = 1 + others.count
+        // A second leg landing after the authorization would be refused:
+        // credit leg one only, and the line stops there.
+        func bounded(_ item: StandingLookahead.Candidate) -> StandingLookahead.Candidate {
+            guard case .next(let leg) = item.then, Int128(now.elapsedSeconds) + Int128(item.first.elapsedSeconds)
+                    + Int128(leg.elapsedSeconds) > Int128(until.elapsedSeconds) else { return item }
+            return .init(first: item.first, then: .stops("The next arrival falls outside the 50-year authorization."),
+                         searched: item.searched, passengersPublished: item.passengersPublished,
+                         totalNet: item.first.projectedNet, totalSeconds: item.first.elapsedSeconds)
+        }
+        let mine = bounded(mine), others = others.map(bounded)
         func verdict(_ decision: NextLegDecision, _ flown: StandingLookahead.Candidate,
                      _ alternative: StandingLookahead.Candidate?) -> StandingWeighing {
             StandingWeighing(decision: decision, flown: flown, alternative: alternative,
@@ -218,46 +249,15 @@ extension StandingWeighing {
         }
         guard !rivals.isEmpty else { return verdict(.fallback(.noComparableAlternative), mine, others.first) }
         // The same stable ranking as one leg, on each departure's two-leg
-        // net and rate; equal outcomes keep the line's order.
+        // net and rate. Its tie breaks (outlay, unsold, port) never move
+        // the line off a pick with the same two-leg net and rate.
         let ranked = TradeAdvice([], ledger: ledger).ranked(
             [mine] + rivals, priority, immediate: true,
             plan: { $0.first.plan }, net: { $0.totalNet }, rate: { $0.ratePerDay })
-        guard let best = ranked.first, best.first.rank != 1 else {
+        guard let best = ranked.first, best.first.rank != 1,
+              best.totalNet != mine.totalNet || best.ratePerDay != mine.ratePerDay else {
             return verdict(.kept, mine, ranked.first { $0.first.rank != 1 })
         }
         return verdict(.changed(rank: best.first.rank), best, mine)
-    }
-}
-
-/// A permission that starts off. It is saved only while on: an absent key
-/// or `false` reads as off, and off writes nothing, so terms approved
-/// before the permission existed encode exactly as they did.
-@propertyWrapper
-public struct OptInFlag: Codable, Equatable, Sendable {
-    public var wrappedValue: Bool
-
-    public init(wrappedValue: Bool) { self.wrappedValue = wrappedValue }
-
-    public init(from decoder: Decoder) throws {
-        wrappedValue = try decoder.singleValueContainer().decode(Bool.self)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(wrappedValue)
-    }
-}
-
-// Synthesized coding picks these over the generic members wherever the
-// wrapper is used, as for `OptionalSnapshot`.
-public extension KeyedDecodingContainer {
-    func decode(_: OptInFlag.Type, forKey key: Key) throws -> OptInFlag {
-        OptInFlag(wrappedValue: try decodeIfPresent(Bool.self, forKey: key) ?? false)
-    }
-}
-
-public extension KeyedEncodingContainer {
-    mutating func encode(_ flag: OptInFlag, forKey key: Key) throws {
-        if flag.wrappedValue { try encode(true, forKey: key) }
     }
 }

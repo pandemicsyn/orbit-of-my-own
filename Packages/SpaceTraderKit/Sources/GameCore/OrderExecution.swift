@@ -8,21 +8,21 @@ extension CoreLoopCommandHandler {
         let known = state.consignmentOutcomes.filter { $0.at == state.currentTime && $0.ship == ship }.map(\.id)
         let run = OrderRun(ship: ship, issued: state.currentTime, instruction: instruction,
                            followsPlan: followsPlan, closedAtIssue: known.isEmpty ? nil : known)
-        try run.check(in: state, catalog: catalog, approving: true)
-        // Signed through freight flies on an explicit route or by hand.
-        // Standing automation never takes a hull with signed cargo.
-        if case .standing = instruction, state.player.ownedShips[ship]?.consignments.isEmpty == false {
-            throw CommandRejection(.invalidState, "Signed through freight is aboard. Approve an explicit route or fly it by hand before standing orders.")
+        if case .standing(let terms) = instruction {
+            try state.checkStandingApproval(run, terms: terms, catalog: catalog)
+        } else {
+            try run.check(in: state, catalog: catalog, approving: true)
         }
         let message: String
         switch instruction {
         case .standing(let terms):
-            guard state.player.credits >= terms.cashReserve else {
-                throw CommandRejection(.insufficientCredits, "The cash reserve exceeds your balance.")
-            }
-            state.orders.standing = StandingReport(terms: terms, ship: ship, started: state.currentTime)
+            state.orders.standing = StandingReport(terms: terms, ship: ship, started: state.currentTime,
+                                                   activity: StandingActivity(fromApproval: true))
             let stop = terms.stopAtCash.map { " Pause at \($0) cr." } ?? ""
-            message = "Standing orders · Up to \(terms.trips) flights. Spend ≤ \(terms.maximumSpend) cr per stop. Keep \(terms.cashReserve) cr." + stop
+            let circuit = terms.circuitStops == nil ? "" : " Circuit " + ((terms.routePorts ?? []) + [terms.home]).map {
+                catalog.stations[$0]?.displayName ?? $0.rawValue
+            }.joined(separator: " → ") + "."
+            message = "Standing orders · Up to \(terms.trips) flights. Spend ≤ \(terms.maximumSpend) cr per stop. Keep \(terms.cashReserve) cr." + circuit + stop
         case .purchase(let order):
             let vessel = try state.dockedShip(ship, at: order.station)
             guard let size = catalog.commodities[order.buy.item]?.cargoUnitsPerItem,
@@ -423,11 +423,27 @@ extension CoreLoopCommandHandler {
     }
 }
 
+extension GameState {
+    /// What approving standing `terms` as `run` checks before it flies,
+    /// buys or signs anything. `standingApprovalIssue` runs the same.
+    func checkStandingApproval(_ run: OrderRun, terms: StandingOrders, catalog: GameCatalog) throws {
+        try run.check(in: self, catalog: catalog, approving: true)
+        // Signed through freight flies on an explicit route or by hand.
+        // Standing automation never takes a hull with signed cargo.
+        if player.ownedShips[run.ship]?.consignments.isEmpty == false {
+            throw CommandRejection(.invalidState, "Signed through freight is aboard. Approve an explicit route or fly it by hand before standing orders.")
+        }
+        guard player.credits >= terms.cashReserve else {
+            throw CommandRejection(.insufficientCredits, "The cash reserve exceeds your balance.")
+        }
+    }
+}
+
 extension GameCommand {
     var compatibleWithOrders: Bool {
         switch self {
         case .startBeltShift, .setPaused, .advanceTime, .cancelOrders, .setAsideHeldRoute, .watch, .removeWatch, .readOrders, .saveFor, .readCaptainLog, .sendPostcard,
-             .editVoyagePlan:
+             .editVoyagePlan, .saveStandingPreset, .deleteStandingPreset:
             true
         default:
             false

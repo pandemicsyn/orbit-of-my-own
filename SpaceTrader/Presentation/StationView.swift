@@ -436,6 +436,12 @@ struct GameFeedback: Identifiable {
             case .voyagePlanSaved:
                 title = "Plan saved"
                 message = "Nothing is bought or signed until you fly or approve it."
+            case .standingPresetSaved:
+                title = "Strategy saved"
+                message = "Running orders keep their terms. Load it to review before approving."
+            case .standingPresetDeleted:
+                title = "Strategy deleted"
+                message = "Running orders keep their terms."
             case .ordersCancelled:
                 title = "Orders cancelled"
                 message = "All signed flights keep their terms."

@@ -147,6 +147,7 @@ public extension GameTransferPlanner {
         if let goal = line.stopAtCash, state.player.credits >= goal {
             throw CommandRejection(.invalidQuantity, "Already at the cash target. Clear it to keep trading.")
         }
+        try line.checkCircuitStart(at: state.player.currentStation)
         let search = try standingDepartures(line, from: state, catalog: catalog)
         return try standingLookahead(search, line: line, from: state, catalog: catalog, candidates: candidates, board: board)
     }

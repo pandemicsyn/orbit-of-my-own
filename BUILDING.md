@@ -140,6 +140,22 @@ xcodebuild -project SpaceTrader.xcodeproj -scheme SpaceTrader \
   'PRODUCT_BUNDLE_IDENTIFIER=dev.orb.qa.$(PRODUCT_NAME:rfc1034identifier)' test
 ```
 
+## Native QA tools
+
+Two opt-in tools live in [`QA/`](QA), outside every build target. Each works on a fresh temporary copy and never changes your checkout.
+
+- The [voyage playtest harness](QA/VoyagePlaytest/README.md) drives the real game UI from a plaintext script. Its test host is silent, sandboxed, off-screen and inactive, with its own bundle ID and container. It returns screenshots, controls and state, and needs no permissions. Start with `baseline.play` on a fresh archive of main.
+- The [active-window click check](QA/ActiveClick/README.md) is the only check that asks for activation. Run it by hand, in a throwaway copy, on an unlocked session.
+
+### Check the numbers a captain signs
+
+Use a disposable **Under My Own Name** career at Ceres with seed 31. Pause on day 12. Sell the machine and the two water in the starter hold. The Pipit should have 2,415 cr and no cargo. The following checks use the real Mac controls.
+
+1. Open **Orders → Standing**. Note all six limits. Click into each number and press Return without typing. Tab between them and switch focus to the other column. The forecast and every value should stay put. Queue the line, save and reload while paused. Check the approved terms in the save against the original six numbers.
+2. Repeat from that berth. Replace the spending cap with 952 cr, the cash reserve with 600 cr, the minimum net with 115 cr and the flight count with 7. Click out of a field, use a stepper, then undo that step. The readouts and the signed values should still agree. Check the price alert and limit buy fields the same way.
+3. In a fresh draft increase the flight count to 13. Open a second window and buy one water. Back in the first window, keep the 13 and refuse approval while the hold is occupied. Sell the water in the second window. The first should reprice the departure against 2,413 cr without losing the draft.
+4. Leave the captain paused with queued orders overnight. Resume once. Compare a single long absence, several short ones and foreground travel. At a refusal the fast clock ends, so spend the remaining wall time at the dock rate. Compare the ship, markets, passengers, cash, receipts, order journal and current game time.
+
 ## Captain checks
 
 Use a temporary saves directory for [captain library tests](SpaceTraderTests/CaptainLibraryTests.swift). Sign two captains with similar names and pause the first. Cancel a deletion, delete the active captain and relaunch. Check that the license office waits for a choice, the original is still paused and you can delete the last save without it returning at next launch.

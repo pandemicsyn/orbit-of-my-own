@@ -62,13 +62,14 @@ public struct LoadScope: Equatable, Sendable {
     }
 
     /// A standing line: only the kinds of work its terms approve, one kind
-    /// per departure. Orders never pair a job with parties.
+    /// per departure. Only a mixed line that combines loads also pairs an
+    /// ordinary job with public parties.
     public static func standing(_ line: StandingOrders) -> LoadScope {
         let work = line.work
         return LoadScope(jobs: work == .freight || work == .mixed ? .ordinary : .none,
                          spot: work == .market || work == .mixed,
                          cabins: work == .passengers || work == .mixed ? .anyBerth : .none,
-                         mixed: false, fuelReserve: line.fuelReserve)
+                         mixed: work == .mixed && line.combinesLoads, fuelReserve: line.fuelReserve)
     }
 
     /// Whether this scope may offer a posted job at all.
@@ -76,10 +77,16 @@ public struct LoadScope: Equatable, Sendable {
         switch jobs {
         case .none: return false
         case .all: return true
-        case .ordinary:
-            return offer.eventID == nil && offer.commission == nil && offer.lane.passenger == nil &&
-                catalog.construction(for: offer.lane) == nil
+        case .ordinary: return Self.ordinary(offer, catalog: catalog)
         }
+    }
+
+    /// Ordinary public freight: no story event, commission, passenger
+    /// charter or construction delivery. Standing orders hold every job
+    /// they fly, offered or restored, to this.
+    static func ordinary(_ offer: FreightOffer, catalog: GameCatalog) -> Bool {
+        offer.eventID == nil && offer.commission == nil && offer.lane.passenger == nil &&
+            catalog.construction(for: offer.lane) == nil
     }
 }
 
@@ -134,10 +141,15 @@ public struct LoadCriteria: Equatable, Sendable {
     public var serviceCost: Int
     /// Only buy-and-sell loads.
     public var spotOnly: Bool
+    /// With `work` of `.mixed`, also accept one job and public parties on
+    /// the same departure: see `StandingOrders.combinesLoads`. Without a
+    /// catalog this cannot tell a construction delivery; pair it with a
+    /// scope whose jobs are `.ordinary`, as `standing` does.
+    public var combinesLoads: Bool
 
     public init(immediate: Bool = false, fullySold: Bool = false, work: StandingOrders.Work? = nil,
                 spendLimit: Int? = nil, fuelReserve: Int = 0, minimumNet: Int? = nil, serviceCost: Int = 0,
-                spotOnly: Bool = false) {
+                spotOnly: Bool = false, combinesLoads: Bool = false) {
         self.immediate = immediate
         self.fullySold = fullySold
         self.work = work
@@ -146,6 +158,7 @@ public struct LoadCriteria: Equatable, Sendable {
         self.minimumNet = minimumNet
         self.serviceCost = serviceCost
         self.spotOnly = spotOnly
+        self.combinesLoads = combinesLoads
     }
 
     /// The ranking's own filter for `priority`.
@@ -159,7 +172,7 @@ public struct LoadCriteria: Equatable, Sendable {
     public static func standing(_ line: StandingOrders, budget: Int, service: Int) -> LoadCriteria {
         LoadCriteria(immediate: true, fullySold: true, work: line.work, spendLimit: budget,
                      fuelReserve: line.fuelReserve, minimumNet: line.minimumNet, serviceCost: service,
-                     spotOnly: line.priority == .spot)
+                     spotOnly: line.priority == .spot, combinesLoads: line.combinesLoads)
     }
 
     /// The first check `plan` fails, or nil. `ship` and `propellantPrice`
@@ -168,7 +181,8 @@ public struct LoadCriteria: Equatable, Sendable {
         if !plan.affordable { return .unaffordable }
         if immediate && plan.waitSeconds != 0 { return .waits }
         if fullySold && plan.forecast.unsold != 0 { return .unsold }
-        if let work, !work.accepts(plan.forecast.manifest) { return .workNotApproved }
+        if let work, !work.accepts(plan.forecast.manifest),
+           !(combinesLoads && work == .mixed && StandingOrders.combined(plan.forecast.manifest)) { return .workNotApproved }
         if let spendLimit {
             guard let ship, let spend = plan.departureSpend(ship: ship, reserve: fuelReserve, propellantPrice: propellantPrice)
             else { return .fuelReserve }

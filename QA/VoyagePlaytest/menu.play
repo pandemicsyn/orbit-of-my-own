@@ -1,0 +1,33 @@
+# Menu items in the voyage plan (beta 24 and later, where inserting a stop asks to confirm;
+# itinerary builds such as c817466 applied it at once). Synthetic save.
+# A new captain has no plan: load the Vesta coolant job first, which drafts one.
+size 1140x780
+guide off
+press #dock.jobs
+press #job.board:quiet.coolant*
+press #job.load
+waitfor Hold, 16 of 16
+press #dock.plan
+waitfor #plan.insert.1
+# "Insert a stop before Vesta": list, then choose by label.
+menu #plan.insert.1
+menu #plan.insert.1 -> Mars
+waitfor #plan.confirm
+press #plan.confirm
+waitfor #plan.stop.2
+expect label=Edit the Mars leg
+snap inserted
+# "Continue after Vesta": choose by identifier. At 1140x780 it sits under the fixed footer.
+size 1140x1100
+menu #plan.extend -> #plan.extend.station.titan-stillwater
+waitfor #plan.stop.3
+expect label=Edit the Titan leg
+# Work for the future Mars → Vesta leg. Its menu opens below the fixed footer: scroll the plan up.
+press #plan.stop.2.edit
+waitfor #plan.stop.2.work
+absent #plan.stop.2.disembark
+scroll 400 at 0.8 0.5
+menu #plan.stop.2.work
+menu #plan.stop.2.work -> #plan.stop.2.work.cabin
+waitfor #plan.stop.2.disembark
+snap work-added

@@ -65,6 +65,8 @@ Use a signed Mac prerelease for each milestone. Verify existing careers across t
 5. **Put a price on flying empty.** A captain may set a separate budget for repositioning along a fixed route when no paying load qualifies. Require evidence of a paying continuation, protect the per-flight cap and both reserves, count the flight and deduct its real cost. No consecutive empty hops. With no such permission, wait or stop.
 6. **Report back.** On return, separate profit from cash, show the work flown and identify missed work or the reason a line stopped. Give the captain a way to inspect the outcome in Orders. Keep the important facts after the log fills. Use the same ship, port and cargo visuals as the rest of the console.
 
+**Protect the captain’s limits.** In a beta 24 Mac playtest, clicking each field and pressing Return without typing changed a 12-flight line to one flight and erased both reserves. Test every numeric field with the mouse and keyboard. Opening or leaving a field must keep its value. Compare the displayed forecast with the approved terms after saving and reopening the career.
+
 **Release checks.** Replay existing orders on identical starting saves. Compare the new strategies across origins, different markets and ships. Check one long absence against foreground flights, save and resume. Include a missed bid, a blocked return, a ship without seats, a half-finished circuit, a cash target, a changed quote and an exhausted repositioning budget. Exercise the actual Mac controls, menu bar, resizing and keyboard navigation. Keep old careers loadable and reject inconsistent instructions before any purchase.
 
 ## After beta 25

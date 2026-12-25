@@ -244,6 +244,7 @@ public struct OrderAccount: Codable, Equatable, Sendable {
 /// What a standing line expects after its first flight.
 public enum StandingNext: Sendable {
     /// The line's possible return from the other port at today's terms.
+    /// For a circuit, its departure from the first stop to the second.
     case returning(StandingQuote)
     /// The first landing is forecast to reach the cash target, so the line
     /// pauses there. `cash` is the forecast balance after that landing.

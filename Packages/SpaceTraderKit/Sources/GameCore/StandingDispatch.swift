@@ -32,7 +32,7 @@ public struct StandingSearch: Sendable {
     private let propellantPrice: Int
     /// The boarded hull after any service, as the decision checked it.
     private let ship: ShipState
-    /// A two-port line's next port; nil for open routing.
+    /// A fixed line's next port; nil for open routing.
     private let destination: StationID?
     private let destinationName: String?
 
@@ -120,8 +120,9 @@ public extension GameTransferPlanner {
         guard ship.lots.isEmpty else {
             throw CommandRejection(.cargoFull, "Clear your hold first. Existing cargo is never sold automatically.")
         }
-        guard line.otherPort == nil || port == line.home || port == line.otherPort else {
-            throw CommandRejection(.wrongStation, "Start at one of the two approved ports.")
+        guard line.routePorts?.contains(port) ?? true else {
+            throw CommandRejection(.wrongStation, line.circuitStops == nil
+                ? "Start at one of the two approved ports." : "This port is not on the circuit.")
         }
         guard line.fuelReserve < ship.fuelCapacity else {
             throw CommandRejection(.insufficientFuel, "Reduce the arrival reserve to leave room for a burn.")
@@ -141,6 +142,13 @@ public extension GameTransferPlanner {
         let desk = FreightDesk(state: sample, catalog: catalog, planner: self, windows: false, destinations: destinations)
         let decision = desk.decide(.standing(line), criteria: .standing(line, budget: budget, service: service),
                                    priority: line.priority, ledger: state.ledger)
+        // A circuit never skips or reorders a stop: every departure it may
+        // take goes to the next port in its declared order. A running line
+        // that met any other stops at once with this reason, flying nowhere.
+        if line.circuitStops != nil, let next = line.nextPort(from: port),
+           decision.ranked.contains(where: { $0.destination != next }) {
+            throw CommandRejection(.invalidState, "A circuit departure must fly to its next stop.")
+        }
         return StandingSearch(line: line, serviceCost: service, budget: budget, decision: decision,
                               propellantPrice: station.services.propellantUnitPrice,
                               ship: sample.player.boardedShip ?? ship,
@@ -175,6 +183,12 @@ extension CoreLoopCommandHandler {
         case .holdingDeparture, .holdingSale, .review:
             throw CommandRejection(.invalidState, "Standing orders cannot run from this phase.")
         }
+        // A circuit leaves the port its run index names, or the state is
+        // inconsistent: fail the command rather than wait, stop or skip.
+        let origin = terms.circuitStops == nil ? nil : terms.origin(ofRun: run.index)
+        if let origin, state.isTravelling || state.player.currentStation != origin {
+            throw CommandRejection(.invalidState, "The circuit is not docked at its next stop.")
+        }
         let end = run.issued.addingDays(TradeInstruction.maximumRouteDays)
         var trial = state
         let flight: ActiveJourney, candidate: StandingQuote, service: Int, spent: Int
@@ -187,8 +201,8 @@ extension CoreLoopCommandHandler {
         do {
             let search = try planner.standingDepartures(terms, from: state, catalog: catalog)
             shortfall = search.shortfall
-            let quote = try planner.standingChoice(search, from: state, catalog: catalog,
-                                                   flightsLeft: terms.trips - run.index, until: end).quote
+            let quote = try planner.standingQuote(search, from: state, catalog: catalog,
+                                                  flightsLeft: terms.trips - run.index, until: end)
             let repair = try trial.serviceForDeparture(terms, ship: run.ship, catalog: catalog)
             try dispatch(quote.leg, ship: run.ship, in: &trial, catalog: catalog, enforceLimits: true)
             guard let flown = trial.activeJourney, flown.arrivesAt <= end else {
@@ -196,7 +210,7 @@ extension CoreLoopCommandHandler {
             }
             let cost = state.player.credits - trial.player.credits
             guard cost == quote.spent, cost <= terms.maximumSpend, trial.player.credits >= terms.cashReserve,
-                  repair == quote.serviceCost, terms.work.accepts(flown.manifest),
+                  repair == quote.serviceCost, terms.accepts(flown.manifest, in: catalog),
                   flown.manifest.forecastNet == quote.plan.forecast.net, quote.net >= terms.minimumNet else {
                 throw CommandRejection(.staleQuote, "The departure no longer meets your spending or profit limits.")
             }
@@ -211,7 +225,11 @@ extension CoreLoopCommandHandler {
             let start = run.waitingSince ?? now
             let cutoff = min(end, start.addingDays(terms.waitDays))
             let why: OrderReason = shortfall.map { .noDeparture($0) } ?? .departureRefused(issue.reason)
-            if now < cutoff && [.offerUnavailable, .staleQuote, .insufficientStock].contains(issue.reason) {
+            let waits = now < cutoff && [.offerUnavailable, .staleQuote, .insufficientStock].contains(issue.reason)
+            if let port = state.player.currentStation {
+                state.orders.standing?.noteMiss(why, since: start, at: now, port: port, run: run.index, waiting: waits)
+            }
+            if waits {
                 try state.orders.transitionActive { try $0.seekLoad(since: start, next: min(cutoff, now.addingDays(PassengerOffer.shiftDays))) }
                 if run.waitingSince == nil {
                     state.orders.record(.waiting, at: now, "\(issue.message) Checking for up to \(terms.waitDays) days.", reason: why)
@@ -221,18 +239,31 @@ extension CoreLoopCommandHandler {
             state.orders.stop(at: now, "\(issue.message) No departure charge.", reason: why)
             return
         }
+        if let origin, flight.origin != origin || flight.destination != terms.nextPort(from: origin) {
+            throw CommandRejection(.invalidState, "A circuit departure must fly to its next stop.")
+        }
         try trial.orders.transitionActive { try $0.depart(on: flight.id) }
         let destination = catalog.stations[flight.destination]?.displayName ?? flight.destination.rawValue
-        let cargo = candidate.plan.purchases.map {
+        var cargo = candidate.plan.purchases.map {
             "\($0.quantity) × " + (catalog.commodities[$0.commodity]?.displayName ?? "cargo")
-        }.first ?? "\(flight.manifest.passengerCount) passengers"
+        }.first ?? Self.travelers(flight.manifest.passengerCount)
+        if let job = flight.manifest.contract, let party = flight.manifest.passengers {
+            // A combined departure names the job's goods and the parties.
+            let goods = catalog.commodities[job.commodity]?.displayName ?? "cargo"
+            cargo = "\(job.quantity) × \(goods) and \(Self.travelers(party.booking.seats))"
+        }
         let repaired = service > 0 ? " Service \(service) cr." : ""
         trial.checkWatches(catalog: catalog)
         trial.orders.record(.departed, at: state.currentTime,
                             "Run \(run.index + 1)/\(terms.trips) · \(cargo) to \(destination).\(repaired) Forecast \(candidate.net) cr.",
                             money: .departure(cash: -spent, service: service),
                             flight: .departed(flight.id, destination: flight.destination, forecastNet: candidate.net))
+        trial.orders.standing?.noteDeparture(at: state.currentTime)
         state = trial
+    }
+
+    private static func travelers(_ count: Int) -> String {
+        count == 1 ? "1 passenger" : "\(count) passengers"
     }
 
     private func settleStanding(_ run: OrderRun, terms: StandingOrders, receipt: VoyageReceipt,
@@ -242,6 +273,8 @@ extension CoreLoopCommandHandler {
         let label = "Run \(run.index + 1)/\(terms.trips) · \(port)."
         let service = state.orders.standing?.currentService ?? 0
         state.orders.standing?.currentService = 0
+        let landed = state.currentTime
+        state.orders.standing?.noteLanding(flight, run: run.index, at: landed)
         var settled = state
         if flight.manifest.contract == nil && flight.manifest.passengers == nil {
             // The captain can sell later if a new shock puts the landing bid
@@ -256,6 +289,8 @@ extension CoreLoopCommandHandler {
             do {
                 try sellExtras(leg, ship: run.ship, in: &settled, catalog: catalog, enforceLimits: true)
             } catch let issue as CommandRejection {
+                state.orders.standing?.noteMiss(.saleRefused(issue.reason), since: landed, at: landed,
+                                                port: flight.destination, run: run.index, waiting: false)
                 state.orders.stop(at: state.currentTime, "\(label) \(issue.message) Cargo kept aboard.",
                                   money: .arrival(receipt), reason: .saleRefused(issue.reason),
                                   flight: .landed(flight.id), realizedNet: receipt.realizedNet)
@@ -271,8 +306,11 @@ extension CoreLoopCommandHandler {
         let cleared = state.player.boardedShip?.lots.isEmpty == true
         guard cleared, Int128(actual.realizedNet) >= Int128(terms.minimumNet) + Int128(service) else {
             let net = Int(clamping: Int128(actual.realizedNet) - Int128(service))
+            let why: OrderReason = cleared ? .settledBelowFloor(net: net, floor: terms.minimumNet) : .holdNotCleared
+            state.orders.standing?.noteMiss(why, since: landed, at: landed,
+                                            port: flight.destination, run: run.index, waiting: false)
             state.orders.stop(at: state.currentTime, "\(label) Settlement below the authorized floor. Review your hold.",
-                              money: money, reason: cleared ? .settledBelowFloor(net: net, floor: terms.minimumNet) : .holdNotCleared,
+                              money: money, reason: why,
                               flight: .landed(flight.id), realizedNet: actual.realizedNet)
             return
         }
@@ -287,6 +325,7 @@ extension CoreLoopCommandHandler {
             if funded {
                 let receipt = state.orders.latest
                 state.orders.standing?.end = receipt
+                state.orders.standing?.noteEnd()
             }
             state.orders.finish()
         } else {
@@ -302,6 +341,7 @@ public extension GameTransferPlanner {
         if let goal = line.stopAtCash, state.player.credits >= goal {
             throw CommandRejection(.invalidQuantity, "Already at the cash target. Clear it to keep trading.")
         }
+        try line.checkCircuitStart(at: state.player.currentStation)
         let choice = try standingChoice(line, from: state, catalog: catalog)
         var preview = try standingPreview(line, first: choice.quote, from: state, catalog: catalog)
         preview.weighing = choice.weighing
@@ -310,9 +350,10 @@ public extension GameTransferPlanner {
 
     private func standingPreview(_ line: StandingOrders, first: StandingQuote, from state: GameState,
                                  catalog: GameCatalog) throws -> StandingPreview {
-        // A fixed line flies back after its first landing. One flight, or
+        // A fixed line flies on after its first landing: back for a
+        // two-port line, to the next stop for a circuit. One flight, or
         // open routing, ends or chooses its next port there instead.
-        let returns = line.otherPort != nil && line.trips > 1
+        let returns = line.routePorts != nil && line.trips > 1
         let ends: StandingNext = line.trips > 1 ? .openRouting : .singleFlight
         guard returns || line.stopAtCash != nil else { return StandingPreview(first: first, next: ends) }
         let arrival: GameState
@@ -342,7 +383,7 @@ public extension GameTransferPlanner {
         }
         guard returns else { return StandingPreview(first: first, next: ends) }
         do {
-            let search = try standingDepartures(line, from: arrival, catalog: catalog)
+            let search = try standingReturnSearch(line, at: arrival, from: state, catalog: catalog)
             if let shortfall = search.shortfall { return StandingPreview(first: first, next: .noReturn(shortfall)) }
             return StandingPreview(first: first, next: .returning(try search.best()))
         } catch {

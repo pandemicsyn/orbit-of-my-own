@@ -180,9 +180,12 @@ func aWeighedLineFliesTheDepartureWithTheBetterNextLeg(_ index: Int) throws {
     var short = terms
     short.trips = 2
     let comparison = try planner.standingLookahead(short, from: game.state, catalog: game.catalog, candidates: 4)
-    let rank = two.weighing?.flown?.first.rank
+    let twoFlown = try #require(two.weighing?.flown)
     #expect(two.weighing?.flightsLeft == 2)
-    #expect(digest(two.weighing?.flown) == digest(comparison.candidates.first { $0.first.rank == rank }))
+    if case .fallback(let reason)? = two.weighing?.decision { Issue.record("Two flights should be weighed: \(reason)") }
+    #expect(digest(twoFlown) == digest(comparison.candidates.first { $0.first.rank == twoFlown.first.rank }))
+    // With a second flight left, no departure ends at the trip limit.
+    #expect(comparison.candidates.allSatisfy { if case .tripLimit = $0.then { return false } else { return true } })
     // A pick whose landing reaches the cash target ends the line there.
     let pick = try #require(comparison.linePick)
     var funded = terms
@@ -215,9 +218,12 @@ func aWeighedLineFliesTheDepartureWithTheBetterNextLeg(_ index: Int) throws {
         StandingWeighing.weigh(mine, against: others, priority: terms.priority, ledger: game.state.ledger,
                                now: now, until: until, flightsLeft: terms.trips)
     }
+    // A stranded ending counts leg one, plus the wait when nothing is eligible.
     func ending(_ item: StandingLookahead.Candidate, _ then: StandingLookahead.Continuation) -> StandingLookahead.Candidate {
-        .init(first: item.first, then: then, searched: item.searched, passengersPublished: item.passengersPublished,
-              totalNet: item.totalNet, totalSeconds: item.totalSeconds)
+        var seconds = item.first.elapsedSeconds
+        if case .missing(_, let days) = then { seconds += Int64(days) * CoreLoopCommandHandler.gameDaySeconds }
+        return .init(first: item.first, then: then, searched: item.searched, passengersPublished: item.passengersPublished,
+                     totalNet: item.first.projectedNet, totalSeconds: seconds)
     }
     let real = weigh(mine, others)
     guard case .changed(let rank) = real.decision, let winner = real.flown else {
@@ -231,17 +237,54 @@ func aWeighedLineFliesTheDepartureWithTheBetterNextLeg(_ index: Int) throws {
         #expect(held.decision == .fallback(.noComparableAlternative))
         #expect(held.flown?.first.rank == 1 && held.alternative?.first.rank == others.first?.first.rank)
     }
-    // A stranded pick can still lose to a departure that keeps working.
+    // A stranded pick can still lose to a departure that keeps working:
+    // every rival is weighed against it.
     let stuck = weigh(ending(mine, .stops("Settlement below the authorized floor.")), others)
     #expect(stuck.decision == .changed(rank: rank))
-    // So can one stranded pick to another.
-    #expect(weigh(ending(mine, .stops("x")), stranded).decision == .changed(rank: rank))
+    // So is every stranded one, when the pick strands too.
+    let both = weigh(ending(mine, .stops("x")), stranded)
+    #expect(both.decision != .fallback(.noComparableAlternative))
+    // The rate decides .daily where the net decides .perTrip: a rival a
+    // credit short over half the time.
+    let rival = try #require(others.first)
+    let quick = StandingLookahead.Candidate(first: rival.first, then: .tripLimit, searched: false, passengersPublished: true,
+                                            totalNet: mine.totalNet - 1, totalSeconds: max(1, mine.totalSeconds / 2))
+    let mineEnded = StandingLookahead.Candidate(first: mine.first, then: .tripLimit, searched: false, passengersPublished: true,
+                                                totalNet: mine.totalNet, totalSeconds: mine.totalSeconds)
+    func weigh(_ priority: TradePriority) -> NextLegDecision {
+        StandingWeighing.weigh(mineEnded, against: [quick], priority: priority, ledger: game.state.ledger,
+                               now: now, until: until, flightsLeft: terms.trips).decision
+    }
+    #expect(weigh(.daily) == .changed(rank: rival.first.rank))
+    #expect(weigh(.perTrip) == .kept)
+    // A rival with the same two-leg net and rate never moves the line.
+    let twin = StandingLookahead.Candidate(first: rival.first, then: .tripLimit, searched: false, passengersPublished: true,
+                                           totalNet: mine.totalNet, totalSeconds: mine.totalSeconds)
+    for priority in [TradePriority.perTrip, .daily, .balanced] {
+        #expect(StandingWeighing.weigh(mineEnded, against: [twin], priority: priority, ledger: game.state.ledger,
+                                       now: now, until: until, flightsLeft: terms.trips).decision == .kept)
+    }
     // An alternative landing after the authorization is never chosen.
     let landing = now.elapsedSeconds + winner.first.elapsedSeconds
     let late = weigh(mine, others, until: GameTime(elapsedSeconds: landing - 1))
     #expect(late.flown.map { now.elapsedSeconds + $0.first.elapsedSeconds < landing || $0.first.rank == 1 } == true)
     #expect(late.decision != .changed(rank: rank))
-    #expect(weigh(mine, others, until: GameTime(elapsedSeconds: landing)).decision == .changed(rank: rank))
+    // Nor is a second leg landing after it: that departure ends the line
+    // at its first port and counts only its first leg.
+    guard case .next(let after) = winner.then else {
+        Issue.record("The winner should fly on: \(winner.then)")
+        return
+    }
+    let whole = landing + after.elapsedSeconds
+    #expect(weigh(mine, others, until: GameTime(elapsedSeconds: whole)).decision == .changed(rank: rank))
+    let cut = weigh(mine, others, until: GameTime(elapsedSeconds: whole - 1))
+    for item in [cut.flown, cut.alternative].compactMap({ $0 }) {
+        if case .next(let leg) = item.then {
+            #expect(now.elapsedSeconds + item.first.elapsedSeconds + leg.elapsedSeconds < whole)
+        } else if item.first.rank == rank {
+            #expect(item.totalNet == item.first.projectedNet && item.totalSeconds == item.first.elapsedSeconds)
+        }
+    }
     // With nothing to compare against, the pick stands.
     #expect(weigh(mine, []).decision == .fallback(.noComparableAlternative))
 }
@@ -339,7 +382,10 @@ func aWeighedLineFliesTheDepartureWithTheBetterNextLeg(_ index: Int) throws {
     let choice = try planner.standingChoice(terms, from: game.state, catalog: game.catalog)
     _ = try planner.standingPreview(terms, from: game.state, catalog: game.catalog)
     #expect(game.state == before)
+    // Asked again, or by a planner that has never searched, the same answer.
     #expect(digest(try planner.standingChoice(terms, from: game.state, catalog: game.catalog)) == digest(choice))
+    let fresh = GameTransferPlanner(transferQuoting: DeterministicTransferCalculator())
+    #expect(digest(try fresh.standingChoice(terms, from: before, catalog: game.catalog)) == digest(choice))
     // The flown leg's raw landing posts a board drawn from the world seed.
     // Find a seed whose landing really posts different work; the choice
     // and its explanation must not move.
