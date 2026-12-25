@@ -101,14 +101,24 @@ A chip line with no wafers must wait for a delivery. Background carriers eventua
 
 ## Standing orders
 
-Unload cargo you want to handle personally, then open **Orders → Standing**. Select both ends of a regular line or allow a new destination after each landing. The fixed line shows a possible return at today's public terms. Approval of the line authorizes a fresh search at every stop. It reserves neither the buyer nor the price in advance.
+Empty your hold, finish any signed deliveries and open **Orders → Standing**. Give the captain a route, a list of allowed jobs and limits for the ship you’re flying. Other ships stay where you left them.
 
-- Choose freight contracts, public cabins, the open market or all three. Only eligible public work qualifies. Private jobs, named story decisions, event responses, construction commitments, Belt shifts, sponsor flights, fitting and buying ships remain manual.
-- Rank by a mix of profit and time, profit per game day or net per flight. Only immediate departures compete. A regular line must fly to the other endpoint each time. It never flies empty just to return home.
+**Choose the route.** Open routing compares destinations at every dock. A two-port line alternates between its endpoints. A circuit visits three to six distinct ports in the order you choose, then heads back to the first port. The captain checks each stop for fresh work and never skips a leg. Future buyers, seats and prices can change before the ship gets there.
+
+For example, set Ceres → Vesta → Mars and choose five flights. The first three landings take you once around the circuit. Flight four lands at Vesta and flight five at Mars. If the run ends there, you stay on Mars. Reviewing the circuit from Mars puts Ceres next, then Vesta. To finish at Ceres after two laps, choose six flights.
+
+- Choose freight contracts, public cabins, the open market or all three. Private jobs, named story decisions, event responses, construction commitments, Belt shifts, sponsor flights, fitting and buying ships remain manual.
+- With all public work allowed, you can also let a freight job and public passengers share a flight. Both bookings must go to the same port. The combined load must fit the ship, including baggage, and meet both deadlines. The freight payment and fare count separately. You pay for one trip and use one landing.
+- Rank by a mix of profit and time, profit per game day or net per flight. Only immediate departures compete.
 - Limit each departure’s total cash outlay, protect a cash balance and set minimum fuel on arrival. Optional service below 90% counts against both the cap and the profit floor. A failed departure spends nothing. The selected wait checks terms again every six game days and once at the exact deadline. Set it to zero to stop immediately.
 - A contract or passenger settles under the signed terms. For market cargo the ship checks a sale of the entire hold at landing. A shock that breaks the profit floor leaves the cargo aboard. Cancel in flight to finish only that flight and its signed obligations.
 - Approve 1–365 landings within 50 game years. At ×1, **Normal** advances one game day per second, **Overnight** one per minute and **Long run** one every five minutes. The chosen base pace continues while away. Higher speed multipliers apply while playing. At completion the clock pauses. An interruption returns the captain to real-time dock speed. No other ship moves.
-- The live summary counts landings, cash change, service and net even after the oldest entries rotate out. The next visit can reuse the terms for review. Only a new signature restarts an ended run.
+
+**Save a strategy.** Each captain can keep up to eight named sets of instructions. These include the route, work, ranking, pace, permissions, limits and any cash target. A strategy carries the amount you saved even if a ship price or savings goal changes later. Loading puts the instructions into a draft and checks the current ship, berth, cash and prices. Editing, replacing or deleting a strategy leaves any approved run alone.
+
+**Read the log.** Cash change tells you what happened to your wallet. Net counts the fuel you used, including fuel already in the tank, and deducts service once. Loading cargo can take cash out of your wallet before the corresponding sale arrives. Check the work flown and the last missed load if a run comes up short. The summary survives even after individual flights leave the log.
+
+**Existing saves.** Orders from beta 24 keep their instructions. If a line is partway through, the new breakdown starts with the next recorded landing. Earlier flights still count toward the total. Finish or cancel an active circuit before opening the career in beta 24. That version can’t follow a circuit and will refuse the save.
 
 **Beta 18 sample.** Six captain backgrounds with seed 31 used a 50-flight maximum, 20 cr minimum net, 6,000 cr spending limit, 200 cr cash reserve, two units of fuel in reserve, 30 days of waiting and optional service. Over 14 real days at Long run, five captains using mixed work and balanced ranking completed 50 flights. The sixth was still trading after 40. Market-only runs across the three rankings reached a median of five flights. A restrictive mandate can leave a ship waiting for instructions.
 
