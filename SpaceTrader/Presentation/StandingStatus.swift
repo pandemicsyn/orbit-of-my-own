@@ -17,7 +17,8 @@ struct StandingStatus: View {
         let summary = debrief.report
         let line = summary.terms
         VStack(alignment: .leading, spacing: 12) {
-            StandingRouteStrip(line: line, catalog: catalog, at: position, next: upcoming)
+            StandingRouteStrip(line: line, catalog: catalog, at: position, next: upcoming,
+                               here: flying ? "departed" : "ship here", coming: flying ? "flying to" : "next stop")
             HStack(alignment: .firstTextBaseline) {
                 InstrumentLabel("Flights landed", tone: PortPalette.secondaryInk)
                 Spacer(minLength: 4)
@@ -28,8 +29,11 @@ struct StandingStatus: View {
             .accessibilityIdentifier("standing.status.landed")
             ResourceGauge(value: summary.arrived, capacity: line.trips, color: PortPalette.good)
             now
-            // The engine's breakdown below explains the two when it is kept.
-            StandingProfitCash(report: summary, running: true, explains: !OrderFigures.standingUsesTotals(figures))
+            // When the engine's totals cover the same period, the tiles
+            // carry their net and cash and the breakdown below explains them.
+            let shared = debrief.sharesPeriod(figures)
+            let breakdown = OrderFigures.standingUsesTotals(figures) && (figures?.totals.moved ?? false)
+            StandingProfitCash(report: summary, running: true, explains: !breakdown, totalsIDs: shared && breakdown)
             if summary.arrived > 0 || debrief.activity?.lastLanding != nil {
                 StandingWorkTally(tally: debrief.tally)
                 if let landing = debrief.activity?.lastLanding {
@@ -41,16 +45,28 @@ struct StandingStatus: View {
             } else if let gap = debrief.missGap, debrief.waitingMiss == nil {
                 StandingMissUnknown(gap: gap)
             }
-            if OrderFigures.standingUsesTotals(figures), let figures {
+            if breakdown, let figures {
                 // Service is a line of its own and already out of net.
-                OrderTotalsPanel(figures: figures, running: true)
-            } else if summary.serviceCost > 0 {
+                OrderTotalsPanel(figures: figures, running: true, wholeShown: shared)
+            } else if !OrderFigures.standingUsesTotals(figures), summary.serviceCost > 0 {
                 // Approved before the engine kept totals: the line's own
                 // summary, which has always counted service once.
                 AccountLine("Service paid", summary.serviceCost.credits)
             }
             VStack(alignment: .leading, spacing: 5) {
+                InstrumentLabel("Approved limits", tone: PortPalette.instrumentBlue)
                 AccountLine("Work", line.work.title + " · " + line.priority.label)
+                if line.work == .mixed {
+                    AccountLine("Freight + pax together", line.combinesLoads ? "Allowed · same port" : "Off")
+                        .accessibilityIdentifier("standing.status.terms.pairs")
+                }
+                AccountLine("Spend up to", "\(line.maximumSpend.credits) per flight")
+                    .accessibilityIdentifier("standing.status.terms.spend")
+                AccountLine("Keep cash", line.cashReserve.credits)
+                    .accessibilityIdentifier("standing.status.terms.cash")
+                AccountLine("Keep fuel", "\(line.fuelReserve) on arrival")
+                AccountLine("Minimum net", "\(line.minimumNet.credits) per flight")
+                AccountLine("Service", line.service ? "Below \(ShipWear.reserve)% · within the cap" : "Off")
                 AccountLine("Base pace", line.pace.detail)
                 if let cash = line.stopAtCash { AccountLine("Pause at", cash.credits) }
                 AccountLine("Stop after", "\(OrderTotalsText.count(line.waitDays, "day")) without work")
@@ -61,6 +77,8 @@ struct StandingStatus: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("standing.status")
     }
+
+    private var flying: Bool { if case .flying = debrief.phase { true } else { false } }
 
     /// The port the ship is at, or left, on its route.
     private var position: StationID? {
@@ -152,6 +170,12 @@ struct StandingDebriefPanel: View {
     /// The engine's breakdown follows on the desk and explains profit
     /// against cash, so the debrief does not say it twice.
     var explained = false
+    /// The tiles carry the totals' net and cash ids: the breakdown below
+    /// lists only the parts of the same period.
+    var totalsIDs = false
+    /// The desk's headline already names the outcome; after the log
+    /// rotated, only the debrief does.
+    var showsOutcome = true
 
     var body: some View {
         let report = debrief.report
@@ -165,8 +189,8 @@ struct StandingDebriefPanel: View {
                         Text(state.player.ownedShips[report.ship]?.displayName ?? "Ship").font(.title3.bold())
                     }
                     .accessibilityElement(children: .combine)
-                    if case .ended(let end) = debrief.phase {
-                        Label(StandingEnding.title(end, port: endPort, catalog: catalog), systemImage: symbol(end))
+                    if showsOutcome, case .ended(let end) = debrief.phase {
+                        Label(StandingEnding.title(end, port: debrief.endPort, catalog: catalog), systemImage: StandingEnding.symbol(end))
                             .font(.callout.bold()).foregroundStyle(StandingEnding.tone(end))
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("standing.debrief.outcome")
@@ -174,7 +198,7 @@ struct StandingDebriefPanel: View {
                 }
                 Spacer(minLength: 0)
             }
-            StandingRouteStrip(line: line, catalog: catalog, at: endPort, next: nil, here: "ended here")
+            StandingRouteStrip(line: line, catalog: catalog, at: debrief.endPort, next: nil, here: "ended here")
             let end: OrderEntry? = if case .ended(let entry) = debrief.phase { entry } else { nil }
             if let end {
                 let spent = end.date.elapsedSeconds - report.started.elapsedSeconds
@@ -190,7 +214,9 @@ struct StandingDebriefPanel: View {
             if let miss = debrief.pastMiss, miss.outcome == .ended, !cancelled {
                 StandingMissCard(title: "Why it ended", brief: StandingMissBrief(miss, line: line, end: end, catalog: catalog))
             }
-            StandingProfitCash(report: report, running: false, explains: !explained)
+            if !debrief.idle {
+                StandingProfitCash(report: report, running: false, explains: !explained, totalsIDs: totalsIDs)
+            }
             if report.arrived > 0 || debrief.activity?.lastLanding != nil {
                 StandingWorkTally(tally: debrief.tally)
                 if let landing = debrief.activity?.lastLanding {
@@ -210,21 +236,6 @@ struct StandingDebriefPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("standing.debrief")
     }
-
-    /// Where the line finished: the last landing, or the miss it ended on.
-    private var endPort: StationID? {
-        if let miss = debrief.activity?.lastMiss, miss.outcome == .ended { return miss.port }
-        return debrief.activity?.lastLanding?.port
-    }
-
-    private func symbol(_ end: OrderEntry) -> String {
-        switch (end.kind, end.reason) {
-        case (.stopped, _): "exclamationmark.triangle.fill"
-        case (_, .cancelled?), (.cancelled, _): "xmark.circle"
-        case (_, .cashTarget?): "banknote.fill"
-        default: "flag.checkered"
-        }
-    }
 }
 
 // MARK: Parts
@@ -236,8 +247,11 @@ struct StandingRouteStrip: View {
     let catalog: GameCatalog
     let at: StationID?
     let next: StationID?
-    /// What the lit port means: where the ship is, or where the line ended.
+    /// What the lit port means: where the ship is, the port it left, or
+    /// where the line ended.
     var here = "ship here"
+    /// What the marked port means: the next stop, or the one it flies to.
+    var coming = "next stop"
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
@@ -267,7 +281,7 @@ struct StandingRouteStrip: View {
     private var spoken: String {
         var text = line.spokenRoute(in: catalog)
         if let at { text += ". \(here.prefix(1).uppercased() + here.dropFirst()): \(catalog.portName(at))" }
-        if let next { text += ". Next \(catalog.portName(next))" }
+        if let next { text += ". \(coming.prefix(1).uppercased() + coming.dropFirst()): \(catalog.portName(next))" }
         return text
     }
 
@@ -280,12 +294,12 @@ struct StandingRouteStrip: View {
                 }
                 // The closing stop of a circuit is home again: lit only once.
                 let here = port == at && !(line.circuitStops != nil && index == stops.count - 1)
-                let coming = port == next && !here && !(line.circuitStops != nil && index == 0 && next == stops.last)
+                let marked = port == next && !here && !(line.circuitStops != nil && index == 0 && next == stops.last)
                 VStack(spacing: 3) {
                     WorldBadge(port: port, catalog: catalog, size: names ? 30 : 26)
                         .padding(3)
                         .overlay {
-                            Circle().stroke(here ? PortPalette.keyLight : coming ? PortPalette.instrumentBlue : .clear,
+                            Circle().stroke(here ? PortPalette.keyLight : marked ? PortPalette.instrumentBlue : .clear,
                                             lineWidth: contrast == .increased ? 2.5 : 1.6)
                         }
                     if names {
@@ -293,7 +307,7 @@ struct StandingRouteStrip: View {
                             .foregroundStyle(here ? PortPalette.keyLight : PortPalette.ink).lineLimit(1).fixedSize()
                     }
                 }
-                .help(catalog.portName(port) + (here ? " · " + self.here : coming ? " · next stop" : ""))
+                .help(catalog.portName(port) + (here ? " · " + self.here : marked ? " · " + coming : ""))
             }
         }
     }
@@ -341,6 +355,9 @@ struct StandingProfitCash: View {
     let running: Bool
     /// Say why profit and cash differ; off when the breakdown follows.
     var explains = true
+    /// These are also the engine's totals for the same period: the values
+    /// carry its ids, and the breakdown omits them.
+    var totalsIDs = false
 
     var body: some View {
         if report.arrived == 0 && report.net == 0 && report.cashChange == 0 {
@@ -359,22 +376,26 @@ struct StandingProfitCash: View {
 
     @ViewBuilder private var tiles: some View {
         tile(report.serviceCost > 0 ? "Earned · after service" : "Earned profit", report.net, id: "standing.money.net",
+             value: totalsIDs && report.arrived > 0 ? "orders.totals.net" : "standing.money.net.value",
              help: "Profit on cargo sold or delivered and fares paid, less the goods’ cost, fuel burned, fees and service.")
         tile("Cash change", report.cashChange, id: "standing.money.cash",
+             value: totalsIDs ? "orders.totals.cash" : "standing.money.cash.value",
              help: "Money in and out while the line ran: payments, sales, purchases, fuel, fees and service.")
     }
 
-    private func tile(_ label: String, _ value: Int, id: String, help: String) -> some View {
+    private func tile(_ label: String, _ value: Int, id: String, value valueID: String, help: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            InstrumentLabel(label)
+            InstrumentLabel(label).accessibilityHidden(true)
             Text(value.netText).font(.system(size: 22, weight: .heavy, design: .monospaced))
                 .foregroundStyle(value.netColor).lineLimit(1).minimumScaleFactor(0.7)
+                .accessibilityLabel("\(label), \(value.netText)")
+                .accessibilityIdentifier(valueID)
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PortPalette.instrument, in: ClippedPlate(cut: 6))
         .overlay { ClippedPlate(cut: 6).stroke(PortPalette.seam) }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(id)
         .consoleHelp(help)
     }
@@ -397,18 +418,18 @@ struct StandingWorkTally: View {
             InstrumentLabel("Work flown · \(OrderTotalsText.count(tally.total, "landing"))"
                             + (tally.unknown > 0 && known > 0 ? " · \(known) by load" : ""), tone: PortPalette.instrumentBlue)
             // With no landing split by load, no chip claims a zero.
-            if known > 0 || tally.unknown == 0 {
+            if known > 0 {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 124), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
-                    ForEach(StandingActivity.Load.allCases, id: \.self) { load in
+                    // Only the loads flown: a kind never carried adds no chip.
+                    ForEach(StandingActivity.Load.allCases.filter { tally[$0] > 0 }, id: \.self) { load in
                         chip(load, count: tally[load])
                     }
                 }
             }
             if tally.unknown > 0 {
-                Text(tally.unknown == tally.total
-                     ? "\(tally.unknown == 1 ? "This landing" : "These landings") flew before this record kept loads, so what \(tally.unknown == 1 ? "it" : "they") carried is not split out."
-                     : "\(OrderTotalsText.count(tally.unknown, "earlier landing")) flew before this record kept loads, so \(tally.unknown == 1 ? "it is" : "they are") counted in the total only.")
+                Text("\(OrderTotalsText.count(tally.unknown, "earlier landing")) · load details unavailable")
                     .orderHint().accessibilityIdentifier("standing.work.unknown")
+                    .consoleHelp("These landings flew before this record kept what each carried. They count in the total.")
             }
         }
         .accessibilityElement(children: .contain)
