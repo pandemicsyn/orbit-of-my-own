@@ -335,6 +335,10 @@ struct CombinedStandingLoadsTests {
         capped.maximumSpend = cheapest - 1
         let short = try planner.standingDepartures(capped, from: game.state, catalog: game.catalog)
         #expect(!short.departures.contains { $0.forecast.manifest.isCombined })
+        #expect(short.departures.allSatisfy { (short.spend($0) ?? .max) <= capped.maximumSpend })
+        #expect(short.decision.rejected.filter { $0.plan.forecast.manifest.isCombined }.allSatisfy {
+            if case .overBudget = $0.reason { true } else { $0.reason.funded }
+        })
         let single = try #require(short.departures.first)
         let singleCost = try #require(short.spend(single))
         let shortBest = try short.best()
@@ -348,6 +352,7 @@ struct CombinedStandingLoadsTests {
         reserved.cashReserve = game.state.player.credits - (cheapest - 1)
         let held = try planner.standingDepartures(reserved, from: game.state, catalog: game.catalog)
         #expect(held.budget == cheapest - 1 && !held.departures.contains { $0.forecast.manifest.isCombined })
+        #expect(held.departures.allSatisfy { (held.spend($0) ?? .max) <= held.budget })
         let fallback = try #require(held.departures.first)
         let fallbackCost = try #require(held.spend(fallback))
         let heldBest = try held.best()
@@ -430,6 +435,9 @@ struct CombinedStandingLoadsTests {
         try manta.send(.schedule(.standing(mixedLine(manta)), ship: manta.ship))
         let flight = try #require(manta.state.activeJourney)
         #expect(flight.manifest == winner.forecast.manifest && flight.manifest.sealedUnits == cabin.baggage)
+        let goods = try #require(manta.catalog.commodities[offer.commodity]?.displayName)
+        #expect(manta.state.orders.latest?.message.hasPrefix(
+            "Run 1/1 · \(offer.quantity) × \(goods) and \(cabin.seats) passengers to ") == true)
         #expect(before.player.credits - manta.state.player.credits == (try search.best().spent))
         try fly(&manta)
         let receipt = try #require(manta.state.ledger.latest)
@@ -530,20 +538,55 @@ struct CombinedStandingLoadsTests {
         let pair = try #require(open.departures.first)
         let job = try #require(pair.offer)
         let landing = GameTime(elapsedSeconds: pair.forecast.quote.arrivalElapsedSeconds)
-        // The same posting, due one day after it was posted.
-        var lane = try object(job.originalLane)
-        for key in ["days", "earlyDays", "priorityDays"] { lane[key] = 1 }
-        let tight = try #require(FreightOffer(lane: try decoded(FreightLane.self, lane), time: job.postedAt))
-        #expect(tight.id == job.id && tight.hasConsistentTerms && tight.dueAt < landing && tight.isOpen(at: game.now))
-        let board = game.state.board.offers
-        game.state.board.offers = board.map { $0.id == job.id ? tight : $0 }
-        let late = try planner.standingDepartures(terms, from: game.state, catalog: game.catalog)
-        #expect(!every(late).contains { $0.offer?.id == job.id })
-        // Every pair still generated meets both its deadlines.
-        for plan in every(late) where plan.forecast.manifest.isCombined {
-            let arrival = GameTime(elapsedSeconds: plan.forecast.quote.arrivalElapsedSeconds)
-            #expect(arrival <= (plan.offer?.dueAt ?? .zero) && arrival <= (plan.cabin?.dueAt ?? .zero))
+        let day = CoreLoopCommandHandler.gameDaySeconds
+        // The same lane re-filed with a shorter deadline and posted on the
+        // same day, so the board, the catalog and the posting all agree.
+        func repost(_ days: Int) throws -> (offer: FreightOffer, catalog: GameCatalog) {
+            var lane = try object(job.originalLane)
+            lane["days"] = days
+            for key in ["earlyDays", "priorityDays"] { lane[key] = min(days, lane[key] as? Int ?? days) }
+            let filed = try decoded(FreightLane.self, lane)
+            var catalog = game.catalog
+            let index = try #require(catalog.freightLanes.firstIndex { $0.id == job.lane.id })
+            catalog.freightLanes[index] = filed
+            let offer = try #require(FreightOffer(lane: filed, time: job.postedAt, premiums: job.premiums, demand: job.demand))
+            #expect(offer.id == job.id && offer.hasConsistentTerms && offer.hasCurrentTerms(in: catalog))
+            #expect(offer.isOpen(at: game.now) && offer.dueAt.elapsedSeconds == job.postedAt.elapsedSeconds + Int64(days) * day)
+            return (offer, catalog)
         }
+        func search(with posting: (offer: FreightOffer, catalog: GameCatalog)) throws -> StandingSearch {
+            var state = game.state
+            state.board.offers = state.board.offers.map { $0.id == job.id ? posting.offer : $0 }
+            return try planner.standingDepartures(terms, from: state, catalog: posting.catalog)
+        }
+        func arrival(_ plan: LoadPlan) -> Int64 { plan.forecast.quote.arrivalElapsedSeconds }
+
+        // Re-filed on its original deadline, the posting pairs as before.
+        let refiled = try search(with: repost(job.originalLane.days))
+        #expect(refiled.departures.first.map { same($0, pair) } == true)
+
+        // Due between the pair's fastest and slowest landings: the posting
+        // stays on the board, and only the burns that land in time pair.
+        let paired = every(open).filter { $0.forecast.manifest.isCombined && $0.offer?.id == job.id }
+        let slowest = try #require(paired.map(arrival).max())
+        let fastest = try #require(paired.map(arrival).min())
+        let midway = try repost(Int((slowest - 1 - job.postedAt.elapsedSeconds) / day))
+        let due = midway.offer.dueAt.elapsedSeconds
+        #expect(fastest <= due && due < slowest)
+        let some = try search(with: midway)
+        let survivors = every(some).filter { $0.forecast.manifest.isCombined && $0.offer?.id == job.id }
+        #expect(!survivors.isEmpty && survivors.count < paired.count)
+        #expect(survivors.allSatisfy { arrival($0) <= due && arrival($0) <= ($0.cabin?.dueAt.elapsedSeconds ?? 0) })
+        #expect(!every(some).contains { $0.offer?.id == job.id && arrival($0) > due })
+
+        // Due a day after posting, before any landing: nothing takes it.
+        let tight = try repost(1)
+        #expect(tight.offer.dueAt < landing)
+        let late = try search(with: tight)
+        #expect(!every(late).contains { $0.offer?.id == job.id })
+        game.catalog = tight.catalog
+        game.state.board.offers = game.state.board.offers.map { $0.id == job.id ? tight.offer : $0 }
+
         // Approved while paused, the line re-searches at departure.
         try game.send(.setPaused(true))
         try game.send(.schedule(.standing(terms), ship: game.ship))

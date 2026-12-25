@@ -141,8 +141,10 @@ public struct LoadCriteria: Equatable, Sendable {
     public var serviceCost: Int
     /// Only buy-and-sell loads.
     public var spotOnly: Bool
-    /// With `work` of `.mixed`, also accept one ordinary job and public
-    /// parties on the same departure: see `StandingOrders.combinesLoads`.
+    /// With `work` of `.mixed`, also accept one job and public parties on
+    /// the same departure: see `StandingOrders.combinesLoads`. Without a
+    /// catalog this cannot tell a construction delivery; pair it with a
+    /// scope whose jobs are `.ordinary`, as `standing` does.
     public var combinesLoads: Bool
 
     public init(immediate: Bool = false, fullySold: Bool = false, work: StandingOrders.Work? = nil,
