@@ -130,9 +130,12 @@ struct StationView: View {
         }
         .overlay(alignment: layout.canExpand ? .topLeading : .top) {
             if feedback == nil, store.showsReturnNotice {
-                // A report on return needs room for its figures and keys.
-                ReturnNotices(store: store, condensed: layout.folded)
-                    .frame(maxWidth: store.standingWake != nil ? 580 : layout.canExpand ? 320 : 660)
+                // One plate at a time over the picture. A report needs room
+                // for its figures and keys, never more than the berth leaves
+                // beside the radio, and folds to one row on a short berth.
+                let room = layout.berthWidth - layout.radioWidth - clearance - 16
+                ReturnNotices(store: store, condensed: layout.folded || layout.pictureHeight < 150 || room < 470, single: true)
+                    .frame(maxWidth: max(0, min(store.standingWake != nil ? 580 : layout.canExpand ? 320 : 660, room)))
                     .padding(.horizontal, 8)
                     .padding(.trailing, layout.radioWidth + clearance)
                     .padding(.top, layout.expanded ? 52 : layout.folded ? 0 : 8)

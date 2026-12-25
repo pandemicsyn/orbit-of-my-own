@@ -96,7 +96,10 @@ struct MenuBarStanding: Equatable {
             let terms = summary.terms
             switch stance {
             case .flying(_, let to, let arrives)?:
-                let then = landed + 1 < trips ? terms.nextPort(from: to).map { " · then \(catalog.portName($0))" } ?? "" : ""
+                // A savings stop may end the line at any landing: name no
+                // later port it may never fly to.
+                let then = landed + 1 < trips && terms.stopAtCash == nil
+                    ? terms.nextPort(from: to).map { " · then \(catalog.portName($0))" } ?? "" : ""
                 status = "→ \(catalog.portName(to)) · ETA \(GameTimeText.stamp(arrives))" + then
                 tone = .running
             case .waiting(let port, _, let next, let reason)?:

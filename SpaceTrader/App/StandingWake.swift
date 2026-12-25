@@ -125,23 +125,27 @@ struct StandingWake: Equatable, Identifiable {
     private(set) var summary: StandingReport
     private(set) var account: OrderAccount?
 
-    /// The report for one reconciled absence, continuing `pending` when it
-    /// is the same line and nothing changed it since. Nil, or `pending`
-    /// unchanged, when no standing line ran into this absence or it did
-    /// nothing the captain hasn't seen.
+    /// The report for one reconciled absence, continuing `pending` when
+    /// nothing in play touched its line since. When the line did nothing
+    /// new, `pending` carried on with the time away, or nil once it is past.
     static func after(_ saved: GameState, to state: GameState, totals: OrderTotals?, seconds: Int64, capped: Bool,
                       continuing pending: StandingWake?) -> StandingWake? {
-        guard seconds > 0, let run = saved.orders.active, let terms = run.standing,
+        guard seconds > 0 else { return pending }
+        // A pending report carries on only while nothing in play touched its
+        // line since that return. A look for a load while the menu bar is
+        // open only refreshes the line's record; a departure, landing, wait,
+        // ending or new orders move the counts or the account. Otherwise it
+        // is past, and this return's own note stands alone.
+        let untouched = pending.map { report in
+            saved.orders.standing.map {
+                $0.ship == report.ship && $0.started == report.started && Self.sameCounts(report.summary, $0)
+            } == true && report.account == saved.orders.account
+        } ?? false
+        let carried = untouched ? pending.map { $0.extended(seconds, capped) } : nil
+        guard let run = saved.orders.active, let terms = run.standing,
               let before = saved.orders.standing, before.end == nil, before.terms == terms, before.ship == run.ship,
               let after = state.orders.standing, after.started == before.started, after.ship == before.ship,
-              after.terms == before.terms else { return pending }
-        // A look for a load while the menu bar is open only refreshes the
-        // line's record; a departure, landing, wait or ending in play moves
-        // its counts and the account, and starts a fresh report.
-        let continues = pending.map {
-            $0.ship == after.ship && $0.started == after.started && $0.account == saved.orders.account
-                && Self.sameCounts($0.summary, before)
-        } ?? false
+              after.terms == before.terms else { return carried }
         // The account's change counts these orders only while it is theirs:
         // open on this run, or closed on the entry that ended it.
         let accountIsLine = state.orders.account.map { account in
@@ -150,13 +154,13 @@ struct StandingWake: Equatable, Identifiable {
                 : account.closed == after.end?.id)
         } ?? false
         let figures = accountIsLine ? totals.map(Figures.init) ?? Figures() : Figures(from: before, to: after)
-        guard !figures.isZero || after != before else { return continues ? pending.map { $0.extended(seconds, capped) } : pending }
+        guard !figures.isZero || after != before else { return carried }
 
         let kinds = Self.kinds(from: before, to: after)
         let latest = state.orders.entries.first { $0.kind != .price }?.id
         let stance = Self.stance(of: after, in: state)
         let missed = Self.missed(from: before, to: after)
-        guard continues, var report = pending else {
+        guard untouched, var report = pending else {
             return StandingWake(ship: after.ship, terms: terms, started: after.started, awayFrom: saved.currentTime,
                                 seconds: seconds, capped: capped, figures: figures, kinds: kinds, arrived: after.arrived,
                                 stance: stance, missed: missed, entry: latest, summary: after, account: state.orders.account)
@@ -209,7 +213,7 @@ struct StandingWake: Equatable, Identifiable {
 
     static func stance(of summary: StandingReport, in state: GameState) -> Stance? {
         let docked = state.player.boardedShip?.id == summary.ship && !state.isTravelling ? state.player.currentStation : nil
-        if let end = summary.end { return .ended(end, at: docked) }
+        if let end = summary.end { return .ended(end, at: endPort(summary, end)) }
         guard let run = state.orders.active, run.standing == summary.terms else { return nil }
         switch run.phase {
         case .flying(let journey, _):
@@ -225,6 +229,16 @@ struct StandingWake: Equatable, Identifiable {
         case .holdingDeparture, .holdingSale, .review:
             return nil
         }
+    }
+
+    /// Where the line ended, from its own record rather than wherever the
+    /// ship is now: the wait or refused landing it ended on, or the landing
+    /// it ended with. Nil when the record can't say, as for a cancellation
+    /// in flight.
+    private static func endPort(_ summary: StandingReport, _ end: OrderEntry) -> StationID? {
+        if let miss = summary.activity?.lastMiss, miss.outcome == .ended { return miss.port }
+        if let landing = summary.activity?.lastLanding, landing.date == end.date, end.kind != .cancelled { return landing.port }
+        return nil
     }
 
     /// A wait that changed while away and is over: it ended in a departure,
@@ -290,7 +304,7 @@ enum StandingWakeText {
     }
 
     /// Payments by kind and why cash differs from net, for help text.
-    static func breakdown(_ figures: StandingWake.Figures) -> String {
+    static func breakdown(_ figures: StandingWake.Figures, inFlight: Bool) -> String {
         var parts: [String] = []
         if figures.itemized {
             if figures.freight != 0 { parts.append("Freight \(figures.freight.netText)") }
@@ -301,8 +315,7 @@ enum StandingWakeText {
         if figures.service != 0 { parts.append("Service \((-figures.service).netText)") }
         var note = parts.isEmpty ? "" : parts.joined(separator: " · ") + ". "
         note += "Net counts only legs settled while away, with fuel, fees and service. Cash counts every payment and purchase, so a load still aboard lowers cash, not net."
-        let open = max(0, figures.departures - figures.settled)
-        if figures.itemized, open > 0 { note += open == 1 ? " One flight hasn’t landed yet." : " \(open) flights haven’t landed yet." }
+        if inFlight { note += " A flight was still out at your return: its spend is in cash, not net." }
         return note
     }
 

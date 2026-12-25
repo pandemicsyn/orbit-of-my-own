@@ -68,8 +68,8 @@ final class GameStore {
     private(set) var arrivalSummary: StoreArrivalSummary?
     var persistenceNotice: StorePersistenceNotice? { checkpoints.notice }
     /// What a standing line did while away, kept apart from the save notice
-    /// so a failed write or a later warning never replaces it. Cleared only
-    /// by the captain, or by a newer absence of a line it no longer matches.
+    /// so a failed write or a later warning never replaces it. Cleared by
+    /// the captain, or by a later absence once the line moved on in play.
     private(set) var standingWake: StandingWake?
     /// A report on return or a save notice is on screen: hints and guides
     /// that share its place wait.
@@ -457,12 +457,10 @@ final class GameStore {
         checkpoints.notice = nil
     }
 
-    /// The captain set aside the report on return. Its news on the same
-    /// plate goes with it, unless `keepingNews` because the captain opened
-    /// Orders from it; a save or load warning always stays.
-    func dismissStandingWake(keepingNews: Bool = false) {
+    /// The captain set aside the report on return, or opened Orders from
+    /// it. Other news and any save or load warning keep their own plates.
+    func dismissStandingWake() {
         standingWake = nil
-        if !keepingNews, case .offlineProgress = persistenceNotice { checkpoints.notice = nil }
     }
 
     func dismissArrivalSummary() {
@@ -540,7 +538,13 @@ final class GameStore {
                 // Several silent reconciliations can precede a game window.
                 pendingSoundSummary = pendingSoundSummary || lastReport.warrantsSummary
             }
-            if let notice { checkpoints.notice = notice }
+            if let notice {
+                checkpoints.notice = notice
+            } else if reported, wake?.absences == 1, case .offlineProgress = checkpoints.notice {
+                // A note from an earlier return the captain already had in
+                // play: this report replaces it. Warnings stay.
+                checkpoints.notice = nil
+            }
         }
         sound?.restore(self)
 

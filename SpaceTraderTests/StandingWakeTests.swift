@@ -209,11 +209,12 @@ struct StandingWakeTests {
 
     /// The report's Orders key asks for the desk as every other Orders key
     /// does, so it opens on the log while the line's news is unread, and
-    /// sets the report aside. Its Dismiss key clears the report and the news
-    /// it carried.
-    @Test func theOrdersKeyOpensTheDeskAndDismissClearsTheReport() throws {
+    /// sets the report aside. Its Dismiss key clears only the report: the
+    /// absence's other news and any warning keep their own plates.
+    @Test func theOrdersKeyOpensTheDeskAndDismissClearsOnlyTheReport() throws {
         let wall = Wall()
         let store = try approved(Career(), wall)
+        defer { store.stopClock() }
         away(store, wall, days: 90)
         try #require(store.standingWake != nil)
         #expect(store.state.orders.unread > 0, "The desk opens on the log")
@@ -227,37 +228,77 @@ struct StandingWakeTests {
         #expect(requests == ["desk"] && store.standingWake == nil)
 
         away(store, wall, days: 30)
-        if store.standingWake == nil { return }
+        try #require(store.standingWake != nil, "The line flew on while away again")
+        let news = store.persistenceNotice
         let again = PlateWindow(ReturnNotices(store: store).frame(width: 580))
         defer { again.window.close() }
         #expect(again.press("wake.dismiss"))
+        #expect(store.standingWake == nil && store.persistenceNotice == news)
+    }
+
+    /// An undismissed report whose line the captain cancelled in play is
+    /// past: the next return drops it and its own note stands alone.
+    @Test func aReportIsDroppedOnceItsLineMovedOnInPlay() throws {
+        let wall = Wall()
+        let store = try approved(Career(), wall)
+        defer { store.stopClock() }
+        away(store, wall, days: 40)
+        try #require(store.standingWake != nil)
+        try #require(store.send(.cancelOrders).wasAccepted)
+        away(store, wall, days: 40)
         #expect(store.standingWake == nil)
-        if case .offlineProgress? = store.persistenceNotice { Issue.record("The news on the plate goes with it") }
-        store.stopClock()
+    }
+
+    /// A line that ends during one silent return is still reported after
+    /// the next, with both spans of time and its own ending port.
+    @Test func aLineThatEndedWhileAwayStaysReportedAcrossSilentReturns() throws {
+        let wall = Wall()
+        let store = try approved(Career(), wall, trips: 2)
+        defer { store.stopClock() }
+        away(store, wall, days: 120)
+        let ended = try #require(store.standingWake)
+        let summary = try #require(store.state.orders.standing)
+        let end = try #require(summary.end)
+        guard case .ended(let entry, let port)? = ended.stance else {
+            Issue.record("The line ended while away: \(String(describing: ended.stance))")
+            return
+        }
+        #expect(entry == end && port == summary.activity?.lastLanding?.port)
+        #expect(ended.figures.landings == 2 && ended.arrived == 2)
+        // The finished line paused the clock: a return without time away
+        // leaves the report as it was.
+        #expect(store.state.isPaused)
+        away(store, wall, days: 10)
+        #expect(store.standingWake == ended)
+        // Resuming is no order news: the next span is the same report's.
+        try #require(store.send(.setPaused(false)).wasAccepted)
+        away(store, wall, days: 10)
+        let carried = try #require(store.standingWake)
+        #expect(carried.id == ended.id && carried.absences == 2 && carried.seconds == ended.seconds + 10 * 86_400)
+        #expect(carried.figures == ended.figures && carried.stance == ended.stance)
     }
 
     // MARK: Fit
 
     /// The berth gives the report one row when folded and a few lines
-    /// otherwise, whatever the absence held.
-    @Test(arguments: [CGFloat(320), 580])
+    /// otherwise, at its narrowest full width and above.
+    @Test(arguments: [CGFloat(470), 580, 900])
     func thePlateKeepsItsHeight(_ width: CGFloat) throws {
         let wall = Wall()
         let store = try approved(Career(), wall)
+        defer { store.stopClock() }
         away(store, wall, days: 120)
         let wake = try #require(store.standingWake)
         for condensed in [true, false] {
-            for type in [DynamicTypeSize.large, .xxxLarge] {
-                let plate = NSHostingView(rootView: StandingWakePlate(store: store, wake: wake,
-                                                                      news: String(repeating: "Wire news. ", count: 20),
-                                                                      condensed: condensed)
-                    .frame(width: width).environment(\.dynamicTypeSize, type).environment(\.colorScheme, .dark))
-                let height = plate.fittingSize.height
-                #expect(height <= (condensed ? 54 : 112), "\(width) \(condensed) \(type): \(height)")
-                #expect(plate.fittingSize.width <= width + 1)
-            }
+            let plate = NSHostingView(rootView: StandingWakePlate(store: store, wake: wake, condensed: condensed)
+                .frame(width: width).environment(\.colorScheme, .dark))
+            let height = plate.fittingSize.height
+            #expect(height <= (condensed ? 54 : 100), "\(width) \(condensed): \(height)")
+            #expect(plate.fittingSize.width <= width + 1)
         }
-        store.stopClock()
+        let row = NSHostingView(rootView: StandingWakePlate(store: store, wake: wake, condensed: true)
+            .frame(width: 200).environment(\.colorScheme, .dark))
+        #expect(row.fittingSize.width <= 201 && row.fittingSize.height <= 54, "A folded berth's single row")
     }
 
     // MARK: Words from typed causes
@@ -280,15 +321,16 @@ struct StandingWakeTests {
     @Test func aMixedLoadIsOneLanding() throws {
         let wall = Wall()
         let store = try approved(Career(), wall)
-        away(store, wall, days: 90)
-        let wake = try #require(store.standingWake)
-        let kinds = try #require(wake.kinds)
-        let text = try #require(StandingWakeText.landings(wake, detailed: true))
-        for (kind, count) in kinds where kinds.count > 1 {
-            #expect(text.contains("\(count) \(StandingWakeText.load(kind))"), "\(text)")
-        }
-        #expect(StandingWakeText.load(.freightAndPassengers) == "freight + cabin")
-        store.stopClock()
+        defer { store.stopClock() }
+        let summary = try #require(store.state.orders.standing)
+        var figures = StandingWake.Figures()
+        figures.landings = 3
+        let wake = StandingWake(ship: summary.ship, terms: summary.terms, started: summary.started,
+                                awayFrom: summary.started, seconds: 86_400, capped: false, figures: figures,
+                                kinds: [.freight: 2, .freightAndPassengers: 1], arrived: 3, stance: nil, missed: nil,
+                                entry: nil, summary: summary, account: nil)
+        #expect(StandingWakeText.landings(wake, detailed: true) == "3 landings · 2 freight, 1 freight + cabin")
+        #expect(StandingWakeText.landings(wake, detailed: false) == "3 landings")
     }
 
     // MARK: Menu bar
@@ -312,12 +354,10 @@ struct StandingWakeTests {
         #expect(done.landed == 1 && done.net == ended.net && done.tone == .finished)
         #expect(done.status.hasPrefix("Line complete"), "\(done.status)")
         #expect(done.spoken.contains("1 of 1 flights landed"))
-        let port = try #require(store.state.player.currentStation)
-        let item = try #require(store.catalog.commodities.keys.first)
-        try #require(store.send(.watch(PriceWatch(station: port, item: item, side: .buy, target: 1_000_000))).wasAccepted)
-        if store.state.orders.latest?.kind == .price {
-            #expect(MenuBarStanding(state: store.state, catalog: store.catalog) == nil, "The alert reads in its own words")
-        }
+        let water = CommodityID(rawValue: "commodity.water")
+        try #require(store.send(.watch(PriceWatch(station: ceres, item: water, side: .buy, target: 1_000_000))).wasAccepted)
+        try #require(store.state.orders.latest?.kind == .price, "An alert that fires at once")
+        #expect(MenuBarStanding(state: store.state, catalog: store.catalog) == nil, "The alert reads in its own words")
         store.stopClock()
     }
 

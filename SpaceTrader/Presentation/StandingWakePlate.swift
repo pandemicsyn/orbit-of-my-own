@@ -1,34 +1,32 @@
 import GameCore
 import SwiftUI
 
-/// Every notice for a return in one place: the standing report, with the
-/// absence's other news on its plate, and any save or load warning on its
-/// own. `condensed` leaves room for one row, so a warning takes it first.
+/// Every notice for a return in one place: a save or load warning first,
+/// then the standing report, then the absence's other news, each on its own
+/// plate so dismissing one never hides another unseen. `single` shows only
+/// the first of them, for the berth's overlay; the next takes its place
+/// when it is dismissed. `condensed` draws the report as one row.
 struct ReturnNotices: View {
     let store: GameStore
     var condensed = false
+    var single = false
 
     var body: some View {
         let notice = store.persistenceNotice
-        let warning = notice.flatMap { notice -> StorePersistenceNotice? in
-            if case .offlineProgress = notice { return nil }
-            return notice
-        }
+        let news: StorePersistenceNotice? = if case .offlineProgress? = notice { notice } else { nil }
+        let warning = news == nil ? notice : nil
+        let wake = store.standingWake
         VStack(spacing: 6) {
-            if let wake = store.standingWake, !(condensed && warning != nil) {
-                StandingWakePlate(store: store, wake: wake, news: news(notice), condensed: condensed)
+            if let warning {
+                PersistenceNotice(notice: warning, dismiss: store.dismissPersistenceNotice)
             }
-            if let shown = store.standingWake == nil ? notice : warning {
-                PersistenceNotice(notice: shown, dismiss: store.dismissPersistenceNotice)
+            if let wake, !single || warning == nil {
+                StandingWakePlate(store: store, wake: wake, condensed: condensed)
+            }
+            if let news, !single || (warning == nil && wake == nil) {
+                PersistenceNotice(notice: news, dismiss: store.dismissPersistenceNotice)
             }
         }
-    }
-
-    /// The absence's other news, shown under the report instead of a second
-    /// banner.
-    private func news(_ notice: StorePersistenceNotice?) -> String? {
-        if case .offlineProgress(_, _, let recap)? = notice { return recap }
-        return nil
     }
 }
 
@@ -42,7 +40,6 @@ struct ReturnNotices: View {
 struct StandingWakePlate: View {
     let store: GameStore
     let wake: StandingWake
-    var news: String?
     var condensed = false
     @Environment(\.openOrders) private var openOrders
     @Environment(\.colorSchemeContrast) private var contrast
@@ -53,6 +50,9 @@ struct StandingWakePlate: View {
     /// that the live status in the console bar is the line's.
     private var stance: StandingWake.Stance? {
         guard store.state.orders.entries.first(where: { $0.kind != .price })?.id == wake.entry else { return nil }
+        // Looks write no entry: once the next look is due, the wait's date
+        // is the console's to tell.
+        if case .waiting(_, _, let next, _)? = wake.stance, next <= store.state.currentTime { return nil }
         return wake.stance
     }
 
@@ -95,6 +95,12 @@ struct StandingWakePlate: View {
         StandingWakeText.landings(wake, detailed: !condensed) ?? "No landings while away"
     }
 
+    /// A flight still out at the return: its spend is in cash, not net.
+    private var inFlight: Bool {
+        if case .flying? = wake.stance { return true }
+        return false
+    }
+
     private var stanceText: String? { stance.map { StandingWakeText.stance($0, catalog: catalog) } }
     private var missText: String? { wake.missed.map { StandingWakeText.missed($0, catalog: catalog) } }
 
@@ -118,7 +124,7 @@ struct StandingWakePlate: View {
                             .lineLimit(1).truncationMode(.tail)
                             .consoleHelp(text)
                     }
-                    if let extra = stanceText == nil ? news : missText ?? news {
+                    if stanceText != nil, let extra = missText {
                         Text(extra).font(.system(size: 12)).foregroundStyle(PortPalette.secondaryInk)
                             .lineLimit(1).truncationMode(.tail)
                             .consoleHelp(extra)
@@ -136,7 +142,7 @@ struct StandingWakePlate: View {
             .buttonStyle(.console)
             .accessibilityLabel("Dismiss the report")
             .accessibilityIdentifier("wake.dismiss")
-            .consoleHelp("Dismiss this report. Orders keeps the log and the totals.")
+            .consoleHelp("Dismiss this report. Orders keeps the log and the totals; other news stays.")
         }
         .padding(.leading, condensed ? 10 : 8)
         .padding(.vertical, condensed ? 0 : 6)
@@ -175,28 +181,38 @@ struct StandingWakePlate: View {
         .accessibilityHidden(true)
     }
 
+    /// What it flew, then net after service and cash. A narrow plate
+    /// shortens the labels, then keeps only the net.
     private var figures: some View {
+        ViewThatFits(in: .horizontal) {
+            figureRow(StandingWakeText.money(wake.figures))
+            figureRow(StandingWakeText.money(wake.figures).map { (label: $0.label == "Cash" ? "Cash" : "Net", value: $0.value) })
+            figureRow(Array(StandingWakeText.money(wake.figures).prefix(1)).map { (label: "Net", value: $0.value) })
+        }
+        .font(.system(size: 13, weight: .medium))
+        .consoleHelp(StandingWakeText.breakdown(wake.figures, inFlight: inFlight))
+    }
+
+    private func figureRow(_ money: [(label: String, value: Int)]) -> some View {
         HStack(spacing: 10) {
             Text(flown).foregroundStyle(PortPalette.ink).lineLimit(1).truncationMode(.tail)
-                .layoutPriority(0)
+                .frame(minWidth: 90, alignment: .leading)
             Spacer(minLength: 4)
-            ForEach(StandingWakeText.money(wake.figures), id: \.label) { line in
+            ForEach(money, id: \.label) { line in
                 HStack(spacing: 4) {
                     Text(line.label).foregroundStyle(PortPalette.secondaryInk)
                     Text(line.value.netText).font(.system(size: 13, weight: .semibold, design: .monospaced))
                         .foregroundStyle(line.value.netColor)
                 }
-                .fixedSize().layoutPriority(1)
+                .fixedSize()
             }
         }
-        .font(.system(size: 13, weight: .medium))
-        .consoleHelp(StandingWakeText.breakdown(wake.figures))
     }
 
     private var ordersKey: some View {
         Button {
             openOrders(.desk)
-            store.dismissStandingWake(keepingNews: true)
+            store.dismissStandingWake()
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "list.bullet.clipboard.fill")
@@ -214,7 +230,7 @@ struct StandingWakePlate: View {
         .buttonStyle(.console)
         .accessibilityLabel("Open Orders")
         .accessibilityIdentifier("wake.orders")
-        .consoleHelp("Open Orders for every flight, payment and stop. · ⌘O")
+        .consoleHelp("Open Orders for every flight, payment and stop, and set this report aside.")
     }
 
     /// One line for a folded berth and VoiceOver: what it flew, what it
