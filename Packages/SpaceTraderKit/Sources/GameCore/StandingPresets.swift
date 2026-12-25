@@ -87,8 +87,9 @@ public struct StandingPreset: Codable, Equatable, Sendable, Identifiable {
     private static let joiners: Set<Unicode.Scalar> = ["\u{200C}", "\u{200D}"]
 
     /// Two names that differ only in case, character width or invisible
-    /// joiners are the same.
-    static func nameKey(_ name: String) -> String {
+    /// joiners are the same: equal keys name the same preset. Compare keys
+    /// of normalized names, as `normalizedName(_:)` returns them.
+    public static func nameKey(_ name: String) -> String {
         String(String.UnicodeScalarView(name.unicodeScalars.filter { !joiners.contains($0) }))
             .folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
     }
