@@ -423,7 +423,8 @@ struct StandingCircuitSaveTests {
         }
         try game.send(.setPaused(true))
         #expect(game.state.orders.standing?.arrived == landedBeforeSave && game.state.activeJourney != nil)
-        // Its orders as beta 24 saved them: the summary has no record.
+        // Saved without the summary's record, as beta 24 shapes it; before a
+        // landing these are exactly the beta 24 fixture's orders (below).
         let envelope = SaveEnvelope(savedAtUnixSeconds: 0, state: game.state, catalog: game.catalog)
         var tree = try JSONSerialization.jsonObject(with: JSONEncoder().encode(envelope))
         #expect(removeActivity(from: &tree) == 1)
