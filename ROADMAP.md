@@ -28,6 +28,7 @@ Build a fortune, acquire every ship and keep a reason to take the next trip. Tra
 10. **Beta 23 · [Plan one voyage](#beta-23--plan-one-voyage).** Carry freight through a passenger stop, compare the return, repair an interrupted trip and follow changing demand.
 11. **Beta 24 · [Trading systems and the ship’s console](#beta-24--trading-systems-and-the-ships-console).** Review commitments at each stop, see why a line paused and follow its earnings across a long absence. Keep decisions in the game window.
 12. **Beta 25 · [Smarter idle trading](#beta-25--smarter-idle-trading).** Give one ship a circuit, decide which loads it can carry together and keep a set of instructions for the next run.
+13. **Beta 26 · [Careers, relationships & living stories](#beta-26--careers-relationships--living-stories).** Three origins, a recurring cast, earned privileges, four shipbuilders and a history of the ships you collected.
 
 Use a signed Mac prerelease for each milestone. Verify existing careers across the upgrade, including pauses, scheduled trips and installed packs. Leave one captain in charge of every voyage.
 
@@ -70,9 +71,41 @@ Use a signed Mac prerelease for each milestone. Verify existing careers across t
 
 **Existing careers.** Opening and leaving a number field keeps its value. New permissions start off. All 3,564 steps across 137 earlier scenarios and 516 saves agreed with beta 24 on gameplay. In 96 comparisons the captain reached the same state in continuous play, across saves and after a long absence. A newer run may know details that an older log cannot supply. Keep upgraded careers on beta 25 or later.
 
-## After beta 25
+## Beta 26 · Careers, relationships & living stories
 
-- **Beta 26 · Career and reputation.** Give manufacturers recurring commissions, regional fitting privileges and a memory of past work. Add customer stories and milestones for collectors.
+**What happened to the people I left behind?** Give a captain a reason to check the mail after a long run. The player still decides where to fly, how to make money and which ships to collect. Personal work is optional. A letter can simply be good news.
+
+### Three lives at Ceres
+
+Keep the ten portraits, names, callsigns and homeworlds. Give each of the three new starts its own place in the license office, with a ship, a first dispatch and people who will remember the captain. Randomize draws from these same three choices.
+
+| Origin | Starting ship | A relationship that changes |
+| --- | --- | --- |
+| Under My Own Name | Kite Pipit | Your family operates two small freighters. They frame your first invoice. Later, a bad season puts a boat at risk. Decide how far to go for the people who gave you your start. They may one day ask for space aboard your largest ship. |
+| Off Watch | Pelagic Petrel | An Earth-born former Terran Navy sailor has time to visit the gardens of Venus at last. Tamsin and the old watch have plans for civilian life of their own. Help a friend leave the service or keep a promise to someone still on duty. |
+| Belt Rat | Meridian Cicada | The dispatchers know your voice. When the miners, dock crews and buyers disagree, choosing who gets the next shipment can change who has a job at the end of the season. |
+
+Give each background a small recurring cast with its own portraits and manner of speaking. Build an early introduction, a real choice between jobs, a consequence for the people involved and later correspondence that remembers what happened. Let years pass between some letters. A new ship, a shortage or a dock strike can bring a familiar face back. During the same strike the family can have a boat stuck in line, a watchmate can need a mediator moved and a Belt captain can hear from the organizer. Keep the cause and the captain’s part in it clear. A message about an incident long past should read like history.
+
+### Work that builds a name
+
+- Let captains earn the former courier’s 15% rate on regular mail, the dock crew’s 20% discount on new parts and Meridian’s 5% discount on new hulls through play. Keep the three earlier careers, terms and benefits on existing licenses. Never pay the same benefit twice.
+- Give Kite, Meridian, Caldera and Pelagic distinctive recurring paid commissions, named contacts and a record of completed work. Earn fitting privileges at specific additional yards. Explain how to qualify, where to go and what the next run can unlock. Respect local stock, equipment compatibility and changes of supplier.
+- Let familiar customers follow up on earlier deliveries. Show personal mail, past choices, outstanding requests and contacts in the captain’s log. Bring the ship, portrait, affected route and price into the decision. Use the existing freight desk and flight planner for work. Keep reading, previewing and committing separate.
+- Recognize a first trade up, loyalty to a builder and a collection spanning the system. Count a model once, including after a trade or buyback. Show lifetime results alongside progress to the next milestone. Continue supporting newly added hulls.
+
+### A universe that keeps running
+
+Use the same durable story and freight records for play, save upgrades and time away. Private choices never enter standing orders. Missing a message can change a story without forcing a player to act, cancelling an unrelated order, spending money or blocking a career. Protect signed terms and preserve a record of outcomes after ordinary receipts roll off.
+
+Extend the Game Master’s existing campaign tools so authors can introduce contacts and build on career events and prior outcomes. Keep the conditions declarative, validated and testable in a rehearsal. Publish examples for authors. Preserve the captain’s privacy and existing access controls. Personal stories run locally with the agent disconnected.
+
+### Release checks
+
+Follow the three lives through different decisions, including declining a request and returning after a long absence. Check a common world event from each perspective, a later letter, collector progress and an earned fitting away from home. Compare play through a save, a split clock and offline advancement. Restore earlier careers with their benefits, orders, signed jobs and packs. Check that a private offer cannot displace a paying public run. Rehearse an agent-authored continuation and reject invalid references. Compare representative earnings and the cost of trading up. Review the license, portraits and log on a laptop and a large desktop. Ship one Apple silicon Mac beta.
+
+## After beta 26
+
 - **Beta 27 · Ship diversity.** Test paying work for the [express courier, heavy freighter and deep-range packet](SHIP_PROGRESSION.md#next-hulls). Compare large upgrades, including solar sails, by the flights needed to cover the price.
 - **Beta 28 · Regional navigation.** Try local connections around Jupiter and a remote supply depot. Evaluate [Ganymede, Titania and Triton](#possible-next-ports) against the trade and recovery checks below.
 
