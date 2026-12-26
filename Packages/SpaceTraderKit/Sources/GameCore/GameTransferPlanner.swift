@@ -102,7 +102,7 @@ public struct GameTransferPlanner: Sendable {
             payload += 1
         }
         if let cabin {
-            try cabin.check(on: hull, from: originID, to: destination, at: cabin.readyAt)
+            try cabin.check(on: hull, ship: ship, from: originID, to: destination, at: cabin.readyAt)
             let room = catalog.availableVolume(on: ship)
             if sealedCrate {
                 throw CommandRejection(.cargoFull, "Passengers can’t board while the sealed crate is aboard.")

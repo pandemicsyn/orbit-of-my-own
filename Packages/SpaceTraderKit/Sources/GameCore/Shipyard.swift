@@ -18,6 +18,7 @@ public struct Shipbuilder: RawRepresentable, Codable, Hashable, Sendable {
 /// The bay and volume checks still apply to each load.
 public enum ShipCapability: String, CaseIterable, Codable, Sendable {
     case secureMail, refrigeration, bulkCells, passengerBerth, externalLift, oreBins, cryogenic
+    case luxuryCabin, expressPost, deepPacket, lineFreight
 
     public var title: String {
         switch self {
@@ -28,6 +29,10 @@ public enum ShipCapability: String, CaseIterable, Codable, Sendable {
         case .externalLift: "External lift frame"
         case .oreBins: "Returnable ore bins"
         case .cryogenic: "Cryogenic tanks"
+        case .luxuryCabin: "Luxury cabin"
+        case .expressPost: "Express post"
+        case .deepPacket: "Deep-range packet"
+        case .lineFreight: "Line freight"
         }
     }
 }
@@ -116,12 +121,20 @@ public struct ShipHullDefinition: Codable, Equatable, Sendable, Identifiable {
     let retainedSystems: Set<ShipSystem>
     private let allowedSystems: [ShipSystem]?
     public var systems: [ShipSystem] {
-        if Shipbuilder.factoryBuilders.contains(builder) {
-            return builder.systems.filter { allowedSystems?.contains($0) ?? true }
-        }
         // A chartered yard installs the systems it licensed at registration.
-        return allowedSystems ?? []
+        guard Shipbuilder.factoryBuilders.contains(builder) else { return allowedSystems ?? [] }
+        return ShipSystem.allCases.filter(permitsFactorySystem)
     }
+
+    private func permitsFactorySystem(_ part: ShipSystem) -> Bool {
+        part.spec.builder == builder && (allowedSystems?.contains(part) ?? !part.isSpecialist)
+    }
+
+    func permitsInstalledSystem(_ part: ShipSystem) -> Bool {
+        if retainedSystems.contains(part) { return true }
+        return Shipbuilder.factoryBuilders.contains(builder) ? permitsFactorySystem(part) : systems.contains(part)
+    }
+
     public var tradeValue: Int { tradeValue(at: 100) }
 
     public init(

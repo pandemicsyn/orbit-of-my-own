@@ -467,7 +467,7 @@ private struct TestQuoter: TransferQuoting {
     }
 }
 
-private struct CoreLoopFixture {
+struct CoreLoopFixture {
     let origin = StationID(rawValue: "station.origin")
     let destination = StationID(rawValue: "station.destination")
     let originBody = CelestialBodyID(rawValue: "body.origin")

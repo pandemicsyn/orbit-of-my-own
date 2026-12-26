@@ -111,15 +111,20 @@ public struct VoyageSelection: Codable, Equatable, Sendable {
             return CommandRejection(.invalidQuantity, "Set a fuel limit of zero or more.")
         }
         if let cabin {
-            guard let hull = catalog.hulls[ship.hull], cabin.seats <= hull.passengerSeats else {
-                return CommandRejection(.incompatibleHull, "\(cabin.seats) seats needed. This ship has \(catalog.hulls[ship.hull]?.passengerSeats ?? 0).")
+            let model = catalog.hulls[ship.hull]
+            let seats = model?.passengerSeats(on: ship) ?? 0
+            guard let hull = model, cabin.seats <= seats else {
+                return CommandRejection(.incompatibleHull, "\(cabin.seats) seats needed. This ship has \(seats).")
             }
             guard !hull.localServiceOnly || cabin.service == .local else {
                 return CommandRejection(.incompatibleHull, "This ship flies local passenger service only.")
             }
         }
-        guard cabin != nil || !through.isEmpty || !purchases.isEmpty else { return nil }
         let jobs = (offer.map { [$0] } ?? []) + through
+        if let job = jobs.first(where: { !$0.lane.accepts(catalog.hulls[ship.hull], on: ship) }) {
+            return CommandRejection(.incompatibleHull, "Required for this job · \(job.lane.requirements(in: catalog))")
+        }
+        guard cabin != nil || !through.isEmpty || !purchases.isEmpty else { return nil }
         // A good with no storage aboard is named as such, not as a full hold.
         let goods = Set(jobs.map(\.commodity)).union(purchases.filter { $0.value > 0 }.keys)
         if let item = goods.sorted(by: { $0.rawValue < $1.rawValue }).first(where: { !catalog.hasStorage(for: $0, in: ship.configuration.bay) }) {

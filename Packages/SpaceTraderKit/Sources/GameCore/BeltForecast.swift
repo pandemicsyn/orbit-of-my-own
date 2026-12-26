@@ -49,7 +49,7 @@ public extension GameTransferPlanner {
         // Personal correspondence is the captain's own decision. The
         // comparison never picks a campaign job as the follow-on load.
         let offers: [FreightOffer?] = state.board.offers.filter {
-            $0.destination == region.buyer && $0.isOpen(at: state.currentTime) && $0.lane.accepts(catalog.hulls[ship.hull]) &&
+            $0.destination == region.buyer && $0.isOpen(at: state.currentTime) && $0.lane.accepts(catalog.hulls[ship.hull], on: ship) &&
                 state.campaign(for: $0) == nil
         }.sorted { $0.id < $1.id } + [nil]
         for offer in offers {

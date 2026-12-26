@@ -21,7 +21,14 @@ public extension GameCatalog {
         }
         for lane in standingLanes + (registry?.commissions.flatMap(\.lanes) ?? []) {
             try register(lane.id, from: lane.origin, to: lane.destination, item: lane.commodity)
-            if lane.isSpecialist && !hulls.values.contains(where: { lane.accepts($0) }) {
+            if lane.isSpecialist && !hulls.values.contains(where: { model in
+                if lane.accepts(model) { return true }
+                let stock = model.stockShip(id: .init(rawValue: "ship.survey"), serial: 1)
+                return model.systems.contains { part in
+                    let ship = stock.configured(system: part)
+                    return ship.validEquipment(in: self) && lane.accepts(model, on: ship)
+                }
+            }) {
                 throw CommandRejection(.invalidState, "No model qualifies for \(lane.id.rawValue).")
             }
             guard FreightOffer(lane: lane, time: .zero) != nil else {
@@ -163,7 +170,7 @@ extension GameState {
             return
         }
         try checkSnapshot(signed, catalog: catalog)
-        guard let ship = player.boardedShip, signed.lane.accepts(catalog.hulls[ship.hull]),
+        guard let ship = player.boardedShip, signed.lane.accepts(catalog.hulls[ship.hull], on: ship),
               signed.isOpen(at: flight.departedAt), flight.arrivesAt <= signed.dueAt,
               let basis = try player.boardedShip?.basis(of: signed.commodity, quantity: signed.quantity),
               sales == [CargoSale(basis: basis, proceeds: signed.payout(at: flight.arrivesAt), kind: .contract)]

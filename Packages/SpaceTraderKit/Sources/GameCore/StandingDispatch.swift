@@ -127,7 +127,7 @@ public extension GameTransferPlanner {
         guard line.fuelReserve < ship.fuelCapacity else {
             throw CommandRejection(.insufficientFuel, "Reduce the arrival reserve to leave room for a burn.")
         }
-        if line.work == .passengers, (catalog.hulls[ship.hull]?.passengerSeats ?? 0) == 0 {
+        if line.work == .passengers, (catalog.hulls[ship.hull]?.passengerSeats(on: ship) ?? 0) == 0 {
             throw CommandRejection(.incompatibleHull, "Choose a ship with a passenger berth.")
         }
         var sample = state

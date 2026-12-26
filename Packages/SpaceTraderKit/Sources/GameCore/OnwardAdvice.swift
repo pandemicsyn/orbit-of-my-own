@@ -121,7 +121,7 @@ public struct OnwardAdvice: Sendable {
         self.selling = selling.map { TradeAdvice($0, ledger: state.ledger) }
         self.sale = selling == nil ? nil : sale
         self.retained = selling == nil ? [] : retained
-        seats = state.player.boardedShip.flatMap { catalog.hulls[$0.hull]?.passengerSeats } ?? 0
+        seats = state.player.boardedShip.flatMap { catalog.hulls[$0.hull]?.passengerSeats(on: $0) } ?? 0
     }
 
     /// After the previewed sale when there is one, otherwise the hold as it
@@ -201,7 +201,7 @@ public extension FreightDesk {
     func mixedLoads(using jobs: [JobPreview], limit: Int = FreightDesk.mixedQuoteLimit,
                     perJob: Int = FreightDesk.mixedQuotesPerJob) -> [LoadPlan] {
         guard limit > 0, perJob > 0, let ship = state.player.boardedShip, let hull = catalog.hulls[ship.hull],
-              hull.passengerSeats > 0 else { return [] }
+              hull.passengerSeats(on: ship) > 0 else { return [] }
         let cabins = PassengerDesk(state: state, catalog: catalog, planner: planner)
         let offers = Dictionary(cabins.offers.filter { ports.contains($0.id) }.map { ($0.id, $0) }) { first, _ in first }
         guard !offers.isEmpty else { return [] }
@@ -299,7 +299,7 @@ public extension FreightDesk {
         }
         let sold = selling.onwardCandidates(using: selling.jobs, mixed: mixed)
         let sale = HoldSale(from: state, to: selling.state)
-        let seats = state.player.boardedShip.flatMap { catalog.hulls[$0.hull]?.passengerSeats } ?? 0
+        let seats = state.player.boardedShip.flatMap { catalog.hulls[$0.hull]?.passengerSeats(on: $0) } ?? 0
         var retained: [OnwardOption] = []
         for plan in sold where plan.offer != nil {
             let full = OnwardOption(plan, sale: sale, seats: seats)

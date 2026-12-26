@@ -103,7 +103,7 @@ public struct CabinReservation: Codable, Equatable, Sendable {
         return fare + (arrival <= priorityBy ? bonus : 0)
     }
 
-    func check(on hull: ShipHullDefinition, from port: StationID, to target: StationID,
+    func check(on hull: ShipHullDefinition, ship: ShipState, from port: StationID, to target: StationID,
                at departure: GameTime) throws {
         guard origin == port, destination == target, port != target,
               postedAt >= .zero, postedAt <= departure, departure <= closesAt,
@@ -113,7 +113,7 @@ public struct CabinReservation: Codable, Equatable, Sendable {
               parties.allSatisfy({ $0.valid && $0.readyAt >= postedAt && $0.canBoard(at: departure) }) else {
             throw CommandRejection(.offerUnavailable, "The group is unavailable for this departure. Review Cabin.")
         }
-        guard seats <= hull.passengerSeats, !hull.localServiceOnly || service == .local else {
+        guard seats <= hull.passengerSeats(on: ship), !hull.localServiceOnly || service == .local else {
             throw CommandRejection(.incompatibleHull, "Check the seats and service range of this ship.")
         }
     }
@@ -254,7 +254,7 @@ public extension GameState {
         guard let port = player.currentStation, let hull = catalog.hulls[ship.hull] else {
             throw CommandRejection(.wrongStation, "Dock and board a ship before taking passengers.")
         }
-        try booking.check(on: hull, from: port, to: destination, at: departure)
+        try booking.check(on: hull, ship: ship, from: port, to: destination, at: departure)
         guard catalog.availableVolume(on: ship) >= booking.baggage else {
             throw CommandRejection(.cargoFull, "Leave \(holdUnits(booking.baggage)) free here for the group’s luggage.")
         }

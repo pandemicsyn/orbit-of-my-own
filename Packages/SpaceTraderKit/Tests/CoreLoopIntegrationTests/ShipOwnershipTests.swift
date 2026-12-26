@@ -416,7 +416,16 @@ struct ShipOwnershipTests {
     }
 
     @Test func allBuilderPartsFitTheirCatalogPreserveSpecializedBaysAndHaveVisibleEffects() throws {
-        let game = Yard()
+        var game = Yard()
+        // Check the entire parts catalogue even before a specialist model
+        // enters production. Each test rig explicitly opts into its parts.
+        for builder in [Shipbuilder.kite, .meridian] {
+            let parts = ShipSystem.allCases.filter { $0.isSpecialist && $0.spec.builder == builder }
+            let rig = ShipHullDefinition(id: .init(rawValue: "hull.test." + builder.rawValue), displayName: "Test rig",
+                                         builder: builder, hold: 160, tank: 158, dealers: [earth],
+                                         dryMass: 90, driveRating: 110, systems: parts)
+            game.catalog.hulls[rig.id] = rig
+        }
         var seen = Set<ShipSystem>()
         for hull in game.catalog.hulls.values {
             let port = try #require(hull.dealers.first)

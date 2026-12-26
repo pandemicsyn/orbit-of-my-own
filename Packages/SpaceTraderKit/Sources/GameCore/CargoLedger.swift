@@ -103,7 +103,7 @@ extension GameCatalog {
     /// Can this configuration take this job after unloading? Inventory,
     /// cash, distance and deadlines are checked against the live market.
     public func canHaul(_ lane: FreightLane, on ship: ShipState) -> Bool {
-        guard lane.accepts(hulls[ship.hull]), lane.quantity > 0,
+        guard lane.accepts(hulls[ship.hull], on: ship), lane.quantity > 0,
               let size = commodities[lane.commodity]?.cargoUnitsPerItem, size > 0 else { return false }
         var empty = ship
         empty.lots = []

@@ -85,10 +85,13 @@ public struct FreightLane: Codable, Equatable, Sendable, Identifiable {
 
     public var isSpecialist: Bool { !requiredCapabilities.isEmpty || requiredHull != nil }
 
-    public func accepts(_ model: ShipHullDefinition?) -> Bool {
+    public func accepts(_ model: ShipHullDefinition?, on ship: ShipState? = nil) -> Bool {
         guard let model else { return false }
         if let requiredHull, requiredHull != model.id, requiredHull != model.parentHull,
            requiredHull != model.introduction?.classHull { return false }
+        if let ship {
+            return ship.hull == model.id && model.capabilities(on: ship).isSuperset(of: requiredCapabilities)
+        }
         return model.capabilities.isSuperset(of: requiredCapabilities)
     }
 
@@ -338,7 +341,7 @@ extension GameState {
                                                   holding: held(offer.lane, at: departure, catalog: catalog)) == true else {
             throw CommandRejection(.warehouseFull, "The destination can no longer reserve this much cargo.")
         }
-        guard let ship = player.boardedShip, offer.lane.accepts(catalog.hulls[ship.hull]) else {
+        guard let ship = player.boardedShip, offer.lane.accepts(catalog.hulls[ship.hull], on: ship) else {
             throw CommandRejection(.incompatibleHull, "Required for this job · \(offer.lane.requirements(in: catalog))")
         }
         guard ship.freeCargo[offer.commodity, default: 0] >= offer.quantity else {
