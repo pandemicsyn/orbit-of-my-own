@@ -23,7 +23,7 @@ private func livesDocument(namespace: String? = nil) throws -> Data {
 
 /// The fixed shape of one life: five letters, and the ending each settled
 /// branch must reach. Renaming an ending breaks future introductions.
-struct CaptainLife: CustomTestStringConvertible, Sendable {
+struct CaptainLifeStory: CustomTestStringConvertible, Sendable {
     let arc: String
     let origin: CaptainOrigin
     let starter: String
@@ -35,7 +35,7 @@ struct CaptainLife: CustomTestStringConvertible, Sendable {
     var testDescription: String { arc }
 
     static let all = [
-        CaptainLife(arc: "family", origin: .ownName, starter: "pipit",
+        CaptainLifeStory(arc: "family", origin: .ownName, starter: "pipit",
              cast: ["dad": "Dad", "kit": "Kit", "rue": "Rue Park"],
              steps: ["halfpenny", "kit-ticket", "tender", "one-galley", "buyback"], delays: [0, 480, 480, 1_095, 900],
              endings: ["kit-ticket.declined": "park-colors", "kit-ticket.missed": "short-handed",
@@ -43,7 +43,7 @@ struct CaptainLife: CustomTestStringConvertible, Sendable {
                        "one-galley.declined": "two-chairs", "one-galley.missed": "held-the-slot",
                        "buyback.deposit-run": "both-boats", "buyback.payroll-run": "park-and-family",
                        "buyback.declined": "close-enough", "buyback.missed": "on-the-wall"]),
-        CaptainLife(arc: "watch", origin: .offWatch, starter: "petrel",
+        CaptainLifeStory(arc: "watch", origin: .offWatch, starter: "petrel",
              cast: ["tamsin": "Tamsin", "del": "Del Ibarra", "ada": "Ada Suri"],
              steps: ["aster", "terrace", "cruise", "four-bells", "mediator"], delays: [0, 450, 480, 1_095, 900],
              endings: ["terrace.declined": "pear-crumble", "terrace.missed": "first-year",
@@ -51,7 +51,7 @@ struct CaptainLife: CustomTestStringConvertible, Sendable {
                        "four-bells.declined": "saving-the-chair", "four-bells.missed": "next-leave",
                        "mediator.scanner-boards": "same-room", "mediator.aster-cells": "station-kept",
                        "mediator.declined": "next-season", "mediator.missed": "the-archive"]),
-        CaptainLife(arc: "belt", origin: .beltRat, starter: "cicada",
+        CaptainLifeStory(arc: "belt", origin: .beltRat, starter: "cicada",
              cast: ["ren": "Ren Dlamini", "luz": "Luz Vega", "imani": "Imani Vale"],
              steps: ["berth-window", "luz-season", "ren-season", "corvid", "strike"], delays: [0, 480, 480, 1_095, 900],
              endings: ["luz-season.declined": "good-day", "luz-season.missed": "down-to-nine",
@@ -194,7 +194,7 @@ private extension OrderTestRun {
     }
 }
 
-private func begin(_ life: CaptainLife, seed: UInt64 = 31) throws -> OrderTestRun {
+private func begin(_ life: CaptainLifeStory, seed: UInt64 = 31) throws -> OrderTestRun {
     var run = try OrderTestRun(origin: life.origin, seed: seed)
     run.catalog = try run.catalog.installingContent(livesDocument(namespace: rehearsal))
     #expect(run.state.player.boardedShip?.hull.rawValue == "hull." + life.starter)
@@ -207,7 +207,7 @@ private func begin(_ life: CaptainLife, seed: UInt64 = 31) throws -> OrderTestRu
     return run
 }
 
-struct CaptainLivesTests {
+struct CaptainLifeStoryTests {
     @Test func theBundledDocumentValidatesAsThreeOriginLives() throws {
         let catalog = GameContent.newCareer.catalog
         let pin = try ContentPin(livesDocument())
@@ -221,7 +221,7 @@ struct CaptainLivesTests {
         let ports = ["mercury-helios-forge": "Mercury", "venus-aerostat-exchange": "Venus", "earth-luna-gateway": "Earth-Luna",
                      "mars-arcadia-exchange": "Mars", "ceres-mining-one": "Ceres", "vesta-quiet-works": "Vesta"]
             .reduce(into: [String: String]()) { $0["station." + $1.key] = $1.value }
-        for (arc, life) in zip(pin.campaigns, CaptainLife.all) {
+        for (arc, life) in zip(pin.campaigns, CaptainLifeStory.all) {
             #expect(arc.id == life.arc)
             // The engine, not this document, decides how much play comes first.
             // `begin` keeps earning so the playable checks survive that gate.
@@ -280,7 +280,7 @@ struct CaptainLivesTests {
             run.catalog = catalog
             // As much play as `begin` allows, so a later engine gate can't make this pass vacuously.
             for _ in 0..<12 where run.life == nil { try run.flyPublicJob() }
-            let owner = CaptainLife.all.first { $0.origin == origin }
+            let owner = CaptainLifeStory.all.first { $0.origin == origin }
             #expect(run.life?.source.story == owner?.arc, "\(origin)")
             for arc in arcs {
                 #expect(run.state.qualifies(for: arc, namespace: rehearsal, catalog: run.catalog) == (arc.id == owner?.arc),
@@ -290,8 +290,8 @@ struct CaptainLivesTests {
     }
 
     /// Fly every job once with the starting ship and settle every ending.
-    @Test(arguments: CaptainLife.all, [31, 812] as [UInt64])
-    func everyBranchIsPlayableFromTheStarterShip(_ life: CaptainLife, seed: UInt64) throws {
+    @Test(arguments: CaptainLifeStory.all, [31, 812] as [UInt64])
+    func everyBranchIsPlayableFromTheStarterShip(_ life: CaptainLifeStory, seed: UInt64) throws {
         let s = life.steps, delay = life.delays
         let opening = try begin(life, seed: seed)
         let source = try #require(opening.life?.source)
