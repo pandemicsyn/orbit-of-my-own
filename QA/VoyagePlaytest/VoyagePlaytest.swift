@@ -659,10 +659,11 @@ private final class PlaytestSession {
     ///      by hand: mixed public work (ordinary jobs, public parties, market cargo; never a
     ///      commission, story event or sponsored run), Flight pace, N flights, service on.
     ///   3. Approve them as the desk's start key does: one `.schedule(.standing(terms))` for the
-    ///      boarded ship. The engine checks the terms against today's board again.
+    ///      boarded ship. The engine validates the terms and dispatches the first flight from
+    ///      today's board (it does not re-run the desk's forecast).
     private func startLine(_ argument: String) async -> Bool {
         guard library == nil, let startOrigin, step == 2 else {
-            return fail("startline must be the second action, right after `start origin ownName|offWatch|beltRat`")
+            return fail("startline must be the second action, right after `start origin ownName|offWatch|beltRat` (put size, viewport and the rest after it)")
         }
         guard let flights = Int(argument), Self.startLineFlights.contains(flights) else {
             return fail("startline needs whole FLIGHTS, \(Self.startLineFlights.lowerBound)-\(Self.startLineFlights.upperBound)")
@@ -706,8 +707,10 @@ private final class PlaytestSession {
 
         // 3. Approved once, as the start key does.
         let result = store.send(.schedule(.standing(terms), ship: ship))
-        guard result.wasAccepted, store.state.orders.active != nil else {
-            return fail("the standing line was refused: \(refusal(result))")
+        guard result.wasAccepted else { return fail("the standing line was refused: \(refusal(result))") }
+        // Approval dispatches at once; a line can be accepted and still stop at that first dispatch.
+        guard store.state.orders.active != nil else {
+            return fail("the standing line was approved but stopped at its first dispatch: \(store.state.orders.latest?.message ?? "-")")
         }
         note("  standing line approved: \(flights) mixed flight(s) from \(port.rawValue), open routing, Flight pace, service on · spend ≤\(terms.maximumSpend) keep \(terms.cashReserve) cr and \(terms.fuelReserve) fuel · min net \(terms.minimumNet)")
         note(stateSummary())

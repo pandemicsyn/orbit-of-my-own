@@ -578,13 +578,18 @@ game's public commands, as the Market and the Orders desk send them:
    look-ahead, empty hops or savings stop), then sets mixed public work, Flight pace, N flights
    and service below the wear reserve on;
 3. approves them once with `.schedule(.standing(terms))` for the boarded ship, as the desk's
-   start key does. The engine checks them against today's board again.
+   start key does. The engine validates the terms and dispatches the first flight from
+   today's board (it does not re-run the desk's forecast). An accepted line that stops at that
+   first dispatch fails the step with the game's latest order message.
 
 It writes no state, save or clock directly and grants no new permission; a refused sale or line
 fails the step with the game's own message. Everything after it is ordinary script: `snap`,
 `press`, `dashboard`, `advance`, `reload`, `reopen`, `wake`. At Flight pace a line flies one game
 day per second of its own clock, so `reopen 1` or `wake 1` (3,600 game days of catch-up) should
-see even 36 flights through; `advance DAYS` steps through it in the held clock. The desk's own
+see most lines of up to about 24 flights through; open-routing legs of 60–200 days plus waits
+can take 36 flights past that, so use `reopen 2` there. `advance DAYS` steps through a line in
+the held clock. `startline` must directly follow `start origin`: put `size`, `viewport` and
+everything else after it. The desk's own
 start key, forecast and terms are not exercised by `startline`; use `dashboard.play` or
 `standing-escape.play` for those. Not run on this machine yet: rerun and record observed figures.
 
