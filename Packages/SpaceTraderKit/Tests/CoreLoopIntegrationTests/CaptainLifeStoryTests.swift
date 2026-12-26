@@ -207,10 +207,11 @@ private func begin(_ life: CaptainLifeStory, seed: UInt64 = 31) throws -> OrderT
     var run = try OrderTestRun(origin: life.origin, seed: seed)
     #expect(run.catalog.lives != nil, "The new-career catalog carries the personal edition")
     #expect(run.state.player.boardedShip?.hull.rawValue == "hull." + life.starter)
-    // The engine holds the first letter until enough paid trips. Keep earning until it arrives.
+    // The edition holds the first letter until enough paid trips. Keep earning until it arrives.
     for _ in 0..<12 where run.life?.active == nil { try run.flyPublicJob() }
     let opened = try #require(run.life?.active)
-    #expect(run.state.ledger.paidTrips >= CaptainLives.paidTripsBeforeMail)
+    let threshold = try #require(run.catalog.personalCampaign(life.arc)?.when?.paidTrips)
+    #expect(threshold == 6 && run.state.ledger.paidTrips == threshold, "The letter opens on the sixth paid trip")
     #expect(run.life?.source == StoryReference(namespace: CaptainLives.namespace, revision: CaptainLives.revision, story: life.arc))
     #expect(opened.id == life.steps[0])
     #expect(opened.openedAt == run.life?.eligibleAt, "The opening letter has no delay of its own")
@@ -226,12 +227,14 @@ struct CaptainLifeStoryTests {
         #expect(authored.id == CaptainLives.namespace && authored.revision == CaptainLives.revision)
         #expect(authored.document.stories.isEmpty && lives.checksum == authored.checksum)
         try lives.pin.document.validateCampaigns(in: catalog)
-        // Each arc opens on its origin alone. The engine adds the paid-trip gate,
-        // so the authored condition holds nothing else. Checked by key, since
-        // the condition type is still growing.
+        // Each arc opens on its origin after six paid trips, and nothing else.
+        // The edition's own gate is the whole rule. Checked by key, since the
+        // condition type is still growing.
         let raw = try #require(JSONSerialization.jsonObject(with: livesDocument()) as? [String: Any])
         let gates = try #require(raw["campaigns"] as? [[String: Any]]).map { ($0["when"] as? [String: Any]).map { Set($0.keys) } }
-        #expect(gates == Array(repeating: ["origin"], count: 3))
+        #expect(gates == Array(repeating: ["origin", "paidTrips"], count: 3))
+        #expect(lives.campaigns.map { $0.when?.paidTrips } == [6, 6, 6])
+        #expect(lives.checksum == CaptainLives.publishedChecksum, "Revision 1 is frozen")
 
         var endings = Set<String>(), steps = Set<String>(), jobs = Set<String>()
         let ports = ["mercury-helios-forge": "Mercury", "venus-aerostat-exchange": "Venus", "earth-luna-gateway": "Earth-Luna",

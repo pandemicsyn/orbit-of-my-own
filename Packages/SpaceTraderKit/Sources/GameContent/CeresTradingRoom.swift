@@ -582,10 +582,14 @@ public enum GameContent {
             guard !markets.isEmpty else { preconditionFailure("Missing market modules") }
             catalog = try catalog.addingEconomies(markets.map { try Data(contentsOf: $0) })
             try catalog.validateStarts()
-            // Personal correspondence belongs to licensed careers. It is
-            // validated against the finished catalog and never pinned.
-            if registration, let lives = Bundle.module.url(forResource: "CaptainLives", withExtension: "json") {
-                catalog = try catalog.installingLives(Data(contentsOf: lives))
+            // Personal correspondence belongs to licensed careers. A licensed
+            // catalog requires the frozen edition, validated against the
+            // finished catalog and never pinned. Unlicensed fixtures have none.
+            if registration {
+                guard let lives = Bundle.module.url(forResource: "CaptainLives", withExtension: "json") else {
+                    preconditionFailure("Missing CaptainLives.json in GameContent")
+                }
+                catalog = try catalog.installingBundledLives(Data(contentsOf: lives))
             }
         } catch { preconditionFailure("Invalid shipping network: \(error)") }
 

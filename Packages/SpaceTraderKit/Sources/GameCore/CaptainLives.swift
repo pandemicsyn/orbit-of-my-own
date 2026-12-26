@@ -8,16 +8,14 @@ import Foundation
 public struct CaptainLives: Codable, Equatable, Sendable {
     public static let namespace = "orbit.lives"
     public static let revision = 1
-    /// Paid crossings before the first letter: signed freight, public
-    /// passenger flights, spot-trade arrivals and belt shifts all count.
-    /// Mail never interrupts the first few runs of a new career.
-    public static let paidTripsBeforeMail = 6
     /// Each arc belongs to exactly one origin. Its own `when.origin` must agree.
+    /// The edition's `when` is the whole gate: the engine adds no threshold.
     public static let origins: [String: CaptainOrigin] = ["family": .ownName, "watch": .offWatch, "belt": .beltRat]
-    /// Saves resolve their runs against this exact edition, so a published
-    /// revision is frozen. Record its canonical checksum here at release;
-    /// an edited file then fails assembly instead of stranding careers.
-    static let publishedChecksums: Set<String> = []
+    /// Saves resolve their runs against this exact edition, so revision 1
+    /// is frozen at the canonical checksum of the bundled CaptainLives.json.
+    /// Any edit fails assembly instead of stranding existing careers; new
+    /// letters need a new revision that keeps this one resolvable.
+    public static let publishedChecksum = "b477247824113352aa52fe3bc83b2a1aeb397a4b6a5f5450d0855b80c224e40f"
 
     let pin: ContentPin
 
@@ -64,9 +62,22 @@ public extension GameCatalog {
 }
 
 extension GameCatalog {
-    /// Load the trusted edition once while assembling the bundled catalog.
-    /// The same validator as an import runs against the finished catalog.
-    package func installingLives(_ data: Data) throws -> Self {
+    /// Load the published edition once while assembling a licensed catalog.
+    /// Only the exact frozen document is accepted.
+    package func installingBundledLives(_ data: Data) throws -> Self {
+        let candidate = try installingLives(data)
+        guard candidate.personalCampaigns.map(\.id).sorted() == CaptainLives.origins.keys.sorted() else {
+            throw ContentError("CaptainLives.json", "Supply exactly one family, watch and belt arc.")
+        }
+        guard candidate.lives?.checksum == CaptainLives.publishedChecksum else {
+            throw ContentError("CaptainLives.json", "The published personal edition cannot change. Keep revision \(CaptainLives.revision) exactly.")
+        }
+        return candidate
+    }
+
+    /// Every rule but the frozen checksum, so tests can install a stand-in
+    /// edition. Not visible outside GameCore except to `@testable` tests.
+    func installingLives(_ data: Data) throws -> Self {
         guard lives == nil else { throw ContentError("lives", "The personal correspondence is already installed.") }
         let pin = try ContentPin(data)
         let document = pin.document
@@ -77,13 +88,20 @@ extension GameCatalog {
               document.industryCharter == nil, !pin.campaigns.isEmpty else {
             throw ContentError("campaigns", "Supply only personal campaigns, without stories, dependencies or filings.")
         }
-        guard CaptainLives.publishedChecksums.isEmpty || CaptainLives.publishedChecksums.contains(pin.checksum) else {
-            throw ContentError("checksum", "A published personal edition cannot change. Keep revision \(CaptainLives.revision) exactly.")
-        }
         guard try document.compile(in: self).isEmpty else { throw ContentError("stories", "Unexpected story.") }
+        // At most one arc per origin, each private to its captain: it must
+        // wait on paid trips and can never change a shared industry, which
+        // would let the public economy reveal one captain's progress.
         for (index, arc) in pin.campaigns.enumerated() {
+            let field = "campaigns[\(index)]"
             guard let origin = CaptainLives.origins[arc.id], arc.when?.origin == origin else {
-                throw ContentError("campaigns[\(index)]", "Use family, watch or belt with its own origin.")
+                throw ContentError(field + ".when.origin", "Use family, watch or belt with its own origin.")
+            }
+            guard arc.when?.paidTrips != nil else {
+                throw ContentError(field + ".when.paidTrips", "Hold personal mail until the captain has made paid trips.")
+            }
+            guard !arc.changesIndustry else {
+                throw ContentError(field, "Personal correspondence cannot change an industrial site.")
             }
         }
         var copy = self
@@ -105,19 +123,22 @@ public extension GameState {
     /// Paid crossings still needed before this captain's own arc can open,
     /// or nil when no arc applies, it has already been introduced, or the
     /// trips are done but the wire has not opened yet.
+    /// It reads the arc's own `when.paidTrips`, and reports zero only when
+    /// the letter would open now.
     func paidTripsBeforePersonalMail(catalog: GameCatalog) -> Int? {
         guard let origin = captain?.license.origin, let lives = catalog.lives,
               let arc = lives.campaign(for: origin),
               !campaigns.contains(where: { $0.source == lives.reference(for: arc) }) else { return nil }
-        let remaining = max(0, CaptainLives.paidTripsBeforeMail - ledger.paidTrips)
-        return remaining > 0 || world != nil ? remaining : nil
+        let remaining = max(0, (arc.when?.paidTrips ?? 0) - ledger.paidTrips)
+        if remaining > 0 { return remaining }
+        return world != nil && qualifiesForPersonalMail(arc, catalog: catalog) ? 0 : nil
     }
 }
 
 extension GameState {
+    /// The arc's authored `when`, for a licensed captain. Nothing else.
     func qualifiesForPersonalMail(_ arc: Campaign, catalog: GameCatalog) -> Bool {
-        captain != nil && ledger.paidTrips >= CaptainLives.paidTripsBeforeMail &&
-            qualifies(for: arc, namespace: CaptainLives.namespace, catalog: catalog)
+        captain != nil && qualifies(for: arc, namespace: CaptainLives.namespace, catalog: catalog)
     }
 
     /// Call wherever the paid-trip count can rise and wherever packs are
