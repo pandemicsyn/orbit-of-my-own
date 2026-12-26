@@ -382,8 +382,9 @@ extension GameState {
               carried.allSatisfy({ dated[$0] == nil }) else { return false }
         let models = book.collected.compactMap { catalog.hulls[$0] }
         let start = startingTier(in: catalog)
-        // Every founding model is in service from the start and stays in
-        // every catalog, so both registers need all of them.
+        // Founding models are never announced, so each one still in the
+        // catalog is in service and both registers need it. A catalog
+        // without any can still award the full register, not the founding one.
         let base = FoundingEdition.models.filter { catalog.hulls[$0] != nil }
         return (Array(dated.keys) + carried).allSatisfy { raw in
             let key = CareerDistinctionKey(rawValue: raw)
@@ -392,7 +393,8 @@ extension GameState {
             case .firstTradeUp: return models.contains { $0.tier.registerBandOrder > start.registerBandOrder }
             case .everyBand: return Set(models.map(\.tier)).count > 1
             case .everyYard: return Set(models.map(\.builder)).count > 1
-            case .baseRegister, .fullRegister: return !base.isEmpty && base.isSubset(of: book.collected)
+            case .baseRegister: return !base.isEmpty && base.isSubset(of: book.collected)
+            case .fullRegister: return !models.isEmpty && base.isSubset(of: book.collected)
             default: return false
             }
         }

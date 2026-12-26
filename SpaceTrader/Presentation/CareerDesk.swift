@@ -181,10 +181,17 @@ struct CareerDesk: View {
                     }
                     ForEach(goal.advances.prefix(3)) { entry in
                         HStack(spacing: 6) {
-                            Text(entry.title).lineLimit(1).minimumScaleFactor(0.8)
+                            Text(entry.title).lineLimit(type.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
                             Spacer(minLength: 4)
-                            Text(entry.projection).monospaced().lineLimit(1).minimumScaleFactor(0.8)
-                                .foregroundStyle(PortPalette.keyLight)
+                            // The short count keeps the title legible in three columns;
+                            // the seal stands in for "completes".
+                            HStack(spacing: 3) {
+                                Text(entry.countProjection).monospaced()
+                                if entry.remaining == 1 { Image(systemName: "checkmark.seal") }
+                            }
+                            .lineLimit(1).fixedSize()
+                            .layoutPriority(1)
+                            .foregroundStyle(PortPalette.keyLight)
                         }
                         .font(.caption)
                         .accessibilityElement(children: .ignore)
@@ -541,8 +548,11 @@ extension CareerDistinction {
     /// Today's count and the count after registering one more model, so a
     /// projection never reads as a current total: "1 → 2 / 15".
     var projection: String {
-        remaining == 1 ? "\(count) → \(goal) / \(goal) · completes" : "\(count) → \(count + 1) / \(goal)"
+        remaining == 1 ? countProjection + " · completes" : countProjection
     }
+
+    /// The bare count change, for cards too narrow for "completes".
+    var countProjection: String { "\(count) → \(count + 1) / \(goal)" }
 
     var spokenProjection: String {
         remaining == 1 ? "completes it at \(goal) of \(goal)" : "from \(count) to \(count + 1) of \(goal)"

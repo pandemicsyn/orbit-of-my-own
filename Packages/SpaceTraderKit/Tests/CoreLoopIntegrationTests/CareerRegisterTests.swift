@@ -316,6 +316,30 @@ struct CareerRegisterTests {
         try finished.checkCaptain(catalog: later)
     }
 
+    @Test func aCatalogWithoutFoundingModelsCanStillHoldTheFullRegister() throws {
+        let game = try OrderTestRun(sellSpare: false, origin: .ownName)
+        let pipit = try #require(game.catalog.hulls[.pipit])
+        func hull(_ id: String, _ builder: Shipbuilder) -> ShipHullDefinition {
+            ShipHullDefinition(
+                id: .init(rawValue: id), displayName: id, builder: builder, tier: .small,
+                role: "Courier", hold: 18, tank: 90, price: 30_000, dealers: pipit.dealers, burns: pipit.burns,
+                dryMass: pipit.dryMass, driveRating: pipit.driveRating, coastBias: pipit.coastBias,
+                expressCost: pipit.expressCost, asset: pipit.asset, design: pipit.design
+            )
+        }
+        var other = game.catalog
+        for id in FoundingEdition.models { other.hulls[id] = nil }
+        let hulls = [hull("hull.other-a", .kite), hull("hull.other-b", .kite)]
+        for hull in hulls { other.hulls[hull.id] = hull }
+        let issued = try #require(game.state.captain?.issued)
+        var book = ModelBook()
+        book.collected = Set(hulls.map(\.id))
+        book.honors = [CareerDistinctionKey.fullRegister.rawValue: game.now]
+        #expect(game.state.validHonors(book, issued: issued, catalog: other))
+        book.honors = [CareerDistinctionKey.baseRegister.rawValue: game.now]
+        #expect(!game.state.validHonors(book, issued: issued, catalog: other))
+    }
+
     @Test func damagedHonorsAreRejected() throws {
         var game = try OrderTestRun(sellSpare: false, origin: .ownName)
         game.state.recordPurchase(gantry, catalog: game.catalog)

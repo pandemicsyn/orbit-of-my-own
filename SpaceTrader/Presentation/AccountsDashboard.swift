@@ -81,7 +81,7 @@ struct AccountsDashboard: View {
             if store.state.captain != nil {
                 Selector(choices: [false, true], selection: $career) { $0 ? "Career" : "Accounts" }
                     .frame(maxWidth: 262)
-                    .accessibilityElement(children: .contain).accessibilityIdentifier("accounts.section")
+                    .accessibilityIdentifier("accounts.section")
             } else {
                 Text("Accounts").font(.system(size: 23, weight: .bold))
             }
