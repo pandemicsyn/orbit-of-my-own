@@ -9,9 +9,9 @@ extension GameState {
         var changes: [String: IndustryNotice] = [:]
         var paid = Set<FreightLaneID>(), journeys = Set<JourneyID>()
         // A full library (32 pins of four campaigns) fits the public cap. The
-        // built-in arcs sit outside it, one per origin at most.
+        // built-in edition sits outside it: a captain has one origin, so one arc.
         let personal = campaigns.filter { $0.source.isPersonal }.count
-        guard campaigns.count - personal <= 128, personal <= CaptainLives.origins.count,
+        guard campaigns.count - personal <= 128, personal <= 1,
               Set(campaigns.map(\.id)).count == campaigns.count else { throw invalid }
         if world != nil {
             for pin in catalog.contentPacks where pin.enabled {

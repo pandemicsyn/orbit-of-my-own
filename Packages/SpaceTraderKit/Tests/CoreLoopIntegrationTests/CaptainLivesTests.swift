@@ -283,7 +283,9 @@ struct CaptainLivesTests {
 
     @Test func aFullPackLibraryKeepsEveryRunBesideThePersonalStory() throws {
         // orbit.salvage holds one of the 32 pins, so 31 packs of four campaigns
-        // is the largest library a career can install.
+        // is the largest library a career can install: 124 public runs, inside
+        // the 128 cap even counted with the personal run. The exemption is
+        // defensive; this proves the largest real library and its reloads.
         var catalog = lives
         let slots = 32 - catalog.contentPacks.count
         for index in 0..<slots {
@@ -360,6 +362,14 @@ struct CaptainLivesTests {
         var unstamped = declined
         unstamped.state.personalMailEdition = nil
         #expect(throws: OfflineReconciliationError.self) { try unstamped.reload() }
+        // Stripping the stamp with the history still leaves the saved read
+        // receipt, which no career from before personal mail could hold. (In
+        // memory the history's didSet would clear it; a save edit does not.)
+        var stripped = unstamped
+        stripped.state.campaignHistory = []
+        stripped.state.captain?.personalMail = unstamped.state.captain?.personalMail
+        #expect(stripped.state.carriesPersonalMail)
+        #expect(throws: OfflineReconciliationError.self) { try stripped.reload() }
         var future = declined
         future.state.personalMailEdition = 2
         #expect(throws: OfflineReconciliationError.self) { try future.reload() }

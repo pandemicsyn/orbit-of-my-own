@@ -355,7 +355,7 @@ extension GameState {
         // the checkpoint. A later save already holds it, and its edition stamp
         // keeps a deleted history from being sent again.
         if copy.personalMailEdition == nil {
-            guard !copy.campaigns.contains(where: { $0.source.isPersonal }) else {
+            guard !copy.carriesPersonalMail else {
                 throw CommandRejection(.invalidState, "The correspondence, industry records and signed freight disagree.")
             }
             if !catalog.stories.isEmpty { try copy.beginPersonalCampaigns(catalog: catalog) }
