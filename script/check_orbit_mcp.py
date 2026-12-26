@@ -17,7 +17,7 @@ IDENTIFIER = "com.pandemicsyn.WireQA.An-Orbit-of-My-Own"
 SOCKET = pathlib.Path.home() / "Library/Containers" / IDENTIFIER / "Data/.orbit-wire"
 
 
-def rehearse_skills(call, before, request):
+def rehearse_skills(call, before):
     """Run the standalone skill examples through the real helper without submitting them."""
     skills = ROOT / ".agents/skills"
     foundry = json.loads((skills / "orbit-mcp/references/foundry.json").read_text())
@@ -40,11 +40,17 @@ def rehearse_skills(call, before, request):
     assert any(f["canReturn"] and f["net"] > 0 for f in outcomes["green"]["flights"])
     assert all(not b["economy"]["portsWithoutRescue"] for b in outcomes.values())
     assert call("get_universe") == before
-    rehearse_career_letters(call, before, request, skills)
 
 
-def rehearse_career_letters(call, before, request, skills):
-    """Rehearse private career conditions from catalog facts alone, never this captain's."""
+def rehearse_career_letters(call, before, request):
+    """Rehearse private career conditions from catalog facts alone, never this captain's.
+
+    Run against the licensed guest career: the first, unlicensed fixture has
+    no merchant registry or personal stories to name.
+    """
+    skills = ROOT / ".agents/skills"
+    assert "vale" in {job["id"] for job in before["commissions"]}
+    assert [story["story"] for story in before["personalStories"]] == ["family", "watch", "belt"]
     private = "Private career conditions are never checked against this captain or awarded in the trial."
     hull = json.loads((skills / "orbit-game-master/references/familiar-hull.json").read_text())
     assert call("validate_content", pack=hull)["status"] == "valid"
@@ -56,7 +62,6 @@ def rehearse_career_letters(call, before, request, skills):
     assert all(private in story["warnings"] and "orders" not in story for story in (berth, sequel))
     # Follow a real ending of a built-in personal story, as listed publicly.
     lives = {story["story"]: story for story in before["personalStories"]}
-    assert set(lives) == {"family", "watch", "belt"}
     assert {story["origin"] for story in lives.values()} == {"ownName", "offWatch", "beltRat"}
     watch = lives["watch"]
     assert "station-kept" in watch["endings"]
@@ -209,7 +214,7 @@ def exercise(binary):
             assert call("get_game_master") == {"active": False, "guestOpen": False}
             denied = request("tools/call", dict(name="commission_episode", arguments=dict(requestId="test", theme="energy")))
             assert denied.get("isError") is True
-            rehearse_skills(call, before, request)
+            rehearse_skills(call, before)
             rehearse_shipyards(call, before, samples, binary)
             rehearse_charter(call, before, samples)
             assert call("validate_content", pack=pack)["status"] == "valid"
@@ -274,6 +279,9 @@ def exercise(binary):
                     break
                 time.sleep(0.25)
             assert grant.get("themes") == ["energy"] and grant["remaining"] == 2
+            # The guest career is licensed, so its catalog names commissions and personal stories.
+            rehearse_career_letters(call, call("get_universe"), request)
+            assert call("get_game_master") == grant
             sample = json.loads((ROOT / ".agents/skills/orbit-game-master/references/reserve.json").read_text())
             assert call("validate_content", pack=sample)["status"] == "valid"
             assert call("simulate_scenario", pack=sample)["stories"][0]["viable"]
