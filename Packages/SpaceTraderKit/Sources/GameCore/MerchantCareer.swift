@@ -8,6 +8,8 @@ struct ModelBook: Codable, Equatable, Sendable {
     /// Distinctions entered in the register, by `CareerDistinctionKey`.
     /// Absent until the first one, so earlier saves encode unchanged.
     var honors: [String: GameTime]?
+    /// Sorted keys met before the register kept dates. Never dated.
+    var carried: [String]?
 }
 
 public extension ShipTier {
@@ -155,9 +157,8 @@ extension GameState {
         guard captain != nil else { return }
         var models = captain?.models?.wrappedValue ?? ModelBook()
         models.collected = collectedModels(in: catalog)
-        models.collected.insert(id)
+        enteringHonors(&models, adding: id, catalog: catalog)
         if models.target == id { models.target = nil }
-        models.honors = recordedHonors(for: models.collected, previous: models.honors, catalog: catalog)
         captain?.models = .value(models)
     }
 
@@ -183,7 +184,7 @@ extension GameState {
 extension CaptainRecord {
     func validCollection(in state: GameState, catalog: GameCatalog) -> Bool {
         guard let book = models?.wrappedValue else { return true }
-        guard book.validHonors(issued: issued, now: state.currentTime, catalog: catalog) else { return false }
+        guard state.validHonors(book, issued: issued, catalog: catalog) else { return false }
         guard !book.collected.isEmpty, book.collected.allSatisfy({ id in
             guard let hull = catalog.hulls[id] else { return false }
             return hull.availability(at: state.currentTime) != .announced

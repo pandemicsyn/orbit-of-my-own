@@ -166,7 +166,9 @@ public extension GameState {
     func careerRegister(in catalog: GameCatalog) -> CareerRegister {
         let registered = collectedModels(in: catalog)
         let book = captain?.models?.wrappedValue
-        let entries = distinctions(registered: registered, recorded: book?.honors ?? [:], catalog: catalog)
+        let entries = distinctions(registered: registered, dated: book?.honors ?? [:],
+                                   carried: earlierHonors(registered: registered, book: book, catalog: catalog),
+                                   catalog: catalog)
         let service = catalog.hullsByPrice.filter { $0.availability(at: currentTime) != .announced }.map(\.id)
         let lifetime = captain.map { captain in
             let cash = ledger.cash
@@ -181,6 +183,18 @@ public extension GameState {
         }
         return CareerRegister(distinctions: entries, registered: registered, inService: service, lifetime: lifetime)
     }
+
+    /// The price a captain would pay for this model today: the dealer price
+    /// while it is built, otherwise the cheapest used listing. Nil when a
+    /// retired model has no listing anywhere.
+    func askingPrice(for model: ShipHullDefinition, in catalog: GameCatalog) -> (price: Int, usedAt: StationID?)? {
+        if model.availability(at: currentTime).orderable { return (purchasePrice(for: model), nil) }
+        let used = catalog.stations.keys.sorted { $0.rawValue < $1.rawValue }
+            .flatMap { usedShips(at: $0, catalog: catalog) }
+            .filter { $0.ship.hull == model.id }
+            .min { ($0.price, $0.station.rawValue) < ($1.price, $1.station.rawValue) }
+        return used.map { ($0.price, $0.station) }
+    }
 }
 
 extension GameState {
@@ -192,19 +206,42 @@ extension GameState {
         return model.tier
     }
 
-    func distinctions(registered: Set<ShipHullID>, recorded: [String: GameTime],
-                      catalog: GameCatalog) -> [CareerDistinction] {
-        let service = catalog.hullsByPrice.filter { $0.availability(at: currentTime) != .announced }
+    /// The last time the collection changed. A collection only grows when a
+    /// ship is acquired, and the newest acquisition is always still owned.
+    /// Ships from before title records fall back to the license date.
+    func lastAcquisition() -> GameTime? {
+        guard let captain else { return nil }
+        let times = player.ownedShips.values.compactMap { $0.record.transfers.map(\.at).max() }
+        return max(captain.issued, times.max() ?? captain.issued)
+    }
+
+    /// Entries without a date: those stored as carried, plus any the
+    /// collection met at its last change, judged by the models in service
+    /// then. This keeps an entry from a career older than the register when
+    /// a later model raises its goal, without inventing an entry date.
+    func earlierHonors(registered: Set<ShipHullID>, book: ModelBook?, catalog: GameCatalog) -> Set<String> {
+        var carried = Set(book?.carried ?? [])
+        guard let then = lastAcquisition(), then < currentTime else { return carried }
+        for entry in distinctions(registered: registered, dated: [:], carried: [], catalog: catalog, at: then)
+        where entry.met && book?.honors?[entry.key.rawValue] == nil {
+            carried.insert(entry.key.rawValue)
+        }
+        return carried
+    }
+
+    func distinctions(registered: Set<ShipHullID>, dated: [String: GameTime], carried: Set<String>,
+                      catalog: GameCatalog, at time: GameTime? = nil) -> [CareerDistinction] {
+        let service = catalog.hullsByPrice.filter { $0.availability(at: time ?? currentTime) != .announced }
         let owned = service.filter { registered.contains($0.id) }
         let missing = service.filter { !registered.contains($0.id) }
+        func kept(_ key: CareerDistinctionKey) -> Bool { dated[key.rawValue] != nil || carried.contains(key.rawValue) }
         func entry(_ key: CareerDistinctionKey, _ family: CareerDistinction.Family, _ title: String,
                    _ requirement: String, unit: String, count: Int, goal: Int,
                    advancing: [ShipHullDefinition]) -> CareerDistinction {
-            let earnedAt = recorded[key.rawValue]
-            return CareerDistinction(
+            CareerDistinction(
                 key: key, family: family, title: title, requirement: requirement, unit: unit,
-                count: count, goal: goal, earnedAt: earnedAt,
-                isEarned: earnedAt != nil || (goal > 0 && count >= goal), advancing: advancing.map(\.id)
+                count: count, goal: goal, earnedAt: dated[key.rawValue],
+                isEarned: kept(key) || (goal > 0 && count >= goal), advancing: advancing.map(\.id)
             )
         }
         var entries: [CareerDistinction] = []
@@ -212,7 +249,7 @@ extension GameState {
         let start = startingTier(in: catalog)
         let larger = service.filter { $0.tier.rank > start.rank }
         let stepped = owned.contains { $0.tier.rank > start.rank }
-        if !larger.isEmpty || recorded[CareerDistinctionKey.firstTradeUp.rawValue] != nil {
+        if !larger.isEmpty || kept(.firstTradeUp) {
             entries.append(entry(.firstTradeUp, .progression, "First trade up",
                                  "Register a model above the \(start.rawValue) band you started in.",
                                  unit: "model", count: stepped ? 1 : 0, goal: 1,
@@ -233,7 +270,7 @@ extension GameState {
             let line = service.filter { $0.builder == builder }
             let key = CareerDistinctionKey.builderLine(builder)
             // A one-model line is already counted by Every yard.
-            guard line.count > 1 || recorded[key.rawValue] != nil else { continue }
+            guard line.count > 1 || kept(key) else { continue }
             let have = line.filter { registered.contains($0.id) }
             entries.append(entry(key, .builder, "\(builder.rawValue) line",
                                  "Register every \(builder.rawValue) model in service.",
@@ -254,7 +291,7 @@ extension GameState {
                              advancing: base.filter { !registered.contains($0.id) }))
 
         // Shown once packs or new series add models beyond the founding lists.
-        if service.count > base.count || recorded[CareerDistinctionKey.fullRegister.rawValue] != nil {
+        if service.count > base.count || kept(.fullRegister) {
             entries.append(entry(.fullRegister, .collection, "Full register",
                                  "Register every model in service, including new series and chartered designs.",
                                  unit: "model", count: owned.count, goal: service.count, advancing: missing))
@@ -262,32 +299,56 @@ extension GameState {
         return entries
     }
 
-    /// Enter every distinction the current collection meets. Called with
-    /// each registration, so a later model can raise a goal without taking
-    /// an entry away. Returns nil when nothing is recorded yet.
-    func recordedHonors(for registered: Set<ShipHullID>, previous: [String: GameTime]?,
-                        catalog: GameCatalog) -> [String: GameTime]? {
-        guard captain != nil else { return previous }
-        var honors = previous ?? [:]
-        for entry in distinctions(registered: registered, recorded: honors, catalog: catalog)
-        where entry.goal > 0 && entry.count >= entry.goal && honors[entry.key.rawValue] == nil {
-            honors[entry.key.rawValue] = currentTime
+    /// Update the book for a registration. Entries already earned before
+    /// this purchase but never dated are kept as carried; entries the new
+    /// collection meets for the first time are dated today. Call before
+    /// inserting the new model into `book.collected`.
+    func enteringHonors(_ book: inout ModelBook, adding id: ShipHullID, catalog: GameCatalog) {
+        guard captain != nil else { return }
+        let before = book.collected
+        let earlier = earlierHonors(registered: before, book: book, catalog: catalog)
+        var dated = book.honors ?? [:]
+        var carried = earlier
+        for entry in distinctions(registered: before, dated: dated, carried: earlier, catalog: catalog)
+        where entry.met && dated[entry.key.rawValue] == nil {
+            carried.insert(entry.key.rawValue)
         }
-        return honors.isEmpty ? nil : honors
+        book.collected.insert(id)
+        for entry in distinctions(registered: book.collected, dated: dated, carried: carried, catalog: catalog)
+        where entry.met && dated[entry.key.rawValue] == nil && !carried.contains(entry.key.rawValue) {
+            dated[entry.key.rawValue] = currentTime
+        }
+        book.honors = dated.isEmpty ? nil : dated
+        book.carried = carried.isEmpty ? nil : carried.sorted()
+    }
+
+    /// Entries need a known key, a date inside the license and a
+    /// collection that could ever have met them. Goals only grow, so each
+    /// check below holds for every catalog the entry was earned under.
+    func validHonors(_ book: ModelBook, issued: GameTime, catalog: GameCatalog) -> Bool {
+        let dated = book.honors ?? [:]
+        let carried = book.carried ?? []
+        if book.honors?.isEmpty == true || book.carried?.isEmpty == true { return false }
+        guard Set(carried).count == carried.count, carried == carried.sorted(),
+              dated.values.allSatisfy({ $0 >= issued && $0 <= currentTime }),
+              carried.allSatisfy({ dated[$0] == nil }) else { return false }
+        let models = book.collected.compactMap { catalog.hulls[$0] }
+        let start = startingTier(in: catalog)
+        let base = Set(catalog.hulls.values.filter(\.isBaseModel).map(\.id))
+        return (Array(dated.keys) + carried).allSatisfy { raw in
+            let key = CareerDistinctionKey(rawValue: raw)
+            if let builder = key.builder { return models.filter { $0.builder == builder }.count > 1 }
+            switch key {
+            case .firstTradeUp: return models.contains { $0.tier.rank > start.rank }
+            case .everyBand: return Set(models.map(\.tier)).count > 1
+            case .everyYard: return Set(models.map(\.builder)).count > 1
+            case .baseRegister, .fullRegister: return base.isSubset(of: book.collected)
+            default: return false
+            }
+        }
     }
 }
 
-extension ModelBook {
-    /// Entries need a known key, a builder present in the catalog and a
-    /// date inside the license. Never empty when present.
-    func validHonors(issued: GameTime, now: GameTime, catalog: GameCatalog) -> Bool {
-        guard let honors else { return true }
-        let fixed: Set<CareerDistinctionKey> = [.firstTradeUp, .everyBand, .everyYard, .baseRegister, .fullRegister]
-        let builders = Set(catalog.hulls.values.map(\.builder))
-        return !honors.isEmpty && honors.allSatisfy { raw, time in
-            let key = CareerDistinctionKey(rawValue: raw)
-            let known = fixed.contains(key) || key.builder.map(builders.contains) == true
-            return known && time >= issued && time <= now
-        }
-    }
+private extension CareerDistinction {
+    var met: Bool { goal > 0 && count >= goal }
 }

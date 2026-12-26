@@ -27,7 +27,7 @@ private extension OrderTestRun {
 }
 
 struct CareerRegisterTests {
-    @Test(arguments: [CaptainOrigin.ownName, .offWatch, .beltRat])
+    @Test(arguments: CaptainOrigin.allCases)
     func aNewLicenseStartsWithOpenGoalsAndSavesNoHonors(_ origin: CaptainOrigin) throws {
         let game = try OrderTestRun(sellSpare: false, origin: origin)
         let register = game.register
@@ -153,25 +153,80 @@ struct CareerRegisterTests {
         #expect(trade.isEarned && trade.earnedAt == nil)
     }
 
+    @Test func anEarlierCareerKeepsMetEntriesWhenGoalsGrowAndAfterItsNextPurchase() throws {
+        var game = try OrderTestRun(sellSpare: false, origin: .beltRat)
+        for hull in game.catalog.hullsByPrice { game.state.recordPurchase(hull.id, catalog: game.catalog) }
+        // As a beta 25 save: the same collection, no register entries.
+        game.state.captain?.models?.wrappedValue.honors = nil
+        game.state.captain?.models?.wrappedValue.carried = nil
+        try game.pass(days: 1)
+        let before = game.register
+        #expect(!before.distinctions.isEmpty && before.distinctions.allSatisfy { $0.isEarned && $0.earnedAt == nil })
+        let lines = before.distinctions.filter { $0.family == .builder }.map(\.key)
+
+        var library = try game.catalog.installingContent(GameContent.northlight(), at: game.now)
+        library = try library.installingContent(GameContent.lastCaravel(), at: game.now)
+        game.catalog = library
+        let added = library.hullsByPrice.filter { !$0.isBaseModel }
+        let launches = added.compactMap { $0.introduction?.launch ?? $0.production?.launch }
+        try game.send(.advanceTime(to: try #require(launches.max()).addingDays(1)))
+        let kept: [CareerDistinctionKey] = [.firstTradeUp, .everyBand, .everyYard, .baseRegister] + lines
+
+        // No purchase yet. The new models raise goals but take nothing away.
+        let grown = game.register
+        for key in kept {
+            let entry = try #require(grown.distinction(key))
+            #expect(entry.isEarned && entry.earnedAt == nil, "\(key.rawValue)")
+        }
+        #expect(grown.distinction(.everyYard)?.outgrown == true)
+        #expect(grown.distinction(.fullRegister)?.isEarned == false)
+
+        // The next purchase stores them as carried, still without a date.
+        let first = try #require(added.first)
+        game.state.recordPurchase(first.id, catalog: game.catalog)
+        let book = try #require(game.state.captain?.models?.wrappedValue)
+        #expect(Set(book.carried ?? []).isSuperset(of: kept.map(\.rawValue)))
+        #expect(book.honors == nil)
+        try game.state.checkCaptain(catalog: game.catalog)
+        for key in kept { #expect(game.register.distinction(key)?.earnedAt == nil) }
+        for model in added.dropFirst() { game.state.recordPurchase(model.id, catalog: game.catalog) }
+        #expect(game.honors == [CareerDistinctionKey.fullRegister.rawValue: game.now])
+        let restored = try game.sleep(0).state
+        #expect(restored.careerRegister(in: game.catalog) == game.register)
+        #expect(game.register.open.isEmpty)
+    }
+
     @Test func damagedHonorsAreRejected() throws {
         var game = try OrderTestRun(sellSpare: false, origin: .ownName)
         game.state.recordPurchase(gantry, catalog: game.catalog)
         try game.state.checkCaptain(catalog: game.catalog)
         let issued = try #require(game.state.captain?.issued)
-        let damage: [[String: GameTime]] = [
-            [:],
-            ["line.Unknown Yard": game.now],
-            ["somethingElse": game.now],
-            [CareerDistinctionKey.firstTradeUp.rawValue: game.now.addingDays(1)],
-            [CareerDistinctionKey.firstTradeUp.rawValue: GameTime(elapsedSeconds: issued.elapsedSeconds - 1)],
+        let trade = CareerDistinctionKey.firstTradeUp.rawValue
+        let damage: [(honors: [String: GameTime]?, carried: [String]?)] = [
+            ([:], nil),
+            ([trade: game.now], []),
+            (["line.Unknown Yard": game.now], nil),
+            (["somethingElse": game.now], nil),
+            ([trade: game.now.addingDays(1)], nil),
+            ([trade: GameTime(elapsedSeconds: issued.elapsedSeconds - 1)], nil),
+            // The collection could never have met these.
+            ([CareerDistinctionKey.builderLine(.caldera).rawValue: game.now], nil),
+            ([CareerDistinctionKey.fullRegister.rawValue: game.now], nil),
+            (nil, [CareerDistinctionKey.baseRegister.rawValue]),
+            (nil, [trade, trade]),
+            (nil, [CareerDistinctionKey.everyBand.rawValue, trade].sorted().reversed()),
+            ([trade: game.now], [trade]),
         ]
-        for honors in damage {
+        for (honors, carried) in damage {
             var damaged = game.state
             damaged.captain?.models?.wrappedValue.honors = honors
+            damaged.captain?.models?.wrappedValue.carried = carried
             #expect(throws: CommandRejection.self) { try damaged.checkCaptain(catalog: game.catalog) }
         }
+        game.state.recordPurchase(.init(rawValue: "hull.swift"), catalog: game.catalog)
         var line = game.state
         line.captain?.models?.wrappedValue.honors = [CareerDistinctionKey.builderLine(.kite).rawValue: game.now]
+        line.captain?.models?.wrappedValue.carried = [CareerDistinctionKey.everyBand.rawValue, trade].sorted()
         try line.checkCaptain(catalog: game.catalog)
     }
 }
