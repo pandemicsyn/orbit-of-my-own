@@ -23,6 +23,30 @@ private extension OrderTestRun {
     }
 
     var register: CareerRegister { state.careerRegister(in: catalog) }
+
+    /// A hull in the hangar with its title record, as a purchase leaves it.
+    mutating func own(_ model: String, serial: Int) {
+        let hull = catalog.hulls[ShipHullID(rawValue: "hull." + model)]!
+        var ship = hull.stockShip(id: .init(rawValue: "ship.player.\(serial)"), serial: serial)
+        ship.record.transfer(.commissioned, at: now, station: ceres, price: hull.price, equipment: ShipPlanFit(ship))
+        state.player.ownedShips[ship.id] = ship
+    }
+
+    /// As a beta 25 save: Meridian's three founding models, no entries.
+    mutating func earlierMeridianCareer() {
+        for model in ["mule", "caravel"] { state.recordPurchase(.init(rawValue: "hull." + model), catalog: catalog) }
+        state.captain?.models?.wrappedValue.honors = nil
+        state.captain?.models?.wrappedValue.carried = nil
+    }
+
+    /// Install a Meridian successor and a new builder, then pass their launch.
+    mutating func launchNewModels() throws {
+        var library = try catalog.installingContent(GameContent.northlight(), at: now)
+        library = try library.installingContent(GameContent.lastCaravel(), at: now)
+        catalog = library
+        let launches = library.hullsByPrice.compactMap { $0.introduction?.launch ?? $0.production?.launch }
+        state.currentTime = try #require(launches.max()).addingDays(1)
+    }
     var honors: [String: GameTime]? { state.captain?.models?.wrappedValue.honors }
 }
 
@@ -194,6 +218,51 @@ struct CareerRegisterTests {
         let restored = try game.sleep(0).state
         #expect(restored.careerRegister(in: game.catalog) == game.register)
         #expect(game.register.open.isEmpty)
+    }
+
+    @Test func titleRecordsDateWhenAnEarlierCollectionMetALine() throws {
+        var game = try OrderTestRun(sellSpare: false, origin: .beltRat)
+        game.earlierMeridianCareer()
+        try game.pass(days: 1)
+        game.own("mule", serial: 81)
+        game.own("caravel", serial: 82)
+        try game.launchNewModels()
+        let line = try #require(game.register.distinction(.builderLine(.meridian)))
+        #expect(line.isEarned && line.earnedAt == nil && line.outgrown)
+        // Only the license-date fallback was available before: the starter alone.
+        #expect(game.register.distinction(.everyYard)?.isEarned == false)
+        game.own("pipit", serial: 83)
+        game.state.recordPurchase(.pipit, catalog: game.catalog)
+        let book = try #require(game.state.captain?.models?.wrappedValue)
+        #expect(book.carried?.contains(CareerDistinctionKey.builderLine(.meridian).rawValue) == true)
+        #expect(book.honors?[CareerDistinctionKey.builderLine(.meridian).rawValue] == nil)
+        #expect(game.register.distinction(.builderLine(.meridian))?.isEarned == true)
+    }
+
+    @Test func anEarlierCheckpointKeepsALineAfterALaterPurchase() throws {
+        var game = try OrderTestRun(sellSpare: false, origin: .beltRat)
+        game.earlierMeridianCareer()
+        try game.pass(days: 1)
+        game.own("mule", serial: 81)
+        game.own("caravel", serial: 82)
+        try game.launchNewModels()
+        // A beta 25 purchase after the launch moves the newest acquisition
+        // past it. The earlier title records still show the full line.
+        game.state.captain?.models?.wrappedValue.collected.insert(.pipit)
+        game.own("pipit", serial: 83)
+        let line = try #require(game.register.distinction(.builderLine(.meridian)))
+        #expect(line.isEarned && line.earnedAt == nil)
+        try game.state.checkCaptain(catalog: game.catalog)
+    }
+
+    @Test func modelsAcquiredAfterALaunchDoNotEarnTheOldGoal() throws {
+        var game = try OrderTestRun(sellSpare: false, origin: .beltRat)
+        game.earlierMeridianCareer()
+        try game.launchNewModels()
+        game.own("mule", serial: 81)
+        game.own("caravel", serial: 82)
+        let line = try #require(game.register.distinction(.builderLine(.meridian)))
+        #expect(!line.isEarned && line.remaining == 1)
     }
 
     @Test func damagedHonorsAreRejected() throws {

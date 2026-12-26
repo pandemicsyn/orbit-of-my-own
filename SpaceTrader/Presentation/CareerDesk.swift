@@ -18,6 +18,7 @@ struct CareerDesk: View {
     /// The distinction a model was opened from, for the way back.
     @State private var trail: CareerDistinctionKey?
     @State private var missingOnly = false
+    @State private var applied: CareerDistinctionKey?
 
     private var state: GameState { store.state }
     private var catalog: GameCatalog { store.catalog }
@@ -31,14 +32,15 @@ struct CareerDesk: View {
         let entry = honor.flatMap(register.distinction)
         let picked = [focus, state.savingsTarget].compactMap { value in models.first { $0.id == value } }.first ??
             models.first { !register.registered.contains($0.id) } ?? models.first
-        let page = RegisterPage(store: store, register: register, split: split, inset: inset, dealer: dealer,
+        let asking = state.askingPrices(for: models, in: catalog)
+        let page = RegisterPage(store: store, register: register, asking: asking, split: split, inset: inset, dealer: dealer,
                                 trail: trail.flatMap(register.distinction), openModel: openModel, openHonor: openHonor)
         VStack(spacing: 0) {
-            masthead(register, held: inventory, asking: prices(models))
+            masthead(register, held: inventory, asking: asking)
             DockRule()
             if split {
                 HStack(alignment: .top, spacing: 0) {
-                    ScrollView { index(register, entries: entries, current: picked?.id, held: inventory) }
+                    ScrollView { index(register, entries: entries, current: picked?.id, held: inventory, asking: asking) }
                     Rectangle().fill(PortPalette.seam).frame(width: 1)
                     ScrollView { page.body(for: entry, model: picked) }
                         .frame(width: min(448, width * 0.446))
@@ -49,7 +51,7 @@ struct CareerDesk: View {
                 ScrollViewReader { scroll in
                     ScrollView {
                         page.body(for: entry, model: picked).background(PortPalette.instrument).id("registerPage")
-                        index(register, entries: entries, current: picked?.id, held: inventory)
+                        index(register, entries: entries, current: picked?.id, held: inventory, asking: asking)
                     }
                     .onChange(of: focus) { _, _ in scroll.scrollTo("registerPage", anchor: .top) }
                     .onChange(of: honor) { _, _ in scroll.scrollTo("registerPage", anchor: .top) }
@@ -58,7 +60,7 @@ struct CareerDesk: View {
         }
         .accessibilityIdentifier("career.models")
         .onAppear { show(opening, in: register) }
-        .onChange(of: opening) { _, key in show(key, in: register) }
+        .onChange(of: opening) { _, _ in show(opening, in: register) }
     }
 
     private func openModel(_ id: ShipHullID, from source: CareerDistinctionKey?) {
@@ -72,24 +74,22 @@ struct CareerDesk: View {
         trail = nil
     }
 
+    /// Apply a link once per key, so returning to a kept-alive desk does
+    /// not undo where the captain has moved since.
     private func show(_ key: CareerDistinctionKey?, in register: CareerRegister) {
+        guard key != applied else { return }
+        applied = key
         guard let key, register.distinction(key) != nil else { return }
         openHonor(key)
-    }
-
-    /// Today's price for every model: new from the dealer, or the cheapest
-    /// used listing once production has ended. Nil when nothing is listed.
-    private func prices(_ models: [ShipHullDefinition]) -> [ShipHullID: (price: Int, usedAt: StationID?)?] {
-        Dictionary(uniqueKeysWithValues: models.map { ($0.id, state.askingPrice(for: $0, in: catalog)) })
     }
 
     // MARK: Masthead
 
     private func masthead(_ register: CareerRegister, held: Set<ShipHullID>,
-                          asking: [ShipHullID: (price: Int, usedAt: StationID?)?]) -> some View {
+                          asking: RegisterAsking) -> some View {
         let columns = type.isAccessibilitySize || width < 614 ? 2 : 4
         let next = register.nextModels(limit: width < 614 || type.isAccessibilitySize ? 1 : split ? 3 : 2) { id in
-            asking[id].flatMap { $0?.price } ?? .max
+            asking[id]?.price ?? .max
         }
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 14) {
@@ -135,7 +135,7 @@ struct CareerDesk: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: next.count),
                               spacing: 10) {
                         ForEach(Array(next.enumerated()), id: \.element.model) { index, goal in
-                            nextCard(goal, index: index, asking: asking[goal.model] ?? nil)
+                            nextCard(goal, index: index, asking: asking[goal.model])
                         }
                     }
                 }
@@ -211,11 +211,11 @@ struct CareerDesk: View {
     // MARK: Index
 
     private func index(_ register: CareerRegister, entries: [ShipHullDefinition], current: ShipHullID?,
-                       held: Set<ShipHullID>) -> some View {
+                       held: Set<ShipHullID>, asking: RegisterAsking) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             distinctions(register)
             DockRule()
-            shelf(entries, register: register, current: current, held: held)
+            shelf(entries, register: register, current: current, held: held, asking: asking)
             DockRule()
             if let lifetime = register.lifetime { LifetimeRecord(lifetime: lifetime, compact: width < 614).padding(inset) }
         }
@@ -240,7 +240,7 @@ struct CareerDesk: View {
     }
 
     private func shelf(_ entries: [ShipHullDefinition], register: CareerRegister, current: ShipHullID?,
-                       held: Set<ShipHullID>) -> some View {
+                       held: Set<ShipHullID>, asking: RegisterAsking) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 InstrumentLabel("Ship collection")
@@ -254,7 +254,7 @@ struct CareerDesk: View {
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 260 : 179), spacing: 12)], spacing: 12) {
                 ForEach(entries) { model in
-                    modelCard(model, register: register, owned: held.contains(model.id),
+                    modelCard(model, register: register, asking: asking, owned: held.contains(model.id),
                               selected: honor == nil && current == model.id)
                 }
             }
@@ -263,11 +263,12 @@ struct CareerDesk: View {
         }.padding(inset)
     }
 
-    private func modelCard(_ model: ShipHullDefinition, register: CareerRegister, owned: Bool, selected: Bool) -> some View {
+    private func modelCard(_ model: ShipHullDefinition, register: CareerRegister, asking: RegisterAsking,
+                           owned: Bool, selected: Bool) -> some View {
         let visited = register.registered.contains(model.id)
         let tracked = state.savingsTarget == model.id
         let gains = visited ? [] : register.advanced(by: model.id)
-        let status = owned ? "In hangar" : visited ? "Registered · formerly owned" : RegisterPrice.text(model, in: state, catalog: catalog)
+        let status = owned ? "In hangar" : visited ? "Registered · formerly owned" : RegisterPrice.text(asking[model.id])
         return Button { openModel(model.id, from: nil) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
@@ -310,6 +311,7 @@ struct CareerDesk: View {
 @MainActor private struct RegisterPage {
     let store: GameStore
     let register: CareerRegister
+    let asking: RegisterAsking
     let split: Bool
     let inset: CGFloat
     let dealer: ((ShipHullID) -> Void)?
@@ -391,7 +393,7 @@ struct CareerDesk: View {
                 }
                 Spacer(minLength: 6)
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(RegisterPrice.text(model, in: state, catalog: catalog)).font(.callout.monospaced().bold())
+                    Text(RegisterPrice.text(asking[model.id])).font(.callout.monospaced().bold())
                     Text(rating.qualified ? "Licensed" : "In training").font(.caption)
                         .foregroundStyle(rating.qualified ? PortPalette.good : PortPalette.brass)
                 }
@@ -444,7 +446,7 @@ struct CareerDesk: View {
             }
             AccountLine(new ? "New" : "Original list", state.purchasePrice(for: model).credits)
             if !new {
-                if let used = state.askingPrice(for: model, in: catalog), let port = used.usedAt {
+                if let used = asking[model.id], let port = used.usedAt {
                     AccountLine("Best used · " + catalog.portName(port), used.price.credits, color: PortPalette.instrumentBlue)
                 } else {
                     AccountLine("Best used", "No listing today", color: PortPalette.secondaryInk)
@@ -499,9 +501,11 @@ struct CareerDesk: View {
 
 /// "21,500 cr" new, "From 96,300 cr used" after production ends, or
 /// "Not listed" when no used hull is for sale anywhere today.
-@MainActor enum RegisterPrice {
-    static func text(_ model: ShipHullDefinition, in state: GameState, catalog: GameCatalog) -> String {
-        guard let asking = state.askingPrice(for: model, in: catalog) else { return "Not listed" }
+typealias RegisterAsking = [ShipHullID: (price: Int, usedAt: StationID?)]
+
+enum RegisterPrice {
+    static func text(_ asking: (price: Int, usedAt: StationID?)?) -> String {
+        guard let asking else { return "Not listed" }
         return asking.usedAt == nil ? asking.price.credits : "From \(asking.price.credits) used"
     }
 }

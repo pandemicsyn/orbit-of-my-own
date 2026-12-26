@@ -41,8 +41,8 @@ public struct CareerDistinction: Identifiable, Equatable, Sendable {
     public let unit: String
     public let count: Int
     public let goal: Int
-    /// The day the register entered it. Nil if it is met but was satisfied
-    /// before this register existed and no purchase has recorded it since.
+    /// The day the register entered it. Nil for an entry met before the
+    /// register kept dates; such an entry stays undated for good.
     public let earnedAt: GameTime?
     public let isEarned: Bool
     /// Models in service that would add to `count`, cheapest list first.
@@ -188,12 +188,25 @@ public extension GameState {
     /// while it is built, otherwise the cheapest used listing. Nil when a
     /// retired model has no listing anywhere.
     func askingPrice(for model: ShipHullDefinition, in catalog: GameCatalog) -> (price: Int, usedAt: StationID?)? {
-        if model.availability(at: currentTime).orderable { return (purchasePrice(for: model), nil) }
-        let used = catalog.stations.keys.sorted { $0.rawValue < $1.rawValue }
-            .flatMap { usedShips(at: $0, catalog: catalog) }
-            .filter { $0.ship.hull == model.id }
-            .min { ($0.price, $0.station.rawValue) < ($1.price, $1.station.rawValue) }
-        return used.map { ($0.price, $0.station) }
+        askingPrices(for: [model], in: catalog)[model.id]
+    }
+
+    /// `askingPrice` for many models, reading the used lots only once and
+    /// only when one of them is out of production. Unlisted models are absent.
+    func askingPrices(for models: [ShipHullDefinition], in catalog: GameCatalog) -> [ShipHullID: (price: Int, usedAt: StationID?)] {
+        var prices: [ShipHullID: (price: Int, usedAt: StationID?)] = [:]
+        let now = currentTime
+        let retired = Set(models.filter { !$0.availability(at: now).orderable }.map(\.id))
+        if !retired.isEmpty {
+            for port in catalog.stations.keys.sorted(by: { $0.rawValue < $1.rawValue }) {
+                for lot in usedShips(at: port, catalog: catalog) where retired.contains(lot.ship.hull) {
+                    if let best = prices[lot.ship.hull], best.price <= lot.price { continue }
+                    prices[lot.ship.hull] = (lot.price, lot.station)
+                }
+            }
+        }
+        for model in models where !retired.contains(model.id) { prices[model.id] = (purchasePrice(for: model), nil) }
+        return prices
     }
 }
 
@@ -206,25 +219,45 @@ extension GameState {
         return model.tier
     }
 
-    /// The last time the collection changed. A collection only grows when a
-    /// ship is acquired, and the newest acquisition is always still owned.
-    /// Ships from before title records fall back to the license date.
-    func lastAcquisition() -> GameTime? {
-        guard let captain else { return nil }
-        let times = player.ownedShips.values.compactMap { $0.record.transfers.map(\.at).max() }
-        return max(captain.issued, times.max() ?? captain.issued)
+    /// Times the collection is known to have grown, each with the models
+    /// known to be registered by then, oldest first. Owned ships and the
+    /// captain's own trade-ins keep their title records; the starter is
+    /// registered at the license. The last checkpoint is the newest
+    /// acquisition, which is always still owned, so it uses the whole
+    /// collection. Ships from before title records fall back to the license.
+    func acquisitionCheckpoints(registered: Set<ShipHullID>, catalog: GameCatalog) -> [(time: GameTime, models: Set<ShipHullID>)] {
+        guard let captain else { return [] }
+        var base: Set<ShipHullID> = []
+        if let start = catalog.starts[captain.license.origin]?.hull, registered.contains(start) { base.insert(start) }
+        let lots = (shipExchange?.tradeIns.values).map { Array($0.joined()) } ?? []
+        var events: [(time: GameTime, hull: ShipHullID)] = []
+        for ship in Array(player.ownedShips.values) + lots where registered.contains(ship.hull) {
+            for transfer in ship.record.transfers where transfer.kind != .traded {
+                events.append((transfer.at, ship.hull))
+            }
+        }
+        let newest = max(captain.issued, player.ownedShips.values.compactMap { $0.record.transfers.map(\.at).max() }.max() ?? captain.issued)
+        let times = Set(events.map(\.time).filter { $0 < newest } + [captain.issued]).sorted()
+        var checkpoints = times.map { time in
+            (time: time, models: base.union(events.filter { $0.time <= time }.map(\.hull)))
+        }
+        checkpoints.append((newest, registered))
+        return checkpoints
     }
 
     /// Entries without a date: those stored as carried, plus any the
-    /// collection met at its last change, judged by the models in service
-    /// then. This keeps an entry from a career older than the register when
-    /// a later model raises its goal, without inventing an entry date.
+    /// collection met at a checkpoint, judged by the models in service then.
+    /// This keeps an entry from a career older than the register when a
+    /// later model raises its goal, without inventing an entry date. An
+    /// entry met only between two recorded checkpoints, by a ship whose
+    /// title record has rolled off, cannot be recovered.
     func earlierHonors(registered: Set<ShipHullID>, book: ModelBook?, catalog: GameCatalog) -> Set<String> {
         var carried = Set(book?.carried ?? [])
-        guard let then = lastAcquisition(), then < currentTime else { return carried }
-        for entry in distinctions(registered: registered, dated: [:], carried: [], catalog: catalog, at: then)
-        where entry.met && book?.honors?[entry.key.rawValue] == nil {
-            carried.insert(entry.key.rawValue)
+        for checkpoint in acquisitionCheckpoints(registered: registered, catalog: catalog) where checkpoint.time < currentTime {
+            for entry in distinctions(registered: checkpoint.models, dated: [:], carried: [], catalog: catalog, at: checkpoint.time)
+            where entry.met && book?.honors?[entry.key.rawValue] == nil {
+                carried.insert(entry.key.rawValue)
+            }
         }
         return carried
     }
