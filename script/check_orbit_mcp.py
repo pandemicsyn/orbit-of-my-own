@@ -211,6 +211,8 @@ def exercise(binary):
                     assert "industryCharter" in fields["pack"]["properties"]
             before = call("get_universe")
             assert before["wireOpen"] and before["access"] == "World Builder"
+            # The unlicensed fixture names no private customers or personal stories.
+            assert before["commissions"] == [] and before["personalStories"] == []
             assert call("get_game_master") == {"active": False, "guestOpen": False}
             denied = request("tools/call", dict(name="commission_episode", arguments=dict(requestId="test", theme="energy")))
             assert denied.get("isError") is True
