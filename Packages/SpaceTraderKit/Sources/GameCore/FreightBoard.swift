@@ -44,7 +44,10 @@ public struct FreightLane: Codable, Equatable, Sendable, Identifiable {
     public let earlyBonus: Int
     public let priorityDays: Int
     public let priorityBonus: Int
-    public internal(set) var passenger: CabinBooking?
+    // Keep the lane small on deep forecast stacks. Its saved shape stays unchanged.
+    @OptionalSnapshot public internal(set) var passenger: CabinBooking?
+    /// Catalog posting policy, independent of a signed passenger's terms.
+    public internal(set) var minimumRepostDays: Int?
     public let requiredCapabilities: Set<ShipCapability>
     /// Use only for intentionally exclusive model commissions.
     public let requiredHull: ShipHullID?
@@ -54,7 +57,7 @@ public struct FreightLane: Codable, Equatable, Sendable, Identifiable {
         cargo commodity: CommodityID, quantity: Int, reserve: Int? = nil,
         payment: Int, days: Int, earlyDays: Int, earlyBonus: Int,
         priorityDays: Int, priorityBonus: Int, requires: Set<ShipCapability> = [], requiredHull: ShipHullID? = nil,
-        passenger: CabinBooking? = nil
+        minimumRepostDays: Int? = nil, passenger: CabinBooking? = nil
     ) {
         self.id = id
         self.name = name
@@ -69,6 +72,7 @@ public struct FreightLane: Codable, Equatable, Sendable, Identifiable {
         self.earlyBonus = earlyBonus
         self.priorityDays = priorityDays
         self.priorityBonus = priorityBonus
+        self.minimumRepostDays = minimumRepostDays
         self.passenger = passenger
         self.requiredCapabilities = passenger == nil ? requires : requires.union([.passengerBerth])
         self.requiredHull = requiredHull
@@ -77,6 +81,7 @@ public struct FreightLane: Codable, Equatable, Sendable, Identifiable {
     /// An editorial change is safe. A different passenger or a change in
     /// the split between freight and fare requires fresh approval.
     mutating func adoptCopy(from other: Self) {
+        minimumRepostDays = other.minimumRepostDays
         name = other.name
         if passenger?.name == other.passenger?.name, passenger?.fare == other.passenger?.fare {
             passenger = other.passenger
@@ -150,6 +155,10 @@ public struct FreightOffer: Codable, Equatable, Sendable, Identifiable {
         guard lane.passenger.map({ $0.valid(for: lane.payment) }) ?? true,
               lane.requiredCapabilities.contains(.passengerBerth) == (lane.passenger != nil),
               demand.map({ $0.isWellFormed && eventID == nil && commission == nil }) ?? true else { return nil }
+        if let days = lane.minimumRepostDays {
+            guard lane.passenger != nil, eventID == nil, commission == nil, days > 0,
+                  Int64(exactly: Int128(days) * Int128(CoreLoopCommandHandler.gameDaySeconds)) != nil else { return nil }
+        }
         // Trade premiums apply only to the freight portion of a combined job.
         let freight = lane.payment - (lane.passenger?.fare ?? 0)
         let percent = premiums.reduce(0) { $0 + $1.percent }
@@ -160,6 +169,7 @@ public struct FreightOffer: Codable, Equatable, Sendable, Identifiable {
         self.demand = demand
         basePayment = lane.payment
         var lane = lane
+        lane.minimumRepostDays = nil
         lane.payment = amount
         self.commission = commission
         self.premiums = premiums
@@ -262,7 +272,7 @@ public struct FreightBoard: Codable, Equatable, Sendable {
             requests.append(site.export)
         }
         for lane in requests where lane.origin == port && lane.destination != port {
-            guard !state.withdrawn(lane, catalog: catalog) else { continue }
+            guard state.charterReturn(for: lane) == nil, !state.withdrawn(lane, catalog: catalog) else { continue }
             let premiums = catalog.registry.map { state.premiums(for: lane, registry: $0) } ?? []
             guard !state.liveEvents.contains(where: { $0.suspends(lane, at: state.currentTime) }),
                   let offer = FreightOffer(lane: lane, time: state.currentTime, premiums: premiums,
@@ -296,6 +306,26 @@ public struct FreightBoard: Codable, Equatable, Sendable {
 }
 
 extension GameState {
+    /// Only new postings observe this date. A normal board refresh and
+    /// sufficient warehouse demand are still required after it passes.
+    func charterReturn(for lane: FreightLane) -> GameTime? {
+        guard let days = lane.minimumRepostDays,
+              let paid = ledger.lastCharterPayment?[lane.id.rawValue] else { return nil }
+        let seconds = Int128(paid.elapsedSeconds) + Int128(days) * Int128(CoreLoopCommandHandler.gameDaySeconds)
+        guard seconds > Int128(currentTime.elapsedSeconds) else { return nil }
+        return GameTime(elapsedSeconds: Int64(clamping: seconds))
+    }
+
+    public func nextReturningCharter(in catalog: GameCatalog) -> (name: String, eligible: GameTime)? {
+        guard ledger.lastCharterPayment != nil, !isTravelling, let ship = player.boardedShip else { return nil }
+        return catalog.freightLanes.compactMap { lane -> (name: String, eligible: GameTime)? in
+            guard lane.origin == player.currentStation, let guest = lane.passenger,
+                  let date = charterReturn(for: lane), catalog.canHaul(lane, on: ship),
+                  !board.offers.contains(where: { $0.lane.id == lane.id }) else { return nil }
+            return (guest.name, date)
+        }.min { $0.eligible < $1.eligible }
+    }
+
     /// Units still promised to the same buyer and cargo by other signed
     /// freight at this departure. A hold that expires first frees its room.
     func held(_ lane: FreightLane, at departure: GameTime? = nil, catalog: GameCatalog) -> Int {

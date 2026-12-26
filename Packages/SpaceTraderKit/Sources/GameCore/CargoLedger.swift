@@ -228,6 +228,8 @@ public struct CashFlow: Codable, Equatable, Sendable {
 public struct VoyageLedger: Codable, Equatable, Sendable {
     public internal(set) var cash = CashFlow()
     public internal(set) var completedJobs = 0
+    /// One paid arrival per opted-in charter, independent of receipt rotation.
+    var lastCharterPayment: [String: GameTime]?
     // Older ledgers already retain the lifetime number of signed jobs.
     // Keep other paid trips independently of the rotating receipt history.
     private var otherPaidTrips: Int?
@@ -263,6 +265,15 @@ public struct VoyageLedger: Codable, Equatable, Sendable {
         if jobs > 1 { stackedJobs = try checkedCredits(Int128(additionalJobs) + Int128(jobs - 1)) }
     }
     public var paidTrips: Int { Int(clamping: Int128(serviceTrips) + Int128(otherPaidTrips ?? 0)) }
+
+    mutating func recordCharters(_ paid: [FreightOffer], at arrival: GameTime, catalog: GameCatalog) {
+        for offer in paid where offer.commission == nil && offer.eventID == nil && offer.lane.passenger != nil {
+            if catalog.freightLanes.contains(where: { $0.id == offer.lane.id && $0.minimumRepostDays != nil }) {
+                if lastCharterPayment == nil { lastCharterPayment = [:] }
+                lastCharterPayment?[offer.lane.id.rawValue] = arrival
+            }
+        }
+    }
 
     /// A freight charter already scored a signed delivery. Public bookings
     /// count once per flight, however many seats and spot sales it contains.

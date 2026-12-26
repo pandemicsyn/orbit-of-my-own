@@ -148,3 +148,102 @@ struct SpecialistLineTests {
         try game.flyLine("line.wafers")
     }
 }
+
+extension SpecialistLineTests {
+    @Test func paidChartersReturnIndependently() throws {
+        let routes: [(ShipHullID, FreightLaneID, FreightLaneID, Int)] = [
+            (.shrike, "express.board", "express.school", 210),
+            (.albatross, "packet.envoy", "packet.accord", 360)
+        ]
+        for (hull, out, back, days) in routes {
+            var game = try OrderTestRun.atDealer(hull, system: .salon)
+            let lane = try #require(game.catalog.freightLanes.first { $0.id == out })
+            #expect(game.state.ledger.lastCharterPayment == nil)
+            #expect(game.catalog.freightLanes.filter { $0.minimumRepostDays != nil }.count == 4)
+            #expect(game.catalog.freightLanes.first { $0.id == back }?.minimumRepostDays == days)
+            try game.flyLine(out)
+            let paid = game.now
+            #expect(game.state.nextReturningCharter(in: game.catalog) == nil)
+            try game.flyLine(back)
+            #expect(game.state.ledger.lastCharterPayment == [out.rawValue: paid, back.rawValue: game.now])
+            #expect(game.state.freightHistory == nil)
+            #expect(!game.state.board.offers.contains { $0.lane.id == out })
+            let eligible = paid.addingDays(days)
+            let hint = try #require(game.state.nextReturningCharter(in: game.catalog))
+            #expect(hint.name == lane.passenger?.name && hint.eligible == eligible)
+
+            var legacy = game.state
+            legacy.ledger.lastCharterPayment = nil
+            let unrestricted = FreightBoard.posted(for: legacy, catalog: game.catalog)
+            #expect(unrestricted.offers.contains { $0.lane.id == out })
+            #expect(unrestricted.offers.filter { $0.lane.id != out } == game.state.board.offers)
+            var stock = game.state
+            stock.player.ownedShips[game.ship] = game.catalog.hulls[hull]?.stockShip(id: game.ship, serial: 2)
+            #expect(stock.nextReturningCharter(in: game.catalog) == nil)
+            #expect(FreightBoard.posted(for: stock, catalog: game.catalog) == game.state.board)
+
+            let receipt = try #require(game.state.ledger.latest)
+            for _ in 0..<12 { game.state.ledger.add(receipt, owned: [game.ship]) }
+            #expect(!game.state.ledger.voyages.contains { $0.manifest.contract?.lane.id == out })
+            game.state = try game.sleep(eligible.elapsedSeconds - game.now.elapsedSeconds - 1).state
+            #expect(game.now.elapsedSeconds == eligible.elapsedSeconds - 1)
+            #expect(game.state.charterReturn(for: lane) == eligible)
+            #expect(!FreightBoard.posted(for: game.state, catalog: game.catalog).offers.contains { $0.lane.id == out })
+            try game.send(.advanceTime(to: eligible))
+            #expect(game.state.nextReturningCharter(in: game.catalog) == nil)
+            #expect(FreightBoard.posted(for: game.state, catalog: game.catalog).offers.contains { $0.lane.id == out })
+            let rule = try #require(game.catalog.stations[lane.destination]?.marketRules[lane.commodity])
+            game.state.markets[lane.destination]?.listings[lane.commodity]?.stockMilli = rule.storageCapacity * 1_000
+            #expect(!FreightBoard.posted(for: game.state, catalog: game.catalog).offers.contains { $0.lane.id == out })
+        }
+    }
+
+    @Test func existingBoardAndSignedCharterSurvivePolicyChange() throws {
+        var game = try OrderTestRun.atDealer(.shrike, system: .salon)
+        let index = try #require(game.catalog.freightLanes.firstIndex { $0.id == "express.board" })
+        game.catalog.freightLanes[index].minimumRepostDays = nil
+        game.state.board = .posted(for: game.state, catalog: game.catalog)
+        let board = game.state.board
+        game.catalog.freightLanes[index].minimumRepostDays = 210
+        game.state = try game.sleep(0).state
+        #expect(game.state.board == board)
+        let desk = FreightDesk(state: game.state, catalog: game.catalog, planner: navigation, windows: false)
+        let load = try #require(desk.jobs.first { $0.offer.lane.id == "express.board" }?.best)
+        let offer = try #require(load.offer)
+        for buy in load.purchases {
+            try game.send(.buy(commodity: buy.commodity, quantity: buy.quantity, station: offer.origin, ship: game.ship))
+        }
+        try game.send(.signAndDepart(offer: offer.id, burnProfile: load.forecast.quote.burnProfile, ship: game.ship))
+        let arrival = try #require(game.state.activeJourney?.arrivesAt)
+        #expect(game.state.ledger.lastCharterPayment == nil)
+        game.catalog.freightLanes[index].minimumRepostDays = 211
+        game.state = try game.sleep(0).state
+        #expect(game.state.activeJourney?.manifest.contract == offer)
+        game.state = try game.sleep(86_400).state
+        #expect(game.state.ledger.lastCharterPayment == ["express.board": arrival])
+        #expect(game.state.ledger.latest?.contractPayment == offer.payout(at: arrival))
+        game.catalog.freightLanes[index].minimumRepostDays = nil
+        #expect(try game.sleep(0).state.ledger.lastCharterPayment == nil)
+        game.catalog.freightLanes.remove(at: index)
+        #expect(try game.sleep(0).state.ledger.lastCharterPayment == nil)
+    }
+
+    @Test func invalidCharterPoliciesAndHistory() throws {
+        var game = try OrderTestRun.atDealer(.shrike, system: .salon)
+        for (id, days) in [("express.board", 0), ("express.board", -1), ("express.board", Int.max), ("express.dialysis", 210)] {
+            var catalog = game.catalog
+            let i = try #require(catalog.freightLanes.firstIndex { $0.id.rawValue == id })
+            catalog.freightLanes[i].minimumRepostDays = days
+            #expect(throws: CommandRejection.self) { try catalog.validateFreight() }
+        }
+        try game.flyLine("express.board")
+        for (key, date) in [("express.board", game.now.addingDays(1)), ("express.board", GameTime(elapsedSeconds: -1)),
+                            ("express.dialysis", game.now), ("express.school", game.now)] {
+            game.state.ledger.lastCharterPayment = [key: date]
+            #expect(throws: CommandRejection.self) { try game.state.restored(in: game.catalog) }
+        }
+        let lane = try #require(game.catalog.freightLanes.first { $0.id == "express.board" })
+        game.state.ledger.lastCharterPayment = ["express.board": GameTime(elapsedSeconds: .max - 1)]
+        #expect(game.state.charterReturn(for: lane)?.elapsedSeconds == .max)
+    }
+}

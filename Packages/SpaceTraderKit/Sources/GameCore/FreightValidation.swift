@@ -31,7 +31,8 @@ public extension GameCatalog {
             }) {
                 throw CommandRejection(.invalidState, "No model qualifies for \(lane.id.rawValue).")
             }
-            guard FreightOffer(lane: lane, time: .zero) != nil else {
+            guard lane.minimumRepostDays == nil || freightLanes.contains(where: { $0.id == lane.id }),
+                  FreightOffer(lane: lane, time: .zero) != nil else {
                 throw CommandRejection(.invalidState, "Check rates and deadlines for \(lane.id.rawValue).")
             }
         }
@@ -133,6 +134,22 @@ extension GameState {
 
     mutating func restoreFreight(catalog: GameCatalog) throws {
         let invalid = CommandRejection(.invalidState, "The freight board and the voyage disagree.")
+        if let payments = ledger.lastCharterPayment {
+            guard payments.count <= ledger.completedJobs, payments.count <= ledger.passengersCarried else { throw invalid }
+            var active = [String: GameTime]()
+            for (key, paid) in payments {
+                let id = FreightLaneID(rawValue: key)
+                guard id.isValid, paid >= (captain?.issued ?? .zero), paid <= currentTime else { throw invalid }
+                if let captain {
+                    guard let route = captain.work[id]?.route, route.commission == nil, !route.isResponse else { throw invalid }
+                }
+                // A later catalog may retire the charter or lift its posting limit.
+                guard let lane = catalog.freightLanes.first(where: { $0.id == id }) else { continue }
+                guard lane.passenger != nil else { throw invalid }
+                if lane.minimumRepostDays != nil { active[key] = paid }
+            }
+            ledger.lastCharterPayment = active.isEmpty ? nil : active
+        }
         guard Set(board.offers.map(\.id)).count == board.offers.count else { throw invalid }
         if let flight = activeJourney {
             try checkManifest(flight, catalog: catalog)
