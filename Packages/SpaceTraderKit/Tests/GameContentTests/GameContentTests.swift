@@ -21,6 +21,19 @@ struct GameContentTests {
         }
     }
 
+    @Test func contactPortraitsMatchTheirExportedImageSets() throws {
+        let contacts = AssetManifest.contactPortraits
+        #expect(contacts.count == 12 && Set(contacts).count == 12)
+        #expect(Set(contacts).isSubset(of: AssetManifest.all))
+        #expect(Set(contacts).isDisjoint(with: AssetManifest.captainPortraits + AssetManifest.passengerPortraits))
+        let project = (0..<5).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
+        let catalog = project.appendingPathComponent("SpaceTrader/Assets.xcassets")
+        for contact in contacts {
+            let image = catalog.appendingPathComponent("\(contact.rawValue).imageset/\(contact.rawValue).png")
+            #expect(FileManager.default.fileExists(atPath: image.path), "Missing \(contact.rawValue)")
+        }
+    }
+
     @Test func savedBookingNumbersStayWithTheSamePeople() {
         // Published numbers live in signed manifests and old receipts.
         let names = ["Jo Ibarra", "Lale Okafor", "Tess Lin", "Jules Ortiz", "Sora Nadir", "Mira Sen", "Dev Park",
