@@ -6,7 +6,7 @@ extension ShippingNetwork {
         MerchantRegistry(
             homes: [earth, mars, ceres, venus, mercury, callisto, vesta],
             earth: earth, ceres: ceres, venus: venus, mail: mail,
-            postcardPrompt: .gardens, milestones: milestones + projects.flatMap(\.milestones),
+            postcardPrompt: .gardens, milestones: milestones + projects.flatMap(\.milestones) + builderMilestones,
             commissions: [
                 .init(.vale, sender: "Imani Vale", unlockedBy: .vale, limit: 3, lanes: [
                     FreightLane("Vale’s packet run", id: "vale-packet-run", from: ceres, to: mars, cargo: water, quantity: 6,
@@ -34,7 +34,8 @@ extension ShippingNetwork {
                     relief(mercury, venus, machinery, 3, 2_030, 93),
                     relief(callisto, ceres, cells, 12, 2_150, 208),
                 ]),
-            ] + projects.flatMap { $0.stages.map(\.job) }
+            ] + projects.flatMap { $0.stages.map(\.job) } + builderCommissions,
+            builders: builderRelationships
         )
     }
 
