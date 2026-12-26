@@ -15,7 +15,8 @@ typedef enum {
     STSilence, STCeres, STArcadia, STGateway, STAerostat, STHelios, STFreeport, STQuietWorks, STStillwater, STFarSound,
     STPacket, STFreight, STHeavy, STTanker, STLiner,
     STCourier, STColdChain, STMedium, STCarrier, STTwoSeat, STTouring, STOpenFrame,
-    STShuttle, STJumper, STGasCarrier, STGasDepot, STSpaceCount
+    STShuttle, STJumper, STGasCarrier, STGasDepot,
+    STExpress, STLineFreight, STDiplomatic, STSpaceCount
 } STSpace;
 
 typedef enum {

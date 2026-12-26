@@ -12,7 +12,7 @@ public struct ShipDesign: Codable, Hashable, Sendable {
     }
     public enum Cabin: String, Codable, CaseIterable, Sendable {
         case builder, courier, coldChain, medium, carrier, lightFreight, twoSeat, touring, openFrame, shuttle, jumper
-        case gasCarrier, gasDepot
+        case gasCarrier, gasDepot, express, lineFreight, diplomatic
     }
 
     /// The source tile and its destination in the fixed frame share the

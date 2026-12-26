@@ -75,6 +75,9 @@ extension ShipHullDefinition {
         case .jumper: STJumper
         case .gasCarrier: STGasCarrier
         case .gasDepot: STGasDepot
+        case .express: STExpress
+        case .lineFreight: STLineFreight
+        case .diplomatic: STDiplomatic
         case .builder: (introduction?.cabinBuilder ?? builder).cabin
         }
     }

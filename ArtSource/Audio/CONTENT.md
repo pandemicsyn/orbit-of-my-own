@@ -14,6 +14,7 @@ A content author can already give a new ship an engine, ventilation and instrume
 | `openFrame`, `carrier` | Yoke, Gantry |
 | `shuttle`, `jumper` | Tern, Manta |
 | `gasCarrier`, `gasDepot` | Narwhal, Leviathan |
+| `express`, `lineFreight`, `diplomatic` | Shrike, Bastion, Albatross |
 
 [SoundScene](../../SpaceTrader/Audio/SoundScene.swift) resolves what the captain can hear. A ship for sale does not change the room sound. A Starliner passenger hears the terminal until departure and a separate liner cabin while travelling. Each of the nine ports has its own ambience and radio signature.
 

@@ -99,6 +99,9 @@ constexpr Environment spaces[STSpaceCount] = {
     { 43.65f,  .77f, 1.14f, 1.01f,  .57f,     0 }, // Manta, insulated observation deck
     { 44.94f,  .91f, 1.15f, .94f,  .55f,     0 }, // Narwhal, isolated vacuum lines
     { 36.71f, 1.08f, 1.21f, .91f,  .49f,     0 }, // Leviathan, deep drive bank
+    { 69.30f,  .84f, 1.05f, .92f,  .71f,     0 }, // Shrike, paired spindles behind the mail vault
+    { 40.04f, 1.01f, 1.22f, .86f,  .54f,     0 }, // Bastion, deck girders carry the low drive note
+    { 48.99f,  .61f, 1.10f, .88f,  .51f,     0 }, // Albatross, isolated passenger gallery
 };
 
 struct Atmosphere {

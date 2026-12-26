@@ -257,7 +257,7 @@ final class RadioDirector {
                         scene: SoundScene, mix: SoundSettings) {
         guard flight.remaining > 3.6, now() - lastCall > 5 else { return }
         if mix.ambience > 0 {
-            let heavy = [STHeavy, STCarrier, STGasCarrier, STGasDepot, STTanker].contains(scene.cabin)
+            let heavy = [STHeavy, STCarrier, STGasCarrier, STGasDepot, STTanker, STLineFreight].contains(scene.cabin)
             fixture(flight.liner ? "aisle" : heavy ? "jaw" : "latch", before: flight.remaining)
         }
         guard mix.radio.voices > 0 else { return }
