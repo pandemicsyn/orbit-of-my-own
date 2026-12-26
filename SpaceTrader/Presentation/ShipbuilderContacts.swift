@@ -172,7 +172,7 @@ struct ShipbuilderContacts: View {
             let compact = proxy.size.width < 640
             let selected = standings.first { $0.id == (chosen ?? lead(standings)) } ?? standings.first
             ZStack(alignment: .bottomTrailing) {
-                shortcuts(standings, compact: compact)
+                shortcuts(standings)
                 Group {
                 if standings.isEmpty {
                     WorkPane {
@@ -234,15 +234,17 @@ struct ShipbuilderContacts: View {
             ?? standings.first)?.id
     }
 
-    /// ⌥1–⌥9 pick a maker from any layout. On the compact list they open
-    /// it, as a click does; Back returns to the list.
-    private func shortcuts(_ standings: [BuilderStanding], compact: Bool) -> some View {
+    /// ⌥1–⌥9 pick a maker from any layout. Like a compact row, they always
+    /// mark it opened; the wide layout ignores `pushed`, so a wide pick opens
+    /// straight to that maker's detail if the window narrows, and Back
+    /// returns to the compact list. Nothing here reads geometry, so a key
+    /// equivalent registered before a resize still opens the maker after it.
+    private func shortcuts(_ standings: [BuilderStanding]) -> some View {
         HStack(spacing: 0) {
             ForEach(Array(standings.prefix(9).enumerated()), id: \.element.id) { index, standing in
                 Button(standing.contact.name) {
                     chosen = standing.id
-                    // The compact list opens the maker; a detail switches in place.
-                    if compact { pushed = true }
+                    pushed = true
                 }
                     .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .option)
             }
