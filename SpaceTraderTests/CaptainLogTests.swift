@@ -88,7 +88,8 @@ struct CaptainLogTests {
         try #require(store.send(.signAndDepart(offer: opening.id, burnProfile: .economy, ship: ship)).wasAccepted)
         try arrive(store)
         let ceres = registry.ceres, mars = StationID(rawValue: "station.mars-arcadia-exchange")
-        for _ in 1..<CaptainLives.paidTripsBeforeMail {
+        let threshold = try #require(store.catalog.personalCampaign(for: .ownName)?.when?.paidTrips)
+        for _ in 1..<threshold {
             let from = try #require(store.state.player.currentStation)
             let to = from == ceres ? mars : ceres
             let item = CommodityID(rawValue: from == ceres ? "commodity.ore" : "commodity.machinery")
