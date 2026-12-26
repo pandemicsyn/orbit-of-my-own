@@ -142,7 +142,9 @@ are not compiled; `probe` then fails with a message.
   `CaptainFiles` save as `CaptainLibrary` (or imports a fixture, below): `GameContent.newCareer`,
   world seed 31, the registry's default license draft (Mika Reyes, KESTREL) with the **ownName**
   origin (a Pipit at Ceres, day 12, 2,000 cr), a fixed wall clock (2027-01-15) and
-  `gameSecondsPerRealSecond: 0` so the game clock never runs on its own. The `CaptainFiles`
+  `gameSecondsPerRealSecond: 0` so the game clock never runs on its own. A first action
+  `start origin ownName|offWatch|beltRat` signs the same fixed license with that origin instead
+  ([Three origins](#three-origins-beta-26)). The `CaptainFiles`
   folder (in the isolated container's tmp) and a `dev.orb.vq.playtest.<run id>` defaults suite
   for guide hints and voyage drafts are removed at the end, or at the start of the next run
   if the host was stopped. The run checks that the folder holds exactly one captain file, its
@@ -199,7 +201,8 @@ failing step stops the run and adds a `failure-stepN` snapshot.
   `FIXTURE` manifest (marker, sha256 and byte counts, schema, seed, name, callsign, game day,
   step, build conditions and the source's short sha). Only the harness's own career can be
   exported: seed 31 and a license equal to the registry's default draft with the ownName origin
-  (Mika Reyes, KESTREL). That license is the game's quick-start default, so a real player may
+  (Mika Reyes, KESTREL); a `start origin offWatch` or `beltRat` career is refused ("fixture
+  export is ownName only"), and `start origin ownName` exports as before. That license is the game's quick-start default, so a real player may
   have it too. Seed 31 is what marks a save as synthetic: real careers get a random 64-bit
   seed. A save is about 11–22 KB.
 - `--fixture DIR` starts a run from such a folder instead of signing. `run.sh` resolves the
@@ -297,6 +300,8 @@ One action per line. Blank lines and lines starting with `#` are ignored.
 | `variant contrast increased\|standard\|system`, `variant motion reduced\|full\|system` | Override Increase Contrast or Reduce Motion in the game's SwiftUI environment; `system` removes the override. No system setting changes |
 | `window N` / `window 2 close` | Act on and snapshot window 1 or 2 from now on; the first `window 2` opens a second game window on the same store. [Two windows](#two-windows) |
 | `start library` | Only as the first action: run the game's real CaptainLibrary with two disposable captains. [Captain library](#captain-library) |
+| `start origin NAME` | Only as the first action: sign the fixed test license with origin `ownName`, `offWatch` (home Earth) or `beltRat` (any letter case). [Three origins](#three-origins-beta-26) |
+| `startline N` | Only as the second action, after `start origin`: sell the starter stock and approve N (1–36) mixed standing flights at Flight pace with the Orders desk's default limits, through the game's public commands. [Three origins](#three-origins-beta-26) |
 | `captains [== N]` / `captain == NAME` | Library mode: list the active and saved captains (with their `#captains.switch.…` ids), optionally requiring N in all; `captain` checks the active captain's name (`none` at the license office, in any mode) |
 | `probe console` / `probe counts FLIPS STEPS` / `probe game` | Show the game's ConsoleStepper and console switch on a harness panel, check how often their bindings changed, then show the game again |
 | `wait S`, `settle S`, `timeout S` | Sleep; pause after each action (0.4 s); `waitfor` limit |
@@ -536,6 +541,84 @@ Observed on 1a5f53f (`windows.play`, 48 steps):
 could run one of its actions); answer it first. `window N` and
 `window 2 close` are refused while `probe console` shows (it replaces the active window's
 content).
+
+## Three origins (beta 26)
+
+`start origin NAME`, as the first action, signs the run's career with one of the three beta 26
+origins instead of the default. It is the same fixed test license (the registry's default
+draft: Mika Reyes, KESTREL, portrait f1), sent through the same `.signLicense` command into the
+same isolated `CaptainFiles` slot, with world seed 31, the fixed wall clock and the held game
+clock. Only the origin and, where the game requires it, the homeworld change. Every origin
+signs and starts docked at Ceres on day 12 (the game issues licenses only there):
+
+| `NAME` | Origin | Homeworld | Expected start (game data at 2c5d608) |
+| --- | --- | --- | --- |
+| `ownName` | Under My Own Name | Ceres | Kite Pipit, Relief engineer dispatch, +400 cr. Identical to a run without `start` |
+| `offWatch` | Off Watch | Earth (the license office refuses any other) | Pelagic Petrel, Garden passage dispatch, +400 cr |
+| `beltRat` | Belt Rat | Ceres | Meridian Cicada, Arcadia coolant dispatch, Miner's rate out of Ceres |
+
+The log names the origin, home, hull and the `state` line. The run fails before the first step
+if the license is refused, comes back different, or anything other than the run's one save is
+in the folder. NAME is matched without regard to case; the earlier careers (courier,
+dockworker, corporate) are refused, and so is `start origin` with `--fixture` or after the
+first action. `reload`, `reopen` and `wake` work for all three: they check that the reloaded
+captain has the same license, issue date and seed. Fixture export stays ownName only, because
+`--fixture` imports exactly that license; `start origin ownName` can export.
+
+`startline N` (1–36), only as the second action, gets a realistic career moving without the
+Market and Standing desk steps of `dashboard.play`. It refuses unless the run's own
+`start origin` career is untouched: same license and seed, no game time passed, docked with no
+flight, passage, standing report or active orders. Then, only through `GameStore.send` with the
+game's public commands, as the Market and the Orders desk send them:
+
+1. sells everything in the hold at this berth at the posted price (one `.sell` per good);
+2. drafts the Orders desk's fresh defaults for the new balance: open routing from this berth,
+   spend up to 75% of cash per flight (500–999,999), keep 20% (at most 5,000) and 2 fuel,
+   minimum net 50, 30-day wait, balanced priority, every permission off (no pairing,
+   look-ahead, empty hops or savings stop), then sets mixed public work, Flight pace, N flights
+   and service below the wear reserve on;
+3. approves them once with `.schedule(.standing(terms))` for the boarded ship, as the desk's
+   start key does. The engine validates the terms and dispatches the first flight from
+   today's board (it does not re-run the desk's forecast). An accepted line that stops at that
+   first dispatch fails the step with the game's latest order message.
+
+It writes no state, save or clock directly and grants no new permission; a refused sale or line
+fails the step with the game's own message. Everything after it is ordinary script: `snap`,
+`press`, `dashboard`, `advance`, `reload`, `reopen`, `wake`. At Flight pace a line flies one game
+day per second of its own clock, so `reopen 1` or `wake 1` (3,600 game days of catch-up) should
+see most lines of up to about 24 flights through; open-routing legs of 60–200 days plus waits
+can take 36 flights past that, so use `reopen 2` there. `advance DAYS` steps through a line in
+the held clock. `startline` must directly follow `start origin`: put `size`, `viewport` and
+everything else after it. The desk's own
+start key, forecast and terms are not exercised by `startline`; use `dashboard.play` or
+`standing-escape.play` for those. Not run on this machine yet: rerun and record observed figures.
+
+```sh
+# One run per origin, from a fresh archive of the build under test (see Run above):
+for origin in ownName offWatch beltRat; do
+  cat > "$qa/$origin.play" <<PLAY
+start origin $origin
+startline 12
+state
+snap line-approved
+press #orders.open
+waitfor #orders.close
+snap orders-running
+escape
+absent #orders.close
+dashboard running
+wake 1
+state
+snap woken
+dashboard woken
+reopen 1
+state
+snap reopened
+PLAY
+  PLAYTEST_INSTANCE=qa26 "$qa/cand/QA/VoyagePlaytest/run.sh" --repo "$qa/cand" \
+    --out "$qa/pt/$origin" "$qa/$origin.play"
+done
+```
 
 ## Captain library
 

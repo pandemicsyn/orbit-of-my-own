@@ -8,13 +8,13 @@ Nika Renn runs the Lantern Cooperative’s supply tug. Her crew needs **one Food
 
 Choose a burn under **Onward to Mars**. Compare net earnings, arrival time and credits per day if you depart now or serve the mine first. Each forecast considers affordable postings and a spot sale, including spare cargo. It uses only the news available today. You still decide what to sign when you get back.
 
-For a repeatable example, start a Dockworker career on day 12, sell the spare machine and open the Belt desk. These estimates use seed 31 and the opening bids.
+For a repeatable example, start a Belt Rat career on day 12, sell the spare machine and open the Belt desk. These estimates use seed 31 and the opening bids. Both choices include 110 cr in extra Ceres pay.
 
 | Arcadia coolant | Leave now | Shift first | What changes |
 | --- | ---: | ---: | --- |
-| Economy | +448 cr | +644 cr | The foundry buys the extra ore. |
-| Standard | +438 cr | +490 cr | The ore covers the lost early bonus. |
-| Express | +408 cr | +396 cr | The 310 cr priority bonus falls to 130 cr. |
+| Economy | +558 cr | +754 cr | The foundry buys the extra ore. |
+| Standard | +548 cr | +600 cr | The ore covers the lost early bonus. |
+| Express | +518 cr | +506 cr | The 310 cr priority bonus falls to 130 cr. |
 
 **Plan Mars** opens the full planner. **Load & fly** commits just the round trip. The price on the button is cash due now for missing stores and fuel. The crew uses supplies already aboard first. The desk counts their original cost and the value of all fuel burned when it shows your net. Both legs must fit in the tank before you leave.
 

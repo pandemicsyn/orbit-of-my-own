@@ -1,14 +1,14 @@
 # A captain’s guide to ships and Starliners
 
-Choose a background in the [license office](CAPTAINS_AND_EVENTS.md#captain-registration). The footer shows the actual ship you’ll board at Ceres. Each starts with two drums of water, one spare machine and a partly filled tank. You have 1,600 cr, or 2,000 cr as an Independent Trader.
+Choose a background in the [license office](CAPTAINS_AND_EVENTS.md#captain-registration). The footer shows the actual ship you’ll board at Ceres. Each starts with two drums of water, one spare machine and a partly filled tank. Belt Rat starts with 1,600 cr. The other two starts have 2,000 cr.
 
 ## First ships
 
 | License | Starting ship | Hold | Fuel | First dispatch |
 | --- | --- | ---: | ---: | --- |
-| Under My Own Name or Former Courier | Kite Pipit | 16 | 70/82 | Take Jo Ibarra and six water drums to Mars |
+| Under My Own Name | Kite Pipit | 16 | 70/82 | Take Jo Ibarra and six water drums to Mars |
 | Off Watch | Pelagic Petrel | 20 | 96/108 | Take Lale Okafor and eight water drums to Venus |
-| Belt Rat, Dockworker, Corporate Expat | Meridian Cicada | 24 | 68/80 | Bring ten water drums to Mars for Arcadia coolant |
+| Belt Rat | Meridian Cicada | 24 | 68/80 | Bring ten water drums to Mars for Arcadia coolant |
 
 Open **Jobs** for the buyer’s terms. You can keep the spare machine or sell it to make room for extra cargo. For instance, the Pipit already has two of Jo’s six drums. Buy four more for the charter or six to leave two extra for the spot market. Check the deadline, fuel and net before signing. After docking at Mars, look for **Tug handover** to take Jules Ortiz and twelve cells to Earth-Luna.
 
@@ -22,7 +22,7 @@ Jobs appear when the source has stock, the buyer needs the goods and a flight ca
 
 ### Run a passenger service
 
-Choose **Under My Own Name** for a Pipit at Ceres, or **Off Watch** for a Petrel at Earth-Luna. You can earn fares immediately. For group bookings Pelagic sells the four-seat **Tern** on Venus and the eight-seat **Manta** on Callisto. Their dealer listings show the current departures and potential net income in a new ship.
+Choose **Under My Own Name** for a Pipit at Ceres, or **Off Watch** for a Petrel at Ceres. You can earn fares immediately. For group bookings Pelagic sells the four-seat **Tern** on Venus and the eight-seat **Manta** on Callisto. Their dealer listings show the current departures and potential net income in a new ship.
 
 1. At the station, select **Cabin** or press **⇧⌘C**. Pick a destination and compare **Leave now** with **Next shift**. The quotes include the wait, fuel at replacement cost and any early bonus. A fast departure with a spare seat can earn more per day than a full cabin.
 2. Tap a portrait to add or remove a whole party. A name followed by **+2** means three seats. The suitcase shows the hold space that party needs. Carry-ons take no hold space. Select **Clear** to start again or tap a departure to restore its suggested groups.
@@ -45,10 +45,10 @@ The first purchase takes **at least 25 paid trips**. Open **Shipyard** to check 
 1. Start with the [two opening deliveries](ECONOMY_PLAN.md#play-the-first-two-deliveries). They unlock the utility slot. Keep cash for the next consignment and fuel.
 2. On a Cicada, fit a freight rack for 8 more general units at the cost of 12 tank units. A Meridian Stacker adds 12 more. With both fitted you can carry 44 units and take 36-unit depot orders. If the rack would shrink the tank below the fuel aboard, fly first.
 3. Check the net per day and the amount each trip adds to your wallet. Compare several short charters with a larger shipment and check for a paying load back.
-4. After 25 paid trips, take an empty Cicada to Mars or Earth-Luna. At 90% condition or better, it earns a 2,100 cr allowance toward a 21,500 cr Mule. Pay 19,400 cr to trade, or buy outright to park the Cicada here. Corporate Expats pay 20,425 cr for the new Mule before trade credit. The review checks what you could carry with the cash left.
+4. After 25 paid trips, take an empty Cicada to Mars or Earth-Luna. At 90% condition or better, it earns a 2,100 cr allowance toward a 21,500 cr Mule. Pay 19,400 cr to trade, or buy outright to park the Cicada here. Captains with Meridian’s 5% discount pay 20,425 cr for the new Mule before trade credit. The review checks what you could carry with the cash left.
 5. Try the used yard for a discount. Later purchases require the [class license and any specialist endorsement](SHIP_PROGRESSION.md#collecting-and-qualifying), cash and a local listing. You can save for a different class, skip a tier or keep your favorite hull. See the [career measurements](SHIP_PROGRESSION.md).
 
-A new freight rack or auxiliary tank costs 2,400 cr before rigging, or 1,920 cr for a Dockworker. The tank trades four general units for 18 more fuel units. Every ship has one utility slot and one builder mount. A new installation on a larger ship requires [one-time rigging](#builder-systems).
+A new freight rack or auxiliary tank costs 2,400 cr before rigging, or 1,920 cr with the parts discount. The tank trades four general units for 18 more fuel units. Every ship has one utility slot and one builder mount. A new installation on a larger ship requires [one-time rigging](#builder-systems).
 
 ## Where to buy
 
@@ -118,7 +118,7 @@ Select a local ship in **Hangar**. You can paint, service or change the builder 
 
 The original Cicada is now a **Meridian** light freighter. It keeps its registration, hatch, cargo and cabin sound. An already fitted Kite Dart or Longwing can stay aboard. After removal, use a compatible Kite ship to fit that part again. New Cicada refits use Stacker or Relay.
 
-Each ship can carry one builder system from its maker. A port sells the systems supported by its local models. A Dockworker pays 20% less for new systems. When you swap equipment or choose **Store parts here** on a trade, removed equipment stays in that port’s locker. Choose **Sell fitted** to leave it aboard for extra credit. Stored parts cost nothing to reuse. A new mount can still need rigging. The workshop refuses a change that would discard cargo or fuel.
+Each ship can carry one builder system from its maker. A port sells the systems supported by its local models. The parts discount saves 20% on new systems. When you swap equipment or choose **Store parts here** on a trade, removed equipment stays in that port’s locker. Choose **Sell fitted** to leave it aboard for extra credit. Stored parts cost nothing to reuse. A new mount can still need rigging. The workshop refuses a change that would discard cargo or fuel.
 
 | Maker | System | Price | Effect |
 | --- | --- | ---: | --- |
@@ -131,7 +131,7 @@ Each ship can carry one builder system from its maker. A port sells the systems 
 | Pelagic | Rime | 3,500 cr | 16% lower fuel rate and one less wear point per flight |
 | Pelagic | Hadal | 3,100 cr | 32 more tank units |
 
-The first installation on each mount pays for its rigging. This fee follows the hull’s serial through storage, trade and buyback. The Dockworker discount applies to hardware. Removing equipment is free.
+The first installation on each mount pays for its rigging. This fee follows the hull’s serial through storage, trade and buyback. The parts discount applies only to hardware. Removing equipment is free.
 
 | Tier | Utility rigging | Builder rigging | Full service at 36% |
 | --- | ---: | ---: | ---: |

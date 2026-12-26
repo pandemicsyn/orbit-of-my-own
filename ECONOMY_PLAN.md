@@ -4,7 +4,7 @@ Nine working ports trade fourteen standard commodities. The 130 standing contrac
 
 ## Starting wallets
 
-Each [license](CAPTAINS_AND_EVENTS.md#captain-registration) starts on day 12 at Ceres. Two water and a spare machine occupy eight hold units. The ship, fuel, working capital and lead depend on the background. These [survey results](Packages/SpaceTraderKit/Sources/EconomyReport/NetworkSurvey.swift) use the signed career, seed 31, a sale of the spare, the missing cargo and an immediate Economy departure. Net includes the book cost of opening cargo and replacement value of fuel. The wallet includes the spare sale and deducts only fuel actually purchased.
+Each [license](CAPTAINS_AND_EVENTS.md#captain-registration) starts on day 12 at Ceres. Two water and a spare machine occupy eight hold units. The ship, fuel, working capital and lead depend on the background. New pilots choose from Under My Own Name, Off Watch and Belt Rat. The survey also checks the three older licenses. These [survey results](Packages/SpaceTraderKit/Sources/EconomyReport/NetworkSurvey.swift) use the signed career, seed 31, a sale of the spare, the missing cargo and an immediate Economy departure. Net includes the book cost of opening cargo and replacement value of fuel. The wallet includes the spare sale and deducts only fuel actually purchased.
 
 | Background | Ship | Job | Fare included | Fuel burned | Voyage net | Arrival wallet |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
@@ -19,7 +19,7 @@ A [charter](SHIPS_AND_STARLINERS.md#carry-a-passenger) reserves one berth and an
 
 ## Play the first two deliveries
 
-Choose **Dockworker** for this Cicada example. The same two deliveries work with the other Cicada backgrounds. The Belt Rat has a higher freight rate and the Corporate Expat gets a Meridian discount.
+Choose **Belt Rat** for this Cicada example. You earn an extra 110 cr on **Arcadia coolant**. The base figures below let you compare the trip with a captain flying the same ship at standard rates.
 
 1. In **Market**, sell the spare machinery at Ceres. The opening bid is 389 cr. The two water already aboard have a combined cost of 34 cr.
 2. Take **Arcadia coolant**. Buy eight water for 128 cr to cover the order, or buy ten for 162 cr to fill the hold. The extra two can sell at the Mars spot bid. Each water occupies two hold units.
@@ -38,6 +38,8 @@ Arcadia pays 1,100 cr for ten water by the start of day 157. It pays one bonus o
 | Economy | 118.7 | 1,100 | 490 | +448 | 4.20 | 33 | +163 |
 | Standard | 105.0 | 1,230 | 630 | +438 | 4.71 | 23 | +23 |
 | Express | 85.0 | 1,410 | 840 | +408 | 5.59 | 8 | −182 |
+
+On the Belt Rat license, the three signed nets are **+558**, **+548** and **+518 cr**. Spot sales pay the same for everyone.
 
 Economy protects cash and reserve. Express trades 40 cr for about 34 days and the highest earnings per day. Every row charges the same 162 cr cost for ten units, including opening cargo. Filling the hold adds two units costing 34 cr and raises the Economy burn from 35 to 36 fuel. Selling the spare water on arrival brings total net to 557 cr.
 

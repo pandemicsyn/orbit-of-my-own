@@ -17,11 +17,22 @@ extension GameState {
                     }
                 }
             }
+            // Restore opens a qualifying letter only for a career that predates
+            // personal mail, so a stamped career missing one has lost history.
+            if let lives = catalog.lives, !catalog.stories.isEmpty {
+                for arc in lives.campaigns where qualifiesForPersonalMail(arc, catalog: catalog) {
+                    guard campaigns.contains(where: { $0.source == lives.reference(for: arc) }) else { throw invalid }
+                }
+            }
         }
+        // A personal run or stamp needs an open wire; a run needs the stamp.
+        guard personalMailEdition == nil || (personalMailEdition == CaptainLives.revision && world != nil),
+              personalMailEdition != nil || !campaigns.contains(where: { $0.source.isPersonal }) else { throw invalid }
         for run in campaigns {
             guard let epoch = world?.epoch, run.eligibleAt >= epoch, run.eligibleAt <= currentTime,
                   let arc = catalog.campaign(run.source), run.visits.count <= arc.steps.count,
-                  qualifies(for: arc, namespace: run.source.namespace, catalog: catalog) else { throw invalid }
+                  run.source.isPersonal ? qualifiesForPersonalMail(arc, catalog: catalog)
+                      : qualifies(for: arc, namespace: run.source.namespace, catalog: catalog) else { throw invalid }
             var path = CampaignRun(source: run.source, eligibleAt: run.eligibleAt)
             for visit in run.visits {
                 guard let (step, date) = path.pending(in: arc), step.id == visit.id,
